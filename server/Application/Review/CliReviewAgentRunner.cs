@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Review.Decisions;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -31,6 +32,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 {
     public const string HandlePrefix = "cli:";
     public const string Provider = "claude-cli";
+    internal const string UnpricedBasis = "unpriced";
+    // Review run, node and cache amounts use numeric(18,6).
+    internal const decimal MaxStoredCostUsd = 999_999_999_999.999999m;
 
     /// <summary>The reviewer's tools: read the checkout, nothing else.</summary>
     public static readonly IReadOnlyList<string> ReviewerTools = ["Read", "Grep", "Glob"];
@@ -155,6 +159,37 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
+    private static (decimal CostUsd, string Basis, string? UnpricedReason) PriceCodex(
+        ReviewAgentCliSettings settings, string requestedModel, ClaudeCliResult answer)
+    {
+        var model = requestedModel.Trim();
+        if (model.Length == 0 || model.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+            || answer.Model.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+            return (0m, UnpricedBasis, "model-not-explicit");
+        if (!settings.Profiles.TryGetValue(ReviewCliProfiles.CodexName, out var profile)
+            || !profile.Prices.TryGetValue(model, out var rates))
+            return (0m, UnpricedBasis, "model-price-missing");
+        if (rates is not { InputPerMillionUsd: decimal inputRate, CachedInputPerMillionUsd: decimal cachedRate,
+                OutputPerMillionUsd: decimal outputRate } || inputRate < 0m || cachedRate < 0m || outputRate < 0m)
+            return (0m, UnpricedBasis, "model-price-invalid");
+        if (answer.CodexUsage is not { InputTokens: long input, CachedInputTokens: long cached, OutputTokens: long output }
+            || input < 0 || cached < 0 || output < 0 || cached > input || (input == 0 && output == 0))
+            return (0m, UnpricedBasis, "usage-invalid");
+
+        try
+        {
+            var cost = Math.Round(((input - cached) * inputRate + cached * cachedRate + output * outputRate) / 1_000_000m,
+                6, MidpointRounding.AwayFromZero);
+            return cost <= MaxStoredCostUsd
+                ? (cost, ReviewRunUsage.EstimatedBasis, null)
+                : (0m, UnpricedBasis, "price-out-of-range");
+        }
+        catch (OverflowException)
+        {
+            return (0m, UnpricedBasis, "price-out-of-range");
+        }
+    }
+
     private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, string id, Run run, CancellationToken stopping)
     {
         var options = _settings.Value;
@@ -189,12 +224,15 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
                 var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
                     packStart!.Value, profile, run, stopping);
+                var (cost, basis, unpricedReason) = profile.Name == ReviewCliProfiles.CodexName
+                    ? PriceCodex(options.Cli, model, answer)
+                    : (ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
+                        ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), null);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
-                    answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
-                    ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
-                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost}; {CliName} {CliVersion})",
-                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, answer.CostUsd,
-                    answer.CliName, answer.CliVersion);
+                    answer.OutputTokens, cost, basis, answer.CliName, answer.CliVersion), null);
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${CostUsd}; {CostBasis}; {UnpricedReason}; {CliName} {CliVersion})",
+                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, cost, basis,
+                    unpricedReason, answer.CliName, answer.CliVersion);
             }
             finally
             {

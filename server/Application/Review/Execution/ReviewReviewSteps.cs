@@ -177,13 +177,16 @@ public static class ReviewReviewSteps
                 continue;
             }
 
+            var previous = ReviewWalk.Output<ReviewerOutput>(child);
+            var pendingCliAttempt = previous?.Handle?.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal) == true
+                ? previous : null;
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
-            if (!await walk.SaveReviewerIfCurrentAsync(ct))
-                return NodeResult.Poll("The reviewer iteration ended.");
-            var previous = ReviewWalk.Output<ReviewerOutput>(child);
+            if (!await walk.SaveReviewerIfCurrentAsync(child, pendingCliAttempt, ct))
+                return NodeResult.Poll("The reviewer attempt is no longer current.");
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
+            CodexReviewCharge? codexCharge = null;
             ReviewModelCacheLookup? cacheLookup = null;
             // GitHub #143: the model this group runs on and why, kept on every output the child stores.
             var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo);
@@ -198,6 +201,11 @@ public static class ReviewReviewSteps
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
                         group.Chain, group.Profile), ct);
                     Usage(child, result.Usage);
+                    if (result is { Status: ReviewAgentStatus.Completed,
+                            Usage: { Transport: ReviewTransport.OneShot, CliName: ReviewCliProfiles.CodexName, CostUsd: > 0m } codexUsage }
+                        && pendingCliAttempt is not null && ReferenceEquals(previous, pendingCliAttempt)
+                        && result.Cache?.Status != ReviewModelCacheOutcome.Hit)
+                        codexCharge = new(codexUsage.CostUsd, result.Text);
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
@@ -264,8 +272,12 @@ public static class ReviewReviewSteps
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
                 await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
 
-            if (!await walk.SaveReviewerIfCurrentAsync(ct))
-                return NodeResult.Poll("The reviewer iteration ended.");
+            if (!await walk.SaveReviewerIfCurrentAsync(child, pendingCliAttempt, ct, codexCharge))
+            {
+                if (codexCharge is not null)
+                    Cache.ReviewModelCacheScope.Discard(codexCharge.Answer);
+                return NodeResult.Poll("The reviewer attempt is no longer current.");
+            }
             if (unchanged)
                 continue;
             var done = groups.Count(g => walk.Latest(childNodeId, g.Key)?.Status == ReviewNodeStatus.Succeeded);
@@ -932,7 +944,10 @@ public static class ReviewReviewSteps
         child.InputTokens += usage.InputTokens;
         child.OutputTokens += usage.OutputTokens;
         child.CostUsd += usage.CostUsd;
-        child.CostBasis = usage.CostBasis;
+        child.CostBasis = usage is { Transport: ReviewTransport.OneShot, CliName: ReviewCliProfiles.CodexName }
+            ? child.CostUsd > 0m ? ReviewRunUsage.EstimatedBasis
+                : child.CostBasis == CliReviewAgentRunner.UnpricedBasis ? child.CostBasis : usage.CostBasis
+            : usage.CostBasis;
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }

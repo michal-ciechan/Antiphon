@@ -347,6 +347,17 @@ public sealed class ReviewCliProfileSettings
 
     /// <summary>Absent, no model flag is sent and the CLI uses its own default (claude-code: <c>Review:Agents:Cli:DefaultModel</c>).</summary>
     public string? DefaultModel { get; set; }
+
+    /// <summary>Opt-in Codex reviewer prices by exact model ID. An empty table leaves calls unpriced.</summary>
+    public Dictionary<string, ReviewCliModelPrice> Prices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>USD per million tokens. All three rates must be set, including any intentional zeros.</summary>
+public sealed class ReviewCliModelPrice
+{
+    public decimal? InputPerMillionUsd { get; set; }
+    public decimal? CachedInputPerMillionUsd { get; set; }
+    public decimal? OutputPerMillionUsd { get; set; }
 }
 
 /// <summary>

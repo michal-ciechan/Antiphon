@@ -663,10 +663,9 @@ it, and the engine parses it whatever CLI produced it.
 
 **What each profile cannot do.**
 
-- `codex` reports no cost and no model, so its cost is recorded as 0 and its model is the one
-  requested (`unknown` when none is configured). No documented flag isolates the user's Codex
-  configuration (`CODEX_HOME`) or keeps out the checkout's `AGENTS.md`. Its usage is recorded under
-  provider `codex-cli`.
+- `codex` reports token counts. The recorded model is the requested ID (`unknown` when no model
+  was specified), and the provider is `codex-cli`. No documented flag isolates the user's Codex
+  configuration (`CODEX_HOME`) or keeps out the checkout's `AGENTS.md`.
 - `grok`: the repository documents only part of Grok's headless mode
   ([docs/agent-kinds.md](../../agent-kinds.md) and the 2026-09-06 and 2026-08-19 investigations). It
   documents `-p` with the prompt as an argument, `--model`, `--no-subagents`,
@@ -697,6 +696,16 @@ its row sets them. Another profile with no model configured sends no model flag 
 CLI's own default. A decision or completion provider of dialect `claude-cli` picks its profile with
 `CliProfile` and keeps its own `Model`. The profile settings apply to the `cli` transport only;
 `delegation` reviewers ignore a run's `cliProfile`.
+
+**Codex reviewer pricing.** Set the following decimal USD rates per million tokens under
+`Review:Agents:Cli:Profiles:codex:Prices:<model-id>`: `InputPerMillionUsd`,
+`CachedInputPerMillionUsd`, and `OutputPerMillionUsd`. For example, the environment key for
+the first rate is `Review__Agents__Cli__Profiles__codex__Prices__gpt-6.2-sol__InputPerMillionUsd`.
+The table starts empty. A complete row applies to an explicitly requested model ID, matched
+case-insensitively. A call prices the uncached input, cached input and output from its final
+usage snapshot and records an `api-equivalent` estimate. Missing rates or unusable usage
+record zero with `unpriced` and a pricing diagnostic. Each completed reviewer attempt
+contributes to the stored run total. That total feeds the eval `maxCostUsd` score after the run.
 
 **The read-only refusal.** A profile that is unknown or cannot enforce read-only is refused:
 

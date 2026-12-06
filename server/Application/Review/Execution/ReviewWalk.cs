@@ -11,6 +11,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -119,6 +120,8 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
 public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IReadOnlyList<CodeHostChangedFile> Files, string Description,
     string? Note);
 
+internal sealed record CodexReviewCharge(decimal CostUsd, string? Answer);
+
 /// <summary>
 /// One run's walk: its tracked rows, the iteration being walked, and per-walk caches (the delta
 /// scope, the diffs, the check catalogue). Node steps read and write through it.
@@ -161,15 +164,54 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
 
-    internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
+    internal async Task<bool> SaveReviewerIfCurrentAsync(ReviewNodeExecution child, ReviewerOutput? pendingCliAttempt,
+        CancellationToken ct, CodexReviewCharge? codexCharge = null)
     {
         await using var transaction = await Db.Database.BeginTransactionAsync(ct);
         await LockIterationWriteAsync(Db, Run.Id, ct);
-        var current = await Db.ReviewRuns.AsNoTracking().AnyAsync(row => row.Id == Run.Id
+        var current = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id
             && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
-            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
-        if (!current)
+            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration)
+            .Select(row => new { row.CostUsd }).SingleOrDefaultAsync(ct);
+        if (current is null)
+        {
+            if (pendingCliAttempt is not null)
+                await Db.Entry(child).ReloadAsync(ct);
             return false;
+        }
+        if (pendingCliAttempt is not null)
+        {
+            var stored = await Db.ReviewNodeExecutions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == child.Id, ct);
+            var pending = Output<ReviewerOutput>(stored);
+            if (stored?.Status is not (ReviewNodeStatus.Waiting or ReviewNodeStatus.Running)
+                || pending?.Handle != pendingCliAttempt.Handle || pending?.Attempts != pendingCliAttempt.Attempts)
+            {
+                // A later save by the executor must not flush the refused receipt.
+                await Db.Entry(child).ReloadAsync(ct);
+                return false;
+            }
+        }
+
+        if (codexCharge is not null)
+        {
+            var total = current.CostUsd + codexCharge.CostUsd;
+            if (total <= CliReviewAgentRunner.MaxStoredCostUsd && child.CostUsd <= CliReviewAgentRunner.MaxStoredCostUsd)
+            {
+                var cost = Db.Entry(Run).Property(row => row.CostUsd);
+                cost.OriginalValue = current.CostUsd;
+                cost.CurrentValue = total;
+            }
+            else
+            {
+                child.CostUsd -= codexCharge.CostUsd;
+                if (child.CostUsd == 0m)
+                    child.CostBasis = CliReviewAgentRunner.UnpricedBasis;
+                Cache.ReviewModelCacheScope.Discard(codexCharge.Answer);
+                Services.GetRequiredService<ILogger<ReviewWalkLog>>().LogInformation(
+                    "Review run {RunId} reviewer {Group}: {Model} cost recorded as {CostUsd} ({CostBasis}; {UnpricedReason})",
+                    Run.Id, child.ItemKey, child.Model, 0m, CliReviewAgentRunner.UnpricedBasis, "ledger-out-of-range");
+            }
+        }
         await Db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return true;

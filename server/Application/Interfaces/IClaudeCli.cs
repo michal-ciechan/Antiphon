@@ -61,7 +61,13 @@ public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stde
 /// the version its executable reported (GitHub #120); both null when not known.
 /// </summary>
 public sealed record ClaudeCliResult(string Text, string Model, long InputTokens, long OutputTokens, decimal CostUsd,
-    string? CliName = null, string? CliVersion = null);
+    string? CliName = null, string? CliVersion = null)
+{
+    public CodexCliUsage? CodexUsage { get; init; }
+}
+
+/// <summary>The final Codex snapshot. Cached input is part of total input, and null counters cannot be priced.</summary>
+public sealed record CodexCliUsage(long? InputTokens, long? CachedInputTokens, long? OutputTokens);
 
 public enum ClaudeCliFailureKind
 {

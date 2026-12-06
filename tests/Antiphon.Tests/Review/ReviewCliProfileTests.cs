@@ -4,7 +4,9 @@ using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -319,11 +321,25 @@ public class ReviewCliProfileTests
     [Arguments(null, "unknown", "unknown")]
     public async Task Unmatched_codex_model_records_unpriced_zero(string? requestModel, string rateModel, string expectedModel)
     {
-        var usage = await RunCodexAsync(requestModel, rateModel, """{"input_tokens":1000,"cached_input_tokens":10,"output_tokens":50}""");
+        const string packMarker = "c2297-private-pack-marker";
+        const string answerMarker = "c2297-private-answer-marker";
+        var logger = new RecordingLogger<CliReviewAgentRunner>();
+        var usage = await RunCodexAsync(requestModel, rateModel, """{"input_tokens":1000,"cached_input_tokens":10,"output_tokens":50}""",
+            logger: logger, pack: packMarker, answer: answerMarker);
 
         (usage.Model, usage.InputTokens, usage.OutputTokens).ShouldBe((expectedModel, 1000L, 50L));
         usage.CostUsd.ShouldBe(0m);
         usage.CostBasis.ShouldBe("unpriced");
+        var completion = logger.Entries.Single(entry => entry.State.ContainsKey("CostUsd"));
+        completion.State["Model"].ShouldBe(expectedModel);
+        completion.State["CostUsd"].ShouldBe(0m);
+        completion.State["CostBasis"].ShouldBe("unpriced");
+        completion.State["UnpricedReason"].ShouldBe(requestModel is null ? "model-not-explicit" : "model-price-missing");
+        foreach (var entry in logger.Entries)
+        {
+            entry.Message.ShouldNotContain(packMarker);
+            entry.Message.ShouldNotContain(answerMarker);
+        }
     }
 
     [Test]
@@ -388,26 +404,32 @@ public class ReviewCliProfileTests
         new string('b', 40), 1);
 
     private static async Task<ReviewAgentUsage> RunCodexAsync(string? model, string rateModel, string? usageJson,
-        string? cachedRate = "0.40", string preceding = "")
+        string? cachedRate = "0.40", string preceding = "", ILogger<CliReviewAgentRunner>? logger = null,
+        string? pack = null, string? answer = null)
     {
-        var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request, preceding + CodexAnswer(Findings, usageJson))));
+        var expectedAnswer = answer ?? Findings;
+        var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request, preceding + CodexAnswer(expectedAnswer, usageJson))));
         var request = Request() with { CliProfile = "codex" };
+        if (pack is not null)
+            request = request with { Pack = pack };
         var root = Directory.CreateTempSubdirectory("antiphon-c2297-profile-");
         try
         {
             await using var runner = new CliReviewAgentRunner(cli, new RecordingCheckout(),
                 CodexSettings(model, rateModel, cachedRate), TimeProvider.System,
-                NullLogger<CliReviewAgentRunner>.Instance, root.FullName);
+                logger ?? NullLogger<CliReviewAgentRunner>.Instance, root.FullName);
             var started = await runner.RunAsync(request, CancellationToken.None);
             started.Status.ShouldBe(ReviewAgentStatus.Pending);
             var handle = started.Handle.ShouldNotBeNull();
             await runner.Completion(handle).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6));
             var done = await runner.RunAsync(request with { Handle = handle }, CancellationToken.None);
             done.Status.ShouldBe(ReviewAgentStatus.Completed);
-            done.Text.ShouldBe(Findings);
+            done.Text.ShouldBe(expectedAnswer);
             var sent = cli.Requests.ShouldHaveSingleItem();
             sent.Profile.ShouldBe("codex");
             sent.Model.ShouldBe(model?.Trim() ?? "");
+            if (pack is not null)
+                sent.Prompt.ShouldContain(pack);
             return done.Usage.ShouldNotBeNull();
         }
         finally

@@ -171,17 +171,17 @@ The slice adds accounting on an existing in-process completion path. The runner 
 | G-12 | D-6 keeps fan-out parent usage empty so the executor cannot charge child usage again. | PC-12 |
 | G-13 | D-6 adds the delta to the currently persisted run total under its lock. | PC-13 |
 | G-14 | D-6 does not charge a stale attempt consumption or charge again after settlement. | PC-14 |
-| G-15 | D-6 refuses superseded or closed/advanced iterations. Unbound for same-attempt supersession. | PC-15 |
-| G-16 | D-6 restricts the new run delta to a completed direct Codex CLI attempt and excludes chain/cache provenance. Unbound. | PC-16 |
-| G-17 | D-6 keeps positive accumulated estimates classified as `api-equivalent` after an unpriced retry. All-zero attempted usage can retain `unpriced`. Unbound for mixed receipts. | PC-17 |
-| G-18 | D-5 emits a structured unpriced-completion diagnostic without logging prompt or output. Unbound. | PC-18 |
+| G-15 | D-6 refuses superseded handles and closed or advanced iterations. | PC-15 |
+| G-16 | D-6 restricts the new run delta to a completed direct Codex CLI attempt and excludes chain/cache provenance. | PC-16 |
+| G-17 | D-6 keeps positive accumulated estimates classified as `api-equivalent` after an unpriced retry. | PC-17 |
+| G-18 | D-5 emits a structured unpriced-completion diagnostic without logging prompt or output. | PC-18 |
 | G-19 | Stored run cost reaches the post-execution eval cap. | PC-19 |
 | G-20 | D-6 charges no new delta on a pending poll. | PC-20 |
-| G-21 | D-6 saves the child and run atomically. Unbound for rollback injection. | PC-21 |
+| G-21 | D-6 saves the child and run atomically. | PC-21 |
 
 ### Positive controls
 
-These are specifications for optional operator-authorized Mutation after land. Testing policy v2 sets zero mutation runs in TestDesign, Code and Review. A control must first bind its compiling edit to the actual landed body and exact method. Select only the named method with `/*/*/ClassName/ExactTestMethod` for the broken and restored runs. Match the named assertion and rerun green after restoration. Unbound controls require source and method binding after Code before any claim of execution. All names below are in the two CP-1 Review classes unless named otherwise.
+These are recipes for SourceLanding Mutation. Testing policy v2 sets zero mutation runs in TestDesign, Code and Review. On the landing snapshot, confirm the source anchor and select only the named method with `/*/*/ClassName/ExactTestMethod` for the broken and restored runs. Match the named assertion and rerun green after restoration. All names below are in the two CP-1 Review classes unless named otherwise.
 
 - PC-1 changes the rate comparison to ordinal case-sensitive. `Configured_codex_reviewer_records_exact_estimated_cost` fails at $0.006000.
 - PC-2 lets the result model `unknown` select its explicit table key when the request omits `-m`. `Unmatched_codex_model_records_unpriced_zero` fails at zero in the omitted-model case.
@@ -197,15 +197,15 @@ These are specifications for optional operator-authorized Mutation after land. T
 - PC-12 returns accumulated child USD as fan-out parent usage. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the null parent usage assertion.
 - PC-13 reads the tracked run total before the separate writer's commit. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at $0.045761.
 - PC-14 bypasses the stored attempt/handle check while retaining the iteration guard. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the unchanged replayed run total.
-- PC-15 unbound `C2297CodexReviewerLedgerTests.Superseded_codex_receipt_does_not_change_reviewer_or_run_spend`. In a fresh PostgreSQL fixture, pause receipt consumption with a scripted completion, commit supersession or a new iteration from a second context before consuming, and verify the old child and stored run from a clean context. Allowing the prior iteration after advancement must make the no-delta assertion red for the iteration variant.
-- PC-16 unbound `C2297CodexReviewerLedgerTests.Non_direct_codex_usage_does_not_increment_run_spend`. Drive fan-out with positive chain usage and a true model-cache hit in fixture variants, plus a direct Codex completion to reach the eligible branch. Removing the completed direct CLI provenance check must make the unchanged persisted run-cost assertion red for the chain variant.
-- PC-17 unbound `C2297CodexReviewerLedgerTests.Priced_codex_retry_retains_estimate_basis_after_unpriced_completion`. Complete a priced malformed answer, then a valid unpriced retry, and inspect the persisted child. Overwrite its basis with the last attempt's basis. Expect the child basis assertion to fail at `api-equivalent`.
-- PC-18 unbound `ReviewCliProfileTests.Unpriced_codex_completion_logs_reason_without_answer_or_prompt`. Capture the structured event for a real unmatched adapter response with synthetic prompt/output markers. Remove the unpriced reason field. Expect the exact reason field assertion to fail while delivery succeeds.
+- PC-15 targets `ReviewWalk.SaveReviewerIfCurrentAsync`. In separate variants, omit the stored handle comparison, omit the latest iteration comparison, and omit the Closed status predicate. `C2297CodexReviewerLedgerTests.Codex_reviewer_retry_counts_each_completed_invocation_once` commits each competing change after preflight. Expect the superseded handle or the unchanged child and $0.042581 run assertions to fail.
+- PC-16 targets the `codexCharge` selection in `ReviewReviewSteps.FanOutAsync`. In the chain variant, choose any completed positive `Usage.CostUsd` without requiring CLI provenance or a polled handle. In the cache variant, add a completed hit's `Cache.SavedUsd` as its run delta. `C2297CodexReviewerLedgerTests.Codex_reviewer_retry_counts_each_completed_invocation_once` requires the seeded $0.025000 run total in both cases. Its real chain records positive child spend and its real cache hit records $0.003180 in savings.
+- PC-17 targets `ReviewReviewSteps.Usage`. Replace the Codex retry's merged basis with `usage.CostBasis` for every receipt. `C2297CodexReviewerLedgerTests.Codex_reviewer_retry_counts_each_completed_invocation_once` fails the mixed retry assertion expecting $0.013581 and `api-equivalent` after a valid unpriced completion.
+- PC-18 targets the completion event in `CliReviewAgentRunner.ExecuteAsync`. Keep the `UnpricedReason` field and pass null in place of `unpricedReason`. `ReviewCliProfileTests.Unmatched_codex_model_records_unpriced_zero` fails at the exact reason assertion for a lookup miss or an omitted model. The same method verifies that neither the prompt marker nor the answer marker appears in the logs.
 - PC-19 substitutes zero for projected stored cost. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the scored $0.045761.
 - PC-20 adds the child's already recorded first-attempt amount to the current run delta when repolling the still-pending retry. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the unchanged run cost during a pending poll.
-- PC-21 unbound `C2297CodexReviewerLedgerTests.Failed_codex_ledger_save_leaves_child_and_run_unchanged`. Force a statement failure on the run-delta write after child usage is staged using a fixture-owned database interceptor, then read both rows from a clean context. Splitting child persistence into an earlier committed transaction must fail the unchanged-child assertion.
+- PC-21 targets `ReviewWalk.SaveReviewerIfCurrentAsync`. Move the child save ahead of the run cost assignment and commit it separately, then save the run. `C2297CodexReviewerLedgerTests.Codex_reviewer_retry_counts_each_completed_invocation_once` injects an EF save failure whenever the run cost is modified. Expect the assertion that stored child output, tokens and cost match the pending receipt to fail.
 
-Count 21 guards, 21 distinct mapped controls, zero missing IDs and zero duplicate maps. Sixteen controls have concrete test entry points. Five controls need the additional witnesses specified above. Controls executed 0 by policy.
+Count 21 guards, 21 distinct mapped controls, zero missing IDs and zero duplicate maps. Each control names a method and a production edit. The added guard scenarios use the existing CP-1 methods, so the result count remains 41. Controls executed 0 by policy.
 
 ### Out of scope
 
@@ -255,4 +255,4 @@ CHECKPOINT TD-fixture-guard EXIT CODE: 0
 
 ### Code handoff
 
-Use the confirmed test-only predecessor in the TestDesign history as the red evidence. Implement S1 and D-1 through D-6 exactly as written, including direct CLI provenance, the stored attempt guard, and atomic addition to the current run cost. Preserve the diagnostic and mixed-basis rules. Run CP-1 once against the pushed fix using the command above and require 41 passed, zero failures or skips. Inspect the fresh TRX for the ledger method and both exact class names. Use the failure values above as the pre-fix reference. The five unbound controls require method and source payload binding after Code before any separately authorized Mutation. Server is the restart designation on activation.
+Use the confirmed test-only predecessor in the TestDesign history as the red evidence. Implement S1 and D-1 through D-6, including direct CLI provenance, the stored attempt guard, and atomic addition to the current run cost. Run CP-1 on the pushed fix and require 41 passed, zero failures or skips. Inspect the fresh TRX for the ledger method and both exact class names. PC-15, PC-16, PC-17, PC-18 and PC-21 are bound above for SourceLanding Mutation. Server is the restart designation on activation.

@@ -118,7 +118,8 @@ internal sealed class ClaudeCodeCliAdapter : ICliProfileAdapter
 /// isolates the user's Codex configuration (<c>CODEX_HOME</c>) or the checkout's <c>AGENTS.md</c>. The output is one
 /// JSON event per line: the answer is the last <c>item.completed</c> <c>agent_message</c>, the usage is
 /// <c>turn.completed</c>'s (<c>cached_input_tokens</c> is a subset of <c>input_tokens</c>), and <c>turn.failed</c> or
-/// <c>error</c> is a failure. Codex reports no cost and no model, so the cost is 0 and the model is the requested one.
+/// <c>error</c> is a failure. Codex reports no cost and no model. The adapter carries the requested model and raw counters
+/// so the reviewer can apply its configured rates.
 /// </summary>
 internal sealed class CodexCliAdapter : ICliProfileAdapter
 {
@@ -181,8 +182,14 @@ internal sealed class CodexCliAdapter : ICliProfileAdapter
         if (string.IsNullOrWhiteSpace(message))
             throw new ClaudeCliException("codex exec answered with no agent message.");
         var model = string.IsNullOrWhiteSpace(request.Model) ? "unknown" : request.Model.Trim();
-        return new ClaudeCliResult(message, model, CliProfileAdapters.Long(usage, "input_tokens"), CliProfileAdapters.Long(usage, "output_tokens"), 0m);
+        var snapshot = new CodexCliUsage(Counter(usage, "input_tokens"), Counter(usage, "cached_input_tokens"),
+            Counter(usage, "output_tokens"));
+        return new ClaudeCliResult(message, model, Math.Max(0, snapshot.InputTokens ?? 0),
+            Math.Max(0, snapshot.OutputTokens ?? 0), 0m) { CodexUsage = snapshot };
     }
+
+    private static long? Counter(JsonObject? usage, string name) =>
+        usage?[name] is JsonValue value && value.TryGetValue<long>(out var count) ? count : null;
 
     private static bool IsAuthenticationError(string? text) => text is not null
         && Regex.IsMatch(text, @"\b401\b|\bunauthorized\b|\bnot logged in\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
