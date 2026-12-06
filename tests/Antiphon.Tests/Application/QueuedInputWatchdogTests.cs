@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -16,7 +17,8 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0292 S4 — <c>QueuedInputWatchdogService</c>. Fleet-global sweep against the shared test
 /// Postgres, so <c>[NotInParallel]</c> with NO group key, and every assertion is scoped to the
-/// session this test seeded. Detection only: never kills, never types.
+/// session this test seeded. Detection only: never kills, never types. The dedupe, escalation,
+/// channel-bound and disabled cases moved to QueuedInputWatchdogUnitTests (CARD-1729 Phase 9).
 /// </summary>
 [Category("Integration")]
 [NotInParallel]
@@ -70,64 +72,6 @@ public class QueuedInputWatchdogTests
     }
 
     [Test]
-    public async Task Episode_dedupe_does_not_re_raise_the_same_warning()
-    {
-        var watchdog = CreateWatchdog();
-        await using var scenario = new Scenario();
-        await scenario.SeedStuckEnqueueAsync(minutesAgo: 4);
-
-        (await watchdog.SweepAsync(CancellationToken.None)).ShouldBeGreaterThanOrEqualTo(1);
-        (await watchdog.SweepAsync(CancellationToken.None)).ShouldBe(0);
-        (await scenario.IncidentsAsync()).ShouldHaveSingleItem();
-    }
-
-    [Test]
-    public async Task Error_escalation_then_holds()
-    {
-        var watchdog = CreateWatchdog();
-        await using var scenario = new Scenario();
-        await scenario.SeedStuckEnqueueAsync(minutesAgo: 20);
-
-        await watchdog.SweepAsync(CancellationToken.None);
-        (await scenario.IncidentsAsync()).ShouldHaveSingleItem().Severity.ShouldBe(AlertSeverity.Warning);
-
-        await watchdog.SweepAsync(CancellationToken.None);
-        var rows = await scenario.IncidentsAsync();
-        rows.Count.ShouldBe(2);
-        rows.Select(i => i.Severity).ShouldBe([AlertSeverity.Warning, AlertSeverity.Error]);
-
-        await watchdog.SweepAsync(CancellationToken.None);
-        (await scenario.IncidentsAsync()).Count.ShouldBe(2, "already at Error — no third row");
-    }
-
-    [Test]
-    public async Task Channel_bound_is_Critical_at_the_Error_step_only()
-    {
-        var watchdog = CreateWatchdog();
-        await using var scenario = new Scenario();
-        await scenario.SeedStuckEnqueueAsync(minutesAgo: 20, channelBound: true);
-
-        await watchdog.SweepAsync(CancellationToken.None);
-        (await scenario.IncidentsAsync()).ShouldHaveSingleItem().Severity.ShouldBe(AlertSeverity.Warning);
-
-        await watchdog.SweepAsync(CancellationToken.None);
-        var rows = await scenario.IncidentsAsync();
-        rows.Count.ShouldBe(2);
-        rows[^1].Severity.ShouldBe(AlertSeverity.Critical);
-    }
-
-    [Test]
-    public async Task Disabled_means_silent()
-    {
-        var watchdog = CreateWatchdog(s => s.QueuedInputWatch.Enabled = false);
-        await using var scenario = new Scenario();
-        await scenario.SeedStuckEnqueueAsync(minutesAgo: 10);
-
-        (await watchdog.SweepAsync(CancellationToken.None)).ShouldBe(0);
-        (await scenario.IncidentsAsync()).ShouldBeEmpty();
-    }
-
-    [Test]
     public async Task Detection_only_never_kills_the_session()
     {
         var watchdog = CreateWatchdog();
@@ -157,6 +101,9 @@ public class QueuedInputWatchdogTests
         }));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(Options.Create(settings));
+        services.AddScoped<IQueuedInputWatchdogStore, QueuedInputWatchdogStore>();
+        services.AddScoped<ISessionOwnerLookupStore, SessionOwnerLookupStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<QueuedInputWatchdogService>();
         return services.BuildServiceProvider().GetRequiredService<QueuedInputWatchdogService>();
     }

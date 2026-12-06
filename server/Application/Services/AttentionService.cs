@@ -2652,7 +2652,7 @@ public sealed partial class AttentionService
                 continue;
             if (!QueuedInputWatchdogService.TryParseEpisodeKey(episode.FailureReason, out var enqueueSeq))
                 continue;
-            if (await QueuedInputWatchdogService.IsEpisodeClosedAsync(_db, sessionId, enqueueSeq, ct))
+            if (await new QueuedInputWatchdogStore(_db).IsEpisodeClosedAsync(sessionId, enqueueSeq, ct))
                 continue;
 
             var shortSession = DelegationReportFormatter.Short(sessionId);

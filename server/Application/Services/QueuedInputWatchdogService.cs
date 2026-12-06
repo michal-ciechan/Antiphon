@@ -1,9 +1,9 @@
+using System.Runtime.CompilerServices;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,12 +32,13 @@ namespace Antiphon.Server.Application.Services;
 /// <c>TaskProgressStalled</c> ladder. Deduped per (session, enqueue sequence) episode via
 /// <c>FailureReason</c>; closure resets the episode and a new enqueue is a new one. Survives a
 /// server restart (no in-memory state).</para>
+///
+/// <para>CARD-1729 Phase 9: the reads and the staged incident go through <see cref="IQueuedInputWatchdogStore"/>,
+/// the owner through <see cref="ISessionOwnerLookupStore"/>, and the save through <see cref="IUnitOfWork"/>, all
+/// resolved from the sweep's own scope as its context was.</para>
 /// </summary>
 public sealed class QueuedInputWatchdogService
 {
-    private static readonly SessionStatus[] LiveSessionStatuses =
-        [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
-
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly SupervisionSettings _settings;
     private readonly TimeProvider _time;
@@ -62,23 +63,19 @@ public sealed class QueuedInputWatchdogService
             return 0;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var pass = new Pass(
+            scope.ServiceProvider.GetRequiredService<IQueuedInputWatchdogStore>(),
+            scope.ServiceProvider.GetRequiredService<ISessionOwnerLookupStore>(),
+            scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
         var now = _time.GetUtcNow().UtcDateTime;
 
-        var liveIds = await db.AgentSessions.AsNoTracking()
-            .Where(s => LiveSessionStatuses.Contains(s.Status))
-            .Select(s => s.Id)
-            .ToListAsync(ct);
+        var liveIds = await pass.Store.ListLiveSessionIdsAsync(ct);
         if (liveIds.Count == 0)
             return 0;
 
         // Latest enqueue per live session. Kind gating is implicit: only Claude transcripts
         // produce queue-operation rows, and only sessions that have any are visited at all.
-        var latestEnqueues = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => liveIds.Contains(t.AgentSessionId) && t.Kind == TranscriptKinds.QueueEnqueue)
-            .GroupBy(t => t.AgentSessionId)
-            .Select(g => new { SessionId = g.Key, Sequence = g.Max(t => t.Sequence) })
-            .ToListAsync(ct);
+        var latestEnqueues = await pass.Store.ListLatestEnqueuesAsync(liveIds, ct);
 
         var raised = 0;
         foreach (var enqueue in latestEnqueues)
@@ -86,7 +83,7 @@ public sealed class QueuedInputWatchdogService
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (await EvaluateSessionAsync(db, enqueue.SessionId, enqueue.Sequence, now, ct))
+                if (await EvaluateSessionAsync(pass, enqueue.SessionId, enqueue.Sequence, now, ct))
                     raised++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -100,18 +97,16 @@ public sealed class QueuedInputWatchdogService
         return raised;
     }
 
+    private sealed record Pass(IQueuedInputWatchdogStore Store, ISessionOwnerLookupStore Owners, IUnitOfWork Work);
+
     private async Task<bool> EvaluateSessionAsync(
-        AppDbContext db, Guid sessionId, long enqueueSequence, DateTime now, CancellationToken ct)
+        Pass pass, Guid sessionId, long enqueueSequence, DateTime now, CancellationToken ct)
     {
-        if (await IsEpisodeClosedAsync(db, sessionId, enqueueSequence, ct))
+        var store = pass.Store;
+        if (await store.IsEpisodeClosedAsync(sessionId, enqueueSequence, ct))
             return false;
 
-        var enqueue = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Sequence == enqueueSequence
-                && t.Kind == TranscriptKinds.QueueEnqueue)
-            .Select(t => new { t.Timestamp, t.CreatedAt, t.Text })
-            .FirstOrDefaultAsync(ct);
+        var enqueue = await store.ReadEnqueueAsync(sessionId, enqueueSequence, ct);
         if (enqueue is null)
             return false;
 
@@ -124,36 +119,30 @@ public sealed class QueuedInputWatchdogService
         // A mid-turn session legitimately holds queued input for the length of the turn; the
         // wedge shape reads idle (the preamble's renames are local-command records, excluded
         // from activity).
-        if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+        if (await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct))
             return false;
 
         var key = EpisodeKey(enqueueSequence);
-        var latest = await db.AgentIncidents.AsNoTracking()
-            .Where(i => i.SessionId == sessionId
-                && i.Kind == AgentIncidentKind.QueuedInputNeverConverted
-                && i.FailureReason == key)
-            .OrderByDescending(i => i.CreatedAt)
-            .Select(i => (AlertSeverity?)i.Severity)
-            .FirstOrDefaultAsync(ct);
+        var latest = await store.ReadLatestEpisodeSeverityAsync(sessionId, key, ct);
 
         var severity = Severity(
             stuckFor,
             alreadyRaised: latest is not null,
-            channelBound: await IsChannelBoundAsync(db, sessionId, ct));
+            channelBound: await store.IsChannelBoundAsync(sessionId, ct));
         if (latest is not null && latest.Value >= severity)
             return false;
 
         var head = enqueue.Text is { Length: > 0 } text
             ? (text.Length > 120 ? text[..120] + "…" : text)
             : "(empty)";
-        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
+        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(pass.Owners, sessionId, ct);
         var message =
             $"Input was accepted into the TUI's own composer queue {Math.Round(stuckFor.TotalMinutes)}m ago "
             + $"and never became a prompt (enqueue seq {enqueueSequence}: \"{head}\"). The session reads "
             + "idle, so nothing is draining it — the usual cause is a blocking modal that swallowed the "
             + "input. Detection only: nothing was killed or typed; an operator Esc (or a restart) clears "
             + "a standing modal.";
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = owner,
@@ -164,7 +153,7 @@ public sealed class QueuedInputWatchdogService
             FailureReason = key,
             CreatedAt = now,
         });
-        await db.SaveChangesAsync(ct);
+        await pass.Work.SaveAsync(ct);
         _logger.LogWarning(
             "Queued input never converted on session {SessionId} ({Severity}): enqueue seq "
             + "{Sequence} stuck for {Minutes}m",
@@ -173,19 +162,12 @@ public sealed class QueuedInputWatchdogService
     }
 
     /// <summary>
-    /// Closed = any conversion or drain activity after the last enqueue: the TUI queue is moving.
-    /// Shared with the attention projection so the feed and the sweep cannot disagree.
+    /// The working read's diagnostics tag: the same <c>file.member</c> suffix the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from this file's <c>EvaluateSessionAsync</c>.
     /// </summary>
-    internal static async Task<bool> IsEpisodeClosedAsync(
-        AppDbContext db, Guid sessionId, long enqueueSequence, CancellationToken ct) =>
-        await db.TranscriptEntries.AsNoTracking().AnyAsync(
-            t => t.AgentSessionId == sessionId
-                && t.Sequence > enqueueSequence
-                && (t.Kind == TranscriptKinds.UserPrompt
-                    || t.Kind == TranscriptKinds.QueuedUserPrompt
-                    || t.Kind == TranscriptKinds.QueueDequeue
-                    || t.Kind == TranscriptKinds.QueueRemove),
-            ct);
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 
     internal static string EpisodeKey(long enqueueSequence) => $"enqueueSeq={enqueueSequence}";
 
@@ -207,19 +189,5 @@ public sealed class QueuedInputWatchdogService
         if (!atError)
             return AlertSeverity.Warning;
         return channelBound ? AlertSeverity.Critical : AlertSeverity.Error;
-    }
-
-    /// <summary>Same shape as <c>ApiErrorRecoveryService.IsChannelBoundAsync</c>.</summary>
-    private static async Task<bool> IsChannelBoundAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        var sessionIdText = sessionId.ToString("D");
-        var agentId = await db.Agents
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
-        if (agentId is not Guid id)
-            return false;
-        return await db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == id, ct);
     }
 }

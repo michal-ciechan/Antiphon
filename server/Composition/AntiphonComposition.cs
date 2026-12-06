@@ -1151,6 +1151,7 @@ internal static class AntiphonComposition
         // CARD-0247 S3: orchestrator investigation detection (Warning-only; never kills/retypes).
         builder.Services.AddSingleton<OrchestratorInvestigationSweepService>();
         // CARD-0292 S4: swallowed-input watchdog (detection only; never kills/types/Escs).
+        builder.Services.AddScoped<IQueuedInputWatchdogStore, QueuedInputWatchdogStore>();
         builder.Services.AddSingleton<QueuedInputWatchdogService>();
         // CARD-0312 S3: the boot-reply watch's sweep (rung 5 of the delivery evidence ladder). Sends
         // nothing — it resolves a watch a launch already armed. Never a periodic probe.
