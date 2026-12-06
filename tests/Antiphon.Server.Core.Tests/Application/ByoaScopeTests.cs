@@ -69,6 +69,12 @@ public sealed class ByoaScopeTests
     [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/promote-dry-run", "reviews.write")]
     [Arguments("GET", "/api/review-evals/suites", "experiments.read")]
     [Arguments("POST", "/api/review-evals/runs", "experiments.run")]
+    // GitHub #167: grading posted bundles calls no model and stores nothing; the run-analysis reads are review reads.
+    [Arguments("POST", "/api/review-evals/replay", "experiments.read")]
+    [Arguments("POST", "/api/review-evals/compare-packs", "experiments.read")]
+    [Arguments("GET", "/api/review-evals/runs/e-1/trace-diff", "experiments.read")]
+    [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/executions/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f12/output", "reviews.read")]
+    [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/artifacts.zip", "reviews.read")]
     [Arguments("GET", "/api/cards/CARD-0001", "cards.read")]
     [Arguments("PATCH", "/api/cards/CARD-0001", "cards.write")]
     [Arguments("POST", "/api/cards/CARD-0001/spawn", "agents.write")]

@@ -11,6 +11,9 @@ import {
   type ReviewEvalCaseScoreDto,
   type ReviewEvalTraceDiffCaseDto,
 } from '../../../api/reviewEvals'
+import { getApiErrorMessage } from '../../../api/client'
+import { useByoaPageContext } from '../../byoa/byoaContext'
+import { reviewEvalContribution } from '../../byoa/pageContexts'
 import { QueryErrorAlert } from '../components/ReviewProblem'
 import { fmtCost } from '../reviewFormat'
 import { EvalTraceDiffTable } from './EvalTraceDiffTable'
@@ -124,6 +127,12 @@ export function ReviewEvalPage() {
     )
 
   const data = score.data
+  // GitHub #167: the eval page tells a BYOA agent its score, cases and the score, trace-diff and artifact routes.
+  const byoaErrors = [
+    ...(score.error ? [`Could not load the eval: ${getApiErrorMessage(score.error, 'request failed')}`] : []),
+    ...(traceDiff.error ? [`Could not load the trace diff: ${getApiErrorMessage(traceDiff.error, 'request failed')}`] : []),
+  ]
+  useByoaPageContext(evalId ? reviewEvalContribution(evalId, baseline, data ?? null, byoaErrors) : null)
   const caseNames = [
     ...new Set([...(data?.cases.map((c) => c.case) ?? []), ...(traceDiff.data?.cases.map((c) => c.case) ?? [])]),
   ]

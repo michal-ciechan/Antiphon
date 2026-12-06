@@ -359,8 +359,17 @@ public sealed record ReviewFindingDto(
     /// <summary>GitHub #155: which score the posting bar compared, <c>reviewer</c> or <c>facts</c>; null before it was recorded.</summary>
     public string? PlacedBy { get; init; }
 
-    /// <summary>GitHub #155: <c>inline</c>, <c>summary</c> or <c>below-bar</c>; null before it was recorded.</summary>
+    /// <summary>
+    /// GitHub #155/#167: where publish put the finding: <c>inline</c>, <c>summary</c>, <c>belowBar</c> or <c>notPosted</c>
+    /// (<see cref="ReviewFindingPlacementView"/>), read from the placement stored on the finding.
+    /// </summary>
     public string? Placement { get; init; }
+
+    /// <summary>GitHub #167: why it was placed there: the bar's rule that decided it.</summary>
+    public string? PlacementReason { get; init; }
+
+    /// <summary>GitHub #167: the posting bar of the round it was placed in, and the score compared; null when not known.</summary>
+    public ReviewRoundBarDto? RoundBar { get; init; }
 }
 
 /// <summary>

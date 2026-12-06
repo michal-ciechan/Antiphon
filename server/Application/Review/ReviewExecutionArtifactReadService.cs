@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
@@ -20,6 +21,15 @@ public sealed record RetainedReviewTranscriptDto(string Part, int Attempt, Guid?
 public sealed record RetainedReviewTranscriptEventsDto(IReadOnlyList<string> Events, int? NextOffset);
 
 public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKind Kind, IReadOnlyList<ReviewExecutionArtifactDto> Items);
+
+/// <summary>
+/// GitHub #167: one execution's stored structured output (collate's candidates and drops, the verifier's kept and dropped
+/// lists, publish's placement lists, ...), redacted. <see cref="Output"/> is the JSON when it fits in <see cref="MaxBytes"/>;
+/// otherwise <see cref="Output"/> is null, <see cref="Truncated"/> is true and <see cref="Text"/> holds the first
+/// <see cref="MaxBytes"/> UTF-8 bytes of the redacted JSON. <see cref="Bytes"/> is the redacted JSON's whole size.
+/// </summary>
+public sealed record ReviewExecutionOutputDto(Guid ExecutionId, ReviewNodeKind Kind, int Iteration, string? ItemKey,
+    JsonElement? Output, string? Text, bool Truncated, int Bytes, int MaxBytes);
 
 /// <summary>GitHub #147: one retained transcript artifact of an attempt (<c>transcript</c>, <c>transcript-native</c> or a range).</summary>
 public sealed record ReviewRetainedTranscript(string Part, string Text);
@@ -190,6 +200,62 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
                 transcripts.TryGetValue(number, out var kept) ? kept : []));
         }
         return attempts;
+    }
+
+    /// <summary>GitHub #167: the largest structured output the output route returns whole.</summary>
+    public const int MaxOutputBytes = 256 * 1024;
+
+    /// <summary>
+    /// GitHub #167: an execution's stored output, read through the viewer's scope like the other execution routes, redacted
+    /// as the retained transcripts are (secret-named keys masked, secrets and paths in every string redacted) and bounded.
+    /// </summary>
+    public async Task<ReviewExecutionOutputDto> ReadOutputAsync(Guid runId, Guid executionId, CancellationToken ct) =>
+        StoredOutput(await FindAsync(runId, executionId, ct), MaxOutputBytes);
+
+    internal static ReviewExecutionOutputDto StoredOutput(ReviewExecutionRef execution, int maxBytes)
+    {
+        ReviewExecutionOutputDto Make(JsonElement? output, string? text, bool truncated, int bytes) =>
+            new(execution.Id, execution.Kind, execution.Iteration, execution.ItemKey, output, text, truncated, bytes, maxBytes);
+
+        if (string.IsNullOrEmpty(execution.OutputJson))
+            return Make(null, null, false, 0);
+        string redacted;
+        var json = true;
+        try
+        {
+            redacted = JsonNode.Parse(execution.OutputJson) is { } node ? ReviewCliTranscript.Redact(node).ToJsonString() : "null";
+        }
+        catch (JsonException)
+        {
+            redacted = Redactor.Redact(execution.OutputJson);
+            json = false;
+        }
+
+        var bytes = Encoding.UTF8.GetByteCount(redacted);
+        if (json && bytes <= maxBytes)
+        {
+            using var document = JsonDocument.Parse(redacted);
+            return Make(document.RootElement.Clone(), null, false, bytes);
+        }
+
+        return bytes <= maxBytes ? Make(null, redacted, false, bytes) : Make(null, Cut(redacted, maxBytes), true, bytes);
+    }
+
+    /// <summary>The longest prefix of <paramref name="text"/> within <paramref name="maxBytes"/> UTF-8 bytes, cut between scalars.</summary>
+    private static string Cut(string text, int maxBytes)
+    {
+        var used = 0;
+        var end = 0;
+        while (end < text.Length)
+        {
+            Rune.DecodeFromUtf16(text.AsSpan(end), out var rune, out var consumed);
+            if (used + rune.Utf8SequenceLength > maxBytes)
+                break;
+            used += rune.Utf8SequenceLength;
+            end += consumed;
+        }
+
+        return text[..end];
     }
 
     internal async Task<string?> ReadTemplateRenderAsync(Guid runId, Guid executionId, CancellationToken ct)

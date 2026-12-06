@@ -599,8 +599,22 @@ export interface ReviewVerification {
 /** GitHub #155: which score the round's posting bar compared. */
 export type ReviewPlacedBy = 'reviewer' | 'facts'
 
-/** GitHub #155: where publish placed a finding. */
-export type ReviewPlacement = 'inline' | 'summary' | 'below-bar'
+/** GitHub #155/#167: where publish placed a finding; `notPosted` when publish has not placed it. */
+export type ReviewPlacement = 'inline' | 'summary' | 'belowBar' | 'notPosted'
+
+/** GitHub #167: the posting bar of the round a finding was placed in, and the score compared with it. */
+export interface ReviewRoundBarDto {
+  round: number
+  /** the rounds.post row that applied */
+  row: number
+  minSeverity: string
+  minConfidence: number
+  placementScore: string
+  nitsInline: boolean
+  maxNits: number | null
+  score: number
+  scoredBy: ReviewPlacedBy
+}
 
 export interface ReviewFindingDto {
   verification?: ReviewVerification | null
@@ -609,6 +623,10 @@ export interface ReviewFindingDto {
   /** GitHub #155: which score decided placement; absent for findings placed before it was recorded */
   placedBy?: ReviewPlacedBy | null
   placement?: ReviewPlacement | null
+  /** GitHub #167: why publish placed it there */
+  placementReason?: string | null
+  /** GitHub #167: the round's posting bar applied */
+  roundBar?: ReviewRoundBarDto | null
   id: string
   runId: string
   /** F1 */

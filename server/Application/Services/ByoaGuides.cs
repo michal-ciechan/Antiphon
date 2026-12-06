@@ -95,6 +95,27 @@ public static class ByoaGuides
             | What agents did on a run | `GET {{BASE_URL}}/api/byoa/activity?reviewRunId={id}` | reviews.read |
             | Which unposted dry runs a bulk publish would post (filters: repo, maxAgeDays, outcome=clean or findings) | `POST {{BASE_URL}}/api/review-runs/publish-dry-runs?preview=true` | reviews.read |
 
+            Each finding says where publish put it: `placement` (`inline`, `summary`, `belowBar` or `notPosted`),
+            `placementReason` (the bar's rule that decided it) and `roundBar` (the posting bar of its round and the score compared).
+
+            ## Analyse a run
+
+            Everything the run kept: its trace, each execution's model-call input and output, transcripts and stored output.
+            Find execution ids in `nodeExecutions` of `GET {{BASE_URL}}/api/review-runs/{id}`.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | The run as one trace: format=otlp (default) or jsonl; sessions=true adds reviewer session transcripts; content=true adds their redacted text | `GET {{BASE_URL}}/api/review-runs/{id}/trace?format=otlp&sessions=true&content=true` | reviews.read |
+            | One execution's attempts and transcripts as a trace (format, attempt, part, content) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/trace?attempt=1&content=true` | reviews.read |
+            | An execution's retained transcripts, by part and attempt (filter: taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts` | reviews.read |
+            | One transcript's events, 50 a page (attempt required; offset, taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt=1&offset=0` | reviews.read |
+            | An execution's raw artifact parts: pack, model-call input and output per attempt, transcripts | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts` | reviews.read |
+            | One raw artifact part, paged (attempt, offset, limit) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts/{part}?attempt=1&offset=0` | reviews.read |
+            | Every execution's artifacts as one zip | `GET {{BASE_URL}}/api/review-runs/{id}/artifacts.zip` | reviews.read |
+            | An execution's stored output (collate candidates, verify kept and dropped, publish placement), redacted and capped | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/output` | reviews.read |
+            | Findings for scoring: posted, not posted and dropped | `GET {{BASE_URL}}/api/review-runs/{id}/findings/export` | reviews.read |
+            | A reviewer group's context pack (Markdown) | `GET {{BASE_URL}}/api/review-runs/{id}/packs/{iteration}/{group}` | reviews.read |
+
             ## Dry runs
 
             A dry run sends nothing to the code host. Prefer it whenever you only need to see what a review would say.
@@ -203,7 +224,17 @@ public static class ByoaGuides
             | List or create named variants | `GET` or `POST {{BASE_URL}}/api/review-evals/variants` | experiments.read (GET), experiments.write |
             | Change a named variant | `PUT {{BASE_URL}}/api/review-evals/variants/{name}` | experiments.write |
             | Import a run made elsewhere into an eval | `POST {{BASE_URL}}/api/review-evals/imports` | experiments.write |
+            | One named variant | `GET {{BASE_URL}}/api/review-evals/variants/{name}` | experiments.read |
+            | Trace diff: each case's run against the baseline eval's run, node by node | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` | experiments.read |
+            | Trace diff across evals (2 to 12 of one suite) | `GET {{BASE_URL}}/api/review-evals/compare/trace-diff?evals=a,b,c` | experiments.read |
+            | An eval's artifact bundle (each case's captured state) | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}/artifacts` | experiments.read |
+            | Grade an artifact bundle against the current suite (no model call, nothing stored) | `POST {{BASE_URL}}/api/review-evals/replay` | experiments.read |
+            | Compare shared and units-per-check pack bundles of one suite (no model call) | `POST {{BASE_URL}}/api/review-evals/compare-packs` | experiments.read |
             | Validate a workflow graph before running it | `POST {{BASE_URL}}/api/review-workflows/validate` | reviews.dryrun |
+
+            Each case run is an ordinary review run (`GET {{BASE_URL}}/api/review-runs?eval=<evalId>` lists them): read its
+            trace, transcripts, artifacts, findings with `placement`, and node outputs with the routes in the reviews guide
+            ({{BASE_URL}}/byoa/reviews.md), which need reviews.read.
 
             An eval run costs model calls. Say which suite and variant you are about to run, and wait for a yes. Do not raise
             a budget unless asked.

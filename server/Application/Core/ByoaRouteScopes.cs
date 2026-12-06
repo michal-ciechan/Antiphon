@@ -61,6 +61,10 @@ public static class ByoaRouteScopes
         new("PUT", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
         new("DELETE", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
         new("POST", "/api/review-evals/imports", ByoaScopes.ExperimentsWrite),
+        // GitHub #167: replay and compare-packs grade posted artifact bundles against the suite: no model call, no dry run,
+        // nothing stored, so they are reads.
+        new("POST", "/api/review-evals/replay", ByoaScopes.ExperimentsRead),
+        new("POST", "/api/review-evals/compare-packs", ByoaScopes.ExperimentsRead),
 
         // Reviews.
         new("POST", "/api/review-gates/{id}/decision", ByoaScopes.ReviewsApprove),

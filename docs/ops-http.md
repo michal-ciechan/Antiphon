@@ -502,6 +502,11 @@ To end a run explicitly, `POST /api/review-runs/{id}/close` with an optional `{ 
 `sign_in_required` to it, because a task token is not a review session. GitHub writes need the repository identity captured at
 intake; a run from before 2026-11-29 has none, so its writes are refused and recorded.
 
+GitHub #167: the same CLI reads runs and evals as one JSON line each: `review-run list|get|findings|trace|transcript|artifacts|output`
+and `review-eval list|get|diff|artifacts` (for example `scripts/antiphon review-run trace <runId> --execution <executionId>
+--content` or `scripts/antiphon review-eval diff <evalId> --baseline <evalId>`). They send `ANTIPHON_TASK_TOKEN`,
+`ANTIPHON_API_KEY` (a BYOA key) and `ANTIPHON_TOKEN` (as `Authorization: Bearer`) when set, as `review-run close` does.
+
 ```powershell
 $api = if ($env:ANTIPHON_API) { $env:ANTIPHON_API } else { 'http://localhost:17202' }
 $runs = Invoke-RestMethod "$api/api/review-runs?repo=acme%2Fwidgets&status=AtGate"

@@ -149,9 +149,9 @@ The table is `ByoaRouteScopes.Rules`; `GET /api/byoa/scopes` lists it per scope.
 | `reviews.dryrun` | `POST /api/review-runs` with `"dryRun": true`, `POST /api/review-runs/resolve`, `POST /api/review-workflows/validate` |
 | `reviews.write` | `POST /api/review-runs` (not a dry run), `POST /api/review-runs/{id}/publish-dry-run` (it posts to the code host; GitHub #144), `.../refresh`, `/reconcile`, `/close`, `/rounds`, `/responses`, `POST /api/review-findings/{id}/responses`, `POST /api/review-gates/{id}/assign`, `/pass`, `POST /api/review-workflows/revisions` |
 | `reviews.approve` | `POST /api/review-gates/{id}/decision`; also `publish-dry-run?approve=true`, on top of `reviews.write` |
-| `experiments.read` | `GET /api/review-evals/**` |
+| `experiments.read` | `GET /api/review-evals/**`; `POST /api/review-evals/replay` and `POST /api/review-evals/compare-packs` (GitHub #167: they grade posted artifact bundles with no model call, dry run or stored row) |
 | `experiments.run` | `POST /api/review-evals/runs` |
-| `experiments.write` | `POST /api/review-evals/suites/{suite}/import` |
+| `experiments.write` | `POST /api/review-evals/suites/{suite}/import`, `POST`/`PUT`/`DELETE` named variants, `POST /api/review-evals/imports` |
 | `cards.read` | `GET` on `/api/cards/**`, `/api/boards/**`, `/api/projects/**` |
 | `cards.write` | card edits, moves, comments, discussion, archive, reopen, relationships; `POST /api/boards/{id}/cards`, `/card-order` |
 | `agents.read` | `GET` on `/api/agents/**`, `/api/agent-tasks/**`, `/api/sessions/**` |

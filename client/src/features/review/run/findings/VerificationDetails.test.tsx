@@ -12,7 +12,7 @@ test('GH155_finding_shows_both_scores_and_marks_the_one_that_placed_it', () => {
 test('GH155_reviewer_placed_finding_marks_the_reviewer_score', () => {
   renderWithProviders(
     <PlacementScores
-      finding={{ confidence: 0.7, verifierFacts: null, verification: { facts: 0.5, worth: 0.9, factsReason: null, worthReason: null }, placedBy: 'reviewer', placement: 'below-bar' }}
+      finding={{ confidence: 0.7, verifierFacts: null, verification: { facts: 0.5, worth: 0.9, factsReason: null, worthReason: null }, placedBy: 'reviewer', placement: 'belowBar' }}
     />,
   )
   expect(screen.getByTestId('review-finding-scores')).toHaveTextContent('p 0.70* · facts 0.50 · below-bar')

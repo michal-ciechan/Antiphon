@@ -1973,9 +1973,16 @@ public sealed class ReviewService(
         await reads.RequireRunAsync(runId, viewer, ct);
         var findings = await store.FindingsAsync(Scope, runId, status, ct);
         var verification = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
+        // GitHub #167: the run's policy (its stamped layered policy, else the instance's) for each finding's round bar, and the
+        // keys publish put on a proxy line, for the placement reason.
+        ReviewPolicySettings? runPolicy = null;
+        var proxied = new HashSet<string>(StringComparer.Ordinal);
         if (findings.Count != 0)
         {
-            var revision = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.WorkflowRevisionId).SingleAsync(ct);
+            var header = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId)
+                .Select(r => new { r.WorkflowRevisionId, r.EffectivePolicy, r.Subject.Repo }).SingleAsync(ct);
+            var revision = header.WorkflowRevisionId;
+            runPolicy = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy;
             var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
             var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
             var publishes = await db.ReviewNodeExecutions.AsNoTracking()
@@ -1984,15 +1991,17 @@ public sealed class ReviewService(
                 .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).ToListAsync(ct);
             foreach (var execution in publishes)
             {
-                if (ReviewWalk.Output<PublishOutput>(execution)?.VerificationByFinding is not { } assessments)
+                if (ReviewWalk.Output<PublishOutput>(execution) is not { } output)
                     continue;
-                foreach (var (key, assessment) in assessments)
+                foreach (var line in output.Proxied ?? [])
+                    proxied.Add(line.Split(' ', 2)[0]);
+                foreach (var (key, assessment) in output.VerificationByFinding ?? new Dictionary<string, ReviewVerification>())
                     verification.TryAdd(key, assessment);
             }
         }
 
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
-            .Select(f => ToDto(f) with { Verification = verification.GetValueOrDefault(f.Key) }).ToList();
+            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key))).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -2826,17 +2835,29 @@ public sealed class ReviewService(
             g.DecidedViaByoaKeyId is not null);
     }
 
-    public static ReviewFindingDto ToDto(ReviewFinding f) => new(
-        f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
-        f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
-        f.ExternalThreadUrl,
-        f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
-            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList())
+    /// <summary>
+    /// A finding as the API shows it. GitHub #167: with the run's <paramref name="policy"/> the placement carries the round bar
+    /// applied; <paramref name="verification"/> and <paramref name="proxied"/> (from the publish output) sharpen its reason.
+    /// </summary>
+    public static ReviewFindingDto ToDto(ReviewFinding f, ReviewPolicySettings? policy = null, ReviewVerification? verification = null,
+        bool proxied = false)
     {
-        VerifierFacts = f.VerifierFacts,
-        PlacedBy = f.PlacedBy,
-        Placement = f.Placement,
-    };
+        var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied);
+        return new(
+            f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
+            f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
+            f.ExternalThreadUrl,
+            f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
+                e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList())
+        {
+            Verification = verification,
+            VerifierFacts = f.VerifierFacts,
+            PlacedBy = f.PlacedBy,
+            Placement = placement.Placement,
+            PlacementReason = placement.Reason,
+            RoundBar = placement.RoundBar,
+        };
+    }
 
     private static ReviewNodeExecution PendingIntake(Guid runId, int iteration, int sequence) => new()
     {

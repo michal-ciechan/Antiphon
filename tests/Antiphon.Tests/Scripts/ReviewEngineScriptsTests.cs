@@ -458,6 +458,133 @@ public sealed class ReviewEngineScriptsTests
         merged.Error.Trim().ShouldBe("Antiphon POST /api/review-runs/" + CloseRunId + """/close failed: HTTP 409 {"error":"review_run_merged"}""");
     }
 
+    // ---- review-run and review-eval reads (GitHub #167) ----
+
+    private const string ExecutionId = "5a1c2f6e-8f41-4c55-9d43-5f0f8a0a1c2e";
+
+    [Test]
+    [Arguments("list --status AtGate,Running --repo acme/widgets --active", "/api/review-runs?status=AtGate&status=Running&repo=acme%2Fwidgets&active=true")]
+    [Arguments("get " + CloseRunId, "/api/review-runs/" + CloseRunId)]
+    [Arguments("findings " + CloseRunId + " --status Open", "/api/review-runs/" + CloseRunId + "/findings?status=Open")]
+    [Arguments("findings " + CloseRunId + " --dropped", "/api/review-runs/" + CloseRunId + "/findings/dropped")]
+    [Arguments("findings " + CloseRunId + " --export", "/api/review-runs/" + CloseRunId + "/findings/export")]
+    [Arguments("trace " + CloseRunId + " --format jsonl --sessions --content", "/api/review-runs/" + CloseRunId + "/trace?format=jsonl&sessions=true&content=true")]
+    [Arguments("trace " + CloseRunId + " --execution " + ExecutionId + " --attempt 2 --content",
+        "/api/review-runs/" + CloseRunId + "/executions/" + ExecutionId + "/trace?attempt=2&content=true")]
+    [Arguments("transcript " + CloseRunId + " --execution " + ExecutionId, "/api/review-runs/" + CloseRunId + "/executions/" + ExecutionId + "/transcripts")]
+    [Arguments("transcript " + CloseRunId + " --execution " + ExecutionId + " --part transcript --attempt 1 --offset 50",
+        "/api/review-runs/" + CloseRunId + "/executions/" + ExecutionId + "/transcripts/transcript?attempt=1&offset=50")]
+    [Arguments("artifacts " + CloseRunId + " --execution " + ExecutionId, "/api/review-runs/" + CloseRunId + "/executions/" + ExecutionId + "/artifacts")]
+    [Arguments("artifacts " + CloseRunId + " --execution " + ExecutionId + " --part output --attempt 1",
+        "/api/review-runs/" + CloseRunId + "/executions/" + ExecutionId + "/artifacts/output?attempt=1")]
+    [Arguments("output " + CloseRunId + " --execution " + ExecutionId, "/api/review-runs/" + CloseRunId + "/executions/" + ExecutionId + "/output")]
+    public void Review_run_reads_ask_for_the_route_the_verb_names(string line, string path)
+    {
+        ReviewApiReads.RunPath(line.Split(' ')).ShouldBe(path);
+    }
+
+    [Test]
+    [Arguments("list --suite core --limit 5", "/api/review-evals/runs?suite=core&limit=5")]
+    [Arguments("get e-20261206 --baseline e-1", "/api/review-evals/runs/e-20261206?baseline=e-1")]
+    [Arguments("diff e-20261206 --baseline e-1", "/api/review-evals/runs/e-20261206/trace-diff?baseline=e-1")]
+    [Arguments("diff --evals e-1,e-2,e-3", "/api/review-evals/compare/trace-diff?evals=e-1,e-2,e-3")]
+    [Arguments("artifacts e-1", "/api/review-evals/runs/e-1/artifacts")]
+    public void Review_eval_reads_ask_for_the_route_the_verb_names(string line, string path)
+    {
+        ReviewApiReads.EvalPath(line.Split(' ')).ShouldBe(path);
+    }
+
+    [Test]
+    public void Review_reads_refuse_a_malformed_line_before_any_request()
+    {
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.RunPath(["open"])).Message
+            .ShouldBe("the first argument is the verb: list, get, findings, trace, transcript, artifacts, output or close, not 'open'");
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.RunPath(["get", "not-a-guid"])).Message
+            .ShouldBe("the run id must be a GUID, not 'not-a-guid'");
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.RunPath(["artifacts", CloseRunId])).Message
+            .ShouldStartWith("artifacts needs --execution <id>");
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.RunPath(["transcript", CloseRunId, "--execution", ExecutionId, "--part", "transcript"]))
+            .Message.ShouldBe("a transcript part needs --attempt <N>");
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.RunPath(["trace", CloseRunId, "--attempt", "1"])).Message
+            .ShouldBe("--attempt and --part need --execution <id>");
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.EvalPath(["diff", "e-1"])).Message.ShouldBe("missing --baseline");
+        Should.Throw<NightlyUsageException>(() => ReviewApiReads.EvalPath(["diff", "--evals", "e-1"])).Message
+            .ShouldBe("--evals names at least two evals: --evals a,b");
+    }
+
+    [Test]
+    public void Review_reads_send_the_api_credentials_print_json_and_pass_a_refusal_on()
+    {
+        var http = new RecordingOperatorHttp(call => call.Uri.EndsWith("/missing", StringComparison.Ordinal)
+            ? new(404, """{"code":"not_found"}""")
+            : call.Uri.Contains("format=jsonl", StringComparison.Ordinal)
+                ? new(200, "{\"type\":\"trace\"}\n{\"type\":\"span\"}\n")
+                : new(200, """{ "items": [ { "key": "F1", "placement": "inline" } ], "total": 1 }"""));
+        var auth = ReviewApiAuth.FromEnvironment(name => name switch
+        {
+            "ANTIPHON_TASK_TOKEN" => "task-secret",
+            "ANTIPHON_API_KEY" => "byoa-secret",
+            "ANTIPHON_TOKEN" => "bearer-secret",
+            _ => null,
+        });
+
+        var read = Read(http, auth, ReviewApiReads.RunPath(["findings", CloseRunId]));
+        read.Exit.ShouldBe(0, read.Error);
+        read.Output.ShouldBe("""{"items":[{"key":"F1","placement":"inline"}],"total":1}""" + Environment.NewLine);
+        var call = http.Calls.ShouldHaveSingleItem();
+        (call.Method, call.Uri).ShouldBe(("GET", "http://127.0.0.1:17202/api/review-runs/" + CloseRunId + "/findings"));
+        call.Headers["X-Antiphon-Task-Token"].ShouldBe("task-secret");
+        call.Headers["X-Antiphon-Api-Key"].ShouldBe("byoa-secret");
+        call.Headers["Authorization"].ShouldBe("Bearer bearer-secret");
+        (read.Output + read.Error).ShouldNotContain("secret");
+
+        var jsonl = Read(http, new ReviewApiAuth(), ReviewApiReads.RunPath(["trace", CloseRunId, "--format", "jsonl"]));
+        jsonl.Output.ShouldBe("{\"type\":\"trace\"}\n{\"type\":\"span\"}" + Environment.NewLine);
+        http.Calls[^1].Headers.ShouldBeEmpty();
+
+        var missing = Read(http, auth, "/missing");
+        missing.Exit.ShouldBe(1);
+        missing.Output.ShouldBeEmpty();
+        missing.Error.Trim().ShouldBe("""Antiphon GET /missing failed: HTTP 404 {"code":"not_found"}""");
+    }
+
+    [Test]
+    public void Review_run_close_also_sends_the_key_and_bearer_when_set()
+    {
+        var http = new RecordingOperatorHttp(_ => new(200, "{}"));
+        var output = new StringWriter();
+        var host = new NightlyHost
+        {
+            Clock = new FakeTimeProvider(), Git = new FakeGit().Run, Launcher = new RecordingLauncher(), Processes = new FakeProcessTable(),
+            Probe = new FakeHostProbe(), Out = output, Error = output, Trace = TextWriter.Null,
+        };
+        ReviewRunClose.Run(ReviewRunCloseOptions.Parse(["close", CloseRunId], null, null, "byoa-secret", "bearer-secret"), host,
+            new MockFileSystem(), http.Transport).ShouldBe(0, output.ToString());
+        var call = http.Calls.ShouldHaveSingleItem();
+        call.Headers.ShouldNotContainKey("X-Antiphon-Task-Token");
+        call.Headers["X-Antiphon-Api-Key"].ShouldBe("byoa-secret");
+        call.Headers["Authorization"].ShouldBe("Bearer bearer-secret");
+    }
+
+    private static (int Exit, string Output, string Error) Read(RecordingOperatorHttp http, ReviewApiAuth auth, string path)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var host = new NightlyHost
+        {
+            Clock = new FakeTimeProvider(),
+            Git = new FakeGit().Run,
+            Launcher = new RecordingLauncher(),
+            Processes = new FakeProcessTable(),
+            Probe = new FakeHostProbe(),
+            Out = output,
+            Error = error,
+            Trace = TextWriter.Null,
+        };
+        var exit = ReviewApiReads.Run(path, "http://127.0.0.1:17202/", auth, host, http.Transport);
+        return (exit, output.ToString(), error.ToString());
+    }
+
     private static (int Exit, string Output, string Error) CloseRun(RecordingOperatorHttp http, MockFileSystem files, string? taskToken, params string[] args)
     {
         var output = new StringWriter();

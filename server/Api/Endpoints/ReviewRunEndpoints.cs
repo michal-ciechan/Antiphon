@@ -279,6 +279,15 @@ public static class ReviewRunEndpoints
             return Results.Ok(await summaries.ReadPageAsync(id, executionId, offset ?? 0, limit, ct));
         }).AllowRepositoryReview();
 
+        // GitHub #167: an execution's structured output (collate candidates, verify kept and dropped, publish placement),
+        // read through the viewer's scope, redacted and capped.
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/output", async (Guid id, Guid executionId, HttpContext http,
+            ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ReadOutputAsync(id, executionId, ct));
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/executions/{executionId:guid}/template-render", async (Guid id, Guid executionId,
             HttpContext http, ReviewReadScope reads, ReviewViewer viewer, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
         {

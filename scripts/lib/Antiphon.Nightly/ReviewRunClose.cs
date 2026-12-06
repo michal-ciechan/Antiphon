@@ -40,8 +40,15 @@ namespace Antiphon.Nightly
         /// <summary>The task token (ANTIPHON_TASK_TOKEN); empty: no token header.</summary>
         public string TaskToken { get; init; } = "";
 
-        /// <summary>The verb, the run id and the flags after the command name; the API and the token come from the CLI.</summary>
-        public static ReviewRunCloseOptions Parse(IReadOnlyList<string> arguments, string api, string taskToken)
+        /// <summary>GitHub #167: the BYOA key (ANTIPHON_API_KEY); empty: no key header.</summary>
+        public string ApiKey { get; init; } = "";
+
+        /// <summary>GitHub #167: the bearer token (ANTIPHON_TOKEN); empty: no Authorization header.</summary>
+        public string BearerToken { get; init; } = "";
+
+        /// <summary>The verb, the run id and the flags after the command name; the API and the tokens come from the CLI.</summary>
+        public static ReviewRunCloseOptions Parse(IReadOnlyList<string> arguments, string api, string taskToken, string apiKey = null,
+            string bearerToken = null)
         {
             var verb = arguments != null && arguments.Count > 0 ? arguments[0] ?? "" : "";
             if (verb != "close") throw new NightlyUsageException("the first argument is the verb: close, not '" + verb + "'");
@@ -57,6 +64,8 @@ namespace Antiphon.Nightly
                 ReasonFile = flags.Value("--reason-file", ""),
                 Api = OperatorApi.Base(api),
                 TaskToken = taskToken ?? "",
+                ApiKey = apiKey ?? "",
+                BearerToken = bearerToken ?? "",
             };
         }
     }
@@ -88,8 +97,7 @@ namespace Antiphon.Nightly
             reason = reason.Trim();
             if (reason.Length > MaxReasonLength) return Refuse(host, "review-run: a close reason is at most " + MaxReasonLength + " characters.");
 
-            var headers = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (!string.IsNullOrWhiteSpace(options.TaskToken)) headers[OperatorApi.TaskTokenHeader] = options.TaskToken;
+            var headers = new ReviewApiAuth { TaskToken = options.TaskToken, ApiKey = options.ApiKey, BearerToken = options.BearerToken }.Headers();
             var body = new JsonObject();
             if (reason.Length > 0) body["reason"] = reason;
             var path = "/api/review-runs/" + options.RunId.ToString("D") + "/close";

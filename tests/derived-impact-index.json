@@ -8779,10 +8779,11 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "ReviewWorkflowOverlayTests",
         "SafeYamlTests",
         "ReviewSummaryDetailsTests",
         "ReviewLiveGitHubTests",
@@ -8794,6 +8795,7 @@
         "ReviewShippedChangesTests",
         "ReviewSummaryDetailsTests",
         "ReviewWorkflowApiTests",
+        "ReviewWorkflowOverlayTests",
         "SafeYamlTests"
       ]
     },
@@ -10973,9 +10975,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "ReviewExecutionSummaryApiTests",
         "ReviewTraceExportApiTests",
@@ -11012,6 +11014,7 @@
         "ReviewExecutionTraceBuilderTests",
         "ReviewFileConventionsTests",
         "ReviewFindingPlacementSchemaTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewModelCacheTests",
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
@@ -26086,6 +26089,7 @@
       "path": "server/Application/Interfaces/IReviewStore.cs",
       "classes": [
         "ReviewEvalVariantSchemaTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewPollingApiTests",
         "ReviewReadScopeTests",
         "ReviewStoreTests",
@@ -26704,6 +26708,7 @@
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewFileConventionsTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewModelRoutingTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPromptInputTests",
@@ -26999,6 +27004,7 @@
       "path": "server/Application/Review/ReviewExecutionArtifactReadService.cs",
       "classes": [
         "ReviewExecutionTraceBuilderTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewTranscriptTraceApiTests"
       ]
     },
@@ -27031,6 +27037,12 @@
       "path": "server/Application/Review/ReviewFileConventions.cs",
       "classes": [
         "ReviewFileConventionsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewFindingPlacementView.cs",
+      "classes": [
+        "ReviewFindingPlacementViewTests"
       ]
     },
     {
@@ -27267,6 +27279,7 @@
       "path": "server/Application/Review/ReviewRoundsPolicy.cs",
       "classes": [
         "ReviewApprovalBarTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewRoundsPolicyTests"
       ]
@@ -27297,6 +27310,7 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewModelCacheManifestTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
@@ -27407,6 +27421,7 @@
     {
       "path": "server/Application/Review/ReviewThreadSync.cs",
       "classes": [
+        "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPollingApiTests",
@@ -34654,6 +34669,7 @@
         "ReviewEndToEndApiTests",
         "ReviewExtensionTests",
         "ReviewFileConventionsTests",
+        "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewPackDiffTests",
         "ReviewPolicyLayeringTests",
@@ -34666,8 +34682,7 @@
         "ReviewSimpleChangeTests",
         "ReviewSizeTests",
         "ReviewVerificationTests",
-        "ReviewVerifyUnitsTests",
-        "ReviewWorkflowOverlayTests"
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
