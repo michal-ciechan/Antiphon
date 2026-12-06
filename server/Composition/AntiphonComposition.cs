@@ -1277,6 +1277,7 @@ internal static class AntiphonComposition
         // its own; the dispatcher (scoped) calls it with the task + session it already loaded.
         builder.Services.AddOptions<DelegateBindRefusalRecoverySettings>();
         builder.Services.AddSingleton<DelegateBindRefusalRecovery>();
+        builder.Services.AddScoped<IDelegateBindRefusalRecoveryStore, DelegateBindRefusalRecoveryStore>();
         // Workspace switcher lookups (repo root / branch / worktree list), TTL-cached.
         builder.Services.AddSingleton<WorkspaceInfoService>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<WorkspaceInfoService>());

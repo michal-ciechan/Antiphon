@@ -8225,7 +8225,7 @@ public sealed partial class AgentTaskDispatcher
             .ToHashSetAsync(ct);
         // CARD-0657: a runner task's work is on the runner; its own done report, as this server
         // received it, is the one evidence here that can name the pushed commit.
-        var heldReport = await DelegateBindRefusalRecovery.ReadHeldDoneReportAsync(_db, task, sessionId, ct);
+        var heldReport = await DelegateBindRefusalRecovery.ReadHeldDoneReportAsync(new DelegateBindRefusalRecoveryStore(_db), task, sessionId, ct);
         var scan = await _bindRefusalRecovery.TryFindAsync(task, session, knownSessionIds, ct, heldReport);
         if (scan.Recovery is { } evidence)
         {
