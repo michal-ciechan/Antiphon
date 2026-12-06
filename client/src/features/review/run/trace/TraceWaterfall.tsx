@@ -6,11 +6,12 @@ import { useAgentTask } from '../../../../api/agentTasks'
 import { getApiErrorMessage } from '../../../../api/client'
 import { traceViewerHref, type ReviewTraceDocument } from '../../../../api/reviewTrace'
 import { SessionTranscriptPanel } from '../../../agents/SessionTranscriptPanel'
+import { formatInputTokens } from '../../../trace-viewer/traceFormat'
 import { fmtCost, fmtCostExact, fmtTokens } from '../../reviewFormat'
 import { buildTraceTree, fmtLatency, parentSpanIds, TRACE_ROW_PAGE, visibleRows, type TraceRow, type TraceTaskRef } from './traceModel'
 
 const LABEL_W = 300
-const METRICS_W = 230
+const METRICS_W = 320
 const INDENT = 14
 
 const STATUS_COLOR: Record<TraceRow['status'], string> = {
@@ -23,27 +24,62 @@ function barColor(row: TraceRow): string {
   return row.inProgress && row.status === 'unset' ? 'var(--mantine-color-blue-5)' : STATUS_COLOR[row.status]
 }
 
+function hasTokens(row: TraceRow): boolean {
+  return row.inputTokens !== null || row.outputTokens !== null || row.cacheReadTokens !== null || row.cacheCreationTokens !== null
+}
+
+/** GitHub #166: a cache hit that reports no tokens and no cost shows the cache-hit label instead of its zeros. */
+function zeroCacheHit(row: TraceRow): boolean {
+  return row.cacheHit && !row.inputTokens && !row.outputTokens && !row.cacheReadTokens && !row.cacheCreationTokens && !row.costUsd
+}
+
+function cacheHitText(row: TraceRow): string {
+  const parts = ['cache hit']
+  if (row.cacheSavedUsd !== null && row.cacheSavedUsd > 0) parts.push(`saved ${fmtCost(row.cacheSavedUsd)}`)
+  if (row.cacheOriginRunId) parts.push(`from run ${row.cacheOriginRunId.slice(0, 8)}`)
+  return parts.join(' · ')
+}
+
 function barTitle(row: TraceRow): string {
   const parts = [row.span.name, `${fmtLatency(row.latencyMs)} (${row.span.startTime} → ${row.span.endTime})`, `status ${row.status}`]
   if (row.span.status?.message) parts.push(row.span.status.message)
   if (row.model) parts.push(`model ${row.model}`)
-  if (row.inputTokens !== null || row.outputTokens !== null) parts.push(`tokens ${row.inputTokens ?? 0} in / ${row.outputTokens ?? 0} out`)
+  if (hasTokens(row))
+    parts.push(`tokens ${formatInputTokens(row.inputTokens, row.cacheReadTokens, row.cacheCreationTokens)} in / ${row.outputTokens ?? 0} out`)
   if (row.costUsd !== null) parts.push(`cost ${fmtCostExact(row.costUsd)}`)
+  else if (row.turnCostUsd !== null) parts.push(`estimated cost ${fmtCostExact(row.turnCostUsd)} (price table)`)
+  if (row.cacheHit) parts.push(cacheHitText(row))
   return parts.join('\n')
 }
 
 function Metrics({ row }: { row: TraceRow }) {
-  const tokens = row.inputTokens !== null || row.outputTokens !== null
+  const hitOnly = zeroCacheHit(row)
+  const tokens = !hitOnly && hasTokens(row)
   return (
     <Group gap={8} wrap="nowrap" justify="flex-end" w={METRICS_W} style={{ flexShrink: 0 }}>
-      {tokens && (
-        <Text size="xs" c="dimmed" ff="monospace" data-testid="trace-tokens" title="input / output tokens">
-          {fmtTokens(row.inputTokens ?? 0)}/{fmtTokens(row.outputTokens ?? 0)}
+      {hitOnly && (
+        <Text size="xs" c="teal" ff="monospace" data-testid="trace-cache-hit" title={row.cacheOriginRunId ? `made in run ${row.cacheOriginRunId}` : undefined}>
+          {cacheHitText(row)}
         </Text>
       )}
-      {row.costUsd !== null && (
+      {tokens && (
+        <Text size="xs" c="dimmed" ff="monospace" data-testid="trace-tokens" title="input (uncached + cache read + cache write) / output tokens">
+          {formatInputTokens(row.inputTokens, row.cacheReadTokens, row.cacheCreationTokens)}/{fmtTokens(row.outputTokens ?? 0)}
+        </Text>
+      )}
+      {!hitOnly && row.costUsd !== null && (
         <Text size="xs" ff="monospace" data-testid="trace-cost" title={fmtCostExact(row.costUsd)}>
           {fmtCost(row.costUsd)}
+        </Text>
+      )}
+      {row.costUsd === null && row.turnCostUsd !== null && (
+        <Text size="xs" c="dimmed" ff="monospace" data-testid="trace-cost" title={`estimated from the price table: ${fmtCostExact(row.turnCostUsd)}`}>
+          ~{fmtCost(row.turnCostUsd)}
+        </Text>
+      )}
+      {row.costUsd === null && row.turnCostUsd === null && row.turnCostSource === 'unpriced' && (
+        <Text size="xs" c="dimmed" data-testid="trace-cost" title="No Review:Providers price row prices this model">
+          no price
         </Text>
       )}
       <Text size="xs" ff="monospace" data-testid="trace-latency" style={{ minWidth: 52, textAlign: 'right' }}>

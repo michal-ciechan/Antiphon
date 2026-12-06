@@ -45,9 +45,14 @@ public sealed record ReviewTrace(Guid RunId, string TraceId, DateTime ExportedAt
 /// iterations, node executions, gates) through the viewer's read scope, so it needs no new storage.
 /// </summary>
 /// <remarks>GitHub #131: provider aliases resolve against today's decision and completion provider settings.</remarks>
+/// <remarks>
+/// GitHub #166: transcript turns are priced from the price table (<paramref name="review"/>), and a model-cache hit names the
+/// run its answer came from (<paramref name="caches"/>, through the viewer's read scope); without either they are left out.
+/// </remarks>
 public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope reads, ReviewViewer viewer, TimeProvider time,
     IOptions<ReviewDecisionSettings> decisions, IOptions<ReviewCompletionSettings> completions,
-    ReviewExecutionArtifactReadService? artifacts = null)
+    ReviewExecutionArtifactReadService? artifacts = null, IOptions<ReviewSettings>? review = null,
+    ReviewModelCacheReadService? caches = null)
 {
     public const string Otlp = "otlp";
     public const string Jsonl = "jsonl";
@@ -102,6 +107,11 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
                 spans.AddRange(await OneShotTranscriptsAsync(run, trace, now, providers, options, ct));
             trace = trace with { Spans = TranscriptTraceFinisher.FinishRunTrace(spans, options) };
         }
+        // GitHub #166: each transcript turn's estimated cost, and where each model-cache hit's answer was made.
+        var priced = ReviewTraceCosts.PriceTurns(trace.Spans, review?.Value.Providers);
+        if (caches is not null && ReviewTraceCosts.CacheHitKeys(priced) is { Count: > 0 } keys)
+            priced = ReviewTraceCosts.WithCacheOrigins(priced, await caches.OriginsAsync(keys, ct));
+        trace = trace with { Spans = priced };
         return chosen == Otlp
             ? new ReviewTraceDocument(ReviewTraceWriter.ToOtlpJson(trace), "application/json", $"review-run-{runId:N}.otlp.json")
             : new ReviewTraceDocument(ReviewTraceWriter.ToJsonLines(trace), "application/x-ndjson", $"review-run-{runId:N}.jsonl");
@@ -216,7 +226,38 @@ public static partial class ReviewTraceMapper
         }
 
         spans.Insert(0, RootSpan(run, rootId, runStart, runEnd, finished, nodes));
-        return new ReviewTrace(run.Id, ReviewTraceIds.TraceId(run.Id), now, spans);
+        // GitHub #166: the root and every parent roll up their children's costs, so the root equals the run's cost.
+        return new ReviewTrace(run.Id, ReviewTraceIds.TraceId(run.Id), now, ReviewTraceCosts.RollUp(spans, rootId));
+    }
+
+    /// <summary>
+    /// GitHub #166: the models the run's executions used, the costliest first (then by name), from the stored executions and
+    /// their chain calls only, so the list is the same whether reviewer sessions are exported or not.
+    /// </summary>
+    internal static string[] ModelsByCost(IEnumerable<ReviewNodeExecution> nodes)
+    {
+        var totals = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        void Add(string? model, decimal cost)
+        {
+            if (string.IsNullOrWhiteSpace(model))
+                return;
+            totals[model] = totals.GetValueOrDefault(model) + cost;
+        }
+
+        foreach (var node in nodes)
+        {
+            var (calls, _) = StoredCalls(node);
+            if (calls.Count == 0)
+            {
+                Add(node.Model, node.CostUsd);
+                continue;
+            }
+            foreach (var call in calls)
+                Add(call.Model ?? call.Provider, call.CostUsd);
+            if (node.CostUsd - calls.Sum(c => c.CostUsd) is > 0m and var rest)
+                Add(node.Model ?? calls[^1].Model ?? calls[^1].Provider, rest);
+        }
+        return totals.OrderByDescending(t => t.Value).ThenBy(t => t.Key, StringComparer.Ordinal).Select(t => t.Key).ToArray();
     }
 
     private static ReviewTraceSpan RootSpan(ReviewRun run, string rootId, DateTime start, DateTime end, bool finished,
@@ -236,11 +277,14 @@ public static partial class ReviewTraceMapper
             new("antiphon.run.dry_run", run.DryRun),
             new("antiphon.run.open", !finished),
             new("antiphon.workflow.name", run.WorkflowName),
-            // Roll-ups for the run row; never gen_ai.usage.* here, or a backend that sums the tree counts twice.
-            new("antiphon.cost_usd", (double)run.CostUsd),
+            // Roll-ups for the run row; never gen_ai.usage.* here, or a backend that sums the tree counts twice. GitHub #166: the
+            // cost (antiphon.cost_usd) is rolled up from the spans below once the trace is built.
             new("antiphon.usage.input_tokens", nodes.Sum(n => n.InputTokens)),
             new("antiphon.usage.output_tokens", nodes.Sum(n => n.OutputTokens)),
         };
+        // GitHub #166: every model the run used, the costliest first; the same with reviewer sessions on or off.
+        if (ModelsByCost(nodes) is { Length: > 0 } models)
+            attributes.Add(new(ReviewTraceCosts.ModelsKey, models));
         attributes.AddRange(Optional("antiphon.workflow.revision_id", run.WorkflowRevisionId?.ToString()));
         attributes.AddRange(Optional("antiphon.workflow.hash", run.WorkflowHash));
         attributes.AddRange(Optional("antiphon.run.cli_profile", run.CliProfile));
@@ -387,6 +431,8 @@ public static partial class ReviewTraceMapper
         // is real. A call that recorded its start inside the node's span starts there ("recorded"); otherwise start offsets
         // are reconstructed back to back from the node's start ("derived").
         var cursor = start;
+        // GitHub #166: on a model-cache hit, the calls that cost nothing were served from the cache; each says so, with its share of the saving.
+        var served = node.CacheStatus == ReviewModelCacheOutcome.Hit ? calls.Count(Served) : 0;
         for (var index = 0; index < calls.Count; index++)
         {
             var call = calls[index];
@@ -414,6 +460,12 @@ public static partial class ReviewTraceMapper
                 callAttributes.Add(new("antiphon.call.question_count", (long)call.QuestionCount));
             }
             callAttributes.AddRange(Usage(providers, call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis));
+            if (served > 0 && Served(call))
+            {
+                callAttributes.Add(new(ReviewTraceCosts.CacheStatusKey, ReviewModelCacheOutcome.Hit));
+                callAttributes.AddRange(Optional(ReviewTraceCosts.CacheKeyKey, node.CacheKey));
+                callAttributes.Add(new("antiphon.cache.saved_usd", (double)(node.CacheSavedUsd / served)));
+            }
             yield return new ReviewTraceSpan(ReviewTraceIds.Call(runId, node.Id, index), id, $"chat {call.Model ?? call.Provider}", KindClient,
                 callStart, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome, callAttributes, []);
             cursor = Max(cursor, callEnd);
@@ -455,6 +507,8 @@ public static partial class ReviewTraceMapper
         return (calls.Select(c => new TraceCall(c.Provider, c.Outcome, c.Model, c.InputTokens, c.OutputTokens, c.CostUsd, c.CostBasis,
             c.LatencyMs, c.Chain ?? "", c.Entry, c.Transport, c.Questions, c.QuestionCount, c.StartedAt)).ToList(), calls.Count > 0 ? omitted : 0);
     }
+
+    private static bool Served(TraceCall call) => call.CostUsd == 0m && call.InputTokens == 0 && call.OutputTokens == 0;
 
     private static bool IsModelCall(ReviewNodeExecution node) =>
         node.Kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt

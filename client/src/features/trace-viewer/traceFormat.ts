@@ -34,11 +34,53 @@ export function formatCost(usd: number): string {
   return `$${usd.toFixed(usd < 1 ? 3 : 2)}`
 }
 
-/** "12.3k in / 450 out" or null when the span reports no tokens. */
+/**
+ * GitHub #166: a call's input as `uncached + cache read + cache write` ("2 + 2.4k read + 10.9k write"); a cache part that
+ * is absent or zero is left out, so a call without prompt caching reads as before ("12.3k").
+ */
+export function formatInputTokens(input: number | null, cacheRead: number | null, cacheWrite: number | null): string {
+  const parts = [formatTokens(input ?? 0)]
+  if (cacheRead !== null && cacheRead > 0) parts.push(`${formatTokens(cacheRead)} read`)
+  if (cacheWrite !== null && cacheWrite > 0) parts.push(`${formatTokens(cacheWrite)} write`)
+  return parts.join(' + ')
+}
+
+/** "12.3k in / 450 out" (with the cache parts, GitHub #166) or null when the span reports no tokens. */
 export function formatSpanTokens(span: TranscriptSpan): string | null {
-  const { inputTokens, outputTokens } = span.metadata
-  if (inputTokens === null && outputTokens === null) return null
-  return `${formatTokens(inputTokens ?? 0)} in / ${formatTokens(outputTokens ?? 0)} out`
+  const { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = span.metadata
+  if (inputTokens === null && outputTokens === null && cacheReadTokens === null && cacheCreationTokens === null) return null
+  return `${formatInputTokens(inputTokens, cacheReadTokens, cacheCreationTokens)} in / ${formatTokens(outputTokens ?? 0)} out`
+}
+
+/**
+ * GitHub #166: what a span's cost reads as: its own or rolled-up cost; else a turn's price-table estimate (`~$0.069`);
+ * else "no price" for a turn no price row covers; null when the span has no cost at all.
+ */
+export function spanCostLabel(meta: TranscriptSpan['metadata']): { text: string; title: string } | null {
+  if (meta.costUsd !== null) return { text: formatCost(meta.costUsd), title: `cost $${meta.costUsd}` }
+  if (meta.turnCostUsd !== null)
+    return {
+      text: `~${formatCost(meta.turnCostUsd)}`,
+      title: `estimated from the price table${meta.turnPrice ? ` (${meta.turnPrice})` : ''}: $${meta.turnCostUsd}`,
+    }
+  if (meta.turnCostSource === 'unpriced') return { text: 'no price', title: 'No Review:Providers price row prices this model' }
+  return null
+}
+
+/** GitHub #166 / #136: "cache hit · saved $0.210 · from run 1a2b3c4d" for a span answered from the model cache, else null. */
+export function cacheHitLabel(meta: TranscriptSpan['metadata']): string | null {
+  if (!meta.cacheHit) return null
+  const parts = ['cache hit']
+  if (meta.cacheSavedUsd !== null && meta.cacheSavedUsd > 0) parts.push(`saved ${formatCost(meta.cacheSavedUsd)}`)
+  if (meta.cacheOriginRunId) parts.push(`from run ${meta.cacheOriginRunId.slice(0, 8)}`)
+  return parts.join(' · ')
+}
+
+/** A cache hit that reports no tokens and no cost: its zeros are not drawn, the cache-hit label says what happened. */
+export function hidesZeroUsage(meta: TranscriptSpan['metadata']): boolean {
+  return meta.cacheHit
+    && !meta.inputTokens && !meta.outputTokens && !meta.cacheReadTokens && !meta.cacheCreationTokens
+    && !meta.costUsd
 }
 
 export function spanDurationMs(span: Pick<TranscriptSpan, 'startTime' | 'endTime'>): number {

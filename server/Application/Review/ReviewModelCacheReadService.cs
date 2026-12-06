@@ -129,6 +129,34 @@ public sealed class ReviewModelCacheReadService(AppDbContext db, IReviewStore st
             row.CacheSavedUsd, reason, lookup?.Manifest ?? [], differences, nearest, origin, stored?.Lookups ?? [], stored?.LookupsOmitted ?? 0);
     }
 
+    /// <summary>
+    /// GitHub #166: the origins of several cache entries at once (the run trace's hits), keyed by cache key: the entry's date
+    /// and hits, and the run, execution, node, item and iteration it was made in when that run is in the viewer's scope. A
+    /// key with no stored entry is left out. The origin execution is not read; its node, item and iteration are the stamped ones.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, ReviewModelCacheOriginDto>> OriginsAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var result = new Dictionary<string, ReviewModelCacheOriginDto>(StringComparer.Ordinal);
+        if (keys.Count == 0)
+            return result;
+        var scope = reads.ScopeFor(viewer);
+        var entries = await db.ReviewModelCacheEntries.AsNoTracking().Where(e => keys.Contains(e.Key))
+            .Select(e => new { e.Key, e.CreatedAt, e.Hits, e.Response })
+            .ToListAsync(ct);
+        var visible = new Dictionary<Guid, bool>();
+        foreach (var entry in entries)
+        {
+            var (_, made) = ReviewModelCacheRecord.ReadEntry(entry.Response);
+            var shown = false;
+            if (made is not null && !visible.TryGetValue(made.RunId, out shown))
+                visible[made.RunId] = shown = await store.RunVisibleAsync(scope, made.RunId, ct);
+            result[entry.Key] = shown
+                ? new ReviewModelCacheOriginDto(entry.CreatedAt, entry.Hits, made!.RunId, made.ExecutionId, made.NodeId, made.ItemKey, made.Iteration, null)
+                : new ReviewModelCacheOriginDto(entry.CreatedAt, entry.Hits, null, null, null, null, null, null);
+        }
+        return result;
+    }
+
     /// <summary>The entry a hit was served from, with its origin execution when its run is in the viewer's scope.</summary>
     private async Task<ReviewModelCacheOriginDto?> OriginAsync(ReviewRunScope scope, string key, CancellationToken ct)
     {

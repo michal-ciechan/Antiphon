@@ -35,7 +35,19 @@ export interface TraceRow {
   latencyMs: number
   inputTokens: number | null
   outputTokens: number | null
+  /** GitHub #166: a call's prompt-cache reads and writes, beside its uncached input. */
+  cacheReadTokens: number | null
+  cacheCreationTokens: number | null
+  /** The span's own cost, else the server's roll-up of the spans below it. */
   costUsd: number | null
+  /** GitHub #166: a transcript turn's price-table estimate (`antiphon.turn.cost_usd`). */
+  turnCostUsd: number | null
+  /** GitHub #166: `unpriced` when no price row priced the turn. */
+  turnCostSource: string | null
+  /** GitHub #166 / #136: a model-cache hit, with the saving and the run its answer was made in. */
+  cacheHit: boolean
+  cacheSavedUsd: number | null
+  cacheOriginRunId: string | null
   model: string | null
   status: TraceStatus
   inProgress: boolean
@@ -67,6 +79,10 @@ function stringAttr(attributes: Record<string, TraceAttributeValue>, ...keys: st
     if (typeof value === 'string' && value) return value
   }
   return null
+}
+
+function firstOf(value: TraceAttributeValue | undefined): string | null {
+  return Array.isArray(value) && value.length > 0 && value[0] ? value[0] : null
 }
 
 /**
@@ -130,8 +146,17 @@ function row(tree: TraceTree, node: TraceNode, depth: number): TraceRow {
     // leaves carry gen_ai.usage.*; the run row carries only the antiphon.* roll-ups (so a backend does not sum twice)
     inputTokens: numberAttr(a, 'gen_ai.usage.input_tokens', 'antiphon.usage.input_tokens'),
     outputTokens: numberAttr(a, 'gen_ai.usage.output_tokens', 'antiphon.usage.output_tokens'),
+    cacheReadTokens: numberAttr(a, 'gen_ai.usage.cache_read.input_tokens'),
+    cacheCreationTokens: numberAttr(a, 'gen_ai.usage.cache_creation.input_tokens'),
+    // GitHub #166: the run row's cost is the server's roll-up of every execution (reviewers included)
     costUsd: numberAttr(a, 'gen_ai.usage.cost', 'antiphon.cost_usd'),
-    model: stringAttr(a, 'gen_ai.response.model', 'gen_ai.request.model'),
+    turnCostUsd: numberAttr(a, 'antiphon.turn.cost_usd'),
+    turnCostSource: stringAttr(a, 'antiphon.turn.cost_source'),
+    cacheHit: a['antiphon.cache.status'] === 'hit',
+    cacheSavedUsd: numberAttr(a, 'antiphon.cache.saved_usd'),
+    cacheOriginRunId: stringAttr(a, 'antiphon.cache.origin.run_id'),
+    // GitHub #166: the run row names its costliest model (`antiphon.models`, the same with sessions on or off)
+    model: stringAttr(a, 'gen_ai.response.model', 'gen_ai.request.model') ?? firstOf(a['antiphon.models']),
     status: code === 'ok' ? 'ok' : code === 'error' ? 'error' : 'unset',
     inProgress: a['antiphon.in_progress'] === true || a['antiphon.run.open'] === true,
     tasks: taskRefs(span),

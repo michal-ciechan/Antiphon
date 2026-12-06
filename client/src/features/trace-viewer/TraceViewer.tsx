@@ -9,7 +9,7 @@
  * (model, tokens, cost, duration, exit code, errors, compactions, truncation), an errors-only filter, and the content
  * toggle: content is off by default and the caller refetches with `content=true` when it is turned on.
  */
-import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { useMemo, useState, type ReactNode } from 'react'
 import { TbAlertTriangle, TbFold, TbScissors, TbSearch } from 'react-icons/tb'
 import { ApiError, getApiErrorMessage } from '../../api/client'
@@ -32,9 +32,15 @@ function SummaryBar({ summary }: { summary: TraceSummary }) {
   return (
     <Group gap="xs" wrap="wrap" data-testid="trace-summary">
       {summary.model && (
-        <Badge size="sm" variant="light" color="blue" tt="none">
-          {summary.model}
-        </Badge>
+        <Tooltip
+          label={summary.models.length > 1 ? `Models used, costliest first: ${summary.models.join(', ')}` : summary.model}
+          disabled={summary.models.length <= 1}
+        >
+          <Badge size="sm" variant="light" color="blue" tt="none" data-testid="trace-summary-model">
+            {summary.model}
+            {summary.models.length > 1 ? ` +${summary.models.length - 1}` : ''}
+          </Badge>
+        </Tooltip>
       )}
       {tokens && (
         <Text size="xs">

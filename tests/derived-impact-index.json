@@ -3316,12 +3316,13 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
         "ReviewPolicyLayeringTests",
         "ReviewRoutedGroupingTests",
+        "ReviewTraceCostTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
@@ -3330,6 +3331,7 @@
       "owedClasses": [
         "ReviewPolicyLayeringTests",
         "ReviewRoutedGroupingTests",
+        "ReviewTraceCostTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
@@ -10971,18 +10973,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 80,
+      "classes": 81,
       "reason": "cap",
-      "owed": 55,
+      "owed": 56,
       "first": [
+        "ReviewExecutionSummaryApiTests",
         "ReviewTraceExportApiTests",
         "ReviewExecutionTraceBuilderTests",
         "ReviewNodeCostSourceSchemaTests",
         "ReviewNodePromptCacheSchemaTests",
         "ByoaKeyApiTests",
         "ReviewCallCapTests",
-        "ReviewCallCapWorkflowTests",
-        "ReviewCredentialProfileSchemaTests"
+        "ReviewCallCapWorkflowTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
@@ -11006,6 +11008,7 @@
         "ReviewCrossCheckDedupeTests",
         "ReviewDryRunStatusParseTests",
         "ReviewEvalVariantSchemaTests",
+        "ReviewExecutionSummaryApiTests",
         "ReviewExecutionTraceBuilderTests",
         "ReviewFileConventionsTests",
         "ReviewFindingPlacementSchemaTests",
@@ -11271,9 +11274,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
         "ReviewLoopTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -11369,6 +11372,7 @@
         "ReviewReplyDispatcherPostgresTests",
         "ReviewReplyDispatcherTests",
         "ReviewSignInApiTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests",
@@ -16451,9 +16455,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 486,
+      "classes": 487,
       "reason": "cap",
-      "owed": 461,
+      "owed": 462,
       "first": [
         "HerdrRunnerSessionTests",
         "C0824WorkspaceSlotCustodyTests",
@@ -16798,6 +16802,7 @@
         "ReviewReplyDispatcherPostgresTests",
         "ReviewReplyDispatcherTests",
         "ReviewSignInApiTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests",
@@ -26016,6 +26021,7 @@
         "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
+        "ReviewTraceCostTests",
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -26083,6 +26089,7 @@
         "ReviewPollingApiTests",
         "ReviewReadScopeTests",
         "ReviewStoreTests",
+        "ReviewTraceCostTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerStoreTests",
         "SessionTranscriptTraceServiceUnitTests"
@@ -26591,6 +26598,7 @@
         "ReviewCostSummaryTests",
         "ReviewFixVerifierTests",
         "ReviewModelCacheTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -26702,6 +26710,7 @@
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewRoutedGroupingTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
@@ -26792,6 +26801,7 @@
         "DecisionChainTests",
         "NodeDecisionCallsTests",
         "ReviewCostSummaryTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportTests"
       ]
     },
@@ -27109,11 +27119,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewModelCacheReadService.cs",
+      "classes": [
+        "ReviewTraceCostTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewModelPricing.cs",
       "classes": [
         "ClaudeCliTransportTests",
         "ReviewCliProfileTests",
-        "ReviewModelPricingTests"
+        "ReviewModelPricingTests",
+        "ReviewTraceCostTests"
       ]
     },
     {
@@ -27140,6 +27157,7 @@
       "classes": [
         "ReviewExecutionArtifactApiTests",
         "ReviewSignInApiTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceExportTests",
         "ReviewTraceSessionSpansTests",
@@ -27396,6 +27414,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTraceCosts.cs",
+      "classes": [
+        "ReviewTraceCostTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTraceDiff.cs",
       "classes": [
         "ReviewEvalVariantTests",
@@ -27407,6 +27431,7 @@
       "classes": [
         "ReviewEvalVariantTests",
         "ReviewExecutionTraceBuilderTests",
+        "ReviewTraceCostTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
@@ -27444,6 +27469,7 @@
       "classes": [
         "ReviewEvalVariantTests",
         "ReviewExecutionTraceBuilderTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTracePropagationTests",
@@ -27623,6 +27649,7 @@
     {
       "path": "server/Application/Review/TranscriptTrace/TranscriptTraceFinisher.cs",
       "classes": [
+        "ReviewTraceCostTests",
         "TranscriptTraceAdapterTests",
         "TranscriptTraceContentTests"
       ]
@@ -27631,6 +27658,7 @@
       "path": "server/Application/Review/TranscriptTrace/TranscriptTraceModel.cs",
       "classes": [
         "ReviewExecutionTraceBuilderTests",
+        "ReviewTraceCostTests",
         "ReviewTranscriptTraceApiTests",
         "TranscriptTraceAdapterTests",
         "TranscriptTraceContentTests"
@@ -34664,7 +34692,8 @@
       "path": "server/Application/Settings/ReviewProviderPriceSettings.cs",
       "classes": [
         "ReviewModelPricingTests",
-        "ReviewRoutedGroupingTests"
+        "ReviewRoutedGroupingTests",
+        "ReviewTraceCostTests"
       ]
     },
     {
@@ -36577,7 +36606,6 @@
         "ReviewEndToEndApiTests",
         "ReviewEvalVariantTests",
         "ReviewExecutionArtifactApiTests",
-        "ReviewExecutionSummaryApiTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewModelCacheApiTests",
@@ -36589,6 +36617,7 @@
         "ReviewSignInApiTests",
         "ReviewStoreTests",
         "ReviewThreadRulesTests",
+        "ReviewTraceCostTests",
         "ReviewTraceExportTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTracePropagationTests",

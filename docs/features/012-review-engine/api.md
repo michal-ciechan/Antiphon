@@ -655,6 +655,23 @@ reported cost). The attempt's `antiphon.usage.*` are the transcript's own totals
 `result` event (`antiphon.usage.source: result`), else the sum of its calls. The session root's
 `antiphon.usage.*` are the sum of its `chat` spans.
 
+**Run trace cost roll-up (GitHub #166).** In the run trace (`GET /api/review-runs/{id}/trace`), every
+span with no cost of its own gets `antiphon.cost_usd`: the sum of its children's costs, each child's
+own `gen_ai.usage.cost` or `antiphon.cost_usd`, else its own roll-up. A span with a cost of its own
+(a reviewer's `invoke_agent`) is never summed below, so a nested sub-agent and the transcript turns
+are not counted again; the run root equals the sum of the run's execution costs (the run header's
+cost). The root also carries `antiphon.models` (string array): every model the executions and their
+stored chain calls used, the costliest first, the same with `sessions` on or off. A transcript turn
+(a `chat` span with tokens and no cost of its own) gets `antiphon.turn.cost_usd`,
+`antiphon.turn.cost_source: price-table` and `antiphon.turn.price` (`provider:model`) when a
+`Review:Providers:<provider>:Prices` row prices it (the provider is the turn's or the nearest
+ancestor's `antiphon.provider.alias`, the row the turn's model's, else the reviewer's requested
+model's, else `*`), else `antiphon.turn.cost_source: unpriced`; the estimate never uses the
+`gen_ai.usage.cost`/`antiphon.cost_usd` keys. A model-cache hit's chain calls that cost nothing carry
+`antiphon.cache.status: hit`, `antiphon.cache.key` and their share of `antiphon.cache.saved_usd`;
+every hit span also gets `antiphon.cache.cached_at` and, when the viewer can read the run the answer
+was made in, `antiphon.cache.origin.run_id`/`node_id`/`item`/`iteration` (GitHub #136).
+
 **Status and error roll-up.** A failed tool call (`is_error`, a non-zero `exit_code`, a Codex or
 Grok `failed` status) is `ERROR` with `error.type: tool_error`; an API error is a `chat` span `ERROR`
 with `error.type` (`api_error` or the recorded class); a failed attempt is `ERROR` with

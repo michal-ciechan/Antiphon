@@ -11,12 +11,14 @@
 import { Badge, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useRef, type KeyboardEvent } from 'react'
-import { TbAlertTriangle, TbBrain, TbChevronDown, TbChevronRight, TbFold, TbScissors } from 'react-icons/tb'
+import { TbAlertTriangle, TbBolt, TbBrain, TbChevronDown, TbChevronRight, TbDatabase, TbFold, TbScissors } from 'react-icons/tb'
 import {
-  formatCost,
+  cacheHitLabel,
   formatDuration,
   formatSpanTokens,
+  hidesZeroUsage,
   SPAN_KIND_META,
+  spanCostLabel,
   spanDurationMs,
   timelinePlacement,
   TRACE_INDENT,
@@ -27,7 +29,11 @@ import type { TraceRow, TranscriptSpan } from './traceModel'
 
 function SpanBadges({ span }: { span: TranscriptSpan }) {
   const meta = span.metadata
-  const tokens = formatSpanTokens(span)
+  // GitHub #166: a cache hit's zeros are replaced by what the cache saved and where the answer came from.
+  const hideUsage = hidesZeroUsage(meta)
+  const tokens = hideUsage ? null : formatSpanTokens(span)
+  const cost = hideUsage ? null : spanCostLabel(meta)
+  const cacheHit = cacheHitLabel(meta)
   const compactions = meta.compactions.filter((event) => event.name === 'antiphon.compaction').length
   const truncated = meta.contentTruncated || meta.contentOmitted || meta.traceTruncated || meta.transcriptTruncated
   return (
@@ -36,14 +42,29 @@ function SpanBadges({ span }: { span: TranscriptSpan }) {
         {meta.subagent ? 'Sub-agent' : SPAN_KIND_META[meta.kind].label}
       </Badge>
       {tokens && (
-        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }} data-testid="span-tokens">
           {tokens}
         </Text>
       )}
-      {meta.costUsd !== null && (
-        <Text size="xs" c="dimmed">
-          {formatCost(meta.costUsd)}
+      {cost && (
+        <Text size="xs" c={meta.costRank !== null ? 'warning.6' : 'dimmed'} fw={meta.costRank !== null ? 600 : undefined} title={cost.title}
+          style={{ whiteSpace: 'nowrap' }} data-testid="span-cost">
+          {cost.text}
         </Text>
+      )}
+      {meta.costRank !== null && (
+        <Tooltip label={`The ${meta.costRank === 1 ? 'costliest' : `#${meta.costRank} costliest`} turn of this trace`}>
+          <Badge size="xs" color="warning" variant="light" leftSection={<TbBolt size={10} />} data-testid="span-cost-rank">
+            #{meta.costRank} cost
+          </Badge>
+        </Tooltip>
+      )}
+      {cacheHit && (
+        <Badge size="xs" color="teal" variant="light" tt="none" leftSection={<TbDatabase size={10} />}
+          title={meta.cacheOriginRunId ? `answered from the model cache; made in run ${meta.cacheOriginRunId}` : 'answered from the model cache'}
+          data-testid="span-cache-hit">
+          {cacheHit}
+        </Badge>
       )}
       {(meta.thinkingText || (meta.thinkingChars ?? 0) > 0) && (
         <Badge size="xs" color="gray" variant="outline" leftSection={<TbBrain size={10} />}>

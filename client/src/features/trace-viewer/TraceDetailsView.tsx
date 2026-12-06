@@ -15,14 +15,16 @@ import { useState } from 'react'
 import { TbAlertTriangle, TbCheck, TbCopy } from 'react-icons/tb'
 import {
   attrText,
+  cacheHitLabel,
   CONTENT_ATTRIBUTE_KEYS,
   EVENT_LABELS,
   EVENT_TEXT_KEYS,
-  formatCost,
   formatDuration,
   formatSpanTokens,
+  hidesZeroUsage,
   prettyJson,
   SPAN_KIND_META,
+  spanCostLabel,
   spanDurationMs,
   TRUNCATION_MARKER,
 } from './traceFormat'
@@ -230,7 +232,10 @@ function AttributesTab({ span }: { span: TranscriptSpan }) {
 
 function DetailsHeader({ span }: { span: TranscriptSpan }) {
   const meta = span.metadata
-  const tokens = formatSpanTokens(span)
+  const hideUsage = hidesZeroUsage(meta)
+  const tokens = hideUsage ? null : formatSpanTokens(span)
+  const cost = hideUsage ? null : spanCostLabel(meta)
+  const cacheHit = cacheHitLabel(meta)
   return (
     <Group gap={6} wrap="wrap">
       <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
@@ -254,9 +259,14 @@ function DetailsHeader({ span }: { span: TranscriptSpan }) {
           {tokens}
         </Text>
       )}
-      {meta.costUsd !== null && (
-        <Text size="xs" c="dimmed">
-          {formatCost(meta.costUsd)}
+      {cost && (
+        <Text size="xs" c="dimmed" title={cost.title}>
+          {cost.text}
+        </Text>
+      )}
+      {cacheHit && (
+        <Text size="xs" c="teal" title={meta.cacheOriginRunId ? `made in run ${meta.cacheOriginRunId}` : undefined}>
+          {cacheHit}
         </Text>
       )}
       <Text size="xs" c="dimmed">
