@@ -34,7 +34,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' is not configured.");
         // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them; past its
         // spend cap the call is refused before anything is sent.
-        var credential = ReviewCredentialHttp.For(options.ProviderId, provider.ApiKey, provider.BaseUrl);
+        var credential = ReviewCredentialHttp.For(options.ProviderId, provider.ApiKey, provider.BaseUrl, provider.ApiKeyConfigKey);
         if (credential.Refusal is { } refusal)
             throw new DecisionProviderException(DecisionFailureKind.Rejected, refusal) { PublicDiagnostic = refusal };
         var endpoint = Endpoint(provider.Dialect, credential.BaseUrl)

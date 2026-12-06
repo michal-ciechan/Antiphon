@@ -70,10 +70,12 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         ReviewChildProcess.Outcome outcome;
         var native = request.CaptureNativeEventLineAsync is { } sink
             ? new ReviewOneShotNativeTranscript(profile.Name, adapter.Environment, sink) : null;
+        // GitHub #158: the profile's key is read at launch and set in the child's environment; the process keeps it to the end.
+        var credential = ReviewCredentialEnvironment.ForLaunch(profile);
         try
         {
             outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
-                request.Timeout, LaunchEnvironment(adapter, request, ReviewCredentialEnvironment.ForCurrent(profile)), ct,
+                request.Timeout, LaunchEnvironment(adapter, request, credential.Environment), ct,
                 native is null ? request.CaptureEventLineAsync : CaptureEventAsync);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
@@ -102,7 +104,10 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         logger.LogInformation("{Cli} {Model} answered in {Elapsed:0.0}s as {ResolvedModel} ({InputTokens} in, {OutputTokens} out, ${Cost})",
             profile.Label, request.Model, Stopwatch.GetElapsedTime(started).TotalSeconds, result.Model, result.InputTokens, result.OutputTokens,
             result.CostUsd);
-        return result with { CliName = profile.Name, CliVersion = await VersionAsync(command, adapter, ct) };
+        return result with
+        {
+            CliName = profile.Name, CliVersion = await VersionAsync(command, adapter, ct), CredentialFingerprint = credential.Fingerprint,
+        };
 
         async Task CaptureEventAsync(string line)
         {

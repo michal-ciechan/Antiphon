@@ -100,7 +100,11 @@ public sealed record ReviewAgentUsage(
     string CostBasis,
     string? CliName = null,
     string? CliVersion = null,
-    string? CostSource = null);
+    string? CostSource = null)
+{
+    /// <summary>GitHub #158: the fingerprint of the credential profile key the reviewer's process was launched with; null when none.</summary>
+    public string? CredentialFingerprint { get; init; }
+}
 
 /// <summary>
 /// GitHub #118: what the model-call cache did for one call: <see cref="Status"/> is <c>hit</c>, <c>miss</c> or

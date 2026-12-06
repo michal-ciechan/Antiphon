@@ -234,7 +234,7 @@ internal static class CompletionHttp
     /// </summary>
     public static ReviewCredentialHttp.Effective Credential(string providerId, ReviewCompletionProvider provider)
     {
-        var credential = ReviewCredentialHttp.For(providerId, provider.ApiKey, provider.BaseUrl);
+        var credential = ReviewCredentialHttp.For(providerId, provider.ApiKey, provider.BaseUrl, provider.ApiKeyConfigKey);
         if (credential.Refusal is { } refusal)
             throw new CompletionProviderException(DecisionFailureKind.Rejected, refusal) { PublicDiagnostic = refusal };
         return credential;

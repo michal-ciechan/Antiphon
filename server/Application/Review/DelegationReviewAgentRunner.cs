@@ -52,7 +52,7 @@ public sealed class DelegationReviewAgentRunner(
             return refusal;
         var credential = scope.For(CredentialProvider);
         return credential.ApiKey is not null && string.IsNullOrWhiteSpace(credential.SecretRef)
-            ? $"credential profile '{scope.Profile}' names its key by ApiKeyConfigKey only; a delegated reviewer's launch overlay carries a key "
+            ? $"credential profile '{scope.Profile}' names its key by ApiKeyConfigKey or ApiKeyFile only; a delegated reviewer's launch overlay carries a key "
                 + "by stored key name, so set SecretRef (Review:Credentials:Profiles:<name>:SecretRef, or its Providers:delegation entry)."
             : null;
     }

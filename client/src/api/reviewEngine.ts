@@ -267,6 +267,11 @@ export interface NodeExecutionDto {
   costSource?: string | null
   /** GitHub #157: the credential profile this execution's model calls used; absent or null is 'Default' */
   credentialProfile?: string | null
+  /**
+   * GitHub #158: the fingerprints ('...abcd sha256:1a2b3c4d', comma-separated) of the keys this execution's calls used,
+   * never a key; absent or null when none was recorded
+   */
+  credentialFingerprint?: string | null
   startedAt: string | null
   completedAt: string | null
   summary: string | null

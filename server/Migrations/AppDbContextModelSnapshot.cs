@@ -8704,6 +8704,10 @@ namespace Antiphon.Server.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
 
+                    b.Property<string>("CredentialFingerprint")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("CredentialProfile")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

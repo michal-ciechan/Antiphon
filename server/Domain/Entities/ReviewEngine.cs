@@ -254,6 +254,13 @@ public sealed class ReviewNodeExecution
     /// </summary>
     public string? CredentialProfile { get; set; }
 
+    /// <summary>
+    /// GitHub #158: the fingerprints (last 4 characters and a SHA-256 prefix, comma-separated, never the key) of the keys this
+    /// execution's model calls and CLI launches used, for audit. Null: none recorded (a cache hit, a CLI on its own sign-in, and
+    /// every row written before GitHub #158).
+    /// </summary>
+    public string? CredentialFingerprint { get; set; }
+
     /// <summary>GitHub #120: the one-shot CLI profile that ran this execution (<c>claude-code</c>, <c>codex</c>); null otherwise.</summary>
     public string? CliName { get; set; }
 

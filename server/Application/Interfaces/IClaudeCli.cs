@@ -69,6 +69,12 @@ public sealed record ClaudeCliResult(string Text, string Model, long InputTokens
     /// the CLI reported no token split (Grok).
     /// </summary>
     public IReadOnlyList<ClaudeCliModelUsage>? Models { get; init; }
+
+    /// <summary>
+    /// GitHub #158: the fingerprint (<see cref="ReviewKeyFingerprint"/>) of the credential profile key the process was launched
+    /// with; null when it ran on the server's own environment or sign-in. Never the key.
+    /// </summary>
+    public string? CredentialFingerprint { get; init; }
 }
 
 /// <summary>

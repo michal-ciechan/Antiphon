@@ -28,9 +28,13 @@ public readonly record struct ReviewCredentialStep(ReviewCredentialScope? Scope,
 /// GitHub #157: the credential scope for one workflow step of a run. It reads the run's profile (<see cref="ReviewRun.CredentialProfile"/>),
 /// checks the profile's spend cap (past it: a refusal, or <c>Default</c> when <c>FallbackToDefault</c>), resolves stored keys
 /// named by <c>SecretRef</c>, and builds the gateway metadata header. Key values never reach a log; only the profile name does.
+/// <para>GitHub #158: the profiles are read as the configuration currently stands (a profile added while the server runs is
+/// used by the next step), and a key named by <c>ApiKeyFile</c> or <c>ApiKeyConfigKey</c> is not read here but when each call
+/// or CLI launch starts (<see cref="ReviewCredentialKeys"/>).</para>
 /// </summary>
 public sealed class ReviewCredentialResolver(
-    IOptions<ReviewCredentialSettings> settings,
+    IOptionsMonitor<ReviewCredentialSettings> settings,
+    ReviewCredentialKeys liveKeys,
     TimeProvider time,
     ILogger<ReviewCredentialResolver> logger,
     IApiKeyEnvironmentReader? keys = null,
@@ -38,13 +42,14 @@ public sealed class ReviewCredentialResolver(
 {
     public async Task<ReviewCredentialStep> ForStepAsync(AppDbContext db, ReviewRun run, CancellationToken ct)
     {
-        var options = settings.Value;
+        var options = settings.CurrentValue;
         var name = options.Canonical(run.CredentialProfile);
         var profile = options.Find(name);
         if (profile is null)
         {
+            // GitHub #158: Default with nothing configured still reads each provider's own ApiKeyConfigKey per call.
             return name is null
-                ? default
+                ? new(new ReviewCredentialScope(ReviewCredentialSettings.DefaultProfile, providerKeys: liveKeys.ReadProviderKey), null)
                 : new(new ReviewCredentialScope(name, refusal: $"Credential profile '{name}' is no longer configured "
                     + $"({ReviewCredentialSettings.SectionName}:Profiles); this run makes no model call until it is restored."), null);
         }
@@ -70,11 +75,11 @@ public sealed class ReviewCredentialResolver(
             }
         }
 
-        var all = await CredentialAsync(profile, null, label, ct);
+        var all = await CredentialAsync(profile, null, label, ReviewCredentialKeys.ProfileSlot, ct);
         var providers = new Dictionary<string, ReviewCredential>(StringComparer.OrdinalIgnoreCase);
         foreach (var (provider, endpoint) in profile.Providers)
         {
-            var credential = await CredentialAsync(profile, endpoint, label, ct);
+            var credential = await CredentialAsync(profile, endpoint, label, ReviewCredentialKeys.ProviderSlot(provider), ct);
             refusal ??= credential.Refusal;
             providers[provider] = credential.Credential;
         }
@@ -92,7 +97,7 @@ public sealed class ReviewCredentialResolver(
             });
         }
 
-        var scope = new ReviewCredentialScope(label, all.Credential, providers, refusal, profile.MetadataHeader, metadata);
+        var scope = new ReviewCredentialScope(label, all.Credential, providers, refusal, profile.MetadataHeader, metadata, liveKeys.ReadProviderKey);
         return new(scope, null);
     }
 
@@ -104,31 +109,48 @@ public sealed class ReviewCredentialResolver(
     };
 
     private async Task<(ReviewCredential Credential, string? Refusal)> CredentialAsync(ReviewCredentialProfileSettings profile,
-        ReviewCredentialEndpointSettings? endpoint, string label, CancellationToken ct)
+        ReviewCredentialEndpointSettings? endpoint, string label, string slot, CancellationToken ct)
     {
-        var (ownKey, ownProblem) = await SecretAsync(profile, label, ct);
-        var (endpointKey, endpointProblem) = endpoint is null ? (null, null) : await SecretAsync(endpoint, label, ct);
-        return (profile.Merge(endpoint, ownKey, endpointKey), ownProblem ?? endpointProblem);
+        var (ownKey, ownProblem) = await SecretAsync(profile, label, ReviewCredentialKeys.ProfileSlot, ct);
+        var (endpointKey, endpointProblem) = endpoint is null ? (null, null) : await SecretAsync(endpoint, label, slot, ct);
+        var credential = profile.Merge(endpoint, ownKey, endpointKey);
+        // GitHub #158: a key in a file or in configuration is read when each call or launch starts, not now.
+        var owner = profile.KeyOwner(endpoint);
+        if (owner.NamesLiveKey)
+        {
+            var ownerSlot = ReferenceEquals(owner, profile) ? ReviewCredentialKeys.ProfileSlot : slot;
+            credential = credential with { ApiKey = null, KeySource = () => liveKeys.Read(label, ownerSlot, owner) };
+        }
+        return (credential, ownProblem ?? endpointProblem);
     }
 
     /// <summary>The stored key a <c>SecretRef</c> names (global scope), or why it cannot be read. No value is logged.</summary>
-    private async Task<(string? Key, string? Problem)> SecretAsync(ReviewCredentialEndpointSettings endpoint, string label, CancellationToken ct)
+    private async Task<(string? Key, string? Problem)> SecretAsync(ReviewCredentialEndpointSettings endpoint, string label, string slot,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(endpoint.SecretRef) || !string.IsNullOrWhiteSpace(endpoint.ApiKey))
+        if (string.IsNullOrWhiteSpace(endpoint.SecretRef) || endpoint.NamesLiveKey)
             return (null, null);
         var secret = endpoint.SecretRef.Trim();
+        var source = "stored:" + secret;
         if (keys is null || protector is null)
             return (null, $"Credential profile '{label}' names stored key '{secret}', but stored keys cannot be read on this server.");
         var stored = (await keys.KeysAsync(null, [secret], ct)).FirstOrDefault(k => k.ProjectId is null && k.Name == secret);
         if (stored is null)
+        {
+            liveKeys.Observe(label, slot, source, null, $"stored key '{secret}' does not exist");
             return (null, $"Credential profile '{label}' names stored key '{secret}', which does not exist (Settings, API keys, global scope).");
+        }
         try
         {
-            return (protector.Unprotect(stored.Id, stored.Ciphertext), null);
+            var value = protector.Unprotect(stored.Id, stored.Ciphertext);
+            // GitHub #158: its fingerprint (never the value) is listed and logged when it changes.
+            liveKeys.Observe(label, slot, source, value);
+            return (value, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning("Credential profile {Profile}: stored key {KeyName} could not be read ({ErrorType})", label, secret, ex.GetType().Name);
+            liveKeys.Observe(label, slot, source, null, $"stored key '{secret}' could not be read");
             return (null, $"Credential profile '{label}' names stored key '{secret}', which could not be read.");
         }
     }

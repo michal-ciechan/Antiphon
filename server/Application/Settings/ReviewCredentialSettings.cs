@@ -28,6 +28,13 @@ public sealed class ReviewCredentialSettings
     /// <summary>Trigger source (<see cref="TriggerSources"/>) to profile name, for runs that source starts.</summary>
     public Dictionary<string, string> Triggers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// GitHub #158: how long a key read from an <c>ApiKeyFile</c> is reused before the file is read again (a mounted secret
+    /// updated in place is picked up within this many seconds; <c>POST /api/admin/credentials/reload</c> drops it at once). 0 reads
+    /// the file on every call.
+    /// </summary>
+    public int KeyCacheSeconds { get; set; } = 10;
+
     /// <summary>The configured profile named <paramref name="name"/>, or null (also for an unconfigured <c>Default</c>).</summary>
     public ReviewCredentialProfileSettings? Find(string? name) =>
         string.IsNullOrWhiteSpace(name) ? Profiles.GetValueOrDefault(DefaultProfile) : Profiles.GetValueOrDefault(name.Trim());
@@ -78,14 +85,19 @@ public sealed class ReviewCredentialSettings
     public IReadOnlyList<string> Problems()
     {
         var problems = new List<string>();
+        if (KeyCacheSeconds < 0)
+            problems.Add($"{SectionName}:KeyCacheSeconds must be 0 or more.");
         foreach (var (name, profile) in Profiles)
         {
             if (profile.SpendCapUsd is < 0)
                 problems.Add($"{SectionName}:Profiles:{name}:SpendCapUsd must be 0 or more.");
             if (profile.SpendCapDays is <= 0)
                 problems.Add($"{SectionName}:Profiles:{name}:SpendCapDays must be 1 or more (leave it unset for all time).");
-            if (!string.IsNullOrWhiteSpace(profile.ApiKey) && !string.IsNullOrWhiteSpace(profile.SecretRef))
-                problems.Add($"{SectionName}:Profiles:{name} sets both ApiKeyConfigKey and SecretRef; use one.");
+            foreach (var (path, endpoint) in profile.Providers.Select(p => ($"{name}:Providers:{p.Key}", p.Value)).Prepend((name, profile)))
+            {
+                if (endpoint.KeySources > 1)
+                    problems.Add($"{SectionName}:Profiles:{path} names its key more than once; use one of ApiKeyFile, ApiKeyConfigKey and SecretRef.");
+            }
         }
         foreach (var (source, name) in Triggers)
         {
@@ -100,19 +112,41 @@ public sealed class ReviewCredentialSettings
 
 /// <summary>
 /// GitHub #157: the credentials one provider (or every provider) takes under a profile. A key is named, never written
-/// inline: <see cref="ApiKeyConfigKey"/> is a configuration key resolved at startup into <see cref="ApiKey"/>, and
-/// <see cref="SecretRef"/> names a stored API key (Settings, API keys) resolved when a step starts.
+/// inline: <see cref="ApiKeyFile"/> is a file holding the key (a mounted secret), <see cref="ApiKeyConfigKey"/> a configuration
+/// key, and <see cref="SecretRef"/> names a stored API key (Settings, API keys) resolved when a step starts.
+/// <para>GitHub #158: <see cref="ApiKeyFile"/> and <see cref="ApiKeyConfigKey"/> are read when each HTTP call or CLI launch starts
+/// (the file at most every <see cref="ReviewCredentialSettings.KeyCacheSeconds"/>, configuration as currently loaded), so a key
+/// changed while the server runs is used by the next call without a restart.</para>
 /// </summary>
 public class ReviewCredentialEndpointSettings
 {
+    /// <summary>A configuration key whose value is the API key, read as the configuration currently stands (reloads included).</summary>
     public string? ApiKeyConfigKey { get; set; }
+
+    /// <summary>
+    /// GitHub #158: a file whose content (trimmed) is the API key, for example a Kubernetes secret volume, which is updated in
+    /// place: the file is read again when its cached value is older than <see cref="ReviewCredentialSettings.KeyCacheSeconds"/>.
+    /// </summary>
+    public string? ApiKeyFile { get; set; }
 
     /// <summary>A stored API key's name; a delegated reviewer's launch overlay takes it as <c>{{key:NAME}}</c>.</summary>
     public string? SecretRef { get; set; }
 
-    /// <summary>Resolved from <see cref="ApiKeyConfigKey"/> at startup. Never serialised or logged.</summary>
+    /// <summary>An inline key (tests and in-memory configuration only; never bound from a file in practice). Never serialised or logged.</summary>
     [JsonIgnore]
     public string? ApiKey { get; set; }
+
+    /// <summary>GitHub #158: the key is read when a call starts (a file, a configuration key or an inline key), not from the store.</summary>
+    [JsonIgnore]
+    public bool NamesLiveKey => !string.IsNullOrWhiteSpace(ApiKeyFile) || !string.IsNullOrWhiteSpace(ApiKeyConfigKey) || !string.IsNullOrWhiteSpace(ApiKey);
+
+    /// <summary>This entry names a key of its own (any source), so it replaces the profile's.</summary>
+    [JsonIgnore]
+    public bool NamesKey => NamesLiveKey || !string.IsNullOrWhiteSpace(SecretRef);
+
+    /// <summary>How many key sources this entry names; more than one is a configuration error.</summary>
+    [JsonIgnore]
+    public int KeySources => new[] { ApiKeyFile, ApiKeyConfigKey ?? ApiKey, SecretRef }.Count(s => !string.IsNullOrWhiteSpace(s));
 
     /// <summary>Replaces the provider's base URL (for example a gateway project endpoint).</summary>
     public string? BaseUrl { get; set; }
@@ -168,14 +202,17 @@ public sealed class ReviewCredentialProfileSettings : ReviewCredentialEndpointSe
 
         var ownKey = !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey : secretKey;
         var endpointKey = endpoint is null ? null : !string.IsNullOrWhiteSpace(endpoint.ApiKey) ? endpoint.ApiKey : endpointSecretKey;
-        var endpointNamesKey = endpoint is not null && (!string.IsNullOrWhiteSpace(endpoint.ApiKey)
-            || !string.IsNullOrWhiteSpace(endpoint.ApiKeyConfigKey) || !string.IsNullOrWhiteSpace(endpoint.SecretRef));
+        var endpointNamesKey = endpoint is not null && endpoint.NamesKey;
         return new ReviewCredential(
             endpointNamesKey ? endpointKey : ownKey,
             Trimmed(endpoint?.BaseUrl) ?? Trimmed(BaseUrl),
             headers,
             endpointNamesKey ? Trimmed(endpoint!.SecretRef) : Trimmed(SecretRef));
     }
+
+    /// <summary>GitHub #158: the entry whose key a call for <paramref name="endpoint"/> uses: the endpoint when it names one, else this profile.</summary>
+    public ReviewCredentialEndpointSettings KeyOwner(ReviewCredentialEndpointSettings? endpoint) =>
+        endpoint is not null && endpoint.NamesKey ? endpoint : this;
 
     private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

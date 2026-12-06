@@ -167,9 +167,15 @@ public static class ReviewRunEndpoints
             .AllowRepositoryReview();
 
         // GitHub #157: the credential profiles, who may use them, their caps and what their calls cost (instance-wide access only).
+        // GitHub #158: each with its keys' fingerprints and last-changed times, never a value.
         runs.MapGet("/credential-profiles", async (ReviewService service, CancellationToken ct) =>
                 Results.Ok(await service.ListCredentialProfilesAsync(ct)))
             .AllowRepositoryReview();
+
+        // GitHub #158: the credential keys (fingerprints, never values), and a forced re-read of every key file and configuration
+        // source. Instance administrators only; no repository-scoped admission.
+        review.MapGet("/api/admin/credentials", (ReviewService service) => Results.Ok(service.ListCredentialKeys()));
+        review.MapPost("/api/admin/credentials/reload", (ReviewService service) => Results.Ok(service.ReloadCredentials()));
 
         runs.MapPost("/", async (CreateReviewRunRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
         {

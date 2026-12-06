@@ -1126,6 +1126,8 @@ public static class ReviewReviewSteps
         child.Model = usage.Model;
         child.Transport = usage.Transport;
         child.CredentialProfile ??= ReviewCredentialScope.Current?.AttributedProfile;
+        // GitHub #158: the fingerprint of the key the reviewer's process was launched with (each attempt's, once).
+        child.CredentialFingerprint = ReviewKeyFingerprint.Append(child.CredentialFingerprint, usage.CredentialFingerprint);
         child.InputTokens += usage.InputTokens;
         child.OutputTokens += usage.OutputTokens;
         child.CostUsd += usage.CostUsd;

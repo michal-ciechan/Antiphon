@@ -1035,8 +1035,8 @@ Profiles are configuration (only whoever administers the configuration creates t
 }
 ```
 
-- A profile names its key by configuration key (`ApiKeyConfigKey`) or by a stored API key's name (`SecretRef`, Settings, API
-  keys, global scope), never inline. `BaseUrl` and `Headers` are optional; `Providers` sets them per decision or completion
+- A profile names its key by key file (`ApiKeyFile`, GitHub #158), configuration key (`ApiKeyConfigKey`) or a stored API key's
+  name (`SecretRef`, Settings, API keys, global scope), never inline. `BaseUrl` and `Headers` are optional; `Providers` sets them per decision or completion
   provider id, per CLI provider (`claude-cli`, `codex-cli`) or for delegated reviewers (`delegation`), because a chain that
   mixes vendors needs one key per vendor. Key values are never logged; logs name the profile only.
 - Selection, most specific first: the run (`POST /api/review-runs` `credentialProfile`, also for dry runs), the eval start
@@ -1053,6 +1053,45 @@ Profiles are configuration (only whoever administers the configuration creates t
   `GET /api/review-runs/credential-profiles` shows each profile's cost, its cost in the cap window and whether the cap is reached.
 - Past `SpendCapUsd` (over `SpendCapDays`, or all time) no new model call is made under the profile: the step fails with the
   reason, or runs on `Default` with a warning when `FallbackToDefault` is true.
+
+#### Changing a key without a restart (GitHub #158)
+
+Keys are read while the server runs, so a rotated key or a new profile needs no restart and no in-flight reviewer is killed.
+
+```json
+"Review": {
+  "Credentials": {
+    "KeyCacheSeconds": 10,
+    "Profiles": {
+      "Default": { "ApiKeyFile": "/var/run/secrets/antiphon/anthropic-key" },
+      "ab-tests": { "ApiKeyFile": "/var/run/secrets/antiphon/ab-tests-key",
+                    "Providers": { "litellm-chat": { "ApiKeyConfigKey": "Review:Secrets:AbTestsLiteLlmKey" } } }
+    }
+  }
+}
+```
+
+- `ApiKeyFile` names a file whose content (trimmed) is the key, for example a Kubernetes secret volume, which is updated in
+  place. The file is read again once its cached value is older than `KeyCacheSeconds` (default 10; 0 reads it on every call).
+  `ApiKeyConfigKey` is read from the configuration as it currently stands, so a saved `appsettings*.json` (reloaded on change)
+  reaches the next call. A decision or completion provider's own `ApiKeyConfigKey` is read the same way inside a run. An entry
+  names its key once: one of `ApiKeyFile`, `ApiKeyConfigKey` and `SecretRef`. Stored keys (`SecretRef`) are read when each step
+  starts, as before.
+- Profiles are read through the configuration's reload too: a profile added or changed in configuration is used by the next
+  step and accepted at intake without a restart.
+- The key is read when each HTTP call starts and when each CLI process is launched; the child process gets the key in its own
+  environment at launch, not from the server's. A call or process keeps the key it started with to the end; the next one uses
+  the new key. To hot-reload the instance's default key for CLI reviewers too, configure a `Default` profile with
+  `ApiKeyFile` (without one, a CLI inherits the server's environment as before).
+- `POST /api/admin/credentials/reload` (instance administrator: instance-wide access, on `Review:WorkflowEditors` when that
+  list is set, not a BYOA key) drops the cached files, reloads every configuration source and reads every key now.
+  `GET /api/admin/credentials` and the `keys` of each entry in `GET /api/review-runs/credential-profiles` list each key's
+  `profile`, `slot` (`profile`, `Providers:<id>`, or `own:<id>` for a provider's own configuration key), `source` (`file`,
+  `config`, `stored`, `inline`), `fingerprint` (`...abcd sha256:1a2b3c4d`: the last 4 characters, shown for keys of 12 or more
+  characters, and a SHA-256 prefix), `lastChangedAt` (when this server first read the current value), `readAt` and `problem`
+  (a missing file, an unset configuration key). Never the value.
+- When a key changes the server logs its old and new fingerprints (never the value). Each node execution records the
+  fingerprints of the keys its calls and CLI launches used (`credentialFingerprint`, shown in the node panel), for audit.
 ### 5.3 Jev
 
 Jev ("Jev System One", from TypeSafe) is a typed-decision model. You send it a state and a list of

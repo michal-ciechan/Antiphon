@@ -1417,6 +1417,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewEvalService>();
         // GitHub #157: each workflow step's credential profile (spend cap, stored keys, gateway metadata).
         builder.Services.AddScoped<ReviewCredentialResolver>();
+        // GitHub #158: the live key reader (key files, configuration as it currently stands, fingerprints) shared by every step.
+        builder.Services.AddSingleton<ReviewCredentialKeys>();
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>

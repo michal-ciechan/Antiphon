@@ -42,7 +42,7 @@ public sealed class ReviewEvalService(
     IOptions<ReviewSettings> settings,
     IReviewArtifactStore? artifacts = null,
     IOptions<ReviewArtifactSettings>? artifactSettings = null,
-    IOptions<ReviewCredentialSettings>? credentials = null)
+    IOptionsMonitor<ReviewCredentialSettings>? credentials = null)
 {
     private string Root
     {
@@ -82,7 +82,7 @@ public sealed class ReviewEvalService(
                 throw new ValidationException("cliProfile", problem);
             // GitHub #157: the suite's credential profile must be allowed for every case's repo before any run is created.
             if (!string.IsNullOrWhiteSpace(request.CredentialProfile)
-                && (credentials?.Value ?? new ReviewCredentialSettings()).Problem(request.CredentialProfile, c.Repo) is { } credentialProblem)
+                && (credentials?.CurrentValue ?? new ReviewCredentialSettings()).Problem(request.CredentialProfile, c.Repo) is { } credentialProblem)
                 throw new ValidationException("credentialProfile", $"Case '{c.Name}': {credentialProblem}");
         }
 

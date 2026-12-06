@@ -301,6 +301,17 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getByTestId('credential-profile-ab').textContent).toBe('key ab-tests')
     expect(screen.queryByTestId('credential-profile-default')).toBeNull()
   })
+
+  it('shows the fingerprints of the keys an execution used (GitHub #158), and nothing when none was recorded', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'fp', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', credentialFingerprint: '...0001 sha256:1a2b3c4d' }),
+      execution({ id: 'none', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style' }),
+    )
+
+    expect(screen.getByTestId('credential-fingerprint-fp').textContent).toBe('...0001 sha256:1a2b3c4d')
+    expect(screen.queryByTestId('credential-fingerprint-none')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {

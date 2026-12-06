@@ -341,6 +341,9 @@ public sealed class ReviewWorkflowExecutor(
         if (credentials.Warning is { } credentialWarning)
             walk.Warnings.Add(credentialWarning);
         execution.CredentialProfile = credentials.Scope?.AttributedProfile;
+        // GitHub #158: Default with nothing configured still gets a scope (it changes nothing a call sends), so the step records
+        // the fingerprint of every key its calls used, the providers' own included.
+        var credentialScope = credentials.Scope ?? new ReviewCredentialScope(ReviewCredentialScope.DefaultProfile);
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         // GitHub #136: the execution is the origin stamped on the answers this step stores.
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache, execution.Id, execution.NodeId,
@@ -353,7 +356,7 @@ public sealed class ReviewWorkflowExecutor(
                 walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true,
                 walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
-            using (ReviewCredentialScope.Enter(credentials.Scope))
+            using (ReviewCredentialScope.Enter(credentialScope))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -374,6 +377,10 @@ public sealed class ReviewWorkflowExecutor(
             await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>()
                 .CaptureModelCallAsync(runId, callId, data, CancellationToken.None);
         }
+
+        // GitHub #158: the fingerprints of the keys this step's calls and launches used (never a key), for audit.
+        if (credentialScope.Fingerprints is { } usedKeys)
+            execution.CredentialFingerprint = usedKeys;
 
         if (walk.Services.GetService<Cache.ReviewModelCache>() is { } modelCache)
             await modelCache.CommitAsync(cacheContext, ct);

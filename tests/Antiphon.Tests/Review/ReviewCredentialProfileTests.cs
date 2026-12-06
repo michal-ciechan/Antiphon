@@ -91,7 +91,7 @@ public sealed class ReviewCredentialProfileTests
         settings.Problems().ShouldBe([
             "Review:Credentials:Profiles:capped:SpendCapUsd must be 0 or more.",
             "Review:Credentials:Profiles:capped:SpendCapDays must be 1 or more (leave it unset for all time).",
-            "Review:Credentials:Profiles:both sets both ApiKeyConfigKey and SecretRef; use one.",
+            "Review:Credentials:Profiles:both names its key more than once; use one of ApiKeyFile, ApiKeyConfigKey and SecretRef.",
             "Review:Credentials:Triggers:webhook is not a trigger source; use one of polling, kafka, comment, schedule.",
             "Review:Credentials:Triggers:kafka names credential profile 'missing', which is not configured.",
         ]);

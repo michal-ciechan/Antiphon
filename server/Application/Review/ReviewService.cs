@@ -45,7 +45,8 @@ public sealed class ReviewService(
     ILogger<ReviewService>? logger = null,
     IOptions<ReviewTraceViewerSettings>? traceViewer = null,
     ReviewTriggerSnapshot? triggerSnapshot = null,
-    IOptions<ReviewCredentialSettings>? credentials = null)
+    IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
+    ReviewCredentialKeys? credentialKeys = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -187,7 +188,7 @@ public sealed class ReviewService(
         var repo = request.Repo.Trim();
         // GitHub #157: the request's credential profile, else the trigger source's, the repo's or the instance's; a profile that
         // is not configured, or not allowed for this repo, is refused before the run exists.
-        var credentialProfile = SelectCredentialProfile(credentials?.Value, policy.Value, request.CredentialProfile, triggerSource, repo);
+        var credentialProfile = SelectCredentialProfile(credentials?.CurrentValue, policy.Value, request.CredentialProfile, triggerSource, repo);
         var restricted = !reads.HasInstanceScope(viewer);
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
@@ -315,7 +316,7 @@ public sealed class ReviewService(
     {
         if (!reads.HasInstanceScope(viewer))
             throw new ForbiddenException("Credential profiles need instance-wide review access.", "review_instance_scope_required");
-        var options = credentials?.Value ?? new ReviewCredentialSettings();
+        var options = credentials?.CurrentValue ?? new ReviewCredentialSettings();
         var rows = await db.ReviewNodeExecutions.AsNoTracking()
             .Where(n => n.CostUsd != 0 || n.InputTokens != 0 || n.OutputTokens != 0)
             .GroupBy(n => n.CredentialProfile)
@@ -324,6 +325,8 @@ public sealed class ReviewService(
         var names = new List<string> { ReviewCredentialSettings.DefaultProfile };
         names.AddRange(options.Profiles.Keys.Where(k => !ReviewCredentialScope.IsDefault(k)));
         names.AddRange(rows.Select(r => r.Profile).OfType<string>().Where(p => !names.Contains(p, StringComparer.OrdinalIgnoreCase)));
+        // GitHub #158: each profile's keys, read now, with their fingerprints and last-changed times (never a value).
+        var keys = credentialKeys?.Status() ?? [];
         var result = new List<ReviewCredentialProfileDto>();
         foreach (var name in names)
         {
@@ -334,9 +337,51 @@ public sealed class ReviewService(
                 : await ReviewCredentialSpendQuery.SpentAsync(db, key, profile.SpendCapDays, Now(), ct);
             result.Add(new ReviewCredentialProfileDto(name, profile is not null || key is null, profile?.AllowedRepos ?? [], profile?.SpendCapUsd,
                 profile?.SpendCapDays, profile?.FallbackToDefault ?? false, row?.Cost ?? 0m, window, row?.Input ?? 0, row?.Output ?? 0,
-                row?.Count ?? 0, profile?.SpendCapUsd is { } cap && window >= cap));
+                row?.Count ?? 0, profile?.SpendCapUsd is { } cap && window >= cap)
+            {
+                Keys = keys.Where(k => string.Equals(k.Profile, name, StringComparison.OrdinalIgnoreCase)).ToList(),
+            });
         }
         return result;
+    }
+
+    /// <summary>
+    /// GitHub #158: <c>GET /api/admin/credentials</c>: every key the credential profiles (and the providers' own configuration
+    /// keys calls have read) name, with fingerprint and last-changed time, never a value. Instance administrators only.
+    /// </summary>
+    public IReadOnlyList<ReviewCredentialKeyDto> ListCredentialKeys()
+    {
+        RequireCredentialAdmin();
+        return credentialKeys?.Status() ?? [];
+    }
+
+    /// <summary>
+    /// GitHub #158: <c>POST /api/admin/credentials/reload</c>: drops the cached key files, reloads the configuration sources and
+    /// reads every key again now (each change is logged with its fingerprint). Calls already sent keep their key; the next call
+    /// uses the new one. Instance administrators only.
+    /// </summary>
+    public IReadOnlyList<ReviewCredentialKeyDto> ReloadCredentials()
+    {
+        RequireCredentialAdmin();
+        if (credentialKeys is null)
+            return [];
+        var keys = credentialKeys.Reload();
+        logger?.LogInformation("Credential keys reloaded by {Login}: {Count} key(s), {Changed} changed in the last minute",
+            viewer.Login, keys.Count, keys.Count(k => k.LastChangedAt >= Now().AddMinutes(-1)));
+        return keys;
+    }
+
+    /// <summary>
+    /// GitHub #158: the credential admin endpoints take an instance administrator: instance-wide review access, on
+    /// <c>Review:WorkflowEditors</c> when that list is set, and signed in (not a BYOA key).
+    /// </summary>
+    private void RequireCredentialAdmin() => RequireCredentialAdmin(reads, viewer);
+
+    public static void RequireCredentialAdmin(ReviewReadScope reads, ReviewViewer viewer)
+    {
+        if (!reads.HasInstanceScope(viewer) || !reads.IsWorkflowEditor(viewer) || viewer.ByoaKeyId is not null)
+            throw new ForbiddenException("Credential administration needs an instance administrator (instance-wide review access, "
+                + "on Review:WorkflowEditors when that list is set, not a BYOA key).", "review_admin_required");
     }
 
     private Task<Guid?> FindOpenRunAsync(string repositoryKey, int prNumber, CancellationToken ct) =>
@@ -2662,6 +2707,7 @@ public sealed class ReviewService(
             CacheReason = CacheReason(n),
             CostSource = n.CostSource,
             CredentialProfile = n.CredentialProfile,
+            CredentialFingerprint = n.CredentialFingerprint,
         };
     }
 

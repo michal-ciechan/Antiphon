@@ -133,6 +133,12 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
             {`key ${e.credentialProfile}`}
           </Text>
         )}
+        {e.credentialFingerprint && (
+          <Text size="xs" ff="monospace" c="dimmed" title="Fingerprints of the keys these calls used, never the key (GitHub #158)"
+            data-testid={`credential-fingerprint-${e.id}`}>
+            {e.credentialFingerprint}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" c="dimmed">

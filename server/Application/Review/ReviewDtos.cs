@@ -199,6 +199,9 @@ public sealed record NodeExecutionDto(
 
     /// <summary>GitHub #157: the credential profile this execution's model calls used; null is <c>Default</c>.</summary>
     public string? CredentialProfile { get; init; }
+
+    /// <summary>GitHub #158: the fingerprints of the keys this execution's calls used (never a key); null when none was recorded.</summary>
+    public string? CredentialFingerprint { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>
@@ -214,7 +217,29 @@ public sealed record ReviewCredentialProfileDto(
     long InputTokens,
     long OutputTokens,
     int Executions,
-    bool CapReached);
+    bool CapReached)
+{
+    /// <summary>GitHub #158: the keys the profile names, each with its fingerprint and last-changed time; never a value.</summary>
+    public IReadOnlyList<ReviewCredentialKeyDto> Keys { get; init; } = [];
+}
+
+/// <summary>
+/// GitHub #158: one key a credential profile names (<see cref="Slot"/> is <c>profile</c> or <c>Providers:&lt;id&gt;</c>), where it
+/// is kept (<see cref="Source"/>: <c>file</c>, <c>config</c>, <c>stored</c> or <c>inline</c>) and what identifies its current value
+/// without revealing it: the last 4 characters (empty for a short key) and a SHA-256 prefix. <see cref="LastChangedAt"/> is when
+/// this server first read the current value; <see cref="ReadAt"/> when it last read it. <see cref="Problem"/> says why no key is
+/// available (a missing file, an unset configuration key), when so.
+/// </summary>
+public sealed record ReviewCredentialKeyDto(
+    string Profile,
+    string Slot,
+    string Source,
+    string? Fingerprint,
+    string? Last4,
+    string? Sha256Prefix,
+    DateTime? LastChangedAt,
+    DateTime? ReadAt,
+    string? Problem);
 
 /// <summary>
 /// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.

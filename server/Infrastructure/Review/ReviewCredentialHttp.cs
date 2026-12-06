@@ -14,12 +14,21 @@ internal static class ReviewCredentialHttp
 
     public sealed record Effective(string? ApiKey, string? BaseUrl, IReadOnlyDictionary<string, string> Headers, string? Refusal);
 
-    public static Effective For(string providerId, string? apiKey, string? baseUrl)
+    /// <summary>
+    /// GitHub #158: called once per HTTP call, when it starts: the profile's key, else the provider's own
+    /// <paramref name="apiKeyConfigKey"/>, is read now (a changed mounted secret or reloaded configuration is used from the next
+    /// call on) and the call keeps it to the end; <paramref name="apiKey"/> (resolved at startup) is the last resort. The key's
+    /// fingerprint, never the value, is recorded on the step.
+    /// </summary>
+    public static Effective For(string providerId, string? apiKey, string? baseUrl, string? apiKeyConfigKey = null)
     {
         if (ReviewCredentialScope.Current is not { } scope)
             return new(apiKey, baseUrl, NoHeaders, null);
         var credential = scope.For(providerId);
-        return new(credential.ApiKey ?? apiKey, credential.BaseUrl ?? baseUrl, scope.HeadersFor(providerId), scope.Refusal);
+        var key = credential.ApiKey ?? scope.ProviderKey(providerId, apiKeyConfigKey) ?? apiKey;
+        if (scope.Refusal is null)
+            scope.Record(key);
+        return new(key, credential.BaseUrl ?? baseUrl, scope.HeadersFor(providerId), scope.Refusal);
     }
 
     public static void AddHeaders(HttpRequestMessage message, IReadOnlyDictionary<string, string> headers)

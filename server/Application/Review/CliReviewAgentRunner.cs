@@ -202,7 +202,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     name => credentialEnvironment.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name));
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
-                    cost.Source), null);
+                    cost.Source) { CredentialFingerprint = answer.CredentialFingerprint }, null);
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
                     request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, cost.CostUsd, cost.Source,
                     answer.CostUsd, answer.CliName, answer.CliVersion);

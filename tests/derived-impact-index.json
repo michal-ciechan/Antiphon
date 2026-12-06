@@ -8698,18 +8698,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
+        "ReviewVerifyUnitsTests",
         "ReviewCategorisationTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewModelRoutingTests",
         "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSourceWatcherTests",
-        "ReviewTraceSessionSpansTests",
-        "ReviewWorkflowOverlayTests"
+        "ReviewTraceSessionSpansTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -8739,6 +8739,7 @@
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerPolicyApiTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
         "ReviewWorkflowSaveGuardApiTests",
@@ -10919,18 +10920,18 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 66,
+      "classes": 68,
       "reason": "cap",
-      "owed": 41,
+      "owed": 43,
       "first": [
+        "ReviewNodeCostSourceSchemaTests",
         "ByoaKeyApiTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewSummaryDetailsTests",
         "NodeDecisionCallsTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewModelPricingTests",
-        "ReviewModelRoutingTests",
-        "ReviewPromptInputTests"
+        "ReviewModelRoutingTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
@@ -10947,6 +10948,7 @@
         "ReviewArtifactPrunerTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeHostAuditTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDryRunStatusParseTests",
@@ -10955,6 +10957,7 @@
         "ReviewModelCacheTests",
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
+        "ReviewNodeCostSourceSchemaTests",
         "ReviewOpenGateDtoTests",
         "ReviewPackDispatchApiTests",
         "ReviewPollingApiTests",
@@ -11384,9 +11387,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 760,
+      "classes": 762,
       "reason": "cap",
-      "owed": 735,
+      "owed": 737,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -11977,6 +11980,7 @@
         "ReviewArtifactBlobSchemaTests",
         "ReviewArtifactPruneApiTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -12138,9 +12142,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 759,
+      "classes": 761,
       "reason": "cap",
-      "owed": 734,
+      "owed": 736,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12730,6 +12734,7 @@
         "ReviewArtifactBlobSchemaTests",
         "ReviewArtifactPruneApiTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -13229,9 +13234,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 759,
+      "classes": 761,
       "reason": "cap",
-      "owed": 734,
+      "owed": 736,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13821,6 +13826,7 @@
         "ReviewArtifactBlobSchemaTests",
         "ReviewArtifactPruneApiTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -14027,9 +14033,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 760,
+      "classes": 762,
       "reason": "cap",
-      "owed": 735,
+      "owed": 737,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14620,6 +14626,7 @@
         "ReviewArtifactBlobSchemaTests",
         "ReviewArtifactPruneApiTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -14781,9 +14788,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 759,
+      "classes": 761,
       "reason": "cap",
-      "owed": 734,
+      "owed": 736,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15373,6 +15380,7 @@
         "ReviewArtifactBlobSchemaTests",
         "ReviewArtifactPruneApiTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
@@ -18840,9 +18848,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 682,
+      "classes": 683,
       "reason": "cap",
-      "owed": 657,
+      "owed": 658,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -19333,6 +19341,7 @@
         "ReviewCliProfileProcessTests",
         "ReviewCliProfileTests",
         "ReviewCostSummaryTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
         "ReviewEvalsTests",
         "ReviewExtensionTests",
@@ -20238,9 +20247,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 662,
+      "classes": 664,
       "reason": "cap",
-      "owed": 637,
+      "owed": 639,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -20761,6 +20770,7 @@
         "RequiredSingleCandidateRefusalTests",
         "ReviewArtifactBlobSchemaTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialProfileSchemaTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceResettlementTests",
@@ -25126,6 +25136,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationCustodyTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewRunIntakeApiTests",
         "TaskCeilingControlTests"
       ]
@@ -25564,6 +25575,7 @@
         "ClaudeCliFailureTests",
         "ClaudeCliTransportTests",
         "CompletionModelTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",
         "ReviewIntakeResolverTests",
@@ -26162,6 +26174,7 @@
       "classes": [
         "ReviewCliProfileTests",
         "ReviewCliTranscriptTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests"
@@ -26170,6 +26183,8 @@
     {
       "path": "server/Application/Interfaces/ReviewCredentialScope.cs",
       "classes": [
+        "ReviewCredentialFingerprintSchemaTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests"
       ]
     },
@@ -26655,8 +26670,15 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewCredentialKeys.cs",
+      "classes": [
+        "ReviewCredentialHotReloadTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewCredentialResolver.cs",
       "classes": [
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests"
       ]
     },
@@ -26962,6 +26984,7 @@
       "classes": [
         "AgentTaskInputFallbackTests",
         "DelegateWatchDeliveryTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewEvalsTests",
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
@@ -27001,6 +27024,7 @@
     {
       "path": "server/Application/Review/ReviewService.cs",
       "classes": [
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
         "ReviewModelCacheManifestTests",
         "ReviewPackDispatchApiTests",
@@ -27235,6 +27259,7 @@
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
         "DelegateWatchDeliveryTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewEndToEndApiTests",
         "ReviewGateSummaryTests",
         "ReviewIdentityMapperTests",
@@ -34155,6 +34180,7 @@
       "classes": [
         "AgentTaskAssignmentEndpointTests",
         "DataProtectionKeyRingStatusTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
         "ReviewRunIntakeApiTests",
@@ -34211,6 +34237,7 @@
     {
       "path": "server/Application/Settings/ReviewCredentialSettings.cs",
       "classes": [
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests"
       ]
     },
@@ -34225,6 +34252,7 @@
         "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",
         "ReviewFixVerifierTests",
@@ -34240,8 +34268,7 @@
         "ReviewRunsListApiTests",
         "ReviewSourceConversionTests",
         "ReviewTraceExportTests",
-        "ReviewTrustedProxyViewerTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewTrustedProxyViewerTests"
       ]
     },
     {
@@ -36247,6 +36274,7 @@
       "path": "server/Domain/Entities/ReviewEngine.cs",
       "classes": [
         "ReviewCostSummaryTests",
+        "ReviewCredentialFingerprintSchemaTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
@@ -36254,7 +36282,6 @@
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewModelCacheApiTests",
-        "ReviewNodeCostSourceSchemaTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests",
         "ReviewPromptNodeTests",
@@ -40223,6 +40250,7 @@
       "path": "server/Infrastructure/Review/ChatCompletionModels.cs",
       "classes": [
         "CompletionModelTests",
+        "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests"
       ]
     },
