@@ -191,16 +191,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/ReviewThreadService.cs` | open |
 | `server/Application/Services/RoutingPinService.cs` | open |
 | `server/Application/Services/RunAttemptStallDetector.cs` | open |
-| `server/Application/Services/RunnerAlarmCoordinator.cs` | open |
-| `server/Application/Services/RunnerRetireJob.cs` | open |
-| `server/Application/Services/RunnerRetireService.cs` | open |
-| `server/Application/Services/RunnerSlotReconcileJob.cs` | open |
-| `server/Application/Services/RunnerSlotService.cs` | open |
-| `server/Application/Services/RunnerSlotService.Custody.cs` | open |
-| `server/Application/Services/RunnerStateService.cs` | open |
-| `server/Application/Services/RunnerWorktreeRetentionService.cs` | open |
-| `server/Application/Services/ScheduledDelegates.cs` | open |
-| `server/Application/Services/SessionContextUsage.cs` | open |
+| `server/Application/Services/RunnerAlarmCoordinator.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerRetireJob.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerRetireService.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerSlotReconcileJob.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerSlotService.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerSlotService.Custody.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerStateService.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerWorktreeRetentionService.cs` | claimed: bottom z04 |
+| `server/Application/Services/ScheduledDelegates.cs` | claimed: bottom z04 |
+| `server/Application/Services/SessionContextUsage.cs` | claimed: bottom z04 |
 | `server/Application/Services/SessionDeliveryProfile.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionHealthService.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionMessageQueueService.Abandon.cs` | open |
