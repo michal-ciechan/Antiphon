@@ -407,10 +407,10 @@ public sealed class ComposeTestHostInitInvariantTests
 
             var baseFile = item.File;
             YamlNode? serviceNode = extends;
-            if (extends is YamlMappingNode mapping)
+            if (extends is YamlMappingNode extendsMapping)
             {
-                serviceNode = Get(mapping, "service");
-                if (Get(mapping, "file") is { } fileNode)
+                serviceNode = Get(extendsMapping, "service");
+                if (Get(extendsMapping, "file") is { } fileNode)
                 {
                     if (fileNode is not YamlScalarNode { Value: { Length: > 0 } reference })
                         return true;
