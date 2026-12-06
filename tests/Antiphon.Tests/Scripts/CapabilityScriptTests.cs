@@ -111,6 +111,7 @@ public sealed class CapabilityScriptTests
     [Test]
     [Arguments("location")]
     [Arguments("roots")]
+    [Arguments("unicode")]
     public void Issue_refuses_a_mismatched_location_or_malformed_roots(string variant)
     {
         using var fixture = new AdminCliFixture();
@@ -119,7 +120,14 @@ public sealed class CapabilityScriptTests
         var response = JsonNode.Parse(Issued(canary, name, fixture.Root))!.AsObject();
         if (variant == "roots")
             response["roots"] = new JsonArray(new JsonObject { ["credential"] = canary });
-        var http = new RecordingOperatorHttp(_ => new(201, response.ToJsonString())
+        var body = response.ToJsonString();
+        if (variant == "unicode")
+        {
+            var encodedRoot = JsonSerializer.Serialize(fixture.Root);
+            body.Contains(encodedRoot, StringComparison.Ordinal).ShouldBeTrue("the fixture must replace a root string");
+            body = body.Replace(encodedRoot, "\"/\\uD800\"", StringComparison.Ordinal);
+        }
+        var http = new RecordingOperatorHttp(_ => new(201, body)
         {
             Location = Collection + "/" + (variant == "location" ? OtherId : Id),
         });
