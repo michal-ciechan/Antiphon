@@ -206,7 +206,7 @@ public sealed class ExpectationNoteDebtTests
     private static async Task<ExpectationSnapshot> ReadAsync(ExpectationTestWorld world)
     {
         await using var db = world.Db();
-        return await new ExpectationSnapshotReader(db).ReadAsync(
+        return await new ExpectationSnapshotReader(new Antiphon.Server.Infrastructure.Data.ExpectationSnapshotStore(db)).ReadAsync(
             world.Directive, world.Digest, world.Now, ExpectationProbeInput.None, CancellationToken.None);
     }
 }
