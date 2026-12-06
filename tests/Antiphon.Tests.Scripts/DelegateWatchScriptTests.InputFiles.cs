@@ -17,7 +17,9 @@ public sealed partial class DelegateWatchScriptTests
         using var watch = new Watch();
         const string third = "33333333-1111-2222-3333-444444444444";
         const string fourth = "44444444-1111-2222-3333-444444444444";
-        File.WriteAllText(watch.PathOf("ids.txt"), "33333333,\n\t" + fourth + " " + First + "\n");
+        var idsPath = watch.PathOf("ids.txt");
+        File.WriteAllText(idsPath, "33333333,\n\t" + fourth + " " + First + "\n");
+        File.Exists(idsPath).ShouldBeTrue();
 
         var exit = watch.Run(id => Detail(id switch { Prefix => First, "33333333" => third, _ => id }, "Succeeded"),
             "DA123456, " + Second, "--ids-file", "ids.txt", fourth);
@@ -26,18 +28,19 @@ public sealed partial class DelegateWatchScriptTests
         watch.Requests.ShouldBe([Prefix, Second, fourth, "33333333", First]);
         watch.Lines.Length.ShouldBe(4);
         watch.Lines.Select(line => line.Split(' ')[1]).ShouldBe([First, Second, fourth, third]);
+        File.Exists(watch.StatePath + ".lock").ShouldBeTrue();
     }
 
     [Test]
     public async Task Stalled_lock_open_times_out_before_state_or_http()
     {
         using var watch = new Watch();
-        using var release = new ManualResetEventSlim();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var files = new OnFirstStreamAccessFileSystem(() =>
         {
             opening.SetResult();
-            release.Wait();
+            release.Task.GetAwaiter().GetResult();
         });
         var run = Task.Run(() => watch.Run(files, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
         try
@@ -54,7 +57,7 @@ public sealed partial class DelegateWatchScriptTests
         }
         finally
         {
-            release.Set();
+            release.SetResult();
             await run;
         }
     }
@@ -68,6 +71,7 @@ public sealed partial class DelegateWatchScriptTests
         using var release = new CancellationTokenSource();
         var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishedReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var path = flag == "--ids-file" ? watch.PathOf("ids.txt") : watch.StatePath;
         File.WriteAllText(path, First);
 
@@ -76,8 +80,16 @@ public sealed partial class DelegateWatchScriptTests
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(release.Token, token);
             using var registration = token.Register(() => canceled.TrySetResult());
             reading.SetResult(token);
-            await Task.Delay(Timeout.InfiniteTimeSpan, linked.Token);
-            return await reader.ReadToEndAsync(token);
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, linked.Token);
+                return await reader.ReadToEndAsync(token);
+            }
+            finally
+            {
+                reader.Dispose();
+                finishedReading.SetResult();
+            }
         }
 
         var run = Task.Run(() => watch.RunWithRead(Stall, _ => Detail(First, "Succeeded"),
@@ -99,7 +111,29 @@ public sealed partial class DelegateWatchScriptTests
         {
             release.Cancel();
             await run;
+            if (reading.Task.IsCompletedSuccessfully)
+                await finishedReading.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
+    }
+
+    [Test]
+    public void Refuses_a_fifo_replaced_at_lock_open()
+    {
+        if (!OperatingSystem.IsLinux())
+            Skip.Test("The FIFO lock witness requires Linux mkfifo.");
+
+        using var watch = new Watch();
+        var lockPath = watch.StatePath + ".lock";
+        var fifo = watch.PathOf("lock.fifo");
+        File.WriteAllText(lockPath, "");
+        File.Exists(lockPath).ShouldBeTrue();
+        MkFifo(fifo, 0x180).ShouldBe(0, "mkfifo must create a private FIFO");
+        var files = new OnFirstStreamAccessFileSystem(() => File.Move(fifo, lockPath, overwrite: true));
+
+        watch.Run(files, _ => Detail(First, "Succeeded"), First).ShouldBe(5);
+        watch.Requests.ShouldBeEmpty();
+        File.Exists(watch.StatePath).ShouldBeFalse();
+        watch.Lines.ShouldHaveSingleItem().ShouldContain("regular files");
     }
 
     [Test]

@@ -11,6 +11,8 @@ the timer's maximum interval.
   zero HTTP requests and no state file written.
 - V-2. A 100-day watch cancels stalled ID and state input reads at its
   deadline. The same cases must fail on the pre-fix source.
+- V-3. Replacing a regular lock pathname with a FIFO at open is refused before
+  loading state or reaching HTTP. Validate the acquired handle.
 - R-1. The watch class preserves input validation, state transitions,
   ordinary contention, and timeout output.
 - R-2. The watch endpoint preserves its four existing behaviors.
@@ -21,20 +23,24 @@ the timer's maximum interval.
 - R-6. Check the SHA-bound OS declaration. Native Windows input and startup
   verification remains an rc obligation. The CLI uses the same runner and
   server APIs and requires no restart.
+- R-7. The `nightly-live-lane` impacted row matches the Nightly implementation
+  and selects its two offline integration classes.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2287-red/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/(Stalled_lock_open_times_out_before_state_or_http)\|(Hundred_day_deadline_cancels_a_stalled_input_read)` | V-1, V-2 | Both methods executed, 3 failed, 0 skipped | 3 | 5 | true |
-| CP-2 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c2287-watch/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1, V-2, R-1 | 22 passed, 0 failed or skipped on Linux | 22 | 5 | true |
+| CP-2 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c2287-watch/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1, V-2, V-3, R-1 | 23 passed, 0 failed or skipped on Linux | 23 | 5 | true |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2287-server/` | green | `/*/Antiphon.Tests.Api/DelegateWatchDeliveryTests/*` | R-2 | 4 passed, 0 failed or skipped | 4 | 12 | true |
 | CP-4 | S2 | CP-3 | green | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-3 | 2 passed, 0 failed or skipped | 2 | 2 | true |
 | CP-5 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2287-invariants/` | green | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-4 | 1 passed, 0 failed or skipped | 1 | 4 | true |
+| CP-6 | S2 | CP-3 | green | `/*/Antiphon.Tests.Scripts/(LiveLaneRunnerTests)\|(NightlyCoreGoldenTests)/*` | R-7 | Both classes executed, 0 failed or skipped | 37 | 2 | true |
+| CP-7 | S1b | `tests/Antiphon.Tests.Scripts -> bin-c2287-lock-red/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/Refuses_a_fifo_replaced_at_lock_open` | V-3 | 1 failed, 0 skipped on Linux | 1 | 5 | true |
 
 The single-row checkpoint command runs each entry with the committed source SHA.
 The assigned server's plan route returns HTTP 422. Use CP-3's verified build for
-CP-4. The named server classes justify one Antiphon.Tests assembly build. The
+CP-4 and CP-6. The named server classes justify one Antiphon.Tests assembly build. The
 cleanup guard reads tracked source and builds in the smaller Invariants project.
 Use the rc Windows row for the real disk-read case
 `Combines_space_comma_and_file_inputs_and_deduplicates_canonical_ids` and the
