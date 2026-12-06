@@ -621,8 +621,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         .Where(r => pullRequests.Contains(r.Number))
         .ToDictionary(r => r.Number, r => r.Id);
 
-    /// <summary>Polls the run until it reaches <paramref name="status"/> with <paramref name="iterations"/> iterations; a Failed run fails the test.</summary>
-    private static async Task<JsonElement> WaitForAsync(HttpClient client, string id, string status, int iterations)
+    /// <summary>Waits for a run status and, when supplied, an exact iteration count. A Failed run fails the test.</summary>
+    private static async Task<JsonElement> WaitForAsync(HttpClient client, string id, string status, int? iterations = null)
     {
         var deadline = DateTime.UtcNow + StepTimeout;
         while (true)
@@ -630,7 +630,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
             var current = run.GetProperty("status").GetString();
             var count = run.GetProperty("iterations").GetArrayLength();
-            if (current == status && count == iterations)
+            if (current == status && (iterations is null || count == iterations))
                 return run;
             if (current == "Failed")
                 throw new InvalidOperationException($"Run {id} failed while waiting for {status}: {run}");

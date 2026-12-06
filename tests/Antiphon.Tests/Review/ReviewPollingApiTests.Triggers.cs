@@ -162,11 +162,12 @@ public partial class ReviewPollingApiTests
         VerifyDebouncedTriggerRefreshAsync(334, firstDelay: 8 * 24 * 60 * 60, replacementAfter: 1, replacementDelay: 11);
 
     [Test]
-    [Arguments(336, true, false)]
-    [Arguments(337, false, false)]
-    [Arguments(338, true, true)]
+    [Arguments(336, true, false, false)]
+    [Arguments(337, false, false, false)]
+    [Arguments(338, true, true, false)]
+    [Arguments(341, true, false, true)]
     public Task Polling_an_overdue_head_during_another_debounce_refreshes_each_required_round_once(
-        int number, bool firing, bool sameHead) =>
+        int number, bool firing, bool sameHead, bool returnsToFirstHead) =>
         WithDebouncedRunAsync(number, async (client, id, poller, actions, _, clock, pr, ct) =>
         {
             factory.Decisions.Yes("still_present_f1", 0.9);
@@ -187,6 +188,9 @@ public partial class ReviewPollingApiTests
                 var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider,
                     new ReviewViewer(ReviewPoller.PollerActor, null, []));
                 await service.RefreshAsync(Guid.Parse(id), null, token, fresh: captured);
+                await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
+                if (!sameHead && !returnsToFirstHead)
+                    pr.Push(FixedHeadSha, FixFiles, FixDiff);
             });
             pr.ChangedFileReadHeads.Value = null;
             var completion = worker.Worker.ShouldNotBeNull();
@@ -201,12 +205,19 @@ public partial class ReviewPollingApiTests
                 }
                 if (!sameHead)
                     pr.Push(FixedHeadSha, FixFiles, FixDiff);
-                pr.UpdatedAt = clock.GetUtcNow().UtcDateTime.AddSeconds(-10);
-                var pass = await actions.PollFallbackAsync(new ReviewPollingRepo { Repo = Repo }, ct);
-                pass.Error.ShouldBeNull();
-                pass.RunsRefreshed.ShouldBe(1);
+                await PollOverdueHeadAsync();
+                if (returnsToFirstHead)
+                {
+                    pr.Push(firstHead, FixFiles, FixDiff);
+                    await PollOverdueHeadAsync();
+                }
                 if (firing)
                     refreshedHeads.ShouldBeEmpty("the overdue refresh cannot run ahead of the firing request");
+
+                // Intake reads the live PR. Let the first round settle at A before
+                // exposing B to the executor, after B's admission has already been observed.
+                if (firing && !sameHead && !returnsToFirstHead)
+                    pr.Push(firstHead, FixFiles, FixDiff);
             }
             finally
             {
@@ -216,35 +227,54 @@ public partial class ReviewPollingApiTests
                 clock.Advance(TimeSpan.FromSeconds(10));
             await completion.WaitAsync(ct);
 
-            string[] expected = sameHead ? [firstHead] : firing ? [firstHead, FixedHeadSha] : [FixedHeadSha];
+            string[] expected = sameHead || returnsToFirstHead ? [firstHead] : firing ? [firstHead, FixedHeadSha] : [FixedHeadSha];
+            var run = await WaitForAsync(client, id, "AwaitingFixes");
+            run.GetProperty("iterations").GetArrayLength().ShouldBe(expected.Length + 1,
+                "only the initial and still-authoritative refresh heads may create iterations");
+            run.GetProperty("subject").GetProperty("headSha").GetString().ShouldBe(expected[^1]);
+            run.GetProperty("iterations").EnumerateArray().Select(iteration => iteration.GetProperty("headSha").GetString())
+                .ShouldBe([HeadSha, .. expected], ignoreOrder: false);
             refreshedHeads.ShouldBe(expected, ignoreOrder: false,
                 customMessage: "the worker must refresh the overdue head exactly once without another poll");
             entered.Task.IsCompleted.ShouldBe(firing);
-            if (sameHead)
+
+            async Task PollOverdueHeadAsync()
             {
-                var run = await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
-                Iteration(run, 2).GetProperty("headSha").GetString().ShouldBe(firstHead);
+                pr.UpdatedAt = clock.GetUtcNow().UtcDateTime.AddSeconds(-10);
+                var pass = await actions.PollFallbackAsync(new ReviewPollingRepo { Repo = Repo }, ct);
+                pass.Error.ShouldBeNull();
+                pass.RunsRefreshed.ShouldBe(1);
             }
         });
 
     [Test]
-    public Task Kafka_leaves_the_offset_uncommitted_when_the_poller_has_stopped() =>
-        WithDebouncedRunAsync(339, async (_, _, poller, _, dispatcher, clock, pr, ct) =>
+    [Arguments(339, false)]
+    [Arguments(340, true)]
+    public Task Kafka_leaves_the_offset_uncommitted_when_the_poller_has_stopped(int number, bool fallback) =>
+        WithDebouncedRunAsync(number, async (_, _, poller, _, dispatcher, clock, pr, ct) =>
         {
             using var consumer = new ReviewKafkaTriggerConsumer(Options.Create(new ReviewTriggerSettings()),
                 factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>(), new ConfigurationBuilder().Build(),
                 dispatcher, factory.Services.GetRequiredService<ReviewTriggerHealth>(), NullLogger<ReviewKafkaTriggerConsumer>.Instance);
             var committed = 0;
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
-            await consumer.HandleMessageAsync(SynchronizeMessage(Repo, DefaultIdentity.Id, 339, FixedHeadSha, "accepted"),
+            await consumer.HandleMessageAsync(SynchronizeMessage(Repo, DefaultIdentity.Id, number, FixedHeadSha, "accepted"),
                 new ReviewKafkaEnvelopeSettings(), null, () => committed++, ct);
             (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(10));
             committed.ShouldBe(1, "an admitted enqueue commits its Kafka message");
 
             await poller.StopAsync(ct);
             var rejectedHead = new string('d', 40);
-            var rejected = SynchronizeMessage(Repo, DefaultIdentity.Id, 339, rejectedHead, "rejected");
+            var rejected = SynchronizeMessage(Repo, DefaultIdentity.Id, number, fallback ? null : rejectedHead, "rejected");
             pr.Push(rejectedHead, FixFiles, FixDiff);
+            var ordinaryPass = await poller.PollRepositoryAsync(new ReviewPollingRepo { Repo = Repo }, "timer", ct);
+            ordinaryPass.Error.ShouldStartWith($"#{number}:", "ordinary polls must retain the per-PR error");
+            var listed = 0;
+            factory.Host.BeforeListOpen = (_, _) =>
+            {
+                listed++;
+                return Task.CompletedTask;
+            };
             var stopped = false;
             try
             {
@@ -254,6 +284,11 @@ public partial class ReviewPollingApiTests
             {
                 stopped = ex.CancellationToken.IsCancellationRequested;
             }
+            finally
+            {
+                factory.Host.BeforeListOpen = null;
+            }
+            listed.ShouldBe(fallback ? 1 : 0, "only a record without a head SHA takes the fallback poll route");
             committed.ShouldBe(1, "a rejected enqueue must leave its Kafka offset uncommitted");
             stopped.ShouldBeTrue("the rejection must leave the consume loop");
         });
@@ -272,8 +307,11 @@ public partial class ReviewPollingApiTests
         using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock,
             services.GetRequiredService<ILogger<ReviewPoller>>(), policy: snapshot);
         var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
-        var dispatcher = new ReviewTriggerDispatcher(actions, services.GetRequiredService<ReviewTriggerHealth>(),
-            NullLogger<ReviewTriggerDispatcher>.Instance);
+        var triggers = Options.Create(new ReviewTriggerSettings());
+        var health = new ReviewTriggerHealth(triggers, polling, clock);
+        var coverage = new ReviewTriggerCoverage(scopes, health, clock, NullLogger<ReviewTriggerCoverage>.Instance);
+        var ledger = new ReviewTriggerLedger(triggers, health, coverage, clock);
+        var dispatcher = new ReviewTriggerDispatcher(actions, health, NullLogger<ReviewTriggerDispatcher>.Instance, ledger, coverage);
         await using var scope = scopes.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
         var pr = factory.Host.Open(number, "Debounced heads", "dana", BaseSha, HeadSha, Files, Diff);
@@ -680,7 +718,7 @@ public partial class ReviewPollingApiTests
         return ReviewWebhookEvents.Map(evt, "/antiphon");
     }
 
-    private static Message<string, string> SynchronizeMessage(string repo, long repositoryId, int number, string head, string delivery) =>
+    private static Message<string, string> SynchronizeMessage(string repo, long repositoryId, int number, string? head, string delivery) =>
         new()
         {
             Headers = new Headers { { "X-GitHub-Event", "pull_request"u8.ToArray() }, { "X-GitHub-Delivery", Encoding.UTF8.GetBytes(delivery) } },
@@ -688,7 +726,7 @@ public partial class ReviewPollingApiTests
             {
                 action = "synchronize",
                 number,
-                pull_request = new { number, state = "open", head = new { sha = head } },
+                pull_request = new { number, state = "open", head = head is null ? null : new { sha = head } },
                 repository = new { id = repositoryId, full_name = repo },
             }),
         };
