@@ -206,6 +206,8 @@ user-secrets, and are JSON arrays in appsettings.
 | `WorkflowOverlayPath` (none) | A workflow overlay file applied to the default graph for new runs (section 10) |
 | `ReviewerInstructionsPath` (none) | GitHub #72. An instance reviewer instructions file for rules that apply to every check: "do not flag" rules, the comment shape (location, impact, recommendation), severity wording and writing style. Every reviewer pack ends with a "Reviewer instructions" section: this file first, then the repo's `.antiphon/review/prompts/reviewer.md` at the base SHA when the code host can read files. Where they conflict, the repo layer wins. The packs step's summary and output record the section's hash and layers. |
 | `RepoReviewerInstructions:<n>` (empty) | GitHub #119. Reviewer instructions kept on the instance for some repos: `{ name, repos[], path }`, where each of `repos` is `owner/name`, `owner/*` or `*` (case-insensitive) and `path` is a file on the server. A team's guidance is one entry listing the team's repos. See "Reviewer instructions: layers and precedence" in section 9. An entry without a path or repos refuses to start. |
+| `TrustContext` (none) | GitHub #154. The trust context (threat model) reviewers apply, as text, for example "a private network with known users: treat read-side isolation findings as notes". It joins the reviewer instructions as their "Trust context (threat model)" layer. None by default: the reviewer brief states no threat model of its own, so reviewers judge the code on its own terms. |
+| `RepoTrustContext:<n>` (empty) | GitHub #154. Trust context for some repos: `{ repos[], text }`, `repos` matched as in `RepoReviewerInstructions`. The most specific matching entry (the repo by name, then `owner/*`, then `*`; the last of equal breadth) replaces `TrustContext` for that repo, and an entry with empty `text` clears it. A repo can also state its own in `.antiphon/review/prompts/reviewer.md`, which comes later and wins on conflict. |
 | `Sources:<n>` (empty) | GitHub #67, #68, #119. Pinned external sources `{ name, host, repo, path, sha, ref, mode, outputs }`; `mode` is `checks` (the default), `instructions` or `watch`, and any other value refuses to start, naming the key (`Review:Sources:<n>:Mode`). See section 9. |
 | `SourceWatchMinutes` (0) | GitHub #68. How often to compare each watched source's pin with its ref; 0 checks only on request. |
 | `SourceDraftChain` (none) | GitHub #119. The completion chain (`Review:Completions:Chains`) that drafts the conversion when a watched source with declared `outputs` moves. None: no draft, and the gate works on the diff alone. |
@@ -1982,21 +1984,27 @@ So you tune a review through checks: what to look for (`@model` sections) and wh
 (`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
-### Reviewer instructions: layers and precedence (GitHub #72, #119)
+### Reviewer instructions: layers and precedence (GitHub #72, #119, #154)
 
 Every reviewer pack ends with one "Reviewer instructions" section. It is built from these layers, in this order. Where
 two layers conflict, the later one wins:
 
 1. **Pinned sources** in `instructions` mode (`Review:Sources`), in configuration order.
-2. **Instance-wide**: the file at `Review:ReviewerInstructionsPath`.
-3. **Instance per-repo**: the `Review:RepoReviewerInstructions` entries whose `repos` match the reviewed repo. The
+2. **Trust context** (GitHub #154): the `Review:RepoTrustContext` entry that matches the repo most specifically, else
+   `Review:TrustContext`. None by default: the reviewer brief has no built-in threat model, so a repo is reviewed in
+   the trust model its operator states here or in its own reviewer instructions, never in Antiphon's.
+3. **Instance-wide**: the file at `Review:ReviewerInstructionsPath`.
+4. **Instance per-repo**: the `Review:RepoReviewerInstructions` entries whose `repos` match the reviewed repo. The
    broadest come first: `*`, then `owner/*`, then the repo by name, and entries of the same breadth keep their
    configuration order. Each entry is its own layer, titled `Instance, for <name>`. Use one entry per team, listing
    that team's repos, for guidance scoped to a team.
-4. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+5. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
 
 ```json
 "Review": {
+  "RepoTrustContext": [
+    { "repos": [ "acme/antiphon" ], "text": "Apply the threat model in docs/project-context.md: a high-trust private environment, so treat read-side isolation findings between signed-in users as notes, not blockers; data loss, integrity, availability, credentials and unauthenticated access remain blockers." }
+  ],
   "ReviewerInstructionsPath": "/etc/antiphon/review/reviewer.md",
   "RepoReviewerInstructions": [
     { "name": "payments team", "repos": [ "acme/payments", "acme/ledger" ], "path": "/etc/antiphon/review/payments.md" },

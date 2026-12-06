@@ -14,7 +14,8 @@ public sealed record ReviewerInstructions(string Section, IReadOnlyList<string> 
 /// <summary>
 /// GitHub #72: a reviewer instructions layer for global rules that would otherwise be copied into every check:
 /// "do not flag" rules, the comment shape, severity wording and writing style. The layers, in order, each winning over the
-/// ones before it where they conflict: pinned sources in <c>instructions</c> mode (#67), the instance-wide file at
+/// ones before it where they conflict: pinned sources in <c>instructions</c> mode (#67), the trust context configured for
+/// the repo (<c>Review:TrustContext</c> / <c>Review:RepoTrustContext</c>, #154; none by default), the instance-wide file at
 /// <c>Review:ReviewerInstructionsPath</c>, the instance's per-repo files (<c>Review:RepoReviewerInstructions</c>, #119; the
 /// broadest match first: a <c>*</c> entry, then <c>owner/*</c>, then the repo by name), and the repo's own
 /// <c>.antiphon/review/prompts/reviewer.md</c> at the base SHA. They are added as one section at the end of every
@@ -28,12 +29,18 @@ public static class ReviewReviewerInstructions
     /// <summary>The layer name of an instance per-repo entry (GitHub #119): this prefix and the entry's name.</summary>
     public const string InstanceRepoPrefix = "instance for ";
 
+    /// <summary>The layer name of the configured trust context (GitHub #154).</summary>
+    public const string TrustContextLayer = "trust context";
+
     public static async Task<ReviewerInstructions> LoadAsync(string? instancePath, ICodeHost host, CodeHostTarget target, string baseSha,
         CancellationToken ct, IReadOnlyList<(string Name, string Text)>? sourceLayers = null,
-        IReadOnlyList<ReviewRepoInstructionsSettings>? repoInstructions = null)
+        IReadOnlyList<ReviewRepoInstructionsSettings>? repoInstructions = null, string? trustContext = null)
     {
         // GitHub #67: instructions from pinned external sources come first, under the instance and repo layers.
         var layers = new List<(string Name, string Text)>(sourceLayers ?? []);
+        // GitHub #154: the trust context is configuration, never built in: a repo without one gets no threat model.
+        if (!string.IsNullOrWhiteSpace(trustContext))
+            layers.Add((TrustContextLayer, trustContext));
         if (!string.IsNullOrWhiteSpace(instancePath) && File.Exists(instancePath))
         {
             var text = await File.ReadAllTextAsync(instancePath, ct);
@@ -93,6 +100,7 @@ public static class ReviewReviewerInstructions
     private static string Title(string name) =>
         name == "repo" ? $"Repo ({RepoPath})"
         : name == "instance" ? "Instance"
+        : name == TrustContextLayer ? "Trust context (threat model)"
         : name.StartsWith(InstanceRepoPrefix, StringComparison.Ordinal) ? "Instance, for " + name[InstanceRepoPrefix.Length..]
         : name;
 }

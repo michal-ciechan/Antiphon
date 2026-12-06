@@ -8692,13 +8692,13 @@
       "owed": 29,
       "first": [
         "ReviewModelRoutingTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSourceWatcherTests",
         "ReviewTraceSessionSpansTests",
         "ReviewWorkflowOverlayTests",
         "ByoaBearerAndHistoryTests",
-        "ClaudeCliLiveTests",
-        "ReviewArtifactPrunerTests"
+        "ClaudeCliLiveTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -25805,6 +25805,7 @@
         "ReviewModelRoutingTests",
         "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests",
@@ -26362,6 +26363,7 @@
         "ReviewExecutorApiTests",
         "ReviewModelRoutingTests",
         "ReviewPackDispatchApiTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests"
       ]
@@ -34052,6 +34054,7 @@
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
         "ReviewPackDispatchApiTests",
+        "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
         "ReviewTracePropagationTests",

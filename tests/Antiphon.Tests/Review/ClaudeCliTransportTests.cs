@@ -250,9 +250,7 @@ public class ClaudeCliTransportTests
         sent.Prompt.ShouldContain(pack.ReplaceLineEndings("\n"), customMessage: "the pack is inline even past InlinePackMaxChars");
         sent.Prompt.ShouldNotContain("/api/review-runs/");
         sent.Prompt.ShouldContain("No checkout of the repository is available");
-        sent.Prompt.ShouldContain("Apply the threat model in docs/project-context.md: Antiphon runs in a high-trust private environment, " +
-            "so treat read-side isolation findings between signed-in users as notes, not blockers; data loss, integrity, availability, " +
-            "credentials and unauthenticated access remain blockers.");
+        sent.Prompt.ShouldNotContain("high-trust private environment", customMessage: "GitHub #154: no built-in threat model in the brief");
         sent.WorkingDirectory.ShouldStartWith(root);
         cli.DirectoryExisted.ShouldBe([true]);
         Directory.Exists(sent.WorkingDirectory).ShouldBeFalse();

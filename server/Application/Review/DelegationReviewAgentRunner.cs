@@ -306,9 +306,7 @@ public sealed class DelegationReviewAgentRunner(
             .AppendLine()
             .Append("Assigned checks (each gets one row in the checks record): ").AppendLine(string.Join(", ", request.AssignedChecks))
             .AppendLine()
-            .AppendLine("Apply the threat model in docs/project-context.md: Antiphon runs in a high-trust private environment, " +
-                "so treat read-side isolation findings between signed-in users as notes, not blockers; data loss, integrity, availability, " +
-                "credentials and unauthenticated access remain blockers.")
+            // GitHub #154: no built-in threat model; a repo's trust context, when configured, is in the pack's reviewer instructions.
             .AppendLine("Your final message must contain the answer:")
             .AppendLine(AbfTemplates.ReviewFindings)
             .AppendLine("After `=== end` you may add the usual report ending; nothing before the document is read.")

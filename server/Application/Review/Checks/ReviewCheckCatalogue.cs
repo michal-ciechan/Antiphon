@@ -63,7 +63,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             await configEvents.ObserveAsync("review:instance", "review.settings.changed", null,
                 new { policy = policy?.Value, review.IncludeSeeds, review.Owners, review.RunsList, review.WorkflowEditors,
                     review.InstanceChecksPath, review.WorkflowOverlayPath, review.ReviewerInstructionsPath, review.RepoReviewerInstructions,
-                    review.Sources },
+                    review.TrustContext, review.RepoTrustContext, review.Sources },
                 new { sections = new[] { "Review", "Review:Policy" } }, ct);
         }
         return new ReviewCheckSet(WithProvenance(checks, configured, effective, watcher?.Status), sources, problems);

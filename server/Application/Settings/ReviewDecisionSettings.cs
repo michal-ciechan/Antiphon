@@ -463,6 +463,31 @@ public sealed class ReviewSettings
     public List<ReviewRepoInstructionsSettings> RepoReviewerInstructions { get; set; } = [];
 
     /// <summary>
+    /// GitHub #154: the trust context (threat model) every reviewer applies, for instance "a private network with known
+    /// users, so treat read-side isolation findings as notes". It joins the reviewer instructions as their "Trust context"
+    /// layer. Empty, the default: reviewers are told no trust context and review the code on its own terms.
+    /// </summary>
+    public string? TrustContext { get; set; }
+
+    /// <summary>
+    /// GitHub #154: trust context for some repos only. The most specific matching entry (<c>owner/name</c>, then
+    /// <c>owner/*</c>, then <c>*</c>; the last of equal breadth) replaces <see cref="TrustContext"/> for that repo; an entry
+    /// with empty text clears it. The repo's own <c>.antiphon/review/prompts/reviewer.md</c> comes later and wins on conflict.
+    /// </summary>
+    public List<ReviewRepoTrustContextSettings> RepoTrustContext { get; set; } = [];
+
+    /// <summary>GitHub #154: the trust context in force for <paramref name="repo"/>; null when none is configured.</summary>
+    public string? TrustContextFor(string repo)
+    {
+        var entry = RepoTrustContext.Select((e, index) => (Entry: e, Index: index, Rank: e.Specificity(repo)))
+            .Where(e => e.Rank >= 0)
+            .OrderByDescending(e => e.Rank).ThenByDescending(e => e.Index)
+            .Select(e => e.Entry).FirstOrDefault();
+        var text = entry is null ? TrustContext : entry.Text;
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+
+    /// <summary>
     /// GitHub #119: why the <see cref="Sources"/> and <see cref="RepoReviewerInstructions"/> entries cannot work, each naming
     /// its configuration key; empty when they can. Refused at startup.
     /// </summary>
@@ -599,10 +624,27 @@ public sealed class ReviewRepoInstructionsSettings
     public string? Path { get; set; }
 
     /// <summary>How specifically the entry matches <paramref name="repo"/>: -1 not at all, 0 <c>*</c>, 1 <c>owner/*</c>, 2 the repo itself.</summary>
-    public int Specificity(string repo) =>
-        Repos.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Select(pattern =>
+    public int Specificity(string repo) => MatchSpecificity(Repos, repo);
+
+    /// <summary>How specifically any of <paramref name="patterns"/> matches <paramref name="repo"/>, as <see cref="Specificity"/>.</summary>
+    public static int MatchSpecificity(IEnumerable<string> patterns, string repo) =>
+        patterns.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Select(pattern =>
             pattern == "*" ? 0
             : pattern.EndsWith("/*", StringComparison.Ordinal) && repo.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase) ? 1
             : string.Equals(pattern, repo, StringComparison.OrdinalIgnoreCase) ? 2
             : -1).DefaultIfEmpty(-1).Max();
+}
+
+/// <summary>
+/// GitHub #154: the trust context (threat model) for some repos: the text and the repos it applies to, each
+/// <c>owner/name</c>, <c>owner/*</c> or <c>*</c> (case-insensitive). Empty text clears the instance-wide trust context.
+/// </summary>
+public sealed class ReviewRepoTrustContextSettings
+{
+    public List<string> Repos { get; set; } = [];
+
+    public string? Text { get; set; }
+
+    /// <summary>How specifically the entry matches <paramref name="repo"/>, as <see cref="ReviewRepoInstructionsSettings.Specificity"/>.</summary>
+    public int Specificity(string repo) => ReviewRepoInstructionsSettings.MatchSpecificity(Repos, repo);
 }

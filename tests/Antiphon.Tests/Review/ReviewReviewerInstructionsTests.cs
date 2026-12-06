@@ -69,4 +69,75 @@ public class ReviewReviewerInstructionsTests
             folder.Delete(recursive: true);
         }
     }
+
+    private static ReviewAgentRequest Request(string repo, string pack) =>
+        new(Guid.NewGuid(), 1, 1, "correctness", pack, new string('a', 64), ["SEED-0001"], repo, 7, new string('b', 40), 1);
+
+    /// <summary>GitHub #154: with no trust context configured, the brief and the pack state no threat model at all.</summary>
+    [Test]
+    public async Task Brief_for_a_repo_without_configured_trust_context_states_no_trust_model()
+    {
+        var settings = new ReviewSettings();
+        settings.TrustContextFor("acme/widgets").ShouldBeNull();
+        var host = new ScriptedCodeHost();
+        var target = new CodeHostTarget("github", ReviewHost.GitHub, "acme/widgets");
+
+        var instructions = await ReviewReviewerInstructions.LoadAsync(null, host, target, "base", CancellationToken.None,
+            trustContext: settings.TrustContextFor(target.Repo));
+        instructions.ShouldBe(ReviewerInstructions.None);
+
+        foreach (var brief in new[]
+                 {
+                     DelegationReviewAgentRunner.Brief(Request(target.Repo, "## Diff\n+ x" + instructions.Section), new ReviewAgentSettings()),
+                     DelegationReviewAgentRunner.Brief(Request(target.Repo, "## Diff\n+ x" + instructions.Section), new ReviewAgentSettings(),
+                         inlineLimit: int.MaxValue, hasCheckout: false),
+                 })
+        {
+            brief.ShouldNotContain("high-trust", Case.Insensitive);
+            brief.ShouldNotContain("threat model", Case.Insensitive);
+            brief.ShouldNotContain("Trust context", Case.Insensitive);
+            brief.ShouldNotContain("read-side isolation", Case.Insensitive);
+            brief.ShouldNotContain("project-context.md");
+        }
+    }
+
+    /// <summary>
+    /// GitHub #154: a configured trust context reaches the brief as a reviewer instructions layer, before the instance and
+    /// repo files; a per-repo entry replaces the instance-wide text, the most specific entry wins, and an empty one clears it.
+    /// </summary>
+    [Test]
+    public async Task Configured_trust_context_reaches_the_brief_and_a_repo_entry_replaces_the_instance_one()
+    {
+        var settings = new ReviewSettings
+        {
+            TrustContext = "Instance: private network, known users.",
+            RepoTrustContext =
+            [
+                new() { Repos = ["acme/*"], Text = "Acme: internet-facing; isolation findings are blockers." },
+                new() { Repos = ["acme/open"], Text = "" },
+            ],
+        };
+        settings.TrustContextFor("other/repo").ShouldBe("Instance: private network, known users.");
+        settings.TrustContextFor("acme/widgets").ShouldBe("Acme: internet-facing; isolation findings are blockers.");
+        settings.TrustContextFor("ACME/Open").ShouldBeNull();
+
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { CanReadFiles = true };
+        host.FileContents[("base", ReviewReviewerInstructions.RepoPath)] = "Repo: do not flag TODOs.";
+        var target = new CodeHostTarget("github", ReviewHost.GitHub, "acme/widgets");
+
+        var instructions = await ReviewReviewerInstructions.LoadAsync(null, host, target, "base", CancellationToken.None,
+            trustContext: settings.TrustContextFor(target.Repo));
+
+        instructions.Layers.ShouldBe([ReviewReviewerInstructions.TrustContextLayer, "repo"]);
+        instructions.Section.ShouldContain("## Trust context (threat model)");
+        instructions.Section.IndexOf("Acme: internet-facing", StringComparison.Ordinal)
+            .ShouldBeLessThan(instructions.Section.IndexOf("Repo: do not flag TODOs.", StringComparison.Ordinal));
+        instructions.Section.ShouldNotContain("Instance: private network");
+
+        var brief = DelegationReviewAgentRunner.Brief(Request(target.Repo, "## Diff\n+ x" + instructions.Section), new ReviewAgentSettings(),
+            inlineLimit: int.MaxValue, hasCheckout: false);
+        brief.ShouldContain("Acme: internet-facing; isolation findings are blockers.");
+        brief.ShouldNotContain("high-trust", Case.Insensitive);
+    }
 }

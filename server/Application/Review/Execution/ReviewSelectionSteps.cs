@@ -242,9 +242,11 @@ public static class ReviewSelectionSteps
                 await ReviewSourcePins.EffectiveAsync(new Infrastructure.Data.ReviewSourcePinStore(walk.Db), configuredSources, ct))
             : [];
         // GitHub #119: the instance's per-repo instructions sit between the instance-wide file and the repo's own.
+        // GitHub #154: the repo's configured trust context (none by default) is a layer too, not part of the brief.
         var instructions = await ReviewReviewerInstructions.LoadAsync(
             reviewSettings.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
-            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers, reviewSettings.RepoReviewerInstructions);
+            walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers, reviewSettings.RepoReviewerInstructions,
+            reviewSettings.TrustContextFor(walk.Binding.Target.Repo));
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;
