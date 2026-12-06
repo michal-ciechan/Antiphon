@@ -662,12 +662,13 @@ public static class ReviewReviewSteps
             ],
             "decision-response/1.0") { HasArtifactSources = true, CorrelationId = correlationId };
         // When verification cannot run and may continue, every finding goes through unverified.
-        NodeResult Unverified(string reason, NodeUsage? spent)
+        NodeResult Unverified(string reason, NodeUsage spent)
         {
             var output = UnverifiedOutput(selections);
+            // The call ledger needs an output object when a strict failure has no answer traces.
             return walk.ContinuesOnFailure(node)
                 ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
-                : NodeResult.Fail(reason, spent, selections is null ? null : output);
+                : NodeResult.Fail(reason, spent, selections is not null || spent.Calls.Count > 0 ? output : null);
         }
 
         // GitHub #151: the answer is checked inside the chain. One that does not parse, or answers none of the findings asked,
@@ -731,11 +732,19 @@ public static class ReviewReviewSteps
             firstEntry = answered.Entry + 1;
         }
 
-        var usage = NodeUsage.Add(NodeUsage.From(calls, calls.Sum(c => c.CostUsd)) with
+        var verifierUsage = NodeUsage.From(calls, calls.Sum(c => c.CostUsd)) with
         {
             // GitHub #151 with #104: when verify fell back, each answer records which entry gave it and why earlier ones did not.
             AnswerTraces = calls.Count > 1 ? VerifyAnswerTraces(candidates, asks, answers) : [],
-        }, selectionUsage);
+        };
+        // Context selection ran first. Only the verifier supplies the node's answering identity.
+        var usage = NodeUsage.Add(selectionUsage, verifierUsage)! with
+        {
+            Provider = verifierUsage.Provider,
+            Model = verifierUsage.Model,
+            Transport = verifierUsage.Transport,
+            CostBasis = verifierUsage.CostBasis,
+        };
         if (!answers.Values.Any(a => a.Answered))
             return Unverified($"No verifier answered {correlationId}: {chainFailure ?? "the completion chain has no entry left"}", usage);
 
