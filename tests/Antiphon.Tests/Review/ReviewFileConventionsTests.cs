@@ -25,10 +25,12 @@ public class ReviewFileConventionsTests
     private const string LfRule = "[*.yaml]\nend_of_line = lf\n";
     private const string FinalNewlineRule = "[*.yaml]\ninsert_final_newline = true\n";
     private const string NoFinalNewlineRule = "[*.yaml]\ninsert_final_newline = false\n";
+    private const string LfWithFinalNewlineRules = "[*.yaml]\nend_of_line = lf\ninsert_final_newline = true\n";
     private const string LfBase = "image:\n  tag: 7.1.275\n";
     private const string LfHead = "image:\n  tag: 7.1.287\n";
     private const string CrlfBase = "image:\r\n  tag: 7.1.275\r\n";
     private const string CrlfHead = "image:\r\n  tag: 7.1.287\r\n";
+    private const string BinaryBase = "\0image:\r\n  tag: 7.1.275";
     private static readonly CodeHostChangedFile Modified = new(FilePath, CodeHostFileStatus.Modified, 1, 1);
 
     [Test]
@@ -132,6 +134,55 @@ public class ReviewFileConventionsTests
     }
 
     [Test]
+    public async Task A_binary_base_cannot_hide_wrong_line_endings_or_a_missing_final_newline()
+    {
+        var output = await CheckAsync(Modified, BinaryBase, CrlfHead.TrimEnd('\r', '\n'), LfWithFinalNewlineRules);
+
+        output.Findings.Select(finding => (finding.Check, finding.Line))
+            .ShouldBe([("file-conventions/line-endings", 1), ("file-conventions/final-newline", 2)]);
+    }
+
+    [Test]
+    public async Task A_conforming_text_head_is_checked_after_a_binary_base()
+    {
+        var output = await CheckAsync(Modified, BinaryBase, LfHead, LfWithFinalNewlineRules);
+
+        output.Findings.ShouldBeEmpty();
+        output.Summary.ShouldStartWith("No file-convention findings in 1 files");
+    }
+
+    [Test]
+    public async Task A_nul_past_8_kb_disqualifies_the_base_as_text()
+    {
+        var before = new string('x', 8192) + BinaryBase;
+        var output = await CheckAsync(Modified, before, CrlfHead.TrimEnd('\r', '\n'), LfWithFinalNewlineRules);
+
+        output.Findings.Select(finding => (finding.Check, finding.Line))
+            .ShouldBe([("file-conventions/line-endings", 1), ("file-conventions/final-newline", 2)]);
+    }
+
+    [Test]
+    public async Task A_nul_past_8_kb_in_the_head_skips_the_file_even_with_a_text_base()
+    {
+        var after = new string('x', 8192) + BinaryBase;
+        var output = await CheckAsync(Modified, LfBase, after, LfWithFinalNewlineRules);
+
+        output.Findings.ShouldBeEmpty();
+        output.Summary.ShouldStartWith("No file-convention findings in 0 files");
+        output.Summary.ShouldContain("1 skipped");
+    }
+
+    [Test]
+    public async Task A_base_over_the_text_size_limit_supplies_no_inherited_conventions()
+    {
+        var before = new string('x', 80) + CrlfBase.TrimEnd('\r', '\n');
+        var output = await CheckAsync(Modified, before, CrlfHead.TrimEnd('\r', '\n'), LfWithFinalNewlineRules, maxFileChars: 80);
+
+        output.Findings.Select(finding => (finding.Check, finding.Line))
+            .ShouldBe([("file-conventions/line-endings", 1), ("file-conventions/final-newline", 2)]);
+    }
+
+    [Test]
     public async Task An_empty_head_has_no_finding_even_with_explicit_rules()
     {
         var output = await CheckAsync(Modified, LfBase, "", "[*.yaml]\nend_of_line = lf\ninsert_final_newline = true\n");
@@ -172,7 +223,7 @@ public class ReviewFileConventionsTests
     }
 
     private static async Task<ReviewerOutput> CheckAsync(CodeHostChangedFile file, string? before, string? after,
-        string editorConfig, string? gitAttributes = null, List<string>? reads = null)
+        string editorConfig, string? gitAttributes = null, List<string>? reads = null, int? maxFileChars = null)
     {
         var baseSha = new string('a', 40);
         var headSha = new string('b', 40);
@@ -197,8 +248,11 @@ public class ReviewFileConventionsTests
 
         var hosts = new ReviewCodeHostSettings();
         hosts.ApplyDefaults();
+        var conventions = new ReviewFileConventionsSettings { InferenceSamples = 0 };
+        if (maxFileChars is { } limit)
+            conventions.MaxFileChars = limit;
         using var services = new ServiceCollection()
-            .AddSingleton(Options.Create(new ReviewPolicySettings { FileConventions = new() { InferenceSamples = 0 } }))
+            .AddSingleton(Options.Create(new ReviewPolicySettings { FileConventions = conventions }))
             .AddSingleton(new CodeHostRouter([host], Options.Create(hosts)))
             .BuildServiceProvider();
         var workflow = ReviewWorkflowYaml.LoadDefault();
