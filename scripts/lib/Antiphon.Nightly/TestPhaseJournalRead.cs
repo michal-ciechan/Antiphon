@@ -81,19 +81,30 @@ namespace Antiphon.Nightly
         /// (Kind, Sequence, FreshJson, SettledJson, the decoded keys, PublicationId) to loaded until the prefix ends
         /// or breaks (unreadable-record, bad-digest, malformed-record, sequence-mismatch).
         /// </summary>
-        public static PrefixStep ReadPrefix(string generationDir, int expected, bool deferred, List<object> loaded)
+        public static PrefixStep ReadPrefix(string generationDir, int expected, bool deferred, List<object> loaded) =>
+            ReadPrefix(generationDir, expected, deferred, loaded, null);
+
+        // A stopped exporter supplies its own link-checked, digest-tracked read. Null marks the end of its prefix.
+        internal static PrefixStep ReadPrefix(string generationDir, int expected, bool deferred, List<object> loaded, Func<string, string> read)
         {
             var step = new PrefixStep();
             while (true)
             {
                 step.Expected = expected;
                 var path = Path.Combine(generationDir ?? "", expected.ToString("00000000", CultureInfo.CurrentCulture) + ".json");
-                // Test-NightlyEvidencePath (Test-Path -LiteralPath)
-                var exists = deferred ? EvidenceFiles.PathExists(path) : (File.Exists(path) || Directory.Exists(path));
-                if (!exists) return step;
                 string text;
-                try { text = deferred ? EvidenceFiles.ReadAllText(path) : File.ReadAllText(path); }
-                catch (Exception) { step.Corrupt = true; step.Reason = "unreadable-record"; return step; }
+                if (read != null)
+                {
+                    text = read(path);
+                    if (text == null) return step;
+                }
+                else
+                {
+                    var exists = deferred ? EvidenceFiles.PathExists(path) : (File.Exists(path) || Directory.Exists(path));
+                    if (!exists) return step;
+                    try { text = deferred ? EvidenceFiles.ReadAllText(path) : File.ReadAllText(path); }
+                    catch (Exception) { step.Corrupt = true; step.Reason = "unreadable-record"; return step; }
+                }
                 if (string.IsNullOrWhiteSpace(text) || !DigestMatches(text))
                 {
                     step.Corrupt = true;

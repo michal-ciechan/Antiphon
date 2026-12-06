@@ -113,7 +113,7 @@ namespace Antiphon.Nightly
             }
         }
 
-        // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
+        // Failures take priority. Only exporter-proven passes and unobserved chunks can supply carry.
         private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
@@ -128,19 +128,21 @@ namespace Antiphon.Nightly
                     Suite = PsValue.Str(PsValue.Prop(chunk, "suite")), Chunk = PsValue.Str(PsValue.Prop(chunk, "chunk")),
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
+                var evidence = PsValue.Str(PsValue.Prop(chunk, "restartEvidence"));
                 if (failed.Contains(row.Suite + "/" + row.Chunk)) row.Why = "failed";
-                else if (PsValue.IsTrue(PsValue.Prop(chunk, "completed")))
+                else if (evidence == "passed")
                 {
                     if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = oldSha;
                 }
-                else
+                else if (evidence == "unobserved")
                 {
                     var carried = CarryMatch(carry, row);
                     if (carried == null) row.Why = "unrun";
                     else if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = carried.PassedSha;
                 }
+                else row.Why = "unrun";
                 rows.Add(row);
             }
             return rows;

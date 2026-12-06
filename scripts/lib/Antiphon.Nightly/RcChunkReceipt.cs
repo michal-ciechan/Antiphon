@@ -76,6 +76,7 @@ namespace Antiphon.Nightly
     /// <summary>A sealed inventory read back: its rows, or the refusal that grants no credit.</summary>
     public sealed class RcReceiptInventory
     {
+        internal int AttemptRevision { get; set; }
         public string Refusal { get; set; } = "";
         public string Sha { get; set; } = "";
         public string Digest { get; set; } = "";
@@ -458,7 +459,13 @@ namespace Antiphon.Nightly
                 if (content.Length == 0) continue;
                 if (!seen.Add(content)) return new RcReceiptInventory { Refusal = "inventory-duplicate-content", Digest = digest };
             }
-            return new RcReceiptInventory { Sha = root.TryGetProperty("sha", out var sha) ? sha.GetString() ?? "" : "", Digest = digest, Rows = rows };
+            return new RcReceiptInventory
+            {
+                Sha = root.TryGetProperty("sha", out var sha) ? sha.GetString() ?? "" : "",
+                AttemptRevision = root.TryGetProperty("attemptRevision", out var attempt) && attempt.ValueKind == JsonValueKind.Number
+                    && attempt.TryGetInt32(out var revision) ? revision : 0,
+                Digest = digest, Rows = rows,
+            };
         }
 
         // ---- helpers ---------------------------------------------------------------------------------------------
