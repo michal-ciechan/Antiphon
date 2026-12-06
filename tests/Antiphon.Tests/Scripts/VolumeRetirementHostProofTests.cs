@@ -288,7 +288,8 @@ public sealed class VolumeRetirementHostProofTests
                 ["protocol"] = new JsonArray(
                     new JsonObject { ["out"] = "C1609_PROOF_REQUEST " + exchange + " " + phase + " initial none " + required },
                     new JsonObject { ["read"] = true },
-                    new JsonObject { ["outFields"] = "C1609_CONTROL_REQUEST " + controlNonce + " ready {7} {9}" }),
+                    new JsonObject { ["outFields"] = "C1609_CONTROL_REQUEST " + controlNonce + " ready {7} {9}" },
+                    new JsonObject { ["read"] = true }),
             }]);
             using var output = new StringWriter();
             using var error = new StringWriter();
