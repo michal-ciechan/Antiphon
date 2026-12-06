@@ -251,29 +251,46 @@ namespace Antiphon.Nightly
             return false;
         }
 
-        private static string StringProperty(JsonElement row, string name) =>
-            row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString() : "";
+        private static string StringProperty(JsonElement row, string name)
+        {
+            try
+            {
+                return row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() : "";
+            }
+            catch (InvalidOperationException)
+            {
+                // JsonElement decodes escaped characters lazily, including in property names.
+                return "";
+            }
+        }
 
         private static Grant ReadGrant(JsonElement row)
         {
-            var id = StringProperty(row, "id");
-            var name = StringProperty(row, "name");
-            if (!Guid.TryParseExact(id, "D", out var guid) || guid == Guid.Empty || !IsGrantName(name)
-                || !row.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array || roots.GetArrayLength() is < 1 or > 8
-                || !ReadOptionalId(row, "boardId") || !ReadOptionalId(row, "projectId")
-                || !ReadTimestamp(row, "createdAt", out _) || !ReadTimestamp(row, "lastUsedAt", out _)
-                || !ReadTimestamp(row, "revokedAt", out var revoked) || !ReadTimestamp(row, "rotatedAt", out var rotated))
-                return null;
-            var paths = new List<string>(roots.GetArrayLength());
-            foreach (var value in roots.EnumerateArray())
+            try
             {
-                if (value.ValueKind != JsonValueKind.String) return null;
-                var path = value.GetString();
-                if (!IsRootPath(path)) return null;
-                paths.Add(path);
+                var id = StringProperty(row, "id");
+                var name = StringProperty(row, "name");
+                if (!Guid.TryParseExact(id, "D", out var guid) || guid == Guid.Empty || !IsGrantName(name)
+                    || !row.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array || roots.GetArrayLength() is < 1 or > 8
+                    || !ReadOptionalId(row, "boardId") || !ReadOptionalId(row, "projectId")
+                    || !ReadTimestamp(row, "createdAt", out _) || !ReadTimestamp(row, "lastUsedAt", out _)
+                    || !ReadTimestamp(row, "revokedAt", out var revoked) || !ReadTimestamp(row, "rotatedAt", out var rotated))
+                    return null;
+                var paths = new List<string>(roots.GetArrayLength());
+                foreach (var value in roots.EnumerateArray())
+                {
+                    if (value.ValueKind != JsonValueKind.String) return null;
+                    var path = value.GetString();
+                    if (!IsRootPath(path)) return null;
+                    paths.Add(path);
+                }
+                return new Grant(id, name, paths.ToArray(), revoked, rotated);
             }
-            return new Grant(id, name, paths.ToArray(), revoked, rotated);
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
         }
 
         private static bool ReadTimestamp(JsonElement row, string name, out bool present)
