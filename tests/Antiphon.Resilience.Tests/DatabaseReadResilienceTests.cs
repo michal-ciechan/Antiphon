@@ -256,10 +256,12 @@ public class DatabaseReadResilienceTests
             sp.GetService<IDatabaseReadFault>(),
             sp.GetService<IDatabaseReadObserver>()));
         services.AddScoped(sp => new LlmProviderService(
-            sp.GetRequiredService<AppDbContext>(),
+            new LlmProviderStore(
+                sp.GetRequiredService<AppDbContext>(),
+                sp.GetRequiredService<DatabaseResilienceExecutor>()),
+            new EfUnitOfWork(sp.GetRequiredService<AppDbContext>()),
             sp.GetRequiredService<IHttpClientFactory>(),
             NullLogger<LlmProviderService>.Instance,
-            sp.GetRequiredService<DatabaseResilienceExecutor>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<IOptionsMonitor<ResilienceSettings>>()));
         services.AddScoped(sp => new WorkflowTemplateService(

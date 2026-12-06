@@ -2,56 +2,48 @@ using Antiphon.Resilience;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Infrastructure.Resilience;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// LLM providers and model routing. CARD-1729 Phase 9: the reads and writes go through <see cref="ILlmProviderStore"/>
+/// (the list and get still as admitted resilient reads) and each save through <see cref="IUnitOfWork"/>.
+/// </summary>
 public class LlmProviderService
 {
-    private readonly AppDbContext _db;
+    private readonly ILlmProviderStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<LlmProviderService> _logger;
-    private readonly DatabaseResilienceExecutor _reads;
     private readonly TimeProvider _time;
     private readonly IOptionsMonitor<ResilienceSettings>? _resilience;
 
     public LlmProviderService(
-        AppDbContext db,
+        ILlmProviderStore store,
+        IUnitOfWork work,
         IHttpClientFactory httpClientFactory,
         ILogger<LlmProviderService> logger,
-        DatabaseResilienceExecutor reads,
         TimeProvider? time = null,
         IOptionsMonitor<ResilienceSettings>? resilience = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
-        _reads = reads;
         _time = time ?? TimeProvider.System;
         _resilience = resilience;
     }
 
-    public Task<List<LlmProviderDto>> GetAllAsync(CancellationToken cancellationToken) =>
-        _reads.ExecuteReadAsync(
-            ResilienceOperations.LlmProvidersList,
-            (db, ct) => db.LlmProviders.AsNoTracking().OrderBy(p => p.Name).Select(p => ToDto(p)).ToListAsync(ct),
-            cancellationToken);
+    public async Task<List<LlmProviderDto>> GetAllAsync(CancellationToken cancellationToken) =>
+        (await _store.ListAsync(cancellationToken)).Select(ToDto).ToList();
 
-    public Task<LlmProviderDto> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
-        _reads.ExecuteReadAsync(
-            ResilienceOperations.LlmProvidersGet,
-            async (db, ct) =>
-            {
-                var provider = await db.LlmProviders.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct)
-                    ?? throw new NotFoundException(nameof(LlmProvider), id);
-                return ToDto(provider);
-            },
-            cancellationToken);
+    public async Task<LlmProviderDto> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
+        ToDto(await _store.GetAsync(id, cancellationToken));
 
     public async Task<LlmProviderDto> CreateAsync(
         CreateLlmProviderRequest request, CancellationToken cancellationToken)
@@ -71,8 +63,8 @@ public class LlmProviderService
             UpdatedAt = DateTime.UtcNow
         };
 
-        _db.LlmProviders.Add(provider);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.Add(provider);
+        await _work.SaveAsync(cancellationToken);
 
         _logger.LogInformation("Created LLM provider {ProviderName} ({ProviderType})", provider.Name, provider.ProviderType);
 
@@ -82,8 +74,7 @@ public class LlmProviderService
     public async Task<LlmProviderDto> UpdateAsync(
         Guid id, UpdateLlmProviderRequest request, CancellationToken cancellationToken)
     {
-        var provider = await _db.LlmProviders
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var provider = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(LlmProvider), id);
 
         ValidateRequest(request.Name, request.ProviderType, request.BaseUrl);
@@ -101,7 +92,7 @@ public class LlmProviderService
             provider.ApiKey = request.ApiKey;
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await _work.SaveAsync(cancellationToken);
 
         _logger.LogInformation("Updated LLM provider {ProviderName} ({ProviderId})", provider.Name, provider.Id);
 
@@ -110,20 +101,18 @@ public class LlmProviderService
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
-        var provider = await _db.LlmProviders
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var provider = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(LlmProvider), id);
 
-        _db.LlmProviders.Remove(provider);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.Remove(provider);
+        await _work.SaveAsync(cancellationToken);
 
         _logger.LogInformation("Deleted LLM provider {ProviderName} ({ProviderId})", provider.Name, provider.Id);
     }
 
     public async Task<TestProviderResult> TestConnectivityAsync(Guid id, CancellationToken cancellationToken)
     {
-        var provider = await _db.LlmProviders
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+        var provider = await _store.FindAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(LlmProvider), id);
 
         try
@@ -156,10 +145,7 @@ public class LlmProviderService
 
     public async Task<List<ModelRoutingDto>> GetAllRoutingsAsync(CancellationToken cancellationToken)
     {
-        var routings = await _db.ModelRoutings
-            .OrderBy(r => r.StageName)
-            .Select(r => new ModelRoutingDto(r.Id, r.StageName, r.ModelName, r.ProviderId, r.WorkflowTemplateId, r.CreatedAt))
-            .ToListAsync(cancellationToken);
+        var routings = await _store.ListRoutingsAsync(cancellationToken);
 
         return routings;
     }
@@ -167,11 +153,7 @@ public class LlmProviderService
     public async Task<List<ModelRoutingDto>> GetRoutingsByTemplateAsync(
         Guid templateId, CancellationToken cancellationToken)
     {
-        var routings = await _db.ModelRoutings
-            .Where(r => r.WorkflowTemplateId == templateId)
-            .OrderBy(r => r.StageName)
-            .Select(r => new ModelRoutingDto(r.Id, r.StageName, r.ModelName, r.ProviderId, r.WorkflowTemplateId, r.CreatedAt))
-            .ToListAsync(cancellationToken);
+        var routings = await _store.ListRoutingsByTemplateAsync(templateId, cancellationToken);
 
         return routings;
     }
@@ -182,14 +164,14 @@ public class LlmProviderService
         ValidateRoutingRequest(request.StageName, request.ModelName);
 
         // Verify provider exists
-        var providerExists = await _db.LlmProviders.AnyAsync(p => p.Id == request.ProviderId, cancellationToken);
+        var providerExists = await _store.ProviderExistsAsync(request.ProviderId, cancellationToken);
         if (!providerExists)
         {
             throw new ValidationException("providerId", "The specified provider does not exist.");
         }
 
         // Verify template exists
-        var templateExists = await _db.WorkflowTemplates.AnyAsync(t => t.Id == templateId, cancellationToken);
+        var templateExists = await _store.TemplateExistsAsync(templateId, cancellationToken);
         if (!templateExists)
         {
             throw new NotFoundException(nameof(Domain.Entities.WorkflowTemplate), templateId);
@@ -205,8 +187,8 @@ public class LlmProviderService
             CreatedAt = DateTime.UtcNow
         };
 
-        _db.ModelRoutings.Add(routing);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.AddRouting(routing);
+        await _work.SaveAsync(cancellationToken);
 
         return new ModelRoutingDto(routing.Id, routing.StageName, routing.ModelName, routing.ProviderId, routing.WorkflowTemplateId, routing.CreatedAt);
     }
@@ -214,13 +196,12 @@ public class LlmProviderService
     public async Task<ModelRoutingDto> UpdateRoutingAsync(
         Guid id, UpdateModelRoutingRequest request, CancellationToken cancellationToken)
     {
-        var routing = await _db.ModelRoutings
-            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
+        var routing = await _store.FindRoutingAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(ModelRouting), id);
 
         ValidateRoutingRequest(request.StageName, request.ModelName);
 
-        var providerExists = await _db.LlmProviders.AnyAsync(p => p.Id == request.ProviderId, cancellationToken);
+        var providerExists = await _store.ProviderExistsAsync(request.ProviderId, cancellationToken);
         if (!providerExists)
         {
             throw new ValidationException("providerId", "The specified provider does not exist.");
@@ -230,19 +211,18 @@ public class LlmProviderService
         routing.ModelName = request.ModelName;
         routing.ProviderId = request.ProviderId;
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await _work.SaveAsync(cancellationToken);
 
         return new ModelRoutingDto(routing.Id, routing.StageName, routing.ModelName, routing.ProviderId, routing.WorkflowTemplateId, routing.CreatedAt);
     }
 
     public async Task DeleteRoutingAsync(Guid id, CancellationToken cancellationToken)
     {
-        var routing = await _db.ModelRoutings
-            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
+        var routing = await _store.FindRoutingAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(ModelRouting), id);
 
-        _db.ModelRoutings.Remove(routing);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.RemoveRouting(routing);
+        await _work.SaveAsync(cancellationToken);
     }
 
     // --- Private helpers ---
