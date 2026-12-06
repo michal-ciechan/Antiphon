@@ -83,9 +83,20 @@ Use the portable scripts Integration lane. Both placement GETs succeeded and the
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2301-restart/` | scripts-restart-planner | `/*/Antiphon.Tests.Scripts/QualificationRestartTests/*` | V-1, V-2, V-3, V-4, R-1, R-2, R-3, R-4, R-5, R-6 | 12 passed, 0 failed/skipped | 12 | 8 |
+| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2301-restart/` | scripts-restart-planner | `/*/Antiphon.Tests.Scripts/QualificationRestartTests/*` | V-1 through V-8, R-1 through R-10 | 16 passed, 0 failed/skipped | 16 | 8 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2301-r2-integration/` | restart-history | `(/*/Antiphon.Tests.Scripts/RcStoppedRunSeedTests/*)\|(/*/Antiphon.Tests.Scripts/NightlyCoreGoldenTests/*)\|(/*/Antiphon.Tests.Scripts/LiveLaneRunnerTests/*)` | Stopped history, golden fixtures, live-lane contract | 68 passed, 0 failed/skipped | 68 | 8 |
+| CP-3 | S1 | `tests/Antiphon.Tests -> bin-c2301-r2-integration/` | terminal-publication | `(/*/Antiphon.Tests.Scripts.Nightly/NightlyChunkRunnerTests/A_native_chunk_launches_its_host_under_owned_custody_and_records_a_complete_row)\|(/*/Antiphon.Tests.Scripts.Nightly/NightlyChunkRunnerTests/An_unjoined_owned_child_ends_the_chunk_after_its_observation)\|(/*/Antiphon.Tests.Scripts.Nightly/NightlyChunkRunnerTests/Group4CompletedHang)` | Runner journal terminal verdict publication | 3 passed, 0 failed/skipped | 3 | 1 |
 
-The class name is unique in the Scripts project. Both selections are exact and use no OR operands. The count is seven existing methods plus five proposed methods, with fixture variants inside their named methods.
+The Round 2 checkpoint rows supersede the original 12-case manifest. CP-2 builds once and CP-3 reuses its source-verified output. The red row runs only the four `C2301_Round2_*` witnesses against the committed test-only slice.
+
+| ID | Round 2 oracle |
+|---|---|
+| V-5 / R-7 | `C2301_Round2_Completed_but_hung_vetoes_both_case_identity_paths` requires an unrun row and empty skip/carry for the raw-ID and diagnostic cases, with independent journal, timing and sealed-receipt veto arms. |
+| V-6 / R-8 | `C2301_Round2_Journal_tail_prevents_inheriting_an_older_pass` restores the real projection and state files from before the second append. Direct planning and seed replay both mark the executed chunk unrun even with valid older carry. |
+| V-7 / R-9 | `C2301_Round2_A_failed_retry_cannot_be_ordered_before_pass_by_its_clock` schedules the chunk despite the failed retry's earlier UTC timestamp. V-3 proves the distinct case where a higher attempt of the same run can supersede a bound older failure. |
+| V-8 / R-10 | `C2301_Round2_A_new_candidate_during_export_vetoes_seed_and_replay` puts a nested failed TRX on disk after the exporter has enumerated candidates. Both direct planning and standalone replay schedule the chunk. |
+
+For Round 2, restart credit comes only from a bound terminal PASS in the runner journal. The timestamp precedence in the original D-2 and R-5 design describes the first-round implementation and historical evidence. The affected integration classes and the runner producer witnesses are bounded by CP-2 and CP-3. All PC-1 through PC-31 bindings remain pending for SourceLanding Mutation, including discovery of controls superseded by the terminal rule.
 
 ## TestDesign verification binding
 

@@ -40,7 +40,7 @@ namespace Antiphon.Nightly
             HostWallSeconds = hostWallSeconds;
         }
 
-        /// <summary>{ ExitCode, coverageComplete, testsPassed } and the owner observation (NightlyChunkRunner.ObservationVerdict).</summary>
+        /// <summary>The terminal result, coverage flags and owner observation for the executed journal.</summary>
         public object Verdict { get; }
         public string LogRoot { get; }
         public string TrxPath { get; }
@@ -468,6 +468,7 @@ namespace Antiphon.Nightly
             var chunkCoverageComplete = true;
             var exitTolerated = false;
             var recordNativeChunk = false;
+            var nativeHostWallSeconds = 0.0;
             s.ChunkIndex++;
             var chunkStartedAt = Stamp(host.UtcNow);
             var queueStart = host.Clock.GetTimestamp();
@@ -596,10 +597,8 @@ namespace Antiphon.Nightly
                 }
                 run = Launch(nativeLaunch);
                 idleHang = run.TimedOut && !string.IsNullOrEmpty(run.Owner?.IdleHangReason);
-                var hostWallSeconds = host.Clock.GetElapsedTime(phaseStart).TotalSeconds;
+                nativeHostWallSeconds = host.Clock.GetElapsedTime(phaseStart).TotalSeconds;
                 recordNativeChunk = true;
-                try { Publish(c, run, trxPath, suiteId, chunkId, hostWallSeconds, o.CoverageComplete && !idleHang, o.TestsPassed && !idleHang); }
-                catch (Exception) { WriteFailureMarker(c, "phase-summary-failed"); }
             }
             var runWallSeconds = Math.Round(host.Clock.GetElapsedTime(runStart).TotalSeconds, 3);
 
@@ -607,7 +606,11 @@ namespace Antiphon.Nightly
             if (s.IsNative)
             {
                 o.ActiveNative--;
-                if (!cleaned) throw new NightlyRefusal("owned-child still running");
+                if (!cleaned)
+                {
+                    Publish(c, run, trxPath, suiteId, chunkId, nativeHostWallSeconds, false, false, false);
+                    throw new NightlyRefusal("owned-child still running");
+                }
             }
 
             StampLog(host, logPath, c.InvocationId);
@@ -848,6 +851,13 @@ namespace Antiphon.Nightly
             terminal.Terminal = true;
             if (!run.TimedOut) terminal.CompletedAt = Stamp(host.UtcNow);
             QualificationTiming.Update(terminal, host.UtcNow);
+            if (recordNativeChunk)
+            {
+                var passed = !run.TimedOut && timingWhy.Length == 0 && chunkCoverageComplete && chunkTestsPassed
+                    && PsValue.Str(suiteRow["result"]) == "pass";
+                Publish(c, run, trxPath, suiteId, chunkId, nativeHostWallSeconds,
+                    chunkCoverageComplete && !run.TimedOut, chunkTestsPassed && !run.TimedOut, passed);
+            }
             if (c.ChunkReceiptVersion == RcChunkReceipt.Version)
             {
                 var receiptClasses = PsValue.IsTrue(PsValue.Prop(chunk, "classes")) ? PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).ToArray() : new string[0];
@@ -924,11 +934,18 @@ namespace Antiphon.Nightly
         }
 
         private static void Publish(NightlyChunkContext c, NightlyLaunchResult run, string trxPath, string suiteId, string chunkId, double hostWallSeconds,
-            bool coverageComplete, bool testsPassed)
+            bool coverageComplete, bool testsPassed, bool passed)
         {
             if (c.PublishObservation == null) return;
-            var verdict = ObservationVerdict(run, coverageComplete, testsPassed);
-            c.PublishObservation(new NightlyExecutedObservation(verdict, c.LogRoot, trxPath, suiteId, chunkId, c.InvocationId, c.Attempt, hostWallSeconds));
+            try
+            {
+                var verdict = ObservationVerdict(run, coverageComplete, testsPassed);
+                PsValue.SetNote(verdict, "result", passed ? "PASS" : "FAIL");
+                var timing = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".timing.json");
+                if (File.Exists(timing)) PsValue.SetNote(verdict, "timingDigest", RcChunkReceipt.FileDigest(timing));
+                c.PublishObservation(new NightlyExecutedObservation(verdict, c.LogRoot, trxPath, suiteId, chunkId, c.InvocationId, c.Attempt, hostWallSeconds));
+            }
+            catch (Exception) { WriteFailureMarker(c, "phase-summary-failed"); }
         }
 
         /// <summary>

@@ -309,6 +309,7 @@ public sealed class NightlyChunkRunnerTests
         PsValue.Prop(seen.Verdict, "ExitCode").ShouldBe(0);
         PsValue.Prop(seen.Verdict, "coverageComplete").ShouldBe(true);
         PsValue.Prop(seen.Verdict, "childrenExited").ShouldBe(true);
+        PsValue.Prop(seen.Verdict, "result").ShouldBe("PASS");
         world.Active.Select(a => a.State).ShouldBe(new[] { "Active", "Idle" });
         world.Active[0].Directory.ShouldBe(world.TimingRoot);
         File.ReadAllText(world.LogPath("antiphon-all-tests.log")).ShouldStartWith("C487_INVOCATION=" + NightlyChunkWorld.InvocationId + Environment.NewLine + "C487_INVOCATION fake");
@@ -365,7 +366,7 @@ public sealed class NightlyChunkRunnerTests
         outcome.Row.ShouldBeNull();
         outcome.ActiveNative.ShouldBe(0);
         waited.ShouldBe(1);
-        world.Published.Count.ShouldBe(1);
+        PsValue.Prop(world.Published.Single().Verdict, "result").ShouldBe("FAIL");
         world.Active.Select(a => a.State).ShouldBe(new[] { "Active", "Idle" });
     }
 
@@ -767,6 +768,10 @@ public sealed class NightlyChunkRunnerTests
         rows.Check(outcome.TestsOutcome == "TESTS" && NightlyChunkWorld.Field(timing, "why") == "completed-but-hung" && NightlyChunkWorld.Field(timing, "lastPhase") == "timeout",
             "group4 completed hang is a test outcome rather than a generic timeout", outcome.TestsOutcome + " " + NightlyChunkWorld.Field(timing, "why"));
         rows.ShouldAllPass(25);
+        var terminal = world.Published.Single().Verdict;
+        PsValue.Prop(terminal, "result").ShouldBe("FAIL");
+        PsValue.Prop(terminal, "coverageComplete").ShouldBe(false);
+        PsValue.Prop(terminal, "testsPassed").ShouldBe(false);
     }
 
     /// <summary>

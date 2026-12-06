@@ -60,8 +60,9 @@ public sealed class QualificationRestartTests
         using var world = new World(useFakeGit: true);
         var impact = world.Impacted();
         var negative = new List<(string Variant, PlanResult Result)>();
-        foreach (var variant in new[] { "matching", "foreign-sha", "wrong-run", "wrong-attempt", "wrong-suite", "wrong-chunk",
-                     "digest-mismatch", "stale-publication", "missing-projection", "changed-proof", "metadata-digest-mismatch" })
+        foreach (var variant in new[] { "matching", "matching-timing", "replaced-timing", "missing-terminal-result", "foreign-sha",
+                     "wrong-run", "wrong-attempt", "wrong-suite", "wrong-chunk", "digest-mismatch", "stale-publication",
+                     "missing-projection", "changed-proof", "metadata-digest-mismatch" })
         {
             var run = world.ReaderRun(variant, world.B);
             var trx = World.ReaderTrx(run, FirstAttempt, "Passed");
@@ -73,11 +74,19 @@ public sealed class QualificationRestartTests
 
             // Publish at the current timing path so the foreign SHA arm isolates the journal's source field.
             var timing = World.BindTimingRoot(run, world.B);
+            string? timingDigest = null;
+            if (variant is "matching-timing" or "replaced-timing")
+            {
+                World.WriteTiming(run, timing, trx, "complete", "", FirstAttempt.AddMinutes(1));
+                timingDigest = RcChunkReceipt.FileDigest(Path.Combine(run, "antiphon-g-one.timing.json"));
+            }
             if (variant != "missing-projection")
                 World.Publish(run, timing, variant is "foreign-sha" or "metadata-digest-mismatch" ? world.A : world.B, variant == "wrong-attempt" ? "3" : "2",
                     [(variant == "wrong-chunk" ? "g-other" : "g-one", trx)],
                     runId: variant == "wrong-run" ? "other-run" : null,
-                    suite: variant == "wrong-suite" ? "messaging" : "antiphon");
+                    suite: variant == "wrong-suite" ? "messaging" : "antiphon",
+                    result: variant == "missing-terminal-result" ? null : "PASS", timingDigest: timingDigest);
+            if (variant == "replaced-timing") World.WriteTiming(run, timing, trx, "complete", "", FirstAttempt.AddMinutes(3));
             if (variant == "digest-mismatch") File.AppendAllText(trx, " ");
             var projection = Path.Combine(timing, "groups-executed.json");
             if (variant == "stale-publication") File.AppendAllText(projection, " ");
@@ -102,7 +111,7 @@ public sealed class QualificationRestartTests
             PlanResult result;
             try { result = world.Plan(run, world.B, world.D, impact); }
             finally { StoppedSeedFiles.ReadBarrier = null; }
-            if (variant == "matching") AssertReaderSkipped(result, world.B, world.D);
+            if (variant is "matching" or "matching-timing") AssertReaderSkipped(result, world.B, world.D);
             else negative.Add((variant, result));
         }
 
@@ -230,14 +239,15 @@ public sealed class QualificationRestartTests
         World.Publish(terminal, World.BindTimingRoot(terminal, world.B), world.B, "2", [("g-one", terminalTrx)]);
         var source = world.Plan(terminal, world.B, world.D, impact);
         AssertReaderSkipped(source, world.B, world.D);
-        foreach (var variant in new[] { "legacy-seed", "unknown-seed" })
+        foreach (var variant in new[] { "legacy-seed", "unknown-seed", "pre-terminal-seed" })
         {
             var envelope = JsonNode.Parse(File.ReadAllText(source.SeedPath))!;
             var payload = source.SeedPayload();
             var chunk = payload["chunks"]!.AsArray().Single()!.AsObject();
             chunk["completed"]!.GetValue<bool>().ShouldBeTrue();
             if (variant == "legacy-seed") chunk.Remove("restartEvidence");
-            else chunk["restartEvidence"] = "unknown";
+            else if (variant == "unknown-seed") chunk["restartEvidence"] = "unknown";
+            else payload.AsObject().Remove("restartCreditVersion").ShouldBeTrue();
             envelope["payload"] = payload.ToJsonString();
             envelope["contentHash"] = StoppedSeedFiles.ContentHash(NightlyJson.ParseText(envelope.ToJsonString(), 1024, true));
             var seed = Path.Combine(world.Root, variant + ".json");
@@ -287,9 +297,11 @@ public sealed class QualificationRestartTests
     {
         using var world = new World(useFakeGit: true);
         var run = world.ReaderRun("fail-then-pass", world.A);
-        World.ReaderTrx(run, FirstAttempt, "Failed");
-        var latest = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed");
-        World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", latest)]);
+        var failed = World.ReaderTrx(run, FirstAttempt, "Failed");
+        var timing = World.BindTimingRoot(run, world.A);
+        World.Publish(run, timing, world.A, "1", [("g-one", failed)], result: "FAIL");
+        var latest = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(-5), "Passed");
+        World.Publish(run, timing, world.A, "2", [("g-one", latest)]);
 
         var result = world.Plan(run, world.A, world.B, world.Impacted());
         AssertReaderSkipped(result, world.A, world.B);
@@ -303,19 +315,17 @@ public sealed class QualificationRestartTests
         var impact = world.Impacted();
         var results = new List<(string Variant, PlanResult Result)>();
         foreach (var id in new[] { "g-one", "mtp-case" })
+        foreach (var evidence in new[] { "all", "journal", "timing", "receipt" })
         {
-            var run = world.ReaderRun("hung-" + id, world.A);
+            var run = world.ReaderRun("hung-" + id + "-" + evidence, world.A);
             var trx = World.ReaderTrx(run, FirstAttempt, "Passed", id);
             var timing = World.BindTimingRoot(run, world.A);
-            World.Publish(run, timing, world.A, "2", [("g-one", trx)]);
-            QualificationTiming.Update(new ChunkTimingUpdate
-            {
-                LogRoot = run, TimingRoot = timing, Suite = "antiphon", Chunk = "g-one", RunId = Path.GetFileName(run),
-                Attempt = "2", TrxPath = trx, StartedAt = FirstAttempt.ToString("O", CultureInfo.InvariantCulture),
-                LastPhase = "timeout", Why = "completed-but-hung", Terminal = true,
-            }, FirstAttempt.AddMinutes(2));
-            World.PublishDiagnosticReceipt(run, trx, world.A, "diagnostic-matching", result: "FAIL");
-            results.Add((id, world.Plan(run, world.A, world.B, impact)));
+            World.Publish(run, timing, world.A, "2", [("g-one", trx)], result: evidence is "all" or "journal" ? "FAIL" : "PASS");
+            if (evidence is "all" or "timing")
+                World.WriteTiming(run, timing, trx, "timeout", "completed-but-hung", FirstAttempt.AddMinutes(2));
+            if (id != "g-one" || evidence is "all" or "receipt")
+                World.PublishDiagnosticReceipt(run, trx, world.A, "diagnostic-matching", result: evidence is "all" or "receipt" ? "FAIL" : "pass");
+            results.Add((id + "/" + evidence, world.Plan(run, world.A, world.B, impact)));
         }
 
         AssertReaderUnrun(results);
@@ -339,7 +349,7 @@ public sealed class QualificationRestartTests
         var projectionPaths = new[] { Path.Combine(timing, "groups-executed.json"), Path.Combine(timing, "groups-executed.state.json") };
         var previousProjection = projectionPaths.Select(File.ReadAllBytes).ToArray();
         var missingTrx = Path.Combine(run, "antiphon-g-one.trx");
-        World.Publish(run, timing, world.B, "2", [("g-one", missingTrx)]);
+        World.Publish(run, timing, world.B, "2", [("g-one", missingTrx)], result: "FAIL");
         for (var i = 0; i < projectionPaths.Length; i++) File.WriteAllBytes(projectionPaths[i], previousProjection[i]);
         File.Exists(missingTrx).ShouldBeFalse();
 
@@ -663,7 +673,8 @@ public sealed class QualificationRestartTests
         }
 
         public static void Publish(string run, string timing, string sha, string attempt,
-            IReadOnlyList<(string Chunk, string Trx)> results, string? runId = null, string suite = "antiphon")
+            IReadOnlyList<(string Chunk, string Trx)> results, string? runId = null, string suite = "antiphon", string? result = "PASS",
+            string? timingDigest = null)
         {
             runId ??= Path.GetFileName(run);
             var scope = new TestPhasePublicationScope { QualificationTimingRoot = timing, TrxReadWatch = new Stopwatch() };
@@ -671,8 +682,10 @@ public sealed class QualificationRestartTests
             context.Refused.ShouldBeFalse(context.Reason);
             try
             {
-                // The projection precedes the native verdict and its pass flags cannot prove the TRX passed.
+                // Terminal status and TRX bytes are independent evidence.
                 var verdict = PsValue.Record(("ExitCode", 0), ("coverageComplete", true), ("testsPassed", true));
+                if (result != null) PsValue.SetNote(verdict, "result", result);
+                if (timingDigest != null) PsValue.SetNote(verdict, "timingDigest", timingDigest);
                 foreach (var (chunk, trx) in results)
                     TestPhaseManifests.WriteExecuted(verdict, run, trx, suite, chunk, runId, attempt, 60, context, scope).ShouldBeTrue(chunk);
                 TestPhasePublication.CompleteProjection(context, "", scope);
@@ -680,6 +693,16 @@ public sealed class QualificationRestartTests
             finally { TestPhasePublication.Close(context); }
 
             TestPhaseJournal.PublicationQuality(run, timing, null).ShouldBeEmpty();
+        }
+
+        public static void WriteTiming(string run, string timing, string trx, string phase, string why, DateTime completedAt)
+        {
+            QualificationTiming.Update(new ChunkTimingUpdate
+            {
+                LogRoot = run, TimingRoot = timing, Suite = "antiphon", Chunk = "g-one", RunId = Path.GetFileName(run),
+                Attempt = "2", TrxPath = trx, StartedAt = Stamp(FirstAttempt),
+                CompletedAt = phase == "complete" ? Stamp(completedAt) : "", LastPhase = phase, Why = why, Terminal = true,
+            }, completedAt);
         }
 
         public static void PublishDiagnosticReceipt(string run, string trx, string sha, string variant, string result = "pass")
