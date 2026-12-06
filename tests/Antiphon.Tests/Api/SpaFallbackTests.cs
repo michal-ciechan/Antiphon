@@ -1,7 +1,12 @@
 using System.Net;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using TUnit.Core;
 
@@ -16,7 +21,7 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
 
     [Test]
     [Arguments("GET", "/api/does-not-exist")]
-    [Arguments("GET", "/api/cards/not-a-route-xyz")]
+    [Arguments("GET", "/api/cards/not-a-route-xyz/unknown-segment")]
     [Arguments("POST", "/api/does-not-exist")]
     [Arguments("GET", "/api")]
     [Arguments("GET", "/API/does-not-exist")]
@@ -24,12 +29,11 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
     public async Task Missing_api_requests_return_problem_details(
         string method, string path, CancellationToken cancellationToken)
     {
-        using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await factory.Client.SendAsync(request, cancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         body.RootElement.GetProperty("status").GetInt32().ShouldBe(404);
         body.RootElement.GetProperty("title").GetString().ShouldBe("Not Found");
@@ -42,41 +46,51 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
     [Arguments("/apiary")]
     public async Task Client_routes_serve_index(string path, CancellationToken cancellationToken)
     {
-        using var client = factory.CreateClient();
-        using var response = await client.GetAsync(path, cancellationToken);
+        using var response = await factory.Client.GetAsync(path, cancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        response.Content.Headers.ContentType?.MediaType.ShouldBe("text/html");
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("text/html");
         (await response.Content.ReadAsStringAsync(cancellationToken)).ShouldBe(IndexHtml);
     }
 
     [Test]
     public async Task Static_asset_is_served(CancellationToken cancellationToken)
     {
-        using var client = factory.CreateClient();
+        var client = factory.Client;
         using var response = await client.GetAsync("/test-asset.js", cancellationToken);
+        using var missing = await client.GetAsync("/missing-asset.js", cancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync(cancellationToken)).ShouldBe(Asset);
+        missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Test]
     public async Task Mapped_endpoints_keep_their_responses(CancellationToken cancellationToken)
     {
-        using var client = factory.CreateClient();
+        var client = factory.Client;
         using var health = await client.GetAsync("/health", cancellationToken);
         using var version = await client.GetAsync("/api/version", cancellationToken);
         using var wrongMethod = await client.PostAsync("/api/version", content: null, cancellationToken);
+        using var invalidCard = await client.GetAsync("/api/cards/not-a-route-xyz", cancellationToken);
 
         health.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await health.Content.ReadAsStringAsync(cancellationToken)).ShouldBe("Healthy");
         version.StatusCode.ShouldBe(HttpStatusCode.OK);
-        version.Content.Headers.ContentType?.MediaType.ShouldBe("application/json");
+        (version.Content.Headers.ContentType?.MediaType).ShouldBe("application/json");
         wrongMethod.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        invalidCard.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (invalidCard.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
     }
 
     public sealed class Factory : AntiphonWebAppFactory
     {
+        private readonly Lazy<HttpClient> _client;
+
+        public Factory() => _client = new Lazy<HttpClient>(CreateClient);
+
+        public HttpClient Client => _client.Value;
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
@@ -85,6 +99,17 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
             File.WriteAllText(Path.Combine(webRoot, "index.html"), IndexHtml);
             File.WriteAllText(Path.Combine(webRoot, "test-asset.js"), Asset);
             builder.UseWebRoot(webRoot);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["ChannelBridge:Enabled"] = "false" }));
+        }
+
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            var messaging = new FakeAntiphonMessagingClient();
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.RemoveAll<IAntiphonMessagingConsumer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(messaging);
+            services.AddSingleton<IAntiphonMessagingConsumer>(messaging);
         }
     }
 }
