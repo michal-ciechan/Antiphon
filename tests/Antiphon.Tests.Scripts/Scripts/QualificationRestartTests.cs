@@ -152,6 +152,7 @@ public sealed class QualificationRestartTests
     [Arguments("timing-only", "failed")]
     [Arguments("summary-only", "failed")]
     [Arguments("conflicting-timing-key", "unrun")]
+    [Arguments("conflicting-primary-with-bound-timeout", "failed")]
     [Arguments("different-chunk-timeout", "skip")]
     [Arguments("later-pass", "skip")]
     [Arguments("fail-then-unrelated-pass", "skip")]
@@ -164,6 +165,7 @@ public sealed class QualificationRestartTests
     public void C2301_Restart_uses_terminal_chunk_evidence(string scenario, string expected)
     {
         using var world = new World();
+        var conflictingPrimary = scenario is "conflicting-timing-key" or "conflicting-primary-with-bound-timeout";
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var row = NightlyChunkWorld.Rows.Single();
         var node = NightlyChunkWorld.Nodes.Single();
@@ -229,7 +231,7 @@ public sealed class QualificationRestartTests
         {
             LogRoot = writer.LogRoot, Suite = "antiphon", RunId = context.InvocationId, Attempt = context.Attempt,
             SourceDigest = context.Sha, DiscoveryNodes = nodes.ToArray(), Groups = groups.ToArray(),
-        }, scenario is "timing-only" or "conflicting-timing-key" or "conflicting-completed-timing" or "torn-summary-header"
+        }, conflictingPrimary || scenario is "timing-only" or "conflicting-completed-timing" or "torn-summary-header"
             ? new TestPhasePublicationScope { QualificationTimingRoot = writer.LogRoot }
             : scope);
         File.WriteAllText(writer.LogPath("owner.json"), new JsonObject
@@ -262,7 +264,7 @@ public sealed class QualificationRestartTests
         }
 
         if (scenario == "fail-then-unrelated-pass") Run(otherChunk, failed: true);
-        Run(targetChunk, timeout: scenario is "timeout" or "timing-only" or "summary-only" or "later-pass" or "conflicting-timing-key"
+        Run(targetChunk, timeout: conflictingPrimary || scenario is "timeout" or "timing-only" or "summary-only" or "later-pass"
             or "seed-replay" or "sibling-timing-only" or "summary-closure-after-suites" or "torn-summary-header");
         if (scenario == "different-chunk-timeout") Run(otherChunk, timeout: true);
         if (scenario == "fail-then-unrelated-pass") manifestStates.ShouldBe([true, false]);
@@ -273,7 +275,7 @@ public sealed class QualificationRestartTests
             NightlyChunkWorld.Field(timing, "why").ShouldBe("completed-but-hung");
             timing.TryGetProperty("attempt", out _).ShouldBeFalse();
         }
-        if (scenario is not ("timing-only" or "conflicting-timing-key" or "sibling-timing-only" or "conflicting-completed-timing")) CloseSummary();
+        if (!conflictingPrimary && scenario is not ("timing-only" or "sibling-timing-only" or "conflicting-completed-timing")) CloseSummary();
         var timingName = "antiphon-g-target.timing.json";
         if (scenario is "summary-only" or "summary-closure-after-suites" or "sibling-timing-only")
         {
@@ -291,11 +293,17 @@ public sealed class QualificationRestartTests
             File.WriteAllText(path, summary.ToJsonString());
         }
         if (scenario == "torn-summary-header") File.WriteAllText(writer.LogPath("summary.json"), "{\"startedAt\":\"2026-12");
-        if (scenario == "conflicting-timing-key")
+        if (conflictingPrimary)
         {
             Run(otherChunk, timeout: true);
             File.Move(writer.LogPath("antiphon-g-other.timing.json"), writer.LogPath("antiphon-g-target.timing.json"), overwrite: true);
             File.Delete(writer.LogPath("antiphon-g-other.trx"));
+            if (scenario == "conflicting-timing-key")
+            {
+                var attributable = Path.Combine(timingRoot, timingName);
+                File.Exists(attributable).ShouldBeTrue();
+                File.Delete(attributable);
+            }
         }
         if (scenario == "later-pass")
         {
@@ -499,6 +507,7 @@ public sealed class QualificationRestartTests
         recovered.Reduce().Kind.ShouldBe(RestartDecisionKind.Passed);
         (recovered with { PrimaryTiming = default }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
         (recovered with { Summary = default }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
+        (recovered with { Summary = closedPass with { EndedAt = pivot } }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
         (recovered with { Trx = trxPass with { StartedAt = pivot } }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
     }
 

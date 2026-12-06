@@ -48,6 +48,14 @@ namespace Antiphon.Nightly
     internal readonly record struct ChunkEvidence(string RunId, RestartObservation Trx, RestartObservation PrimaryTiming,
         RestartObservation SiblingTiming, RestartObservation Summary, RestartObservation Seed, bool MembershipAgrees = true)
     {
+        public static ChunkEvidence Gather(string runId, object seed, object seedRow, bool failedMethod,
+            ChunkEvidence directory = default, RestartObservation summary = default, bool membershipAgrees = true) =>
+            directory with
+            {
+                RunId = runId, Seed = RestartObservation.FromSeed(seed, seedRow, failedMethod),
+                Summary = summary, MembershipAgrees = membershipAgrees,
+            };
+
         // Evidence in precedence order                       Decision
         // Two different complete run identities             refuse the plan
         // A terminal failure with no proven later success   failed (including a failure beside unreadable input)
@@ -95,7 +103,8 @@ namespace Antiphon.Nightly
 
         private DateTimeOffset? ConfirmedStart(RestartObservation timing) =>
             timing.Status == RestartEvidenceStatus.Passed
-            && timing.StartedAt <= Trx.StartedAt && Trx.EndedAt <= timing.EndedAt
+            && timing.StartedAt <= Trx.StartedAt && Trx.StartedAt <= Trx.EndedAt
+            && Trx.EndedAt <= timing.EndedAt && timing.EndedAt <= Summary.EndedAt
             && timing.StartedAt < timing.EndedAt ? timing.StartedAt : null;
 
         private bool IsNewerRunning(RestartObservation timing) =>

@@ -366,14 +366,7 @@ namespace Antiphon.Nightly
                     var orphanSuite = match.Groups[1].Value;
                     var orphanChunk = match.Groups[2].Value;
                     if (plannedKeys.Contains(orphanSuite + "/" + orphanChunk)) continue;
-                    var orphanClasses = new List<object>();
-                    try
-                    {
-                        var rows = TrxRows(ReadInput(trxFile.FullName, false));
-                        foreach (var row in rows) orphanClasses.Add(NightlyClassNames.Bare(PsValue.Str(PsValue.Prop(row, "ClassName"))));
-                    }
-                    catch (Exception e) when (!Message(e).StartsWith("seed-", StringComparison.Ordinal)) { }
-                    var group = PsValue.Record(("chunk", orphanChunk), ("classes", DispatchSchedule.OrdinalStrings(orphanClasses)),
+                    var group = PsValue.Record(("chunk", orphanChunk), ("classes", Array.Empty<string>()),
                         ("plannedTestIds", new object[0]), ("fromTrxOnly", true));
                     documents.Add(PsValue.Record(("version", 1), ("runId", _sourceRunId), ("sourceDigest", _sourceSha), ("suite", orphanSuite),
                         ("groups", new object[] { group })));
@@ -584,14 +577,11 @@ namespace Antiphon.Nightly
                     var key = Key(row);
                     priorRows.TryGetValue(key, out var seedRow);
                     var seedFailures = priorFailures[key];
-                    var seed = RestartObservation.FromSeed(priorSeed, seedRow, seedFailures.Any());
                     var classes = (string[])row["classes"];
                     var seedClasses = Rows(seedRow, "classes").Select(PsValue.Str);
                     var membershipAgrees = seedRow == null || classes.ToHashSet(StringComparer.Ordinal).SetEquals(seedClasses);
-                    var evidence = _evidence[key] with
-                    {
-                        Summary = summaryRows.GetValueOrDefault(key, defaultSummary), Seed = seed, MembershipAgrees = membershipAgrees,
-                    };
+                    var evidence = ChunkEvidence.Gather(_sourceRunId, priorSeed, seedRow, seedFailures.Any(), _evidence[key],
+                        summaryRows.GetValueOrDefault(key, defaultSummary), membershipAgrees);
                     var decision = evidence.Reduce();
                     if (decision.Kind == RestartDecisionKind.Refused) throw new NightlyRefusal(decision.Reason);
                     if (!membershipAgrees) row["classes"] = classes.Union(seedClasses, StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal).ToArray();
@@ -610,12 +600,10 @@ namespace Antiphon.Nightly
                                 });
                             failedChunks.Add(key);
                         }
-                        if (!failedChunks.Contains(key))
-                        {
-                            row["restartVerdict"] = "failed";
-                            if (decision.FailedAt is { } timestamp)
-                                row["restartFailureAtUtc"] = timestamp.ToString("o", CultureInfo.InvariantCulture);
-                        }
+                        if (!failedChunks.Contains(key)) row["restartVerdict"] = "failed";
+                        if ((row.Contains("restartVerdict") || evidence.Seed.Status == RestartEvidenceStatus.Failed)
+                            && decision.FailedAt is { } timestamp)
+                            row["restartFailureAtUtc"] = timestamp.ToString("o", CultureInfo.InvariantCulture);
                     }
                     else if (decision.Kind == RestartDecisionKind.Passed)
                     {
@@ -661,7 +649,7 @@ namespace Antiphon.Nightly
                     var started = RestartObservation.Time(record.Value("startedAt"));
                     var completed = RestartObservation.Time(record.Value("completedAt"));
                     var lastPhase = RestartObservation.Time(record.Value("lastPhaseUtc"));
-                    if (Same(phase, "timeout") || Same(why, "timeout") || Same(why, "completed-but-hung"))
+                    if (Same(phase, "timeout") || Same(why, "timeout") || Same(why, "completed-but-hung") || Same(why, "idle-hang"))
                         return (new RestartObservation(RestartEvidenceStatus.Failed, id, StartedAt: started, EndedAt: lastPhase ?? completed), lastPhase);
                     if (sibling) _omittedInputs.Add(path); // Keep the legacy inventory for benign mirrored records.
                     var state = Same(phase, "complete") && string.IsNullOrEmpty(why) ? RestartEvidenceStatus.Passed
@@ -756,7 +744,8 @@ namespace Antiphon.Nightly
                         chunkFailed.Clear();
                     }
                 }
-                _durations[key] = Seconds(trx) ?? (trx.Status == RestartEvidenceStatus.Unreadable ? null : Seconds(primary));
+                _durations[key] = Seconds(trx) ?? (trx.Status == RestartEvidenceStatus.Unreadable
+                    || primary.Status == RestartEvidenceStatus.Failed ? null : Seconds(primary));
                 _evidence.Add(key, new ChunkEvidence(_sourceRunId, trx, primary, sibling, default, default));
                 var rowData = new OrderedDictionary
                 {
@@ -888,8 +877,6 @@ namespace Antiphon.Nightly
             if (!string.IsNullOrEmpty(error)) throw new InvalidDataException(error);
             return PsValue.AsArray(PsValue.Prop(result, "Rows"));
         }
-
-        private static object[] TrxRows(string text) => IdentityRows(LoadXml(text));
 
         internal static bool UnderRoot(string path, string root) =>
             path.Equals(root, PathComparison) || path.StartsWith(root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, PathComparison);

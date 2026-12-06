@@ -123,6 +123,7 @@ namespace Antiphon.Nightly
             var impacted = new HashSet<string>(impact.Entries.Select(e => RcImpactSelection.SimpleName(e.Class)), StringComparer.Ordinal);
             bool Hit(Row row) => impact.Whole || row.Classes.Length == 0 || row.Classes.Any(c => impacted.Contains(RcImpactSelection.SimpleName(c)));
             var rows = new List<Row>();
+            var runId = PsValue.Str(PsValue.Prop(seed, "sourceRunId"));
             foreach (var chunk in PsValue.AsArray(PsValue.Prop(seed, "chunks")))
             {
                 var row = new Row
@@ -131,8 +132,7 @@ namespace Antiphon.Nightly
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
                 var key = row.Suite + "/" + row.Chunk;
-                var decision = new ChunkEvidence(PsValue.Str(PsValue.Prop(seed, "sourceRunId")), default, default, default, default,
-                    RestartObservation.FromSeed(seed, chunk, failed.Contains(key))).Reduce();
+                var decision = ChunkEvidence.Gather(runId, seed, chunk, failed.Contains(key)).Reduce();
                 if (decision.Kind == RestartDecisionKind.Refused) throw new NightlyRefusal(decision.Reason);
                 if (decision.Kind == RestartDecisionKind.Failed) row.Why = "failed";
                 else if (!string.IsNullOrEmpty(decision.Reason))
