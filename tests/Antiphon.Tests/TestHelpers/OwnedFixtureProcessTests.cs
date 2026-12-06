@@ -33,6 +33,71 @@ public sealed class OwnedFixtureProcessTests
         _ => throw new ArgumentOutOfRangeException(nameof(cut), cut, null),
     };
 
+    [Test]
+    [Timeout(10_000)]
+    public async Task Missing_pid_lookup_cannot_certify_fixture_holder_exit(CancellationToken ct)
+    {
+        if (OperatingSystem.IsLinux()) await VerifyRetainedProcFile(ct);
+
+        var lookupAvailable = true;
+        var lookups = 0;
+        var challenged = false;
+        var owner = new FixtureProcessOwner(Nonce, pid => FixtureProcessHandles.Open(pid,
+            _ => throw new InvalidOperationException("An unsupported holder must never receive a stop request."),
+            isWindows: false, isLinux: false, readIdentity: _ =>
+            {
+                lookups++;
+                return lookupAvailable ? Original : null;
+            }));
+
+        var refusal = await Should.ThrowAsync<PlatformNotSupportedException>(async () =>
+        {
+            var admitted = await owner.BindAsync(new(Nonce, Original), (challenge, token) =>
+            {
+                challenged = true;
+                return Reply(challenge, token);
+            }, ct);
+            lookupAvailable = false;
+            (await owner.StopAsync()).ShouldBeNull("a failed PID lookup after admission cannot certify the holder's exit");
+            admitted.ShouldBeNull("a holder without a generation-bound observer must not be admitted");
+        });
+        refusal.Message.ShouldContain("generation-bound");
+        lookups.ShouldBe(0);
+        challenged.ShouldBeFalse();
+        (await owner.StopAsync()).ShouldBeNull();
+    }
+
+    private static async Task VerifyRetainedProcFile(CancellationToken ct)
+    {
+        var clock = new FakeTimeProvider();
+        var pid = Environment.ProcessId;
+        var identity = FixtureProcessIdentity.Read(pid).ShouldNotBeNull();
+        var lookupAvailable = true;
+        var lookups = 0;
+        var stopRequests = 0;
+        var owner = new FixtureProcessOwner(Nonce, candidate => FixtureProcessHandles.OpenLinux(candidate, _ =>
+        {
+            stopRequests++;
+            clock.Advance(FixtureProcessOwner.CleanupBudget);
+            return Task.CompletedTask;
+        }, _ => (-1, 38), candidate =>
+        {
+            lookups++;
+            return lookupAvailable ? FixtureProcessIdentity.Read(candidate) : null;
+        }), clock);
+
+        var admitted = await owner.BindAsync(new(Nonce, identity), (challenge, _) =>
+            Task.FromResult<FixtureHolderProtocol.Reply?>(new(Nonce, challenge, identity)), ct);
+        admitted.ShouldNotBeNull().Backend.ShouldBe("linux-procfs/control");
+        lookupAvailable = false;
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await owner.StopAsync().WaitAsync(ct));
+        failure.Message.ShouldContain(identity.ToString());
+        failure.InnerException.ShouldBeAssignableTo<OperationCanceledException>();
+        stopRequests.ShouldBe(1);
+        lookups.ShouldBe(1, "cleanup must observe the retained procfs descriptor");
+    }
+
     private static async Task StopBeforeBind(CancellationToken ct)
     {
         var root = OwnedTempRoot.CreateOwned();

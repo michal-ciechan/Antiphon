@@ -12,22 +12,27 @@ internal static class FixtureProcessHandles
     private const int NoSuchProcess = 3;
     private const int NotImplemented = 38;
 
-    public static OwnedFixtureProcess? Open(int pid, Func<CancellationToken, Task> stopPeer)
+    public static OwnedFixtureProcess? Open(int pid, Func<CancellationToken, Task> stopPeer) =>
+        Open(pid, stopPeer, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), FixtureProcessIdentity.Read);
+
+    internal static OwnedFixtureProcess? Open(int pid, Func<CancellationToken, Task> stopPeer,
+        bool isWindows, bool isLinux, Func<int, FixtureProcessIdentity?> readIdentity)
     {
-        if (OperatingSystem.IsWindows()) return OpenWindows(pid);
-        if (OperatingSystem.IsLinux()) return OpenLinux(pid, stopPeer, OpenPidFd);
-        var identity = FixtureProcessIdentity.Read(pid);
-        return identity is { } captured ? new PortableProcess(captured, stopPeer) : null;
+        if (isWindows) return OpenWindows(pid);
+        if (isLinux) return OpenLinux(pid, stopPeer, OpenPidFd, readIdentity);
+        var identity = readIdentity(pid);
+        return identity is { } captured ? new PortableProcess(captured, stopPeer, readIdentity) : null;
     }
 
     internal static OwnedFixtureProcess? OpenLinux(int pid, Func<CancellationToken, Task> stopPeer,
-        Func<int, (int Fd, int Error)> pidFdOpen)
+        Func<int, (int Fd, int Error)> pidFdOpen, Func<int, FixtureProcessIdentity?>? readIdentity = null)
     {
+        readIdentity ??= FixtureProcessIdentity.Read;
         var (fd, error) = pidFdOpen(pid);
         if (fd >= 0)
         {
             var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
-            var identity = FixtureProcessIdentity.Read(pid);
+            var identity = readIdentity(pid);
             if (identity is { } captured) return new LinuxPidFd(captured, handle);
             handle.Dispose();
             return null;
@@ -39,7 +44,7 @@ internal static class FixtureProcessHandles
 
         // When pidfd is unavailable (old kernel or policy), pin procfs for exit observation, and request
         // termination over the original challenged peer. Never signal a numeric PID.
-        var original = FixtureProcessIdentity.Read(pid);
+        var original = readIdentity(pid);
         if (original is null) return null;
         try
         {
@@ -164,10 +169,11 @@ internal static class FixtureProcessHandles
         public override void Dispose() => stat.Dispose();
     }
 
-    private sealed class PortableProcess(FixtureProcessIdentity identity, Func<CancellationToken, Task> stopPeer)
+    private sealed class PortableProcess(FixtureProcessIdentity identity, Func<CancellationToken, Task> stopPeer,
+        Func<int, FixtureProcessIdentity?> readIdentity)
         : OwnedFixtureProcess(identity, "process-start/control")
     {
-        public override bool HasExited => FixtureProcessIdentity.Read(Identity.Pid) != Identity;
+        public override bool HasExited => readIdentity(Identity.Pid) != Identity;
         public override Task RequestStopAsync(CancellationToken ct) => stopPeer(ct);
         public override void Dispose() { }
     }
