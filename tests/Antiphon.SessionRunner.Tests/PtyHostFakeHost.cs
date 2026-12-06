@@ -19,7 +19,7 @@ namespace Antiphon.SessionRunner.Tests;
 [SupportedOSPlatform("linux")]
 internal sealed class PtyHostFakeHost : IAsyncDisposable
 {
-    internal enum Cut { None, BeforeAdmission, BeforeCommit, BeforeStdout, AfterStdout }
+    internal enum Cut { None, BeforeAdmission, BeforeCommit, BeforeStdout, AfterStdout, BeforeStopAck }
 
     private const string NativeHost = "fakePtyHost.exe";
     private readonly FixtureHolderConnection _holder = new();
@@ -90,13 +90,18 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
 
     public Task AtCutAsync(CancellationToken ct) => _atCut.Task.WaitAsync(ct);
 
-    public Process StartLauncher(string source) =>
-        _directLauncher = Process.Start(new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
+    public Process StartLauncher(string source, bool failBeforeStdout = false)
+    {
+        var start = new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-        }) ?? throw new IOException("The fake host intermediary did not start.");
+        };
+        if (failBeforeStdout)
+            start.Environment["ANTIPHON_FAKE_PTYHOST_DROP_REPORT"] = "1";
+        return _directLauncher = Process.Start(start) ?? throw new IOException("The fake host intermediary did not start.");
+    }
 
     public void Release(string command) => _decision.SetResult(command);
 
@@ -132,7 +137,8 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         });
     }
 
-    public static async Task AssertReaderTeardownAsync(string root, Func<PtyHostFakeHost, int, Task> runReader)
+    public static async Task AssertReaderTeardownAsync(string root,
+        Func<PtyHostFakeHost, int, CancellationToken, Task> runReader, bool expireWatchdog, CancellationToken ct)
     {
         using var decoy = Process.Start(new ProcessStartInfo("/bin/sleep", "30")
         {
@@ -142,9 +148,37 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         try
         {
             decoy.HasExited.ShouldBeFalse("the fixture-owned decoy must be live before reader teardown");
-            var fixture = new PtyHostFakeHost(root);
-            await using (fixture)
-                await runReader(fixture, decoy.Id);
+            using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            await using var fixture = new PtyHostFakeHost(root, expireWatchdog ? Cut.BeforeCommit : Cut.None);
+            var reading = runReader(fixture, decoy.Id, watchdog.Token);
+            if (expireWatchdog)
+            {
+                var exitedDuringRead = false;
+                try
+                {
+                    using var cutDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cutDeadline.CancelAfter(LaunchBudget);
+                    await fixture.AtCutAsync(cutDeadline.Token);
+                    watchdog.CancelAfter(TimeSpan.FromMilliseconds(100));
+                    try { await Task.Delay(Timeout.InfiniteTimeSpan, watchdog.Token); }
+                    catch (OperationCanceledException) when (watchdog.IsCancellationRequested) { }
+                    using var check = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                    try
+                    {
+                        await decoy.WaitForExitAsync(check.Token);
+                        exitedDuringRead = true;
+                    }
+                    catch (OperationCanceledException) when (check.IsCancellationRequested) { }
+                }
+                finally
+                {
+                    fixture.Release(Disconnect);
+                    await reading;
+                }
+                exitedDuringRead.ShouldBeTrue("the watchdog must stop and join the decoy while the reader is waiting");
+                return;
+            }
+            await reading;
 
             var replacement = decoy.Id.ToString(CultureInfo.InvariantCulture) + "\n";
             (await File.ReadAllTextAsync(fixture.Marker)).ShouldBe(replacement, "reader teardown must see a marker naming the live decoy");
@@ -198,7 +232,10 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             await FixtureHolderProtocol.SendAsync(_control, FixtureHolderProtocol.Admit, ct);
 
             Require(await next, Prepared);
-            await ReplyAtCutAsync(Cut.BeforeCommit, Commit, ct);
+            if (_cut == Cut.BeforeStopAck)
+                await FixtureHolderProtocol.SendAsync(_control, Cancel, ct);
+            else
+                await ReplyAtCutAsync(Cut.BeforeCommit, Commit, ct);
             Require(await ReceiveAsync(reader, ct), Committed);
             if (_cut == Cut.AfterStdout)
             {
@@ -217,8 +254,13 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             if (end.Disconnected && !_expectDisconnect)
                 ExitedOnUnexpectedDisconnect = Child?.HasExited;
 
+            if (!end.Disconnected && _cut == Cut.BeforeStopAck)
+            {
+                _atCut.SetResult();
+                Require(await _decision.Task.WaitAsync(ct), Disconnect);
+            }
             await ReleaseHolderAsync(admission, accepting);
-            if (!end.Disconnected)
+            if (!end.Disconnected && _cut != Cut.BeforeStopAck)
                 await FixtureHolderProtocol.SendAsync(_control, Stopped, ct);
         }
         catch (Exception ex) when (awaitingPublicationNotice && ex is IOException or OperationCanceledException)

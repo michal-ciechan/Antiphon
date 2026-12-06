@@ -78,7 +78,45 @@ public class Card1653FreshLaunchIdentityTests
         });
 
     [Test]
-    public Task Losing_publication_control_after_stdout_keeps_the_child_owned() =>
+    public Task Losing_publication_control_before_stdout_stops_and_joins_the_child() =>
+        InFixtureRootAsync(async root =>
+        {
+            await using var fixture = new PtyHostFakeHost(root);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root), failBeforeStdout: true);
+            var result = await ReadResultAsync(launcher, fixture, deadline.Token);
+
+            result.Stderr.ShouldContain("The publication channel was lost before stdout.");
+            AssertFailedAndJoined(result);
+        });
+
+    [Test]
+    public Task Stop_ack_timeout_still_joins_the_original_child() =>
+        InFixtureRootAsync(async root =>
+        {
+            await using var fixture = new PtyHostFakeHost(root, PtyHostFakeHost.Cut.BeforeStopAck);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var ct = deadline.Token;
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+            try
+            {
+                await fixture.AtCutAsync(ct);
+                var child = fixture.Child!;
+                child.HasExited.ShouldBeFalse("the owner is holding the original child through the stop acknowledgement cut");
+                await launcher.WaitForExitAsync(ct);
+                child.Reaped.ShouldBeTrue("the direct parent must stop and reap its own child when acknowledgement expires");
+            }
+            finally
+            {
+                fixture.Release(Disconnect);
+            }
+            AssertFailedAndJoined(await ReadResultAsync(launcher, fixture, ct));
+        });
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public Task Losing_publication_control_after_stdout_keeps_the_child_owned(bool expireDecision) =>
         InFixtureRootAsync(async root =>
         {
             await using var fixture = new PtyHostFakeHost(root, PtyHostFakeHost.Cut.AfterStdout);
@@ -87,11 +125,21 @@ public class Card1653FreshLaunchIdentityTests
             var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
             var line = await launcher.StandardOutput.ReadLineAsync(ct);
             line.ShouldBe(PidLine(fixture.Child!.Launch.Child).TrimEnd('\n'));
-            fixture.Release(Disconnect);
+            if (expireDecision)
+            {
+                try { await fixture.FinishAsync(CancellationToken.None); }
+                catch (OperationCanceledException) { }
+                fixture.Child.HasExited.ShouldBeFalse("a PID line received by the reader retains the original child after the decision deadline");
+            }
+            else
+            {
+                fixture.Release(Disconnect);
+            }
 
-            var result = await ReadResultAsync(launcher, fixture, ct, line + "\n");
+            using var resultDeadline = new CancellationTokenSource(LaunchBudget);
+            var result = await ReadResultAsync(launcher, fixture, resultDeadline.Token, line + "\n");
             result.ExitCode.ShouldBe(0, $"stdout already reported PID {line}. Launcher stderr: {result.Stderr}");
-            await AssertPublishedAsync(fixture.Marker, result, ct);
+            await AssertPublishedAsync(fixture.Marker, result, resultDeadline.Token);
             fixture.Admitted.ShouldBeTrue("the independent holder still owns the published generation");
             result.Joined.ShouldBeNull();
         });
@@ -297,13 +345,14 @@ public class Card1653FreshLaunchIdentityTests
         identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
 
     [Test]
-    [Arguments("other-session")]
-    [Arguments("missing-instance")]
-    [Arguments("running-status")]
-    public async Task Fresh_launch_refuses_an_unproven_hello_before_Launch(string shape)
+    [Arguments("other-session", false)]
+    [Arguments("missing-instance", false)]
+    [Arguments("running-status", false)]
+    [Arguments("other-session", true)]
+    public async Task Fresh_launch_refuses_an_unproven_hello_before_Launch(string shape, bool expireWatchdog, CancellationToken ct)
     {
         var root = TestSessionLogRoot.Create("c1653-launch");
-        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacementPid) =>
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacementPid, watchdog) =>
         {
             var sessionId = Guid.NewGuid();
             var stranger = Guid.NewGuid();
@@ -332,6 +381,9 @@ public class Card1653FreshLaunchIdentityTests
                     "/bin/sh", ["-c", "read line"], new Dictionary<string, string> { ["C1653_CANARY"] = canary },
                     root, 80, 24, AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow)), CancellationToken.None));
 
+                if (expireWatchdog)
+                    return;
+
                 try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
                 catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {ex}"); }
                 peer.Frames.Select(f => f.Type).ShouldBeEmpty("nothing past hello, above all no Launch, reaches an unproven peer");
@@ -354,6 +406,6 @@ public class Card1653FreshLaunchIdentityTests
             {
                 await runtime.DisposeAsync();
             }
-        });
+        }, expireWatchdog, ct);
     }
 }

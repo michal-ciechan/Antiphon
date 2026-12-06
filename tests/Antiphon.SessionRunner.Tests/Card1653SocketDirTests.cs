@@ -350,10 +350,12 @@ public class Card1653SocketDirTests
     }
 
     [Test]
-    public async Task Fresh_launch_refuses_a_foreign_peer_before_hello()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fresh_launch_refuses_a_foreign_peer_before_hello(bool expireWatchdog, CancellationToken ct)
     {
         var root = NewRoot();
-        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacementPid) =>
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacementPid, watchdog) =>
         {
             var settings = FakeHostSettings(root, fixture);
             var sessionId = Guid.NewGuid();
@@ -370,6 +372,9 @@ public class Card1653SocketDirTests
                 using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-foreign-peer-launch"))
                     error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(
                         Launch(sessionId, root, new Dictionary<string, string> { ["C1653_CANARY"] = canary }), CancellationToken.None));
+
+                if (expireWatchdog)
+                    return;
 
                 var innermost = Innermost(error);
                 innermost.ShouldBeOfType<PtyHostPeerRefusedException>(error.ToString());
@@ -388,7 +393,7 @@ public class Card1653SocketDirTests
             {
                 await runtime.DisposeAsync();
             }
-        });
+        }, expireWatchdog, ct);
     }
 
     /// <summary>

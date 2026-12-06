@@ -60,6 +60,11 @@ internal static class FakePtyHostPublisher
                 Close(1);
             else if (report != ReportThenDisconnect)
                 Require(report, Report);
+            if (report == Report && Environment.GetEnvironmentVariable("ANTIPHON_FAKE_PTYHOST_DROP_REPORT") == "1")
+            {
+                control.Dispose();
+                throw new IOException("The publication channel was lost before stdout.");
+            }
             WritePid(pidLine);
             reported = true;
         }
