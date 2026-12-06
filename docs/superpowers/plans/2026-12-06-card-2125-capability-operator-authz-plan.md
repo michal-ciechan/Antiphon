@@ -145,6 +145,12 @@ The repair base is `bf63f6b984499359be40f9b9b9b22ee495cdfc5f`. CP-1 and CP-3 sel
 - CP-5 verifies real first use, reuse, and Linux owner-private custody. In the Windows rc suite, `OperatorTokenFileTests.Windows_credential_reader_requires_a_fixed_local_volume` exercises the actual fixed-volume file and native preflight for a nonfixed drive. `CapabilityScriptTests.issue_does_not_print_the_token_and_dpapi_round_trips` remains required there. A native mapped share is outside the portable fixture. The macOS native obligation runs the first-use, concurrent publication and reuse cases on a macOS host.
 - Native budgets are 30 minutes including a cold checkpoint build with a separate 10-minute slot wait. The OS witness declaration names the pinned commands. The server restart rehearsal and Windows DPAPI and handle checks remain native obligations.
 
+### Revoke receipt follow-up
+
+The repair for Review `e83adbab` starts at `40cbae7e0095996cc008be8e2533653738e6d941`. The POST receipt and a separate credential-free GET must each confirm the target ID and canonical name with a revocation timestamp at or after 2020-01-01 UTC and all known creation times. The GET confirmation also applies to already-revoked grants. Validate each timestamp against its response's HTTP Date, using the other response's Date if needed, with a five-minute tolerance. When both response dates are absent, require a timestamp before 2100-01-01 UTC. Either invalid response produces a nonzero exit with a suggestion to run `capability list`.
+
+`CapabilityScriptTests.Revoke_requires_a_plausible_revocation_timestamp` and `CapabilityScriptTests.Revoke_confirmation_uses_persisted_state_with_clock_skew` exercise the staged command with separate POST and GET responses and wire-format HTTP Date headers. The green CP-2 follow-up explicitly selects all portable methods in the class. The native DPAPI case remains on Windows rc.
+
 ### Round two repair
 
 Round-two base `6a15ffcc8578017eb8fec5e29d21071b94e550f8`. The original CP-1 and CP-3 red receipts retain their round-one meaning. Round two runs those two methods green and records its own fixture-only pre-fix failures separately.

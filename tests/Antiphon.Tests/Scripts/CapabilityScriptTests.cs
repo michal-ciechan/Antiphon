@@ -203,9 +203,10 @@ public sealed class CapabilityScriptTests
         using var revoke = LoopbackHttpStub.Start(($"/{Id}", revoked), ($"/{Id}/revoke", revoked));
         var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
         run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
-        revoke.RequestHeaders.Count.ShouldBe(2);
+        revoke.RequestHeaders.Count.ShouldBe(3);
         AssertRequest(revoke.RequestHeaders[0], $"GET {Collection}/{Id}", null);
         AssertRequest(revoke.RequestHeaders[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
+        AssertRequest(revoke.RequestHeaders[2], $"GET {Collection}/{Id}", null);
         fixture.AssertSafeOutput(run);
 
         using var lookup = LoopbackHttpStub.Start((Collection, "[" + grant + "]"),
@@ -826,7 +827,8 @@ public sealed class CapabilityScriptTests
         var repeat = Run(repeatHttp, "unused", null, "revoke", "--id", Id);
         repeat.Exit.ShouldBe(0);
         repeat.Output.Trim().ShouldBe("Revoked capability 'gone'");
-        repeatHttp.Calls.Select(call => call.Method).ShouldBe(["GET", "POST"]);
+        repeatHttp.Calls.Select(call => call.Method).ShouldBe(["GET", "POST", "GET"]);
+        repeatHttp.Calls[2].Headers.ShouldBeEmpty();
 
         var rows = new RecordingOperatorHttp(_ => new(200, "[" + Metadata("twin", "/test") + "," + Metadata("twin", "/test", OtherId) + "]"));
         var ambiguous = Run(rows, "unused", null, "revoke", "--name", "twin");
@@ -884,7 +886,7 @@ public sealed class CapabilityScriptTests
     {
         result.Exit.ShouldBe(1, "the CLI must refuse to confirm an unproven revocation");
         result.Output.ShouldBeEmpty();
-        result.Error.Trim().ShouldBe("Could not confirm the revoke. The grant may still be active. Check the grant with capability list before retrying.");
+        result.Error.Trim().ShouldBe("Could not confirm the revoke. The grant may be active or revoked. Check the grant with capability list before retrying.");
     }
 
     private static void AssertRevokeRequests(LoopbackHttpStub origin, AdminCliFixture fixture)

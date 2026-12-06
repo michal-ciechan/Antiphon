@@ -111,18 +111,20 @@ namespace Antiphon.Nightly
         private const string MissingCredential = "Operator credential file is unavailable or unsafe. Set ANTIPHON_OPERATOR_TOKEN_FILE to the absolute local path of the owner-private file for this server (4 KiB maximum).";
         private const string RefusedCredential = "Operator credential was refused. Verify ANTIPHON_API and refresh the operator credential file from the server.";
         private const string CheckGrant = "Check the grant with capability list before retrying.";
-        private const string RevokeUnconfirmed = "Could not confirm the revoke. The grant may still be active. " + CheckGrant;
+        private const string RevokeUnconfirmed = "Could not confirm the revoke. The grant may be active or revoked. " + CheckGrant;
         private const string RecoverBearer = "Check the grant with capability list, then rotate or revoke it to recover.";
         private const string InvalidStoreName = "Capability name is invalid for the DPAPI store.";
         private const string StoreCollision = "Capability name collides with an installed DPAPI filename.";
 
         private static readonly DateTimeOffset EarliestRevocation = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        private static readonly DateTimeOffset RevocationCutoffWithoutDate = new(2100, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        private static readonly TimeSpan RevocationDateTolerance = TimeSpan.FromMinutes(5);
 
         private sealed record Grant(string Id, string Name, string[] Roots, DateTimeOffset? CreatedAt, DateTimeOffset? RevokedAt, bool Rotated)
         {
             public bool Revoked => RevokedAt.HasValue;
         }
-        private sealed record Reply(JsonElement Payload, string Location);
+        private sealed record Reply(JsonElement Payload, string Location, DateTimeOffset? Date);
 
         /// <summary>
         /// Runs the verb: the lines on host.Out; exit 0, or 1 after one line on host.Error. protect seals a token for the store
@@ -219,19 +221,15 @@ namespace Antiphon.Nightly
                     var target = ResolveTarget(options, host, http);
                     if (target == null) return 1;
                     var route = Collection + "/" + target.Id;
-                    if (!Send(http, options.Api, "revoke", "POST", route + "/revoke", headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var confirmed = ReadGrant(answer.Payload);
-                    if (!MatchesTarget(confirmed, target))
-                        return BoardCli.Refuse(host, "Capability revoke returned invalid data. " + CheckGrant);
-                    if (!target.Revoked)
-                    {
-                        if (!Send(http, options.Api, "revoke confirmation", "GET", route, null, null, out answer, out _))
-                            return BoardCli.Refuse(host, RevokeUnconfirmed);
-                        confirmed = ReadGrant(answer.Payload);
-                        if (!MatchesTarget(confirmed, target)) return BoardCli.Refuse(host, RevokeUnconfirmed);
-                    }
-                    if (confirmed.RevokedAt is not { } revokedAt || revokedAt < EarliestRevocation
-                        || revokedAt < confirmed.CreatedAt || revokedAt < target.CreatedAt)
+                    if (!Send(http, options.Api, "revoke", "POST", route + "/revoke", headers, null, out var post, out failure))
+                        return BoardCli.Refuse(host, failure);
+                    if (!Send(http, options.Api, "revoke confirmation", "GET", route, null, null, out var detail, out _))
+                        return BoardCli.Refuse(host, RevokeUnconfirmed);
+
+                    var receipt = ReadGrant(post.Payload);
+                    var persisted = ReadGrant(detail.Payload);
+                    if (!ConfirmsRevocation(receipt, target, persisted?.CreatedAt, post.Date ?? detail.Date)
+                        || !ConfirmsRevocation(persisted, target, receipt?.CreatedAt, detail.Date ?? post.Date))
                         return BoardCli.Refuse(host, RevokeUnconfirmed);
                     host.Out.WriteLine("Revoked capability '" + target.Name + "'");
                     return 0;
@@ -244,6 +242,25 @@ namespace Antiphon.Nightly
         private static bool MatchesTarget(Grant actual, Grant target) => actual != null
             && string.Equals(actual.Id, target.Id, StringComparison.Ordinal)
             && string.Equals(actual.Name, target.Name, StringComparison.Ordinal);
+
+        /// <summary>
+        /// Each response must identify the grant and show a revocation at or after 2020-01-01 UTC and
+        /// every known creation time. Use its HTTP Date, falling back to the other response's Date,
+        /// and allow five minutes beyond that server time. With neither Date, require a timestamp
+        /// before 2100-01-01 UTC as a coarse sanity limit independent of the client clock.
+        /// </summary>
+        private static bool ConfirmsRevocation(Grant actual, Grant target, DateTimeOffset? otherCreatedAt,
+            DateTimeOffset? serverDate)
+        {
+            if (!MatchesTarget(actual, target) || actual.RevokedAt is not { } revokedAt
+                || revokedAt < EarliestRevocation || revokedAt < target.CreatedAt
+                || revokedAt < actual.CreatedAt || revokedAt < otherCreatedAt)
+                return false;
+
+            return serverDate is { } date
+                ? revokedAt - date <= RevocationDateTolerance
+                : revokedAt < RevocationCutoffWithoutDate;
+        }
 
         private static bool Send(NightlyReportHttp http, string api, string action, string method, string route,
             IReadOnlyDictionary<string, string> headers, string body, out Reply answer, out string failure)
@@ -273,13 +290,14 @@ namespace Antiphon.Nightly
             try
             {
                 if (success || response.Status == 403)
-                    answer = new Reply(string.IsNullOrWhiteSpace(response.Body) ? default : JsonSerializer.Deserialize<JsonElement>(response.Body), response.Location);
+                    answer = new Reply(string.IsNullOrWhiteSpace(response.Body) ? default : JsonSerializer.Deserialize<JsonElement>(response.Body),
+                        response.Location, response.Date);
             }
             catch (JsonException)
             {
                 if (success)
                 {
-                    failure = subject + " returned invalid data." + recovery;
+                    failure = action == "revoke" ? RevokeUnconfirmed : subject + " returned invalid data." + recovery;
                     return false;
                 }
             }

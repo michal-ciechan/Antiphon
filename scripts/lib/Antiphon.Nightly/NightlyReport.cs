@@ -35,6 +35,7 @@ namespace Antiphon.Nightly
     public sealed record NightlyReportHttpResponse(int Status, string Body)
     {
         public string Location { get; init; }
+        public DateTimeOffset? Date { get; init; }
     }
 
     /// <summary>
@@ -214,6 +215,7 @@ namespace Antiphon.Nightly
                 return new NightlyReportHttpResponse((int)response.StatusCode, text ?? "")
                 {
                     Location = response.Headers.Location?.OriginalString,
+                    Date = response.Headers.Date,
                 };
             };
         }
