@@ -103,6 +103,8 @@ the same uid. A root verifier leaves logs the writer cannot remove and fails the
 Fixture gate. Keep the host-backed isolated verifier separate; do not escalate
 Fixture cleanup or change live cache ownership to recover this failure.
 
+<a id="offline-status-criteria"></a>
+
 For status checks below, run `scripts\antiphon.cmd runner-drain status --runner-id
 server2` (or `server2-temp`). A healthy deployment needs `buildVersion=<sha>`,
 `dispatchEligible=true`, and `acceptingNewWork=true`; a drained runner needs fresh non-null zero
@@ -124,8 +126,15 @@ Compose configuration changes. The broker has no admission switch. It rejects
 `MaxConcurrent=0`, and `Enabled=false` grants unlimited acquisitions. The rollout
 owner must coordinate a window with every producer using this broker:
 
-1. Use `scripts/antiphon runner-slots list --runner-id server2` and the same
-   command for `server2-temp` to identify active sessions. Check with their
+1. Use `scripts/antiphon runner-slots list --runner-id server2` to identify active
+   sessions on the standing runner. Check the status of `server2-temp` and run
+   the same seat-list command for it when connected. When temp is offline,
+   including after retirement, require fresh status meeting the
+   [offline status criteria](#offline-status-criteria), with zero bound `sessions`
+   and `queuedTasks`, and a successful, empty
+   [whole-project Docker census](#temp-project-container-census) that includes
+   stopped containers. Defer `deploy-temp` if any required seat list or either
+   part of the offline absence proof is missing. Check with active session
    owners, the dispatcher, and anyone running drivers outside a session. Cover
    both running and queued invocations of `scripts/antiphon build-slot`
    (`scripts/build-slot.ps1`), checkpoint plans and rows (`scripts/antiphon
@@ -1974,6 +1983,8 @@ a rolling phase or clear admission on its own.
 | Retired temp, saved donor available | `scripts/antiphon verify-card0849-caches --case Seed --saved-donor /home/mc/runner-cache-donor/temp-runner-cache.tar` | `C849_SEED donor=saved ready=true schema=3 digestType=manifest-sha256 smoke=passed recovery=retained` |
 | After redeploy-old, before drain-temp, CP-4 | `scripts/antiphon verify-card0849-caches --case Both` | `C849_BOTH runners=2 smokes=2 sharedVolumes=3 privateTmpVolumes=2 tmpMode=1777 failures=0` |
 | After retire-temp, CP-5 | `scripts/antiphon verify-card0849-caches --case Retired` | `C849_RETIRED externalVolumes=3 tempPrivateVolumes=0 mainTmpRetained=true smokes=1 rollback=retained failures=0` |
+
+<a id="temp-project-container-census"></a>
 
 `--case Inventory` refreshes two read-only status and mount receipts. The Fixture case
 uses run-scoped Docker resources and records `PASS F-1` through `PASS F-9` and all
