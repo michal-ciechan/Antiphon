@@ -434,22 +434,40 @@ public static partial class ReviewTraceMapper
                 new("antiphon.agent_task.url", $"/api/agent-tasks/{taskId:D}"),
             ]));
 
-        var (status, message) = Status(node);
-        yield return new ReviewTraceSpan(id, parentId, name, KindInternal, start, end, status, message, attributes, events);
-
         // A Prompt node keeps each chain call's metadata (GH-63), and so do Decision and Completion nodes (GitHub #128); latency
         // is real. A call that recorded its start inside the node's span starts there ("recorded"); otherwise start offsets
         // are reconstructed back to back from the node's start ("derived").
+        var timings = new (DateTime Start, DateTime End, bool Recorded)[calls.Count];
         var cursor = start;
-        // GitHub #166: on a model-cache hit, the calls that cost nothing were served from the cache; each says so, with its share of the saving.
-        var served = node.CacheStatus == ReviewModelCacheOutcome.Hit ? calls.Count(Served) : 0;
         for (var index = 0; index < calls.Count; index++)
         {
             var call = calls[index];
             var recorded = call.StartedAt is { } began && Utc(began) >= start && Utc(began) <= end;
             var callStart = recorded ? Utc(call.StartedAt!.Value) : cursor;
             var callEnd = callStart.AddMilliseconds(Math.Max(0, call.LatencyMs));
+            timings[index] = (callStart, callEnd, recorded);
+            cursor = Max(cursor, callEnd);
+        }
+
+        // GitHub #169: each fallback the node took (a chain moving past a failed entry, the verify scorer giving up on the
+        // decision model) is an event on the node and an instant child span, so the tree and the waterfall both show it.
+        var fallbacks = Fallbacks(node, calls, timings.Select(t => t.End).ToList(), start, end);
+        events.AddRange(fallbacks.Select(FallbackEvent));
+
+        var (status, message) = Status(node);
+        yield return new ReviewTraceSpan(id, parentId, name, KindInternal, start, end, status, message, attributes, events);
+
+        // GitHub #166: on a model-cache hit, the calls that cost nothing were served from the cache; each says so, with its share of the saving.
+        var served = node.CacheStatus == ReviewModelCacheOutcome.Hit ? calls.Count(Served) : 0;
+        for (var index = 0; index < calls.Count; index++)
+        {
+            var call = calls[index];
+            var (callStart, callEnd, recorded) = timings[index];
             var ok = call.Outcome == "ok";
+            // GitHub #169: a failed call names its HTTP status and enumerated reason (error.type is the reason when it is known),
+            // so the span reads "rejected · HTTP 400 · max_tokens_exceeded" instead of "rejected · rejected".
+            var reason = ok ? null : call.ErrorReason;
+            var errorType = ok ? null : reason is not null && reason != DecisionErrorReason.Unknown ? reason : call.Outcome;
             List<KeyValuePair<string, object>> callAttributes =
             [
                 new("gen_ai.operation.name", "chat"),
@@ -458,8 +476,16 @@ public static partial class ReviewTraceMapper
                 new("antiphon.call.outcome", call.Outcome),
                 new("antiphon.call.latency_ms", call.LatencyMs),
                 new("antiphon.timing", recorded ? "recorded" : "derived"),
-                .. Optional("error.type", ok ? null : call.Outcome),
+                .. Optional("error.type", errorType),
             ];
+            if (!ok && call.HttpStatus is { } httpStatus)
+                callAttributes.Add(new("http.response.status_code", (long)httpStatus));
+            callAttributes.AddRange(Optional("antiphon.error.reason", reason));
+            if (call.Reason is { } rejectedBecause)
+                callAttributes.Add(new("antiphon.call.reason", Bounded(rejectedBecause)));
+            // GitHub #169: the execution's artifact attempt that kept this call's request and response (or error body).
+            if (call.ArtifactAttempt is { } artifactAttempt)
+                callAttributes.AddRange(ArtifactLink(runId, node.Id, artifactAttempt, call.ArtifactParts));
             if (call.Chain is not null)
             {
                 callAttributes.Add(new("antiphon.call.chain", call.Chain));
@@ -478,7 +504,6 @@ public static partial class ReviewTraceMapper
             }
             yield return new ReviewTraceSpan(ReviewTraceIds.Call(runId, node.Id, index), id, $"chat {call.Model ?? call.Provider}", KindClient,
                 callStart, callEnd, ok ? StatusOk : StatusError, ok ? null : call.Outcome, callAttributes, []);
-            cursor = Max(cursor, callEnd);
         }
 
         // GitHub #128: calls past the stored cap are one span holding the rest of the node's usage, so totals still add up.
@@ -497,25 +522,52 @@ public static partial class ReviewTraceMapper
                     .. Usage(providers, null, null, input, output, cost, node.CostBasis),
                 ], []);
         }
+
+        for (var index = 0; index < fallbacks.Count; index++)
+            yield return FallbackSpan(runId, node.Id, id, index, fallbacks[index]);
     }
 
     /// <summary>
     /// One stored chain call, from a Prompt node's attempts (GH-63) or a Decision or Completion node's <c>decisionCalls</c>
     /// (GitHub #128); the chain, entry, questions and start time are known only for the latter.
     /// </summary>
+    /// <remarks>
+    /// GitHub #169: also the #151 reason an answer was not used, a failed call's HTTP status and enumerated reason, and the
+    /// artifact attempt (and parts) that kept its input and output.
+    /// </remarks>
     private sealed record TraceCall(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens, decimal CostUsd,
         string CostBasis, long LatencyMs, string? Chain = null, int? Entry = null, string? Transport = null,
-        IReadOnlyList<string>? Questions = null, int QuestionCount = 0, DateTime? StartedAt = null);
+        IReadOnlyList<string>? Questions = null, int QuestionCount = 0, DateTime? StartedAt = null)
+    {
+        public string? Reason { get; init; }
+        public int? HttpStatus { get; init; }
+        public string? ErrorReason { get; init; }
+        public int? ArtifactAttempt { get; init; }
+        public IReadOnlyList<string>? ArtifactParts { get; init; }
+    }
 
     private static (IReadOnlyList<TraceCall> Calls, int Omitted) StoredCalls(ReviewNodeExecution node)
     {
-        if (NodePromptFields.Read(node)?.Attempts is { Count: > 0 } attempts)
+        if (NodePromptFields.ReadAttempts(node) is { Count: > 0 } attempts)
             return (attempts.Select(a => new TraceCall(a.Provider, a.Outcome, a.Model, a.InputTokens, a.OutputTokens, a.CostUsd, a.CostBasis,
-                a.LatencyMs)).ToList(), 0);
+                a.LatencyMs)
+            {
+                HttpStatus = a.HttpStatus,
+                ErrorReason = a.ErrorReason,
+                ArtifactAttempt = a.ArtifactAttempt,
+                ArtifactParts = a.ArtifactParts,
+            }).ToList(), 0);
 
         var (calls, omitted) = NodeDecisionFields.ReadCalls(node);
         return (calls.Select(c => new TraceCall(c.Provider, c.Outcome, c.Model, c.InputTokens, c.OutputTokens, c.CostUsd, c.CostBasis,
-            c.LatencyMs, c.Chain ?? "", c.Entry, c.Transport, c.Questions, c.QuestionCount, c.StartedAt)).ToList(), calls.Count > 0 ? omitted : 0);
+            c.LatencyMs, c.Chain ?? "", c.Entry, c.Transport, c.Questions, c.QuestionCount, c.StartedAt)
+        {
+            Reason = c.Reason,
+            HttpStatus = c.HttpStatus,
+            ErrorReason = c.ErrorReason,
+            ArtifactAttempt = c.ArtifactAttempt,
+            ArtifactParts = c.ArtifactParts,
+        }).ToList(), calls.Count > 0 ? omitted : 0);
     }
 
     private static bool Served(TraceCall call) => call.CostUsd == 0m && call.InputTokens == 0 && call.OutputTokens == 0;
@@ -528,28 +580,36 @@ public static partial class ReviewTraceMapper
     /// </summary>
     private static (string[] Scorers, string[] Fallbacks, int Unscored)? ContextScoring(ReviewNodeExecution node)
     {
+        if (ReadContextOutput(node) is not { } output)
+            return null;
+        var selections = output.ContextSelections ?? [];
+        var fallbacks = selections.Where(s => s.Fallback is not null).Select(s => Bounded($"{s.CandidateId}: {s.Fallback}"))
+            .Concat((output.ContextFallbacks ?? new Dictionary<string, string>()).Select(p => Bounded($"{p.Key}: no ranked context, {p.Value}")))
+            .ToArray();
+        return (selections.Select(s => $"{s.CandidateId}={s.Scorer}").ToArray(), fallbacks, selections.Sum(s => s.UnscoredUnits ?? 0));
+    }
+
+    /// <summary>GitHub #168: a verify node's context selections and fallbacks; null for a node with neither.</summary>
+    private static ContextOutput? ReadContextOutput(ReviewNodeExecution node)
+    {
         if (node.OutputJson is not { Length: > 0 } json
             || (!json.Contains("\"contextSelections\"", StringComparison.Ordinal) && !json.Contains("\"contextFallbacks\"", StringComparison.Ordinal)))
             return null;
-        ContextOutput? output;
         try
         {
-            output = JsonSerializer.Deserialize<ContextOutput>(json, ReviewWalk.Json);
+            return JsonSerializer.Deserialize<ContextOutput>(json, ReviewWalk.Json);
         }
         catch (JsonException)
         {
             return null;
         }
-        var selections = output?.ContextSelections ?? [];
-        static string Bounded(string text)
-        {
-            var redacted = Redactor.Redact(text);
-            return redacted.Length > SummaryLimit ? redacted[..SummaryLimit] : redacted;
-        }
-        var fallbacks = selections.Where(s => s.Fallback is not null).Select(s => Bounded($"{s.CandidateId}: {s.Fallback}"))
-            .Concat((output?.ContextFallbacks ?? new Dictionary<string, string>()).Select(p => Bounded($"{p.Key}: no ranked context, {p.Value}")))
-            .ToArray();
-        return (selections.Select(s => $"{s.CandidateId}={s.Scorer}").ToArray(), fallbacks, selections.Sum(s => s.UnscoredUnits ?? 0));
+    }
+
+    /// <summary>Engine-written text for an attribute: redacted and cut to <see cref="SummaryLimit"/>.</summary>
+    private static string Bounded(string text)
+    {
+        var redacted = Redactor.Redact(text);
+        return redacted.Length > SummaryLimit ? redacted[..SummaryLimit] : redacted;
     }
 
     private static bool IsModelCall(ReviewNodeExecution node) =>

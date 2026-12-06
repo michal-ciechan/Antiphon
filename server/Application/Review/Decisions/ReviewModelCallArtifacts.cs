@@ -4,6 +4,17 @@ using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Review.Decisions;
 
+/// <summary>
+/// GitHub #169: where one model call's retained artifacts went: the execution's artifact attempt number and the parts written
+/// for it (<c>input</c> and <c>output</c>, and any transcript). Empty when nothing was retained (no artifact store, or the
+/// provider captured no input).
+/// </summary>
+internal sealed class ReviewModelCallLink
+{
+    public int? Attempt { get; set; }
+    public List<string> Parts { get; } = [];
+}
+
 /// <summary>Numbers actual transport calls within the current workflow execution.</summary>
 internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude, Func<Guid?, object, Task>? record) : IDisposable
 {
@@ -38,7 +49,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     public void Dispose() => Scope.Value = _previous;
 
     public static async Task<T> RunAsync<T>(string kind, string provider, string transport, string? model,
-        Func<Task<T>> run, CancellationToken callerToken, Func<T, string?>? validationError = null, CompletionRequest? completion = null)
+        Func<Task<T>> run, CancellationToken callerToken, Func<T, string?>? validationError = null, CompletionRequest? completion = null,
+        ReviewModelCallLink? link = null)
     {
         if (Scope.Value is not { } scope)
             return await run();
@@ -117,6 +129,20 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 var outputPart = scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output;
                 await scope.WriteAsync(number, outputPart, output);
                 await RecordRetainedAsync(scope.Store, scope.Location, number, scope.Exclude, kind, provider, transport, model, status);
+                if (link is not null)
+                {
+                    link.Attempt = number;
+                    link.Parts.AddRange([ReviewExecutionArtifactReadService.Input, ReviewExecutionArtifactReadService.Output]);
+                }
+            }
+            // GitHub #169: the call record names the attempt that kept its input, output and transcripts, for its trace span.
+            if (link is not null && attempt.IsValueCreated && await attempt.Value is { } kept)
+            {
+                link.Attempt = kept;
+                if (transcript is not null)
+                    link.Parts.Add(ReviewArtifactParts.Transcript);
+                if (native is not null)
+                    link.Parts.Add(ReviewArtifactParts.NativeTranscript);
             }
         }
 

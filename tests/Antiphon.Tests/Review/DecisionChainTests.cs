@@ -259,6 +259,54 @@ public class DecisionChainTests
         handler.Requests.ShouldHaveSingleItem().Uri.ShouldBe("https://primary.example/v1/systemone");
     }
 
+    /// <summary>
+    /// GitHub #169: a rejected call records its HTTP status and the body's known reason token (never its text), and the
+    /// rejection's message (so the node summary) names both.
+    /// </summary>
+    [Test]
+    public async Task A_rejected_system_one_call_records_its_status_and_a_known_reason_token()
+    {
+        var settings = Settings(("primary", JevDialects.LiteLlmSystemOne, "https://primary.example"),
+            ("secondary", JevDialects.TypeSafeNative, "https://secondary.example"));
+        const string body = """{"error":{"message":"Incorrect API key provided: private-detail","type":"invalid_request_error","code":"invalid_api_key"}}""";
+        using var handler = new FakeHandler(_ => Json(HttpStatusCode.Unauthorized, body));
+
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            Chain(handler, settings).DecideAsync("test", SystemOneRequest, CancellationToken.None));
+
+        failure.Kind.ShouldBe(DecisionFailureKind.Rejected);
+        failure.Message.ShouldStartWith("Provider 'primary' rejected the request (401, invalid_api_key): HTTP 401: ");
+        var call = failure.Calls.ShouldHaveSingleItem();
+        call.Outcome.ShouldBe("rejected");
+        call.HttpStatus.ShouldBe(401);
+        call.ErrorReason.ShouldBe(DecisionErrorReason.InvalidApiKey);
+        var stored = NodeDecisionFields.Bound(failure.Calls).Single();
+        stored.HttpStatus.ShouldBe(401);
+        stored.ErrorReason.ShouldBe(DecisionErrorReason.InvalidApiKey);
+        stored.ArtifactAttempt.ShouldBeNull("no artifact store is registered");
+    }
+
+    /// <summary>GitHub #169: the body issue #169 saw reads as max_tokens_exceeded; an unreadable one as unknown.</summary>
+    [Test]
+    [Arguments("""{"error":{"message":"litellm.BadRequestError: TypesafeException - {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}} ... No fallback was attempted.","type":"invalid_request_error","code":"400"}}""",
+        DecisionFailureKind.TooLarge, "too-large", DecisionErrorReason.MaxTokensExceeded, "rejected the request as too large (400, max_tokens_exceeded)")]
+    [Arguments("Proxy refused the request", DecisionFailureKind.Rejected, "rejected", DecisionErrorReason.Unknown, "rejected the request (400)")]
+    public async Task A_system_one_400_records_its_reason_token(string body, DecisionFailureKind kind, string outcome, string reason, string message)
+    {
+        var settings = Settings(("primary", JevDialects.LiteLlmSystemOne, "https://primary.example"));
+        using var handler = new FakeHandler(_ => Json(HttpStatusCode.BadRequest, body));
+
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            Chain(handler, settings).DecideAsync("test", SystemOneRequest, CancellationToken.None));
+
+        failure.Kind.ShouldBe(kind);
+        failure.Message.ShouldStartWith($"Provider 'primary' {message}: ");
+        var call = failure.Calls.ShouldHaveSingleItem();
+        call.Outcome.ShouldBe(outcome);
+        call.HttpStatus.ShouldBe(400);
+        call.ErrorReason.ShouldBe(reason);
+    }
+
     [Test]
     [Arguments("""{"detail":"Invalid score question"}""", "Invalid score question")]
     [Arguments("""{"detail":{"message":"Rubric is invalid"}}""", "Rubric is invalid")]

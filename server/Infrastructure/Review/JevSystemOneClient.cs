@@ -74,6 +74,8 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                 var status = (int)response.StatusCode;
                 var (diagnostic, errorBody) = await ErrorTextAsync(response.Content, request.Questions, budget.Token);
                 callerToken.ThrowIfCancellationRequested();
+                // GitHub #169: the body's known error token (never its text) rides on the call record and its trace span.
+                var reason = DecisionErrorReason.From(status, errorBody);
                 // GitHub #168: a 413, or a 400 such as LiteLLM's "{"detail":{"error_type":"max_tokens_exceeded"}}", is a too-large
                 // input the caller can split; its diagnostic is a fixed text, never the provider's.
                 if (DecisionTooLarge.Is(status, errorBody))
@@ -82,9 +84,10 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                     throw new DecisionProviderException(DecisionFailureKind.TooLarge, $"HTTP {status}: {tooLarge}", status)
                     {
                         PublicDiagnostic = tooLarge,
+                        ErrorReason = reason,
                     };
                 }
-                throw new DecisionProviderException(Classify(status), $"HTTP {status}: {diagnostic}", status);
+                throw new DecisionProviderException(Classify(status), $"HTTP {status}: {diagnostic}", status) { ErrorReason = reason };
             }
 
             var body = await response.Content.ReadAsStringAsync(budget.Token);

@@ -18,7 +18,20 @@ public sealed record PromptOutput(IReadOnlyDictionary<string, string>? Values, I
 
 /// <summary>One chain call: the entry's provider alias, its stable outcome code, and its spend.</summary>
 public sealed record PromptAttempt(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens,
-    decimal CostUsd, string CostBasis, long LatencyMs);
+    decimal CostUsd, string CostBasis, long LatencyMs)
+{
+    /// <summary>GitHub #169: <see cref="DecisionCall.HttpStatus"/>; null for older rows.</summary>
+    public int? HttpStatus { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ErrorReason"/>; null for older rows.</summary>
+    public string? ErrorReason { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactAttempt"/>; null for older rows.</summary>
+    public int? ArtifactAttempt { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactParts"/>; null for older rows.</summary>
+    public IReadOnlyList<string>? ArtifactParts { get; init; }
+}
 
 /// <summary>
 /// Runs a Prompt node (GH-63 S2): builds the request from the named input blocks, asks the node's
@@ -146,7 +159,13 @@ internal static partial class ReviewPromptSteps
 
     private static PromptAttempt[] Attempts(IReadOnlyList<DecisionCall> calls) =>
         calls.Select(c => new PromptAttempt(c.Provider, c.Outcome, c.ResolvedModel, c.InputTokens, c.OutputTokens, c.CostUsd,
-            c.CostBasis, (long)c.Latency.TotalMilliseconds)).ToArray();
+            c.CostBasis, (long)c.Latency.TotalMilliseconds)
+        {
+            HttpStatus = c.HttpStatus,
+            ErrorReason = c.ErrorReason,
+            ArtifactAttempt = c.ArtifactAttempt,
+            ArtifactParts = c.ArtifactParts,
+        }).ToArray();
 
     /// <summary>The spend of a failed chain, attributed to the last provider that answered, or null when none did.</summary>
     private static NodeUsage? Spend(IReadOnlyList<DecisionCall> calls)

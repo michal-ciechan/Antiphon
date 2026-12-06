@@ -95,6 +95,34 @@ export function timelinePlacement(span: Pick<TranscriptSpan, 'startTime' | 'endT
   return { start, width }
 }
 
+/**
+ * GitHub #169: what a failed span's error callout reads: a model call's outcome, its HTTP status and its enumerated
+ * reason ("rejected · HTTP 400 · max_tokens_exceeded"); otherwise the error type and the status message. Repeated parts
+ * are shown once, so an older span reads "rejected", not "rejected · rejected".
+ */
+export function errorDetailLine(meta: TranscriptSpan['metadata']): string {
+  const attrs = meta.attributes
+  const text = (key: string) => (typeof attrs[key] === 'string' && attrs[key] !== '' ? (attrs[key] as string) : null)
+  const status = attrs['http.response.status_code']
+  const httpStatus = typeof status === 'number' || (typeof status === 'string' && status !== '') ? `HTTP ${status}` : null
+  const outcome = text('antiphon.call.outcome')
+  const parts = outcome
+    ? [outcome, httpStatus, text('antiphon.error.reason') ?? meta.errorType, meta.statusMessage]
+    : [meta.errorType, httpStatus, meta.statusMessage]
+  parts.push(meta.exitCode !== null ? `exit code ${meta.exitCode}` : null)
+  const shown: string[] = []
+  for (const part of parts) if (part && !shown.includes(part)) shown.push(part)
+  return shown.join(' · ') || 'error'
+}
+
+/** GitHub #169: "luna → openai: timeout" for a fallback span (`antiphon.fallback.*`), else null. */
+export function fallbackLabel(attributes: Record<string, TraceAttrValue>): string | null {
+  const to = attributes['antiphon.fallback.to']
+  if (typeof to !== 'string' || !to) return null
+  const from = typeof attributes['antiphon.fallback.from'] === 'string' ? attributes['antiphon.fallback.from'] : '?'
+  return `${from} → ${to}`
+}
+
 export function attrText(value: TraceAttrValue): string {
   if (value === null) return 'null'
   if (Array.isArray(value)) return value.join(', ')
@@ -117,6 +145,7 @@ export const EVENT_LABELS: Record<string, string> = {
   'antiphon.agent_session': 'Agent session',
   'antiphon.agent_task': 'Agent task',
   'antiphon.session.truncated': 'Session truncated',
+  'antiphon.fallback': 'Fallback',
 }
 
 /** Event attribute keys that hold text (shown as a block, not a table cell). */

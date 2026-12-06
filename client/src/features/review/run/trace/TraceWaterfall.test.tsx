@@ -156,6 +156,32 @@ describe('TraceWaterfall', () => {
     expect(screen.getByTestId('trace-session-task-link')).toHaveAttribute('href', `/orchestrator?tab=delegations&task=${TASK_ID}`)
   })
 
+  it('marks a fallback span and names a failed call’s HTTP status and reason (GitHub #169)', () => {
+    const spans = [
+      span('v', null, 'verify', 0, 100),
+      span('c', 'v', 'chat jev', 10, 20, {
+        kind: 'client',
+        status: { code: 'error', message: 'too-large' },
+        attributes: { 'http.response.status_code': 400, 'antiphon.error.reason': 'max_tokens_exceeded' },
+      }),
+      span('fb', 'v', 'fallback decision-model:context-relevance → heuristic', 20, 20, {
+        status: { code: 'unset' },
+        attributes: {
+          'antiphon.fallback.from': 'decision-model:context-relevance',
+          'antiphon.fallback.to': 'heuristic',
+          'antiphon.fallback.reason': 'decision-model:context-relevance abandoned: too large',
+        },
+      }),
+    ]
+    renderWithProviders(<TraceWaterfall trace={{ header: null, spans }} />)
+
+    expect(within(rowOf('chat jev')).getByTestId('trace-bar').title).toContain('HTTP 400 · max_tokens_exceeded')
+    const fallback = rowOf('fallback decision-model:context-relevance → heuristic')
+    expect(within(fallback).getByTestId('trace-fallback')).toHaveAttribute('title', 'decision-model:context-relevance abandoned: too large')
+    expect(within(fallback).getByTestId('trace-bar').title).toContain('fallback decision-model:context-relevance → heuristic')
+    expect(within(rowOf('chat jev')).queryByTestId('trace-fallback')).toBeNull()
+  })
+
   it('links to the external viewer only when a template is configured', () => {
     const template = 'https://phoenix.example/projects/review/traces/{traceId}'
     const { unmount } = renderWithProviders(<TraceWaterfall trace={parseReviewTraceJsonl(jsonl())} viewerUrlTemplate={template} />)

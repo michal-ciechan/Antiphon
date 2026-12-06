@@ -33,6 +33,21 @@ public sealed record DecisionCall(
     /// never response text); null for an admitted answer and for every other outcome.
     /// </summary>
     public string? Reason { get; init; }
+
+    /// <summary>GitHub #169: the provider's HTTP status for a failed call; null for a call that got no HTTP error.</summary>
+    public int? HttpStatus { get; init; }
+
+    /// <summary>
+    /// GitHub #169: the failed call's enumerated reason (<see cref="DecisionErrorReason"/>: <c>max_tokens_exceeded</c>,
+    /// <c>invalid_api_key</c>, ... or <c>unknown</c>), read from known tokens of the error body only; null without an HTTP error.
+    /// </summary>
+    public string? ErrorReason { get; init; }
+
+    /// <summary>GitHub #169: the execution's artifact attempt that kept this call's input and output; null when none was kept.</summary>
+    public int? ArtifactAttempt { get; init; }
+
+    /// <summary>GitHub #169: the artifact parts that attempt kept (<c>input</c>, <c>output</c>, transcripts).</summary>
+    public IReadOnlyList<string>? ArtifactParts { get; init; }
 }
 
 /// <summary>
@@ -88,6 +103,18 @@ public sealed record DecisionCallTrace(
 {
     /// <summary>GitHub #151: <see cref="DecisionCall.Reason"/>, truncated; null when the answer was used or in older rows.</summary>
     public string? Reason { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.HttpStatus"/>; null for older rows.</summary>
+    public int? HttpStatus { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ErrorReason"/>; null for older rows.</summary>
+    public string? ErrorReason { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactAttempt"/>; null for older rows.</summary>
+    public int? ArtifactAttempt { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactParts"/>; null for older rows.</summary>
+    public IReadOnlyList<string>? ArtifactParts { get; init; }
 }
 
 /// <summary>The merged answers of a chain, one per question, and every call it made.</summary>
@@ -313,6 +340,7 @@ public sealed class DecisionChain(
         {
             var started = Stopwatch.GetTimestamp();
             var startedAt = time.GetUtcNow().UtcDateTime;
+            var link = new ReviewModelCallLink();
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -321,7 +349,7 @@ public sealed class DecisionChain(
                 try
                 {
                     result = await ReviewModelCallArtifacts.RunAsync("decision", entry.Provider, entry.Transport, provider.Model,
-                        () => model.DecideAsync(request, decisionOptions, budget.Token), ct);
+                        () => model.DecideAsync(request, decisionOptions, budget.Token), ct, link: link);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -336,19 +364,30 @@ public sealed class DecisionChain(
                     result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started))
                 {
                     StartedAt = startedAt,
+                    ArtifactAttempt = link.Attempt,
+                    ArtifactParts = Parts(link),
                 });
                 return result;
             }
             catch (DecisionProviderException ex)
             {
                 var outcome = Outcome(ex.Kind);
+                var reason = DecisionErrorReason.Of(ex.StatusCode, ex.ErrorReason);
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual",
-                    Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
+                    Stopwatch.GetElapsedTime(started))
+                {
+                    PublicDiagnostic = ex.PublicDiagnostic,
+                    StartedAt = startedAt,
+                    HttpStatus = ex.StatusCode,
+                    ErrorReason = reason,
+                    ArtifactAttempt = link.Attempt,
+                    ArtifactParts = Parts(link),
+                });
                 if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
-                    logger.LogError("Decision chain {Chain} entry {Entry} ({Provider}) rejected the request: {Status} {Message}",
-                        chain, index, entry.Provider, ex.StatusCode, ex.Message);
-                    var status = ex.StatusCode is { } code ? $" ({code})" : "";
+                    logger.LogError("Decision chain {Chain} entry {Entry} ({Provider}) rejected the request: {Status} {Reason} {Message}",
+                        chain, index, entry.Provider, ex.StatusCode, reason, ex.Message);
+                    var status = StatusText(ex.StatusCode, reason);
                     // GitHub #168: a too-large rejection still stops the chain, but with its own kind, so a caller can split the request.
                     var what = ex.Kind == DecisionFailureKind.TooLarge ? "rejected the request as too large" : "rejected the request";
                     throw new DecisionChainException(
@@ -371,6 +410,20 @@ public sealed class DecisionChain(
 
         return null;
     }
+
+    /// <summary>GitHub #169: the artifact parts a call kept, or null when it kept none.</summary>
+    internal static IReadOnlyList<string>? Parts(ReviewModelCallLink link) => link.Parts.Count == 0 ? null : link.Parts.Distinct().ToArray();
+
+    /// <summary>
+    /// <c> (400)</c>, and GitHub #169 with a known reason <c> (400, invalid_api_key)</c>, for a rejection's message and so the
+    /// node summary; empty without a status.
+    /// </summary>
+    internal static string StatusText(int? status, string? reason) => status switch
+    {
+        null => "",
+        { } code when reason is null or DecisionErrorReason.Unknown => $" ({code})",
+        { } code => $" ({code}, {reason})",
+    };
 
     private DecisionCall Skipped(string chain, int index, ReviewDecisionChainEntry entry, IReadOnlyList<string> asked, string outcome) =>
         new(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual", TimeSpan.Zero)

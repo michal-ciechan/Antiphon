@@ -95,6 +95,7 @@ public sealed class CompletionChain(
             var startedAt = _time.GetUtcNow().UtcDateTime;
             CompletionResult result;
             string? rejected = null;
+            var link = new ReviewModelCallLink();
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -108,7 +109,7 @@ public sealed class CompletionChain(
                                 new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
                             rejected = rejectResponse?.Invoke(response.Text);
                             return response;
-                        }, ct, _ => rejected, request);
+                        }, ct, _ => rejected, request, link);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -123,16 +124,30 @@ public sealed class CompletionChain(
             {
                 // The caller's budget ended mid-call: keep the calls already made, paid ones included, for its spend.
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "Cancelled", asked, 0, 0, 0m, "actual",
-                    Stopwatch.GetElapsedTime(started)) { StartedAt = startedAt });
+                    Stopwatch.GetElapsedTime(started))
+                {
+                    StartedAt = startedAt,
+                    ArtifactAttempt = link.Attempt,
+                    ArtifactParts = DecisionChain.Parts(link),
+                });
                 throw new CompletionChainCanceledException(calls, ex, ct);
             }
             catch (CompletionProviderException ex)
             {
+                var reason = DecisionErrorReason.Of(ex.StatusCode, ex.ErrorReason);
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
-                    Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
+                    Stopwatch.GetElapsedTime(started))
+                {
+                    PublicDiagnostic = ex.PublicDiagnostic,
+                    StartedAt = startedAt,
+                    HttpStatus = ex.StatusCode,
+                    ErrorReason = reason,
+                    ArtifactAttempt = link.Attempt,
+                    ArtifactParts = DecisionChain.Parts(link),
+                });
                 if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
-                    var status = ex.StatusCode is { } code ? $" ({code})" : "";
+                    var status = DecisionChain.StatusText(ex.StatusCode, reason);
                     throw new DecisionChainException($"Provider '{entry.Provider}' rejected the completion{status}: {ex.Message}", calls, ex.Kind);
                 }
                 logger.LogWarning("Completion chain {Chain} entry {Entry} ({Provider}) skipped: {Kind} {Message}",
@@ -156,6 +171,8 @@ public sealed class CompletionChain(
                 StartedAt = startedAt,
                 Reason = rejected,
                 PublicDiagnostic = rejected,
+                ArtifactAttempt = link.Attempt,
+                ArtifactParts = DecisionChain.Parts(link),
             });
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);

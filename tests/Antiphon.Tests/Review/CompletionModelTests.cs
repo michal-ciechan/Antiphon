@@ -207,6 +207,10 @@ public class CompletionModelTests
         artifacts.Parts[(2, "input")].ShouldBe(handler.Sent.Last().Body);
         artifacts.Parts[(2, "output")].ShouldContain("\"model\":\"claude-haiku-5-5\"");
         ReviewModelCallCapture.Current.ShouldBeNull();
+        // GitHub #169: each call names the artifact attempt that kept its request and response; a failed one its status and reason.
+        result.Calls.Select(c => (c.ArtifactAttempt, c.HttpStatus, c.ErrorReason)).ShouldBe(
+            [(1, 429, DecisionErrorReason.RateLimit), (2, null, null)]);
+        result.Calls.ShouldAllBe(c => c.ArtifactParts!.SequenceEqual(new[] { "input", "output" }));
 
         var sent = handler.Sent.Last();
         sent.Uri.ShouldBe("https://api.anthropic.com/v1/messages");

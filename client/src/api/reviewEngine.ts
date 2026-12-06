@@ -429,6 +429,13 @@ export interface DecisionCallTrace {
   startedAt?: string | null
   /** GitHub #151: why the chain did not use this call's answer (the step's response check rejected it); absent otherwise. */
   reason?: string | null
+  /** GitHub #169: a failed call's HTTP status; absent for calls with no HTTP error and older rows. */
+  httpStatus?: number | null
+  /** GitHub #169: a failed call's enumerated reason (`max_tokens_exceeded`, `invalid_api_key`, ..., `unknown`). */
+  errorReason?: string | null
+  /** GitHub #169: the execution's artifact attempt that kept this call's request and response. */
+  artifactAttempt?: number | null
+  artifactParts?: string[] | null
 }
 
 export interface DecisionAnswerTrace {

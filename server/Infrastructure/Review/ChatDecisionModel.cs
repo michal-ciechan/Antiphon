@@ -36,7 +36,11 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
         }
         catch (CompletionProviderException ex)
         {
-            throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode) { PublicDiagnostic = ex.PublicDiagnostic };
+            throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode)
+            {
+                PublicDiagnostic = ex.PublicDiagnostic,
+                ErrorReason = ex.ErrorReason,
+            };
         }
 
         var answers = ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy);

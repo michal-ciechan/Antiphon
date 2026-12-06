@@ -21,6 +21,7 @@ const STATUS_COLOR: Record<TraceRow['status'], string> = {
 }
 
 function barColor(row: TraceRow): string {
+  if (row.fallback && row.status === 'unset') return 'var(--mantine-color-orange-5)'
   return row.inProgress && row.status === 'unset' ? 'var(--mantine-color-blue-5)' : STATUS_COLOR[row.status]
 }
 
@@ -43,6 +44,12 @@ function cacheHitText(row: TraceRow): string {
 function barTitle(row: TraceRow): string {
   const parts = [row.span.name, `${fmtLatency(row.latencyMs)} (${row.span.startTime} → ${row.span.endTime})`, `status ${row.status}`]
   if (row.span.status?.message) parts.push(row.span.status.message)
+  // GitHub #169: a failed call's HTTP status and enumerated reason
+  const http = row.span.attributes['http.response.status_code']
+  const reason = row.span.attributes['antiphon.error.reason']
+  if (http !== undefined || typeof reason === 'string')
+    parts.push([http !== undefined ? `HTTP ${http}` : null, typeof reason === 'string' ? reason : null].filter(Boolean).join(' · '))
+  if (row.fallback) parts.push(`fallback ${row.fallback}`)
   if (row.model) parts.push(`model ${row.model}`)
   if (hasTokens(row))
     parts.push(`tokens ${formatInputTokens(row.inputTokens, row.cacheReadTokens, row.cacheCreationTokens)} in / ${row.outputTokens ?? 0} out`)
@@ -130,6 +137,18 @@ function TraceRowView({
         <Text size="xs" truncate="end" title={row.span.name} style={{ minWidth: 0 }}>
           {row.span.name}
         </Text>
+        {row.fallback && (
+          <Badge
+            size="xs"
+            color="orange"
+            variant="light"
+            data-testid="trace-fallback"
+            title={typeof row.span.attributes['antiphon.fallback.reason'] === 'string' ? row.span.attributes['antiphon.fallback.reason'] : row.fallback}
+            style={{ flexShrink: 0 }}
+          >
+            fallback
+          </Badge>
+        )}
         {latest && (
           <ActionIcon
             size="xs"

@@ -25762,6 +25762,7 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
+        "DecisionErrorReasonTests",
         "ReviewCategorisationTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
@@ -25776,6 +25777,7 @@
         "ReviewPromptNodeTests",
         "ReviewRoutedGroupingTests",
         "ReviewSourceConversionTests",
+        "ReviewTraceExportTests",
         "ReviewVerifyUnitsTests"
       ]
     },
@@ -26596,6 +26598,7 @@
         "ClaudeCliTransportTests",
         "CompletionModelTests",
         "DecisionChainTests",
+        "DecisionErrorReasonTests",
         "NodeDecisionCallsTests",
         "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
@@ -27459,6 +27462,21 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTraceFallbacks.cs",
+      "classes": [
+        "ReviewEvalVariantTests",
+        "ReviewExecutionTraceBuilderTests",
+        "ReviewTraceCostTests",
+        "ReviewTraceExportTests",
+        "ReviewTraceOtlpExporterTests",
+        "ReviewTracePropagationTests",
+        "ReviewTraceSessionSpansTests",
+        "ReviewVerifyUnitsTests",
+        "TranscriptTraceAdapterTests",
+        "TranscriptTraceContentTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTraceOtlpExport.cs",
       "classes": [
         "HostedPumpCancellationGuardTests",
@@ -27576,6 +27594,12 @@
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewVerifyUnits.cs",
+      "classes": [
+        "ReviewTraceExportTests"
       ]
     },
     {

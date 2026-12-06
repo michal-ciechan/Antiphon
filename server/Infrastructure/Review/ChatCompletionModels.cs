@@ -285,13 +285,19 @@ internal static class CompletionHttp
         if (!response.IsSuccessStatusCode)
         {
             response.Dispose();
+            // GitHub #169: the body's known error token (never its text) rides on the call record and its trace span.
+            var reason = DecisionErrorReason.From(status, body);
             // GitHub #168: a 413, or a 400/422 that says the input is over the model's context, is too large: splittable by a batching caller.
             if (DecisionTooLarge.Is(status, body))
             {
                 var tooLarge = DecisionTooLarge.Diagnostic(body);
-                throw new CompletionProviderException(DecisionFailureKind.TooLarge, $"HTTP {status}: {tooLarge}", status) { PublicDiagnostic = tooLarge };
+                throw new CompletionProviderException(DecisionFailureKind.TooLarge, $"HTTP {status}: {tooLarge}", status)
+                {
+                    PublicDiagnostic = tooLarge,
+                    ErrorReason = reason,
+                };
             }
-            throw new CompletionProviderException(Classify(status), $"HTTP {status}: {ErrorText(body)}", status);
+            throw new CompletionProviderException(Classify(status), $"HTTP {status}: {ErrorText(body)}", status) { ErrorReason = reason };
         }
 
         try

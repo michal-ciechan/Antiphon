@@ -130,6 +130,76 @@ public static class DecisionTooLarge
     public static bool FailsLoudly(DecisionFailureKind? kind) => kind is DecisionFailureKind.Rejected or DecisionFailureKind.TooLarge;
 }
 
+/// <summary>
+/// GitHub #169: a provider's HTTP error body read as one enumerated reason token. Only fixed tokens are matched, so the
+/// result never carries the body's own text: a body naming none of them reads <see cref="Unknown"/>.
+/// </summary>
+public static class DecisionErrorReason
+{
+    public const string MaxTokensExceeded = "max_tokens_exceeded";
+    public const string ContextLengthExceeded = "context_length_exceeded";
+    public const string InvalidApiKey = "invalid_api_key";
+    public const string AuthenticationError = "authentication_error";
+    public const string PermissionDenied = "permission_denied";
+    public const string InsufficientQuota = "insufficient_quota";
+    public const string RateLimit = "rate_limit";
+    public const string Overloaded = "overloaded";
+    public const string ModelNotFound = "model_not_found";
+    public const string ContentFilter = "content_filter";
+    public const string InvalidRequest = "invalid_request_error";
+    public const string Unknown = "unknown";
+
+    // Each marker the body may carry and the token it reads as, the most specific first (LiteLLM wraps an upstream
+    // max_tokens_exceeded inside an invalid_request_error).
+    private static readonly (string Marker, string Token)[] Markers =
+    [
+        ("max_tokens_exceeded", MaxTokensExceeded),
+        ("context_length_exceeded", ContextLengthExceeded),
+        ("maximum context length", ContextLengthExceeded),
+        ("prompt is too long", ContextLengthExceeded),
+        ("invalid_api_key", InvalidApiKey),
+        ("insufficient_quota", InsufficientQuota),
+        ("rate_limit", RateLimit),
+        ("model_not_found", ModelNotFound),
+        ("content_policy_violation", ContentFilter),
+        ("content_filter", ContentFilter),
+        ("authentication_error", AuthenticationError),
+        ("permission_error", PermissionDenied),
+        ("permission_denied", PermissionDenied),
+        ("overloaded_error", Overloaded),
+        ("invalid_request_error", InvalidRequest),
+    ];
+
+    /// <summary>Every token <see cref="From"/> can return.</summary>
+    public static IReadOnlyList<string> Known { get; } = Markers.Select(m => m.Token).Append(Unknown).Distinct().ToArray();
+
+    /// <summary>
+    /// The token an HTTP <paramref name="status"/> and its error <paramref name="body"/> name (a fixed string, safe to
+    /// publish): the first known marker in the body, else 429 as <see cref="RateLimit"/> and 529 as <see cref="Overloaded"/>,
+    /// else <see cref="Unknown"/>.
+    /// </summary>
+    public static string From(int status, string? body)
+    {
+        if (body is not null)
+        {
+            foreach (var (marker, token) in Markers)
+            {
+                if (body.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                    return token;
+            }
+        }
+        return status switch
+        {
+            429 => RateLimit,
+            529 => Overloaded,
+            _ => Unknown,
+        };
+    }
+
+    /// <summary>The reason a failed call records: the provider's, else one read from its status alone; null without a status.</summary>
+    public static string? Of(int? status, string? reason) => reason ?? (status is { } code ? From(code, null) : null);
+}
+
 public sealed class DecisionProviderException(DecisionFailureKind kind, string message, int? statusCode = null)
     : Exception(message)
 {
@@ -137,4 +207,7 @@ public sealed class DecisionProviderException(DecisionFailureKind kind, string m
     public int? StatusCode { get; } = statusCode;
     /// <summary>An explicitly sanitized diagnostic suitable for a review node summary.</summary>
     public string? PublicDiagnostic { get; init; }
+
+    /// <summary>GitHub #169: the HTTP error body's reason token (<see cref="DecisionErrorReason"/>); null without an HTTP error.</summary>
+    public string? ErrorReason { get; init; }
 }

@@ -7,6 +7,8 @@ import { TraceViewer } from '../../../trace-viewer/TraceViewer'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { currentReviewApiMode } from '../../reviewApi'
 import { useReviewMe, useReviewRunOtlpTrace, useReviewRunTrace } from '../../useReview'
+import { CallArtifacts } from './CallArtifacts'
+import { callArtifactLink } from './traceModel'
 import { TraceWaterfall } from './TraceWaterfall'
 
 type TraceView = 'tree' | 'waterfall'
@@ -83,6 +85,11 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           onContentChange={setContent}
           toolbar={sessionsToggle}
           treeHeight={560}
+          spanExtras={(span) => {
+            // GitHub #169: a model call's retained request and response (or error body), from the attempt its span links to.
+            const link = callArtifactLink(span.metadata.attributes)
+            return link ? <CallArtifacts runId={run.id} link={link} /> : null
+          }}
         />
       ) : (
         <>
