@@ -35,6 +35,20 @@ public static class OperatorTokenFile
 
     public static string DefaultPath() => RunnerHttpCredentials.DefaultOperatorPath();
 
+    /// <summary>Read an already provisioned operator token, failing closed when it is unavailable.</summary>
+    internal static string? ReadExisting(string path)
+    {
+        try
+        {
+            return TryRead(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Read the token, creating it with a fresh random value on first use. The value is written
     /// to an owner-only temp file and published under the final name only if that name does not

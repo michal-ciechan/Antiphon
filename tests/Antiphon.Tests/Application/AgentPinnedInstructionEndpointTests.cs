@@ -10,6 +10,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
@@ -476,9 +477,12 @@ public sealed class AgentPinnedInstructionEndpointTests
         using var root = new TempDir();
         using var client = _factory.CreateClient();
         var name = $"pin-cap-{Guid.NewGuid():N}"[..20];
-        var response = await client.PostAsJsonAsync(
-            "/api/delegation-capabilities",
-            new { name, roots = new[] { root.Path } });
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/delegation-capabilities")
+        {
+            Content = JsonContent.Create(new { name, roots = new[] { root.Path } }),
+        };
+        request.Headers.Add(OperatorTokenFile.Header, (await File.ReadAllTextAsync(_factory.OperatorTokenPath)).Trim());
+        using var response = await client.SendAsync(request);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var json = await ReadAsync(response);
         return json.GetProperty("token").GetString()!;

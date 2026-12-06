@@ -11,15 +11,22 @@ namespace Antiphon.Server.Infrastructure.Security;
 public static class OperatorCredential
 {
     public static bool HeaderMatches(HttpContext http, PhoneHomeRunnerSettings settings)
+        => HeaderMatches(http, settings, readExistingOnly: false);
+
+    private static bool HeaderMatches(HttpContext http, PhoneHomeRunnerSettings settings, bool readExistingOnly)
     {
-        var path = OperatorTokenFile.ResolvePath(settings.OperatorTokenPath);
         var provided = http.Request.Headers[OperatorTokenFile.Header].ToString();
-        return OperatorTokenFile.Matches(OperatorTokenFile.ReadOrCreate(path), provided);
+        if (readExistingOnly && string.IsNullOrEmpty(provided))
+            return false;
+
+        var path = OperatorTokenFile.ResolvePath(settings.OperatorTokenPath);
+        var expected = readExistingOnly ? OperatorTokenFile.ReadExisting(path) : OperatorTokenFile.ReadOrCreate(path);
+        return expected is not null && OperatorTokenFile.Matches(expected, provided);
     }
 
-    public static void Require(HttpContext http, PhoneHomeRunnerSettings settings, string message)
+    public static void Require(HttpContext http, PhoneHomeRunnerSettings settings, string message, bool readExistingOnly = false)
     {
-        if (!HeaderMatches(http, settings))
+        if (!HeaderMatches(http, settings, readExistingOnly))
             throw new ForbiddenException(message, "operator_token_required");
     }
 }

@@ -1208,6 +1208,9 @@ POST   /api/delegation-capabilities/{id}/revoke      200, no token
 
 Secret and key **values are write-only** — nothing reads one back out over HTTP. Capability GET
 list/detail never include the raw token; issue/rotate return it once for `scripts\antiphon.cmd capability` (Windows, DPAPI).
+All three capability POST routes require `X-Antiphon-Operator-Token` after the usual API admission checks.
+An admitted request with a missing or invalid operator credential receives `403 operator_token_required`
+before any request body binding or grant lookup. Revoke and metadata responses contain no bearer or hash.
 `IssueDelegationCapabilityRequest` / `DelegationCapabilityDto` live in
 `server/Application/Dtos/DelegationCapabilityDtos.cs`.
 
