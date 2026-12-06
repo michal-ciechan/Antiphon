@@ -622,6 +622,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardSiblingInventoryStore, CardSiblingInventoryStore>();
         builder.Services.AddScoped<ICardSiblingInspectionStore, CardSiblingInspectionStore>();
         builder.Services.AddScoped<CardSiblingInspectionService>();
+        builder.Services.AddScoped<ICardSiblingInspectionQueueStore, CardSiblingInspectionQueueStore>();
         builder.Services.AddSingleton<CardSiblingInspectionQueue>();
         builder.Services.AddHostedService<CardSiblingInspectionHostedService>();
         builder.Services.AddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();

@@ -130,6 +130,7 @@ internal static class DelegationTestServices
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<ICardSiblingInspectionStore, CardSiblingInspectionStore>();
         services.TryAddScoped<CardSiblingInspectionService>();
+        services.TryAddScoped<ICardSiblingInspectionQueueStore, CardSiblingInspectionQueueStore>();
         services.TryAddSingleton<CardSiblingInspectionQueue>();
         services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
