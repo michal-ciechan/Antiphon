@@ -118,7 +118,18 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
 
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>
 public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IReadOnlyList<CodeHostChangedFile> Files, string Description,
-    string? Note);
+    string? Note)
+{
+    /// <summary>
+    /// GitHub #163: set when a moved base was scoped by interdiff. <see cref="Range"/> is then the whole change, and
+    /// <see cref="Files"/> only the files whose PR diff changed against the previous round; <see cref="ReviewWalk.DiffAsync(DeltaScope, CancellationToken)"/>
+    /// gives the diff of those files alone.
+    /// </summary>
+    public DeltaInterdiff? Interdiff { get; init; }
+}
+
+/// <summary>GitHub #163: a moved-base round's interdiff: the previous round's base and head, and how many PR files it left out as unchanged.</summary>
+public sealed record DeltaInterdiff(string PreviousBase, string PreviousHead, int Unchanged);
 
 /// <summary>
 /// One run's walk: its tracked rows, the iteration being walked, and per-walk caches (the delta
@@ -561,7 +572,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
         var changed = scope.Files.Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
         var existing = scope.Files.Where(file => file.Status != CodeHostFileStatus.Deleted).ToArray();
-        var sections = ReviewDiffAnchors.Sections(await DiffAsync(scope.Range, ct));
+        var sections = ReviewDiffAnchors.Sections(await DiffAsync(scope, ct));
         var matched = existing.Where(file => checks.Any(check => ReviewSelectionSteps.MatchesContextPath(
             check, file.Path, sections.GetValueOrDefault(file.Path)))).ToArray();
         var hasPathTriggers = checks.Any(check => check.Triggers.Globs.Count + check.Triggers.Languages.Count
@@ -621,6 +632,19 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         }
     }
 
+    /// <summary>
+    /// GitHub #163: the diff of <paramref name="scope"/>: its range's diff, limited to the scope's files when an interdiff narrowed
+    /// them; null when the host will not render it (too large).
+    /// </summary>
+    public async Task<string?> DiffAsync(DeltaScope scope, CancellationToken ct)
+    {
+        var diff = await DiffAsync(scope.Range, ct);
+        if (diff is null || scope.Interdiff is null)
+            return diff;
+        var paths = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        return string.Concat(ReviewDiffAnchors.Sections(diff).Where(s => paths.Contains(s.Key)).Select(s => s.Value));
+    }
+
     /// <summary>The whole change this iteration reviews: base to head.</summary>
     public CodeHostRange WholeRange => new(Iteration.BaseSha ?? Run.Subject.BaseSha, Iteration.HeadSha ?? Run.Subject.HeadSha);
 
@@ -653,7 +677,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// <summary>
     /// Delta (design 4.2): the whole change on the first iteration, else the change since the last
     /// iteration's pinned head. An unreachable earlier head (force push) or an unchanged head falls
-    /// back to the whole change and says so. Interdiffs by patch id and re-anchoring come later.
+    /// back to the whole change and says so. GitHub #163: after the base moved, the files whose PR diff
+    /// changed against the previous round's (an interdiff by patch id), unless Review:Policy:BaseMovedScope is full.
     /// Computed once per walk, again after a restart.
     /// </summary>
     public async Task<DeltaScope> ScopeAsync(CancellationToken ct)
@@ -667,12 +692,23 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files), so a moved base reviews the whole
-        // change again. Open findings are still checked against the author's own commits by fix-verify (GitHub #115).
+        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). GitHub #163: so a moved base compares the
+        // PR's diff per file with the previous round's instead, and reviews the whole change again only when that fails or
+        // the policy says full. Open findings are checked against the author's own commits by fix-verify (GitHub #115) either way.
         if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
         {
-            note = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)}), so the change since "
-                + $"{ReviewIntake.Short(since)} would include the base's own commits; reviewing the whole change.";
+            var moved = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)})";
+            if (Policy.ForRepo(Run.Subject.Repo).Policy.BaseMovedScope == ReviewBaseMovedScope.Full)
+            {
+                note = $"{moved}, so the change since {ReviewIntake.Short(since)} would include the base's own commits; reviewing the whole change.";
+            }
+            else
+            {
+                var (interdiff, why) = await InterdiffScopeAsync(binding, previousBase, since, baseSha, headSha, moved, ct);
+                if (interdiff is not null)
+                    return _scope = interdiff;
+                note = $"{moved} and the previous round's diff could not be compared ({why}); reviewing the whole change.";
+            }
         }
         else if (since is not null && !string.Equals(since, headSha, StringComparison.OrdinalIgnoreCase))
         {
@@ -695,5 +731,49 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var whole = new CodeHostRange(baseSha, headSha);
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, whole, ct);
         return _scope = new DeltaScope(binding, whole, files, "full review", note);
+    }
+
+    /// <summary>
+    /// GitHub #163: the interdiff of a moved base. The previous round's PR diff (its base...its head, from their merge base) and
+    /// this round's are compared file by file by patch id (added and removed lines only, whitespace squashed), so a file whose
+    /// hunks only moved or whose context lines came from the base is unchanged. A file new to the PR, or whose diff changed, is
+    /// in scope. Null, with the reason, when either diff cannot be read (a force push that rewrote history out of reach, or a
+    /// diff too large to render).
+    /// </summary>
+    private async Task<(DeltaScope? Scope, string? Why)> InterdiffScopeAsync(CodeHostBinding binding, string previousBase, string since,
+        string baseSha, string headSha, string moved, CancellationToken ct)
+    {
+        string? before;
+        try
+        {
+            before = await DiffAsync(new CodeHostRange(previousBase, since, previousBase), ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest or CodeHostFailureKind.Unsupported)
+        {
+            return (null, $"the last reviewed head {ReviewIntake.Short(since)} is not reachable: {ex.Message}");
+        }
+
+        if (before is null)
+            return (null, "the code host will not render the previous round's diff (too large)");
+        var whole = new CodeHostRange(baseSha, headSha);
+        var after = await DiffAsync(whole, ct);
+        if (after is null)
+            return (null, "the code host will not render this round's diff (too large)");
+
+        var previousIds = ReviewDiffAnchors.Sections(before).ToDictionary(s => s.Key, s => FilePatchId(s.Key, s.Value), StringComparer.Ordinal);
+        var current = ReviewDiffAnchors.Sections(after);
+        var files = await binding.Host.ListChangedFilesAsync(binding.Target, whole, ct);
+        var changed = files.Where(file => !(current.TryGetValue(file.Path, out var section)
+            && previousIds.TryGetValue(file.Path, out var id) && id == FilePatchId(file.Path, section))).ToList();
+        var unchanged = files.Count - changed.Count;
+        var description = $"base moved; reviewing {Count(changed.Count)} the author changed since {ReviewIntake.Short(since)} "
+            + $"({Count(unchanged)} unchanged against the previous round)";
+        var note = $"{moved}; only the files whose PR diff changed against the previous round are reviewed (Review:Policy:BaseMovedScope interdiff).";
+        return (new DeltaScope(binding, whole, changed, description, note) { Interdiff = new(previousBase, since, unchanged) }, null);
+
+        static string FilePatchId(string path, string section) =>
+            ReviewAuthorChange.PatchId(new Dictionary<string, string>(StringComparer.Ordinal) { [path] = section });
+
+        static string Count(int n) => n == 1 ? "1 file" : $"{n} files";
     }
 }

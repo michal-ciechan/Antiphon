@@ -277,6 +277,15 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
 
+`Review:Policy:BaseMovedScope` (GitHub #163, also per repo and in every policy layer): `interdiff` (default) or `full`; what a
+round reviews after the author merged the base in or rebased. With `interdiff`, the previous round's PR diff (its base...its head)
+and this round's are compared file by file by patch id (added and removed lines, whitespace squashed, so moved hunks and base
+context do not count), and only the files new to the PR or whose diff changed are reviewed; delta says, for example, "base
+moved; reviewing 6 files the author changed since abc1234 (52 files unchanged against the previous round)". When the previous
+round's diff cannot be read (a force push that rewrote history out of reach, or a diff too large to render), the round reviews
+the whole change and delta says why. `full` always reviews the whole change again, as before. Fix-verify checks every open
+finding against the author's own commits whatever the scope.
+
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
 | Key | Meaning |

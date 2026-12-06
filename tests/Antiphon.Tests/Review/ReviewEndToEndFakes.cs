@@ -153,8 +153,13 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public ConcurrentQueue<(string Kind, string Repo, string From, string To)> SourceReads { get; } = new();
 
+    /// <summary>GitHub #163: a failure to throw for a diff read of the given range instead of answering it (null: none).</summary>
+    public Func<CodeHostRange, CodeHostException?>? DiffFailure { get; set; }
+
     public Task<string> GetDiffAsync(CodeHostTarget target, CodeHostRange range, CancellationToken ct)
     {
+        if (DiffFailure?.Invoke(range) is { } failure)
+            throw failure;
         if (target.PrNumber is null)
         {
             SourceReads.Enqueue(("diff", target.Repo, range.BaseSha, range.HeadSha));
@@ -401,7 +406,8 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public string UpdatedHead { get; set; } = new('e', 40);
     public CodeHostPullRequestState State { get; set; } = CodeHostPullRequestState.Open;
     public IReadOnlyList<CodeHostChangedFile> Files { get; set; } = files;
-    public string Diff { get; } = diff;
+    /// <summary>The PR's whole diff (base to head); a test sets it when a push changes it.</summary>
+    public string Diff { get; set; } = diff;
     public Dictionary<string, (IReadOnlyList<CodeHostChangedFile> Files, string Diff)> Increments { get; } = new(StringComparer.Ordinal);
     public List<string> BaseMoveFiles { get; set; } = [];
 
