@@ -135,7 +135,7 @@ public sealed class C2297CodexReviewerLedgerTests
             var output = ReviewWalk.Output<ReviewerOutput>(child).ShouldNotBeNull();
             output.Attempts.ShouldBe(2);
             output.Handle.ShouldBeNull();
-            output.Checks.ShouldHaveSingleItem().Id.ShouldBe(Check);
+            output.Checks.ShouldHaveSingleItem().CheckId.ShouldBe(Check);
             (child.CliName, child.Transport, child.Model).ShouldBe(("codex", (ReviewTransport?)ReviewTransport.OneShot, Model));
             (child.InputTokens, child.OutputTokens).ShouldBe((18543L, 66L));
 
