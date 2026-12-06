@@ -628,7 +628,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 if (!_restartEscalation.CanReserve(agent, intent, captured, spec.Kind)
                     || await CheckCompactionAdmission.BlocksAutomaticRestartAsync(_db, agent.Id, ct))
                     throw new ConflictException("Automatic fresh recovery is no longer eligible.", "standing_automatic_fresh_ineligible");
-                var ownership = new StandingSessionOwnership(_db);
+                var ownership = new StandingSessionOwnership(new StandingSessionOwnershipStore(_db));
                 await ownership.RequireAsync(agent, captured, ct);
                 if (ownership.Refusal(agent, captured, spec.Kind, cwd) is { } sourceRefusal)
                     throw new ConflictException("The supervised conversation is incompatible.", sourceRefusal);
@@ -663,8 +663,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 await _db.Entry(previous).ReloadAsync(ct);
                 if (previous.StartedAt != expectedGeneration)
                     throw new ConflictException("The target generation changed.", "standing_resume_target_active");
-                await new StandingSessionOwnership(_db).RequireAsync(agent, previous, ct);
-                if (new StandingSessionOwnership(_db).Refusal(agent, previous, spec.Kind, cwd) is { } refusal)
+                await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).RequireAsync(agent, previous, ct);
+                if (new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).Refusal(agent, previous, spec.Kind, cwd) is { } refusal)
                     throw new ConflictException("The selected conversation cannot be resumed.", refusal);
             }
             var switching = sourceId is not null && sourceId != chosenSessionId;
@@ -697,7 +697,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 if (pending.Count > 0)
                 {
                     var sourceSession = await _db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sourceId, ct);
-                    await new StandingSessionOwnership(_db).RequireAsync(agent, sourceSession, ct);
+                    await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).RequireAsync(agent, sourceSession, ct);
                 }
             }
 
@@ -1094,7 +1094,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         var agent = await _db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId, ct)
             ?? throw new NotFoundException(nameof(Agent), agentId);
         if (agent.IsPoolDelegate) return new([], null);
-        var ownership = new StandingSessionOwnership(_db);
+        var ownership = new StandingSessionOwnership(new StandingSessionOwnershipStore(_db));
         var kind = await _launchComposer.PeekProfileKindAsync(agent, ct) ?? agent.Kind;
         var candidates = _db.AgentSessions.AsNoTracking().Where(s => s.CardId == null && s.WorktreeId == null
             && (s.StandingAgentId == agentId || s.StandingAgentId == null
@@ -1176,8 +1176,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         }
         try
         {
-            await new StandingSessionOwnership(_db).RequireAsync(agent, previous!, ct);
-            if (new StandingSessionOwnership(_db).Refusal(agent, previous!, kind, cwd) is { } refusal)
+            await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).RequireAsync(agent, previous!, ct);
+            if (new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).Refusal(agent, previous!, kind, cwd) is { } refusal)
                 throw new ConflictException("The selected conversation is incompatible or active.", refusal);
         }
         catch (ConflictException ex) when (selected is null)
@@ -1279,7 +1279,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                         Path.GetFullPath(existing.Cwd), cwd,
                         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
                 if (ours && !agent.IsPoolDelegate)
-                    ours = (await new StandingSessionOwnership(_db).ResolveAsync(existing, ct)).Owner == agent.Id;
+                    ours = (await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).ResolveAsync(existing, ct)).Owner == agent.Id;
                 if (!ours)
                 {
                     var ownerName = existing.CardId is not null

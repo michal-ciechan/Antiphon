@@ -294,7 +294,7 @@ public sealed partial class CapacityRecoveryService
                 return CleanupOutcome.Deferred;
             }
 
-            var ownership = await new StandingSessionOwnership(db).ResolveAsync(session, ct);
+            var ownership = await new StandingSessionOwnership(new StandingSessionOwnershipStore(db)).ResolveAsync(session, ct);
             if (ownership.Owner != agent.Id)
             {
                 await tx.RollbackAsync(ct);

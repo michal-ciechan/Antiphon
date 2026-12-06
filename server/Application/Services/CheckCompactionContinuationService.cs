@@ -989,7 +989,7 @@ public sealed class CheckCompactionContinuationService
         // The standing-ownership pointer, not the seat's own belief about itself: a stamped
         // StandingAgentId that names somebody else, or ambiguous legacy ownership, means this
         // physical seat no longer owns the conversation it is about to stop.
-        var ownership = await new StandingSessionOwnership(_db).ResolveAsync(session, ct);
+        var ownership = await new StandingSessionOwnership(new StandingSessionOwnershipStore(_db)).ResolveAsync(session, ct);
 
         return new CompactionScopeSnapshot
         {

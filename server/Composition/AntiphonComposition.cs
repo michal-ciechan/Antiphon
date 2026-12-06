@@ -623,6 +623,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IDispatchConcurrencySettingsStore, DispatchConcurrencySettingsStore>();
         builder.Services.AddScoped<DispatchConcurrencySettingsService>();
         builder.Services.AddScoped<ITerminalTaskResidueStore, TerminalTaskResidueStore>();
+        builder.Services.AddScoped<IStandingSessionOwnershipStore, StandingSessionOwnershipStore>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.Configure<TerminalRunnerSeatReleaseOptions>(
             builder.Configuration.GetSection(TerminalRunnerSeatReleaseOptions.SectionName));
