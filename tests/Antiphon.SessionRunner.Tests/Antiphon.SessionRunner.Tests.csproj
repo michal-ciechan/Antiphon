@@ -78,8 +78,8 @@
     </PropertyGroup>
     <!-- The fixture needs a native name even under the checkpoint's UseAppHost=false.
          As for the real host below, restore the RID graph in a separate MSBuild process. -->
-    <Exec Condition="'$(UseArtifactsOutput)' == 'true'" Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildThisFileDirectory)../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj&quot; -nologo -tl:off -v:minimal -m:1 -p:Configuration=$(Configuration) -p:TargetFramework=$(TargetFramework) -p:UseAppHost=true -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false -p:UseArtifactsOutput=true &quot;-p:ArtifactsPath=$(ArtifactsPath)&quot; &quot;-p:OutDir=$(_FakePtyHostNativeDir)&quot;" />
-    <Exec Condition="'$(UseArtifactsOutput)' != 'true'" Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildThisFileDirectory)../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj&quot; -nologo -tl:off -v:minimal -m:1 -p:Configuration=$(Configuration) -p:TargetFramework=$(TargetFramework) -p:UseAppHost=true -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false &quot;-p:OutDir=$(_FakePtyHostNativeDir)&quot;" />
+    <Exec Condition="'$(UseArtifactsOutput)' == 'true'" Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildThisFileDirectory)../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj&quot; -nologo -tl:off -v:minimal -m:1 -p:BuildAsFakePtyHost=true -p:Configuration=$(Configuration) -p:TargetFramework=$(TargetFramework) -p:UseAppHost=true -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false -p:UseArtifactsOutput=true &quot;-p:ArtifactsPath=$(ArtifactsPath)&quot; &quot;-p:OutDir=$(_FakePtyHostNativeDir)&quot;" />
+    <Exec Condition="'$(UseArtifactsOutput)' != 'true'" Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildThisFileDirectory)../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj&quot; -nologo -tl:off -v:minimal -m:1 -p:BuildAsFakePtyHost=true -p:Configuration=$(Configuration) -p:TargetFramework=$(TargetFramework) -p:UseAppHost=true -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false &quot;-p:OutDir=$(_FakePtyHostNativeDir)&quot;" />
   </Target>
 
   <ItemGroup>

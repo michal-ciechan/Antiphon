@@ -6,6 +6,7 @@ using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.TestSupport;
@@ -57,20 +58,22 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         foreach (var asset in Directory.EnumerateFiles(staged))
         {
             var name = Path.GetFileName(asset);
-            if (name.EndsWith(".dll", StringComparison.Ordinal)
-                || name.EndsWith(".deps.json", StringComparison.Ordinal)
-                || name.EndsWith(".runtimeconfig.json", StringComparison.Ordinal))
+            if (name.EndsWith(".dll", StringComparison.Ordinal) || name == "Antiphon.PtyHost.runtimeconfig.json")
                 File.Copy(asset, Path.Combine(source, name));
         }
 
         var host = Path.Combine(source, NativeHost);
-        File.Copy(Path.Combine(staged, "Antiphon.CustodyTestChild"), host);
+        File.Copy(Path.Combine(staged, "Antiphon.PtyHost"), host);
         var script = Path.Combine(source, PtyHostLauncher.HostExeName);
         var args = new[] { Command, Marker, _controlName, _holder.PipeName, _holder.Nonce }.Select(ShellQuote);
         File.WriteAllText(script, "#!/bin/sh\n"
             + $"exec \"$(dirname \"$0\")/{NativeHost}\" {string.Join(' ', args)}\n");
-        File.WriteAllText(Path.Combine(source, "Antiphon.PtyHost.deps.json"),
-            JsonSerializer.Serialize(Directory.EnumerateFiles(source).Select(Path.GetFileName)));
+        // The shadow-copy closure retains the real host's runtimeconfig basename and the
+        // package's DLL assets. Include the renamed native entry point in its asset scan.
+        const string depsName = "Antiphon.PtyHost.deps.json";
+        var deps = JsonNode.Parse(File.ReadAllText(Path.Combine(staged, depsName)))!.AsObject();
+        deps["fixtureAppHost"] = NativeHost;
+        File.WriteAllText(Path.Combine(source, depsName), deps.ToJsonString());
         File.SetUnixFileMode(script, File.GetUnixFileMode(host));
         return source;
     }
