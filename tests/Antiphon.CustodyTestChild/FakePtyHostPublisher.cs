@@ -88,7 +88,7 @@ internal static class FakePtyHostPublisher
 
     private static async Task StopAndJoinAsync(NamedPipeClientStream control, StreamReader reader, Process child, Started? started)
     {
-        using var cleanup = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {
             if (control.IsConnected)
