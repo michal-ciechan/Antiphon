@@ -510,7 +510,10 @@ public static class ReviewReviewSteps
                 UnverifiedOutput());
         }
 
-        var requestId = $"verify-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
+        // GitHub #150: the prompt names a fixed request id, so the same findings and context in another run (or a replay)
+        // is the same model call and the model cache can serve it. The run and iteration travel as metadata only.
+        const string requestId = VerifyRequestId;
+        var correlationId = $"verify-{walk.Run.Id:N}-{walk.Iteration.Iteration}";
         var questions = candidates.SelectMany(c => new[]
         {
             new AbfQuestion(FactsName(c.Cid), "noul", $"Are the behaviour and trigger of {c.Cid} real at head?", []),
@@ -571,7 +574,7 @@ public static class ReviewReviewSteps
                 .. units.Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
                 .. (diff is null ? [] : new[] { new CompletionInput("diff", diff.Text) { ArtifactSource = "diff" } }),
             ],
-            "decision-response/1.0") { HasArtifactSources = true };
+            "decision-response/1.0") { HasArtifactSources = true, CorrelationId = correlationId };
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {
@@ -596,8 +599,10 @@ public static class ReviewReviewSteps
         var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc, allowAnswerContinuation: true);
         if (parsed.Value is null)
         {
+            // GitHub #150: an answer that does not parse is never kept in the model cache, so a replay asks again.
+            Cache.ReviewModelCacheScope.Discard(answered.Text);
             var codes = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error).Select(d => d.Code).Distinct());
-            return Unverified($"The verifier's answer is not a decision-response/1.0 for {requestId}: {codes}", usage);
+            return Unverified($"The verifier's answer is not a decision-response/1.0 for {correlationId}: {codes}", usage);
         }
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
@@ -906,6 +911,12 @@ public static class ReviewReviewSteps
             return "summary-only";
         return "kept";
     }
+
+    /// <summary>
+    /// GitHub #150: the ABF request id the verify prompt names. It is fixed (no run id or iteration), so identical
+    /// verify inputs make an identical request and hit the model cache; the run's correlation id is request metadata.
+    /// </summary>
+    public const string VerifyRequestId = "verify";
 
     private static string FactsName(string cid) => $"facts_{cid.ToLowerInvariant()}";
     private static string WorthName(string cid) => $"worth_{cid.ToLowerInvariant()}";

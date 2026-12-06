@@ -163,7 +163,7 @@ public partial class ReviewEndToEndApiTests
         var result = ReviewWalk.Output<VerifyOutput>(producer).ShouldNotBeNull();
         result.Verified.ShouldBeTrue();
         result.Kept.ShouldBe([fixture.Candidate.Cid]);
-        factory.Completions.Requests.Count(r => r.Instructions.Contains($"verify-{run.Id:N}-{iteration.Iteration}", StringComparison.Ordinal))
+        factory.Completions.Requests.Count(r => r.CorrelationId == $"verify-{run.Id:N}-{iteration.Iteration}")
             .ShouldBe(1);
         return producer;
     }

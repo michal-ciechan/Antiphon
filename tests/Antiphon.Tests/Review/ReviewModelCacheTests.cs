@@ -564,7 +564,8 @@ public class ReviewModelCacheTests
         }
     }
 
-    private sealed class MemoryStore : IReviewModelCacheStore
+    /// <summary>An in-memory cache store; ReviewVerifyUnitsTests uses it for the verify cache test (GitHub #150).</summary>
+    internal sealed class MemoryStore : IReviewModelCacheStore
     {
         public Dictionary<string, ReviewModelCacheEntry> Entries { get; } = new(StringComparer.Ordinal);
         public int Operations { get; private set; }

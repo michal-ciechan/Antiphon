@@ -18792,14 +18792,14 @@
       "reason": "cap",
       "owed": 653,
       "first": [
+        "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
         "StandingResumeReceiptReadinessTests",
         "TaskPlatformDispatchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskPipelineStatusTests",
-        "C0747LandReceiptReplayTests",
-        "Card1653SocketDirTests"
+        "C0747LandReceiptReplayTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -19252,6 +19252,7 @@
         "PtyConditionalReadClientTests",
         "PtyConditionalReadTests",
         "PtyDeliveryCeilingsTests",
+        "PtyHostAdoptionTests",
         "PublishedCardCompletionTests",
         "PublishedCardCompletionUnitTests",
         "PushCredentialPolicyFileTests",
@@ -19303,7 +19304,6 @@
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerStoreTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowOverlayTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
@@ -25460,7 +25460,8 @@
         "ReviewMirrorCheckoutGitTests",
         "ReviewMirrorCheckoutTests",
         "ReviewModelCacheTests",
-        "ReviewTracePropagationTests"
+        "ReviewTracePropagationTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -25776,7 +25777,8 @@
         "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests",
-        "ReviewTracePropagationTests"
+        "ReviewTracePropagationTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -26138,7 +26140,8 @@
     {
       "path": "server/Application/Review/Cache/ReviewModelCache.cs",
       "classes": [
-        "ReviewModelCacheTests"
+        "ReviewModelCacheTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -26174,7 +26177,8 @@
     {
       "path": "server/Application/Review/Cache/ReviewModelCacheScope.cs",
       "classes": [
-        "ReviewModelCacheTests"
+        "ReviewModelCacheTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -33991,7 +33995,8 @@
         "ReviewModelRoutingTests",
         "ReviewPackDispatchApiTests",
         "ReviewSignInApiTests",
-        "ReviewTracePropagationTests"
+        "ReviewTracePropagationTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -34133,7 +34138,8 @@
       "path": "server/Application/Settings/ReviewModelCacheSettings.cs",
       "classes": [
         "ReviewEndToEndApiTests",
-        "ReviewModelCacheTests"
+        "ReviewModelCacheTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -52583,8 +52589,8 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationWorktreeTests",
         "HerdrAlwaysOnChannelParityTests",
-        "PtyHostAdoptionTests",
         "ReceiptScanDestinationIntegrationTests",
+        "ReviewVerifyUnitsTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests",
         "ServerImagePushCredentialTests",

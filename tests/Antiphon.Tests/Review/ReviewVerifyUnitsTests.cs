@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Cache;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
@@ -456,7 +457,7 @@ public class ReviewVerifyUnitsTests
         var walk = world.CreateWalk(secondFinding: true);
         var firstPair = $"""
             @abf 1 decision-response/1.0
-            === response verify-{walk.Run.Id:N}-1
+            === response {ReviewReviewSteps.VerifyRequestId}
             === answer facts_c1
             value: 0.9
             confidence: 0.8
@@ -496,6 +497,41 @@ public class ReviewVerifyUnitsTests
             result.Degraded.ShouldBe("Verifier answered 1 of 2 findings");
             result.Summary.ShouldContain(result.Degraded!);
         }
+    }
+
+    /// <summary>
+    /// GitHub #150: the verify prompt carries no run identity, so two runs with identical findings and context make one
+    /// model call: the first stores one verify entry, the second is served from it as a hit. The run's correlation id is
+    /// request metadata, never prompt text.
+    /// </summary>
+    [Test]
+    public async Task Two_runs_with_identical_verify_inputs_store_one_cache_entry_and_the_second_is_a_hit()
+    {
+        var store = new ReviewModelCacheTests.MemoryStore();
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, cacheStore: store);
+        var runs = new List<(Guid RunId, ReviewModelCacheOutcome? Outcome, VerifyOutput Output)>();
+        for (var i = 0; i < 2; i++)
+        {
+            var walk = world.CreateWalk();
+            var context = new ReviewModelCacheContext(walk.Run.Id, dryRun: false, null);
+            NodeResult result;
+            using (ReviewModelCacheScope.Enter(context))
+                result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+            await world.Cache!.CommitAsync(context, CancellationToken.None);
+            runs.Add((walk.Run.Id, context.Summary(), result.Output.ShouldBeOfType<VerifyOutput>()));
+        }
+
+        runs[0].RunId.ShouldNotBe(runs[1].RunId);
+        runs[0].Outcome!.Status.ShouldBe(ReviewModelCacheOutcome.Miss);
+        runs[1].Outcome!.Status.ShouldBe(ReviewModelCacheOutcome.Hit);
+        runs[1].Outcome!.Key.ShouldBe(runs[0].Outcome!.Key);
+        var entry = store.Entries.Values.ShouldHaveSingleItem();
+        entry.Hits.ShouldBe(1);
+        runs.ShouldAllBe(run => run.Output.Verified && run.Output.Kept.SequenceEqual(new[] { "C1" }));
+        var request = world.Model.Requests.ShouldHaveSingleItem("the second run's verify was served from the cache");
+        request.CorrelationId.ShouldBe($"verify-{runs[0].RunId:N}-1");
+        request.Instructions.ShouldNotContain(runs[0].RunId.ToString("N"));
+        request.Instructions.ShouldContain($"request {ReviewReviewSteps.VerifyRequestId},");
     }
 
     [Test]
@@ -692,11 +728,14 @@ public class ReviewVerifyUnitsTests
         public ScriptedCodeHost Host { get; } = new();
         public ScriptedPr PullRequest { get; }
         public ReviewIteration? PreviousIteration { get; set; }
+        /// <summary>The model cache the completion chain goes through (mode <c>always</c>), when a store was given.</summary>
+        public ReviewModelCache? Cache { get; }
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
             ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs",
-            bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff)
+            bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff,
+            IReviewModelCacheStore? cacheStore = null)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
@@ -715,9 +754,13 @@ public class ReviewVerifyUnitsTests
             };
             decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
             decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
+            Cache = cacheStore is null ? null : new ReviewModelCache(cacheStore,
+                Options.Create(new ReviewModelCacheSettings { Mode = ReviewModelCacheModes.Always }), Options.Create(decisionSettings),
+                Options.Create(completions), Options.Create(new ReviewAgentSettings()), NoClaudeCliVersionProbe.Instance,
+                new ReviewModelCachePruneGate(), TimeProvider.System, NullLogger<ReviewModelCache>.Instance);
 
             var services = new ServiceCollection()
-                .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
+                .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance, Cache))
                 .AddSingleton(Options.Create(decisionSettings))
                 .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
                     TimeProvider.System, NullLogger<DecisionChain>.Instance))
@@ -762,6 +805,7 @@ public class ReviewVerifyUnitsTests
             };
             var run = new ReviewRun
             {
+                Id = Guid.NewGuid(),
                 Nodes = [collate],
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },

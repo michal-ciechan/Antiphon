@@ -26,6 +26,13 @@ public sealed record CompletionInput(string Name, string Body, string? Title = n
 public sealed record CompletionRequest(string Instructions, IReadOnlyList<CompletionInput> Inputs, string Expect)
 {
     public bool HasArtifactSources { get; init; }
+
+    /// <summary>
+    /// GitHub #150: who asked (for verify, <c>verify-&lt;runId&gt;-&lt;iteration&gt;</c>), for traces and artifacts only. It is
+    /// metadata: never sent to the model and never part of the model-cache key, so the same request from another run
+    /// is the same call.
+    /// </summary>
+    public string? CorrelationId { get; init; }
 }
 
 public sealed record CompletionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null);

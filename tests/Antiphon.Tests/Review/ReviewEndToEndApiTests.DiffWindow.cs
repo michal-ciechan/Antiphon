@@ -35,7 +35,7 @@ public partial class ReviewEndToEndApiTests
 
         Node(run, 1, "categorise").GetProperty("summary").GetString()!.ShouldContain("\nSaw the 1 production file; 1 of 2 test files in full, 1 cut short");
         Node(run, 1, "verify").GetProperty("summary").GetString().ShouldBe("1 kept, 0 disproved; saw the whole diff (1 files) of the findings' files");
-        var request = factory.Completions.Requests.Single(r => r.Instructions.Contains($"verify-{Guid.Parse(id):N}-1", StringComparison.Ordinal));
+        var request = factory.Completions.Requests.Single(r => r.CorrelationId == $"verify-{Guid.Parse(id):N}-1");
         var diff = request.Inputs.Single(i => i.Name == "diff").Body;
         diff.ShouldContain("+++ b/src/Lease.cs");
         diff.ShouldContain(LeaseAnchor);

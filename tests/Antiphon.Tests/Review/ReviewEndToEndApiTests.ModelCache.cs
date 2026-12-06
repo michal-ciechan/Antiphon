@@ -60,6 +60,13 @@ public partial class ReviewEndToEndApiTests
             reviewer.GetProperty("costUsd").GetDecimal().ShouldBe(0m);
             reviewer.GetProperty("cacheSavedUsd").GetDecimal().ShouldBe(0.02m);
             factory.Reviewer.Requests.Count.ShouldBe(reviewerCalls, "the reviewer session was served from the cache");
+            // GitHub #150: the verify prompt carries no run id, so verify is served from the cache too.
+            var verify = Node(first, 1, "verify");
+            verify.GetProperty("cacheStatus").GetString().ShouldBe("miss");
+            var replayedVerify = Node(second, 1, "verify");
+            replayedVerify.GetProperty("cacheStatus").GetString().ShouldBe("hit");
+            replayedVerify.GetProperty("cacheKey").GetString().ShouldBe(verify.GetProperty("cacheKey").GetString());
+            replayedVerify.GetProperty("costUsd").GetDecimal().ShouldBe(0m);
             second.GetProperty("cacheSavedUsd").GetDecimal().ShouldBeGreaterThan(0m);
             (await FindingsAsync(client, second.GetProperty("id").GetString()!)).Values.ShouldHaveSingleItem();
 

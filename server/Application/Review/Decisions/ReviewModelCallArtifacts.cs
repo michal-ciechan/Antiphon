@@ -98,6 +98,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 {
                     kind, provider, transport, model, durationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     capture.HttpStatus, exitCode = capture.CliOutput?.ExitCode, capture.CliVersion,
+                    // GitHub #150: the caller's correlation id travels here, never in the prompt.
+                    correlationId = completion?.CorrelationId,
                 });
                 var output = ReviewPromptArtifacts.Redact(metadata, capture.Credential);
                 if (!scope.Exclude && capture.HttpBody is { } body)

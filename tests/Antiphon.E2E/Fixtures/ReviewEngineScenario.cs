@@ -308,7 +308,8 @@ internal sealed partial class E2EScriptedCompletions : ICompletionModel
 
     public bool Serves(string dialect) => dialect == "scripted";
 
-    [GeneratedRegex("request (?<id>verify-[0-9a-f]+-\\d+)")]
+    // GitHub #150: the verify request id carries no run identity.
+    [GeneratedRegex("request (?<id>verify[\\w-]*)")]
     private static partial Regex RequestId();
 
     [GeneratedRegex("holds_c\\d+")]
