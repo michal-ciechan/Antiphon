@@ -171,16 +171,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/OperatorShutdownCoordinator.cs` | open |
 | `server/Application/Services/OrchestratorInstructionsService.cs` | open |
 | `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | open |
-| `server/Application/Services/OrchestratorInvestigationSweepService.cs` | open |
-| `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | open |
-| `server/Application/Services/ParkedMessageSweepService.cs` | open |
-| `server/Application/Services/PipelineResolution.cs` | open |
-| `server/Application/Services/PolicyRefreshService.cs` | open |
-| `server/Application/Services/PoolDelegateRelease.cs` | open |
-| `server/Application/Services/ProjectCascade.cs` | open |
-| `server/Application/Services/ProviderEndpointSettings.cs` | open |
-| `server/Application/Services/PublishedBranchDeletionDependents.cs` | open |
-| `server/Application/Services/PublishedBranchDeletionService.cs` | open |
+| `server/Application/Services/OrchestratorInvestigationSweepService.cs` | claimed: bottom z06 |
+| `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | claimed: bottom z06 |
+| `server/Application/Services/ParkedMessageSweepService.cs` | claimed: bottom z06 |
+| `server/Application/Services/PipelineResolution.cs` | claimed: bottom z06 |
+| `server/Application/Services/PolicyRefreshService.cs` | claimed: bottom z06 |
+| `server/Application/Services/PoolDelegateRelease.cs` | claimed: bottom z06 |
+| `server/Application/Services/ProjectCascade.cs` | claimed: bottom z06 |
+| `server/Application/Services/ProviderEndpointSettings.cs` | claimed: bottom z06 |
+| `server/Application/Services/PublishedBranchDeletionDependents.cs` | claimed: bottom z06 |
+| `server/Application/Services/PublishedBranchDeletionService.cs` | claimed: bottom z06 |
 | `server/Application/Services/PublishedCardCompletion.cs` | done: 6b46653a57 (bottom z05) |
 | `server/Application/Services/QueuedInputWatchdogService.cs` | done: 6b46653a57 (bottom z05) |
 | `server/Application/Services/RemoteControlModalWatchService.cs` | done: 6b46653a57 (bottom z05) |
