@@ -72,10 +72,19 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             if (!response.IsSuccessStatusCode)
             {
                 var status = (int)response.StatusCode;
-                var kind = Classify(status);
-                var diagnostic = await ErrorTextAsync(response.Content, request.Questions, budget.Token);
+                var (diagnostic, errorBody) = await ErrorTextAsync(response.Content, request.Questions, budget.Token);
                 callerToken.ThrowIfCancellationRequested();
-                throw new DecisionProviderException(kind, $"HTTP {status}: {diagnostic}", status);
+                // GitHub #168: a 413, or a 400 such as LiteLLM's "{"detail":{"error_type":"max_tokens_exceeded"}}", is a too-large
+                // input the caller can split; its diagnostic is a fixed text, never the provider's.
+                if (DecisionTooLarge.Is(status, errorBody))
+                {
+                    var tooLarge = DecisionTooLarge.Diagnostic(errorBody);
+                    throw new DecisionProviderException(DecisionFailureKind.TooLarge, $"HTTP {status}: {tooLarge}", status)
+                    {
+                        PublicDiagnostic = tooLarge,
+                    };
+                }
+                throw new DecisionProviderException(Classify(status), $"HTTP {status}: {diagnostic}", status);
             }
 
             var body = await response.Content.ReadAsStringAsync(budget.Token);
@@ -167,16 +176,21 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         return path is null ? null : new Uri(path, UriKind.Absolute);
     }
 
-    /// <summary>Design 7.4: 429/529 back off then fall back; 400/401/403/422 (and 413/415) fail loudly; 5xx falls back.</summary>
+    /// <summary>
+    /// Design 7.4: 429/529 back off then fall back; 400/401/403/422 (and 415) fail loudly; 5xx falls back. GitHub #168: 413 is too
+    /// large (and so is a 400 whose body says so, checked before this).
+    /// </summary>
     private static DecisionFailureKind Classify(int status) => status switch
     {
         429 or 529 => DecisionFailureKind.RateLimited,
-        400 or 401 or 403 or 413 or 415 or 422 => DecisionFailureKind.Rejected,
+        413 => DecisionFailureKind.TooLarge,
+        400 or 401 or 403 or 415 or 422 => DecisionFailureKind.Rejected,
         408 or 504 => DecisionFailureKind.Timeout,
         _ => DecisionFailureKind.Unavailable,
     };
 
-    private static async Task<string> ErrorTextAsync(HttpContent content, IReadOnlyList<DecisionQuestion> questions,
+    /// <summary>The public diagnostic and the error body as read (null when it could not be read; never published).</summary>
+    private static async Task<(string Diagnostic, string? Body)> ErrorTextAsync(HttpContent content, IReadOnlyList<DecisionQuestion> questions,
         CancellationToken ct)
     {
         // The status is already known. Allow at most two seconds for its diagnostic, bounded
@@ -194,15 +208,15 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException or ObjectDisposedException)
         {
-            return DiagnosticOmitted;
+            return (DiagnosticOmitted, null);
         }
 
+        var body = Encoding.UTF8.GetString(buffer, 0, Math.Min(bytes, MaxErrorBodyBytes));
         if (ReviewModelCallCapture.Current is { } capture)
-            capture.HttpBody = Encoding.UTF8.GetString(buffer, 0, Math.Min(bytes, MaxErrorBodyBytes))
-                + (bytes > MaxErrorBodyBytes ? "\n[error body truncated]" : "");
+            capture.HttpBody = body + (bytes > MaxErrorBodyBytes ? "\n[error body truncated]" : "");
 
         if (budget.IsCancellationRequested || bytes > MaxErrorBodyBytes)
-            return DiagnosticOmitted;
+            return (DiagnosticOmitted, body);
 
         try
         {
@@ -210,7 +224,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             var root = document.RootElement;
             var nodesLeft = MaxErrorNodes;
             if (!WithinErrorBudget(root, ref nodesLeft))
-                return DiagnosticOmitted;
+                return (DiagnosticOmitted, body);
 
             var error = ErrorProperty(root, "error");
             var detail = ErrorProperty(root, "detail");
@@ -219,14 +233,14 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                 ?? PublicMessage(ErrorString(detail))
                 ?? PublicMessage(ErrorString(root));
             if (message is not null)
-                return message;
+                return (message, body);
 
             var diagnostic = string.Join("; ", ValidationMessages(detail, questions));
-            return diagnostic.Length == 0 ? DiagnosticOmitted : BoundErrorText(diagnostic);
+            return (diagnostic.Length == 0 ? DiagnosticOmitted : BoundErrorText(diagnostic), body);
         }
         catch (JsonException)
         {
-            return DiagnosticOmitted;
+            return (DiagnosticOmitted, body);
         }
     }
 

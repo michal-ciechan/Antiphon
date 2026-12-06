@@ -412,6 +412,16 @@ public static partial class ReviewTraceMapper
             if (decision.SelectedChecks is { Count: > 0 } checks)
                 attributes.Add(new("antiphon.decision.selected_checks", checks.Select(c => c.Id).ToArray()));
         }
+        // GitHub #168: which scorer ranked each finding's verify context, and why any fallback happened.
+        if (ContextScoring(node) is { } scoring)
+        {
+            if (scoring.Scorers.Length > 0)
+                attributes.Add(new("antiphon.context.scorers", scoring.Scorers));
+            if (scoring.Fallbacks.Length > 0)
+                attributes.Add(new("antiphon.context.fallbacks", scoring.Fallbacks));
+            if (scoring.Unscored > 0)
+                attributes.Add(new("antiphon.context.unscored_units", (long)scoring.Unscored));
+        }
 
         var events = new List<ReviewTraceEvent>();
         foreach (var warning in node.Warnings ?? [])
@@ -509,6 +519,38 @@ public static partial class ReviewTraceMapper
     }
 
     private static bool Served(TraceCall call) => call.CostUsd == 0m && call.InputTokens == 0 && call.OutputTokens == 0;
+
+    private sealed record ContextOutput(IReadOnlyList<ReviewFindingContext>? ContextSelections, IReadOnlyDictionary<string, string>? ContextFallbacks);
+
+    /// <summary>
+    /// GitHub #168: a verify node's context scoring: <c>C1=decision-model:context-relevance</c> per finding, each fallback's
+    /// reason, and how many units the model could not score; null for a node with no context selections.
+    /// </summary>
+    private static (string[] Scorers, string[] Fallbacks, int Unscored)? ContextScoring(ReviewNodeExecution node)
+    {
+        if (node.OutputJson is not { Length: > 0 } json
+            || (!json.Contains("\"contextSelections\"", StringComparison.Ordinal) && !json.Contains("\"contextFallbacks\"", StringComparison.Ordinal)))
+            return null;
+        ContextOutput? output;
+        try
+        {
+            output = JsonSerializer.Deserialize<ContextOutput>(json, ReviewWalk.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        var selections = output?.ContextSelections ?? [];
+        static string Bounded(string text)
+        {
+            var redacted = Redactor.Redact(text);
+            return redacted.Length > SummaryLimit ? redacted[..SummaryLimit] : redacted;
+        }
+        var fallbacks = selections.Where(s => s.Fallback is not null).Select(s => Bounded($"{s.CandidateId}: {s.Fallback}"))
+            .Concat((output?.ContextFallbacks ?? new Dictionary<string, string>()).Select(p => Bounded($"{p.Key}: no ranked context, {p.Value}")))
+            .ToArray();
+        return (selections.Select(s => $"{s.CandidateId}={s.Scorer}").ToArray(), fallbacks, selections.Sum(s => s.UnscoredUnits ?? 0));
+    }
 
     private static bool IsModelCall(ReviewNodeExecution node) =>
         node.Kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt

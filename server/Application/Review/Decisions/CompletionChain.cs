@@ -130,7 +130,7 @@ public sealed class CompletionChain(
             {
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
                     Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
-                if (ex.Kind == DecisionFailureKind.Rejected)
+                if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
                     var status = ex.StatusCode is { } code ? $" ({code})" : "";
                     throw new DecisionChainException($"Provider '{entry.Provider}' rejected the completion{status}: {ex.Message}", calls, ex.Kind);

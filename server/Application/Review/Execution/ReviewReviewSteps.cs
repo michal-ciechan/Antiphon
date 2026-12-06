@@ -166,6 +166,12 @@ public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<Drop
     public IReadOnlyDictionary<string, ReviewVerification>? Assessments { get; init; }
     public IReadOnlyList<VerifyDecision>? Decisions { get; init; }
     public IReadOnlyList<ReviewFindingContext>? ContextSelections { get; init; }
+
+    /// <summary>
+    /// GitHub #168: for each finding that got no ranked context because every configured context scorer was abandoned, why
+    /// (it fell back to the diff); null when there was none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ContextFallbacks { get; init; }
 }
 
 public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<string> SummaryOnly, IReadOnlyList<string> BelowBar, string? ReviewId,
@@ -648,6 +654,7 @@ public static class ReviewReviewSteps
             ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
         IReadOnlyList<ReviewUnitContext> units = [];
+        IReadOnlyDictionary<string, string> unranked = new Dictionary<string, string>();
         NodeUsage? selectionUsage = null;
         if (templateContext is null && settings?.Verify.Mode == ReviewVerifyContextMode.Units)
         {
@@ -661,7 +668,7 @@ public static class ReviewReviewSteps
                         ct, scope: scope, anchorPath: candidate.File);
                 }
             }
-            (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
+            (units, selectionUsage, unranked) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
                 walk.Services.GetServices<IReviewUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
         }
 
@@ -671,9 +678,10 @@ public static class ReviewReviewSteps
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
         var allSelections = units.Select(context => context.Selection).Concat(templateSelections).ToList();
         var selections = allSelections.Count == 0 ? null : allSelections;
+        var contextFallbacks = unranked.Count == 0 ? null : unranked;
         var description = templateContext is not null ? "the configured verify template"
-            : units.Count == 0 ? diff!.Describe() + " of the findings' files"
-            : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings"
+            : units.Count == 0 ? diff!.Describe() + " of the findings' files" + ContextScoring(units, unranked)
+            : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings" + ContextScoring(units, unranked)
                 + (diff is null ? "" : $"; diff fallback for {fallback.Count} findings ({diff.Describe()})");
         var evidence = templateContext is not null ? "the supplied review context"
             : units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
@@ -702,7 +710,7 @@ public static class ReviewReviewSteps
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {
-            var output = UnverifiedOutput(selections);
+            var output = UnverifiedOutput(selections) with { ContextFallbacks = contextFallbacks };
             return walk.ContinuesOnFailure(node)
                 ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
                 : NodeResult.Fail(reason, spent, selections is null ? null : output);
@@ -816,7 +824,7 @@ public static class ReviewReviewSteps
                 .GroupBy(a => a.ServedBy.Provider, StringComparer.Ordinal).Select(g => $"{g.Key} ({g.Count()})"));
         var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
         var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
-            { ContextSelections = selections, Assessments = assessments, Decisions = decisions };
+            { ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments, Decisions = decisions };
         if (degradation is null)
             return NodeResult.Ok(null, summary, verification, usage);
 
@@ -1116,6 +1124,21 @@ public static class ReviewReviewSteps
 
     private static string FactsName(string cid) => $"facts_{cid.ToLowerInvariant()}";
     private static string WorthName(string cid) => $"worth_{cid.ToLowerInvariant()}";
+
+    /// <summary>
+    /// GitHub #168: for the node summary, which scorer ranked each finding's context (<c>, ranked by heuristic (1)</c>) and why
+    /// any fallback happened (an abandoned scorer, units the model could not score, or no ranked context at all).
+    /// </summary>
+    internal static string ContextScoring(IReadOnlyList<ReviewUnitContext> units, IReadOnlyDictionary<string, string> unranked)
+    {
+        var text = units.Count == 0 ? "" : ", ranked by " + string.Join(", ", units
+            .GroupBy(context => context.Selection.Scorer, StringComparer.Ordinal).Select(group => $"{group.Key} ({group.Count()})"));
+        foreach (var context in units.Where(context => context.Selection.Fallback is not null))
+            text += $"; {context.Selection.CandidateId}: {context.Selection.Fallback}";
+        foreach (var (cid, reason) in unranked)
+            text += $"; {cid}: no ranked context, {reason}";
+        return text;
+    }
 
     /// <summary>
     /// GitHub #151: the GitHub #104 answer traces of a verify that fell back, one per question: the provider and model whose answer

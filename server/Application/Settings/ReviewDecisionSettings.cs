@@ -199,6 +199,13 @@ public sealed class ReviewDecisionProvider
     public int TimeoutSeconds { get; set; } = 30;
 
     /// <summary>
+    /// GitHub #168: the most input tokens one request may carry (<c>Review:Decisions:Providers:&lt;id&gt;:MaxInputTokens</c>). A
+    /// caller that batches questions (the verify context scorer) keeps each batch's estimated tokens under the smallest limit
+    /// of its chain's entries. Unset or 0: no token limit is applied.
+    /// </summary>
+    public int? MaxInputTokens { get; set; }
+
+    /// <summary>
     /// <c>claude-cli</c> only (GitHub #76): <c>actual</c> or <c>api-equivalent</c>. Unset, the server's environment decides:
     /// an Anthropic API key, auth token or base URL is metered (<c>actual</c>), else a subscription seat.
     /// </summary>

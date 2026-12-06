@@ -8730,8 +8730,8 @@
       "reason": "cap",
       "owed": 35,
       "first": [
+        "ReviewPollingApiTests",
         "ReviewRunCloseApiTests",
-        "ReviewVerifyUnitsTests",
         "ReviewCallCapTests",
         "ReviewCategorisationTests",
         "ReviewDelegationRunnerApiTests",
@@ -8760,6 +8760,7 @@
         "ReviewModelRoutingTests",
         "ReviewPackComparisonTests",
         "ReviewPackDispatchApiTests",
+        "ReviewPollingApiTests",
         "ReviewReadScopeTests",
         "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
@@ -8770,7 +8771,6 @@
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerPolicyApiTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
         "ReviewWorkflowSaveGuardApiTests",
@@ -27453,6 +27453,7 @@
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTranscriptTraceApiTests",
+        "ReviewVerifyUnitsTests",
         "TranscriptTraceAdapterTests",
         "TranscriptTraceContentTests"
       ]
@@ -27489,6 +27490,7 @@
         "ReviewTraceOtlpExporterTests",
         "ReviewTracePropagationTests",
         "ReviewTraceSessionSpansTests",
+        "ReviewVerifyUnitsTests",
         "TranscriptTraceAdapterTests",
         "TranscriptTraceContentTests"
       ]
@@ -34599,13 +34601,13 @@
         "ReviewModelCacheManifestTests",
         "ReviewModelCacheTests",
         "ReviewModelPricingTests",
-        "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewRunsListApiTests",
         "ReviewSourceConversionTests",
         "ReviewStoredCredentialTests",
         "ReviewTraceExportTests",
-        "ReviewTrustedProxyViewerTests"
+        "ReviewTrustedProxyViewerTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {
@@ -40720,7 +40722,8 @@
     {
       "path": "server/Infrastructure/Review/JevSystemOneClient.cs",
       "classes": [
-        "DecisionChainTests"
+        "DecisionChainTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {

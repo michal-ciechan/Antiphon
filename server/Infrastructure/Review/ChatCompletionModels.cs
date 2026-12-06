@@ -285,6 +285,12 @@ internal static class CompletionHttp
         if (!response.IsSuccessStatusCode)
         {
             response.Dispose();
+            // GitHub #168: a 413, or a 400/422 that says the input is over the model's context, is too large: splittable by a batching caller.
+            if (DecisionTooLarge.Is(status, body))
+            {
+                var tooLarge = DecisionTooLarge.Diagnostic(body);
+                throw new CompletionProviderException(DecisionFailureKind.TooLarge, $"HTTP {status}: {tooLarge}", status) { PublicDiagnostic = tooLarge };
+            }
             throw new CompletionProviderException(Classify(status), $"HTTP {status}: {ErrorText(body)}", status);
         }
 
@@ -303,11 +309,15 @@ internal static class CompletionHttp
         throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response is not a JSON object.");
     }
 
-    /// <summary>Design 7.4: 429/529 back off then fall back; 400/401/402/403/404/413/415/422 fail loudly; a timeout or 5xx falls back.</summary>
+    /// <summary>
+    /// Design 7.4: 429/529 back off then fall back; 400/401/402/403/404/415/422 fail loudly; a timeout or 5xx falls back. GitHub #168:
+    /// 413 is too large (it fails loudly too, with its own kind).
+    /// </summary>
     public static DecisionFailureKind Classify(int status) => status switch
     {
         429 or 529 => DecisionFailureKind.RateLimited,
-        400 or 401 or 402 or 403 or 404 or 413 or 415 or 422 => DecisionFailureKind.Rejected,
+        413 => DecisionFailureKind.TooLarge,
+        400 or 401 or 402 or 403 or 404 or 415 or 422 => DecisionFailureKind.Rejected,
         408 or 504 => DecisionFailureKind.Timeout,
         _ => DecisionFailureKind.Unavailable,
     };

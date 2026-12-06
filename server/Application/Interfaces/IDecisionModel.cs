@@ -98,8 +98,36 @@ public enum DecisionFailureKind
     /// <summary>The response did not have the expected shape. Fall back.</summary>
     SchemaFailure,
 
-    /// <summary>400/401/403/422 (and 413/415): our request or credentials are wrong. Fail loudly.</summary>
+    /// <summary>400/401/403/422 (and 415): our request or credentials are wrong. Fail loudly.</summary>
     Rejected,
+
+    /// <summary>
+    /// GitHub #168: 413, or a 400/422 whose body says the input is over the model's limit (<c>max_tokens_exceeded</c>,
+    /// <c>context_length_exceeded</c>, "maximum context length"). The chain fails like <see cref="Rejected"/>, but a caller that
+    /// batches questions can split the request and ask again.
+    /// </summary>
+    TooLarge,
+}
+
+/// <summary>GitHub #168: reads a provider's error body for a "the input is too large" rejection.</summary>
+public static class DecisionTooLarge
+{
+    private static readonly string[] Markers =
+        ["max_tokens_exceeded", "context_length_exceeded", "maximum context length", "prompt is too long"];
+
+    /// <summary>The marker the body carries (a fixed string, safe to publish), or null.</summary>
+    public static string? Marker(string? body) =>
+        body is null ? null : Markers.FirstOrDefault(marker => body.Contains(marker, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>413 always; 400 and 422 when the body names a too-large input.</summary>
+    public static bool Is(int status, string? body) => status == 413 || (status is 400 or 422 && Marker(body) is not null);
+
+    /// <summary>A fixed, publishable diagnostic for a too-large rejection.</summary>
+    public static string Diagnostic(string? body) =>
+        $"The request is too large for the provider ({Marker(body) ?? "413 payload too large"}).";
+
+    /// <summary>True for a failure that fails a chain loudly: a rejection, too large or not.</summary>
+    public static bool FailsLoudly(DecisionFailureKind? kind) => kind is DecisionFailureKind.Rejected or DecisionFailureKind.TooLarge;
 }
 
 public sealed class DecisionProviderException(DecisionFailureKind kind, string message, int? statusCode = null)

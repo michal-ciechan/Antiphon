@@ -162,6 +162,20 @@ public sealed class DecisionChain(
         return RunAsync(chain, [entry], 0, request, ct);
     }
 
+    /// <summary>
+    /// GitHub #168: the smallest <see cref="ReviewDecisionProvider.MaxInputTokens"/> among <paramref name="chain"/>'s configured
+    /// entries, so a request sized to it fits whichever entry answers; null when no entry sets one.
+    /// </summary>
+    public int? MaxInputTokens(string chain)
+    {
+        var options = settings.Value;
+        var limits = (options.Chains.GetValueOrDefault(chain) ?? [])
+            .Select(entry => options.Providers.GetValueOrDefault(entry.Provider)?.MaxInputTokens)
+            .Where(limit => limit is > 0)
+            .ToList();
+        return limits.Count == 0 ? null : limits.Min();
+    }
+
     /// <summary>GitHub #156: the index of <paramref name="providerId"/>'s first entry in <paramref name="chain"/>, or -1.</summary>
     public int EntryOf(string chain, string? providerId) =>
         providerId is null ? -1
@@ -330,13 +344,15 @@ public sealed class DecisionChain(
                 var outcome = Outcome(ex.Kind);
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual",
                     Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
-                if (ex.Kind == DecisionFailureKind.Rejected)
+                if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
                     logger.LogError("Decision chain {Chain} entry {Entry} ({Provider}) rejected the request: {Status} {Message}",
                         chain, index, entry.Provider, ex.StatusCode, ex.Message);
                     var status = ex.StatusCode is { } code ? $" ({code})" : "";
+                    // GitHub #168: a too-large rejection still stops the chain, but with its own kind, so a caller can split the request.
+                    var what = ex.Kind == DecisionFailureKind.TooLarge ? "rejected the request as too large" : "rejected the request";
                     throw new DecisionChainException(
-                        $"Provider '{entry.Provider}' rejected the request{status}: {ex.Message}", calls, ex.Kind);
+                        $"Provider '{entry.Provider}' {what}{status}: {ex.Message}", calls, ex.Kind);
                 }
 
                 if (ex.Kind == DecisionFailureKind.RateLimited && attempt == 0 && !provider.ProxyManagedRetry)
@@ -370,6 +386,7 @@ public sealed class DecisionChain(
         DecisionFailureKind.Unavailable => "unavailable",
         DecisionFailureKind.SchemaFailure => "schema-failure",
         DecisionFailureKind.Rejected => "rejected",
+        DecisionFailureKind.TooLarge => "too-large",
         _ => kind.ToString(),
     };
 }
