@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Infrastructure.HostLoad;
@@ -24,6 +25,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
+    private readonly Dictionary<WorkspaceDiskAlertVolume, PendingDiskObservations> _diskCaptures = [];
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -130,27 +132,21 @@ public sealed class HostStatsPollService : BackgroundService
 
         var activeRunners = ids.Where(id => _directory.DrainState(id)?.RetiredAt is null).ToHashSet(StringComparer.Ordinal);
         var watched = _diskPressure.WatchedVolumes().Where(volume => activeRunners.Contains(volume.RunnerId)).ToArray();
+        foreach (var runnerId in watched.Select(volume => volume.RunnerId).Distinct(StringComparer.Ordinal))
+        foreach (var observation in _diskPressure.ReadAlertObservations(runnerId))
+        {
+            if (!_diskCaptures.TryGetValue(observation.Volume, out var pending))
+                _diskCaptures.Add(observation.Volume, pending = new());
+            pending.Add(observation);
+        }
+
         await RunDiskAlertPhaseAsync("capture", async token =>
         {
-            foreach (var runnerId in watched.Select(volume => volume.RunnerId).Distinct(StringComparer.Ordinal))
-            foreach (var observation in _diskPressure.ReadAlertObservations(runnerId))
+            foreach (var (volume, pending) in _diskCaptures.ToArray())
             {
-                token.ThrowIfCancellationRequested();
-                try
-                {
-                    await using var scope = _scopes.CreateAsyncScope();
-                    var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
-                    var inserted = await store.CaptureAsync(observation, _time.GetUtcNow().UtcDateTime, token);
-                    if (inserted.Count == 0)
-                        continue;
-                    var alerts = scope.ServiceProvider.GetRequiredService<AlertService>();
-                    foreach (var alert in inserted)
-                        await alerts.PublishPersistedAsync(alert, token);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Workspace disk alert capture failed for {RunnerId}", runnerId);
-                }
+                await CaptureDiskObservationsAsync(volume, pending, token);
+                if (pending.Samples.Count == 0)
+                    _diskCaptures.Remove(volume);
             }
         }, ct);
 
@@ -180,6 +176,80 @@ public sealed class HostStatsPollService : BackgroundService
             }
             await store.PruneRetiredAsync(watched, token);
         }, ct);
+    }
+
+    private async Task CaptureDiskObservationsAsync(WorkspaceDiskAlertVolume volume, PendingDiskObservations pending,
+        CancellationToken ct)
+    {
+        while (pending.Samples.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            await using var scope = _scopes!.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+            IReadOnlyList<Alert> inserted;
+            try
+            {
+                inserted = await store.CaptureAsync(pending.Samples[0], _time.GetUtcNow().UtcDateTime, ct);
+            }
+            catch (WorkspaceDiskAlertCommitUnconfirmedException ex)
+            {
+                // Retry under the ledger lock with the same sample and IDs. Its watermark may
+                // already have advanced, even if the resulting pending alert has since settled.
+                pending.CommitUnconfirmed = true;
+                _logger.LogWarning(ex, "Workspace disk alert capture commit unconfirmed for {RunnerId}", volume.RunnerId);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Workspace disk alert capture failed for {RunnerId}", volume.RunnerId);
+                if (!pending.CommitUnconfirmed)
+                    await TryLegacyDiskIntakeAsync(volume, pending.Samples, ct);
+                return;
+            }
+
+            pending.Samples.RemoveAt(0);
+            pending.CommitUnconfirmed = false;
+            if (inserted.Count > 0)
+            {
+                var alerts = scope.ServiceProvider.GetRequiredService<AlertService>();
+                foreach (var alert in inserted)
+                    await alerts.PublishPersistedAsync(alert, ct);
+            }
+        }
+    }
+
+    private async Task TryLegacyDiskIntakeAsync(WorkspaceDiskAlertVolume volume,
+        IReadOnlyList<WorkspaceDiskAlertObservation> observations, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = _scopes!.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+            var states = await store.ReadProgressAsync(volume, ct);
+            var progress = states.ToDictionary(state => state.Severity);
+            var attempted = new HashSet<AlertSeverity>();
+            foreach (var observation in observations)
+            foreach (var level in observation.Levels)
+            {
+                var severity = level.Payload.Severity;
+                var previous = progress.GetValueOrDefault(severity);
+                if (previous.LastSampleAt >= observation.CapturedAt)
+                    continue;
+                progress[severity] = new(severity, observation.CapturedAt, level.Thresholds, previous.PendingAlertId);
+                if (previous.PendingAlertId is not null || (level.Thresholds & ~previous.Thresholds) == 0
+                    || !attempted.Add(severity) || level.LegacyIntakeAccepted)
+                    continue;
+
+                await using var intake = _scopes.CreateAsyncScope();
+                level.LegacyIntakeAttempted = true;
+                var alerts = intake.ServiceProvider.GetRequiredService<AlertService>();
+                level.LegacyIntakeAccepted = await alerts.TryRaiseDiskAlertAsync(level.Payload, ct);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Workspace disk alert fallback failed for {RunnerId}; retaining observations", volume.RunnerId);
+        }
     }
 
     private async Task RunDiskAlertPhaseAsync(string phase, Func<CancellationToken, Task> run, CancellationToken ct)
@@ -306,5 +376,43 @@ public sealed class HostStatsPollService : BackgroundService
         public RunnerHostPollBackoff Backoff { get; } = new(time);
         public bool Unavailable { get; set; }
         public bool DirectoryOffline { get; set; }
+    }
+
+    private sealed class PendingDiskObservations
+    {
+        public List<WorkspaceDiskAlertObservation> Samples { get; } = [];
+        public bool CommitUnconfirmed { get; set; }
+
+        public void Add(WorkspaceDiskAlertObservation observation)
+        {
+            if (Samples.Count > 0 && Samples[^1].CapturedAt >= observation.CapturedAt)
+                return;
+            Samples.Add(observation);
+            if (Samples.Count < 3)
+                return;
+
+            // Per watched volume, the oldest sample, the first rise and fall of each
+            // threshold bit, and the latest sample preserve crossings and recovery
+            // through a sustained outage. Keep any identity already offered to intake.
+            var edges = Samples[0].Levels.ToDictionary(level => level.Payload.Severity,
+                level => (Previous: level.Thresholds, Rises: 0, Falls: 0));
+            for (var i = 1; i < Samples.Count - 1;)
+            {
+                var keep = false;
+                foreach (var level in Samples[i].Levels)
+                {
+                    var severity = level.Payload.Severity;
+                    var (previous, rises, falls) = edges[severity];
+                    var rise = level.Thresholds & ~previous;
+                    var fall = previous & ~level.Thresholds;
+                    keep |= level.LegacyIntakeAttempted || (rise & ~rises) != 0 || (fall & ~falls) != 0;
+                    edges[severity] = (level.Thresholds, rises | rise, falls | fall);
+                }
+                if (keep)
+                    i++;
+                else
+                    Samples.RemoveAt(i);
+            }
+        }
     }
 }
