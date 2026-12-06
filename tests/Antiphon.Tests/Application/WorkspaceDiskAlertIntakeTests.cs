@@ -15,6 +15,10 @@ using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -26,6 +30,127 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class WorkspaceDiskAlertIntakeTests
 {
+    [Test]
+    [Arguments("failed-capture-then-healthy-sample")]
+    [Arguments("malformed-oldest-row")]
+    [Arguments("stamp-rollback-prune-restart")]
+    public async Task disk_alert_transition_preserves_crossing_custody(string transition)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        await using var world = new IntakeWorld(database.ConnectionString, deadline.Token);
+        await CreateUnpublishedLedgerAsync(world);
+        switch (transition)
+        {
+            case "failed-capture-then-healthy-sample":
+                await ReplayFailedCaptureAfterRecoveryAsync(world);
+                break;
+            case "malformed-oldest-row":
+                await IsolateMalformedPendingRowAsync(world);
+                break;
+            case "stamp-rollback-prune-restart":
+                await KeepRoutedOutcomeAfterRollbackAsync(world, database.ConnectionString);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(transition), transition, null);
+        }
+    }
+
+    // The migration is scaffolded after these red witnesses. Build just the ledger
+    // from the mapped model in each disposable database for the pre-fix run.
+    private static async Task CreateUnpublishedLedgerAsync(IntakeWorld world)
+    {
+        await using var db = world.OpenDb();
+        var model = db.GetService<IDesignTimeModel>().Model;
+        var operations = db.GetService<IMigrationsModelDiffer>().GetDifferences(null, model.GetRelationalModel())
+            .Where(operation => operation is CreateTableOperation { Name: "WorkspaceDiskAlertStates" }
+                or CreateIndexOperation { Table: "WorkspaceDiskAlertStates" })
+            .ToArray();
+        foreach (var command in db.GetService<IMigrationsSqlGenerator>().Generate(operations, model))
+            await db.Database.ExecuteSqlRawAsync(command.CommandText, world.Ct);
+    }
+
+    private static async Task ReplayFailedCaptureAfterRecoveryAsync(IntakeWorld world)
+    {
+        world.Router.Accept = _ => true;
+        var originalTime = world.Time.GetUtcNow().UtcDateTime;
+        using var poll = world.CreatePoll();
+        world.ConnectionFault.Unavailable = true;
+        world.Sample(140);
+        await poll.TickOnceAsync(world.Ct);
+        (await world.AlertsAsync()).ShouldBeEmpty();
+
+        world.Time.Advance(TimeSpan.FromSeconds(5));
+        world.Sample(300);
+        world.ConnectionFault.Unavailable = false;
+        world.Fault.DatabaseUnavailable = true;
+        await poll.TickOnceAsync(world.Ct);
+        var original = (await world.AlertsAsync()).ShouldHaveSingleItem(
+            "legacy intake must preserve the crossing even when the next sample is healthy");
+        original.CreatedAt.ShouldBe(originalTime);
+        original.Detail.ShouldBe("/work has 140 GiB free. New task dispatch is open on this runner.");
+
+        world.Fault.DatabaseUnavailable = false;
+        await poll.TickOnceAsync(world.Ct);
+        (await world.AlertsAsync()).ShouldHaveSingleItem().Id.ShouldBe(original.Id);
+        world.Router.Attempts.ShouldHaveSingleItem().ShouldBe(original.Id);
+        var settled = await world.StateAsync(AlertSeverity.Warning);
+        settled.Thresholds.ShouldBe(0);
+        settled.PendingAlertId.ShouldBeNull();
+    }
+
+    private static async Task IsolateMalformedPendingRowAsync(IntakeWorld world)
+    {
+        await world.StepAsync(140);
+        var malformed = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        await using (var db = world.OpenDb())
+        {
+            await db.WorkspaceDiskAlertStates.Where(state => state.PendingAlertId == malformed.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(state => state.PendingCreatedAt, (DateTime?)null), world.Ct);
+            await db.Alerts.Where(alert => alert.Id == malformed.Id).ExecuteDeleteAsync(world.Ct);
+        }
+        world.Router.Attempts.Clear();
+        world.Router.Accept = _ => true;
+        world.Settings.Runners[world.RunnerId] = "/other";
+        world.Time.Advance(TimeSpan.FromMinutes(1));
+        world.Sample(130, path: "/other");
+        await world.TickAsync();
+
+        var valid = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        valid.Id.ShouldNotBe(malformed.Id);
+        world.Router.Attempts.ShouldHaveSingleItem("the later due row must route in the same tick").ShouldBe(valid.Id);
+        (await world.StateAsync(AlertSeverity.Warning, "/other")).PendingAlertId.ShouldBeNull();
+        var quarantined = await world.StateAsync(AlertSeverity.Warning);
+        quarantined.PendingAlertId.ShouldBe(malformed.Id);
+        quarantined.NextAttemptAt.ShouldBeNull();
+    }
+
+    private static async Task KeepRoutedOutcomeAfterRollbackAsync(IntakeWorld world, string connectionString)
+    {
+        world.Router.Accept = _ => true;
+        await world.StepAsync(80);
+        var original = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
+        await world.AddCriticalSinkAsync();
+        (await world.FlushAsync()).ShouldBe(1);
+        world.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain(original.Detail!);
+        (await world.AlertsAsync()).Single(alert => alert.Id == original.Id).RoutedAt.ShouldNotBeNull();
+
+        await using var restarted = new IntakeWorld(connectionString, world.Ct);
+        restarted.Time.Advance(TimeSpan.FromDays(31));
+        var cutoff = restarted.Time.GetUtcNow().UtcDateTime.AddDays(-30);
+        await using (var db = restarted.OpenDb())
+        {
+            // The older server prunes by age alone.
+            (await db.Alerts.Where(alert => alert.CreatedAt < cutoff).ExecuteDeleteAsync(world.Ct)).ShouldBe(2);
+        }
+        restarted.Sample(300);
+        await restarted.TickAsync();
+        (await restarted.FlushAsync()).ShouldBe(0, "an acknowledged Critical UUID must never publish again after rollback pruning");
+        restarted.Producer.Sent.ShouldBeEmpty();
+        (await restarted.AlertsAsync()).ShouldNotContain(alert => alert.Id == original.Id);
+        (await restarted.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBeNull();
+    }
+
     [Test]
     [Arguments("I-1")]
     [Arguments("I-2")]
@@ -239,14 +364,14 @@ public sealed class WorkspaceDiskAlertIntakeTests
     private static async Task RecoverCriticalAfterOutagesAsync(IntakeWorld world)
     {
         world.Router.Accept = _ => true;
-        world.Fault.DatabaseUnavailable = true;
+        world.ConnectionFault.Unavailable = true;
         world.Sample(80);
         await world.TickAsync();
         (await world.AlertsAsync()).ShouldBeEmpty();
         world.Bus.PublishedEvents.ShouldContain(e => e.EventName == "HostStatsUpdated");
         world.Logger.Entries.ShouldContain(entry => entry.Message.Contains("Workspace disk alert capture failed"));
 
-        world.Fault.DatabaseUnavailable = false;
+        world.ConnectionFault.Unavailable = false;
         await world.TickAsync();
         var first = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
         world.Time.Advance(TimeSpan.FromSeconds(5));
@@ -281,15 +406,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         (await world.FlushAsync()).ShouldBe(0, "no eligible sink leaves Critical pending");
         (await world.AlertsAsync()).Single(alert => alert.Id == first.Id).RoutedAt.ShouldBeNull();
 
-        await using (var db = world.OpenDb())
-        {
-            db.ChatChannels.Add(new ChatChannel
-            {
-                Id = Guid.NewGuid(), Provider = "slack", ExternalId = "disk-alert-sink",
-                AlertMinSeverity = AlertSeverity.Critical, CreatedAt = cutoff, UpdatedAt = cutoff,
-            });
-            await db.SaveChangesAsync(world.Ct);
-        }
+        await world.AddCriticalSinkAsync();
         world.Producer.Fail = true;
         (await world.FlushAsync()).ShouldBe(0);
         (await world.AlertsAsync()).Single(alert => alert.Id == first.Id).RoutedAt.ShouldBeNull();
@@ -322,6 +439,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         public RecordingRouter Router { get; } = new();
         public BrokerProducer Producer { get; } = new();
         public TransactionFault Fault { get; } = new();
+        public ConnectionFault ConnectionFault { get; } = new();
         public string RunnerId => PollRunner.Id;
 
         public IntakeWorld(string connectionString, CancellationToken ct)
@@ -329,7 +447,8 @@ public sealed class WorkspaceDiskAlertIntakeTests
             Ct = ct;
             Settings = new WorkspaceDiskAlarmSettings { Runners = new() { [RunnerId] = "/work" }, HoldFreeGiB = 0 };
             _dbOptions = TestDbFixture.CreateDbContextOptions(connectionString);
-            var faulted = new DbContextOptionsBuilder<AppDbContext>(_dbOptions).AddInterceptors(Fault).Options;
+            var faulted = new DbContextOptionsBuilder<AppDbContext>(_dbOptions)
+                .AddInterceptors(Fault, ConnectionFault).Options;
             Services = new ServiceCollection()
                 .AddScoped(_ => new AppDbContext(faulted))
                 .AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>()
@@ -370,13 +489,30 @@ public sealed class WorkspaceDiskAlertIntakeTests
 
         public async Task TickAsync()
         {
+            using var poll = CreatePoll();
+            await poll.TickOnceAsync(Ct);
+        }
+
+        public HostStatsPollService CreatePoll()
+        {
             var settings = Options.Create(new HostStatsSettings());
             var cache = new HostStatsCache(settings.Value, Time);
-            using var poll = new HostStatsPollService(_runner, cache, new HostStatsPollServiceTests.EmptyCounters(),
+            return new HostStatsPollService(_runner, cache, new HostStatsPollServiceTests.EmptyCounters(),
                 Bus, settings, Time, Logger,
                 diskPressure: new WorkspaceDiskPressure(cache, Options.Create(Settings), Time),
                 scopes: Services.GetRequiredService<IServiceScopeFactory>());
-            await poll.TickOnceAsync(Ct);
+        }
+
+        public async Task AddCriticalSinkAsync()
+        {
+            await using var db = OpenDb();
+            var now = Time.GetUtcNow().UtcDateTime;
+            db.ChatChannels.Add(new ChatChannel
+            {
+                Id = Guid.NewGuid(), Provider = "slack", ExternalId = "disk-alert-sink",
+                AlertMinSeverity = AlertSeverity.Critical, CreatedAt = now, UpdatedAt = now,
+            });
+            await db.SaveChangesAsync(Ct);
         }
 
         public AppDbContext OpenDb() => new(_dbOptions);
@@ -437,6 +573,16 @@ public sealed class WorkspaceDiskAlertIntakeTests
         public Guid? GetLiveStoreId(string? runnerId) => throw new NotSupportedException();
         public Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class ConnectionFault : DbConnectionInterceptor
+    {
+        public bool Unavailable { get; set; }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection,
+            ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            Unavailable ? throw new TimeoutException("test database unavailable")
+                : base.ConnectionOpeningAsync(connection, eventData, result, cancellationToken);
     }
 
     private sealed class TransactionFault : DbTransactionInterceptor
