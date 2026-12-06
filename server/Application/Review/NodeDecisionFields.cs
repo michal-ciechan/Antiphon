@@ -75,7 +75,10 @@ public static class NodeDecisionFields
         calls.Take(MaxStoredCalls).Select(c => new DecisionCallTrace(
             Cut(c.Chain), c.Entry, Cut(c.Provider), Cut(c.Transport), c.ResolvedModel is null ? null : Cut(c.ResolvedModel), Cut(c.Outcome),
             c.Questions.Take(MaxStoredQuestions).Select(Cut).ToList(), c.Questions.Count, c.InputTokens, c.OutputTokens, c.CostUsd,
-            Cut(c.CostBasis), (long)Math.Max(0, c.Latency.TotalMilliseconds), c.StartedAt)).ToList();
+            Cut(c.CostBasis), (long)Math.Max(0, c.Latency.TotalMilliseconds), c.StartedAt)
+        {
+            Reason = c.Reason is null ? null : Cut(c.Reason),
+        }).ToList();
 
     /// <summary>
     /// GitHub #128: the chain calls a Decision or Completion execution stored, in the order made, and how many were left out

@@ -94,6 +94,23 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(answers.getByText('cheap → strong · Confidence 55% · Threshold 70%')).toBeTruthy()
   })
 
+  it('shows why a completion step fell back to the next chain entry (GitHub #151)', () => {
+    renderPanel(execution({
+      summary: null,
+      decision: {
+        changeKind: null, scores: null, categories: null, selectedChecks: null,
+        answers: [{
+          question: 'facts_c1', value: '0.9', confidence: 0.8, provider: 'strong', model: 'strong-v1', refused: false,
+          threshold: null, escalated: true,
+          escalations: [{ fromProvider: 'cheap', toProvider: 'strong', confidence: null, threshold: null, reason: 'not a decision-response/1.0 (ABF001)' }],
+        }],
+      },
+    }))
+
+    const answers = within(screen.getByRole('list', { name: 'Decision answers' }))
+    expect(answers.getByText('cheap → strong · not a decision-response/1.0 (ABF001)')).toBeTruthy()
+  })
+
   it('renders nothing extra for executions without decision fields', () => {
     renderPanel(
       execution({ decision: null }),

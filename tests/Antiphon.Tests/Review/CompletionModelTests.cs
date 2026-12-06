@@ -370,6 +370,41 @@ public class CompletionModelTests
         failure.Message.ShouldNotContain(malformed);
     }
 
+    /// <summary>
+    /// GitHub #151: a response check that says why an answer is unusable records that reason on the failed call (and in the
+    /// chain's failure message); a chain started at a later entry never asks the entries before it.
+    /// </summary>
+    [Test]
+    public async Task A_rejection_reason_is_recorded_on_the_call_and_the_chain_can_start_at_a_later_entry()
+    {
+        var asked = new List<string>();
+        var chain = TwoProviderChain(options =>
+        {
+            asked.Add(options.ProviderId);
+            return new CompletionResult("unreadable", new DecisionUsage(24, 8), 0.002m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", "resolved"));
+        });
+
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            chain.CompleteAsync("completions-cheap", Request, _ => "answered none of the 2 findings asked", 0, CancellationToken.None));
+
+        failure.Calls.Select(c => (c.Entry, c.Outcome, c.Reason)).ShouldBe([
+            (0, nameof(DecisionFailureKind.SchemaFailure), "answered none of the 2 findings asked"),
+            (1, nameof(DecisionFailureKind.SchemaFailure), "answered none of the 2 findings asked"),
+        ]);
+        failure.Message.ShouldContain("primary=SchemaFailure (answered none of the 2 findings asked)");
+        NodeDecisionFields.Bound(failure.Calls).Select(c => c.Reason).ShouldBe(["answered none of the 2 findings asked", "answered none of the 2 findings asked"]);
+
+        asked.Clear();
+        var later = await chain.CompleteAsync("completions-cheap", Request, _ => null, 1, CancellationToken.None);
+
+        asked.ShouldBe(["fallback"]);
+        later.Entry.ShouldBe(1);
+        later.Calls.ShouldHaveSingleItem().Reason.ShouldBeNull();
+        chain.EntryCount("completions-cheap").ShouldBe(2);
+        chain.EntryCount("missing").ShouldBe(0);
+    }
+
     [Test]
     public async Task A_rejected_provider_request_stops_the_chain_before_validation_or_fallback()
     {

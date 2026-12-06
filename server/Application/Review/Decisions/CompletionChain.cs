@@ -10,6 +10,9 @@ namespace Antiphon.Server.Application.Review.Decisions;
 public sealed record CompletionChainResult(string Text, IReadOnlyList<DecisionCall> Calls, DecisionServedBy ServedBy)
 {
     public decimal CostUsd => Calls.Sum(c => c.CostUsd);
+
+    /// <summary>GitHub #151: the index of the chain entry whose answer was admitted (the last call).</summary>
+    public int Entry => Calls[^1].Entry;
 }
 
 /// <summary>
@@ -44,15 +47,29 @@ public sealed class CompletionChain(
     /// <summary>True when <paramref name="chain"/> has at least one entry.</summary>
     public bool IsConfigured(string chain) => settings.Value.Chains.TryGetValue(chain, out var entries) && entries.Count > 0;
 
+    /// <summary>GitHub #151: how many entries <paramref name="chain"/> has; 0 when it is not configured.</summary>
+    public int EntryCount(string chain) => settings.Value.Chains.TryGetValue(chain, out var entries) ? entries.Count : 0;
+
     public Task<CompletionChainResult> CompleteAsync(string chain, CompletionRequest request, CancellationToken ct) =>
-        CompleteAsync(chain, request, null, ct);
+        CompleteAsync(chain, request, null, 0, ct);
 
     /// <summary>
     /// Applies <paramref name="validateResponse"/> to each successful adapter response. Return false to
     /// record a schema failure with the call's usage and cost and try the next entry.
     /// </summary>
+    public Task<CompletionChainResult> CompleteAsync(
+        string chain, CompletionRequest request, Func<string, bool>? validateResponse, CancellationToken ct) =>
+        CompleteAsync(chain, request,
+            validateResponse is null ? null : text => validateResponse(text) ? null : "The completion failed the node's response validation.", 0, ct);
+
+    /// <summary>
+    /// GitHub #151: applies <paramref name="rejectResponse"/> to each successful adapter response. It returns null to admit
+    /// the answer, or why the answer is unusable: the call is then a schema failure that keeps its usage, cost and that
+    /// reason (<see cref="DecisionCall.Reason"/>), and the next entry is tried. The chain starts at <paramref name="firstEntry"/>,
+    /// so a caller can ask the entries after one that answered only part of a request.
+    /// </summary>
     public async Task<CompletionChainResult> CompleteAsync(
-        string chain, CompletionRequest request, Func<string, bool>? validateResponse, CancellationToken ct)
+        string chain, CompletionRequest request, Func<string, string?>? rejectResponse, int firstEntry, CancellationToken ct)
     {
         var options = settings.Value;
         if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)
@@ -60,7 +77,7 @@ public sealed class CompletionChain(
 
         var calls = new List<DecisionCall>();
         string[] asked = [request.Expect];
-        for (var index = 0; index < entries.Count; index++)
+        for (var index = Math.Max(0, firstEntry); index < entries.Count; index++)
         {
             var entry = entries[index];
             if (!options.Providers.TryGetValue(entry.Provider, out var provider)
@@ -77,7 +94,7 @@ public sealed class CompletionChain(
             var started = Stopwatch.GetTimestamp();
             var startedAt = _time.GetUtcNow().UtcDateTime;
             CompletionResult result;
-            var accepted = true;
+            string? rejected = null;
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -89,9 +106,9 @@ public sealed class CompletionChain(
                         {
                             var response = await model.CompleteAsync(request,
                                 new CompletionOptions(entry.Provider, provider.Model, timeout), budget.Token);
-                            accepted = validateResponse?.Invoke(response.Text) ?? true;
+                            rejected = rejectResponse?.Invoke(response.Text);
                             return response;
-                        }, ct, _ => accepted ? null : "The completion failed the node's response validation.", request);
+                        }, ct, _ => rejected, request);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -124,14 +141,21 @@ public sealed class CompletionChain(
             }
 
             var latency = Stopwatch.GetElapsedTime(started);
+            var accepted = rejected is null;
             // GitHub #118: a wrong-shaped answer is never cached (and a cached one is dropped).
             if (!accepted)
+            {
                 Cache.ReviewModelCacheScope.Discard(result.Text);
+                logger.LogWarning("Completion chain {Chain} entry {Entry} ({Provider}) answer rejected: {Reason}",
+                    chain, index, entry.Provider, rejected);
+            }
             var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
             calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
                 result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency)
             {
                 StartedAt = startedAt,
+                Reason = rejected,
+                PublicDiagnostic = rejected,
             });
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);

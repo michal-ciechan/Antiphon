@@ -8679,8 +8679,8 @@
       "reason": "cap",
       "owed": 27,
       "first": [
+        "ReviewSourceWatcherTests",
         "ReviewTraceSessionSpansTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowOverlayTests",
         "ByoaBearerAndHistoryTests",
         "ClaudeCliLiveTests",
@@ -8708,10 +8708,10 @@
         "ReviewReviewerInstructionsTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
+        "ReviewSourceWatcherTests",
         "ReviewTraceOtlpExporterTests",
         "ReviewTraceSessionSpansTests",
         "ReviewTriggerPolicyApiTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
         "ReviewWorkflowSaveGuardApiTests",
@@ -26481,6 +26481,7 @@
     {
       "path": "server/Application/Review/NodeDecisionFields.cs",
       "classes": [
+        "CompletionModelTests",
         "DecisionChainTests",
         "NodeDecisionCallsTests",
         "ReviewCostSummaryTests",
@@ -34097,9 +34098,9 @@
         "ReviewRunCloseApiTests",
         "ReviewRunsListApiTests",
         "ReviewSourceConversionTests",
-        "ReviewSourceWatcherTests",
         "ReviewTraceExportTests",
-        "ReviewTrustedProxyViewerTests"
+        "ReviewTrustedProxyViewerTests",
+        "ReviewVerifyUnitsTests"
       ]
     },
     {

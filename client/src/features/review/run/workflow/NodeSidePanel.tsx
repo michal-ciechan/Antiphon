@@ -240,8 +240,11 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
                 )}
                 {answer.escalated && <div>Escalated</div>}
                 {answer.escalations.map((step, stepIndex) => (
-                  <div key={stepIndex}>
-                    {step.fromProvider} → {step.toProvider} · Confidence {formatProbability(step.confidence)} · Threshold {formatProbability(step.threshold)}
+                  <div key={stepIndex} data-field="escalation">
+                    {step.fromProvider} → {step.toProvider}
+                    {step.reason
+                      ? ` · ${step.reason}`
+                      : ` · Confidence ${formatProbability(step.confidence)} · Threshold ${formatProbability(step.threshold)}`}
                   </div>
                 ))}
               </li>

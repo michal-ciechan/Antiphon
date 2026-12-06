@@ -534,6 +534,85 @@ public class ReviewVerifyUnitsTests
         request.Instructions.ShouldContain($"request {ReviewReviewSteps.VerifyRequestId},");
     }
 
+    /// <summary>
+    /// GitHub #151: an unreadable verifier answer is a failed chain entry, so the next entry is asked and the finding is
+    /// verified. The failed call keeps its cost and the reason; the answer trace names the entry that answered and the hand-off.
+    /// </summary>
+    [Test]
+    public async Task An_unparseable_answer_falls_back_to_the_next_chain_entry()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(options.ProviderId == "fake"
+            ? new("Sure! Finding C1 looks real to me.", new DecisionUsage(10, 10), 0.0001m, "actual", new DecisionServedBy("fake", "Http", "cheap-1"))
+            : null);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBeTrue();
+        output.Kept.ShouldBe(["C1"]);
+        result.Degraded.ShouldBeNull();
+        result.Summary.ShouldContain("answered by strong (1)");
+        world.Model.Requests.Count.ShouldBe(2);
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.Calls.Select(c => (c.Entry, c.Provider, c.Outcome)).ShouldBe([(0, "fake", "SchemaFailure"), (1, "strong", "ok")]);
+        usage.Calls[0].Reason.ShouldNotBeNull().ShouldStartWith("not a decision-response/1.0");
+        usage.CostUsd.ShouldBe(0.0011m);
+        var facts = usage.AnswerTraces.Single(t => t.Question == "facts_c1");
+        (facts.Provider, facts.Model, facts.Escalated, facts.Refused).ShouldBe(("strong", ScriptedCompletions.Model, true, false));
+        var handOff = facts.Escalations.ShouldHaveSingleItem();
+        (handOff.FromProvider, handOff.ToProvider).ShouldBe(("fake", "strong"));
+        handOff.Reason.ShouldBe(usage.Calls[0].Reason);
+    }
+
+    /// <summary>
+    /// GitHub #151: a partial answer is kept; only the findings it left unanswered are asked of the next entry, in a request
+    /// that names only those findings.
+    /// </summary>
+    [Test]
+    public async Task A_partial_answer_falls_back_for_the_unanswered_findings_only()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
+        var walk = world.CreateWalk(secondFinding: true);
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(options.ProviderId == "fake"
+            ? new($"""
+                @abf 1 decision-response/1.0
+                === response {ReviewReviewSteps.VerifyRequestId}
+                === answer facts_c1
+                value: 0.9
+                confidence: 0.8
+                === answer worth_c1
+                value: 0.8
+                confidence: 0.8
+                === end
+                """, new DecisionUsage(10, 10), 0m, "actual", new DecisionServedBy("fake", "Http", "cheap-1"))
+            : null);
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBeTrue();
+        output.Kept.ShouldBe(["C1", "C2"]);
+        output.Decisions.ShouldNotBeNull().Select(d => d.Outcome).ShouldBe(["kept", "kept"]);
+        result.Degraded.ShouldBeNull();
+        var requests = world.Model.Requests.ToList();
+        requests.Count.ShouldBe(2);
+        requests[1].Instructions.ShouldContain("facts_c2");
+        requests[1].Instructions.ShouldNotContain("facts_c1");
+        var findings = requests[1].Inputs.Single(input => input.Name == "findings").Body;
+        findings.ShouldStartWith("C2 [");
+        findings.ShouldNotContain("C1 [");
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.Calls.Select(c => (c.Entry, c.Provider, c.Outcome)).ShouldBe([(0, "fake", "ok"), (1, "strong", "ok")]);
+        var first = usage.AnswerTraces.Single(t => t.Question == "facts_c1");
+        (first.Provider, first.Escalated).ShouldBe(("fake", false));
+        var second = usage.AnswerTraces.Single(t => t.Question == "facts_c2");
+        (second.Provider, second.Escalated).ShouldBe(("strong", true));
+        second.Escalations.ShouldHaveSingleItem().Reason.ShouldBe("gave no facts score for this finding");
+        result.Summary.ShouldContain("answered by fake (1), strong (1)");
+    }
+
     [Test]
     public async Task Verify_without_a_chain_records_pass_through_as_unverified_for_evals()
     {
@@ -735,7 +814,7 @@ public class ReviewVerifyUnitsTests
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
             ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs",
             bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff,
-            IReviewModelCacheStore? cacheStore = null)
+            IReviewModelCacheStore? cacheStore = null, string[]? chain = null)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
@@ -745,9 +824,10 @@ public class ReviewVerifyUnitsTests
             var hosts = new ReviewCodeHostSettings();
             hosts.ApplyDefaults();
             var completions = new ReviewCompletionSettings();
-            completions.Providers["fake"] = new() { Dialect = "scripted" };
+            foreach (var provider in (chain ?? []).Append("fake"))
+                completions.Providers[provider] = new() { Dialect = "scripted" };
             if (configureChain)
-                completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+                completions.Chains["completions-cheap"] = (chain ?? ["fake"]).Select(provider => new ReviewDecisionChainEntry { Provider = provider }).ToList();
             var decisionSettings = new ReviewDecisionSettings
             {
                 StateTemplates = template is null ? new() : new() { ["verify"] = template },

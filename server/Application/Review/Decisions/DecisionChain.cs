@@ -27,9 +27,23 @@ public sealed record DecisionCall(
 
     /// <summary>GitHub #128: when the call began (UTC); null where the runner had no clock.</summary>
     public DateTime? StartedAt { get; init; }
+
+    /// <summary>
+    /// GitHub #151: why the chain did not use this call's answer when the caller's response check rejected it (engine-written,
+    /// never response text); null for an admitted answer and for every other outcome.
+    /// </summary>
+    public string? Reason { get; init; }
 }
 
-public sealed record DecisionEscalation(string FromProvider, string ToProvider, double? Confidence, double Threshold);
+/// <summary>
+/// One hand-off of a question to the next chain entry. A decision chain escalates below <paramref name="Threshold"/>; GitHub #151:
+/// a completion step that falls back (verify) has no threshold and says why in <see cref="Reason"/>.
+/// </summary>
+public sealed record DecisionEscalation(string FromProvider, string ToProvider, double? Confidence, double? Threshold)
+{
+    /// <summary>GitHub #151: why the earlier entry's answer was not used; null for a confidence escalation.</summary>
+    public string? Reason { get; init; }
+}
 
 public sealed record DecisionAnswerTrace(
     string Question, string? Value, double? Confidence, IReadOnlyDictionary<string, double>? Probabilities,
@@ -45,7 +59,11 @@ public sealed record DecisionAnswerTrace(
 public sealed record DecisionCallTrace(
     string Chain, int Entry, string Provider, string Transport, string? Model, string Outcome,
     IReadOnlyList<string> Questions, int QuestionCount, long InputTokens, long OutputTokens, decimal CostUsd, string CostBasis,
-    long LatencyMs, DateTime? StartedAt);
+    long LatencyMs, DateTime? StartedAt)
+{
+    /// <summary>GitHub #151: <see cref="DecisionCall.Reason"/>, truncated; null when the answer was used or in older rows.</summary>
+    public string? Reason { get; init; }
+}
 
 /// <summary>The merged answers of a chain, one per question, and every call it made.</summary>
 public sealed record DecisionChainResult(IReadOnlyDictionary<string, DecisionAnswer> Answers, IReadOnlyList<DecisionCall> Calls)

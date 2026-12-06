@@ -380,6 +380,8 @@ export interface DecisionCallTrace {
   costBasis: string
   latencyMs: number
   startedAt?: string | null
+  /** GitHub #151: why the chain did not use this call's answer (the step's response check rejected it); absent otherwise. */
+  reason?: string | null
 }
 
 export interface DecisionAnswerTrace {
@@ -396,7 +398,10 @@ export interface DecisionAnswerTrace {
     fromProvider: string
     toProvider: string
     confidence?: number | null
-    threshold: number
+    /** Null for a completion step's fallback (GitHub #151), which has no confidence threshold. */
+    threshold?: number | null
+    /** GitHub #151: why the earlier entry's answer was not used; absent for a confidence escalation. */
+    reason?: string | null
   }[]
 }
 
