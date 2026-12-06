@@ -62,7 +62,7 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
                 {
                     var failed = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == task.Id
                         && e.Type == AgentTaskEventType.Failed).OrderByDescending(e => e.At).FirstAsync(ct);
-                    await TaskSupervisionNoticeWriter.RecordFailureAsync(db, task, failed, now, historical: true, ct);
+                    await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, failed, now, historical: true, ct);
                     await db.SaveChangesAsync(ct);
                     rows.AddRange(db.TaskSupervisionNotices.Local.Where(n => n.CreatedAt == now));
                 });

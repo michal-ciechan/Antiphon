@@ -8525,7 +8525,7 @@ public sealed partial class AgentTaskDispatcher
             At = now,
         };
         _db.AgentTaskEvents.Add(failedEvent);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(_db, task, failedEvent, now, ct);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(_db), task, failedEvent, now, ct);
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(
@@ -8586,7 +8586,7 @@ public sealed partial class AgentTaskDispatcher
             At = now,
         };
         _db.AgentTaskEvents.Add(failedEvent);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(_db, task, failedEvent, now, ct);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(_db), task, failedEvent, now, ct);
         AgentTaskLandNotification? notification = null;
         if ((deliveryFailureNotificationId is not null || task.DispatchedAt is null)
             && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)

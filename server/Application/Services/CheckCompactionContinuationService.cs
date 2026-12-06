@@ -684,7 +684,7 @@ public sealed class CheckCompactionContinuationService
             At = now,
         };
         _db.AgentTaskEvents.Add(failed);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(_db, task, failed, now, ct);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(_db), task, failed, now, ct);
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(

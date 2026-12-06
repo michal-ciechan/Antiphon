@@ -1360,7 +1360,7 @@ public sealed partial class AgentTaskReplyService
                 questionBlock = new RetainedQuestionBlock(settlementEvent.Id, asked);
         }
         if (task.Status == AgentTaskStatus.Failed)
-            await TaskSupervisionNoticeWriter.RecordFailureAsync(db, task, settlementEvent, now, ct);
+            await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, settlementEvent, now, ct);
         string? remoteBlockWarning = null;
         if (remoteBlock is not null)
         {
@@ -1941,7 +1941,7 @@ public sealed partial class AgentTaskReplyService
         task.ConcurrencyToken = Guid.NewGuid();
         var failed = NewEvent(task.Id, AgentTaskEventType.Failed, reason, now);
         db.AgentTaskEvents.Add(failed);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(db, task, failed, now, ct);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, failed, now, ct);
 
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
@@ -2212,7 +2212,7 @@ public sealed partial class AgentTaskReplyService
         task.ConcurrencyToken = Guid.NewGuid();
         var failed = NewEvent(task.Id, AgentTaskEventType.Failed, reason, now);
         db.AgentTaskEvents.Add(failed);
-        await TaskSupervisionNoticeWriter.RecordFailureAsync(db, task, failed, now, ct);
+        await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, failed, now, ct);
 
         await PersistDeliverThenReleaseAsync(
             services, db, task, now, reason, ct,
