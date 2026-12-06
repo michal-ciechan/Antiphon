@@ -1,14 +1,23 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using Antiphon.Messaging;
+using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Supervision;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -18,77 +27,467 @@ namespace Antiphon.Tests.Application;
 public sealed class WorkspaceDiskAlertIntakeTests
 {
     [Test]
-    public async Task pending_crossing_keeps_its_id_after_restart()
+    [Arguments("I-1")]
+    [Arguments("I-2")]
+    [Arguments("I-3")]
+    [Arguments("I-4")]
+    [Arguments("I-5")]
+    [Arguments("I-6")]
+    [Arguments("I-7")]
+    [Arguments("I-8")]
+    public async Task pending_crossing_keeps_its_id_after_restart(string scenario)
     {
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        var ct = deadline.Token;
-        var (host, peer, time, _, bus, unusedPoller) = await HostStatsPollServiceTests.SetupAsync();
-        using (unusedPoller)
-        await using (host)
-        await using (peer)
+        await using var world = new IntakeWorld(database.ConnectionString, deadline.Token);
+        switch (scenario)
         {
-            var router = new RecordingRouter();
-            await using var services = new ServiceCollection()
-                .AddDbContext<AppDbContext>(options => options.UseNpgsql(database.ConnectionString,
-                    postgres => postgres.SetPostgresVersion(16, 0)))
+            case "I-1": await ReplayAfterRestartAsync(world); break;
+            case "I-2": await ObserveBesideLegacyFileAsync(world); break;
+            case "I-3": await CaptureWithLostAcknowledgmentAsync(world); break;
+            case "I-4": await CoalesceWhileRoutingUnavailableAsync(world); break;
+            case "I-5": await RotateDueBatchAsync(world); break;
+            case "I-6": await IgnoreStaleAndInvalidObservationsAsync(world); break;
+            case "I-7": await CrossIndependentThresholdsAsync(world); break;
+            case "I-8": await RecoverCriticalAfterOutagesAsync(world); break;
+            default: throw new ArgumentOutOfRangeException(nameof(scenario), scenario, null);
+        }
+    }
+
+    private static async Task ReplayAfterRestartAsync(IntakeWorld world)
+    {
+        world.Sample(140);
+        await world.TickAsync();
+        var original = world.Router.Attempts.ShouldHaveSingleItem();
+        var pending = await world.StateAsync(AlertSeverity.Warning);
+        pending.PendingAlertId.ShouldBe(original);
+        var beforeRestart = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        beforeRestart.Id.ShouldBe(original);
+        beforeRestart.CreatedAt.ShouldBe(world.Time.GetUtcNow().UtcDateTime);
+
+        world.Router.Accept = _ => true;
+        world.Time.Advance(TimeSpan.FromMinutes(1));
+        await world.TickAsync();
+
+        world.Router.Attempts.Count.ShouldBe(2);
+        world.Router.Attempts.Last().ShouldBe(original, "restart must replay the original pending crossing ID");
+        (await world.AlertsAsync()).ShouldHaveSingleItem().Id.ShouldBe(original);
+        var settled = await world.StateAsync(AlertSeverity.Warning);
+        settled.PendingAlertId.ShouldBeNull();
+        settled.Version.ShouldBe(pending.Version, "the repeated runner sample cannot advance the watermark");
+        world.Bus.PublishedEvents.Count(e => e.EventName == "AlertRaised").ShouldBe(1);
+    }
+
+    private static async Task ObserveBesideLegacyFileAsync(IntakeWorld world)
+    {
+        using var scratch = NightlyFixture.Create("disk-alert-legacy");
+        var legacy = scratch.PathOf("workspace-disk-alerts.json");
+        const string corrupt = "{ legacy snapshot interrupted";
+        await File.WriteAllTextAsync(legacy, corrupt, world.Ct);
+        world.SessionSettings.SessionLogPath = scratch.Root;
+        world.Settings.Runners[world.RunnerId] = "/other";
+        world.Router.Accept = _ => true;
+        world.Sample(140, path: "/other");
+        await world.TickAsync();
+
+        var alert = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        alert.Detail.ShouldStartWith("/other has 140 GiB free");
+        (await world.StateAsync(AlertSeverity.Warning, "/other")).PendingAlertId.ShouldBeNull();
+        (await File.ReadAllTextAsync(legacy, world.Ct)).ShouldBe(corrupt);
+    }
+
+    private static async Task CaptureWithLostAcknowledgmentAsync(IntakeWorld world)
+    {
+        world.Fault.LoseNextCommit = true;
+        world.Sample(140);
+        var first = world.TickAsync();
+        try
+        {
+            await world.Fault.Committed.Task.WaitAsync(TimeSpan.FromSeconds(5), world.Ct);
+            await world.TickAsync();
+            var winner = (await world.AlertsAsync()).ShouldHaveSingleItem();
+            var state = await world.StateAsync(AlertSeverity.Warning);
+            state.PendingAlertId.ShouldBe(winner.Id);
+            state.Version.ShouldBe(1);
+            world.Router.Attempts.ShouldHaveSingleItem().ShouldBe(winner.Id);
+        }
+        finally
+        {
+            world.Fault.ReturnCommit.TrySetResult();
+            await first;
+        }
+        (await world.AlertsAsync()).ShouldHaveSingleItem().Id.ShouldBe(world.Router.Attempts.ShouldHaveSingleItem());
+        world.Bus.PublishedEvents.ShouldNotContain(e => e.EventName == "AlertRaised");
+    }
+
+    private static async Task CoalesceWhileRoutingUnavailableAsync(IntakeWorld world)
+    {
+        await world.StepAsync(140);
+        var first = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        for (var i = 0; i < 3; i++)
+        {
+            await world.StepAsync(300);
+            await world.StepAsync(130);
+        }
+        var pending = await world.StateAsync(AlertSeverity.Warning);
+        pending.PendingAlertId.ShouldBe(first.Id);
+        pending.CoalescedCount.ShouldBe(3);
+        pending.PendingDetail.ShouldBe(first.Detail);
+        pending.PendingCreatedAt.ShouldBe(first.CreatedAt);
+        (await world.AlertsAsync()).ShouldHaveSingleItem().Detail.ShouldStartWith("/work has 140 GiB free");
+
+        world.Router.Accept = _ => true;
+        world.Time.Advance(TimeSpan.FromMinutes(5));
+        await world.TickAsync();
+        (await world.StateAsync(AlertSeverity.Warning)).PendingAlertId.ShouldBeNull();
+        await world.StepAsync(300);
+        await world.StepAsync(125);
+        var next = (await world.AlertsAsync()).Single(alert => alert.Id != first.Id);
+        next.Detail.ShouldStartWith("/work has 125 GiB free");
+    }
+
+    private static async Task RotateDueBatchAsync(IntakeWorld world)
+    {
+        var now = world.Time.GetUtcNow().UtcDateTime;
+        var ids = new List<Guid>();
+        for (var i = 0; i < 17; i++)
+        {
+            await using var scope = world.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+            var path = $"/retired-{i}";
+            var payload = AlertService.CreateAlert(new AlertRaise(AlertSeverity.Warning, "workspace-disk", path),
+                Guid.Empty, now.AddSeconds(i));
+            var result = await store.CaptureAsync(new(new(world.RunnerId, path), payload.CreatedAt, [new(payload, 1)]),
+                i == 0 ? now.AddSeconds(-1) : now, world.Ct);
+            ids.Add(result.ShouldHaveSingleItem().Id);
+        }
+        world.Router.Accept = id => id != ids[0];
+        world.Sample(300);
+        await world.TickAsync();
+        world.Router.Attempts.Count.ShouldBe(16);
+        world.Router.Attempts.First().ShouldBe(ids[0]);
+        var failed = await world.StateAsync(AlertSeverity.Warning, "/retired-0");
+        failed.Attempts.ShouldBe(1);
+        failed.NextAttemptAt.ShouldBe(now.AddSeconds(5));
+        failed.PendingAlertId.ShouldBe(ids[0]);
+
+        await world.TickAsync();
+        world.Router.Attempts.Count.ShouldBe(17);
+        world.Router.Attempts.ShouldBe(ids, ignoreOrder: true);
+        await using var db = world.OpenDb();
+        (await db.WorkspaceDiskAlertStates.Where(state => state.VolumePath.StartsWith("/retired-"))
+            .Select(state => state.PendingAlertId).ToListAsync(world.Ct)).ShouldBe(new Guid?[] { ids[0] });
+    }
+
+    private static async Task IgnoreStaleAndInvalidObservationsAsync(IntakeWorld world)
+    {
+        world.Router.Accept = _ => true;
+        var captured = world.Time.GetUtcNow().AddTicks(7);
+        world.Sample(140, at: captured);
+        await world.TickAsync();
+        var first = await world.StateAsync(AlertSeverity.Warning);
+
+        world.Sample(300, at: captured.AddSeconds(-1));
+        await world.TickAsync();
+        world.Sample(300, at: captured);
+        await world.TickAsync();
+        world.Sample(null);
+        await world.TickAsync();
+        world.Sample(1001);
+        await world.TickAsync();
+        var current = await world.StateAsync(AlertSeverity.Warning);
+        current.Version.ShouldBe(first.Version);
+        current.Thresholds.ShouldBe(first.Thresholds);
+        current.LastSampleAt.ShouldBe(first.LastSampleAt);
+        (await world.AlertsAsync()).ShouldHaveSingleItem();
+
+        await world.StepAsync(300);
+        (await world.StateAsync(AlertSeverity.Warning)).Thresholds.ShouldBe(0);
+        await world.StepAsync(140);
+        (await world.AlertsAsync()).Count.ShouldBe(2);
+    }
+
+    private static async Task CrossIndependentThresholdsAsync(IntakeWorld world)
+    {
+        world.Settings.WarnFreeGiB = 151;
+        await world.StepAsync(151);
+        (await world.AlertsAsync()).ShouldBeEmpty();
+        await world.StepAsync(150);
+        var warning = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        warning.Severity.ShouldBe(AlertSeverity.Warning);
+        (await world.StateAsync(AlertSeverity.Warning)).PendingAlertId.ShouldBe(warning.Id);
+
+        await world.StepAsync(80);
+        var alerts = await world.AlertsAsync();
+        alerts.Count.ShouldBe(2, "the two Warning causes share a cell and Critical crosses independently");
+        var critical = alerts.Single(alert => alert.Severity == AlertSeverity.Critical);
+        critical.Id.ShouldNotBe(warning.Id);
+        critical.Detail.ShouldBe("/work has 80 GiB free. New task dispatch is open on this runner.");
+
+        world.Settings.HoldFreeGiB = 90;
+        await world.StepAsync(79);
+        (await world.AlertsAsync()).Single(alert => alert.Id == critical.Id).Detail.ShouldBe(critical.Detail);
+        (await world.StateAsync(AlertSeverity.Critical)).CoalescedCount.ShouldBe(1);
+        world.RoutingSettings.RoutingEnabled = false;
+        world.Time.Advance(TimeSpan.FromMinutes(1));
+        await world.StepAsync(300);
+        var settled = await world.StateAsync(AlertSeverity.Critical);
+        settled.Thresholds.ShouldBe(0);
+        settled.PendingAlertId.ShouldBeNull();
+    }
+
+    private static async Task RecoverCriticalAfterOutagesAsync(IntakeWorld world)
+    {
+        world.Router.Accept = _ => true;
+        world.Fault.DatabaseUnavailable = true;
+        world.Sample(80);
+        await world.TickAsync();
+        (await world.AlertsAsync()).ShouldBeEmpty();
+        world.Bus.PublishedEvents.ShouldContain(e => e.EventName == "HostStatsUpdated");
+        world.Logger.Entries.ShouldContain(entry => entry.Message.Contains("Workspace disk alert capture failed"));
+
+        world.Fault.DatabaseUnavailable = false;
+        await world.TickAsync();
+        var first = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
+        world.Time.Advance(TimeSpan.FromSeconds(5));
+        var abandoned = (await world.ClaimAsync()).ShouldHaveSingleItem();
+        abandoned.AlertId.ShouldBe(first.Id);
+
+        world.Time.Advance(TimeSpan.FromDays(31));
+        var cutoff = world.Time.GetUtcNow().UtcDateTime.AddDays(-30);
+        await using (var db = world.OpenDb())
+        {
+            (await AlertDigestFlushHostedService.PruneExpiredAsync(db, cutoff, world.Ct)).ShouldBe(1);
+            (await db.Alerts.SingleAsync(world.Ct)).Id.ShouldBe(first.Id);
+            // Model the old server's retention during a rollback.
+            await db.Alerts.Where(alert => alert.Id == first.Id).ExecuteDeleteAsync(world.Ct);
+        }
+
+        var competing = await Task.WhenAll(world.ClaimAsync(), world.ClaimAsync());
+        var winner = competing.SelectMany(batch => batch).ShouldHaveSingleItem();
+        winner.AlertId.ShouldBe(first.Id);
+        winner.ClaimId.ShouldNotBe(abandoned.ClaimId);
+        var restored = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        restored.Id.ShouldBe(first.Id);
+        restored.CreatedAt.ShouldBe(first.CreatedAt);
+        restored.Detail.ShouldBe(first.Detail);
+        (await world.SettleAsync(abandoned)).ShouldBe(0, "an expired owner cannot settle the replacement claim");
+
+        await world.StepAsync(300);
+        await world.StepAsync(75);
+        var recrossed = await world.StateAsync(AlertSeverity.Critical);
+        recrossed.PendingAlertId.ShouldBe(first.Id);
+        recrossed.CoalescedCount.ShouldBe(1);
+        (await world.FlushAsync()).ShouldBe(0, "no eligible sink leaves Critical pending");
+        (await world.AlertsAsync()).Single(alert => alert.Id == first.Id).RoutedAt.ShouldBeNull();
+
+        await using (var db = world.OpenDb())
+        {
+            db.ChatChannels.Add(new ChatChannel
+            {
+                Id = Guid.NewGuid(), Provider = "slack", ExternalId = "disk-alert-sink",
+                AlertMinSeverity = AlertSeverity.Critical, CreatedAt = cutoff, UpdatedAt = cutoff,
+            });
+            await db.SaveChangesAsync(world.Ct);
+        }
+        world.Producer.Fail = true;
+        (await world.FlushAsync()).ShouldBe(0);
+        (await world.AlertsAsync()).Single(alert => alert.Id == first.Id).RoutedAt.ShouldBeNull();
+
+        world.Producer.Fail = false;
+        (await world.FlushAsync()).ShouldBe(1);
+        world.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain(first.Detail!);
+        (await world.AlertsAsync()).Single(alert => alert.Id == first.Id).RoutedAt.ShouldNotBeNull();
+
+        world.Time.Advance(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(world.TickAsync(), world.TickAsync());
+        var settled = await world.StateAsync(AlertSeverity.Critical);
+        settled.PendingAlertId.ShouldBeNull();
+        settled.Version.ShouldBe(recrossed.Version);
+        settled.Thresholds.ShouldBe(recrossed.Thresholds);
+    }
+
+    private sealed class IntakeWorld : IAsyncDisposable
+    {
+        private readonly PollRunner _runner = new();
+        private readonly DbContextOptions<AppDbContext> _dbOptions;
+        public CancellationToken Ct { get; }
+        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
+        public ServiceProvider Services { get; }
+        public WorkspaceDiskAlarmSettings Settings { get; }
+        public AgentSessionSettings SessionSettings { get; } = new();
+        public AlertsSettings RoutingSettings { get; } = new();
+        public MockEventBus Bus { get; } = new();
+        public RecordingLogger<HostStatsPollService> Logger { get; } = new();
+        public RecordingRouter Router { get; } = new();
+        public BrokerProducer Producer { get; } = new();
+        public TransactionFault Fault { get; } = new();
+        public string RunnerId => PollRunner.Id;
+
+        public IntakeWorld(string connectionString, CancellationToken ct)
+        {
+            Ct = ct;
+            Settings = new WorkspaceDiskAlarmSettings { Runners = new() { [RunnerId] = "/work" }, HoldFreeGiB = 0 };
+            _dbOptions = TestDbFixture.CreateDbContextOptions(connectionString);
+            var faulted = new DbContextOptionsBuilder<AppDbContext>(_dbOptions).AddInterceptors(Fault).Options;
+            Services = new ServiceCollection()
+                .AddScoped(_ => new AppDbContext(faulted))
+                .AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>()
                 .AddScoped<IAlertStore, AlertStore>()
                 .AddScoped<IUnitOfWork, EfUnitOfWork>()
-                .AddScoped<IAlertService, AlertService>()
-                .AddSingleton<IAlertRouter>(router)
-                .AddSingleton<IEventBus>(bus)
-                .AddSingleton<TimeProvider>(time)
+                .AddScoped<IChannelAlertStore, ChannelAlertStore>()
+                .AddScoped<AlertService>()
+                .AddScoped<AlertDigestFlusher>()
+                .AddSingleton<AlertThrottle>()
+                .AddSingleton<IAlertRouter>(Router)
+                .AddSingleton<IAntiphonMessagingProducer>(Producer)
+                .AddSingleton<IEventBus>(Bus)
+                .AddSingleton<TimeProvider>(Time)
+                .AddSingleton(Options.Create(SessionSettings))
+                .AddSingleton(Options.Create(RoutingSettings))
                 .AddLogging()
                 .BuildServiceProvider();
-            var diskSettings = Options.Create(new WorkspaceDiskAlarmSettings
+        }
+
+        public void Sample(long? freeGiB, DateTimeOffset? at = null, string path = "/work")
+        {
+            var sample = HostStatsCacheTests.Sample(at: at ?? Time.GetUtcNow());
+            _runner.Sample = sample with
             {
-                Runners = new() { [host.AllowedRunnerId] = "/work" },
-                HoldFreeGiB = 0,
-            });
+                Current = sample.Current! with
+                {
+                    Disks = freeGiB is { } free ? [new(path, free << 30, 1000L << 30)] : [],
+                },
+            };
+        }
 
-            var sample = HostStatsCacheTests.Sample(at: time.GetUtcNow());
-            sample = sample with { Current = sample.Current! with { Disks = [new("/work", 140L << 30, 1000L << 30)] } };
-            peer.Reply = frame => frame.Operation == PhoneHomeOperation.HostStats
-                ? HostStatsPollServiceTests.Reply(frame, sample) : null;
+        public async Task StepAsync(long freeGiB)
+        {
+            Time.Advance(TimeSpan.FromSeconds(5));
+            Sample(freeGiB);
+            await TickAsync();
+        }
 
-            using (var poller = Restart())
-                await poller.TickOnceAsync(ct);
-            var original = router.Attempts.ShouldHaveSingleItem();
+        public async Task TickAsync()
+        {
+            var settings = Options.Create(new HostStatsSettings());
+            var cache = new HostStatsCache(settings.Value, Time);
+            using var poll = new HostStatsPollService(_runner, cache, new HostStatsPollServiceTests.EmptyCounters(),
+                Bus, settings, Time, Logger,
+                diskPressure: new WorkspaceDiskPressure(cache, Options.Create(Settings), Time),
+                scopes: Services.GetRequiredService<IServiceScopeFactory>());
+            await poll.TickOnceAsync(Ct);
+        }
 
-            router.Accept = true;
-            time.Advance(TimeSpan.FromMinutes(1));
-            using (var poller = Restart())
-                await poller.TickOnceAsync(ct);
-            router.Attempts.Count.ShouldBe(2);
-            router.Attempts[1].ShouldBe(original, "restart must replay the original pending crossing ID");
+        public AppDbContext OpenDb() => new(_dbOptions);
 
-            await using var scope = services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            (await db.Alerts.SingleAsync(ct)).Id.ShouldBe(original);
+        public async Task<List<Alert>> AlertsAsync()
+        {
+            await using var db = OpenDb();
+            return await db.Alerts.AsNoTracking().ToListAsync(Ct);
+        }
 
-            HostStatsPollService Restart()
-            {
-                var settings = Options.Create(new HostStatsSettings());
-                var cache = new HostStatsCache(settings.Value, time);
-                return new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
-                    bus, settings, time, NullLogger<HostStatsPollService>.Instance,
-                    diskPressure: new WorkspaceDiskPressure(cache, diskSettings, time),
-                    scopes: services.GetRequiredService<IServiceScopeFactory>());
-            }
+        public async Task<WorkspaceDiskAlertState> StateAsync(AlertSeverity severity, string path = "/work")
+        {
+            await using var db = OpenDb();
+            return await db.WorkspaceDiskAlertStates.AsNoTracking().SingleAsync(
+                state => state.RunnerId == RunnerId && state.VolumePath == path && state.Severity == severity, Ct);
+        }
+
+        public async Task<IReadOnlyList<WorkspaceDiskAlertClaim>> ClaimAsync()
+        {
+            await using var scope = Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>()
+                .ClaimDueAsync(Time.GetUtcNow().UtcDateTime, Ct);
+        }
+
+        public async Task<int> SettleAsync(WorkspaceDiskAlertClaim claim)
+        {
+            await using var scope = Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>()
+                .SettleAsync(claim, true, Time.GetUtcNow().UtcDateTime, Ct);
+        }
+
+        public async Task<int> FlushAsync()
+        {
+            await using var scope = Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AlertDigestFlusher>().FlushDueAsync(Ct);
+        }
+
+        public ValueTask DisposeAsync() => Services.DisposeAsync();
+    }
+
+    private sealed class PollRunner : ISessionRunnerDirectory, IRunnerHostPollClient
+    {
+        public const string Id = "disk-alert-runner";
+        public RunnerHostStatsDto? Sample { get; set; }
+        public IReadOnlyList<string> KnownRunnerIds => [Id];
+        public IRunnerHostPollClient? TryResolveForPolling(string? runnerId) => runnerId == Id ? this : null;
+        public Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct) =>
+            Task.FromResult<RunnerDescriptor?>(new(Id, Id, null, Sample?.At, Available: true,
+                DispatchEligible: true, Stale: false, Capacity: 1, Capabilities: null));
+        public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
+            Task.FromResult(new RunnerHostPollResult<RunnerHostStatsDto>(RunnerHostPollStatus.Received, Sample));
+
+        public ISessionRunnerClient Local => throw new NotSupportedException();
+        public ISessionRunnerClient Resolve(string? runnerId) => throw new NotSupportedException();
+        public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) => throw new NotSupportedException();
+        public Guid? GetLiveStoreId(string? runnerId) => throw new NotSupportedException();
+        public Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class TransactionFault : DbTransactionInterceptor
+    {
+        private int _loseNextCommit;
+        public bool LoseNextCommit { set => Volatile.Write(ref _loseNextCommit, value ? 1 : 0); }
+        public bool DatabaseUnavailable { get; set; }
+        public TaskCompletionSource Committed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReturnCommit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection,
+            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default) =>
+            DatabaseUnavailable ? throw new TimeoutException("test database unavailable")
+                : base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _loseNextCommit, 0) == 0)
+                return;
+            Committed.TrySetResult();
+            await ReturnCommit.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            throw new TimeoutException("test commit acknowledgment lost");
         }
     }
 
     private sealed class RecordingRouter : IAlertRouter
     {
-        public bool Accept { get; set; }
-        public List<Guid> Attempts { get; } = [];
-
+        public Func<Guid, bool> Accept { get; set; } = _ => false;
+        public ConcurrentQueue<Guid> Attempts { get; } = new();
         public async Task RouteAsync(Guid alertId, CancellationToken ct) => _ = await TryRouteAsync(alertId, ct);
 
         public Task<bool> TryRouteAsync(Guid alertId, CancellationToken ct)
         {
-            Attempts.Add(alertId);
-            return Task.FromResult(Accept);
+            Attempts.Enqueue(alertId);
+            return Task.FromResult(Accept(alertId));
+        }
+    }
+
+    private sealed class BrokerProducer : IAntiphonMessagingProducer
+    {
+        public bool Fail { get; set; }
+        public List<ChannelReply> Sent { get; } = [];
+
+        public Task SendAsync(ChannelReply reply, CancellationToken cancellationToken = default)
+        {
+            if (Fail)
+                throw new IOException("test broker unavailable");
+            Sent.Add(reply);
+            return Task.CompletedTask;
         }
     }
 }

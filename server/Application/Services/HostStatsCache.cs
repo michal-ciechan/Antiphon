@@ -8,7 +8,7 @@ public enum HostStatsFailureKind { Transient, Offline, Unsupported }
 
 /// <summary>CARD-1677 S3: one runner's latest host sample and the server time it was first observed.</summary>
 public sealed record HostStatsSample(RunnerHostStatsDto Snapshot, DateTimeOffset ObservedAt);
-internal sealed record HostDiskStatsSample(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt);
+internal sealed record HostDiskStatsSample(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt, DateTimeOffset CapturedAt);
 
 public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time)
 {
@@ -35,12 +35,13 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
                 ? previous.ObservedAt
                 : time.GetUtcNow();
             _entries[hostId] = new Entry(dto, observedAt, null);
-            if (previous?.Snapshot?.At != dto.At && observedAt is { } at && dto.Current?.Disks is { } disks)
+            if (previous?.Snapshot?.At != dto.At && observedAt is { } at
+                && dto.At is { } capturedAt && dto.Current?.Disks is { } disks)
             {
                 if (!_diskSamples.TryGetValue(hostId, out var byPath))
                     _diskSamples[hostId] = byPath = new(StringComparer.Ordinal);
                 foreach (var disk in disks.Where(IsValidDisk))
-                    byPath[disk.Path] = new(disk, at);
+                    byPath[disk.Path] = new(disk, at, capturedAt);
             }
         }
     }

@@ -78,6 +78,7 @@ public partial class AppDbContext : DbContext
     public DbSet<ReviewThread> ReviewThreads => Set<ReviewThread>();
     public DbSet<ReviewComment> ReviewComments => Set<ReviewComment>();
     public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<WorkspaceDiskAlertState> WorkspaceDiskAlertStates => Set<WorkspaceDiskAlertState>();
     public DbSet<AgentTask> AgentTasks => Set<AgentTask>();
     public DbSet<AgentTaskLanding> AgentTaskLandings => Set<AgentTaskLanding>();
     public DbSet<VerificationExecution> VerificationExecutions => Set<VerificationExecution>();
@@ -629,6 +630,22 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(a => a.CreatedAt).HasDatabaseName("IX_Alerts_CreatedAt");
             entity.HasIndex(a => new { a.DedupKey, a.CreatedAt }).HasDatabaseName("IX_Alerts_DedupKey_CreatedAt");
+        });
+
+        modelBuilder.Entity<WorkspaceDiskAlertState>(entity =>
+        {
+            entity.HasKey(state => new { state.RunnerId, state.VolumePath, state.Severity });
+            entity.Property(state => state.RunnerId).HasMaxLength(WorkspaceDiskAlertState.RunnerIdMaxLength);
+            entity.Property(state => state.VolumePath).HasMaxLength(WorkspaceDiskAlertState.VolumePathMaxLength);
+            entity.Property(state => state.PendingTitle).HasMaxLength(Alert.TitleMaxLength);
+            entity.Property(state => state.PendingDetail).HasMaxLength(Alert.DetailMaxLength);
+            entity.Property(state => state.PendingDedupKey).HasMaxLength(Alert.DedupKeyMaxLength);
+            entity.HasIndex(state => state.PendingAlertId).IsUnique().HasFilter("\"PendingAlertId\" IS NOT NULL");
+            entity.HasIndex(state => new { state.NextAttemptAt, state.PendingAlertId })
+                .HasFilter("\"PendingAlertId\" IS NOT NULL");
+            entity.HasIndex(state => new { state.RunnerId, state.VolumePath, state.Severity })
+                .HasDatabaseName("IX_WorkspaceDiskAlertStates_Drained")
+                .HasFilter("\"PendingAlertId\" IS NULL");
         });
 
         modelBuilder.Entity<AgentIncident>(entity =>

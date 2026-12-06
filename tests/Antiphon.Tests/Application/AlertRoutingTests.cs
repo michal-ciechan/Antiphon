@@ -166,6 +166,8 @@ public class AlertRoutingTests
             .AddScoped<IAlertStore, AlertStore>()
             .AddScoped<IUnitOfWork, EfUnitOfWork>()
             .AddScoped<IAlertService, AlertService>()
+            .AddScoped<AlertService>()
+            .AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>()
             .AddScoped<AlertDigestFlusher>()
             .BuildServiceProvider();
         await using var verify = CreateContext();
@@ -177,6 +179,7 @@ public class AlertRoutingTests
             {
                 Runners = new() { [host.AllowedRunnerId] = volume },
                 WarnFreeGiB = 60,
+                MinFreeGiB = 0,
             }), time);
             var poll = new HostStatsPollService(host.Directory, cache, new HostStatsPollServiceTests.EmptyCounters(),
                 bus, Options.Create(new HostStatsSettings()), time, NullLogger<HostStatsPollService>.Instance,
@@ -221,6 +224,7 @@ public class AlertRoutingTests
         }
         finally
         {
+            await verify.WorkspaceDiskAlertStates.Where(row => row.VolumePath == volume).ExecuteDeleteAsync();
             await verify.Alerts.Where(row => row.Source == "workspace-disk" && row.Detail != null
                 && row.Detail.StartsWith(volume + " ")).ExecuteDeleteAsync();
             await verify.ChatChannels.Where(channel => channel.Id == sinkId).ExecuteDeleteAsync();

@@ -24,13 +24,6 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
-    private sealed class DiskAlerts
-    {
-        public AlertSeverity? HighestObserved { get; set; }
-        public Dictionary<AlertSeverity, (Guid Id, AlertRaise Raise)> Pending { get; } = [];
-    }
-
-    private readonly Dictionary<(string Runner, string Volume), DiskAlerts> _diskAlerts = [];
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -130,51 +123,73 @@ public sealed class HostStatsPollService : BackgroundService
         }
     }
 
-    private async Task PublishDiskAlertsAsync(IEnumerable<string> ids, CancellationToken ct)
+    private async Task PublishDiskAlertsAsync(string[] ids, CancellationToken ct)
     {
         if (_diskPressure is null || _scopes is null)
             return;
-        foreach (var id in ids)
-        foreach (var reading in _diskPressure.ReadVolumes(id, retainStaleHold: true))
+
+        var activeRunners = ids.Where(id => _directory.DrainState(id)?.RetiredAt is null).ToHashSet(StringComparer.Ordinal);
+        var watched = _diskPressure.WatchedVolumes().Where(volume => activeRunners.Contains(volume.RunnerId)).ToArray();
+        await RunDiskAlertPhaseAsync("capture", async token =>
         {
-            var disk = reading.Disk;
-            var volume = (id, disk.Path);
-            if (!reading.Warn && !reading.Emergency && !reading.Hold)
+            foreach (var runnerId in watched.Select(volume => volume.RunnerId).Distinct(StringComparer.Ordinal))
+            foreach (var observation in _diskPressure.ReadAlertObservations(runnerId))
             {
-                if (_diskAlerts.TryGetValue(volume, out var recovered))
-                    recovered.HighestObserved = null;
-                continue;
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    await using var scope = _scopes.CreateAsyncScope();
+                    var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+                    var inserted = await store.CaptureAsync(observation, _time.GetUtcNow().UtcDateTime, token);
+                    if (inserted.Count == 0)
+                        continue;
+                    var alerts = scope.ServiceProvider.GetRequiredService<AlertService>();
+                    foreach (var alert in inserted)
+                        await alerts.PublishPersistedAsync(alert, token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Workspace disk alert capture failed for {RunnerId}", runnerId);
+                }
             }
+        }, ct);
 
-            if (!_diskAlerts.TryGetValue(volume, out var alerts))
-                _diskAlerts.Add(volume, alerts = new DiskAlerts());
-            var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
-            if (alerts.HighestObserved is { } highest && highest >= severity)
-                continue;
-            alerts.HighestObserved = severity;
-            if (alerts.Pending.ContainsKey(severity))
-                continue;
-
-            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
-            alerts.Pending.Add(severity, (Guid.NewGuid(), new AlertRaise(
-                severity, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
-                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
-                $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{severity}")));
-        }
-
-        foreach (var (volume, alerts) in _diskAlerts.ToArray())
+        await RunDiskAlertPhaseAsync("replay", async token =>
         {
-            // Intake can persist before acknowledging routing. Each observed escalation keeps
-            // its own payload and identity until accepted, including after disk recovery.
-            foreach (var (severity, pending) in alerts.Pending.OrderByDescending(entry => entry.Key).ToArray())
+            await using var scope = _scopes.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+            var claimed = await store.ClaimDueAsync(_time.GetUtcNow().UtcDateTime, token);
+            if (claimed.Count > 0)
             {
-                await using var scope = _scopes.CreateAsyncScope();
-                if (await scope.ServiceProvider.GetRequiredService<IAlertService>()
-                        .TryRaiseAsync(pending.Id, pending.Raise, ct))
-                    alerts.Pending.Remove(severity);
+                var routing = scope.ServiceProvider.GetRequiredService<IOptions<AlertsSettings>>().Value;
+                var router = scope.ServiceProvider.GetRequiredService<IAlertRouter>();
+                foreach (var claim in claimed)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var accepted = !routing.RoutingEnabled || claim.AlreadyRouted;
+                    if (!accepted && claim.Severity != AlertSeverity.Critical)
+                    {
+                        try { accepted = await router.TryRouteAsync(claim.AlertId, token); }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            _logger.LogWarning(ex, "Workspace disk alert routing failed for {AlertId}", claim.AlertId);
+                        }
+                    }
+                    await store.SettleAsync(claim, accepted, _time.GetUtcNow().UtcDateTime, token);
+                }
             }
-            if (alerts.HighestObserved is null && alerts.Pending.Count == 0)
-                _diskAlerts.Remove(volume);
+            await store.PruneRetiredAsync(watched, token);
+        }, ct);
+    }
+
+    private async Task RunDiskAlertPhaseAsync(string phase, Func<CancellationToken, Task> run, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try { await run(deadline.Token); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Workspace disk alert {Phase} failed; the next tick can retry", phase);
         }
     }
 
