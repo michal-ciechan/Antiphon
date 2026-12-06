@@ -276,6 +276,7 @@ namespace Antiphon.Nightly
             private readonly Dictionary<string, string> _absent = new(StringComparer.Ordinal);
             private readonly HashSet<string> _changed = new(StringComparer.Ordinal);
             private readonly HashSet<string> _unreadable = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, string> _inputIssues = new(StringComparer.Ordinal);
             public readonly Dictionary<string, double> Durations = new(StringComparer.Ordinal);
             private string _root;
             private string _timing;
@@ -430,7 +431,7 @@ namespace Antiphon.Nightly
                         if (!seen.Add(key)) throw new NightlyRefusal("seed-plan-duplicate");
                         var orphan = PsValue.IsTrue(PsValue.Prop(group, "fromTrxOnly"));
                         var classes = DispatchSchedule.OrdinalStrings(PsValue.AsArray(PsValue.Prop(group, "classes"))
-                            .Select(cls => (object)NightlyClassNames.Bare(PsValue.Str(cls))));
+                            .Select(cls => (object)NightlyClassNames.Bare(PsValue.Str(cls))).ToList());
                         var ids = PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Select(PsValue.Str).ToArray();
                         var expected = ids.All(id => id.Length > 0) && ids.Distinct(StringComparer.Ordinal).Count() == ids.Length ? ids.Length : 0;
                         ChunkEvidenceResolver.Verdict verdict;
@@ -471,6 +472,7 @@ namespace Antiphon.Nightly
                     if (!_chunkInputs.TryGetValue(path, out var changedKey)) throw new NightlyRefusal("seed-source-changed");
                     _inputs.Remove(path);
                     _changed.Add(changedKey);
+                    RecordInputIssue(path, changedKey, "changed");
                 }
                 foreach (var missing in _absent)
                     if (ChunkPresent(missing.Key)) _changed.Add(missing.Value);
@@ -498,7 +500,7 @@ namespace Antiphon.Nightly
                     var reason = changed ? "evidence-changed" : "attempt-ambiguous";
                     row["completed"] = false;
                     row["started"] = true;
-                    row["unfinishedReason"] ??= reason;
+                    row["unfinishedReason"] = _inputIssues.GetValueOrDefault(key) ?? reason;
                     SetVerdict(row, ChunkEvidenceResolver.Unrun, reason);
                     Durations.Remove(key);
                     failed.RemoveAll(item => item["suite"] + "/" + item["chunk"] == key);
@@ -570,8 +572,17 @@ namespace Antiphon.Nightly
                 {
                     if (exception.Message == "seed-source-changed") _changed.Add(key);
                     else _unreadable.Add(key);
+                    RecordInputIssue(path, key, exception.Message == "seed-source-changed" ? "changed" : "unreadable");
                     return (null, null);
                 }
+            }
+
+            private void RecordInputIssue(string path, string key, string issue)
+            {
+                if (key == null) return;
+                var kind = path.EndsWith(".trx", StringComparison.Ordinal) ? "trx"
+                    : path.EndsWith(".timing.json", StringComparison.Ordinal) ? "timing" : "attempt";
+                _inputIssues.TryAdd(key, kind + "-" + issue);
             }
 
             private bool ChunkPresent(string path)

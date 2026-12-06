@@ -171,7 +171,7 @@ namespace Antiphon.Nightly
             var seconds = Span(result.Start, result.Finish) ?? Span(started, completed);
             var methods = result.Rows.Where(row => Failures.Contains(row.Outcome)).ToArray();
             if (classes.Length == 0)
-                classes = DispatchSchedule.OrdinalStrings(result.Rows.Select(row => (object)NightlyClassNames.Bare(row.ClassName)));
+                classes = DispatchSchedule.OrdinalStrings(result.Rows.Select(row => (object)NightlyClassNames.Bare(row.ClassName)).ToList());
             if (result.Rows.Any(row => !classes.Contains(NightlyClassNames.Bare(row.ClassName), StringComparer.Ordinal)))
                 throw new NightlyRefusal("seed-trx-class-unplanned");
             var manifestFailure = !hasMarker && bound && myBindings.Any(b => b.Path == result.Path && b.Digest == result.Digest && b.Failed);

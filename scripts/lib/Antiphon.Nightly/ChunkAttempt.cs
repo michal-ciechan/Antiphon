@@ -20,12 +20,15 @@ namespace Antiphon.Nightly
         private readonly string path, trx;
         private readonly Dictionary<string, object> record;
 
-        private ChunkAttempt(FileStream lease, string path, string trx, Dictionary<string, object> record)
+        internal DateTime StartedAt { get; }
+
+        private ChunkAttempt(FileStream lease, string path, string trx, Dictionary<string, object> record, DateTime startedAt)
         {
             this.lease = lease;
             this.path = path;
             this.trx = trx;
             this.record = record;
+            StartedAt = startedAt;
         }
 
         internal static ChunkAttempt Begin(NightlyChunkContext context, string suite, string chunk)
@@ -54,18 +57,20 @@ namespace Antiphon.Nightly
                         || ChunkEvidenceResolver.Time(previous, "finishedAt") == null && !Retired(previous, host, machine, boot))
                         throw new NightlyRefusal("chunk-writer-custody-unproven");
                 }
+                var baseline = Digest(trx);
+                var startedAt = host.UtcNow;
                 var record = new Dictionary<string, object>(StringComparer.Ordinal)
                 {
                     ["version"] = 1, ["runId"] = context.InvocationId, ["sourceSha"] = context.Sha, ["attempt"] = context.Attempt,
                     ["suite"] = suite, ["chunk"] = chunk, ["launchId"] = Guid.NewGuid().ToString("N"),
-                    ["startedAt"] = Stamp(host.UtcNow), ["hostId"] = HostDigest(machine), ["bootId"] = boot,
+                    ["startedAt"] = Stamp(startedAt), ["hostId"] = HostDigest(machine), ["bootId"] = boot,
                     ["pid"] = processes.CurrentPid, ["processStartedAt"] = processes.StartTimeUtc(processes.CurrentPid)?.ToString("o", CultureInfo.InvariantCulture),
-                    ["privateJob"] = owned, ["trx"] = Path.GetFileName(trx), ["baselineDigest"] = Digest(trx),
+                    ["privateJob"] = owned, ["trx"] = Path.GetFileName(trx), ["baselineDigest"] = baseline,
                 };
                 // A durable before-image is an admission prerequisite. No timing, Active or test-host
                 // side effects have occurred if admission is refused. Never queue this write.
                 Write(path, record);
-                return new ChunkAttempt(handle, path, trx, record);
+                return new ChunkAttempt(handle, path, trx, record, startedAt);
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is NightlyRefusal)
             {

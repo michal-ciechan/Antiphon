@@ -475,7 +475,7 @@ namespace Antiphon.Nightly
             var exitTolerated = false;
             var recordNativeChunk = false;
             s.ChunkIndex++;
-            var chunkStartedAt = Stamp(host.UtcNow);
+            var chunkStartedAt = Stamp(attempt?.StartedAt ?? host.UtcNow);
             var queueStart = host.Clock.GetTimestamp();
             var logPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-tests.log");
             var trxPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".trx");
