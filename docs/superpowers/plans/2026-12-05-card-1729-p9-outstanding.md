@@ -121,16 +121,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/CardDoneArtifactRoots.cs` | open |
 | `server/Application/Services/CardLifecycleTransitions.cs` | open |
 | `server/Application/Services/CardReviewService.cs` | open |
-| `server/Application/Services/CardSiblingInspectionQueue.cs` | open |
-| `server/Application/Services/CardSiblingInspectionService.cs` | open |
-| `server/Application/Services/CardSiblingInventory.cs` | open |
-| `server/Application/Services/CardTaskSettlement.cs` | open |
-| `server/Application/Services/CardWorkTransitionService.cs` | open |
-| `server/Application/Services/CascadeService.cs` | open |
-| `server/Application/Services/CeilingHoldFacts.cs` | open |
-| `server/Application/Services/ChannelBridgeService.cs` | open |
-| `server/Application/Services/ChannelBridgeService.WithheldIncident.cs` | open |
-| `server/Application/Services/ChannelOutboundDiscoveryService.cs` | open |
+| `server/Application/Services/CardSiblingInspectionQueue.cs` | claimed: bottom z11 |
+| `server/Application/Services/CardSiblingInspectionService.cs` | claimed: bottom z11 |
+| `server/Application/Services/CardSiblingInventory.cs` | claimed: bottom z11 |
+| `server/Application/Services/CardTaskSettlement.cs` | claimed: bottom z11 |
+| `server/Application/Services/CardWorkTransitionService.cs` | claimed: bottom z11 |
+| `server/Application/Services/CascadeService.cs` | claimed: bottom z11 |
+| `server/Application/Services/CeilingHoldFacts.cs` | claimed: bottom z11 |
+| `server/Application/Services/ChannelBridgeService.cs` | claimed: bottom z11 |
+| `server/Application/Services/ChannelBridgeService.WithheldIncident.cs` | claimed: bottom z11 |
+| `server/Application/Services/ChannelOutboundDiscoveryService.cs` | claimed: bottom z11 |
 | `server/Application/Services/ChannelOutboundTerminalTranscript.cs` | done: b37153afe0 (bottom z10) |
 | `server/Application/Services/ChannelReplyDispatcher.cs` | done: b37153afe0 (bottom z10) |
 | `server/Application/Services/CheckCompactionContinuationService.cs` | done: b37153afe0 (bottom z10) |
