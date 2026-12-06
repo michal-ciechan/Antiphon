@@ -347,6 +347,45 @@ public sealed class WatchQualTests
         exits.ShouldAllBe(exit => exit == 1, scenario);
     }
 
+    [Test]
+    [Arguments("I-34", true)]
+    [Arguments("I-35", false)]
+    public void FollowRejectsSupersededSupervisorOrReplacedLegacyOutput(string scenario, bool replaceSupervisor)
+    {
+        var world = new World();
+        var timing = world.PrepareFollow("one");
+        world.WriteTrx("server-one.trx", Trx("Passed"));
+        world.PublishChunk("one", "passed");
+        var identityPath = world.Files.Path.Combine(world.TaskDir, "supervisor-identity.json");
+        var owner = new JsonObject { ["runId"] = "fixture", ["pid"] = 701, ["processStartedAt"] = Start.ToString("o") };
+        world.Files.File.WriteAllText(identityPath, owner.ToJsonString());
+        WriteReceipt(world.Files, world.TaskDir, "run", disposition: "completed", logDir: world.Logs);
+        var claimPath = VerdictPath(world.Files, world.TaskDir, "fixture", "1", "run", "", "", ".claim");
+        var claim = JsonNode.Parse(world.Files.File.ReadAllText(claimPath))!.AsObject();
+        claim["pid"] = 701;
+        claim["processStartedAt"] = Start.ToString("o");
+        world.Files.File.WriteAllText(claimPath, claim.ToJsonString());
+
+        if (replaceSupervisor)
+        {
+            // A second generation publishes its identity before it loses the original claim.
+            owner["processStartedAt"] = Start.AddSeconds(1).ToString("o");
+            world.Files.File.WriteAllText(identityPath, owner.ToJsonString());
+            world.Files.File.ReadAllText(claimPath).ShouldBe(claim.ToJsonString());
+        }
+        else
+        {
+            // The legacy path has been replaced after a matching chunk receipt and run seal.
+            world.WriteTrx("server-one.trx", Trx());
+        }
+
+        var (exit, lines) = world.Follow(timing, "--once");
+
+        exit.ShouldBe(1, scenario + ": " + string.Join("\n", lines));
+        lines.ShouldContain(line => line.StartsWith("UNVERIFIED scope=run ", StringComparison.Ordinal), scenario);
+        lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), scenario);
+    }
+
     private static (int[] Exits, string[] Lines) ObserveSupervisorCopyWithoutWrapper()
     {
         var world = new World();
