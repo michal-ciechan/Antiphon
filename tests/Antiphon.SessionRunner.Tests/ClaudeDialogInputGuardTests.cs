@@ -958,7 +958,7 @@ public class ClaudeDialogInputGuardTests
                 return _snapshot.LastSequence;
             }
         }
-        public NativeArmTranscriptObservation ObserveNativeArmTranscript()
+        public NativeArmTranscriptObservation ObserveNativeArmTranscript(NativeArmReceiptBinding? enterBinding = null)
         {
             NativeReads++;
             return new(id, _snapshot.LastSequence, null, _snapshot.Readiness!);

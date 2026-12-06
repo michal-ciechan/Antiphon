@@ -121,6 +121,19 @@ The launch gate and screen monitor serialize the live object's epoch, input revi
 | Explicit operator release for current binding (S1b) | Validate the current due hold and preserve the seal. Terminal CAS and audit settle the exact active row. | Use a fresh guarded composer observation. Release sends zero bytes and wakes ordinary admission after commit. | Record operator disposition and retained uncertainty. |
 | Release for stale binding (S1b) | Refuse with no change to the current arm. An exact replay of a committed release returns that historical result only. | Zero writes, no new audit or queue wake. | No inheritance of an old deadline or operator authority. |
 
+#### S1a native receipt transitions
+
+| Raw ingestion or read | Receipt state and custody decision |
+|---|---|
+| Enter on the same Ready file | Pin its raw high-water mark and readiness identity atomically with the session, normalized generation, runtime epoch and arm claim. Only this observation allows the backend Enter. |
+| Qualified command seen | Retain its UUID, raw ordinal and the Enter binding active at ingestion. A command alone leaves Held. |
+| Qualified stdout follows a matching candidate on the same active binding | Retire the candidate and retain both row ordinals. Where completions arrive out of command order, keep the pair with the greatest command ordinal. A fresh Ready read must prove both rows are above the Enter floor and within its high-water mark. Then the normal output and composer settlement checks apply. |
+| Stdout arrives first, has no matching command, or names a command on another binding or before the floor | Keep Held. Stdout never becomes a candidate. The runner compares the readiness identity and the full arm binding on each receipt lookup. |
+| Duplicate native UUID | Ignore the row. Completed, unmatched and rejected native identities remain in the deduplication set for the file binding. |
+| Candidate or UUID limit exceeded | Disable receipt proof and drop retained authority for this file binding. Log the limit once. A later pair and fresh empty output still leave Held. |
+| Version missing, older, unknown or in conflict with the live launch banner | Keep Held. Both native rows must be stamped 2.1.327. A version observed in the child's startup banner before input can veto conflicting rows. Without a banner, the native row stamps supply the version evidence. |
+| Partial suffix, malformed row or file lifecycle change | A partial suffix suppresses proof until the same file returns Ready. Malformed input keeps readiness Unknown. A rebind, revocation, replacement, truncation or disposal invalidates the receipt state and the previous floor. |
+
 #### S1a interleavings bound by TestDesign
 
 CP-2R selects one argument per row of the existing `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` method. It retains all 11 existing argument IDs. The receipt cases use complete, owned temporary JSONL through the production Claude tailer and real runner fence. The fake child captures backend handoff and the fixture renders controlled output. The readiness and read-count cases use the existing tailer double. Fake time drives every settle assertion.
@@ -426,7 +439,7 @@ S1a changes runner-side receipt interpretation. It adds no asynchronous queue pr
 
 ### S1a positive controls
 
-Use the exact method `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` and the argument named in each row. Bind the compiling payloads after Code. PC-43 awaits the launch-version seam and has no executable case on the base. Code runs V/R and Review judges the recipes before landing. Method-scoped break/red/restore/green belongs to a separately commissioned Mutation stage. Testing policy v2 excludes mutations from this dispatch.
+Use the exact method `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` and the argument named in each row. PC-43 has a separate exact witness to preserve the CP-2R roster. Bind the compiling payloads after Code. Code runs V/R and Review judges the recipes before landing. Method-scoped break/red/restore/green belongs to a separately commissioned Mutation stage. Testing policy v2 excludes mutations from this dispatch.
 
 | PC | Compiling change to bind | Exact argument and red assertion |
 |---|---|---|
@@ -448,7 +461,7 @@ Use the exact method `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRef
 | PC-40 | Apply the floor only to stdout. | `pair-crosses-floor`. 500 ms outcome is `clear`. |
 | PC-41 | Accept reused stdout UUIDs when the parent is a fresh command. | `reused-stdout-uuid`. 500 ms outcome is `clear`. |
 | PC-42 | Admit a version-mismatched pair when its command row is allowlisted. | `mixed-native-versions`. 500 ms outcome is `clear`. |
-| PC-43 | Ignore a known launch version that differs from the qualified raw row versions. Bind to a launch-version source if Code exposes one. | `launch-version-conflict (unbound)`. The same real tailored pair and 500 ms Held assertion with a pinned conflicting launch version. |
+| PC-43 | Ignore the live child's observed startup version when it conflicts with the qualified raw row versions. | `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceHoldsOnLaunchVersionConflict`. A 2.1.327 pair follows Enter on a child whose startup banner reported 2.1.280. The 500 ms outcome becomes Clear. |
 | PC-44 | Treat a replacement tailer with the same session as the original and discard the old readiness identity for qualification. | `other-transcript-binding`. The original arm issues `clear` on the replacement binding. |
 | PC-45 | Allow Enter after Behind or Unknown by supplying a floor from that observation. | `enter-floor-unready`. The Enter decision is written instead of `ObservationUnknown`, or bytes/revision advance. |
 | PC-46 | Allow qualification despite a partial suffix with a known pair. | `partial-suffix`. The 500 ms assertion before completing the suffix sees `clear`. |
@@ -459,7 +472,7 @@ Use the exact method `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRef
 | PC-51 | Drop the oldest seen UUIDs and resume receipt credit on the same binding. | `receipt-identity-overflow`. 500 ms outcome is `clear`. |
 | PC-52 | Discover proof by scanning one public wire page rather than ingestion metadata. | `oversized-row-native-pair`. The first fresh frame stays `arm-consumption-unproven` instead of `composer-settling`. |
 
-S1a guards 28, mapped 28, missing 0, duplicate PC maps 0. The earlier inventory preserves 24 distinct maps. PC-43's case is unbound. Inherited custody controls retain their existing mappings.
+S1a guards 28, mapped 28, missing 0, duplicate PC maps 0. The earlier inventory preserves 24 distinct maps. Inherited custody controls retain their existing mappings.
 
 ### S1a red evidence
 

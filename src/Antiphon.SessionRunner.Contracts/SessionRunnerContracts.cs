@@ -188,6 +188,7 @@ public static class RunnerCapabilityFeatures
     /// </summary>
     public const string ConditionalMaintenanceInputV1 = "conditionalMaintenanceInputV1";
     public const string ConditionalInputFenceV1 = "conditionalInputFenceV1";
+    public const string ConditionalInputFenceAttributableReceiptsV1 = "conditionalInputFenceAttributableReceiptsV1";
 
     /// <summary>
     /// CARD-0079: conditional compaction-continuation stop. Absence forbids the POST;
@@ -689,9 +690,8 @@ public static class TranscriptKinds
 
     /// <summary>
     /// The command a <see cref="IsLocalCommandRecord"/> wrapper invoked ("/compact"), read out of
-    /// its <c>&lt;command-name&gt;</c> tag — or null when this is not such a record. The wrapper is
-    /// the PROOF that the text Claude also recorded verbatim was a local command and not a prompt;
-    /// see <see cref="IsRawLocalCommandEcho"/>.
+    /// its <c>&lt;command-name&gt;</c> tag for settlement classification. A normalized user
+    /// wrapper has no authority to prove automatic arm consumption.
     /// </summary>
     public static string? TryReadLocalCommandName(string? kind, string? text)
     {

@@ -14,6 +14,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         PhoneHomeEventWindowOptions.Capability,
         RunnerCapabilityFeatures.ConditionalMaintenanceInputV1,
         RunnerCapabilityFeatures.ConditionalInputFenceV1,
+        RunnerCapabilityFeatures.ConditionalInputFenceAttributableReceiptsV1,
         ProviderDialogObservation.Capability,
         RunnerCapabilityFeatures.CompactionContinuationStopV1,
         RunnerCapabilityFeatures.TerminalSeatReleaseV1,

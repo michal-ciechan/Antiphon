@@ -2,11 +2,13 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
-internal sealed record NativeArmTranscriptObservation(Guid SessionId, long LastSequence,
-    long? LastReceiptSequence, RunnerTranscriptReadiness Readiness)
-{
-    public const string Command = "/remote-control";
-}
+internal sealed record NativeArmReceiptBinding(Guid SessionId, DateTime AcceptedStartedAt, Guid RuntimeEpoch,
+    RunnerAutomaticArmInput Claim, string NativeFileIdentity);
+
+internal sealed record NativeArmReceipt(NativeArmReceiptBinding Binding, long CommandOrdinal, long StdoutOrdinal);
+
+internal sealed record NativeArmTranscriptObservation(Guid SessionId, long RawOrdinal,
+    NativeArmReceipt? Receipt, RunnerTranscriptReadiness Readiness);
 
 /// <summary>
 /// What <c>RunnerSession</c> needs from a transcript tailer, whatever the format: Claude's per-cwd
@@ -36,8 +38,8 @@ internal interface ITranscriptTailer : IAsyncDisposable
     /// <summary>The last ingested sequence, without reading or copying transcript rows.</summary>
     long LastSequence { get; }
 
-    /// <summary>Native arm receipt metadata from the current transcript binding, when supported.</summary>
-    NativeArmTranscriptObservation? ObserveNativeArmTranscript() => null;
+    /// <summary>Read receipt metadata, optionally pinning the arm and floor on a matching Ready file.</summary>
+    NativeArmTranscriptObservation? ObserveNativeArmTranscript(NativeArmReceiptBinding? enterBinding = null) => null;
 
     /// <summary>
     /// CARD-1764. <see cref="Snapshot"/> with only the entries after <paramref name="since"/>; the

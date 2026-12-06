@@ -1546,6 +1546,7 @@ public sealed partial class SessionRunnerRuntime
             {
                 _screen = new TerminalScreen(120, 40);
                 _screen.Feed(screen.ReplaceLineEndings("\r\n"));
+                ObserveClaudeLaunchVersion();
                 _lastSequence++;
             }
         }
@@ -2090,6 +2091,7 @@ public sealed partial class SessionRunnerRuntime
                 _liveBuffer.Append(chunk);
                 TrimLiveBuffer();
                 _screen?.Feed(chunk);
+                ObserveClaudeLaunchVersion();
                 _ptyContentEpoch++;
             }
 

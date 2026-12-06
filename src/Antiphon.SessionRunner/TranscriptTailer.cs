@@ -110,7 +110,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     private int _snapshots;
     private Task? _loop;
     private long _seq;
-    private long? _lastArmReceiptSequence;
+    private ClaudeNativeArmReceipts _armReceipts = new();
     private DateTime? _childExitedAtUtc;
     private readonly TerminalTranscriptCompletion _completion = new();
     private TimeSpan _boundPollDelay = PollInterval;
@@ -136,7 +136,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     private int _pendingBytes;
     private bool _reading = true;
     private bool _readinessParseFailed;
-    private bool _readinessBindingInvalidated;
+    private string? _readinessInvalidReason;
+    private bool _disposed;
     private readonly UTF8Encoding _readinessUtf8 = new(false, true);
 
     /// <param name="claims">Process-wide "who is tailing what" registry (rule C1). Null disables the check.</param>
@@ -263,9 +264,24 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
     public long LastSequence => Volatile.Read(ref _seq);
 
-    public NativeArmTranscriptObservation ObserveNativeArmTranscript()
+    public NativeArmTranscriptObservation ObserveNativeArmTranscript(NativeArmReceiptBinding? enterBinding = null)
     {
-        lock (_gate) return new(_sessionId, _seq, _lastArmReceiptSequence, ObserveReadiness());
+        if (!Monitor.TryEnter(_gate))
+            return new(_sessionId, -1, null, new("Behind", null, 0, 0, "tailer_busy"));
+        try
+        {
+            var readiness = ObserveReadiness();
+            if (enterBinding is not null)
+            {
+                if (readiness.Status != "Ready" || enterBinding.SessionId != _sessionId
+                    || enterBinding.NativeFileIdentity != ((ITranscriptTailer)this).NativeBindingIdentity)
+                    return new(_sessionId, -1, null, readiness);
+                _armReceipts.PinEnter(enterBinding);
+            }
+            var receipt = readiness.Status == "Ready" ? _armReceipts.Latest : null;
+            return new(_sessionId, _armReceipts.RawOrdinal, receipt, readiness);
+        }
+        finally { Monitor.Exit(_gate); }
     }
 
     public RunnerTranscriptDto SnapshotAfter(long since) => ReadSnapshot(since, paged: false);
@@ -292,17 +308,20 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         RunnerTranscriptReadiness Result(string status, long length, string reason) =>
             new(status, _readinessBindingId, _parsedThrough, length, reason);
         var path = BoundTranscriptPath;
-        if (path is null || _claimRevoked
+        if (_disposed || path is null || _claimRevoked
             || (_claims is not null && _claims.OwnerOf(path)?.Owner != _sessionId))
             return Result("Unknown", 0, "unbound_or_revoked");
         try
         {
             var file = new FileInfo(path);
-            if (!file.Exists || !TerminalObservation.IsCurrentFile(path))
-                return Result("Unknown", 0, "file_identity_changed");
+            var identity = TerminalObservation.MatchBoundFile(path);
+            if (identity == TerminalSeatReleaseObservation.BoundIdentityMatch.Changed)
+                InvalidateReadinessBinding("file_identity_changed");
+            if (!file.Exists || identity != TerminalSeatReleaseObservation.BoundIdentityMatch.Current)
+                return Result("Unknown", 0, _readinessInvalidReason ?? "file_identity_changed");
             var length = file.Length;
-            if (length < _parsedThrough) _readinessBindingInvalidated = true;
-            if (_readinessBindingInvalidated) return Result("Unknown", length, "file_shortened");
+            if (length < _parsedThrough) InvalidateReadinessBinding("file_shortened");
+            if (_readinessInvalidReason is { } reason) return Result("Unknown", length, reason);
             if (_reading) return Result("Behind", length, "read_in_flight");
             if (length > _parsedThrough) return Result("Behind", length, "unread_suffix");
             if (_readinessParseFailed) return Result("Unknown", length, "parse_failed");
@@ -313,6 +332,13 @@ internal sealed class TranscriptTailer : ITranscriptTailer
         {
             return Result("Unknown", 0, "file_unavailable");
         }
+    }
+
+    private void InvalidateReadinessBinding(string reason)
+    {
+        if (_readinessInvalidReason is not null) return;
+        _readinessInvalidReason = reason;
+        _armReceipts = new();
     }
 
     internal Func<CancellationToken, Task>? ReadinessAfterRead { get; set; }
@@ -539,7 +565,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                             var writeUtc = exists ? info.LastWriteTimeUtc : default;
                             var grew = false;
                             if (exists && length < offset)
-                                lock (_gate) _readinessBindingInvalidated = true;
+                                lock (_gate) InvalidateReadinessBinding("file_shortened");
                             if (exists && length > offset)
                             {
                                 byte[] buffer;
@@ -547,6 +573,8 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                                 await using (var fs = new FileStream(
                                     path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                                 {
+                                    if (!TerminalObservation.IsCurrentFile(fs.SafeFileHandle))
+                                        lock (_gate) InvalidateReadinessBinding("file_identity_changed");
                                     fs.Seek(offset, SeekOrigin.Begin);
                                     var len = (int)Math.Min(length - offset, MaxReadChunkBytes);
                                     buffer = new byte[len];
@@ -653,6 +681,7 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             BoundTranscriptPath = null;
             BindHow = null;
             _readinessBindingId = null;
+            _armReceipts = new();
             _reading = true;
             _bindGeneration++;
             _claimRevoked = false;
@@ -706,18 +735,31 @@ internal sealed class TranscriptTailer : ITranscriptTailer
     private void EmitLine(string line)
     {
         _completion.ObserveLine(line);
-        if (!string.IsNullOrWhiteSpace(line))
-        {
-            try
-            {
-                using var parsed = JsonDocument.Parse(line);
-                if (parsed.RootElement.ValueKind != JsonValueKind.Object)
-                    lock (_gate) _readinessParseFailed = true;
-            }
-            catch (JsonException) { lock (_gate) _readinessParseFailed = true; }
-        }
+        if (string.IsNullOrWhiteSpace(line)) return;
+
         IReadOnlyList<TranscriptPart> parts;
-        try { parts = TranscriptNormalizer.Normalize(line); }
+        try
+        {
+            using var parsed = JsonDocument.Parse(line);
+            var root = parsed.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                lock (_gate) _readinessParseFailed = true;
+                return;
+            }
+
+            var native = ClaudeNativeArmReceipts.Classify(root);
+            string? overflow = null;
+            lock (_gate)
+            {
+                if (!_disposed && !_claimRevoked && _readinessInvalidReason is null && !_readinessParseFailed)
+                    overflow = _armReceipts.ObserveRow(native);
+            }
+            if (overflow is not null)
+                _logger.LogWarning("Native arm receipt proof disabled for session {SessionId}: {Reason}",
+                    _sessionId, overflow);
+            parts = TranscriptNormalizer.Normalize(root);
+        }
         catch (Exception ex)
         {
             _completion.ParseFailed();
@@ -728,9 +770,6 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
         foreach (var p in parts)
         {
-            // Classify at ingestion so the input gate never scans command text or transcript rows.
-            var isArmReceipt = !string.IsNullOrEmpty(p.Uuid)
-                && TranscriptKinds.TryReadLocalCommandName(p.Kind, p.Text) == NativeArmTranscriptObservation.Command;
             RunnerTranscriptEvent evt;
             lock (_gate)
             {
@@ -741,8 +780,6 @@ internal sealed class TranscriptTailer : ITranscriptTailer
                     p.IsApiError, p.ApiErrorClass, p.ApiErrorStatus, p.Model, p.ModelCalls,
                     p.ApiErrorTimeZoneId);
                 _entries.Add(evt);
-                if (isArmReceipt)
-                    _lastArmReceiptSequence = evt.Sequence;
                 _working.Observe(evt);
                 Volatile.Write(ref _seq, evt.Sequence);
             }
@@ -947,11 +984,11 @@ internal sealed class TranscriptTailer : ITranscriptTailer
             BindHow = how;
             _bindGeneration++;
             _readinessBindingId = Guid.NewGuid().ToString("N");
-            _lastArmReceiptSequence = null;
+            _armReceipts = new();
             _parsedThrough = 0;
             _pendingBytes = 0;
             _readinessParseFailed = false;
-            _readinessBindingInvalidated = false;
+            _readinessInvalidReason = null;
             _reading = true;
         }
         try { _onBound?.Invoke(path, how); }
@@ -1547,6 +1584,11 @@ internal sealed class TranscriptTailer : ITranscriptTailer
 
     public async ValueTask DisposeAsync()
     {
+        lock (_gate)
+        {
+            _disposed = true;
+            _armReceipts = new();
+        }
         try { await _cts.CancelAsync(); } catch (ObjectDisposedException) { }
         if (_loop is not null)
         {

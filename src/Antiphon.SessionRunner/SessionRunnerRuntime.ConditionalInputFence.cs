@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Antiphon.Agents.Pty;
 using Antiphon.SessionRunner.Contracts;
 
@@ -45,22 +46,37 @@ public sealed partial class SessionRunnerRuntime
 
     internal sealed partial class RunnerSession
     {
-        private const string AutomaticArmCommand = NativeArmTranscriptObservation.Command;
+        private const string AutomaticArmCommand = ClaudeNativeArmReceipts.Command;
         private static readonly TimeSpan ArmComposerSettle = TimeSpan.FromMilliseconds(500);
+        private static readonly Regex ClaudeStartupVersion = new(
+            @"\bClaude Code v([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?)(?:[ \t\r\n│]|$)",
+            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
         // Dialog custody names this live object. A replacement can reuse a generation or
         // start its sequence/revision at the same numbers, even on the same runner.
         private readonly Guid _dialogRuntimeEpoch = Guid.NewGuid();
         private AutomaticArmWriteHistory? _automaticArm;
+        private string? _claudeLaunchVersion;
 
         private sealed record ArmNativeBinding(ITranscriptTailer Tailer, string Identity, string? Stream);
         private sealed record ArmWrite(long InputRevision, long PriorOutputSequence);
-        private sealed record ArmEnter(ArmWrite Write, ArmTranscriptReceipt Receipt);
+        private sealed record ArmEnter(ArmWrite Write, ArmTranscriptFloor Floor);
         private sealed record ArmEmptySample(string Screen, DateTimeOffset At);
 
         private enum ArmDraftOwner { None, Arm, Operator }
 
-        private sealed record ArmTranscriptReceipt(long Floor, string ReadinessBinding);
+        private sealed record ArmTranscriptFloor(long Ordinal, string ReadinessBinding, NativeArmReceiptBinding Binding);
+
+        private void ObserveClaudeLaunchVersion()
+        {
+            // Read the live child's startup banner before input can alter the screen.
+            // An absent banner leaves the CLI-stamped receipt rows as the version evidence.
+            if (_claudeLaunchVersion is not null || _inputRevision != 0 || _adopted || _screen is null)
+                return;
+            var match = ClaudeStartupVersion.Match(_screen.GetScreenText());
+            if (match.Success)
+                _claudeLaunchVersion = match.Groups[1].Value;
+        }
 
         private sealed class AutomaticArmWriteHistory(RunnerAutomaticArmInput claim, ArmNativeBinding native)
         {
@@ -146,10 +162,14 @@ public sealed partial class SessionRunnerRuntime
             var arm = _automaticArm!;
             if (native != arm.Native)
                 throw new DialogInputRefusedException(ConditionalInputOutcomes.StaleObservation);
-            var transcript = ReadBoundArmTranscript(native);
-            if (transcript is not { LastSequence: >= 0, Readiness.BindingId: { } binding })
+            if (_acceptedStartedAt is not { } generation)
                 throw new DialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
-            arm.Enter = new(write, new(transcript.LastSequence, binding));
+            var enterBinding = new NativeArmReceiptBinding(_sessionId, generation, _dialogRuntimeEpoch, claim,
+                native.Identity);
+            var transcript = ReadBoundArmTranscript(native, enterBinding: enterBinding);
+            if (transcript is not { RawOrdinal: >= 0, Readiness.BindingId: { } binding })
+                throw new DialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
+            arm.Enter = new(write, new(transcript.RawOrdinal, binding, enterBinding));
             arm.AccountedRevision = write.InputRevision;
         }
 
@@ -195,21 +215,22 @@ public sealed partial class SessionRunnerRuntime
         private bool HasObservedArmEnter(AutomaticArmWriteHistory arm)
         {
             if (arm.Enter is not { } enter || _lastSequence <= enter.Write.PriorOutputSequence
-                || ReadArmNativeBinding() != arm.Native)
+                || ReadArmNativeBinding() != arm.Native
+                || _claudeLaunchVersion is not (null or ClaudeNativeArmReceipts.QualifiedVersion))
                 return false;
 
-            var receipt = enter.Receipt;
-            // The tailer has classified all parsed rows through LastSequence on this binding.
-            // An unrelated row cannot hide a later receipt, regardless of its wire size.
-            return ReadBoundArmTranscript(arm.Native, receipt.ReadinessBinding)
-                is { LastReceiptSequence: { } sequence } transcript
-                && sequence > receipt.Floor && sequence <= transcript.LastSequence;
+            var floor = enter.Floor;
+            return ReadBoundArmTranscript(arm.Native, floor.ReadinessBinding)
+                is { Receipt: { } pair } transcript
+                && pair.Binding == floor.Binding
+                && pair.CommandOrdinal > floor.Ordinal && pair.StdoutOrdinal > pair.CommandOrdinal
+                && pair.StdoutOrdinal <= transcript.RawOrdinal;
         }
 
         private NativeArmTranscriptObservation? ReadBoundArmTranscript(ArmNativeBinding native,
-            string? readinessBinding = null)
+            string? readinessBinding = null, NativeArmReceiptBinding? enterBinding = null)
         {
-            var transcript = native.Tailer.ObserveNativeArmTranscript();
+            var transcript = native.Tailer.ObserveNativeArmTranscript(enterBinding);
             return transcript is { } observation && observation.SessionId == _sessionId
                 && observation.Readiness is { Status: "Ready", BindingId: { Length: > 0 } binding } readiness
                 && (readinessBinding is null || binding == readinessBinding)

@@ -159,6 +159,13 @@ internal sealed class TerminalSeatReleaseObservation
         { return false; }
     }
 
+    internal bool IsCurrentFile(SafeFileHandle handle)
+    {
+        try { return _boundFileIdentity is not null && CaptureHandle(handle).Identity == _boundFileIdentity; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        { return false; }
+    }
+
     /// <summary>
     /// CARD-1756. One identity handle when the file is present. A sharing violation or other
     /// identity IO fault is <see cref="BoundIdentityMatch.Unavailable"/>, not an inode change.

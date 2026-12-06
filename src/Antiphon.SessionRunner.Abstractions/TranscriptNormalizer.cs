@@ -68,22 +68,24 @@ public static class TranscriptNormalizer
         catch (JsonException) { return []; }
 
         using (doc)
-        {
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                return [];
+            return Normalize(doc.RootElement);
+    }
 
-            return GetString(root, "type") switch
-            {
-                "assistant" => FromAssistant(root),
-                "user" => FromUser(root),
-                "attachment" => FromAttachment(root),
-                "ai-title" => FromTitle(root),
-                "system" => FromSystem(root),
-                "queue-operation" => FromQueueOperation(root),
-                _ => [],
-            };
-        }
+    internal static IReadOnlyList<TranscriptPart> Normalize(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return [];
+
+        return GetString(root, "type") switch
+        {
+            "assistant" => FromAssistant(root),
+            "user" => FromUser(root),
+            "attachment" => FromAttachment(root),
+            "ai-title" => FromTitle(root),
+            "system" => FromSystem(root),
+            "queue-operation" => FromQueueOperation(root),
+            _ => [],
+        };
     }
 
     private static List<TranscriptPart> FromAssistant(JsonElement root)

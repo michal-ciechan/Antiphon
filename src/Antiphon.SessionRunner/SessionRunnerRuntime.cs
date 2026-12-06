@@ -898,6 +898,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             ? advertised : advertised.Append(ICodexRunnerBackend.CliVersionCapability).ToArray();
         advertised = advertised.Contains(ProviderDialogObservation.Capability)
             ? advertised : advertised.Append(ProviderDialogObservation.Capability).ToArray();
+        advertised = advertised.Contains(RunnerCapabilityFeatures.ConditionalInputFenceAttributableReceiptsV1)
+            ? advertised : [.. advertised, RunnerCapabilityFeatures.ConditionalInputFenceAttributableReceiptsV1];
         advertised = advertised.Where(f => f != RunnerCapabilityFeatures.CompletedCardWorkspaceV1).ToArray();
         if (SupportsCompletedCardWorkspace)
             advertised = [.. advertised, RunnerCapabilityFeatures.CompletedCardWorkspaceV1];
