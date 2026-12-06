@@ -122,7 +122,7 @@ public sealed class QualificationRestartTests
         var carry = Path.Combine(priorPlan.Directory, QualificationRestart.CarryFile);
 
         var negative = new List<(string Variant, PlanResult Result)>();
-        foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "no-offset", "unexpected-path",
+        foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "invalid-finish", "no-offset", "unexpected-path",
                      "missing-expected-path", "later-launch", "open-trx", "changed-trx", "bound-no-offset", "path-only-mismatch",
                      "reversed-time", "nonzero-offset", "bound-overlap" })
         {
@@ -159,6 +159,9 @@ public sealed class QualificationRestartTests
                     break;
                 case "invalid-time":
                     World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed", startText: "invalid-start");
+                    break;
+                case "invalid-finish":
+                    World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed", finishText: "invalid-finish");
                     break;
                 case "no-offset":
                     World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed", startText: "2026-12-06T00:46:39.472");
@@ -197,7 +200,7 @@ public sealed class QualificationRestartTests
         if (OperatingSystem.IsLinux())
         {
             var linked = world.ReaderRun("linked-trx", world.B);
-            var trx = World.ReaderTrx(linked, FirstAttempt, "Passed");
+            var trx = World.ReaderTrx(Path.Combine(linked, VerdictPath), FirstAttempt, "Passed");
             World.Publish(linked, World.BindTimingRoot(linked, world.B), world.B, "2", [("g-one", trx)]);
             var target = Path.Combine(world.Root, "linked-target.trx");
             File.Move(trx, target);

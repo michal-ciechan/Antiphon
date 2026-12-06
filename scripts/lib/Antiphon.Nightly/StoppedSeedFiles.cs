@@ -551,8 +551,8 @@ namespace Antiphon.Nightly
                         }
                         timings.Add(timing);
                         foreach (var field in new[] { "startedAt", "completedAt", "lastPhaseUtc" })
-                            Later(ref observed, StoppedSeed.Utc(PsValue.Prop(timing, field)));
-                        var startedAt = StoppedSeed.Utc(PsValue.Prop(timing, "startedAt"));
+                            Later(ref observed, HistoryUtc(Text(timing, field)));
+                        var startedAt = HistoryUtc(Text(timing, "startedAt"));
                         if (last == null || startedAt > last) last = startedAt;
                     }
                     catch (Exception e) { ChunkReadFailed("timing", Message(e), reasons); }
@@ -600,7 +600,7 @@ namespace Antiphon.Nightly
                 var evidence = foundExecution ? RestartUnverified : RestartUnobserved;
                 if (latest != null)
                 {
-                    var finish = latest.HistoryFinish ?? timings.Select(t => StoppedSeed.Utc(PsValue.Prop(t, "completedAt"))).Max();
+                    var finish = latest.HistoryFinish ?? timings.Select(t => HistoryUtc(Text(t, "completedAt"))).Max();
                     if (finish != null) { last = finish; Later(ref observed, finish); }
                     var closed = Array.IndexOf(ClosedSummaries, latest.Outcome) >= 0;
                     var ranToEnd = Array.IndexOf(RanToEnd, latest.Outcome) >= 0;
@@ -672,7 +672,7 @@ namespace Antiphon.Nightly
                 return new TrxObservation
                 {
                     Path = path, Start = ExplicitUtc(times?.GetAttribute("start")), Finish = ExplicitUtc(finish),
-                    HistoryFinish = StoppedSeed.Utc(finish), Outcome = summary?.GetAttribute("outcome"), Rows = read.Rows,
+                    HistoryFinish = HistoryUtc(finish), Outcome = summary?.GetAttribute("outcome"), Rows = read.Rows,
                 };
             }
 
@@ -712,6 +712,10 @@ namespace Antiphon.Nightly
                 try { return XmlConvert.ToDateTimeOffset(value).ToUniversalTime(); }
                 catch (Exception e) when (e is FormatException || e is ArgumentException) { return null; }
             }
+
+            private static DateTimeOffset? HistoryUtc(string value) =>
+                DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+                    ? time.ToUniversalTime() : null;
 
             private static string Text(object record, string name) => PsValue.Str(PsValue.Prop(record, name));
 
@@ -809,7 +813,9 @@ namespace Antiphon.Nightly
 
                     // The flat projection can include seed rows imported from older generations. Only a record
                     // actually committed in the current generation may supply its source pin to this chunk.
-                    foreach (var record in records.Cast<TestPhaseJournalRecord>().Where(record => record.Kind == "chunk"))
+                    var chunks = records.Cast<TestPhaseJournalRecord>().Where(record => record.Kind == "chunk").ToArray();
+                    if (chunks.Any(record => record.Generation != generation || !string.Equals(record.TimingRoot, timing, PathComparison))) return;
+                    foreach (var record in chunks)
                         _journalRows[(record.FreshSuite, record.FreshChunk)] = record;
                     _generation = metadata;
                 }
@@ -822,7 +828,7 @@ namespace Antiphon.Nightly
                     || Text(_generation, "source") != SourceSha || Text(_generation, "runId") != run || Text(_generation, "attempt") != attempt
                     || !SameWhenPresent(_generation, "suite", suite) || Text(_projection, "runId") != run || Text(_projection, "attempt") != attempt
                     || !_journalRows.TryGetValue((suite, chunk), out var record)
-                    || record.HeaderRun != run || record.HeaderAttempt != attempt || record.HeaderSuite != suite) return false;
+                    || record.HeaderRun != run || record.HeaderAttempt != attempt) return false;
 
                 var projected = projections[0];
                 var committed = NightlyJson.ParseText(record.FreshJson, 1024);

@@ -33,6 +33,8 @@ namespace Antiphon.Nightly
         public string HeaderAttempt { get; set; } = "";
         public string HeaderSuite { get; set; } = "";
         public string PublicationId { get; set; } = "";
+        internal string Generation { get; set; } = "";
+        internal string TimingRoot { get; set; } = "";
     }
 
     /// <summary>One entry of the reduced chunk list: the settled and the fresh document, and its settled keys.</summary>
@@ -68,7 +70,7 @@ namespace Antiphon.Nightly
         private static readonly string[] EnvelopeFields =
         {
             "kind", "sequence", "rowJson", "settledRowJson", "freshSuiteKey", "freshChunkKey", "settledSuiteKey",
-            "settledChunkKey", "freshRun", "freshAttempt", "freshHeaderSuite", "publicationId",
+            "settledChunkKey", "freshRun", "freshAttempt", "freshHeaderSuite", "publicationId", "generation", "root",
         };
 
         private static readonly string[] ChunkDocumentFields = { "trx", "chunk", "suite" };
@@ -162,6 +164,8 @@ namespace Antiphon.Nightly
                 FreshChunk = freshChunk, SettledSuite = settledSuite, SettledChunk = settledChunk, HeaderRun = run,
                 HeaderAttempt = attempt, HeaderSuite = headerSuite, PublicationId = publication,
             };
+            if (Text(fields, "generation", out var generation)) record.Generation = generation;
+            if (Text(fields, "root", out var timingRoot)) record.TimingRoot = timingRoot;
             return true;
         }
 
