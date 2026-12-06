@@ -234,7 +234,7 @@ public sealed class ReviewEvidenceRebindingTests
             w.Db.StageOutcomes.AddRange(old, replacement);
             await w.Db.SaveChangesAsync();
             await using var reader = w.FreshContext();
-            (await LandCompletionFacts.LoadReviewAsync(reader, w.Review, CancellationToken.None)).ShouldBeNull("G31");
+            (await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(reader), w.Review, CancellationToken.None)).ShouldBeNull("G31");
             StageOutcomeService.ActiveReview(new[] { old, replacement }, w.Review.Id)!.Id.ShouldBe(replacement.Id);
             (await reader.StageOutcomes.AsNoTracking().SingleAsync(o => o.Id == old.Id)).ReviewedSourceSha.ShouldBe(Sha);
         }
@@ -297,7 +297,7 @@ public sealed class ReviewEvidenceRebindingTests
         for (var i = 0; i < 3; i++)
         {
             await using var reader = w.FreshContext();
-            (await LandCompletionFacts.LoadReviewAsync(reader, w.Review, CancellationToken.None))!.Id.ShouldBe(high.Id, "G35");
+            (await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(reader), w.Review, CancellationToken.None))!.Id.ShouldBe(high.Id, "G35");
             var latest = await new StageOutcomeService(new StageOutcomeStore(reader), new EfUnitOfWork(reader), new EfRowLocks(reader)).ListAsync(null, null, null, null, true, CancellationToken.None);
             latest.Rows.ShouldHaveSingleItem().Id.ShouldBe(high.Id, "G35");
             StageOutcomeService.ActiveReview(new[] { low, high }, w.Review.Id)!.Id.ShouldBe(high.Id, "G35");

@@ -3625,7 +3625,7 @@ public sealed partial class AgentTaskDispatcher
         var guidance = CommitRecoveryObligations.FormatAbandonedGuidance(task.Id, proven);
         var note = DelegationReportFormatter.BuildCompletionNote(
             task, _settings, reason, warning: guidance.Warning, git: guidance.Git,
-            land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+            land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
         try
         {
             await _queue.EnqueueAsync(
@@ -4995,7 +4995,7 @@ public sealed partial class AgentTaskDispatcher
             // and recovery must use that same event identity, including after a lost insert.
             var note = notification is null
                 ? DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                    land: await LandCompletionFacts.LoadAsync(_db, task, ct))
+                    land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct))
                 : null;
             var body = notification?.Body ?? note!.Body;
             try
@@ -5544,7 +5544,7 @@ public sealed partial class AgentTaskDispatcher
 
         var reason = task.FailureReason ?? string.Empty;
         var note = DelegationReportFormatter.BuildCompletionNote(
-            task, _settings, reason, workspaceNote: workspaceNote, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+            task, _settings, reason, workspaceNote: workspaceNote, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
         try
         {
             await _queue.EnqueueAsync(
@@ -8529,7 +8529,7 @@ public sealed partial class AgentTaskDispatcher
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(
-                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
             _db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
             {
                 Id = notificationId,
@@ -8592,7 +8592,7 @@ public sealed partial class AgentTaskDispatcher
             && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+                land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
             notification = new AgentTaskLandNotification
             {
                 Id = deliveryFailureNotificationId ?? Guid.NewGuid(), TaskId = task.Id, SourceEventId = failedEvent.Id,

@@ -162,7 +162,7 @@ public sealed class CompletionNoteWorkHostedService(
                         await boundary.ReachedAsync("completion-scan", task.Id, parent, ct);
                     var report = task.Result!;
                     var note = DelegationReportFormatter.BuildCompletionNote(
-                        task, settings, report, land: await LandCompletionFacts.LoadAsync(db, task, ct));
+                        task, settings, report, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(db), task, ct));
                     await queue.EnqueueAsync(parent, note.Body, MessageSendMode.WhenIdle, ct,
                         QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
                         task.Id, DelegationNoteDigest.Compute(report), note.Header, deliverIfIdle: false,
