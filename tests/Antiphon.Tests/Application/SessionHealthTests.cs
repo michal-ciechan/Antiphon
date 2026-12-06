@@ -57,35 +57,6 @@ public class SessionHealthTests
     }
 
     [Test]
-    public async Task Unavailable_connection_count_does_not_record_rc_degraded()
-    {
-        var tempRoot = NewTempRoot();
-        try
-        {
-            await using var harness = BuildHarness(tempRoot);
-            var (agent, sessionId) = await CreateSupervisedRunningAgentAsync(harness, tempRoot);
-            harness.Runner.Sessions = [RunnerDto(sessionId, pid: 4242, lastSeq: 10)];
-            harness.Probe.Armed = false;
-            harness.Probe.StateFileFound = false;
-            harness.Probe.Connections = 0;
-            harness.Probe.ConnectionCountMeasured = false;
-
-            (await harness.Health().TickAsync(CancellationToken.None)).ShouldBe(0);
-            (await harness.Health().TickAsync(CancellationToken.None)).ShouldBe(0);
-            harness.Actions.AutomaticArms.ShouldBeEmpty();
-            harness.Actions.KilledSessions.ShouldBeEmpty();
-
-            await using var verify = CreateContext();
-            (await verify.AgentIncidents.AnyAsync(
-                i => i.AgentId == agent.Id && i.Kind == AgentIncidentKind.RcDegraded)).ShouldBeFalse();
-        }
-        finally
-        {
-            await CleanupAsync(tempRoot);
-        }
-    }
-
-    [Test]
     public async Task C514_Repeated_rc_degradation_never_kills()
     {
         var tempRoot = NewTempRoot();
@@ -102,59 +73,6 @@ public class SessionHealthTests
 
             harness.Actions.KilledSessions.ShouldBeEmpty();
             harness.Actions.AutomaticArms.ShouldBeEmpty();
-        }
-        finally
-        {
-            await CleanupAsync(tempRoot);
-        }
-    }
-
-    [Test]
-    public async Task Healthy_bridge_resets_streaks_and_takes_no_action()
-    {
-        var tempRoot = NewTempRoot();
-        try
-        {
-            await using var harness = BuildHarness(tempRoot);
-            var (agent, sessionId) = await CreateSupervisedRunningAgentAsync(harness, tempRoot);
-            harness.Runner.Sessions = [RunnerDto(sessionId, pid: 4242, lastSeq: 10)];
-            harness.Probe.Connections = 2;
-
-            for (var i = 0; i < 5; i++)
-                (await harness.Health().TickAsync(CancellationToken.None)).ShouldBe(0);
-
-            harness.Actions.EnqueuedWhenIdle.ShouldBeEmpty();
-            harness.Actions.KilledSessions.ShouldBeEmpty();
-            await using var verify = CreateContext();
-            (await verify.AgentIncidents.AnyAsync(i => i.AgentId == agent.Id)).ShouldBeFalse();
-        }
-        finally
-        {
-            await CleanupAsync(tempRoot);
-        }
-    }
-
-    [Test]
-    public async Task Busy_session_is_never_probed_or_repaired()
-    {
-        var tempRoot = NewTempRoot();
-        try
-        {
-            // Idle gate of 5 min: a session whose sequence moves every tick never becomes idle.
-            await using var harness = BuildHarness(tempRoot, idleQuietMinutes: 5);
-            var (agent, sessionId) = await CreateSupervisedRunningAgentAsync(harness, tempRoot);
-            harness.Probe.Connections = 0;
-
-            for (var seq = 1; seq <= 5; seq++)
-            {
-                harness.Runner.Sessions = [RunnerDto(sessionId, pid: 4242, lastSeq: seq)];
-                (await harness.Health().TickAsync(CancellationToken.None)).ShouldBe(0);
-            }
-
-            harness.Actions.EnqueuedWhenIdle.ShouldBeEmpty();
-            harness.Actions.KilledSessions.ShouldBeEmpty();
-            await using var verify = CreateContext();
-            (await verify.AgentIncidents.AnyAsync(i => i.AgentId == agent.Id)).ShouldBeFalse();
         }
         finally
         {
@@ -376,31 +294,9 @@ public class SessionHealthTests
     // checked when a real message delivery misbehaves; see
     // SessionMessageQueueDeliveryVerificationTests.
 
-    [Test]
-    public async Task No_probe_prompts_are_ever_sent_to_an_idle_session()
-    {
-        var tempRoot = NewTempRoot();
-        try
-        {
-            await using var harness = BuildHarness(tempRoot);
-            var (agent, sessionId) = await CreateSupervisedRunningAgentAsync(harness, tempRoot);
-            harness.Runner.Sessions = [RunnerDto(sessionId, pid: 4242, lastSeq: 10)];
-
-            // Days of idle silence with a healthy bridge: no synthetic prompts, no restarts.
-            for (var i = 0; i < 5; i++)
-            {
-                harness.Clock.Advance(TimeSpan.FromHours(12));
-                (await harness.Health().TickAsync(CancellationToken.None)).ShouldBe(0);
-            }
-
-            harness.Actions.EnqueuedWhenIdle.ShouldBeEmpty();
-            harness.Actions.KilledSessions.ShouldBeEmpty();
-        }
-        finally
-        {
-            await CleanupAsync(tempRoot);
-        }
-    }
+    // Unavailable_connection_count_does_not_record_rc_degraded, Healthy_bridge_resets_streaks_and_takes_no_action,
+    // Busy_session_is_never_probed_or_repaired and No_probe_prompts_are_ever_sent_to_an_idle_session run in
+    // SessionHealthServiceUnitTests (CARD-1729 Phase 9).
 
     // ---------- helpers ----------
 
@@ -487,6 +383,7 @@ public class SessionHealthTests
         services.AddSingleton<IRcBridgeProbe>(probe);
         services.AddSingleton<ISessionHealthActions>(actions);
         services.AddSingleton<SessionHealthStateStore>();
+        services.AddScoped<ISessionHealthStore, SessionHealthStore>();
         services.AddScoped<SessionHealthService>();
         services.AddScoped<AgentSupervisorService>();
         services.AddScoped<IAlertStore, AlertStore>();

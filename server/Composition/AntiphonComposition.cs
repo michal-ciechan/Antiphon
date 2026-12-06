@@ -933,6 +933,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<DataRetentionTaskCursor>();
         builder.Services.AddScoped<IDataRetentionStore, DataRetentionStore>();
         builder.Services.AddScoped<DataRetentionService>();
+        builder.Services.AddScoped<ISessionHealthStore, SessionHealthStore>();
         builder.Services.AddScoped<SessionHealthService>();
         builder.Services.AddScoped<RemoteControlRecoveryService>();
         builder.Services.AddScoped<RemoteControlModalWatchService>();

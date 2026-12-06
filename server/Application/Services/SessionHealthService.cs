@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -59,15 +57,13 @@ public sealed class SessionHealthStateStore
 /// </summary>
 public sealed class SessionHealthService
 {
-    private static readonly SessionStatus[] LiveSessionStatuses =
-        [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
-
     // CARD-0212: the catalog owns which kinds can take /remote-control. Computed once;
     // today this is { ClaudeCode }. An IN over the catalog query, not a kind literal.
     private static readonly AgentKind[] RemoteControlCapableKinds =
         Enum.GetValues<AgentKind>().Where(k => new AgentTuiRunnerCatalog().SupportsRemoteControl(k)).ToArray();
 
-    private readonly AppDbContext _db;
+    private readonly ISessionHealthStore _sessions;
+    private readonly IUnitOfWork _work;
     private readonly ISessionRunnerClient _runner;
     private readonly IRcBridgeProbe _probe;
     private readonly ISessionHealthActions _actions;
@@ -80,7 +76,8 @@ public sealed class SessionHealthService
     private readonly RemoteControlRecoveryService? _recovery;
 
     public SessionHealthService(
-        AppDbContext db,
+        ISessionHealthStore sessions,
+        IUnitOfWork work,
         ISessionRunnerClient runner,
         IRcBridgeProbe probe,
         ISessionHealthActions actions,
@@ -92,7 +89,8 @@ public sealed class SessionHealthService
         ILogger<SessionHealthService> logger,
         RemoteControlRecoveryService? recovery = null)
     {
-        _db = db;
+        _sessions = sessions;
+        _work = work;
         _runner = runner;
         _probe = probe;
         _actions = actions;
@@ -294,7 +292,7 @@ public sealed class SessionHealthService
         string message, CancellationToken ct)
     {
         await _supervisor.RecordIncidentAsync(agentId, sessionId, kind, severity, message, ct: ct);
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);
     }
 
@@ -304,20 +302,15 @@ public sealed class SessionHealthService
         // remoteControl lives on AgentTuiRunnerCatalog (CARD-0212); D3 deliberately left it
         // off ProviderContract. Transcript/DeliveryVerification would pull Grok in and start
         // queueing /remote-control at a kind that has no bridge.
-        var agents = await _db.Agents.AsNoTracking().Where(a => a.AlwaysOn).ToListAsync(ct);
+        var agents = await _sessions.ListAlwaysOnAgentsAsync(ct);
         var result = new List<(Agent, AgentSession)>();
         foreach (var agent in agents)
         {
             if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
                 continue;
 
-            var session = await _db.AgentSessions.AsNoTracking()
-                .FirstOrDefaultAsync(
-                    s => s.Id == sessionId
-                        && s.CardId == null
-                        && RemoteControlCapableKinds.Contains(s.AgentKind)
-                        && LiveSessionStatuses.Contains(s.Status),
-                    ct);
+            // Card-free, remote-control capable and live (Starting, Running or Stopping).
+            var session = await _sessions.FindCandidateSessionAsync(sessionId, RemoteControlCapableKinds, ct);
             if (session is not null)
                 result.Add((agent, session));
         }
