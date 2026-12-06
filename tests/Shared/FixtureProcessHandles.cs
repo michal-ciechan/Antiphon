@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Antiphon.SessionRunner;
@@ -13,15 +12,14 @@ internal static class FixtureProcessHandles
     private const int NotImplemented = 38;
 
     public static OwnedFixtureProcess? Open(int pid, Func<CancellationToken, Task> stopPeer) =>
-        Open(pid, stopPeer, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), FixtureProcessIdentity.Read);
+        Open(pid, stopPeer, OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
 
     internal static OwnedFixtureProcess? Open(int pid, Func<CancellationToken, Task> stopPeer,
-        bool isWindows, bool isLinux, Func<int, FixtureProcessIdentity?> readIdentity)
+        bool isWindows, bool isLinux, Func<int, FixtureProcessIdentity?>? readIdentity = null)
     {
         if (isWindows) return OpenWindows(pid);
         if (isLinux) return OpenLinux(pid, stopPeer, OpenPidFd, readIdentity);
-        var identity = readIdentity(pid);
-        return identity is { } captured ? new PortableProcess(captured, stopPeer, readIdentity) : null;
+        throw new PlatformNotSupportedException("Fixture holders require a generation-bound exit observer, available on Windows and Linux.");
     }
 
     internal static OwnedFixtureProcess? OpenLinux(int pid, Func<CancellationToken, Task> stopPeer,
@@ -167,15 +165,6 @@ internal static class FixtureProcessHandles
 
         public override Task RequestStopAsync(CancellationToken ct) => stopPeer(ct);
         public override void Dispose() => stat.Dispose();
-    }
-
-    private sealed class PortableProcess(FixtureProcessIdentity identity, Func<CancellationToken, Task> stopPeer,
-        Func<int, FixtureProcessIdentity?> readIdentity)
-        : OwnedFixtureProcess(identity, "process-start/control")
-    {
-        public override bool HasExited => readIdentity(Identity.Pid) != Identity;
-        public override Task RequestStopAsync(CancellationToken ct) => stopPeer(ct);
-        public override void Dispose() { }
     }
 
     [StructLayout(LayoutKind.Sequential)]
