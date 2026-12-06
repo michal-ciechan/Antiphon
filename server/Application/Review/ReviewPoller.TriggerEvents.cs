@@ -184,7 +184,7 @@ public sealed partial class ReviewPoller
                 return false;
 
             await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
-            QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
+            _ = QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
             {
                 var gate = state.GateForIdentity(route.RepositoryId);
                 await gate.WaitAsync(token);
@@ -310,7 +310,7 @@ public sealed partial class ReviewPoller
             {
                 if (!fromEvent)
                     ObserveChange(tally, number, pr);
-                QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
+                _ = QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
                 {
                     var repository = pr.Repository;
                     if (repository is null)
@@ -346,16 +346,15 @@ public sealed partial class ReviewPoller
                 fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
     }
 
-    private void QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
+    internal Task? QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
     {
         lock (_debounceGate)
         {
             var running = _pendingRefreshes.TryGetValue(id, out var previous);
             if (running && !fromEvent && SameHead(previous!.Head, head))
-                return;
+                return null;
             _pendingRefreshes[id] = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
-            if (!running)
-                _ = RunPendingRefreshAsync(id, _refreshLifetime.Token);
+            return running ? null : RunPendingRefreshAsync(id, _refreshLifetime.Token);
         }
     }
 

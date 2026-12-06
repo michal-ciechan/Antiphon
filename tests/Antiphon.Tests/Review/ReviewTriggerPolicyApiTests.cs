@@ -27,6 +27,54 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Factory factory)
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Debounce_writes_enforce_the_limit_and_legacy_rules_remain_readable(bool pathRule)
+    {
+        const int maxSeconds = 60 * 24 * 60 * 60;
+        var org = pathRule ? "path-debounce-limit-test" : "debounce-limit-test";
+        var path = $"/api/review-triggers/rules/org/{org}";
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var snapshot = factory.Services.GetRequiredService<ReviewTriggerSnapshot>();
+
+        try
+        {
+            using var allowed = await client.PutAsJsonAsync(path, Settings(maxSeconds));
+            allowed.EnsureSuccessStatusCode();
+            (await ReadSeconds()).ShouldBe(maxSeconds);
+
+            using var refused = await client.PutAsJsonAsync(path, Settings(maxSeconds + 1));
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            var message = await refused.Content.ReadAsStringAsync();
+            message.ShouldContain("updateDebounceSeconds");
+            message.ShouldContain("5184000");
+            (await ReadSeconds()).ShouldBe(maxSeconds);
+
+            await store.WriteRuleAsync(ReviewTriggerScope.Org, org, Settings(int.MaxValue), "ops", DateTimeOffset.UtcNow, default);
+            await snapshot.ReloadAsync(default);
+            (await ReadSeconds()).ShouldBe(int.MaxValue);
+        }
+        finally
+        {
+            using var removed = await client.DeleteAsync(path);
+            removed.EnsureSuccessStatusCode();
+        }
+
+        ReviewTriggerRuleSettings Settings(int seconds) => pathRule
+            ? new() { Paths = [new() { Match = ["src/**"], UpdateDebounceSeconds = seconds }] }
+            : new() { UpdateDebounceSeconds = seconds };
+
+        async Task<int> ReadSeconds()
+        {
+            var rule = await client.GetFromJsonAsync<JsonElement>(path);
+            var settings = rule.GetProperty("settings");
+            return (pathRule ? settings.GetProperty("paths")[0] : settings).GetProperty("updateDebounceSeconds").GetInt32();
+        }
+    }
+
+    [Test]
     public async Task Path_policy_validates_explains_renames_and_shares_owner_reads_by_base()
     {
         const string repo = "acme/file-policy-test", baseSha = "file-policy-base", head = "file-policy-head";

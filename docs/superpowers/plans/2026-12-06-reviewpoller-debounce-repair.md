@@ -1,0 +1,28 @@
+# ReviewPoller debounce repair
+
+Round 2 starts at `8724a76aad814be50690ca9526b15f4dfeefb477`. Review `edf8792e` found that an accepted 50-day debounce exceeds the .NET timer range. A wait failure leaves a pending entry that prevents future workers from starting.
+
+S1 adds regression witnesses and exposes the task that owns a newly queued wait. S2 bounds each wait to seven days and keeps the original due time. A worker releases its pending entry if it exits before dequeue, including on disposal. A worker that already dequeued leaves any newer entry alone. Review trigger API writes accept at most 60 days. Stored rules retain their configured durations. The change requires a server restart on activation.
+
+## Verification design
+
+| ID | Witness |
+|---|---|
+| V-1 | The real worker uses the injected clock and refreshes once after an accepted 50-day delay and after a legacy `int.MaxValue` delay. Each timer stays within seven days. |
+| V-2 | An injected timer registration failure prevents the first refresh. A later same-head reconciliation can queue a new worker and refresh once. |
+| V-3 | The real API accepts 60 days, rejects one second over with 422 and preserves the prior value. Legacy stored values remain readable. Both rule and path-rule settings are covered. |
+| R-1 | The hosted-pump census rejects unsafe owning-token exits and accounts for every fingerprinted allowance. |
+| R-2 | The named fixture, lane and plan-selection guards pass. The plan-selection class includes the C2082 namespace witness. |
+
+The direct classes use a fake clock and the shared PostgreSQL web fixture, respectively. The remaining rows are the named source and discovery guards. Estimated cost is 13 minutes over two committed slices, including three builds. The full Unit lane runs in nightly and rc. No operating-system branch or startup path changes. The brief supplies no positive-control IDs.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-652816f2-red/` | red-witnesses | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | five regression cases fail their intended assertions | 5 | 5 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-652816f2-green/` | direct-classes | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | both classes, 0 failed or skipped | 10 | 5 |
+| CP-3 | S2 | `tests/Antiphon.Tests.Invariants -> bin-652816f2-invariants/` | hosted-pump-census | `/*/Antiphon.Tests.Invariants/HostedPumpCancellationGuardTests/*` | R-1 | all 10 cases, 0 failed or skipped | 10 | 1 |
+| CP-4 | S2 | CP-3 | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | class passes | 1 | 0.5 |
+| CP-5 | S2 | CP-2 | test-lane-categories | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-2 | class passes | 2 | 0.5 |
+| CP-6 | S2 | CP-2 | plan-class-selection | `/*/Antiphon.Tests.Invariants/PlanCheckpointClassSelectionGuardTests/*` | R-2 | class and C2082 method pass | 6 | 1 |
