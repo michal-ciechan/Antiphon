@@ -378,12 +378,17 @@ public sealed partial class ReviewPoller
     // Admit in backoff  | No backoff           | Update pending deadline     | No backoff
     // Stop or dispose   | Close admission      | Cancel and release owner    | Cancel and discard queued work on exit
     // Closed admission  | Reject               | Reject                      | Reject
-    // Timed same head   | Start owner          | Keep pending deadline       | Queue if no pending request for that head
-    // Overdue poll      | Refresh inline       | Keep same head or replace   | Keep same head or queue overdue replacement
+    //
+    // Poll admission    | No worker            | A pending                   | A firing (may also have a pending head)
+    // B is overdue      | Refresh inline       | Replace with due B          | Queue due B, or keep B's pending deadline
+    // B within debounce | Start timed owner    | Replace with timed B        | Queue timed B, or keep B's pending deadline
+    // A is overdue      | Refresh inline       | Keep A's deadline           | Drop any conflicting pending head
+    // A within debounce | Start timed owner    | Keep A's deadline           | Queue timed A, or keep A's pending deadline
     //
     // Admission and claiming a due request share the gate. Claiming clears Pending while
     // retaining the owner through the callback, so admission during a refresh queues the
-    // next request without starting a competing worker.
+    // next request without starting a competing worker. An observation of C supersedes
+    // pending B, while seeing B again preserves its deadline.
     internal (RefreshAdmission Admission, Task? Worker) QueueRefresh(
         Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh, bool overdue = false)
     {
@@ -396,9 +401,16 @@ public sealed partial class ReviewPoller
             var existing = _refreshWorkers.GetValueOrDefault(id);
             if (overdue && existing is null)
                 return (RefreshAdmission.RunInline, null);
-            if (!fromEvent && (existing?.Pending is { } previous && SameHead(previous.Head, head)
-                || overdue && SameHead(existing?.FiringHead, head)))
-                return (RefreshAdmission.Accepted, null);
+            if (!fromEvent && existing is not null)
+            {
+                if (existing.Pending is { } previous && SameHead(previous.Head, head))
+                    return (RefreshAdmission.Accepted, null);
+                if (overdue && SameHead(existing.FiringHead, head))
+                {
+                    existing.Pending = null;
+                    return (RefreshAdmission.Accepted, null);
+                }
+            }
 
             worker = existing ?? new RefreshWorker();
             worker.Pending = new(time.GetUtcNow().AddSeconds(overdue ? 0 : seconds), head, refresh);
