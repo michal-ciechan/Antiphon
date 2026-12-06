@@ -67,7 +67,7 @@ internal static class FakePtyHostPublisher
                 Close(1);
                 stdoutClosed = true;
             }
-            else if (report != ReportThenDisconnect)
+            else
                 Require(report, Report);
             if (report == Report && failure == "BeforeStdout")
             {
@@ -81,17 +81,16 @@ internal static class FakePtyHostPublisher
             }
             launch.Token.ThrowIfCancellationRequested();
             WritePid(pidLine);
-            if (report == ReportThenDisconnect)
+            // On the normal path the owner closes control as soon as the actual stdout
+            // read completes. Control loss after the write never changes launcher success.
+            try { await reader.ReadLineAsync(launch.Token); }
+            catch (IOException) { }
+            catch (OperationCanceledException) when (launch.IsCancellationRequested) { }
+            if (failure == "AfterStdout")
             {
-                try { await reader.ReadLineAsync(launch.Token); }
-                catch (IOException) { }
-                catch (OperationCanceledException) when (launch.IsCancellationRequested) { }
-                if (failure == "AfterStdout")
-                {
-                    // Reap the direct child before injecting the contradictory exit status.
-                    child.Kill();
-                    throw new IOException("The publisher failed after writing stdout.");
-                }
+                // Reap the direct child before injecting the contradictory exit status.
+                child.Kill();
+                throw new IOException("The publisher failed after writing stdout.");
             }
             reported = true;
         }

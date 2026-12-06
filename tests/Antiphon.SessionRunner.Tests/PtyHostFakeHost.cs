@@ -293,14 +293,14 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             Require(await ReceiveAsync(reader, ct), Committed);
             if (_cut == Cut.AfterStdout)
             {
-                await FixtureHolderProtocol.SendAsync(_control, ReportThenDisconnect, ct);
+                await FixtureHolderProtocol.SendAsync(_control, Report, ct);
                 Require(await _decision.Task.WaitAsync(ct), Disconnect);
                 control = ControlState.Eof;
             }
             else
             {
                 await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct);
-                throw new IOException($"Unexpected message after publication request: {await ReceiveAsync(reader, ct)}.");
+                await AwaitPublicationEventAsync(reader, ct);
             }
         }
         catch (PublicationEnded end)
@@ -319,18 +319,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         try
         {
             var reads = Volatile.Read(ref _launcherReads);
-            if (reads is not null && control != ControlState.Open)
-            {
-                // EOF on the control socket can race the stdout read. Let that same read
-                // consume queued bytes or stdout EOF, within the original publication deadline.
-                try { await reads.PidLine.WaitAsync(ct); }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-                catch (IOException) { }
-            }
-
-            var received = reads?.PidLine is { IsCompletedSuccessfully: true } line
-                && Child is { } child
-                && line.Result?.TrimEnd('\r', '\n') == child.Launch.Child.Pid.ToString(CultureInfo.InvariantCulture);
+            var received = ReceivedPid(reads?.PidLine);
             var status = ObserveExit(reads);
             var observed = Decide(received, status, control, ct.IsCancellationRequested);
             if (observed == Disposition.Keep && status == LauncherStatus.Running)
@@ -380,6 +369,27 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
     private enum Disposition { Keep, StopAndJoin, StopAndFail }
     private enum LauncherStatus { NotObserved, Running, ExitedZero, ExitedNonzero }
     private enum ControlState { Open, Eof, Error }
+
+    private bool ReceivedPid(Task<string?>? line) =>
+        line is { IsCompletedSuccessfully: true } && Child is { } child
+        && line.Result?.TrimEnd('\r', '\n') == child.Launch.Child.Pid.ToString(CultureInfo.InvariantCulture);
+
+    private async Task AwaitPublicationEventAsync(StreamReader reader, CancellationToken ct)
+    {
+        // The publisher can hold stdout open during failure cleanup. Wait for the
+        // reader and the control channel together, with no stdout drain after control loss.
+        using var readControl = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var control = ReceiveAsync(reader, readControl.Token);
+        var line = Volatile.Read(ref _launcherReads)?.PidLine;
+        if (line is not null && await Task.WhenAny(line, control) == line && ReceivedPid(line))
+        {
+            readControl.Cancel();
+            try { await control; }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
+            return;
+        }
+        throw new IOException($"Unexpected message after publication request: {await control}.");
+    }
 
     private static LauncherStatus ObserveExit(LauncherReads? reads) => reads?.ExitCode switch
     {
