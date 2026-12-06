@@ -117,6 +117,11 @@ setting or a routing pin. If the intended unpinned work does not currently prefe
 the drain redirect cannot promote temp for it: stop and report the missing routing prerequisite.
 Keep dispatching through every gate under [Continuous dispatch](#continuous-dispatch-during-rollout).
 
+The shared `build-slots` broker runs with Docker init as its PID 1 reaper. Before
+`deploy-temp` recreates the broker, the rollout owner must hold new broker admissions
+and confirm zero occupied leases and zero waiters. Keep admissions on hold through
+the recreate. The rollout owner activates this RUNNER-class change.
+
 | Gate | Exact phase / verification command | Stop and rollback |
 |---|---|---|
 | 1. Deploy beside old | Before and after, `ssh mc@server2 'docker inspect -f "{{.Id}} {{.State.StartedAt}}" antiphon-runner-session-runner-1'`; the ID and start time must be identical. Run `scripts/antiphon deploy-server2 --rolling --sha <sha> --phase deploy-temp`. Check both runner statuses. | If temp fails or old changes, stop; leave old accepting and temp for diagnosis. Never touch the standing container to fix temp. |

@@ -184,6 +184,7 @@ services:
     user: "1654:1654"
     working_dir: /app
     entrypoint: ["dotnet", "Antiphon.SessionRunner.dll"]
+    init: true
     restart: unless-stopped
     environment:
       ASPNETCORE_URLS: http://+:8080
