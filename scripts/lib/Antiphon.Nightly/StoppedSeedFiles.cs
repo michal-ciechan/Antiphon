@@ -370,11 +370,13 @@ namespace Antiphon.Nightly
                 }
 
                 var documents = new List<object>();
+                var planDigests = new Dictionary<object, string>();
                 var plannedKeys = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var file in plans)
                 {
                     var document = NightlyJson.ParseText(ReadInput(file.FullName, false), 1024, true) ?? throw new NightlyRefusal("seed-plan-schema");
                     documents.Add(document);
+                    planDigests[document] = _inputs[file.FullName];
                     foreach (var group in PsValue.AsArray(PsValue.Prop(document, "groups")))
                         plannedKeys.Add(PsValue.Str(PsValue.Prop(document, "suite")) + "/" + PsValue.Str(PsValue.Prop(group, "chunk")));
                 }
@@ -433,11 +435,11 @@ namespace Antiphon.Nightly
                         var classes = DispatchSchedule.OrdinalStrings(PsValue.AsArray(PsValue.Prop(group, "classes"))
                             .Select(cls => (object)NightlyClassNames.Bare(PsValue.Str(cls))).ToList());
                         var ids = PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Select(PsValue.Str).ToArray();
-                        var expected = ids.All(id => id.Length > 0) && ids.Distinct(StringComparer.Ordinal).Count() == ids.Length ? ids.Length : 0;
                         ChunkEvidenceResolver.Verdict verdict;
-                        try { verdict = resolver.Resolve(suite, chunk, PsValue.Str(PsValue.Prop(plan, "attempt")), expected, classes); }
-                        catch (XmlException) { verdict = new(ChunkEvidenceResolver.Unrun, "trx-unreadable", "trx-unreadable", true); }
+                        verdict = resolver.Resolve(suite, chunk, PsValue.Str(PsValue.Prop(plan, "attempt")), planDigests.GetValueOrDefault(plan),
+                            PsValue.Str(PsValue.Prop(plan, "assemblyDigest")), ids, classes);
                         Later(ref observed, verdict.Last);
+                        Later(ref observed, verdict.Observed);
                         if (verdict.Seconds.HasValue) Durations[key] = verdict.Seconds.Value;
                         var row = new OrderedDictionary
                         {
@@ -509,7 +511,8 @@ namespace Antiphon.Nightly
                     throw new NightlyRefusal("seed-summary-tampered");
 
                 // Only changed evidence needs the additive replay shape. Every row has an explicit decision in that shape.
-                if (chunks.Any(row => row.Contains("verdict")))
+                var extended = chunks.Any(row => row.Contains("verdict"));
+                if (extended)
                     foreach (var row in chunks.Where(row => !row.Contains("verdict")))
                     {
                         var hasFailure = failedKeys.Any(key => key.StartsWith(row["suite"] + "/" + row["chunk"] + "\0", StringComparison.Ordinal));
@@ -522,6 +525,7 @@ namespace Antiphon.Nightly
                 var evidence = new List<object>();
                 foreach (var path in evidencePaths)
                 {
+                    if (!extended && _chunkInputs.ContainsKey(path) && !LegacyChunkInput(path)) continue;
                     var row = new OrderedDictionary { { "path", EvidencePath(path) }, { "sha256", _inputs[path] } };
                     evidence.Add(row);
                 }
@@ -550,6 +554,9 @@ namespace Antiphon.Nightly
                 }
                 return output;
             }
+
+            private bool LegacyChunkInput(string path) => Path.GetDirectoryName(path) == _root
+                && (path.EndsWith(".trx", StringComparison.Ordinal) || path.EndsWith(".timing.json", StringComparison.Ordinal));
 
             private static void SetVerdict(OrderedDictionary row, string state, string reason) =>
                 row["verdict"] = PsValue.Record(("state", state), ("reason", reason));

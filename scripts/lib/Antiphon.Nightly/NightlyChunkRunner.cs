@@ -440,11 +440,10 @@ namespace Antiphon.Nightly
             var outcome = new NightlyChunkOutcome(context);
             var chunkId = PsValue.Str(PsValue.Prop(chunk, "id"));
             ChunkAttempt attempt = null;
-            var active = false;
             try
             {
                 if (suite.IsNative) attempt = ChunkAttempt.Begin(context, suite.SuiteId, chunkId);
-                RunChunk(context, suite, chunk, chunkId, outcome, attempt, ref active);
+                RunChunk(context, suite, chunk, chunkId, outcome, attempt);
             }
             catch (Exception ex)
             {
@@ -453,7 +452,7 @@ namespace Antiphon.Nightly
             }
             finally
             {
-                if (active)
+                if (attempt != null)
                 {
                     try { RecordActiveChunk(context, suite.SuiteId, chunkId, "Idle"); }
                     catch (Exception ex) { if (outcome.Error == null) outcome.Error = ex; }
@@ -464,7 +463,7 @@ namespace Antiphon.Nightly
         }
 
         private static void RunChunk(NightlyChunkContext c, NightlySuiteState s, object chunk, string chunkId, NightlyChunkOutcome o,
-            ChunkAttempt attempt, ref bool active)
+            ChunkAttempt attempt)
         {
             var host = c.Host;
             var suiteId = s.SuiteId;
@@ -584,7 +583,6 @@ namespace Antiphon.Nightly
                 if (!PsValue.IsTrue(PsValue.Prop(admission, "Admitted")))
                     throw new NightlyRefusal("watchdog-admission-refused id=" + chunkId + " reason=" + PsValue.Str(PsValue.Prop(admission, "Reason")));
                 RecordActiveChunk(c, suiteId, chunkId, "Active");
-                active = true;
                 // S6b shadow: join the build seal before the timed launch. A refusal stays unproven and does not change the verdict.
                 c.RcEvidence?.Launch(c.RcEvidenceRoot, c.LogRoot, suiteId, chunkId, Path.GetDirectoryName(s.Host.AssemblyPath ?? ""), nativeArgs.ToArray(), "", c.RepoRoot, c.Sha);
                 var phaseStart = host.Clock.GetTimestamp();

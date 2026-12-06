@@ -356,7 +356,7 @@ namespace Antiphon.Nightly
                     if (seal != null)
                     {
                         receipt["launchId"] = seal.LaunchId;
-                        receipt["trxDigest"] = seal.TrxDigest;
+                        receipt["launchTrxDigest"] = seal.TrxDigest;
                     }
                     return receipt;
                 }, state.Platform, deferFullFallback: true);
@@ -368,6 +368,8 @@ namespace Antiphon.Nightly
                 {
                     var entry = byId[PsValue.Str(receipt["chunk"])];
                     var row = CopyRow(receipt);
+                    row.Remove("launchId");
+                    row.Remove("launchTrxDigest");
                     row["id"] = entry.Suite.Id;
                     row["chunk"] = PsValue.Prop(entry.Chunk, "id");
                     return (object)row;

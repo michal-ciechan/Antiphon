@@ -1079,10 +1079,15 @@ public sealed class RcStoppedRunSeedTests
         // completed; any other not-executed outcome, or skips under an aborted run summary, leaves the chunk unfinished.
         var trx = Path.Combine(w.Run, "antiphon-all-group-1.trx");
         var original = File.ReadAllText(trx);
+        var plan = Path.Combine(w.Run, "groups-planned-antiphon.json");
+        var planBytes = File.ReadAllBytes(plan);
+        var planned = System.Text.Json.Nodes.JsonNode.Parse(planBytes)!;
+        planned["groups"]![0]!["plannedTestIds"]!.AsArray().Add("skip");
         const string skipDefinition = "<UnitTest id=\"2\"><TestMethod className=\"Synthetic.antiphon.Passed\" name=\"Skipped\" /></UnitTest></TestDefinitions>";
         object? ExportVariant(string name, string outcome, string summary)
         {
             var text = original.Replace("</TestDefinitions>", skipDefinition).Replace("</Results>", "<UnitTestResult testId=\"2\" outcome=\"" + outcome + "\" /></Results>")
+                .Replace("total=\"1\"", "total=\"2\"", StringComparison.Ordinal)
                 .Replace("<ResultSummary outcome=\"Completed\">", "<ResultSummary outcome=\"" + summary + "\">");
             File.WriteAllText(trx, text);
             var outPath = w.PathOf("skip-" + name + ".json");
@@ -1092,12 +1097,17 @@ public sealed class RcStoppedRunSeedTests
         object? skip, named, pending, aborted;
         try
         {
+            File.WriteAllText(plan, planned.ToJsonString());
             skip = ExportVariant("notexecuted", "NotExecuted", "Completed");
             named = ExportVariant("skipped", "Skipped", "Completed");
             pending = ExportVariant("pending", "Pending", "Completed");
             aborted = ExportVariant("aborted", "NotExecuted", "Aborted");
         }
-        finally { File.WriteAllText(trx, original); }
+        finally
+        {
+            File.WriteAllBytes(plan, planBytes);
+            File.WriteAllText(trx, original);
+        }
         return (Is(skip, "completed", true) && Is(named, "completed", true) && Is(pending, "completed", false) && Is(aborted, "completed", false)
                 && T(skip, "started") && T(pending, "started"),
             "notExecuted=" + S(skip, "completed") + "; skipped=" + S(named, "completed") + "; pending=" + S(pending, "completed") + "; abortedSummary=" + S(aborted, "completed"));

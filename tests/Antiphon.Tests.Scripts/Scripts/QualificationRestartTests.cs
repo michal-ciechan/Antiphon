@@ -6,6 +6,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.Tests.Scripts.Nightly;
+using Microsoft.Extensions.Time.Testing;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -166,6 +168,17 @@ public sealed class QualificationRestartTests
         restartReasons.ShouldBe(["unrun", "failed"], unbound.Out + bound.Out);
         AssertCredit(unbound, "unrun", "attempt-ambiguous");
         AssertCredit(bound, "failed", "current-failure", failure: "Read");
+
+        var archived = Path.Combine(bound.Directory, QualificationRestart.SeedFile);
+        var replay = world.Plan(null, seed: archived);
+        replay.Restart("run").Single()!["why"]!.GetValue<string>().ShouldBe("failed");
+        replay.Restart("skip").ShouldBeEmpty();
+        var refreshed = world.Plan(run, seed: archived);
+        AssertCredit(refreshed, "failed", "current-failure", failure: "Read");
+        var wrong = world.Plan(world.Run(name: "different-stopped-run"), seed: archived);
+        wrong.Code.ShouldBe(1);
+        wrong.Err.ShouldContain("restart-seed-source-mismatch");
+        File.Exists(Path.Combine(wrong.Directory, QualificationRestart.SelectionFile)).ShouldBeFalse();
     }
 
     [Test]
@@ -237,6 +250,16 @@ public sealed class QualificationRestartTests
                 }
                 finally { StoppedSeedFiles.ReadBarrier = barrier; }
                 AssertCredit(plan, decision, reason, failure);
+                try
+                {
+                    StoppedSeedFiles.ReadBarrier = path =>
+                    {
+                        if (path == changed && !File.Exists(world.AlternatePath(run))) world.Alternate(run, "Passed", offset: 5);
+                    };
+                    AssertCredit(world.Plan(run), decision, reason, failure);
+                    File.Exists(world.AlternatePath(run)).ShouldBeTrue("the alternate entered the candidate set during the read");
+                }
+                finally { StoppedSeedFiles.ReadBarrier = barrier; }
                 return;
             case "later-launch-with-carry":
                 world.Trx(run, "Passed");
@@ -250,12 +273,24 @@ public sealed class QualificationRestartTests
                 return;
             case "fresh-root-failure":
                 world.Trx(world.Run(name: "rc-earlier"), "Passed");
+                world.Trx(Path.Combine(run, "diagnostic-copy"), "Failed", offset: 10);
                 world.Trx(run, "Failed", offset: 5);
                 break;
             case "missing-discovery":
             case "short-pass":
                 world.Trx(run, "Passed");
-                break;
+                AssertCredit(world.Plan(run), decision, reason, failure);
+                if (variant == "short-pass")
+                {
+                    var trx = world.Trx(run, "Passed");
+                    var text = File.ReadAllText(trx);
+                    File.WriteAllText(trx, text.Replace("executed=\"1\"", "executed=\"3\"", StringComparison.Ordinal));
+                    AssertCredit(world.Plan(run), decision, reason, failure);
+                    var duplicate = "<UnitTestResult testId=\"g-one\" outcome=\"Passed\"/>";
+                    File.WriteAllText(trx, text.Replace("</Results>", duplicate + "</Results>", StringComparison.Ordinal));
+                    AssertCredit(world.Plan(run), "unrun", "trx-unreadable");
+                }
+                return;
             case "short-failure":
                 world.BindResult(run, world.Trx(run, "Failed"), passed: false);
                 break;
@@ -288,8 +323,13 @@ public sealed class QualificationRestartTests
     [Test]
     public void C2301_Ordinary_layout_matches_the_master_planner_bytes()
     {
+        AssertMasterBytes(MasterGolden());
+        AssertMasterBytes(MasterGolden("LegacyRc21"));
+    }
+
+    private static void AssertMasterBytes(JsonNode golden)
+    {
         using var world = new EvidenceWorld();
-        var golden = MasterGolden();
         var run = world.Install(golden);
         var plan = world.Plan(run, Path.Combine(world.Root, "carry.json"),
             oldSha: golden["oldSha"]!.GetValue<string>(), newSha: golden["master"]!.GetValue<string>());
@@ -348,9 +388,9 @@ public sealed class QualificationRestartTests
             "EVIDENCE antiphon/g-passed verdict=UNRUN reason=seed-credit-unverified");
     }
 
-    private static JsonNode MasterGolden()
+    private static JsonNode MasterGolden(string fixture = "Master")
     {
-        using var stream = typeof(QualificationRestartTests).Assembly.GetManifestResourceStream("C2301.RestartPlanner.Master.json")!;
+        using var stream = typeof(QualificationRestartTests).Assembly.GetManifestResourceStream($"C2301.RestartPlanner.{fixture}.json")!;
         return JsonNode.Parse(stream)!;
     }
 
@@ -528,7 +568,7 @@ public sealed class QualificationRestartTests
         {
             var roster = new RcPlannedChunk
             {
-                Id = Suite + "/" + Chunk, Project = "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+                Id = Suite + "/" + Chunk, Suite = Suite, Project = "tests/Antiphon.Tests/Antiphon.Tests.csproj",
                 Classes = [Class], Cases = [Chunk], ContentDigest = new('d', 64),
             };
             var inventory = Path.Combine(Root, "inventory.json");
@@ -540,27 +580,63 @@ public sealed class QualificationRestartTests
                 IncrementalOwedDigest = RcComparisonBaseline.OwedDigest(new Dictionary<string, string>()),
             };
             var journal = Path.Combine(run, "incremental-launches.jsonl");
-            IDictionary Receipt(string trx) => new OrderedDictionary
+            var offset = 0;
+            var clock = new FakeTimeProvider(Started);
+            var native = FakeTestHost.NativePass([new NightlyTrxRow(Chunk, Class, "Read")],
+                [new NightlyTestNode(Chunk, "ReaderTests", "Read", "Fixture")]);
+            using var chunkWorld = new NightlyChunkWorld(launch =>
             {
-                ["id"] = Suite, ["runId"] = RunId, ["attempt"] = Attempt, ["result"] = "pass",
-                ["exitCode"] = 0, ["skipped"] = false, ["trx"] = trx, ["trxDigest"] = Digest(File.ReadAllBytes(trx)),
-            };
+                var result = native(launch);
+                Trx(run, "Passed", offset);
+                clock.Advance(TimeSpan.FromMinutes(2));
+                return result;
+            });
+            var context = chunkWorld.Context();
+            context.Host = chunkWorld.Fixture.Host(launcher: chunkWorld.Launcher, clock: clock);
+            context.LogRoot = run;
+            context.StartedAt = Started;
+            context.TimingRoot = "";
+            context.PhaseTimingDirectory = "";
+            context.InvocationId = RunId;
+            context.Attempt = Attempt;
+            context.ChunkReceiptVersion = RcChunkReceipt.Version;
+            IDictionary Launch(int minutes)
+            {
+                offset = minutes;
+                clock.SetUtcNow(Started.AddMinutes(minutes));
+                var outcome = NightlyChunkRunner.Run(context, chunkWorld.Suite(), NightlyChunkWorld.Chunk(Chunk, Class));
+                outcome.Error.ShouldBeNull();
+                var receipt = outcome.Row!;
+                PsValue.Str(receipt["result"]).ShouldBe("pass");
+                var marker = JsonNode.Parse(File.ReadAllText(Path.Combine(run, Suite + "-" + Chunk + ".chunk-attempt.json")))!;
+                marker["outcome"]!.GetValue<string>().ShouldBe("passed");
+                receipt["launchId"] = marker["launchId"]!.GetValue<string>();
+                receipt["launchTrxDigest"] = marker["trxDigest"]!.GetValue<string>();
+                return receipt;
+            }
             if (variant == "incremental-stale-row")
             {
-                var first = RcIncrementalCut.Execute(options, [roster], run, _ => Receipt(Trx(run, "Passed")), "windows");
+                var first = RcIncrementalCut.Execute(options, [roster], run, _ => Launch(0), "windows");
                 first.Launched.ShouldBe([roster.Id], first.Refusal);
                 File.ReadLines(journal).Count().ShouldBe(1);
                 var oldJournal = File.ReadAllBytes(journal);
-                var current = Trx(run, "Passed", offset: 5);
-                BindResult(run, current, passed: true);
+                Launch(5);
                 File.ReadAllBytes(journal).ShouldBe(oldJournal, "the retained journal precedes the second generation");
-                return Plan(run);
+                var stale = Plan(run);
+                var repaired = RcIncrementalCut.Execute(options, [roster], run, _ => Launch(10), "windows");
+                repaired.Launched.ShouldBe([roster.Id], repaired.Refusal);
+                File.ReadLines(journal).Count().ShouldBe(2);
+                AssertCredit(Plan(run), "skip", "");
+                var reused = RcIncrementalCut.Execute(options, [roster], run, _ => throw new InvalidOperationException("duplicate launch"), "windows");
+                reused.AllGreen.ShouldBeTrue(reused.Refusal);
+                reused.Launched.ShouldBeEmpty();
+                return stale;
             }
 
             const string interrupted = "fixture stopped before Incremental journal append";
             var crash = Should.Throw<InvalidOperationException>(() => RcIncrementalCut.Execute(options, [roster], run, _ =>
             {
-                Trx(run, "Passed");
+                Launch(0);
                 throw new InvalidOperationException(interrupted);
             }, "windows"));
             crash.Message.ShouldBe(interrupted);
@@ -569,11 +645,10 @@ public sealed class QualificationRestartTests
             PlanResult? beforeAppend = null;
             var second = RcIncrementalCut.Execute(options, [roster], run, _ =>
             {
-                var current = Trx(run, "Passed", offset: 5);
-                BindResult(run, current, passed: true);
+                var receipt = Launch(5);
                 File.Exists(journal).ShouldBeFalse();
                 beforeAppend = Plan(run);
-                return Receipt(current);
+                return receipt;
             }, "windows");
             second.Launched.ShouldBe([roster.Id], second.Refusal);
             second.AllGreen.ShouldBeTrue(second.Refusal);
@@ -591,7 +666,7 @@ public sealed class QualificationRestartTests
                 File.WriteAllText(path, contents!.GetValue<string>());
                 File.SetLastWriteTimeUtc(path, mtime);
             }
-            return Path.Combine(Root, "run");
+            return Path.Combine(Root, golden["runDirectory"]?.GetValue<string>() ?? "run");
         }
 
         public PlanResult Plan(string? run, string? carry = null, bool impacted = false, string? oldSha = null, string? newSha = null, string? seed = null)

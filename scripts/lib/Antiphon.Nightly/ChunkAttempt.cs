@@ -54,7 +54,7 @@ namespace Antiphon.Nightly
                 {
                     var previous = ChunkEvidenceResolver.ParseJson(File.ReadAllText(path));
                     if (!Binds(previous, context.InvocationId, context.Sha, context.Attempt, suite, chunk, Path.GetFileName(trx))
-                        || ChunkEvidenceResolver.Time(previous, "finishedAt") == null && !Retired(previous, host, machine, boot))
+                        || !HasSeal(previous) && !Retired(previous, host, machine, boot))
                         throw new NightlyRefusal("chunk-writer-custody-unproven");
                 }
                 var baseline = Digest(trx);
@@ -112,6 +112,17 @@ namespace Antiphon.Nightly
                 && Get("trx") == trx && Guid.TryParseExact(Get("launchId"), "N", out _) && ChunkEvidenceResolver.Time(marker, "startedAt").HasValue
                 && marker.TryGetProperty("baselineDigest", out var baseline) && baseline.ValueKind == JsonValueKind.String
                 && (Get("baselineDigest").Length == 0 || ChunkEvidenceResolver.IsDigest(Get("baselineDigest")));
+        }
+
+        internal static bool HasSeal(JsonElement marker)
+        {
+            var start = ChunkEvidenceResolver.Time(marker, "startedAt");
+            var finish = ChunkEvidenceResolver.Time(marker, "finishedAt");
+            var outcome = ChunkEvidenceResolver.Text(marker, "outcome");
+            var digest = ChunkEvidenceResolver.Text(marker, "trxDigest");
+            return finish >= start && outcome is "passed" or "failed" or "timeout" or "incomplete"
+                && marker.TryGetProperty("trxDigest", out var field) && field.ValueKind == JsonValueKind.String
+                && (digest.Length == 0 || ChunkEvidenceResolver.IsDigest(digest));
         }
 
         private static bool Retired(JsonElement previous, NightlyHost host, string machine, string boot)
