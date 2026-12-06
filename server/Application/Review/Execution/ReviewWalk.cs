@@ -167,7 +167,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         (ReviewNodeExecution)Db.Entry(child).CurrentValues.ToObject();
 
     internal async Task<bool> SaveReviewerIfCurrentAsync(ReviewNodeExecution child, ReviewNodeExecution update,
-        ReviewerOutput? expected, decimal codexCharge, CancellationToken ct)
+        ReviewerOutput? expected, decimal codexCharge, bool reserveRetry, CancellationToken ct)
     {
         // A shutdown release saves the walk's tracker. Stage the receipt in a separate context
         // and mirror its committed values only after both the child and run delta are durable.
@@ -201,7 +201,26 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
                 || pending?.RetryReserved != expected?.RetryReserved)
                 return Reject();
 
-            ledger.Entry(stored).CurrentValues.SetValues(update);
+            var storedEntry = ledger.Entry(stored);
+            if (reserveRetry)
+            {
+                // Replace the whole pending output, including its attempt number and handle,
+                // only while it still contains the receipt this walker consumed.
+                var originalOutput = stored.OutputJson;
+                var originalStatus = stored.Status;
+                var reserved = await ledger.ReviewNodeExecutions.Where(row => row.Id == child.Id
+                    && row.Status == originalStatus && row.OutputJson == originalOutput)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.OutputJson, update.OutputJson), ct);
+                if (reserved != 1)
+                    return Reject();
+
+                var output = storedEntry.Property(row => row.OutputJson);
+                output.OriginalValue = update.OutputJson;
+                output.CurrentValue = update.OutputJson;
+                output.IsModified = false;
+            }
+
+            storedEntry.CurrentValues.SetValues(update);
             update = stored;
         }
 

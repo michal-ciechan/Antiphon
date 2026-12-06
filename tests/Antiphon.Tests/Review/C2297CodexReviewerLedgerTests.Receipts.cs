@@ -186,20 +186,11 @@ public sealed partial class C2297CodexReviewerLedgerTests
             _pr = host.Open(57, "Fixture change", "fixture-author", new string('a', 40), new string('b', 40), [], "");
             var settings = CodexSettings(Model, unpriced ? "different-model" : Model,
                 boundary ? "999999999999974999" : "0.40");
-            Cli = new RecordingCli(async (request, ct) =>
+            Cli = new RecordingCli(request =>
             {
                 var first = Interlocked.Increment(ref _invocations) == 1;
-                if (!first && malformedFirst)
-                {
-                    await using var db = new AppDbContext(_dbOptions);
-                    var run = await db.ReviewRuns.AsNoTracking().Include(run => run.Nodes).SingleAsync(ct);
-                    var child = Child(run);
-                    RetryHandleAtLaunch = ReviewWalk.Output<ReviewerOutput>(child)?.Handle;
-                    FirstChargeAtLaunch = (child.CostUsd, run.CostUsd);
-                }
-
                 var usage = boundary ? """{"input_tokens":1,"cached_input_tokens":1,"output_tokens":0}""" : first ? FirstUsage : SecondUsage;
-                return ParseCodex(request, CodexAnswer(first && malformedFirst ? "invalid ABF response" : ValidAnswer, usage));
+                return Task.FromResult(ParseCodex(request, CodexAnswer(first && malformedFirst ? "invalid ABF response" : ValidAnswer, usage)));
             });
             _runner = new CliReviewAgentRunner(Cli, new RecordingCheckout(), settings,
                 TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root);
@@ -317,8 +308,13 @@ public sealed partial class C2297CodexReviewerLedgerTests
         {
             public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
             {
-                if (request.Attempt == 2)
-                    Interlocked.Increment(ref fixture._retryRequests);
+                if (request.Attempt == 2 && Interlocked.Increment(ref fixture._retryRequests) == 1)
+                {
+                    var run = await fixture.ReadAsync(request.RunId, ct);
+                    var child = Child(run);
+                    fixture.RetryHandleAtLaunch = ReviewWalk.Output<ReviewerOutput>(child)?.Handle;
+                    fixture.FirstChargeAtLaunch = (child.CostUsd, run.CostUsd);
+                }
                 var result = await fixture._runner.RunAsync(request, ct);
                 if (result.Status == ReviewAgentStatus.Completed && fixture.OnCompletion is { } observe)
                     await observe(request, ct);

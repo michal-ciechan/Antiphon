@@ -434,10 +434,10 @@ internal sealed class CachingReviewAgentRunner(IReviewAgentRunner inner, ReviewM
             var usage = result.Usage;
             // The reviewer's own execution is the origin: the step's context belongs to the fan-out node.
             var origin = new ReviewModelCacheOrigin(context.RunId, request.NodeExecutionId, null, request.GroupKey, request.Iteration);
-            var entry = cache.Entry(key, ReviewModelCacheKey.ReviewerKind, JsonSerializer.Serialize(new Stored(result.Text), ReviewModelCache.Json),
+            var pendingEntry = cache.Entry(key, ReviewModelCacheKey.ReviewerKind, JsonSerializer.Serialize(new Stored(result.Text), ReviewModelCache.Json),
                 usage?.Provider, usage?.Model, usage?.Transport.ToString(), usage?.InputTokens ?? 0, usage?.OutputTokens ?? 0, usage?.CostUsd ?? 0m,
                 usage?.CostBasis, usage?.CliName, usage?.CliVersion, keyed.Manifest, origin);
-            acceptCacheEntry = () => context.Queue(entry, result.Text);
+            acceptCacheEntry = () => context.Queue(pendingEntry, result.Text);
         }
 
         return result with

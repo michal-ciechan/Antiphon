@@ -181,14 +181,14 @@ public static class ReviewReviewSteps
             if (!packs.TryGetValue(group.Key, out var pack))
             {
                 Complete(walk, child, ReviewNodeStatus.Failed, $"No context pack for group {group.Key}", null);
-                if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, previous, 0m, ct))
+                if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, previous, 0m, reserveRetry: false, ct))
                     return NodeResult.Poll("The reviewer attempt is no longer current.");
                 continue;
             }
 
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
-            if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, previous, 0m, ct))
+            if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, previous, 0m, reserveRetry: false, ct))
                 return NodeResult.Poll("The reviewer attempt is no longer current.");
             var expected = previous;
             var attempt = previous?.Attempts ?? 1;
@@ -258,7 +258,7 @@ public static class ReviewReviewSteps
                                 // The run lock makes consumption and reservation one conditional transition.
                                 // A walker that loses the old handle cannot launch a second paid retry.
                                 var retry = SetPending(CliReviewAgentRunner.ReserveRetryHandle(cliHandle), attempt, reserved: true);
-                                if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, expected, codexCharge, CancellationToken.None))
+                                if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, expected, codexCharge, reserveRetry: true, CancellationToken.None))
                                     return NodeResult.Poll("The reviewer attempt is no longer current.");
                                 child = walk.CopyReviewer(tracked);
                                 previous = expected = retry;
@@ -299,7 +299,7 @@ public static class ReviewReviewSteps
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
                 await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, saveToken);
 
-            if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, expected, codexCharge, saveToken))
+            if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, expected, codexCharge, reserveRetry: false, saveToken))
                 return NodeResult.Poll("The reviewer attempt is no longer current.");
             acceptCacheEntry?.Invoke();
             ct.ThrowIfCancellationRequested();

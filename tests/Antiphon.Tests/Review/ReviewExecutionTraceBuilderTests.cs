@@ -117,9 +117,7 @@ public sealed class ReviewExecutionTraceBuilderTests
                 await runner.Completion(started.Handle.ShouldNotBeNull()).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6));
                 var output = await store.ReadAsync(location, attempt, "output", CancellationToken.None);
                 var stream = await store.ReadAsync(location, attempt, ReviewArtifactParts.Transcript, CancellationToken.None);
-                var header = output.ShouldNotBeNull();
-                header.ShouldNotContain("Reported cost USD");
-                attempts.Add(new ReviewRetainedAttempt(attempt, null, header,
+                attempts.Add(new ReviewRetainedAttempt(attempt, null, output.ShouldNotBeNull(),
                     [new ReviewRetainedTranscript(ReviewArtifactParts.Transcript, stream.ShouldNotBeNull())]));
             }
 
@@ -130,6 +128,7 @@ public sealed class ReviewExecutionTraceBuilderTests
             calls.Select(span => TranscriptTraceAdapterTests.Attr(span, "gen_ai.usage.cost")).ShouldBe([0.013581, 0.003180]);
             calls.Select(span => TranscriptTraceAdapterTests.Attr(span, "antiphon.cost_usd")).ShouldBe([0.013581, 0.003180]);
             calls.Select(span => TranscriptTraceAdapterTests.Attr(span, "antiphon.cost_basis")).ShouldBe(["api-equivalent", "api-equivalent"]);
+            attempts.Select(attempt => attempt.Output).ShouldAllBe(output => !output!.Contains("Reported cost USD", StringComparison.Ordinal));
         }
         finally
         {
