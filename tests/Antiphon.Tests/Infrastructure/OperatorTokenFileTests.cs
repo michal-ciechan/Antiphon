@@ -93,32 +93,39 @@ public class OperatorTokenFileTests
     [Test]
     public void Existing_operator_file_has_a_byte_bound_and_requires_private_permissions()
     {
-        using var directory = new Antiphon.Tests.TestHelpers.TempDir();
-        var path = Path.Combine(directory.Path, "operator-token");
-        var token = OperatorTokenFile.ReadOrCreate(path);
-        File.WriteAllText(path, token.PadRight(4096), Encoding.ASCII);
-        RunnerHttpCredentials.Matches(token, RunnerHttpCredentials.Read(path)).ShouldBeTrue("exactly 4096 bytes may be trimmed");
-        File.AppendAllText(path, " ", Encoding.ASCII);
-        (OperatorTokenFile.ReadExisting(path) == null).ShouldBeTrue("4097 bytes are refused before trimming");
-        File.WriteAllText(path, token, Encoding.ASCII);
+        var directory = Directory.CreateTempSubdirectory("antiphon-operator-");
+        var path = Path.Combine(directory.FullName, "operator-token");
+        try
+        {
+            var token = OperatorTokenFile.ReadOrCreate(path);
+            File.WriteAllText(path, token.PadRight(4096), Encoding.ASCII);
+            RunnerHttpCredentials.Matches(token, RunnerHttpCredentials.Read(path)).ShouldBeTrue("exactly 4096 bytes may be trimmed");
+            File.AppendAllText(path, " ", Encoding.ASCII);
+            (OperatorTokenFile.ReadExisting(path) == null).ShouldBeTrue("4097 bytes are refused before trimming");
+            File.WriteAllText(path, token, Encoding.ASCII);
 
-        if (OperatingSystem.IsWindows())
-        {
-            var file = new FileInfo(path);
-            AssertOwnerOnly(path);
-            var acl = file.GetAccessControl();
-            var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
-            acl.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.ReadData, AccessControlType.Allow));
-            file.SetAccessControl(acl);
-            file.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
-                .Any(rule => rule.IdentityReference == everyone && rule.AccessControlType == AccessControlType.Allow).ShouldBeTrue();
+            if (OperatingSystem.IsWindows())
+            {
+                var file = new FileInfo(path);
+                AssertOwnerOnly(path);
+                var acl = file.GetAccessControl();
+                var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+                acl.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.ReadData, AccessControlType.Allow));
+                file.SetAccessControl(acl);
+                file.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                    .Any(rule => rule.IdentityReference == everyone && rule.AccessControlType == AccessControlType.Allow).ShouldBeTrue();
+            }
+            else
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+                File.GetUnixFileMode(path).HasFlag(UnixFileMode.GroupRead).ShouldBeTrue();
+            }
+            (RunnerHttpCredentials.Read(path) == null).ShouldBeTrue("the reader must refuse broader access on the opened file");
         }
-        else
+        finally
         {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
-            File.GetUnixFileMode(path).HasFlag(UnixFileMode.GroupRead).ShouldBeTrue();
+            directory.Delete(recursive: true);
         }
-        (RunnerHttpCredentials.Read(path) == null).ShouldBeTrue("the reader must refuse broader access on the opened file");
     }
 
     [Test]

@@ -247,7 +247,8 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
             if (variant == "symlink")
             {
                 try { File.CreateSymbolicLink(path, saved); }
-                catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+                catch (Exception ex) when (OperatingSystem.IsWindows()
+                    && (ex is UnauthorizedAccessException || (ex is IOException && (ex.HResult & 0xffff) == 1314)))
                 {
                     Skip.Test("Native Windows credential symlink creation requires symlink permission.");
                 }
