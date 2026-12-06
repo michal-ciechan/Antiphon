@@ -330,6 +330,9 @@ public sealed class CapabilityScriptTests
     private static void AssertRequest(string[] request, string requestLine, string? operatorToken)
     {
         request[0].StartsWith(requestLine + " HTTP/", StringComparison.Ordinal).ShouldBeTrue("wrong method or route");
+        request.Skip(1).Any(line => line.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase)
+            || line.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeFalse("capability administration must not send a second credential");
         var antiphonHeaders = request.Skip(1).Where(line => line.StartsWith("X-Antiphon-", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (operatorToken is null)
         {
@@ -351,6 +354,7 @@ public sealed class CapabilityScriptTests
         private readonly string _fakeCapabilityValue = NewCanary();
         public string Root => _workspace.Path;
         public string Store { get; }
+        private string FallbackBlob => Path.Combine(Store, "unused-fixture.dpapi");
         public string OperatorPath { get; }
         public string OperatorToken { get; } = NewCanary();
 
@@ -359,7 +363,7 @@ public sealed class CapabilityScriptTests
             Store = Directory.CreateDirectory(Path.Combine(Root, "store")).FullName;
             OperatorPath = Path.Combine(Root, "operator-file-" + Guid.NewGuid().ToString("N"));
             File.WriteAllText(OperatorPath, "  " + OperatorToken + Environment.NewLine);
-            File.WriteAllText(Path.Combine(Store, "unused-fixture.dpapi"), _fakeCapabilityValue);
+            File.WriteAllText(FallbackBlob, _fakeCapabilityValue);
         }
 
         public Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, params string[] args) =>
@@ -403,7 +407,7 @@ public sealed class CapabilityScriptTests
 
         public void AssertSafeOutput(BoardCommandRun.Result result, params string[] extra)
         {
-            (extra.Concat([OperatorToken, OperatorPath, _taskToken, _fakeCapabilityValue])
+            (extra.Concat([OperatorToken, OperatorPath, FallbackBlob, _taskToken, _fakeCapabilityValue])
                 .Any(value => result.All.Contains(value, StringComparison.OrdinalIgnoreCase)))
                 .ShouldBeFalse("CLI output must omit credential values and the operator file path");
         }

@@ -11,7 +11,8 @@ using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Serilog.Core;
+using Serilog.Events;
 using Shouldly;
 using TUnit.Core;
 
@@ -93,6 +94,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
     {
         using var client = factory.CreateClient();
         using var root = new TempDir();
+        var firstLog = factory.Logs.Entries.Count;
         var issued = await IssueAsync(client, root.Path);
         var sensitive = new[] { issued.Token, AgentTaskService.HashToken(issued.Token), await OperatorTokenAsync() };
 
@@ -111,6 +113,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
         AssertNoValues(revokeBody, sensitive);
         revokeBody.ShouldContain(issued.Name);
         revokeBody.ShouldContain("Warning");
+        AssertLogsOmit(firstLog, "DelegationCapabilityService", sensitive);
     }
 
     [Test]
@@ -163,7 +166,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
             TokenHash = AgentTaskService.HashToken(token),
         });
         await db.SaveChangesAsync();
-        (await AuthenticateAsync(token)).Task?.Id.ShouldBe(taskId);
+        ((await AuthenticateAsync(token)).Task?.Id).ShouldBe(taskId);
         var issued = await IssueAsync(client, root.Path, grantBoard.Id);
         await AssertDeniedMatrixAsync(client, root.Path, issued, token,
             otherBoard ? "other-board task token" : "same-board task token");
@@ -193,16 +196,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
             new StringContent("{", Encoding.UTF8, "application/json"));
         authorizedMalformed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        var logs = factory.Logs.Entries.Skip(firstLog).ToArray();
-        logs.Any(entry => entry.Category.EndsWith("ExceptionMiddleware", StringComparison.Ordinal)
-            && entry.Level == LogLevel.Warning).ShouldBeTrue("the fixture captured the refusal diagnostic");
-        foreach (var entry in logs)
-        {
-            AssertNoValues(entry.Message, sensitive);
-            AssertNoValues(entry.Exception?.ToString() ?? "", sensitive);
-            foreach (var value in entry.Properties.Values)
-                AssertNoValues(value?.ToString() ?? "", sensitive);
-        }
+        AssertLogsOmit(firstLog, "ExceptionMiddleware", sensitive, expectedStatus: 403);
         await AssertUnchangedAsync(before);
     }
 
@@ -269,7 +263,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
     private static async Task AssertRefusalAsync(HttpResponseMessage response, string scenario, params string[] sensitive)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, scenario);
-        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
         var body = await response.Content.ReadAsStringAsync();
         AssertNoValues(body, sensitive);
         using var json = JsonDocument.Parse(body);
@@ -319,7 +313,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var issued = ReadIssued(json.RootElement);
-        response.Headers.Location?.OriginalString.ShouldBe($"{Collection}/{issued.Id:D}");
+        (response.Headers.Location?.OriginalString).ShouldBe($"{Collection}/{issued.Id:D}");
         (json.RootElement.GetProperty("storePath").GetString() ?? "")
             .EndsWith(issued.Name + ".dpapi", StringComparison.Ordinal).ShouldBeTrue();
         return issued;
@@ -345,6 +339,25 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
         if (taskToken is not null)
             request.Headers.Add(TaskHeader, taskToken);
         return await client.SendAsync(request);
+    }
+
+    private void AssertLogsOmit(int firstLog, string source, string[] sensitive, int? expectedStatus = null)
+    {
+        var logs = factory.Logs.Entries.Skip(firstLog).ToArray();
+        logs.Any(entry => entry.Properties.TryGetValue("SourceContext", out var context)
+            && context is ScalarValue { Value: string name }
+            && name.EndsWith(source, StringComparison.Ordinal)
+            && (expectedStatus is null || (entry.Level == LogEventLevel.Warning
+                && entry.Properties.TryGetValue("StatusCode", out var status)
+                && status is ScalarValue { Value: int code } && code == expectedStatus)))
+            .ShouldBeTrue("the fixture captured the capability diagnostic");
+        foreach (var entry in logs)
+        {
+            AssertNoValues(entry.RenderMessage(), sensitive);
+            AssertNoValues(entry.Exception?.ToString() ?? "", sensitive);
+            foreach (var value in entry.Properties.Values)
+                AssertNoValues(value.ToString(), sensitive);
+        }
     }
 
     private async Task<(string Credentials, string Audit)> SnapshotAsync()
@@ -414,7 +427,14 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
 
 public sealed class CapabilityApiWebAppFactory : AntiphonWebAppFactory
 {
-    internal CapturingLoggerProvider Logs { get; } = new();
+    internal CapabilityLogSink Logs { get; } = new();
 
-    protected override void ApplyTestOverrides(IServiceCollection services) => services.AddSingleton<ILoggerProvider>(Logs);
+    protected override void ApplyTestOverrides(IServiceCollection services) => services.AddSingleton<ILogEventSink>(Logs);
+}
+
+internal sealed class CapabilityLogSink : ILogEventSink
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<LogEvent> _entries = new();
+    public IReadOnlyList<LogEvent> Entries => _entries.ToArray();
+    public void Emit(LogEvent logEvent) => _entries.Enqueue(logEvent);
 }
