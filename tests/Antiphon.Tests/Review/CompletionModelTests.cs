@@ -445,6 +445,62 @@ public class CompletionModelTests
     }
 
     [Test]
+    [Arguments("[]", 0, 0)]
+    [Arguments("42", 0, 0)]
+    [Arguments("{}", 0, 0)]
+    [Arguments("""{"model":"billed-scorer","usage":{"prompt_tokens":12,"completion_tokens":8}}""", 12, 8)]
+    [Arguments(null, 0, 0)]
+    public async Task Scorer_http_failure_preserves_reported_billing_once_through_fallback(
+        string? responseBody, int inputTokens, int outputTokens)
+    {
+        const string answer = """{"answers":[{"name":"risk","value":"yes","p":0.8}]}""";
+        var handler = new Handler(request =>
+        {
+            if (request.RequestUri!.Host == "fallback.example")
+            {
+                var fallback = Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+                {
+                    choices = new[] { new { message = new { content = answer } } },
+                }));
+                fallback.Headers.Add(OpenAiChatCompletionModel.CostHeader, "0.001");
+                return fallback;
+            }
+
+            if (responseBody is null)
+                throw new HttpRequestException("No HTTP response");
+            var response = Json(HttpStatusCode.OK, responseBody);
+            response.Headers.Add(OpenAiChatCompletionModel.CostHeader, "0.0042");
+            return response;
+        });
+        using var http = new HttpClient(handler);
+        var settings = new ReviewDecisionSettings();
+        foreach (var provider in new[] { "primary", "fallback" })
+            settings.Providers[provider] = new()
+            {
+                Dialect = ReviewCompletionDialects.OpenAiChat, BaseUrl = $"https://{provider}.example",
+                ApiKey = "test-key", Model = "test-model",
+            };
+        settings.Chains["score"] = [new() { Provider = "primary" }, new() { Provider = "fallback" }];
+        var options = Options.Create(settings);
+        var chain = new DecisionChain([new ChatDecisionModel(http, options)], options, TimeProvider.System,
+            NullLogger<DecisionChain>.Instance);
+        var request = new DecisionRequest("state", [DecisionQuestion.Noul("risk", "Risk?")]);
+
+        var result = await chain.DecideAsync("score", request, CancellationToken.None);
+
+        var primaryCost = responseBody is null ? 0m : 0.0042m;
+        result.CostUsd.ShouldBe(primaryCost + 0.001m, "the scorer records each response's reported cost once");
+        result.Calls.Select(call => (call.Provider, call.Outcome, call.InputTokens, call.OutputTokens, call.CostUsd))
+            .ShouldBe([
+                ("primary", responseBody is null ? "unavailable" : "schema-failure", (long)inputTokens, (long)outputTokens, primaryCost),
+                ("fallback", "ok", 0L, 0L, 0.001m),
+            ]);
+        if (inputTokens > 0)
+            result.Calls[0].ResolvedModel.ShouldBe("billed-scorer");
+        result.Answers["risk"].ServedBy!.Provider.ShouldBe("fallback");
+    }
+
+    [Test]
     public async Task A_delegate_seat_answers_in_a_read_only_low_task_and_is_cancelled_at_its_deadline()
     {
         var gateway = new ReviewDelegationRunnerApiTests.ScriptedTaskGateway();

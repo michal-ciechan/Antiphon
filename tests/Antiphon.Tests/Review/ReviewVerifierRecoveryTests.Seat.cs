@@ -77,8 +77,14 @@ public sealed partial class ReviewVerifierRecoveryTests
             (task.Status, task.Workspace).ShouldBe((AgentTaskStatus.Queued, WorkspaceMode.ReadOnly));
             task.Goal.ShouldContain($"request verify-{id:N}-1");
 
-            var fault = new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<SessionQueuedMessage>()
-                .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == task.Id));
+            var attemptedInsert = false;
+            var fault = new ThrowOnceSaveInterceptor(when: db =>
+            {
+                var matching = db.ChangeTracker.Entries<SessionQueuedMessage>()
+                    .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == task.Id);
+                attemptedInsert |= matching;
+                return matching;
+            });
             var options = new BridgeQueueHarness.HarnessOptions
             {
                 AlwaysOn = false,
@@ -91,12 +97,10 @@ public sealed partial class ReviewVerifierRecoveryTests
             var harness = await BridgeQueueHarness.CreateAsync(options);
             await BridgeQueueHarness.TempRootCleanup.FinishAsync(harness.TempRoot, preserveDatabase: false, async () =>
             {
-                DispatchBriefEnsureRequest ensure;
-                Guid messageId;
+                DateTime startedAt;
                 await using (harness)
                 {
-                    await harness.MarkWorkingAsync();
-                    var startedAt = await observer.AgentSessions.Where(session => session.Id == harness.SessionId)
+                    startedAt = await observer.AgentSessions.Where(session => session.Id == harness.SessionId)
                         .Select(session => session.StartedAt).SingleAsync(ct);
                     // Supply the seat selection boundary. The producer, durable task, queue and
                     // transcript confirmation are the production services around the fake TUI.
@@ -105,33 +109,26 @@ public sealed partial class ReviewVerifierRecoveryTests
                             .SetProperty(row => row.AgentSessionId, harness.SessionId)
                             .SetProperty(row => row.Status, AgentTaskStatus.Dispatched)
                             .SetProperty(row => row.DispatchedAt, startedAt), ct)).ShouldBe(1);
-                    ensure = new(task.Id, task.Attempt, harness.SessionId, startedAt, startedAt);
-
-                    var exception = await Should.ThrowAsync<InvalidOperationException>(() => harness.Queue.EnsureDispatchBriefAsync(ensure, ct));
-                    exception.Message.ShouldBe("ThrowOnceSaveInterceptor: SavingChangesAsync");
-                    (await observer.SessionQueuedMessages.AnyAsync(row => row.ExecutionTaskId == task.Id, ct)).ShouldBeFalse();
+                    await ResumeSeatBriefAsync(harness, startedAt, ct);
+                    attemptedInsert.ShouldBeTrue("production recovery reached the injected insert fault");
                     harness.Adapter.SubmittedBodies.ShouldBeEmpty();
-
-                    var queued = await harness.Queue.EnsureDispatchBriefAsync(ensure, ct);
-                    queued.Inserted.ShouldBeTrue();
-                    messageId = queued.MessageId.ShouldNotBeNull();
-                    harness.Adapter.SubmittedBodies.ShouldBeEmpty();
-                    (await observer.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.Id == messageId, ct))
-                        .Status.ShouldBe(QueuedMessageStatus.Pending);
                 }
 
+                (await observer.SessionQueuedMessages.CountAsync(row => row.AgentSessionId == harness.SessionId, ct))
+                    .ShouldBe(0, "restart begins with durable assignment and no queue rows");
                 await using var recovered = await BridgeQueueHarness.CreateAsync(options with
                 {
                     AttachSessionId = harness.SessionId, AttachAgentId = harness.AgentId, PreserveDatabaseOnDispose = false,
+                    ConfigureDbContext = null,
                 });
-                var existing = await recovered.Queue.EnsureDispatchBriefAsync(ensure, ct);
-                existing.Inserted.ShouldBeFalse();
-                existing.MessageId.ShouldBe(messageId);
-                await recovered.MarkIdleAsync();
-                await recovered.Queue.FlushIfIdleAsync(recovered.SessionId, ct);
+                await ResumeSeatBriefAsync(recovered, startedAt, ct);
+                await ResumeSeatBriefAsync(recovered, startedAt, ct);
 
-                var receipt = await observer.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == task.Id, ct);
-                (receipt.Id, receipt.DeliveryVerdict, receipt.DeliveryAttempts).ShouldBe((messageId, DeliveryVerdict.Delivered, 1));
+                var receipts = await observer.SessionQueuedMessages.AsNoTracking()
+                    .Where(row => row.ExecutionTaskId == task.Id).ToListAsync(ct);
+                var receipt = receipts.ShouldHaveSingleItem("production recovery rebuilds the brief from the durable assignment");
+                (receipt.DeliveryVerdict, receipt.DeliveryAttempts).ShouldBe((DeliveryVerdict.Delivered, 1));
+                recovered.Adapter.SubmittedBodies.ShouldHaveSingleItem();
                 var prompt = await observer.TranscriptEntries.AsNoTracking()
                     .SingleAsync(entry => entry.AgentSessionId == recovered.SessionId && entry.Kind == TranscriptKinds.UserPrompt, ct);
                 var marker = DelegationReportFormatter.TaskMarker(task.Id);
@@ -192,6 +189,14 @@ public sealed partial class ReviewVerifierRecoveryTests
                 catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
             }
         }
+    }
+
+    private static async Task ResumeSeatBriefAsync(BridgeQueueHarness harness, DateTime startedAt, CancellationToken ct)
+    {
+        harness.Runtime.SetTestAcceptedStartedAt(harness.SessionId, startedAt);
+        await using var scope = harness.Provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
+            .ResumeInterruptedLaunchAsync(harness.SessionId, harness.AgentId, ct);
     }
 
     private static async Task<AgentTask> WaitForSeatTaskAsync(AppDbContext db, Guid runId, Task pass, CancellationToken ct)

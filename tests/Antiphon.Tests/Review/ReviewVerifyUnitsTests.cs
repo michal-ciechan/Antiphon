@@ -169,6 +169,29 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    [Arguments(" @abf 1 decision-response/2.0\n", false)]
+    [Arguments("\t@abf 1 decision-response/2.0\n", false)]
+    [Arguments(" \uFEFF @abf 1 decision-response/2.0\n", false)]
+    [Arguments(" @ABF 1 DECISION-RESPONSE/2.0\n", false)]
+    [Arguments("Here is the answer:\n @abf 1 decision-response/2.0\n", false)]
+    [Arguments("@abf 1 decision-response/2.x\n", false)]
+    [Arguments("", true)]
+    public async Task Explicit_malformed_abf_declaration_cannot_be_repaired_as_headerless(string declaration, bool headerless)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: ["cheap", "strong"]);
+        var kept = Readable.Replace("value: 0.1", "value: 0.9");
+        var body = Readable[(ResponseHeader.IndexOf('\n') + 1)..];
+        var invocations = ScriptVerifier(world, declaration + body, kept);
+
+        var result = await RunVerifierWitnessAsync(world);
+
+        result.Output.ShouldBeOfType<VerifyOutput>().Decisions!.Single().Outcome.ShouldBe(headerless ? "dropped" : "kept");
+        invocations.Select(call => call.Options.ProviderId).ShouldBe(headerless ? ["cheap"] : ["cheap", "strong"]);
+        if (!headerless)
+            AssertVerifierAccounting(result, "strong", "ok");
+    }
+
+    [Test]
     public async Task Exhausted_verifier_keeps_scorer_spend_in_order_without_borrowing_identity()
     {
         var decisions = new ScriptedDecisions().Yes("unit_0", 0.95).Yes("unit_1", 0.1).Yes("unit_2", 0.5).Yes("unit_3", 0.8);

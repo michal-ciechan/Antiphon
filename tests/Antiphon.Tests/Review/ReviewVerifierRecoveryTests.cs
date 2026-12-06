@@ -83,6 +83,74 @@ public sealed partial class ReviewVerifierRecoveryTests
     }
 
     [Test]
+    [Arguments(300, 90, 100, 240)]
+    [Arguments(60, 30, 40, 20)]
+    public async Task Verify_does_not_start_a_fallback_that_cannot_fit_the_lease(
+        int leaseSeconds, int primarySeconds, int primaryTimeout, int fallbackTimeout, CancellationToken ct)
+    {
+        var start = DateTimeOffset.UtcNow;
+        var clock = new FakeTimeProvider(start);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var primaryWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fallbackCalls = 0;
+        var fallback = new ScriptedCompletions();
+        var model = new ScriptedCompletions
+        {
+            Prompted = async (request, options, token) =>
+            {
+                if (options.ProviderId == "primary")
+                {
+                    var delay = Task.Delay(TimeSpan.FromSeconds(primarySeconds), clock, token);
+                    primaryWaiting.TrySetResult();
+                    await delay;
+                    return Malformed(options);
+                }
+
+                Interlocked.Increment(ref fallbackCalls);
+                return await fallback.CompleteAsync(request, options, token);
+            },
+        };
+        var settings = CompletionSettings("scripted");
+        settings.Value.Providers["primary"].TimeoutSeconds = primaryTimeout;
+        settings.Value.Providers["fallback"].TimeoutSeconds = fallbackTimeout;
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var services = CreateServices(schema.ConnectionString, clock, model, settings, configure: collection =>
+            collection.AddSingleton(Options.Create(new ReviewExecutorSettings { LeaseSeconds = leaseSeconds })));
+        var id = await QueueAsync(services, clock, ct);
+        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(services);
+        using var second = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(services);
+        var pass = executor.RunPendingAsync(stopping.Token);
+        try
+        {
+            await primaryWaiting.Task.WaitAsync(ct);
+            (await second.RunPendingAsync(ct)).ShouldBe(0, "a second executor cannot claim the active lease");
+            clock.Advance(TimeSpan.FromSeconds(primarySeconds));
+            (await pass).ShouldBe(1);
+        }
+        finally
+        {
+            if (!pass.IsCompleted)
+            {
+                await stopping.CancelAsync();
+                await Should.ThrowAsync<OperationCanceledException>(() => pass);
+            }
+        }
+
+        fallbackCalls.ShouldBe(0, "the next provider's timeout exceeds the usable lease budget");
+        clock.Advance(TimeSpan.FromSeconds(leaseSeconds - primarySeconds));
+        (await second.RunPendingAsync(ct)).ShouldBe(0, "the first executor already settled Verify");
+        var completed = await ReadAsync(services, id, ct);
+        var node = completed.Nodes.Single(n => n.NodeId == Verify);
+        node.Status.ShouldBe(ReviewNodeStatus.FailedContinued);
+        node.Summary.ShouldNotBeNull().ShouldContain("deadline");
+        node.CompletedAt.ShouldNotBeNull().ShouldBeLessThan(start.UtcDateTime.AddSeconds(leaseSeconds));
+        node.Provider.ShouldBeNull();
+        completed.CostUsd.ShouldBe(0.0042m);
+        NodeDecisionFields.ReadCalls(node).Calls.Select(c => (c.Provider, c.CostUsd))
+            .ShouldBe([("primary", 0.0042m)]);
+    }
+
+    [Test]
     public async Task Verify_exhausts_before_the_lease_when_individually_valid_attempts_take_too_long(CancellationToken ct)
     {
         var start = DateTimeOffset.UtcNow;
@@ -109,7 +177,9 @@ public sealed partial class ReviewVerifierRecoveryTests
             },
         };
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var services = CreateServices(schema.ConnectionString, clock, model);
+        var settings = CompletionSettings("scripted");
+        settings.Value.Providers["fallback"].TimeoutSeconds = 180;
+        await using var services = CreateServices(schema.ConnectionString, clock, model, settings);
         var id = await QueueAsync(services, clock, ct);
         using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(services);
         var pass = executor.RunPendingAsync(stopping.Token);
@@ -144,29 +214,47 @@ public sealed partial class ReviewVerifierRecoveryTests
     }
 
     [Test]
-    [Arguments("", "stop")]
-    [Arguments("truncated", "length")]
-    public async Task Production_chat_schema_failure_contributes_to_the_persisted_run_total(string text, string finish, CancellationToken ct)
+    [Arguments(null, "", "stop", null, true)]
+    [Arguments(null, "truncated", "length", null, true)]
+    [Arguments("[]", null, null, null, false)]
+    [Arguments("42", null, null, null, false)]
+    [Arguments("{}", null, null, null, false)]
+    [Arguments(null, "partial-abf", "content_filter", null, true)]
+    [Arguments(null, "partial-abf", "refusal", null, true)]
+    [Arguments(null, "partial-abf", "safety", null, true)]
+    [Arguments(null, "partial-abf", "stop", "declined", true)]
+    public async Task Production_chat_schema_failure_contributes_to_the_persisted_run_total(
+        string? rawBody, string? text, string? finish, string? refusal, bool hasUsage, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        using var http = new HttpClient(new BilledChatHandler(text, finish));
+        var handler = new BilledChatHandler();
+        using var http = new HttpClient(handler);
         var settings = CompletionSettings(ReviewCompletionDialects.OpenAiChat);
         await using var services = CreateServices(schema.ConnectionString, clock, new ScriptedCompletions(), settings,
             new OpenAiChatCompletionModel(http, settings));
         var id = await QueueAsync(services, clock, ct);
+        if (text == "partial-abf")
+            text = $"@abf 1 decision-response/1.0\n=== response verify-{id:N}-1\n=== answer facts_c1\nvalue: 0.1\n=== end";
+        handler.Body = rawBody ?? JsonSerializer.Serialize(new
+        {
+            model = "billed-model",
+            choices = new[] { new { message = new { content = text, refusal }, finish_reason = finish } },
+            usage = new { prompt_tokens = 1200, completion_tokens = 80 },
+        });
         using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(services);
 
         (await executor.RunPendingAsync(ct)).ShouldBe(1);
 
         var completed = await ReadAsync(services, id, ct);
-        completed.CostUsd.ShouldBe(0.0052m);
         var node = completed.Nodes.Single(n => n.NodeId == Verify);
         node.Status.ShouldBe(ReviewNodeStatus.Succeeded, node.Summary);
+        node.Provider.ShouldBe("fallback", "a provider-declared filter or refusal invalidates even readable ABF");
+        completed.CostUsd.ShouldBe(0.0052m, "the billed failure and accepted fallback both contribute exactly once");
         var calls = NodeDecisionFields.ReadCalls(node).Calls;
         calls.Select(c => (c.Provider, c.Outcome, c.CostUsd)).ShouldBe(
             [("primary", "SchemaFailure", 0.0042m), ("fallback", "ok", 0.001m)]);
-        (node.InputTokens, node.OutputTokens).ShouldBe((1700L, 130L));
+        (node.InputTokens, node.OutputTokens).ShouldBe(hasUsage ? (1700L, 130L) : (500L, 50L));
     }
 
     private static CompletionResult Malformed(CompletionOptions options) =>
@@ -264,18 +352,15 @@ public sealed partial class ReviewVerifierRecoveryTests
         return await db.ReviewRuns.AsNoTracking().Include(run => run.Nodes).SingleAsync(run => run.Id == id, ct);
     }
 
-    private sealed class BilledChatHandler(string text, string finish) : HttpMessageHandler
+    private sealed class BilledChatHandler : HttpMessageHandler
     {
+        public string Body { get; set; } = "";
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new
-                {
-                    model = "billed-model",
-                    choices = new[] { new { message = new { content = text }, finish_reason = finish } },
-                    usage = new { prompt_tokens = 1200, completion_tokens = 80 },
-                }), Encoding.UTF8, "application/json"),
+                Content = new StringContent(Body, Encoding.UTF8, "application/json"),
             };
             response.Headers.Add(OpenAiChatCompletionModel.CostHeader, "0.0042");
             return Task.FromResult(response);
