@@ -207,7 +207,7 @@ public sealed class C0824PublishedBranchDeletionTests
         db.AgentTaskLandings.Add(op);
         await db.SaveChangesAsync(ct);
 
-        var found = await PublishedBranchDeletionDependents.FindAsync(db, op, ct);
+        var found = await PublishedBranchDeletionDependents.FindAsync(new PublishedBranchDeletionDependentsStore(db), op, ct);
         if (row == "terminal-dependent-does-not-block")
             found.ShouldBeNull("a terminal dependent never blocks (liveness control)");
         else

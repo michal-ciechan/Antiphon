@@ -923,6 +923,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<RunnerWorktreeRetentionService>();
         builder.Services.AddScoped<RunnerWorktreeRetentionJob>();
         builder.Services.AddScoped<IRunnerBranchRefs, PhoneHomeRunnerBranchRefs>();
+        builder.Services.AddScoped<IPublishedBranchDeletionDependentsStore, PublishedBranchDeletionDependentsStore>();
         builder.Services.AddScoped<PublishedBranchDeletionService>();
         builder.Services.AddScoped<PublishedBranchDeletionJob>();
         builder.Services.AddScoped<DesktopLegacyReleasePolicyService>();

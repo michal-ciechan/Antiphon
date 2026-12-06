@@ -79,7 +79,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
                     ? LandBranchDeletionState.Kept : LandBranchDeletionState.Deferred, decision.Reason, null, dryRun, ct));
                 continue;
             }
-            var dependent = await PublishedBranchDeletionDependents.FindAsync(db, op, ct);
+            var dependent = await PublishedBranchDeletionDependents.FindAsync(new PublishedBranchDeletionDependentsStore(db), op, ct);
             if (dependent is not null)
             {
                 rows.Add(await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open",
@@ -149,7 +149,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
 
         // Review 370083f1 A-2: the dependents and the card rule are read again under the lease, immediately before the
         // intent, because the runner step can take minutes. Deleting runner refs that are still published loses nothing.
-        if (await PublishedBranchDeletionDependents.FindAsync(db, op, ct) is { } late)
+        if (await PublishedBranchDeletionDependents.FindAsync(new PublishedBranchDeletionDependentsStore(db), op, ct) is { } late)
             return await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open", $"{late.Term}: {late.TaskId}", false, ct);
 
         // D-1: the intent is durable before the push, so a restart can tell its own delete from a stranger's.
