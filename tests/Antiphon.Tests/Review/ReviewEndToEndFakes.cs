@@ -97,6 +97,7 @@ public sealed class ScriptedCodeHost : ICodeHost
     {
         var pr = Of(target);
         ChangedFileListings.AddOrUpdate(pr.Number, 1, (_, count) => count + 1);
+        pr.ChangedFileReadHeads.Value?.Add(range.HeadSha);
         if (ListChangedFilesFailure?.Invoke(pr.Number) is { } failure)
             throw failure;
         lock (pr)
@@ -458,6 +459,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<(string HeadSha, string Method)> Merges { get; } = [];
     public bool IsDraft { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public AsyncLocal<List<string>?> ChangedFileReadHeads { get; } = new();
     public List<string> Labels { get; } = [];
     public List<string> ConversationReplies { get; } = [];
     public List<(string CommentId, string Reaction)> Reactions { get; } = [];

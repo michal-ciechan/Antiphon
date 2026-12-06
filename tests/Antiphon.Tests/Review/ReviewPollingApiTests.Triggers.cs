@@ -169,12 +169,16 @@ public partial class ReviewPollingApiTests
         int number, bool firing, bool sameHead) =>
         WithDebouncedRunAsync(number, async (client, id, poller, actions, _, clock, pr, ct) =>
         {
+            factory.Decisions.Yes("still_present_f1", 0.9);
             var firstHead = new string('d', 40);
             pr.Push(firstHead, FixFiles, FixDiff);
             var captured = await factory.Host.GetPullRequestAsync(
                 new CodeHostTarget(ReviewCodeHostSettings.DefaultGitHubHostId, ReviewHost.GitHub, Repo, number), ct);
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Observe the worker's intake reads independently of the hosted workflow executor's reads.
+            var refreshedHeads = new List<string>();
+            pr.ChangedFileReadHeads.Value = refreshedHeads;
             var worker = poller.QueueRefresh(Guid.Parse(id), firstHead, 10, fromEvent: false, async token =>
             {
                 entered.TrySetResult();
@@ -183,7 +187,9 @@ public partial class ReviewPollingApiTests
                 var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider,
                     new ReviewViewer(ReviewPoller.PollerActor, null, []));
                 await service.RefreshAsync(Guid.Parse(id), null, token, fresh: captured);
-            }).ShouldNotBeNull();
+            });
+            pr.ChangedFileReadHeads.Value = null;
+            var completion = worker.ShouldNotBeNull();
 
             (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(10));
             try
@@ -199,7 +205,8 @@ public partial class ReviewPollingApiTests
                 var pass = await actions.PollFallbackAsync(new ReviewPollingRepo { Repo = Repo }, ct);
                 pass.Error.ShouldBeNull();
                 pass.RunsRefreshed.ShouldBe(1);
-                (await HeadsAsync()).ShouldBe([HeadSha], "the poll must leave the overdue refresh with the existing worker");
+                if (firing)
+                    refreshedHeads.ShouldBeEmpty("the overdue refresh cannot run ahead of the firing request");
             }
             finally
             {
@@ -207,18 +214,15 @@ public partial class ReviewPollingApiTests
             }
             if (!firing)
                 clock.Advance(TimeSpan.FromSeconds(10));
-            await worker.WaitAsync(ct);
+            await completion.WaitAsync(ct);
 
-            string[] expected = sameHead ? [HeadSha, firstHead]
-                : firing ? [HeadSha, firstHead, FixedHeadSha] : [HeadSha, FixedHeadSha];
-            (await HeadsAsync()).ShouldBe(expected, "the overdue head must refresh exactly once without another poll");
+            string[] expected = sameHead ? [firstHead] : firing ? [firstHead, FixedHeadSha] : [FixedHeadSha];
+            refreshedHeads.ShouldBe(expected, "the worker must refresh the overdue head exactly once without another poll");
             entered.Task.IsCompleted.ShouldBe(firing);
-
-            async Task<string?[]> HeadsAsync()
+            if (sameHead)
             {
-                var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", ct);
-                return run.GetProperty("iterations").EnumerateArray().OrderBy(i => i.GetProperty("iteration").GetInt32())
-                    .Select(i => i.GetProperty("headSha").GetString()).ToArray();
+                var run = await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
+                Iteration(run, 2).GetProperty("headSha").GetString().ShouldBe(firstHead);
             }
         });
 
