@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -15,9 +13,12 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// CARD-0822. Reads the covered stores into a plain snapshot. Occupancy is carried and not rendered.
 /// <see cref="ReadPipelinePolicy"/> reads the same stores as the CARD-0881 effective-settings read (GET /api/agent-tasks/pipeline?projectId=); occupancy stays out of the file.
+/// CARD-1729 Phase 9: the hold, pin and card-label reads go through <see cref="IOrchestratorInstructionsSnapshotStore"/>
+/// and the runner catalogue's occupancy through the scope's <see cref="ISessionRunnerCatalogueStore"/>.
 /// </summary>
 public sealed class OrchestratorInstructionsSnapshotBuilder(
-    AppDbContext db,
+    IOrchestratorInstructionsSnapshotStore store,
+    ISessionRunnerCatalogueStore catalogue,
     IOptions<DelegationSettings> settings,
     HostBudgetService budgets,
     DispatchConcurrencySettingsService concurrency,
@@ -112,7 +113,7 @@ public sealed class OrchestratorInstructionsSnapshotBuilder(
             return [];
 
         var entries = await SessionRunnerCatalogue.ListAsync(
-            directory, new SessionRunnerCatalogueStore(db), _settings, services.GetService<RemoteWorkspacePreparer>(), ct);
+            directory, catalogue, _settings, services.GetService<RemoteWorkspacePreparer>(), ct);
         if (entries.Any(entry => entry.UnavailableReason == "catalogue_read_failed"))
             throw new InvalidOperationException("Runner catalogue read failed.");
 
@@ -174,11 +175,7 @@ public sealed class OrchestratorInstructionsSnapshotBuilder(
 
     private async Task<IReadOnlyList<HoldInstructionRow>> ReadHoldsAsync(DateTime now, CancellationToken ct)
     {
-        var rows = await db.ModelAvailabilityHolds.AsNoTracking()
-            .Where(hold => hold.ClearedAt == null && (hold.DisabledUntil == null || hold.DisabledUntil > now))
-            .OrderByDescending(hold => hold.HitAt)
-            .ThenBy(hold => hold.ModelAlias)
-            .ToListAsync(ct);
+        var rows = await store.ListActiveHoldsAsync(now, ct);
         return rows.Select(hold => new HoldInstructionRow(
             hold.Kind.ToString(),
             hold.ModelAlias,
@@ -236,17 +233,11 @@ public sealed class OrchestratorInstructionsSnapshotBuilder(
 
     private async Task<IReadOnlyList<PinInstructionRow>> ReadPinsAsync(DateTime now, CancellationToken ct)
     {
-        var pins = await db.RoutingPins.AsNoTracking()
-            .Where(pin => pin.ClearedAt == null && (pin.NotAfter == null || pin.NotAfter > now))
-            .ToListAsync(ct);
+        var pins = await store.ListActivePinsAsync(now, ct);
         var cardIds = pins.Where(pin => pin.CardId is not null).Select(pin => pin.CardId!.Value).Distinct().ToArray();
         var cards = cardIds.Length == 0
             ? []
-            : await (
-                from card in db.Cards.AsNoTracking()
-                join board in db.Boards.AsNoTracking() on card.BoardId equals board.Id
-                where cardIds.Contains(card.Id)
-                select new { card.Id, card.Identifier, Board = board.Name }).ToListAsync(ct);
+            : await store.ListCardLabelsAsync(cardIds, ct);
         var byCard = cards.ToDictionary(card => card.Id);
 
         return pins.Select(pin =>
