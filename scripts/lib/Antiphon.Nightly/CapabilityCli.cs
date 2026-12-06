@@ -106,10 +106,14 @@ namespace Antiphon.Nightly
     public static class CapabilityCli
     {
         private const string Collection = "/api/delegation-capabilities";
-        private const string MissingCredential = "Operator credential file is missing or unreadable. Set ANTIPHON_OPERATOR_TOKEN_FILE to the owner-only file for this server.";
+        private const string MissingCredential = "Operator credential file is unavailable or unsafe. Set ANTIPHON_OPERATOR_TOKEN_FILE to the absolute local path of the owner-private file for this server (4 KiB maximum).";
         private const string RefusedCredential = "Operator credential was refused. Verify ANTIPHON_API and refresh the operator credential file from the server.";
         private const string CheckGrant = "Check the grant with capability list before retrying.";
         private const string RecoverBearer = "Check the grant with capability list, then rotate or revoke it to recover.";
+        private const string StoreCollision = "Capability name collides with an installed DPAPI filename.";
+
+        private sealed record Grant(string Id, string Name, string[] Roots, bool Revoked, bool Rotated);
+        private sealed record Reply(JsonElement Payload, string Location);
 
         /// <summary>
         /// Runs the verb: the lines on host.Out; exit 0, or 1 after one line on host.Error. protect seals a token for the store
@@ -128,80 +132,79 @@ namespace Antiphon.Nightly
             var headers = new Dictionary<string, string>(StringComparer.Ordinal);
             if (options.Verb != "list")
             {
-                string token;
-                try
-                {
-                    token = OperatorApi.ReadToken(files, operatorTokenPath, out _);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
-                    or System.Security.SecurityException)
-                {
-                    return BoardCli.Refuse(host, MissingCredential);
-                }
-
-                if (token == null || token.Any(ch => ch < '!' || ch > '~'))
+                var token = OperatorApi.ReadPrivateToken(operatorTokenPath);
+                if (token == null)
                     return BoardCli.Refuse(host, MissingCredential);
                 headers[OperatorApi.OperatorTokenHeader] = token;
             }
 
-            JsonNode answer;
+            Reply answer;
             string failure;
             switch (options.Verb)
             {
                 case "list":
                 {
                     if (!Send(http, options.Api, "list", "GET", Collection, null, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var rows = BoardCli.Items(answer);
-                    if (rows.Count == 0)
+                    var rows = ReadList(answer.Payload);
+                    if (rows == null)
+                        return BoardCli.Refuse(host, "Capability list returned invalid data.");
+                    if (rows.Length == 0)
                     {
                         host.Out.WriteLine("No delegation capabilities.");
                         return 0;
                     }
                     foreach (var row in rows)
                     {
-                        var state = BoardCli.Truthy(BoardCli.Get(row, "revokedAt")) ? "revoked" : BoardCli.Truthy(BoardCli.Get(row, "rotatedAt")) ? "rotated" : "active";
-                        host.Out.WriteLine(BoardCli.Text(BoardCli.Get(row, "name")) + "  " + BoardCli.Text(BoardCli.Get(row, "id")) + "  " + state + "  roots: "
-                            + BoardCli.Join(BoardCli.Get(row, "roots")));
+                        var state = row.Revoked ? "revoked" : row.Rotated ? "rotated" : "active";
+                        host.Out.WriteLine(row.Name + "  " + row.Id + "  " + state + "  roots: " + string.Join(", ", row.Roots));
                     }
                     return 0;
                 }
                 case "issue":
                 {
-                    var body = new JsonObject { ["name"] = options.Name, ["roots"] = new JsonArray(options.Roots.Select(root => (JsonNode)JsonValue.Create(root)).ToArray()) };
+                    var name = options.Name.Trim();
+                    if (!CheckDestination(host, files, options.Store, name)) return 1;
+                    var body = new JsonObject { ["name"] = name, ["roots"] = new JsonArray(options.Roots.Select(root => (JsonNode)JsonValue.Create(root)).ToArray()) };
                     if (!string.IsNullOrWhiteSpace(options.BoardId)) body["boardId"] = options.BoardId;
                     if (!string.IsNullOrWhiteSpace(options.ProjectId)) body["projectId"] = options.ProjectId;
                     if (!Send(http, options.Api, options.Verb, "POST", Collection, headers, OperatorApi.Json(body), out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var name = StringProperty(answer, "name");
-                    var path = Store(host, files, options.Store, name, StringProperty(answer, "token"), protect);
+                    var issued = ReadGrant(answer.Payload);
+                    if (issued == null || !string.Equals(issued.Name, name, StringComparison.Ordinal)
+                        || !string.Equals(answer.Location, Collection + "/" + issued.Id, StringComparison.Ordinal))
+                        return BoardCli.Refuse(host, "Capability issue returned invalid data. " + RecoverBearer);
+                    var path = Store(host, files, options.Store, name, StringProperty(answer.Payload, "token"), protect);
                     if (path == null) return 1;
                     host.Out.WriteLine("Issued capability '" + name + "' stored at " + path);
-                    host.Out.WriteLine("Roots: " + BoardCli.Join(BoardCli.Get(answer, "roots")));
+                    host.Out.WriteLine("Roots: " + string.Join(", ", issued.Roots));
                     return 0;
                 }
                 default:
                 {
-                    var id = ResolveId(options, host, http);
-                    if (id == null) return 1;
-                    var route = Collection + "/" + Uri.EscapeDataString(id) + "/" + options.Verb;
+                    var target = ResolveTarget(options, host, http);
+                    if (target == null) return 1;
+                    if (options.Verb == "rotate" && !CheckDestination(host, files, options.Store, target.Name)) return 1;
+                    var route = Collection + "/" + target.Id + "/" + options.Verb;
                     if (!Send(http, options.Api, options.Verb, "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
-                    var name = StringProperty(answer, "name");
+                    var result = ReadGrant(answer.Payload);
+                    if (result == null || !string.Equals(result.Id, target.Id, StringComparison.Ordinal)
+                        || !string.Equals(result.Name, target.Name, StringComparison.Ordinal))
+                        return BoardCli.Refuse(host, "Capability " + options.Verb + " returned invalid data. "
+                            + (options.Verb == "revoke" ? CheckGrant : RecoverBearer));
                     if (options.Verb == "revoke")
                     {
-                        if (string.IsNullOrWhiteSpace(name))
-                            return BoardCli.Refuse(host, "Capability revoke returned invalid data. " + CheckGrant);
-                        host.Out.WriteLine("Revoked capability '" + name + "'");
+                        host.Out.WriteLine("Revoked capability '" + target.Name + "'");
                         return 0;
                     }
-                    var path = Store(host, files, options.Store, name, StringProperty(answer, "token"), protect);
+                    var path = Store(host, files, options.Store, target.Name, StringProperty(answer.Payload, "token"), protect);
                     if (path == null) return 1;
-                    host.Out.WriteLine("Rotated capability '" + name + "' stored at " + path);
+                    host.Out.WriteLine("Rotated capability '" + target.Name + "' stored at " + path);
                     return 0;
                 }
             }
         }
 
         private static bool Send(NightlyReportHttp http, string api, string action, string method, string route,
-            IReadOnlyDictionary<string, string> headers, string body, out JsonNode answer, out string failure)
+            IReadOnlyDictionary<string, string> headers, string body, out Reply answer, out string failure)
         {
             answer = null;
             failure = null;
@@ -228,7 +231,7 @@ namespace Antiphon.Nightly
             try
             {
                 if (success || response.Status == 403)
-                    answer = string.IsNullOrWhiteSpace(response.Body) ? null : JsonNode.Parse(response.Body);
+                    answer = new Reply(string.IsNullOrWhiteSpace(response.Body) ? default : JsonSerializer.Deserialize<JsonElement>(response.Body), response.Location);
             }
             catch (JsonException)
             {
@@ -242,27 +245,95 @@ namespace Antiphon.Nightly
             if (success)
                 return true;
 
-            failure = response.Status == 403 && StringProperty(answer, "code") == "operator_token_required"
+            failure = response.Status == 403 && answer != null && StringProperty(answer.Payload, "code") == "operator_token_required"
                 ? RefusedCredential
                 : subject + " failed (HTTP " + response.Status + ")." + (response.Status >= 500 ? recovery : "");
             return false;
         }
 
-        private static string StringProperty(JsonNode node, string name) =>
-            BoardCli.Get(node, name) is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        private static string StringProperty(JsonElement row, string name) =>
+            row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : "";
 
-        // --id as given; else the one capability of that name (ignoring case, as -eq compared): the unrevoked one, or the only
-        // one when every match is revoked. null after one stderr line when none or several match.
-        private static string ResolveId(CapabilityCliOptions options, NightlyHost host, NightlyReportHttp http)
+        private static Grant ReadGrant(JsonElement row)
         {
-            if (!string.IsNullOrWhiteSpace(options.Id)) return options.Id;
+            var id = StringProperty(row, "id");
+            var name = StringProperty(row, "name");
+            if (!Guid.TryParseExact(id, "D", out var guid) || guid == Guid.Empty || !IsGrantName(name)
+                || !row.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array || roots.GetArrayLength() is < 1 or > 8
+                || !ReadOptionalId(row, "boardId") || !ReadOptionalId(row, "projectId")
+                || !ReadTimestamp(row, "createdAt", out _) || !ReadTimestamp(row, "lastUsedAt", out _)
+                || !ReadTimestamp(row, "revokedAt", out var revoked) || !ReadTimestamp(row, "rotatedAt", out var rotated))
+                return null;
+            var paths = new List<string>(roots.GetArrayLength());
+            foreach (var value in roots.EnumerateArray())
+            {
+                if (value.ValueKind != JsonValueKind.String) return null;
+                var path = value.GetString();
+                if (!IsRootPath(path)) return null;
+                paths.Add(path);
+            }
+            return new Grant(id, name, paths.ToArray(), revoked, rotated);
+        }
+
+        private static bool ReadTimestamp(JsonElement row, string name, out bool present)
+        {
+            present = row.TryGetProperty(name, out var date) && date.ValueKind != JsonValueKind.Null;
+            return !present || (date.ValueKind == JsonValueKind.String && date.TryGetDateTimeOffset(out _));
+        }
+
+        private static bool ReadOptionalId(JsonElement row, string name) => !row.TryGetProperty(name, out var id)
+            || id.ValueKind == JsonValueKind.Null || (id.ValueKind == JsonValueKind.String && id.TryGetGuid(out _));
+
+        private static bool IsRootPath(string value) => value.Length > 1 && !value.Any(char.IsControl)
+            && (value[0] == '/' || value.StartsWith(@"\\", StringComparison.Ordinal)
+                || (value.Length > 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '/' or '\\'));
+
+        private static bool IsGrantName(string name) => name.Length is > 0 and <= 64
+            && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
+
+        private static Grant[] ReadList(JsonElement payload)
+        {
+            if (payload.ValueKind != JsonValueKind.Array) return null;
+            var grants = payload.EnumerateArray().Select(ReadGrant).ToArray();
+            return grants.Any(grant => grant == null) ? null : grants;
+        }
+
+        private static Grant ResolveTarget(CapabilityCliOptions options, NightlyHost host, NightlyReportHttp http)
+        {
+            if (!string.IsNullOrWhiteSpace(options.Id))
+            {
+                if (!Guid.TryParse(options.Id, out var guid) || guid == Guid.Empty)
+                {
+                    host.Error.WriteLine("Capability id must be a non-empty GUID.");
+                    return null;
+                }
+                var id = guid.ToString("D");
+                if (!Send(http, options.Api, "lookup", "GET", Collection + "/" + id, null, null, out var detail, out var problem))
+                {
+                    host.Error.WriteLine(problem);
+                    return null;
+                }
+                var target = ReadGrant(detail.Payload);
+                if (target != null && string.Equals(target.Id, id, StringComparison.Ordinal)) return target;
+                host.Error.WriteLine("Capability lookup returned invalid data.");
+                return null;
+            }
             if (!Send(http, options.Api, "lookup", "GET", Collection, null, null, out var answer, out var failure))
             {
                 host.Error.WriteLine(failure);
                 return null;
             }
-            var named = BoardCli.Items(answer).Where(row => string.Equals(BoardCli.Text(BoardCli.Get(row, "name")), options.Name, StringComparison.OrdinalIgnoreCase)).ToList();
-            var hits = named.Where(row => !BoardCli.Truthy(BoardCli.Get(row, "revokedAt"))).ToList();
+            var rows = ReadList(answer.Payload);
+            if (rows == null)
+            {
+                host.Error.WriteLine("Capability lookup returned invalid data.");
+                return null;
+            }
+            var named = rows.Where(row => string.Equals(row.Name, options.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var exact = named.Where(row => string.Equals(row.Name, options.Name, StringComparison.Ordinal)).ToList();
+            if (exact.Count != 0) named = exact;
+            var hits = named.Where(row => !row.Revoked).ToList();
             if (hits.Count == 0) hits = named;
             if (hits.Count == 0)
             {
@@ -274,14 +345,51 @@ namespace Antiphon.Nightly
                 host.Error.WriteLine("Capability name '" + options.Name + "' is ambiguous; pass --id.");
                 return null;
             }
-            var id = StringProperty(hits[0], "id");
-            if (!string.IsNullOrWhiteSpace(id)) return id;
-            host.Error.WriteLine("Capability lookup returned invalid data.");
-            return null;
+            return hits[0];
         }
 
-        // Writes <store>\<name>.dpapi (the store created first) and answers its path; null after one stderr line when the answer
-        // has no token or a name that is not a file name. The token is never printed.
+        private static bool IsStoreName(string name)
+        {
+            if (!IsGrantName(name) || name is "." or "..") return false;
+            var device = name.Split('.')[0].ToUpperInvariant();
+            return device is not ("CON" or "PRN" or "AUX" or "NUL")
+                && !(device.Length == 4 && (device.StartsWith("COM", StringComparison.Ordinal) || device.StartsWith("LPT", StringComparison.Ordinal))
+                    && char.IsAsciiDigit(device[3]));
+        }
+
+        internal static string InstalledPath(IFileSystem files, string store, string name)
+        {
+            if (!IsStoreName(name) || !files.Directory.Exists(store)) return null;
+            var filename = name + ".dpapi";
+            return files.Directory.EnumerateFiles(store, filename)
+                .FirstOrDefault(path => string.Equals(Path.GetFileName(path), filename, StringComparison.Ordinal));
+        }
+
+        private static bool CheckDestination(NightlyHost host, IFileSystem files, string store, string name)
+        {
+            if (!IsStoreName(name))
+            {
+                BoardCli.Refuse(host, "Capability name is invalid for the DPAPI store.");
+                return false;
+            }
+            try
+            {
+                if (!files.Directory.Exists(store) || !HasCaseCollision(files, store, name + ".dpapi")) return true;
+                BoardCli.Refuse(host, StoreCollision);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                BoardCli.Refuse(host, "Could not inspect the DPAPI store.");
+            }
+            return false;
+        }
+
+        private static bool HasCaseCollision(IFileSystem files, string store, string filename) => files.Directory.EnumerateFiles(store)
+            .Select(Path.GetFileName).Any(existing => string.Equals(existing, filename, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(existing, filename, StringComparison.Ordinal));
+
+        // Publish sealed bytes only after validation and a fresh filename check. A new destination
+        // uses a no-overwrite move, including when a different spelling races on Windows.
         private static string Store(NightlyHost host, IFileSystem files, string store, string name, string token, Func<byte[], byte[]> protect)
         {
             if (string.IsNullOrWhiteSpace(token))
@@ -289,17 +397,29 @@ namespace Antiphon.Nightly
                 host.Error.WriteLine("Capability response did not include a bearer. " + RecoverBearer);
                 return null;
             }
-            if (string.IsNullOrWhiteSpace(name) || name == "." || name == ".."
-                || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.IndexOfAny(new[] { '/', '\\' }) >= 0)
-            {
-                host.Error.WriteLine("Capability response did not include a valid store name. " + RecoverBearer);
-                return null;
-            }
             try
             {
                 files.Directory.CreateDirectory(store);
-                var path = Path.Combine(store, name + ".dpapi");
-                files.File.WriteAllBytes(path, protect(Encoding.UTF8.GetBytes(token)));
+                var filename = name + ".dpapi";
+                var path = Path.Combine(store, filename);
+                var replace = InstalledPath(files, store, name) != null;
+                if (HasCaseCollision(files, store, filename))
+                {
+                    host.Error.WriteLine(StoreCollision + " " + RecoverBearer);
+                    return null;
+                }
+                var sealedBytes = protect(Encoding.UTF8.GetBytes(token));
+                var temp = Path.Combine(store, ".capability-" + Guid.NewGuid().ToString("N") + ".tmp");
+                var file = files.File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                try
+                {
+                    using (file) file.Write(sealedBytes);
+                    files.File.Move(temp, path, overwrite: replace);
+                }
+                finally
+                {
+                    files.File.Delete(temp);
+                }
                 return path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException

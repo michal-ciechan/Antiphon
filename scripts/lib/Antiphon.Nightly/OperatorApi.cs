@@ -8,6 +8,7 @@ using System.IO.Abstractions;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Nightly
 {
@@ -18,7 +19,7 @@ namespace Antiphon.Nightly
         public const string DefaultApi = "http://localhost:17202";
 
         /// <summary>The operator token's header.</summary>
-        public const string OperatorTokenHeader = "X-Antiphon-Operator-Token";
+        public const string OperatorTokenHeader = RunnerHttpCredentials.OperatorHeader;
 
         /// <summary>The task token's header.</summary>
         public const string TaskTokenHeader = "X-Antiphon-Task-Token";
@@ -51,6 +52,9 @@ namespace Antiphon.Nightly
             refusal = null;
             return token;
         }
+
+        /// <summary>Reads the local operator credential for capability administration with verified file custody.</summary>
+        internal static string ReadPrivateToken(string path) => RunnerHttpCredentials.Read(path);
 
         /// <summary>A body as compact JSON (non-ASCII and quotes unescaped, as ConvertTo-Json -Compress wrote them).</summary>
         public static string Json(JsonNode body) => body == null ? "null" : body.ToJsonString(Compact);

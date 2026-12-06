@@ -72,14 +72,16 @@ Use the real HTTP route pipeline and isolated database for the API, and the exis
 
 ### Checkpoints
 
-Code's closed list selects the portable portions of the two changed classes. The pinned Linux CLI roster is 10 cases. The native Windows rc roster is 11 cases, including the existing DPAPI method, which the rc Linux policy excludes by name. The API roster is 10 executed cases on either platform, including both task-board arguments. All direct cases are Integration.
+Code's closed list selects the portable portions of the two changed classes. Round one selected 10 portable CLI cases and 10 API cases. Round two adds 13 CLI cases and 4 API cases. The existing DPAPI method stays on native Windows rc. CP-5 directly exercises the shared reader and startup provisioning, and CP-6 covers exact installed-name resolution on the portable consumer path.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CP-1 | S1-witness | `tests/Antiphon.Tests -> bin-c2125-cli-red/` | cli-red | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/Mutations_send_only_the_operator_file_credential` | V-1, R-5 | 1 executed, 1 failed at the operator-file header assertion | 1 | 15 | true |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2125-cli-green/` | cli-green | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/(Mutations_send_only_the_operator_file_credential*)\|(Missing_operator_file_refuses_before_lookup_or_mutation*)\|(Credential_bearing_failures_omit_bearers*)\|(error_paths_never_contain_the_token*)\|(C1811_Dpapi_case_is_windows_required_and_linux_excluded*)\|(Without_a_protector_issue_and_rotate_refuse_before_any_request*)\|(List_prints_each_capability_with_its_state_and_roots*)\|(Rotate_by_name_resolves_the_unrevoked_one_and_rewrites_the_blob*)\|(Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused*)\|(A_malformed_command_line_is_a_usage_error*)` | V-1, V-2, R-5, R-6 | 10 pass, 0 fail, 0 skip | 10 | 15 | true |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2125-cli-green/` | cli-green | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/(Mutations_send_only_the_operator_file_credential*)\|(Missing_operator_file_refuses_before_lookup_or_mutation*)\|(Credential_bearing_failures_omit_bearers*)\|(error_paths_never_contain_the_token*)\|(C1811_Dpapi_case_is_windows_required_and_linux_excluded*)\|(Without_a_protector_issue_and_rotate_refuse_before_any_request*)\|(List_prints_each_capability_with_its_state_and_roots*)\|(Rotate_by_name_resolves_the_unrevoked_one_and_rewrites_the_blob*)\|(Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused*)\|(A_malformed_command_line_is_a_usage_error*)\|(Unsafe_operator_file_refuses_before_any_request*)\|(Untrusted_mutation_response_preserves_the_existing_blob*)\|(Issue_refuses_a_mismatched_location_or_malformed_roots*)` | V-1, V-2, R-5, R-6, round two CLI | 23 pass, 0 fail, 0 skip | 23 | 15 | true |
 | CP-3 | S2-witness | `tests/Antiphon.Tests -> bin-c2125-api-red/` | api-red | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/Capability_holder_cannot_rotate_itself_or_administer_grants` | V-3, R-1 | 1 executed, 1 failed at the HTTP 403 assertion | 1 | 15 | true |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2125-api-green/` | api-green | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/*` | V-3–V-6, R-1–R-4, R-8 | 10 pass, 0 fail, 0 skip | 10 | 15 | true |
+| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2125-api-green/` | api-green | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/*` | V-3–V-6, R-1–R-4, R-8, round two API | 14 pass, 0 fail, 0 skip on Linux | 14 | 15 | true |
+| CP-5 | Round two | `tests/Antiphon.Tests -> bin-c2125-r2-green/` | r2-green | `/*/Antiphon.Tests.Infrastructure/OperatorTokenFileTests/*` | Round two private read, local path and startup provisioning | 6 pass, 0 fail, 0 skip | 6 | 15 | true |
+| CP-6 | Round two | `tests/Antiphon.Tests -> bin-c2125-r2-green/` | r2-green | `/*/Antiphon.Tests.Application/DelegateScriptCapabilityTests/(missing_capability_file_does_not_advise_AllowedRoots)\|(C1814_Dpapi_cases_are_windows_required_and_linux_excluded)` | Round two consumer exact-name lookup | 2 pass, 0 fail, 0 skip on Linux | 2 | 15 | true |
 
 Use the single-row `scripts/antiphon checkpoints row ...` form for the brief's plan-launcher HTTP 422 case. Each row needs its own committed SHA, isolated output and fresh result directory. Run only rows belonging to the current committed slice, and do not broaden the filter or rerun a rejected lease outside the slot gate. A red row requires the named assertion in fresh TRX. Green requires exact roster and counts, the unedited `CHECKPOINT` line, source SHA and verified provenance. Example for S2 green, after timing refinement if needed:
 
@@ -132,6 +134,16 @@ Restart designation **SERVER on activation**. Master publication requires no res
 - TestDesign should bind V-1 and V-3 as the two exact red witnesses, then bind V-2 and V-4 through V-6 to the two narrow green classes. Confirm factory setup/read-only guard placement, verify roster counts against the pinned class definitions, refine the timing budget, and preserve native Windows DPAPI evidence. Existing GitHub sign-in and BYOA gate behavior remains the upstream contract. This card's new direct API matrix is for requests admitted by those gates.
 
 ## Verification design
+
+
+#### Round two repair
+
+Round-two base `6a15ffcc8578017eb8fec5e29d21071b94e550f8`. The original CP-1 and CP-3 red receipts retain their round-one meaning. Round two runs those two methods green and records its own fixture-only pre-fix failures separately.
+
+- The CLI and server use `RunnerHttpCredentials.Read` for capability administration. The reader enforces a 4096-byte limit before trimming and verifies the opened handle's type, owner, permissions and link count. The server uses Linux no-replace rename for first use so concurrent readers see a single-link file at the published name.
+- Issue binds the returned name to the submitted name and its ID to the created resource's Location. Rotate and revoke bind ID and canonical name to a credential-free metadata lookup. The CLI validates typed metadata before storing or printing. It preserves existing named DPAPI blobs and refuses a case-colliding destination. The delegate consumer opens only the exact filename.
+- Round two's CLI witnesses are `Unsafe_operator_file_refuses_before_any_request`, `Untrusted_mutation_response_preserves_the_existing_blob`, and `Issue_refuses_a_mismatched_location_or_malformed_roots`. The real HTTP API witness is `Unsafe_operator_file_does_not_authorize_capability_administration`. They supplement V-1, V-2 and V-5 and R-5 and R-6.
+- Native Windows ACL, link, DPAPI and startup rehearsal remain on the rc qualification path. The startup dependency is the server's operator-file provisioning and the CLI's shared reader. Activation requires the updated CLI and current owner-private file before the server restarts.
 
 ### Inspection
 

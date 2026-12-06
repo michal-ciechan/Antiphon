@@ -28,6 +28,9 @@ namespace Antiphon.Tests.Scripts;
 public sealed class CapabilityScriptTests
 {
     private const string Id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    private const string OtherId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    private const string ThirdId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    private const string Collection = "/api/delegation-capabilities";
 
     [Test]
     [Arguments("oversized")]
@@ -69,6 +72,7 @@ public sealed class CapabilityScriptTests
 
     [Test]
     [Arguments("wrong-name")]
+    [Arguments("wrong-name-case")]
     [Arguments("wrong-id")]
     [Arguments("case-collision")]
     [Arguments("roots-object-element")]
@@ -83,15 +87,15 @@ public sealed class CapabilityScriptTests
         var blob = Path.Combine(fixture.Store, existing + ".dpapi");
         byte[] previous = [1, 2, 3];
         File.WriteAllBytes(blob, previous);
-        var response = JsonNode.Parse(Issued(canary, variant == "wrong-name" ? existing : name, root))!.AsObject();
+        var answerName = variant switch { "wrong-name" => existing, "wrong-name-case" => "Script-Cap", _ => name };
+        var response = JsonNode.Parse(Issued(canary, answerName, root))!.AsObject();
         switch (variant)
         {
             case "wrong-id": response["id"] = Guid.NewGuid().ToString("D"); break;
             case "roots-object-element": response["roots"] = new JsonArray(new JsonObject { ["credential"] = canary }); break;
             case "roots-not-array": response["roots"] = new JsonObject { ["credential"] = canary }; break;
         }
-        var lookup = new JsonArray(new JsonObject { ["id"] = Id, ["name"] = name, ["roots"] = new JsonArray(JsonValue.Create(root)), ["revokedAt"] = null });
-        var http = new RecordingOperatorHttp(call => call.Method == "GET" ? new(200, lookup.ToJsonString()) : new(200, response.ToJsonString()));
+        var http = new RecordingOperatorHttp(call => call.Method == "GET" ? new(200, ActiveGrant(name, root)) : new(200, response.ToJsonString()));
         var writes = 0;
         var result = Run(http, fixture.Store, fixture.OperatorPath, _ => { writes++; return [9]; }, "rotate", "--name", name);
 
@@ -99,8 +103,32 @@ public sealed class CapabilityScriptTests
         result.Exit.ShouldBe(1, "an untrusted mutation response or case-colliding destination must be refused");
         result.Output.ShouldBeEmpty();
         writes.ShouldBe(0, "validate before calling DPAPI");
+        http.Calls.Count(call => call.Method == "POST").ShouldBe(variant == "case-collision" ? 0 : 1);
         File.ReadAllBytes(blob).ShouldBe(previous);
         Directory.EnumerateFiles(fixture.Store).Count().ShouldBe(2, "only the two existing fixture blobs may remain");
+    }
+
+    [Test]
+    [Arguments("location")]
+    [Arguments("roots")]
+    public void Issue_refuses_a_mismatched_location_or_malformed_roots(string variant)
+    {
+        using var fixture = new AdminCliFixture();
+        const string name = "script-cap";
+        var canary = NewCanary();
+        var response = JsonNode.Parse(Issued(canary, name, fixture.Root))!.AsObject();
+        if (variant == "roots")
+            response["roots"] = new JsonArray(new JsonObject { ["credential"] = canary });
+        var http = new RecordingOperatorHttp(_ => new(201, response.ToJsonString())
+        {
+            Location = Collection + "/" + (variant == "location" ? OtherId : Id),
+        });
+        var result = Run(http, fixture.Store, fixture.OperatorPath, _ => throw new InvalidOperationException("invalid data reached DPAPI"),
+            "issue", "--name", name, "--roots", fixture.Root);
+        fixture.AssertSafeOutput(result, canary);
+        result.Exit.ShouldBe(1);
+        result.Output.ShouldBeEmpty();
+        Directory.EnumerateFiles(fixture.Store).Count().ShouldBe(1, "only the fixture blob may remain");
     }
 
     [Test]
@@ -112,9 +140,8 @@ public sealed class CapabilityScriptTests
         var issued = NewCanary();
         var rotated = NewCanary();
         const string name = "script-cap";
-        const string collection = "/api/delegation-capabilities";
-        using var issueOrigin = LoopbackHttpStub.Start((collection, new LoopbackHttpStub.Response(201,
-            Issued(issued, name, fixture.Root))));
+        using var issueOrigin = LoopbackHttpStub.Start((Collection, new LoopbackHttpStub.Response(201,
+            Issued(issued, name, fixture.Root), Collection + "/" + Id)));
         var issue = await fixture.RunAsync(issueOrigin, "issue", "--name", name, "--roots", fixture.Root);
         issue.Exit.ShouldBe(0, "the staged Windows CLI must issue and persist a DPAPI blob");
         fixture.AssertSafeOutput(issue, issued);
@@ -124,7 +151,7 @@ public sealed class CapabilityScriptTests
         AssertNativeBlob(blob, issued);
 
         using var rotateOrigin = LoopbackHttpStub.Start(
-            (collection, ActiveGrant(name)),
+            (Collection, ActiveGrant(name, fixture.Root)),
             ("/rotate", new LoopbackHttpStub.Response(200, Issued(rotated, name, fixture.Root))));
         var rotate = await fixture.RunAsync(rotateOrigin, "rotate", "--name", name);
         rotate.Exit.ShouldBe(0, "the staged Windows CLI must replace the DPAPI blob");
@@ -134,12 +161,12 @@ public sealed class CapabilityScriptTests
 
         var requests = rotateOrigin.RequestHeaders;
         requests.Count.ShouldBe(2);
-        AssertRequest(requests[0], "GET " + collection, null);
-        AssertRequest(requests[1], $"POST {collection}/{Id}/rotate", fixture.OperatorToken);
-        AssertRequest(issueOrigin.RequestHeaders.Single(), "POST " + collection, fixture.OperatorToken);
+        AssertRequest(requests[0], "GET " + Collection, null);
+        AssertRequest(requests[1], $"POST {Collection}/{Id}/rotate", fixture.OperatorToken);
+        AssertRequest(issueOrigin.RequestHeaders.Single(), "POST " + Collection, fixture.OperatorToken);
 
-        using var writeFailure = LoopbackHttpStub.Start((collection, new LoopbackHttpStub.Response(201,
-            Issued(issued, name, fixture.Root))));
+        using var writeFailure = LoopbackHttpStub.Start((Collection, new LoopbackHttpStub.Response(201,
+            Issued(issued, name, fixture.Root), Collection + "/" + Id)));
         var occupied = Path.Combine(fixture.Root, "occupied");
         File.WriteAllText(occupied, "fixture");
         var storeFailure = await fixture.RunAsync(writeFailure, ["issue", "--name", name, "--roots", fixture.Root], occupied);
@@ -154,26 +181,28 @@ public sealed class CapabilityScriptTests
     public async Task Mutations_send_only_the_operator_file_credential()
     {
         using var fixture = new AdminCliFixture();
-        const string collection = "/api/delegation-capabilities";
-        using var revoke = LoopbackHttpStub.Start(($"/{Id}/revoke", """{"name":"script-cap"}"""));
+        var grant = Metadata("script-cap", fixture.Root);
+        using var revoke = LoopbackHttpStub.Start(($"/{Id}", grant), ($"/{Id}/revoke", grant));
         var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
         run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
-        AssertRequest(revoke.RequestHeaders.Single(), $"POST {collection}/{Id}/revoke", fixture.OperatorToken);
+        revoke.RequestHeaders.Count.ShouldBe(2);
+        AssertRequest(revoke.RequestHeaders[0], $"GET {Collection}/{Id}", null);
+        AssertRequest(revoke.RequestHeaders[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
         fixture.AssertSafeOutput(run);
 
-        using var lookup = LoopbackHttpStub.Start((collection, ActiveGrant("script-cap")), ($"/{Id}/revoke", """{"name":"script-cap"}"""));
+        using var lookup = LoopbackHttpStub.Start((Collection, ActiveGrant("script-cap", fixture.Root)), ($"/{Id}/revoke", grant));
         var byName = await fixture.RunAsync(lookup, "revoke", "--name", "script-cap");
         byName.Exit.ShouldBe(0);
         var requests = lookup.RequestHeaders;
         requests.Count.ShouldBe(2);
-        AssertRequest(requests[0], "GET " + collection, null);
-        AssertRequest(requests[1], $"POST {collection}/{Id}/revoke", fixture.OperatorToken);
+        AssertRequest(requests[0], "GET " + Collection, null);
+        AssertRequest(requests[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
 
         File.Delete(fixture.OperatorPath);
-        using var listOrigin = LoopbackHttpStub.Start((collection, ActiveGrant("script-cap")));
+        using var listOrigin = LoopbackHttpStub.Start((Collection, ActiveGrant("script-cap", fixture.Root)));
         var list = await fixture.RunAsync(listOrigin, "list");
         list.Exit.ShouldBe(0, "portable list must work with no operator file");
-        AssertRequest(listOrigin.RequestHeaders.Single(), "GET " + collection, null);
+        AssertRequest(listOrigin.RequestHeaders.Single(), "GET " + Collection, null);
         fixture.AssertSafeOutput(byName);
         fixture.AssertSafeOutput(list);
     }
@@ -184,9 +213,9 @@ public sealed class CapabilityScriptTests
         using var fixture = new AdminCliFixture();
         File.Delete(fixture.OperatorPath);
         using var origin = LoopbackHttpStub.Start(
-            ("/api/delegation-capabilities", ActiveGrant("script-cap")), ($"/{Id}/revoke", """{"name":"script-cap"}"""));
+            (Collection, ActiveGrant("script-cap", fixture.Root)), ($"/{Id}/revoke", Metadata("script-cap", fixture.Root)));
         await AssertNoNetworkAsync(["revoke", "--name", "script-cap"]);
-        File.WriteAllText(fixture.OperatorPath, "  \n");
+        fixture.WriteOperatorFile("  \n");
         await AssertNoNetworkAsync(["revoke", "--id", Id]);
         File.WriteAllText(fixture.OperatorPath, fixture.OperatorToken);
         using (File.Open(fixture.OperatorPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -217,20 +246,22 @@ public sealed class CapabilityScriptTests
         var echoed = NewCanary();
         using var target = LoopbackHttpStub.Start(("*", """{"name":"script-cap"}"""));
         var refusal = $$"""{"code":"operator_token_required","detail":"{{echoed}} {{fixture.OperatorToken}}"}""";
-        using var redirect = LoopbackHttpStub.Start(("/revoke", new LoopbackHttpStub.Response(307, refusal, target.BaseUrl + "/target")));
+        var detail = ($"/{Id}", Metadata("script-cap", fixture.Root));
+        using var redirect = LoopbackHttpStub.Start(detail, ("/revoke", new LoopbackHttpStub.Response(307, refusal, target.BaseUrl + "/target")));
         var redirected = await fixture.RunAsync(redirect, "revoke", "--id", Id);
         target.RequestHeaders.Count.ShouldBe(0, "the HTTP transport must never follow a credential-bearing redirect");
         redirected.Exit.ShouldBe(1);
         fixture.AssertSafeOutput(redirected, echoed);
-        redirect.RequestHeaders.Count.ShouldBe(1);
+        redirect.RequestHeaders.Count.ShouldBe(2);
+        AssertRequest(redirect.RequestHeaders[0], $"GET {Collection}/{Id}", null);
 
         foreach (var (status, body) in new[] { (403, refusal), (200, refusal + echoed) })
         {
-            using var origin = LoopbackHttpStub.Start(("/revoke", new LoopbackHttpStub.Response(status, body)));
+            using var origin = LoopbackHttpStub.Start(detail, ("/revoke", new LoopbackHttpStub.Response(status, body)));
             var rejected = await fixture.RunAsync(origin, "revoke", "--id", Id);
             fixture.AssertSafeOutput(rejected, echoed);
             rejected.Exit.ShouldBe(1);
-            origin.RequestHeaders.Count.ShouldBe(1, "failed mutations are never replayed");
+            origin.RequestHeaders.Count.ShouldBe(2, "the lookup and just one mutation must reach the origin");
             if (status == 403)
             {
                 (rejected.Error.Contains("ANTIPHON_API", StringComparison.Ordinal)
@@ -264,7 +295,7 @@ public sealed class CapabilityScriptTests
         run.Error.Trim().ShouldBe("Capability issue failed (HTTP 422).");
         Directory.EnumerateFileSystemEntries(store.Path).ShouldBeEmpty();
 
-        var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", canary, root.Path)));
+        var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", "err-cap", root.Path)) { Location = Collection + "/" + Id });
         var missing = Run(tokenless, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing to seal"), args);
         missing.Exit.ShouldBe(1);
         fixture.AssertSafeOutput(missing, canary);
@@ -330,58 +361,73 @@ public sealed class CapabilityScriptTests
     [Test]
     public void List_prints_each_capability_with_its_state_and_roots()
     {
-        var http = new RecordingOperatorHttp(_ => new(200, """
-            [{"id":"1","name":"alpha","roots":["C:\\a","C:\\b"],"revokedAt":null,"rotatedAt":null},
-             {"id":"2","name":"beta","roots":["C:\\c"],"revokedAt":null,"rotatedAt":"2026-09-05T00:00:00Z"},
-             {"id":"3","name":"gamma","roots":[],"revokedAt":"2026-09-06T00:00:00Z","rotatedAt":"2026-09-05T00:00:00Z"}]
+        var http = new RecordingOperatorHttp(_ => new(200, $$"""
+            [{"id":"{{Id}}","name":"alpha","roots":["C:\\a","C:\\b"],"revokedAt":null,"rotatedAt":null},
+             {"id":"{{OtherId}}","name":"beta","roots":["C:\\c"],"revokedAt":null,"rotatedAt":"2026-09-05T00:00:00Z"},
+             {"id":"{{ThirdId}}","name":"gamma","roots":["/d"],"revokedAt":"2026-09-06T00:00:00Z","rotatedAt":"2026-09-05T00:00:00Z"}]
             """));
         var run = Run(http, "unused", null, "list");
         run.Exit.ShouldBe(0, run.Error);
         run.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).ShouldBe(
         [
-            @"alpha  1  active  roots: C:\a, C:\b",
-            @"beta  2  rotated  roots: C:\c",
-            "gamma  3  revoked  roots: ",
+            $@"alpha  {Id}  active  roots: C:\a, C:\b",
+            $@"beta  {OtherId}  rotated  roots: C:\c",
+            $"gamma  {ThirdId}  revoked  roots: /d",
         ]);
         (http.Calls.Single().Method, http.Calls.Single().Path).ShouldBe(("GET", "/api/delegation-capabilities"));
 
         var empty = Run(new RecordingOperatorHttp(_ => new(200, "[]")), "unused", null, "list");
         empty.Output.Trim().ShouldBe("No delegation capabilities.");
+
+        var canary = NewCanary();
+        var malformed = JsonNode.Parse(Metadata("alpha", "/a"))!.AsObject();
+        malformed["roots"] = new JsonArray(new JsonObject { ["credential"] = canary });
+        var unreliablyTyped = "[" + Metadata("beta", "/b", OtherId) + "," + malformed.ToJsonString() + "]";
+        var refused = Run(new RecordingOperatorHttp(_ => new(200, unreliablyTyped)), "unused", null, "list");
+        refused.Exit.ShouldBe(1);
+        refused.Output.ShouldBeEmpty("validate every row before printing any metadata");
+        refused.All.Contains(canary, StringComparison.Ordinal).ShouldBeFalse("refusal must never echo the malformed metadata");
     }
 
     [Test]
     public void Rotate_by_name_resolves_the_unrevoked_one_and_rewrites_the_blob()
     {
         using var store = new CapabilityTempDir("cap-store");
-        var sealedTokens = new List<string>();
+        var token = NewCanary();
+        var sealedExpected = false;
+        var blob = Path.Combine(store.Path, "script-cap.dpapi");
+        File.WriteAllBytes(blob, [1, 2, 3]);
         var http = new RecordingOperatorHttp(call => call.Method == "GET"
-            ? new(200, $$"""[{"id":"old","name":"Script-Cap","revokedAt":"2026-09-01T00:00:00Z"},{"id":"{{Id}}","name":"script-cap","revokedAt":null}]""")
-            : new(200, """{"id":"x","name":"script-cap","token":"rotated-secret"}"""));
+            ? new(200, "[" + Metadata("Script-Cap", store.Path, OtherId, revoked: true) + "," + Metadata("script-cap", store.Path) + "]")
+            : new(200, Issued(token, "script-cap", store.Path)));
         var run = Run(http, store.Path, bytes =>
         {
-            sealedTokens.Add(Encoding.UTF8.GetString(bytes));
+            sealedExpected = Encoding.UTF8.GetString(bytes) == token;
             return [9, 8, 7];
         }, "rotate", "--name", "SCRIPT-CAP");
 
         run.Exit.ShouldBe(0, run.Error);
         http.Calls.Select(c => c.Method + " " + c.Path).ShouldBe(["GET /api/delegation-capabilities", "POST /api/delegation-capabilities/" + Id + "/rotate"]);
         http.Calls[1].Body.ShouldBeNull();
-        sealedTokens.ShouldBe(["rotated-secret"]);
-        File.ReadAllBytes(Path.Combine(store.Path, "script-cap.dpapi")).ShouldBe(new byte[] { 9, 8, 7 });
-        run.Output.Trim().ShouldBe("Rotated capability 'script-cap' stored at " + Path.Combine(store.Path, "script-cap.dpapi"));
-        run.All.ShouldNotContain("rotated-secret");
+        sealedExpected.ShouldBeTrue("the addressed grant's bearer must reach the protector");
+        File.ReadAllBytes(blob).ShouldBe(new byte[] { 9, 8, 7 });
+        run.Output.Trim().ShouldBe("Rotated capability 'script-cap' stored at " + blob);
+        run.All.Contains(token, StringComparison.Ordinal).ShouldBeFalse("the rotated bearer must remain private");
     }
 
     [Test]
     public void Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused()
     {
-        var http = new RecordingOperatorHttp(_ => new(200, """{"id":"x","name":"gone"}"""));
+        var http = new RecordingOperatorHttp(_ => new(200, Metadata("gone", "/test")));
         var revoke = Run(http, "unused", null, "revoke", "--id", Id);
         revoke.Exit.ShouldBe(0, revoke.Error);
         revoke.Output.Trim().ShouldBe("Revoked capability 'gone'");
-        (http.Calls.Single().Method, http.Calls.Single().Path).ShouldBe(("POST", "/api/delegation-capabilities/" + Id + "/revoke"));
+        http.Calls.Select(call => (call.Method, call.Path)).ShouldBe([
+            ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"),
+        ]);
+        http.Calls[0].Headers.ShouldBeEmpty();
 
-        var rows = new RecordingOperatorHttp(_ => new(200, """[{"id":"1","name":"twin","revokedAt":null},{"id":"2","name":"twin","revokedAt":null}]"""));
+        var rows = new RecordingOperatorHttp(_ => new(200, "[" + Metadata("twin", "/test") + "," + Metadata("twin", "/test", OtherId) + "]"));
         var ambiguous = Run(rows, "unused", null, "revoke", "--name", "twin");
         ambiguous.Exit.ShouldBe(1);
         ambiguous.Error.Trim().ShouldBe("Capability name 'twin' is ambiguous; pass --id.");
@@ -433,7 +479,9 @@ public sealed class CapabilityScriptTests
             .ShouldBeTrue("POST must send only the credential read from the operator file");
     }
 
-    private static string ActiveGrant(string name) => $$"""[{"id":"{{Id}}","name":"{{name}}","revokedAt":null}]""";
+    private static string ActiveGrant(string name, string root) => "[" + Metadata(name, root) + "]";
+    private static string Metadata(string name, string root, string id = Id, bool revoked = false) =>
+        JsonSerializer.Serialize(new { id, name, roots = new[] { root }, revokedAt = revoked ? "2026-09-01T00:00:00Z" : null });
     private static string NewCanary() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
     private sealed class AdminCliFixture : IDisposable
@@ -451,9 +499,14 @@ public sealed class CapabilityScriptTests
         {
             Store = Directory.CreateDirectory(Path.Combine(Root, "store")).FullName;
             OperatorPath = Path.Combine(Root, "operator-file-" + Guid.NewGuid().ToString("N"));
-            using (var file = OwnerPrivateCredentialFile.Create(OperatorPath))
-                file.Write(Encoding.UTF8.GetBytes("  " + OperatorToken + Environment.NewLine));
+            WriteOperatorFile("  " + OperatorToken + Environment.NewLine);
             File.WriteAllText(FallbackBlob, _fakeCapabilityValue);
+        }
+
+        public void WriteOperatorFile(string text)
+        {
+            using var file = OwnerPrivateCredentialFile.Create(OperatorPath);
+            file.Write(Encoding.UTF8.GetBytes(text));
         }
 
         public Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, params string[] args) =>

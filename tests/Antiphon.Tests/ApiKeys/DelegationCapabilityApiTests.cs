@@ -18,6 +18,7 @@ using Serilog.Core;
 using Serilog.Events;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.ApiKeys;
 
@@ -236,7 +237,6 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
     public async Task Unsafe_operator_file_does_not_authorize_capability_administration(string variant)
     {
         using var client = factory.CreateClient();
-        using var root = new TempDir();
         var path = factory.OperatorTokenPath;
         var saved = path + ".saved-by-test";
         var token = await OperatorTokenAsync();
@@ -244,8 +244,14 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
         File.Move(path, saved);
         try
         {
-            if (variant == "symlink" && !OperatingSystem.IsWindows())
-                File.CreateSymbolicLink(path, saved);
+            if (variant == "symlink")
+            {
+                try { File.CreateSymbolicLink(path, saved); }
+                catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+                {
+                    Skip.Test("Native Windows credential symlink creation requires symlink permission.");
+                }
+            }
             else if (variant == "hardlink")
             {
                 var linked = OperatingSystem.IsWindows() ? CreateHardLink(path, saved, IntPtr.Zero) : Link(saved, path) == 0;
@@ -255,7 +261,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
             {
                 using (var file = Antiphon.SessionRunner.Contracts.OwnerPrivateCredentialFile.Create(path))
                     file.Write(Encoding.ASCII.GetBytes(variant == "padded" ? token + new string(' ', 4096) : token));
-                if (variant == "permissions" || variant == "symlink")
+                if (variant == "permissions")
                 {
                     if (OperatingSystem.IsWindows())
                     {
@@ -287,7 +293,7 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
     [DllImport("libc", EntryPoint = "link")]
     private static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string existing, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 
-    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode)]
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLink(string path, string existing, IntPtr reserved);
 

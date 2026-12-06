@@ -1,7 +1,9 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 using Antiphon.Server.Infrastructure.Security;
+using Antiphon.SessionRunner.Contracts;
 using Shouldly;
 using TUnit.Core;
 using Microsoft.Extensions.Configuration;
@@ -22,11 +24,11 @@ public class OperatorTokenFileTests
             var first = OperatorTokenFile.ReadOrCreate(path);
             first.Length.ShouldBe(64);
             first.ShouldMatch("^[0-9a-f]{64}$");
-            OperatorTokenFile.ReadOrCreate(path).ShouldBe(first);
-            File.ReadAllText(path).ShouldBe(first);
+            (OperatorTokenFile.ReadOrCreate(path) == first).ShouldBeTrue("later readers must recover the existing credential");
+            (File.ReadAllText(path) == first).ShouldBeTrue("the initially provisioned credential must be persisted");
 
             var other = OperatorTokenFile.ReadOrCreate(Path.Combine(root, "other-token"));
-            other.ShouldNotBe(first);
+            (other != first).ShouldBeTrue("independent files must get distinct credentials");
 
             if (OperatingSystem.IsWindows())
                 AssertOwnerOnly(path);
@@ -52,7 +54,7 @@ public class OperatorTokenFileTests
         {
             for (var round = 0; round < 25; round++)
             {
-                var path = Path.Combine(root, $"round-{round}", "operator-token");
+                var path = Path.Combine(root, "round-" + round, "operator-token");
                 using var start = new Barrier(Readers);
                 var results = new string?[Readers];
                 var errors = new Exception?[Readers];
@@ -73,10 +75,10 @@ public class OperatorTokenFileTests
                 foreach (var thread in threads)
                     thread.Join();
 
-                errors.ShouldAllBe(error => error == null, $"round {round}: {errors.FirstOrDefault(e => e != null)}");
+                errors.ShouldAllBe(error => error == null, "concurrent provisioning round " + round);
                 results.Distinct().Count().ShouldBe(1);
                 results[0].ShouldNotBeNull().ShouldMatch("^[0-9a-f]{64}$");
-                File.ReadAllText(path).ShouldBe(results[0]);
+                (File.ReadAllText(path) == results[0]).ShouldBeTrue("the published credential must match the observed winner");
                 Directory.GetFiles(Path.GetDirectoryName(path)!).ShouldBe([path]);
             }
         }
@@ -86,6 +88,47 @@ public class OperatorTokenFileTests
         }
 
         await Task.CompletedTask;
+    }
+
+    [Test]
+    public void Existing_operator_file_has_a_byte_bound_and_requires_private_permissions()
+    {
+        using var directory = new Antiphon.Tests.TestHelpers.TempDir();
+        var path = Path.Combine(directory.Path, "operator-token");
+        var token = OperatorTokenFile.ReadOrCreate(path);
+        File.WriteAllText(path, token.PadRight(4096), Encoding.ASCII);
+        RunnerHttpCredentials.Matches(token, RunnerHttpCredentials.Read(path)).ShouldBeTrue("exactly 4096 bytes may be trimmed");
+        File.AppendAllText(path, " ", Encoding.ASCII);
+        (OperatorTokenFile.ReadExisting(path) == null).ShouldBeTrue("4097 bytes are refused before trimming");
+        File.WriteAllText(path, token, Encoding.ASCII);
+
+        if (OperatingSystem.IsWindows())
+        {
+            var file = new FileInfo(path);
+            AssertOwnerOnly(path);
+            var acl = file.GetAccessControl();
+            var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+            acl.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.ReadData, AccessControlType.Allow));
+            file.SetAccessControl(acl);
+            file.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                .Any(rule => rule.IdentityReference == everyone && rule.AccessControlType == AccessControlType.Allow).ShouldBeTrue();
+        }
+        else
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+            File.GetUnixFileMode(path).HasFlag(UnixFileMode.GroupRead).ShouldBeTrue();
+        }
+        (RunnerHttpCredentials.Read(path) == null).ShouldBeTrue("the reader must refuse broader access on the opened file");
+    }
+
+    [Test]
+    public void Operator_paths_must_be_local_and_fully_qualified()
+    {
+        RunnerHttpCredentials.IsLocalAbsolutePath("operator-token").ShouldBeFalse();
+        RunnerHttpCredentials.IsLocalAbsolutePath(@"\\localhost\antiphon-fixture\operator-token").ShouldBeFalse();
+        RunnerHttpCredentials.IsLocalAbsolutePath("//localhost/antiphon-fixture/operator-token").ShouldBeFalse();
+        RunnerHttpCredentials.IsLocalAbsolutePath(Path.Combine(Path.GetTempPath(), "operator-token")).ShouldBeTrue();
+        (OperatorTokenFile.ReadExisting("operator-token") == null).ShouldBeTrue();
     }
 
     [Test]

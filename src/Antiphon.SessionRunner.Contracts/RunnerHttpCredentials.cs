@@ -5,6 +5,7 @@ namespace Antiphon.SessionRunner.Contracts;
 
 public static class RunnerHttpCredentials
 {
+    private const int MaxFileBytes = 4096;
     public const string WorkspaceSecretPathKey = "SessionRunner:WorkspaceSlotSecretPath";
     public const string OperatorHeader = "X-Antiphon-Operator-Token";
     public const string OperatorPathKey = "Operator:TokenPath";
@@ -26,25 +27,44 @@ public static class RunnerHttpCredentials
         && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(expected)),
             SHA256.HashData(Encoding.UTF8.GetBytes(presented)));
 
-    public static string? Read(string? path)
+    public static bool IsLocalAbsolutePath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && !path.Contains('\0') && Path.IsPathFullyQualified(path)
+        && !path.StartsWith("//", StringComparison.Ordinal)
+        && (!OperatingSystem.IsWindows() || (char.IsAsciiLetter(path[0]) && path[1] == ':' && !path.AsSpan(2).Contains(':')));
+
+    public static string? Read(string? path, bool retryWindowsSharingViolations = false)
     {
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+        if (!IsLocalAbsolutePath(path))
             return null;
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            using var stream = OwnerPrivateCredentialFile.OpenRead(path);
-            if (stream is null || stream.Length is 0 or > 4096)
+            try
+            {
+                using var stream = OwnerPrivateCredentialFile.OpenRead(Path.GetFullPath(path!));
+                if (stream is null || stream.Length is 0 or > MaxFileBytes)
+                    return null;
+
+                // Check bytes before decoding or trimming, including growth after the length check.
+                var bytes = new byte[MaxFileBytes + 1];
+                var count = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+                if (count > MaxFileBytes)
+                    return null;
+                using var reader = new StreamReader(new MemoryStream(bytes, 0, count));
+                var chars = new char[count];
+                var decoded = reader.ReadBlock(chars);
+                var value = new string(chars, 0, decoded).Trim();
+                return value.Length > 0 && value.All(ch => ch is >= '!' and <= '~') ? value : null;
+            }
+            catch (IOException ex) when (retryWindowsSharingViolations && OperatingSystem.IsWindows()
+                && (ex.HResult & 0xffff) is 32 or 33 && attempt < 40)
+            {
+                Thread.Sleep(TimeSpan.FromMilliseconds(25));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+                or System.Security.SecurityException or EntryPointNotFoundException)
+            {
                 return null;
-            using var reader = new StreamReader(stream);
-            var buffer = new char[4097];
-            var count = reader.ReadBlock(buffer, 0, buffer.Length);
-            var value = new string(buffer, 0, count).Trim();
-            return count < buffer.Length && value.Length > 0 && value.All(ch => ch is >= '!' and <= '~') ? value : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
-            or System.Security.SecurityException or EntryPointNotFoundException)
-        {
-            return null;
+            }
         }
     }
 }
