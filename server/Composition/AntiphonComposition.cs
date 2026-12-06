@@ -1040,6 +1040,7 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SessionStateWarmupService>();
         builder.Services.AddSingleton<AgentSessionRuntime>();
         builder.Services.AddSingleton<ProviderDialogObservationService>();
+        builder.Services.AddScoped<ITaskProviderWaitStore, TaskProviderWaitStore>();
         builder.Services.AddSingleton<TaskProviderWaitReader>();
         builder.Services.AddScoped<IProviderWaitWarningStore, ProviderWaitWarningStore>();
         builder.Services.AddSingleton<ProviderWaitWarningWriter>();

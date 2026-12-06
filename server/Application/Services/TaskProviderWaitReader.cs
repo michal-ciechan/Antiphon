@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
@@ -51,13 +50,13 @@ public sealed class TaskProviderWaitReader(IServiceScopeFactory scopes, AgentSes
     internal async Task<TaskProviderWaitBinding?> BindingAsync(Guid taskId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == taskId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<ITaskProviderWaitStore>();
+        var task = await store.FindTaskAsync(taskId, ct);
         if (task is null || task.AgentKind != AgentKind.ClaudeCode
             || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
             || task.AgentSessionId is not Guid id || id == Guid.Empty
             || task.DispatchedAt is not DateTime dispatch || dispatch == default) return null;
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, ct);
+        var session = await store.FindSessionAsync(id, ct);
         if (session is null || session.AgentKind != AgentKind.ClaudeCode || session.Status != SessionStatus.Running || session.StartedAt == default) return null;
         var runner = TaskProviderWaitBinding.NormalizeRunner(session.RunnerId);
         if (runner.Length != 0 && (session.RunnerStoreId is null || session.RunnerStoreId == Guid.Empty)) return null;

@@ -102,6 +102,7 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
                     services.AddSingleton<IDelegateSessionStopper>(stopper);
                     services.AddSingleton<IAgentProtocolAdapterFactory>(launches);
                     services.AddSingleton<ProviderDialogObservationService>();
+                    services.AddScoped<ITaskProviderWaitStore, TaskProviderWaitStore>();
                     services.AddSingleton<TaskProviderWaitReader>();
                     services.AddScoped<IProviderWaitWarningStore, ProviderWaitWarningStore>();
                     services.AddSingleton<ProviderWaitWarningWriter>();
