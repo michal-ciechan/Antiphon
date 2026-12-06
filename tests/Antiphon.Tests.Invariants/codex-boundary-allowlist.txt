@@ -11,6 +11,11 @@
 # their remaining rows below say why they stay. J and K are later slices: J Codex settings,
 # K workspace.
 
+# GitHub #157: a completion seat uses its configured kind to select the credential overlay's CLI profile.
+B delegation-completion-credential-overlay | server/Application/Review/Decisions/DelegationCompletionModel.cs | AgentKind.Codex@CompleteAsync
+# GitHub #157: a reviewer seat uses its resolved kind to select the credential overlay's CLI profile.
+B delegation-review-credential-overlay | server/Application/Review/DelegationReviewAgentRunner.cs | AgentKind.Codex@BuildCreateRequest
+
 # F: delivery. The composerless-recovery filter is an EF Core query translated to SQL: the kinds
 # with their own composer reader (Claude, Codex) must stay constants in the expression tree, so
 # moving the Codex term behind the integration would change the generated SQL.
