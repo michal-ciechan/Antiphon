@@ -181,16 +181,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/ProviderEndpointSettings.cs` | open |
 | `server/Application/Services/PublishedBranchDeletionDependents.cs` | open |
 | `server/Application/Services/PublishedBranchDeletionService.cs` | open |
-| `server/Application/Services/PublishedCardCompletion.cs` | open |
-| `server/Application/Services/QueuedInputWatchdogService.cs` | open |
-| `server/Application/Services/RemoteControlModalWatchService.cs` | open |
-| `server/Application/Services/RemoteControlRecoveryService.cs` | open |
-| `server/Application/Services/RemoteSpillCourier.cs` | open |
-| `server/Application/Services/RemoteWorkspaceService.cs` | open |
-| `server/Application/Services/RetryScheduler.cs` | open |
-| `server/Application/Services/ReviewThreadService.cs` | open |
-| `server/Application/Services/RoutingPinService.cs` | open |
-| `server/Application/Services/RunAttemptStallDetector.cs` | open |
+| `server/Application/Services/PublishedCardCompletion.cs` | claimed: bottom z05 |
+| `server/Application/Services/QueuedInputWatchdogService.cs` | claimed: bottom z05 |
+| `server/Application/Services/RemoteControlModalWatchService.cs` | claimed: bottom z05 |
+| `server/Application/Services/RemoteControlRecoveryService.cs` | claimed: bottom z05 |
+| `server/Application/Services/RemoteSpillCourier.cs` | claimed: bottom z05 |
+| `server/Application/Services/RemoteWorkspaceService.cs` | claimed: bottom z05 |
+| `server/Application/Services/RetryScheduler.cs` | claimed: bottom z05 |
+| `server/Application/Services/ReviewThreadService.cs` | claimed: bottom z05 |
+| `server/Application/Services/RoutingPinService.cs` | claimed: bottom z05 |
+| `server/Application/Services/RunAttemptStallDetector.cs` | claimed: bottom z05 |
 | `server/Application/Services/RunnerAlarmCoordinator.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/RunnerRetireJob.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/RunnerRetireService.cs` | done: 3163a5a6c1 (bottom z04) |
