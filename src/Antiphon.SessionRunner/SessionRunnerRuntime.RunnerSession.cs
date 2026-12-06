@@ -1825,10 +1825,11 @@ public sealed partial class SessionRunnerRuntime
                 lock (_gate)
                 {
                     ct.ThrowIfCancellationRequested();
+                    var nextRevision = checked(_inputRevision + 1);
                     beforeBackendWrite?.Invoke();
                     // Advance before invoking the backend, including a synchronous exception.
                     // A modal refusal reaches neither the input log nor the backend.
-                    _inputRevision++;
+                    _inputRevision = nextRevision;
                     _submittedInput.BeforeWrite(input, _inputRevision, _acceptedStartedAt,
                         _tailer?.NativeBindingIdentity, _tailer?.Snapshot().LastSequence ?? -1,
                         !_adopted && !_terminalInputUncertain && _backend == SessionBackends.PtyHost);

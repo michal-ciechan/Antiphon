@@ -1011,7 +1011,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         {
             var session = GetSession(sessionId);
             var authorization = await WriteInputUnderGateAsync(session, input, ct,
-                request.TaskLaunch is { } task ? () => session.RecordTaskHandoff(task) : null);
+                request.TaskLaunch is { } task ? () => session.RecordTaskHandoff(task)
+                    : input == ComposerInputProbe.KillLine ? session.RecordOperatorArmClear : null);
             if (authorization != InputAuthorization.Allowed) throw new InputRefusedException(authorization);
         }
         finally { gate.Release(); }

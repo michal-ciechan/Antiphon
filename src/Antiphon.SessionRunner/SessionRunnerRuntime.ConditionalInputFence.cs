@@ -55,30 +55,41 @@ public sealed partial class SessionRunnerRuntime
 
         private sealed record ArmNativeBinding(ITranscriptTailer Tailer, string Identity, string? Stream);
         private sealed record ArmWrite(long InputRevision, long PriorOutputSequence);
-        private sealed record ArmTranscriptFloor(long Sequence, string ReadinessBinding);
+        private sealed record ArmEnter(ArmWrite Write, ArmTranscriptReceipt Receipt);
         private sealed record ArmEmptySample(string Screen, DateTimeOffset At);
+
+        private enum ArmDraftOwner { None, Arm, Operator }
+
+        private sealed class ArmTranscriptReceipt(long floor, string readinessBinding)
+        {
+            public long Floor { get; } = floor;
+            public string ReadinessBinding { get; } = readinessBinding;
+            public long? ScannedThrough { get; set; }
+            public bool Observed { get; set; }
+        }
 
         private sealed class AutomaticArmWriteHistory(RunnerAutomaticArmInput claim, ArmNativeBinding native)
         {
             public RunnerAutomaticArmInput Claim { get; } = claim;
             public ArmNativeBinding Native { get; } = native;
             public ArmWrite? Body { get; set; }
-            public ArmWrite? Enter { get; set; }
-            public ArmTranscriptFloor? EnterFloor { get; set; }
-            public bool DraftObserved { get; set; }
+            public ArmEnter? Enter { get; set; }
+            public ArmDraftOwner DraftOwner { get; set; }
+            public ArmWrite? OperatorClear { get; set; }
+            public long AccountedRevision { get; set; } = claim.ClaimInputRevision;
             public long? FenceRevision { get; set; }
             public ArmEmptySample? EmptySample { get; set; }
-            public long LastWriteRevision => Enter?.InputRevision ?? Body?.InputRevision ?? Claim.ClaimInputRevision;
         }
 
         // Called under the screen monitor, both before any delivery-side work and immediately
-        // before the backend write. Untagged callers keep their existing dialog policy.
+        // before the backend write.
         internal string? CheckConditionalInput(RunnerConditionalInputRequest request)
         {
-            if ((request.RequireClaudeDialogClear || request.AutomaticArm is not null
-                    || _automaticArm?.FenceRevision is not null)
-                && (request.ExpectedRuntimeEpoch != _dialogRuntimeEpoch
-                    || request.ExpectedInputRevision != _inputRevision || _inputRevision == long.MaxValue))
+            var requiresCustody = request.ExpectedRuntimeEpoch is not null || request.ExpectedInputRevision is not null
+                || request.RequireClaudeDialogClear || request.AutomaticArm is not null
+                || _automaticArm?.FenceRevision is not null;
+            if (_inputRevision == long.MaxValue || (requiresCustody
+                && (request.ExpectedRuntimeEpoch != _dialogRuntimeEpoch || request.ExpectedInputRevision != _inputRevision)))
                 return ConditionalInputOutcomes.StaleObservation;
 
             if (request.AutomaticArm is { } claim)
@@ -134,28 +145,48 @@ public sealed partial class SessionRunnerRuntime
             var write = new ArmWrite(checked(_inputRevision + 1), _lastSequence);
             if (input == AutomaticArmCommand)
             {
-                _automaticArm = new(claim, native) { Body = write };
+                _automaticArm = new(claim, native) { Body = write, AccountedRevision = write.InputRevision };
                 return;
             }
 
             var arm = _automaticArm!;
             if (native != arm.Native)
                 throw new DialogInputRefusedException(ConditionalInputOutcomes.StaleObservation);
-            var page = native.Tailer.SnapshotPage(long.MaxValue, default);
-            if (page.SessionId == _sessionId && page.LastSequence >= 0
-                && page.Readiness is { Status: "Ready", BindingId: { Length: > 0 } binding } readiness
-                && readiness.ParsedThrough == readiness.ObservedLength && ReadArmNativeBinding() == native)
-                arm.EnterFloor = new(page.LastSequence, binding);
-            arm.Enter = write;
+            var page = ReadBoundArmTranscriptPage(native, long.MaxValue);
+            if (page is not { LastSequence: >= 0, Readiness.BindingId: { } binding })
+                throw new DialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
+            arm.Enter = new(write, new(page.LastSequence, binding));
+            arm.AccountedRevision = write.InputRevision;
+        }
+
+        // Only the raw input path can account for the provider's single-line erase key.
+        // Observe the draft again at handoff so modal keys and other drafts never inherit it.
+        internal void RecordOperatorArmClear()
+        {
+            if (!HasAutomaticArmCustody
+                || _automaticArm is not { Body: not null, Enter: null } arm
+                || arm.AccountedRevision != _inputRevision || ReadArmNativeBinding() != arm.Native)
+                return;
+
+            var screen = _screen?.GetScreenText() ?? "";
+            var dialog = ClaudeDialogObservation.Observe(screen);
+            ObserveAutomaticArmDraft(arm, dialog, screen);
+            if (arm.DraftOwner != ArmDraftOwner.Arm || !IsArmDraft(dialog, screen)) return;
+
+            var erase = new ArmWrite(checked(_inputRevision + 1), _lastSequence);
+            arm.DraftOwner = ArmDraftOwner.Operator;
+            arm.OperatorClear = erase;
+            arm.AccountedRevision = erase.InputRevision;
+            arm.EmptySample = null;
         }
 
         private void ObserveAutomaticArmDraft(AutomaticArmWriteHistory arm, ClaudeDialogObservation dialog, string screen)
         {
-            if (!arm.DraftObserved && arm.Body is { } body
-                && _inputRevision == (arm.FenceRevision ?? body.InputRevision)
+            if (arm.DraftOwner == ArmDraftOwner.None && arm.Body is { } body
+                && _inputRevision == arm.AccountedRevision
                 && _lastSequence > body.PriorOutputSequence && ReadArmNativeBinding() == arm.Native
                 && IsArmDraft(dialog, screen))
-                arm.DraftObserved = true;
+                arm.DraftOwner = ArmDraftOwner.Arm;
         }
 
         private static bool IsArmDraft(ClaudeDialogObservation dialog, string screen) =>
@@ -169,18 +200,53 @@ public sealed partial class SessionRunnerRuntime
 
         private bool HasObservedArmEnter(AutomaticArmWriteHistory arm)
         {
-            if (arm.Enter is not { } enter || arm.EnterFloor is not { } floor
-                || _lastSequence <= enter.PriorOutputSequence || ReadArmNativeBinding() != arm.Native)
+            if (arm.Enter is not { } enter || _lastSequence <= enter.Write.PriorOutputSequence
+                || ReadArmNativeBinding() != arm.Native)
                 return false;
 
-            var page = arm.Native.Tailer.SnapshotPage(floor.Sequence, default);
-            return page.SessionId == _sessionId && page.PageRefusal is null
-                && page.Readiness is { Status: "Ready" } readiness
-                && readiness.BindingId == floor.ReadinessBinding && readiness.ParsedThrough == readiness.ObservedLength
-                && ReadArmNativeBinding() == arm.Native
-                && page.Entries.Any(entry => entry.SessionId == _sessionId && entry.Sequence > floor.Sequence
-                    && entry.Sequence <= page.LastSequence && !string.IsNullOrEmpty(entry.Uuid)
-                    && TranscriptKinds.TryReadLocalCommandName(entry.Kind, entry.Text) == AutomaticArmCommand);
+            var receipt = enter.Receipt;
+            var cursor = receipt.ScannedThrough ?? receipt.Floor;
+            var page = ReadBoundArmTranscriptPage(arm.Native, receipt.Observed ? long.MaxValue : cursor,
+                receipt.ReadinessBinding);
+            if (page is null || page.LastSequence < cursor) return false;
+            if (receipt.Observed) return true;
+
+            var observed = false;
+            foreach (var entry in page.Entries)
+            {
+                if (entry.SessionId != _sessionId || entry.Sequence <= cursor || entry.Sequence > page.LastSequence)
+                    return false;
+                cursor = entry.Sequence;
+                observed |= !string.IsNullOrEmpty(entry.Uuid)
+                    && TranscriptKinds.TryReadLocalCommandName(entry.Kind, entry.Text) == AutomaticArmCommand;
+            }
+
+            // LastSequence describes the whole stream, including rows after this bounded page.
+            receipt.ScannedThrough = cursor;
+            receipt.Observed = observed;
+            return observed;
+        }
+
+        private RunnerTranscriptDto? ReadBoundArmTranscriptPage(ArmNativeBinding native, long since,
+            string? readinessBinding = null)
+        {
+            var page = native.Tailer.SnapshotPage(since, new(_acceptedStartedAt, native.Stream, PhoneHome: false));
+            return page.SessionId == _sessionId && page.PageStart == since && page.Stream == native.Stream
+                && SessionGeneration.Equal(page.AcceptedStartedAt, _acceptedStartedAt) && page.PageRefusal is null
+                && page.Readiness is { Status: "Ready", BindingId: { Length: > 0 } binding } readiness
+                && (readinessBinding is null || binding == readinessBinding)
+                && readiness.ParsedThrough >= 0 && readiness.ParsedThrough == readiness.ObservedLength
+                && ReadArmNativeBinding() == native ? page : null;
+        }
+
+        private bool HasObservedArmConsumption(AutomaticArmWriteHistory arm, string screen)
+        {
+            if (arm.Enter is not null) return HasObservedArmEnter(arm);
+            if (arm.Body is null) return true;
+
+            ObserveAutomaticArmDraft(arm, ClaudeDialogObservation.Observe(screen), screen);
+            return arm.DraftOwner != ArmDraftOwner.None
+                && (arm.OperatorClear is not { } erase || _lastSequence > erase.PriorOutputSequence);
         }
 
         internal RunnerConditionalInputFenceResult ObserveConditionalInputFence(
@@ -211,7 +277,7 @@ public sealed partial class SessionRunnerRuntime
                     if (!CanBeginAutomaticArm(claim)) return result;
                     arm = new(claim, native);
                 }
-                if (arm.Native != native || _inputRevision != (arm.FenceRevision ?? arm.LastWriteRevision))
+                if (arm.Native != native || _inputRevision != arm.AccountedRevision)
                     return Held("input-history-unknown");
 
                 if (arm.FenceRevision is null)
@@ -219,6 +285,7 @@ public sealed partial class SessionRunnerRuntime
                     if (_inputRevision == long.MaxValue) return Held("input-revision-exhausted");
                     _inputRevision = checked(_inputRevision + 1);
                     arm.FenceRevision = _inputRevision;
+                    arm.AccountedRevision = _inputRevision;
                     _automaticArm = arm;
                     _submittedInput.Clear();
                     ClearDeliveryEvidence(preserveComposer: true);
@@ -226,9 +293,8 @@ public sealed partial class SessionRunnerRuntime
                 }
 
                 var screen = _screen?.GetScreenText() ?? "";
-                if (arm.Enter is not null ? !HasObservedArmEnter(arm) : arm.Body is not null && !arm.DraftObserved)
+                if (!HasObservedArmConsumption(arm, screen))
                 {
-                    ObserveAutomaticArmDraft(arm, ClaudeDialogObservation.Observe(screen), screen);
                     arm.EmptySample = null;
                     return Held("arm-consumption-unproven");
                 }
