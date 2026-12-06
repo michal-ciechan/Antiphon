@@ -1,12 +1,11 @@
+using System.Runtime.CompilerServices;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,6 +16,8 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-0514: shared remote-control policy, maintenance reservation, idle-gated dismissal and
 /// modal-episode persistence. Callers that already hold the per-session queue lock use the
 /// UnderLock methods and must not re-enter <see cref="SessionMessageQueueService.GetLock"/>.
+/// CARD-1729 Phase 9: each operation resolves <see cref="IRemoteControlRecoveryStore"/> and <see cref="IUnitOfWork"/>
+/// from its own scope, as it resolved the context; tracked rows and save points are unchanged.
 /// </summary>
 public sealed class RemoteControlRecoveryService
 {
@@ -158,21 +159,17 @@ public sealed class RemoteControlRecoveryService
     public async Task<bool> HasOpenModalBarrierAsync(Guid sessionId, DateTime generation, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.RemoteControlModalEpisodes.AsNoTracking().AnyAsync(
-            e => e.SessionId == sessionId
-                && e.AcceptedStartedAt == SessionGeneration.Normalize(generation)
-                && e.ResolvedAt == null, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IRemoteControlRecoveryStore>();
+        return await store.HasOpenEpisodeAsync(sessionId, SessionGeneration.Normalize(generation), ct);
     }
 
     public async Task CloseGenerationEndedAsync(Guid sessionId, DateTime oldGeneration, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IRemoteControlRecoveryStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var normalized = SessionGeneration.Normalize(oldGeneration);
-        var open = await db.RemoteControlModalEpisodes
-            .Where(e => e.SessionId == sessionId && e.AcceptedStartedAt == normalized && e.ResolvedAt == null)
-            .ToListAsync(ct);
+        var open = await store.ListOpenEpisodesAsync(sessionId, normalized, ct);
         if (open.Count == 0)
             return;
         var now = UtcNow();
@@ -183,18 +180,15 @@ public sealed class RemoteControlRecoveryService
             episode.LastTransition = nameof(RemoteControlEpisodeResolution.GenerationEnded);
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
     public async Task ReconcileLegacyRemoteControlRowsAsync(CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var unresolved = await db.SessionQueuedMessages
-            .Where(m => m.MaintenanceKind == RemoteControlMaintenanceKind.None
-                && (m.Status == QueuedMessageStatus.Pending || m.Status == QueuedMessageStatus.Sent)
-                && m.DeliveryVerdict == null)
-            .ToListAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IRemoteControlRecoveryStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var unresolved = await store.ListUnclassifiedOpenMessagesAsync(ct);
         var now = UtcNow();
         var changed = 0;
         foreach (var row in unresolved)
@@ -208,7 +202,7 @@ public sealed class RemoteControlRecoveryService
         }
 
         if (changed > 0)
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
     }
 
     public static bool IsExactRemoteControlToken(string body)
@@ -251,19 +245,13 @@ public sealed class RemoteControlRecoveryService
         CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IRemoteControlRecoveryStore>();
         var normalized = SessionGeneration.Normalize(generation);
 
-        if (await db.SessionQueuedMessages.AnyAsync(
-                m => m.AgentSessionId == sessionId
-                    && m.MaintenanceAcceptedStartedAt == normalized
-                    && m.MaintenanceResult == RemoteControlArmResult.ArmUnconfirmed, ct))
+        if (await store.HasUnconfirmedArmAsync(sessionId, normalized, ct))
             return null;
 
-        var existing = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId && m.MaintenanceSlotActive)
-            .OrderBy(m => m.Sequence)
-            .FirstOrDefaultAsync(ct);
+        var existing = await store.FindActiveSlotAsync(sessionId, ct);
         if (existing is not null)
             return existing.Id;
 
@@ -271,10 +259,7 @@ public sealed class RemoteControlRecoveryService
             return null;
 
         var now = UtcNow();
-        var nextSequence = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId)
-            .Select(m => (long?)m.Sequence)
-            .MaxAsync(ct) ?? 0;
+        var nextSequence = await store.ReadMaxQueueSequenceAsync(sessionId, ct) ?? 0;
         var row = new SessionQueuedMessage
         {
             Id = Guid.NewGuid(),
@@ -290,17 +275,9 @@ public sealed class RemoteControlRecoveryService
             MaintenanceResultAt = now,
             MaintenanceSlotActive = true,
         };
-        db.SessionQueuedMessages.Add(row);
-        try
+        if (!await store.TryAddReservationAsync(row, ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            var raced = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == sessionId && m.MaintenanceSlotActive)
-                .Select(m => m.Id)
-                .FirstOrDefaultAsync(ct);
+            var raced = await store.FindActiveSlotIdAsync(sessionId, ct);
             return raced == Guid.Empty ? null : raced;
         }
 
@@ -311,12 +288,12 @@ public sealed class RemoteControlRecoveryService
         Guid sessionId, Guid requestId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var row = await db.SessionQueuedMessages.FirstOrDefaultAsync(m => m.Id == requestId, ct);
+        var db = Resolve(scope);
+        var row = await db.Store.FindQueuedMessageAsync(requestId, ct);
         if (row is null || row.AgentSessionId != sessionId)
             return RemoteControlArmResult.WithheldUnknown;
 
-        var session = await db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await db.Store.ReadSessionAsync(sessionId, ct);
         if (session is null)
             return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldUnknown, "missing-session", ct);
 
@@ -349,7 +326,7 @@ public sealed class RemoteControlRecoveryService
             return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldMenuPresent, "menu-present", ct);
 
         await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-        if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+        if (await db.Store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct))
             return await FinishArmAsync(db, row, RemoteControlArmResult.WithheldNotIdle, "not-idle", ct, closeSlot: false);
 
         if (await BeforePersistInvoke("submission-started", ct))
@@ -358,7 +335,7 @@ public sealed class RemoteControlRecoveryService
         row.MaintenanceResult = RemoteControlArmResult.SubmissionStarted;
         row.MaintenanceResultAt = UtcNow();
         row.SubmissionStartedAt = UtcNow();
-        await db.SaveChangesAsync(ct);
+        await db.Work.SaveAsync(ct);
 
         if (HoldDuringIo is not null)
             await HoldDuringIo();
@@ -397,10 +374,9 @@ public sealed class RemoteControlRecoveryService
             return null;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = Resolve(scope);
         var normalized = SessionGeneration.Normalize(generation);
-        var existing = await db.RemoteControlModalEpisodes
-            .FirstOrDefaultAsync(e => e.SessionId == sessionId && e.AcceptedStartedAt == normalized && e.ResolvedAt == null, ct);
+        var existing = await db.Store.FindOpenEpisodeAsync(sessionId, normalized, ct);
         var now = SessionGeneration.Normalize(UtcNow());
         if (existing is not null)
         {
@@ -410,7 +386,7 @@ public sealed class RemoteControlRecoveryService
             existing.AfterOutputSequence = observation.LastSequence;
             if (relatedQueueId is not null && existing.RelatedMaintenanceQueueId is null)
                 existing.RelatedMaintenanceQueueId = relatedQueueId;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return existing;
         }
 
@@ -420,8 +396,8 @@ public sealed class RemoteControlRecoveryService
         if (await BeforePersistInvoke("detection", ct))
             return null;
 
-        var session = await db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
-        var channelBound = session is not null && await IsChannelBoundAsync(db, session, ct);
+        var session = await db.Store.ReadSessionAsync(sessionId, ct);
+        var channelBound = session is not null && await db.Store.IsChannelBoundAsync(session.Id, ct);
         var episode = new RemoteControlModalEpisode
         {
             Id = Guid.NewGuid(),
@@ -437,16 +413,8 @@ public sealed class RemoteControlRecoveryService
             LastTransition = nameof(AgentIncidentKind.RemoteControlModalDetected),
             DismissalResult = RemoteControlDismissalResult.DetectionOnly,
         };
-        db.RemoteControlModalEpisodes.Add(episode);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            return await db.RemoteControlModalEpisodes
-                .FirstOrDefaultAsync(e => e.SessionId == sessionId && e.AcceptedStartedAt == normalized && e.ResolvedAt == null, ct);
-        }
+        if (!await db.Store.TryAddEpisodeAsync(episode, ct))
+            return await db.Store.FindOpenEpisodeAsync(sessionId, normalized, ct);
 
         await RecordEpisodeIncidentAsync(
             db, sessionId, episode, AgentIncidentKind.RemoteControlModalDetected,
@@ -460,28 +428,28 @@ public sealed class RemoteControlRecoveryService
         Guid sessionId, Guid episodeId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var episode = await db.RemoteControlModalEpisodes.FirstOrDefaultAsync(e => e.Id == episodeId, ct);
+        var db = Resolve(scope);
+        var episode = await db.Store.FindEpisodeAsync(episodeId, ct);
         if (episode is null || episode.ResolvedAt is not null)
             return RemoteControlDismissalResult.ObservedClear;
         if (episode.DismissalIntentAt is not null)
             return episode.DismissalResult ?? RemoteControlDismissalResult.EscSentUnverified;
 
         await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-        var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
+        var working = await db.Store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
         episode.TranscriptWorking = working;
         var bound = _runtime.TryGetLiveMetadata(sessionId, out var meta) && meta.TranscriptBound == true;
         if (!bound)
         {
             episode.DismissalResult = RemoteControlDismissalResult.WithheldUnboundTranscript;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.WithheldUnboundTranscript;
         }
 
         if (working)
         {
             episode.DismissalResult = RemoteControlDismissalResult.WithheldWorking;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.WithheldWorking;
         }
 
@@ -489,14 +457,14 @@ public sealed class RemoteControlRecoveryService
         if (!observation.GenerationProven)
         {
             episode.DismissalResult = RemoteControlDismissalResult.WithheldUnprovenGeneration;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.WithheldUnprovenGeneration;
         }
 
         if (observation.Menu.HasRemnant && !observation.Menu.IsPresent)
         {
             episode.DismissalResult = RemoteControlDismissalResult.WithheldPartialScreen;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.WithheldPartialScreen;
         }
 
@@ -506,14 +474,14 @@ public sealed class RemoteControlRecoveryService
             episode.Resolution = RemoteControlEpisodeResolution.ObservedClear;
             episode.DismissalResult = RemoteControlDismissalResult.ObservedClear;
             episode.LastTransition = nameof(RemoteControlEpisodeResolution.ObservedClear);
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.ObservedClear;
         }
 
         if (!await HasConditionalInputCapabilityAsync(ct))
         {
             episode.DismissalResult = RemoteControlDismissalResult.WithheldUnsupportedTransport;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.WithheldUnsupportedTransport;
         }
 
@@ -522,7 +490,7 @@ public sealed class RemoteControlRecoveryService
 
         episode.DismissalIntentAt = UtcNow();
         episode.DismissalResult = RemoteControlDismissalResult.EscSentUnverified;
-        await db.SaveChangesAsync(ct);
+        await db.Work.SaveAsync(ct);
 
         if (HoldDuringIo is not null)
             await HoldDuringIo();
@@ -537,18 +505,18 @@ public sealed class RemoteControlRecoveryService
                 episode.DismissalResult = write.Outcome == ConditionalInputOutcomes.GenerationMismatch
                     ? RemoteControlDismissalResult.GenerationMismatch
                     : RemoteControlDismissalResult.WithheldStaleSnapshot;
-                await db.SaveChangesAsync(ct);
+                await db.Work.SaveAsync(ct);
                 return episode.DismissalResult.Value;
             }
 
             episode.DismissalSentAt = UtcNow();
             episode.Resolution = RemoteControlEpisodeResolution.DismissUnverified;
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.EscSentUnverified;
         }
 
         episode.DismissalSentAt = UtcNow();
-        await db.SaveChangesAsync(ct);
+        await db.Work.SaveAsync(ct);
 
         var budget = UtcNow() + MenuDismissBudget;
         RemoteControlScreenObservation? firstClear = null;
@@ -564,7 +532,7 @@ public sealed class RemoteControlRecoveryService
             {
                 episode.DismissalResult = RemoteControlDismissalResult.EscSentUnverified;
                 episode.Resolution = RemoteControlEpisodeResolution.DismissUnverified;
-                await db.SaveChangesAsync(ct);
+                await db.Work.SaveAsync(ct);
                 return RemoteControlDismissalResult.EscSentUnverified;
             }
 
@@ -574,12 +542,12 @@ public sealed class RemoteControlRecoveryService
                 {
                     episode.DismissalResult = RemoteControlDismissalResult.EscSentUnverified;
                     episode.Resolution = RemoteControlEpisodeResolution.DismissUnverified;
-                    await db.SaveChangesAsync(ct);
+                    await db.Work.SaveAsync(ct);
                     return RemoteControlDismissalResult.EscSentUnverified;
                 }
 
                 episode.DismissalResult = RemoteControlDismissalResult.GenerationMismatch;
-                await db.SaveChangesAsync(ct);
+                await db.Work.SaveAsync(ct);
                 return RemoteControlDismissalResult.GenerationMismatch;
             }
 
@@ -603,7 +571,7 @@ public sealed class RemoteControlRecoveryService
             episode.Resolution = RemoteControlEpisodeResolution.DismissedVerified;
             episode.AfterOutputSequence = post.LastSequence;
             episode.LastTransition = nameof(RemoteControlEpisodeResolution.DismissedVerified);
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
             await RecordEpisodeIncidentAsync(
                 db, sessionId, episode, AgentIncidentKind.RemoteControlModalDismissed,
                 AlertSeverity.Info, "Remote Control menu dismissed after verified idle Esc", ct);
@@ -612,12 +580,12 @@ public sealed class RemoteControlRecoveryService
 
         episode.DismissalResult = RemoteControlDismissalResult.EscSentUnverified;
         episode.Resolution = RemoteControlEpisodeResolution.DismissUnverified;
-        await db.SaveChangesAsync(ct);
+        await db.Work.SaveAsync(ct);
         return RemoteControlDismissalResult.EscSentUnverified;
     }
 
     private async Task<RunnerConditionalInputResult> WaitComposerAndSubmitArmAsync(
-        AppDbContext db, Guid sessionId, DateTime generation, ProviderDialogObservation custody,
+        RecoveryScope db, Guid sessionId, DateTime generation, ProviderDialogObservation custody,
         CancellationToken ct)
     {
         var deadline = UtcNow() + TimeSpan.FromSeconds(Math.Max(1, _settings.DeliveryVerification.EvidenceTimeoutSeconds));
@@ -645,7 +613,7 @@ public sealed class RemoteControlRecoveryService
                 && composer == "/remote-control")
             {
                 await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-                if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+                if (await db.Store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct))
                     return new(sessionId, ConditionalInputOutcomes.ObservationUnknown);
 
                 last = await SendGuardedAsync(sessionId, generation, snap.LastSequence, "\r", ct, custody);
@@ -706,7 +674,7 @@ public sealed class RemoteControlRecoveryService
         };
 
     private async Task<RemoteControlArmResult> FinishArmAsync(
-        AppDbContext db,
+        RecoveryScope db,
         SessionQueuedMessage row,
         RemoteControlArmResult result,
         string evidence,
@@ -735,12 +703,12 @@ public sealed class RemoteControlRecoveryService
             row.SentAt ??= UtcNow();
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.Work.SaveAsync(ct);
         return row.MaintenanceResult ?? result;
     }
 
     private async Task RecordEpisodeIncidentAsync(
-        AppDbContext db,
+        RecoveryScope db,
         Guid sessionId,
         RemoteControlModalEpisode episode,
         AgentIncidentKind kind,
@@ -748,10 +716,7 @@ public sealed class RemoteControlRecoveryService
         string message,
         CancellationToken ct)
     {
-        var agentId = await db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId == sessionId.ToString("D"))
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var agentId = await db.Store.FindPersistentAgentIdAsync(sessionId, ct);
         var recorder = _scopeFactory.CreateScope().ServiceProvider.GetService<IAgentIncidentRecorder>();
         if (recorder is not null)
         {
@@ -761,7 +726,7 @@ public sealed class RemoteControlRecoveryService
         }
         else
         {
-            db.AgentIncidents.Add(new AgentIncident
+            db.Store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agentId,
@@ -772,25 +737,29 @@ public sealed class RemoteControlRecoveryService
                 FailureReason = EpisodeReason(episode.Id),
                 CreatedAt = UtcNow(),
             });
-            await db.SaveChangesAsync(ct);
+            await db.Work.SaveAsync(ct);
         }
 
         episode.LastIncidentAt = UtcNow();
-        await db.SaveChangesAsync(ct);
+        await db.Work.SaveAsync(ct);
         if (agentId is Guid id)
             await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(id), ct);
     }
 
-    private static async Task<bool> IsChannelBoundAsync(AppDbContext db, AgentSession session, CancellationToken ct)
-    {
-        var agentId = await db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId == session.Id.ToString("D"))
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
-        if (agentId is not Guid id)
-            return false;
-        return await db.ChatChannels.AsNoTracking().AnyAsync(ch => ch.AgentId == id, ct);
-    }
+    /// <summary>The store and unit of work one operation resolves from its own scope (its context before CARD-1729).</summary>
+    private sealed record RecoveryScope(IRemoteControlRecoveryStore Store, IUnitOfWork Work);
+
+    private static RecoveryScope Resolve(AsyncServiceScope scope) => new(
+        scope.ServiceProvider.GetRequiredService<IRemoteControlRecoveryStore>(),
+        scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
+
+    /// <summary>
+    /// The working read's diagnostics tag: the same <c>file.member</c> suffix the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from the calling member of this file.
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 
     private int? TryPid(Guid sessionId)
     {

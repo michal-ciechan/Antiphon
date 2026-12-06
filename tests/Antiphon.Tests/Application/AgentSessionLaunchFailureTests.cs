@@ -2783,6 +2783,7 @@ public class AgentSessionLaunchFailureTests
         {
             s.AddSingleton<ISessionRunnerClient>(runner);
             s.AddSingleton<IRcBridgeProbe>(probe);
+            s.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
             s.AddSingleton<RemoteControlRecoveryService>();
         });
         adapter.RegisterOnStart = fixture.Runtime;
@@ -2802,6 +2803,7 @@ public class AgentSessionLaunchFailureTests
         {
             s.AddSingleton<ISessionRunnerClient>(runner);
             s.AddSingleton<IRcBridgeProbe>(probe);
+            s.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
             s.AddSingleton<RemoteControlRecoveryService>();
         });
         adapter.RegisterOnStart = fixture.Runtime;
@@ -2819,6 +2821,7 @@ public class AgentSessionLaunchFailureTests
         {
             s.AddSingleton<ISessionRunnerClient>(runner);
             s.AddSingleton<IRcBridgeProbe>(probe);
+            s.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
             s.AddSingleton<RemoteControlRecoveryService>();
         });
         adapter.RegisterOnStart = fixture.Runtime;
@@ -2851,6 +2854,7 @@ public class AgentSessionLaunchFailureTests
         {
             s.AddSingleton<ISessionRunnerClient>(runner);
             s.AddSingleton<IRcBridgeProbe>(probe);
+            s.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
             s.AddSingleton<RemoteControlRecoveryService>();
         });
         adapter.RegisterOnStart = fixture.Runtime;
@@ -2883,6 +2887,7 @@ public class AgentSessionLaunchFailureTests
         {
             s.AddSingleton<ISessionRunnerClient>(runner);
             s.AddSingleton<IRcBridgeProbe>(probe);
+            s.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
             s.AddSingleton<RemoteControlRecoveryService>();
         });
         adapter.RegisterOnStart = fixture.Runtime;

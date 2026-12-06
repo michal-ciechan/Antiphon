@@ -943,6 +943,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<DataRetentionService>();
         builder.Services.AddScoped<ISessionHealthStore, SessionHealthStore>();
         builder.Services.AddScoped<SessionHealthService>();
+        builder.Services.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
         builder.Services.AddScoped<RemoteControlRecoveryService>();
         builder.Services.AddScoped<RemoteControlModalWatchService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ISessionHealthActions,

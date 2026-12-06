@@ -67,6 +67,7 @@ internal sealed class RemoteControlRecoveryHarness : IAsyncDisposable
             {
                 services.AddSingleton<ISessionRunnerClient>(runner);
                 services.AddSingleton<IRcBridgeProbe>(probe);
+                services.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
                 services.AddSingleton<RemoteControlRecoveryService>();
                 services.AddScoped<RemoteControlModalWatchService>();
                 services.AddScoped<AttentionService>();

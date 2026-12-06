@@ -112,6 +112,8 @@ internal sealed class RemoteControlPtyLane : IAsyncDisposable
         services.AddSingleton<ILaunchOwnership>(new UnownedLaunches());
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
+        services.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<RemoteControlRecoveryService>();
         services.AddLogging();
         var provider = services.BuildServiceProvider();
