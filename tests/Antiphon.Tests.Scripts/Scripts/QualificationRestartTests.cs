@@ -156,6 +156,11 @@ public sealed class QualificationRestartTests
     [Arguments("later-pass", "skip")]
     [Arguments("fail-then-unrelated-pass", "skip")]
     [Arguments("normal-pass", "skip")]
+    [Arguments("seed-replay", "failed")]
+    [Arguments("sibling-timing-only", "failed")]
+    [Arguments("conflicting-completed-timing", "unrun")]
+    [Arguments("summary-closure-after-suites", "failed")]
+    [Arguments("torn-summary-header", "failed")]
     public void C2301_Restart_uses_terminal_chunk_evidence(string scenario, string expected)
     {
         using var world = new World();
@@ -256,7 +261,8 @@ public sealed class QualificationRestartTests
         }
 
         if (scenario == "fail-then-unrelated-pass") Run(otherChunk, failed: true);
-        Run(targetChunk, timeout: scenario is "timeout" or "timing-only" or "summary-only" or "later-pass" or "conflicting-timing-key");
+        Run(targetChunk, timeout: scenario is "timeout" or "timing-only" or "summary-only" or "later-pass" or "conflicting-timing-key"
+            or "seed-replay" or "sibling-timing-only" or "summary-closure-after-suites" or "torn-summary-header");
         if (scenario == "different-chunk-timeout") Run(otherChunk, timeout: true);
         if (scenario == "fail-then-unrelated-pass") manifestStates.ShouldBe([true, false]);
         if (timedOut)
@@ -266,12 +272,24 @@ public sealed class QualificationRestartTests
             NightlyChunkWorld.Field(timing, "why").ShouldBe("completed-but-hung");
             timing.TryGetProperty("attempt", out _).ShouldBeFalse();
         }
-        if (scenario is not ("timing-only" or "conflicting-timing-key")) CloseSummary();
-        if (scenario == "summary-only")
+        if (scenario is not ("timing-only" or "conflicting-timing-key" or "sibling-timing-only" or "conflicting-completed-timing")) CloseSummary();
+        var timingName = "antiphon-g-target.timing.json";
+        if (scenario is "summary-only" or "summary-closure-after-suites" or "sibling-timing-only")
         {
-            File.Delete(writer.LogPath("antiphon-g-target.timing.json"));
-            File.Delete(Path.Combine(timingRoot, "antiphon-g-target.timing.json"));
+            File.Delete(writer.LogPath(timingName));
+            var sibling = Path.Combine(timingRoot, timingName);
+            if (scenario == "sibling-timing-only") File.Exists(sibling).ShouldBeTrue();
+            else File.Delete(sibling);
         }
+        if (scenario == "summary-closure-after-suites")
+        {
+            var path = writer.LogPath("summary.json");
+            var summary = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            summary.Remove("completedAt", out var completedAt).ShouldBeTrue();
+            summary.Add("completedAt", completedAt);
+            File.WriteAllText(path, summary.ToJsonString());
+        }
+        if (scenario == "torn-summary-header") File.WriteAllText(writer.LogPath("summary.json"), "{\"startedAt\":\"2026-12");
         if (scenario == "conflicting-timing-key")
         {
             Run(otherChunk, timeout: true);
@@ -284,13 +302,40 @@ public sealed class QualificationRestartTests
             CloseSummary();
         }
 
-        var plan = world.Plan(writer.LogRoot, world.A, world.B, world.Impacted(), compiled: true);
-        plan.Code.ShouldBe(0, plan.Err);
-        var selection = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
-        var executions = RcImpactSelection.SelectChunks(selection, "tests/Antiphon.Tests", [targetChunk], new HashSet<string>(), "antiphon").Length;
-        var decision = plan.Restart("run").SingleOrDefault(r => Id(r) == target)?["why"]?.GetValue<string>() ?? "skip";
-        (decision, executions).ShouldBe((expected, expected == "skip" ? 0 : 1), plan.Out + $"Impact selected {executions} executions for antiphon/{target}");
-        if (scenario == "conflicting-timing-key") plan.Out.ShouldContain("UNRUN antiphon/g-target reason=terminal-timing-identity");
+        string? carry = null;
+        if (scenario == "conflicting-completed-timing")
+        {
+            Run(otherChunk);
+            File.Move(writer.LogPath("antiphon-g-other.timing.json"), writer.LogPath(timingName), overwrite: true);
+            File.Delete(writer.LogPath("antiphon-g-other.trx"));
+            var previous = world.StoppedRun("previous", world.A, (target, row.ClassName, "Passed"));
+            var previousPlan = world.Plan(previous, world.A, world.A, world.Impacted());
+            previousPlan.Code.ShouldBe(0, previousPlan.Err);
+            carry = Path.Combine(previousPlan.Directory, QualificationRestart.CarryFile);
+            previousPlan.Carry()["chunks"]!.AsArray().Select(Id).ShouldBe([target]);
+        }
+
+        var impact = world.Impacted();
+        int AssertSelection(PlanResult plan)
+        {
+            plan.Code.ShouldBe(0, plan.Err);
+            var selection = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
+            var executions = RcImpactSelection.SelectChunks(selection, "tests/Antiphon.Tests", [targetChunk], new HashSet<string>(), "antiphon").Length;
+            var decision = plan.Restart("run").SingleOrDefault(r => Id(r) == target)?["why"]?.GetValue<string>() ?? "skip";
+            (decision, executions).ShouldBe((expected, expected == "skip" ? 0 : 1), plan.Out + $"Impact selected {executions} executions for antiphon/{target}");
+            if (scenario is "conflicting-timing-key" or "conflicting-completed-timing")
+                plan.Out.ShouldContain("UNRUN antiphon/g-target reason=terminal-timing-identity");
+            return executions;
+        }
+        var directoryExecutions = AssertSelection(world.Plan(writer.LogRoot, world.A, world.B, impact, carry, compiled: true));
+        if (carry != null) AssertSelection(world.Plan(writer.LogRoot, world.A, world.B, impact, compiled: true));
+        if (scenario is "seed-replay" or "sibling-timing-only" or "conflicting-completed-timing" or "summary-closure-after-suites" or "torn-summary-header")
+        {
+            var seed = Path.Combine(world.Root, "exported-seed.json");
+            StoppedSeedFiles.Export(writer.LogRoot, seed, "", "", "", "");
+            AssertSelection(world.Plan(null, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
+            AssertSelection(world.Plan(writer.LogRoot, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
+        }
     }
 
     // g-fail failed, g-hit and g-cold passed, g-never never started.
@@ -377,10 +422,12 @@ public sealed class QualificationRestartTests
             return path;
         }
 
-        public PlanResult Plan(string run, string oldSha, string newSha, string impacted, string? carry = null, bool compiled = false)
+        public PlanResult Plan(string? run, string oldSha, string newSha, string impacted, string? carry = null, bool compiled = false, string? seed = null)
         {
             var directory = Path.Combine(Root, "out-" + Guid.NewGuid().ToString("N"));
-            List<string> args = ["--stopped-run-directory", run, "--old-sha", oldSha, "--new-sha", newSha, "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
+            List<string> args = ["--old-sha", oldSha, "--new-sha", newSha, "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
+            if (run != null) args.AddRange(["--stopped-run-directory", run]);
+            if (seed != null) args.AddRange(["--seed", seed]);
             if (carry != null) args.AddRange(["--carry", carry]);
             if (compiled)
             {
