@@ -607,6 +607,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<RunAttemptStallDetector>();
         builder.Services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         builder.Services.AddScoped<OrchestratorService>();
+        builder.Services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         builder.Services.AddScoped<ExternalTrackerSyncService>();
         // Delegated agent tasks (feature 007). The reply service is a SINGLETON because the runtime's
         // transcript observer (itself a singleton) calls it on every turn-end; it opens its own scope.

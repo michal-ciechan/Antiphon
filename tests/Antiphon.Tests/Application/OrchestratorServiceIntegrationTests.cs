@@ -1323,6 +1323,7 @@ public class OrchestratorServiceIntegrationTests
             new QueueAdapterFactory(adapters, sp.GetRequiredService<AgentSessionRuntime>()));
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();

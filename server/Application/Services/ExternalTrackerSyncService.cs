@@ -1,15 +1,18 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// The read half of the external tracker sync. CARD-1729 Phase 9: the tracked reads and adds go through
+/// <see cref="IExternalTrackerSyncStore"/> and the save through <see cref="IUnitOfWork"/>.
+/// </summary>
 public sealed class ExternalTrackerSyncService
 {
-    private readonly AppDbContext _db;
+    private readonly IExternalTrackerSyncStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IReadOnlyDictionary<TrackerKind, IIssueTracker> _trackers;
     private readonly IEventBus _eventBus;
     private readonly ILogger<ExternalTrackerSyncService> _logger;
@@ -26,13 +29,15 @@ public sealed class ExternalTrackerSyncService
     private readonly List<CardClosure> _pendingClosures = [];
 
     public ExternalTrackerSyncService(
-        AppDbContext db,
+        IExternalTrackerSyncStore store,
+        IUnitOfWork work,
         IEnumerable<IIssueTracker> trackers,
         IEventBus eventBus,
         ILogger<ExternalTrackerSyncService> logger,
         CardTaskSettlement? taskSettlement = null)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _trackers = trackers.ToDictionary(t => t.Kind);
         _eventBus = eventBus;
         _logger = logger;
@@ -48,15 +53,7 @@ public sealed class ExternalTrackerSyncService
     /// </summary>
     public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct)
     {
-        var query = _db.Boards
-            .Include(b => b.Project)
-            .Include(b => b.Columns)
-            .Include(b => b.WorkflowDefinitions)
-            .Where(b => b.TrackerKind != TrackerKind.Internal);
-        if (boardId is Guid id)
-            query = query.Where(b => b.Id == id);
-
-        var boards = await query.ToListAsync(ct);
+        var boards = await _store.ListTrackerBoardsAsync(boardId, ct);
 
         if (boards.Count == 0)
             return 0;
@@ -112,9 +109,9 @@ public sealed class ExternalTrackerSyncService
 
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         }
-        catch (DbUpdateException ex)
+        catch (Exception ex) when (_store.IsSaveFailure(ex))
         {
             // Lost race against a concurrent manual create on the same board: the unique index
             // is the arbiter. Log the constraint name (never paraphrase a DB failure) and
@@ -122,8 +119,8 @@ public sealed class ExternalTrackerSyncService
             _logger.LogWarning(
                 ex,
                 "Tracker sync save failed ({Detail}); next tick will retry",
-                AgentService.DescribeDbFailure(ex));
-            _db.ChangeTracker.Clear();
+                _store.DescribeSaveFailure(ex));
+            _work.Discard();
             _pendingQueueRemovals.Clear();
             _pendingClosures.Clear();
             return syncedIssues;
@@ -166,11 +163,7 @@ public sealed class ExternalTrackerSyncService
             : null;
 
         var externalIds = issues.Select(i => i.ExternalId).ToList();
-        var existingRefs = await _db.ExternalIssueRefs
-            .Include(r => r.Card)
-            .ThenInclude(c => c.BoardColumn)
-            .Where(r => r.TrackerKind == trackerKind && externalIds.Contains(r.ExternalId))
-            .ToDictionaryAsync(r => r.ExternalId, StringComparer.Ordinal, ct);
+        var existingRefs = await _store.MapRefsAsync(trackerKind, externalIds, ct);
 
         var changed = false;
         CardIdentifierAllocator? allocator = null;
@@ -210,7 +203,7 @@ public sealed class ExternalTrackerSyncService
                     // Self-guarding: only acts if the tracker state landed the card in
                     // Review/Done/Canceled (possible when a board maps its active column oddly).
                     var upsertQueueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(
-                        _db, existingRef.Card, utcNow, ct);
+                        _store.ReadOtherQueuedCardsAsync, existingRef.Card, utcNow, ct);
                     if (upsertQueueRemoval is not null)
                         _pendingQueueRemovals.Add(upsertQueueRemoval);
                 }
@@ -226,11 +219,10 @@ public sealed class ExternalTrackerSyncService
                 var existingCard = board.Cards.FirstOrDefault(c => c.Id == markedCardId && c.ExternalIssueRef is null);
                 if (existingCard is null)
                 {
-                    var alreadyLinked = await _db.ExternalIssueRefs.AnyAsync(r => r.CardId == markedCardId, ct);
+                    var alreadyLinked = await _store.IsCardLinkedAsync(markedCardId, ct);
                     if (!alreadyLinked)
                     {
-                        existingCard = await _db.Cards.FirstOrDefaultAsync(
-                            c => c.Id == markedCardId && c.BoardId == board.Id, ct);
+                        existingCard = await _store.FindBoardCardAsync(markedCardId, board.Id, ct);
                     }
                 }
                 if (existingCard is not null && existingCard.ExternalIssueRef is null)
@@ -257,14 +249,14 @@ public sealed class ExternalTrackerSyncService
                         Card = existingCard
                     };
                     existingCard.ExternalIssueRef = linked;
-                    _db.ExternalIssueRefs.Add(linked);
+                    _store.AddExternalIssueRef(linked);
                     existingRefs[issue.ExternalId] = linked;
                     changed = true;
                     continue;
                 }
             }
 
-            allocator ??= await CardIdentifierAllocator.ForBoardAsync(new CardIdentifierReader(_db), board.Id, ct);
+            allocator ??= await CardIdentifierAllocator.ForBoardAsync(_store.Identifiers, board.Id, ct);
             var author = NormalizeAuthor(issue.Author);
             var authorIsOperator = JudgeAuthorIsOperator(author, config.OperatorLogins);
             var card = new Card
@@ -307,8 +299,8 @@ public sealed class ExternalTrackerSyncService
             };
             card.ExternalIssueRef = externalRef;
             board.Cards.Add(card);
-            _db.Cards.Add(card);
-            _db.ExternalIssueRefs.Add(externalRef);
+            _store.AddCard(card);
+            _store.AddExternalIssueRef(externalRef);
             changed = true;
         }
 
@@ -599,13 +591,7 @@ public sealed class ExternalTrackerSyncService
             .Select(issue => issue.ExternalId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.Ordinal);
-        var staleRefs = await _db.ExternalIssueRefs
-            .Include(r => r.Card)
-            .ThenInclude(c => c.BoardColumn)
-            .Where(r => r.TrackerKind == config.Kind
-                && r.Card.BoardId == board.Id
-                && !activeExternalIds.Contains(r.ExternalId))
-            .ToListAsync(ct);
+        var staleRefs = await _store.ListStaleRefsAsync(config.Kind, board.Id, activeExternalIds, ct);
         if (staleRefs.Count == 0)
             return false;
 
@@ -652,7 +638,7 @@ public sealed class ExternalTrackerSyncService
             // A terminal status ends the card's stay in its agent's queue (work remaining only) —
             // otherwise the next agent start re-spawns a session onto the closed card.
             var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(
-                _db, staleRef.Card, utcNow, ct);
+                _store.ReadOtherQueuedCardsAsync, staleRef.Card, utcNow, ct);
             if (queueRemoval is not null)
                 _pendingQueueRemovals.Add(queueRemoval);
         }

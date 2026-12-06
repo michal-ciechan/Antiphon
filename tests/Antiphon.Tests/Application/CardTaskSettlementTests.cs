@@ -259,7 +259,7 @@ public sealed class CardTaskSettlementTests
                 db, tasks, new MockEventBus(), TimeProvider.System, NullLogger<CardTaskSettlement>.Instance);
             var tracker = new EmptyIssueTracker(TrackerKind.GitHubIssues);
             var sync = new ExternalTrackerSyncService(
-                db, [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance,
+                new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance,
                 taskSettlement: settlement);
             await sync.SyncAsync(DateTime.UtcNow, boardId, CancellationToken.None);
 

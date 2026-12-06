@@ -454,7 +454,7 @@ public class OrchestratorStateProjectionTests
                     NullLogger<AgentSessionLaunchQueue>.Instance),
                 new RetryScheduler(settings),
                 new ExternalTrackerSyncService(
-                    db, [], sp.GetRequiredService<IEventBus>(),
+                    new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [], sp.GetRequiredService<IEventBus>(),
                     NullLogger<ExternalTrackerSyncService>.Instance),
                 sp.GetRequiredService<OrchestratorControlState>(),
                 sp.GetRequiredService<IEventBus>(),
