@@ -362,7 +362,7 @@ public sealed class DelegateCheckProbe
         CheckBootTurn? bootTurn = null;
         if (task.DispatchedAt is not null)
         {
-            var clock = await TaskDeadlinePolicy.LaunchClockAsync(_db, task, sessionId, ct);
+            var clock = await TaskDeadlinePolicy.LaunchClockAsync(new TaskDeadlineStore(_db), task, sessionId, ct);
             if (await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(_db), sessionId, clock, ct) is { } boot)
             {
                 var since = now - boot.PromptAt;
@@ -385,7 +385,7 @@ public sealed class DelegateCheckProbe
     private async Task<CheckDeadlineFacts?> GatherDeadlineAsync(
         AgentTask task, DateTime now, CancellationToken ct, TaskProviderWaitFacts? providerWait = null)
     {
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(_db, task, now, _delegation, ct, providerWait);
+        var verdict = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, now, _delegation, ct, providerWait);
         return verdict is null
             ? null
             : new CheckDeadlineFacts(

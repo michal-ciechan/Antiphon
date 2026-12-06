@@ -196,7 +196,7 @@ public class AgentTaskStallEscalationTests
 
         await using var db = CreateContext();
         var deadline = await TaskDeadlinePolicy.EvaluateAsync(
-            db, task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None);
+            new TaskDeadlineStore(db), task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None);
         deadline.ShouldNotBeNull("75 min quiet ToolCall is past the 0.8 preview of the 90-min limit");
         deadline.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.LocalExecution);
         deadline.Breached.ShouldBeFalse("30..88 min of quiet local work is healthy, not overdue");

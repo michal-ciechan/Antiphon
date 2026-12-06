@@ -118,8 +118,9 @@ internal static class CeilingHoldFacts
         if (!Active(task) || task.AgentSessionId is not { } sessionId) return null;
         if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
             && s.StartedAt == task.CeilingHoldSessionStartedAt, ct)) return null;
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(db, task, now, settings, ct);
-        var last = await TaskDeadlinePolicy.LoadLastEntryAsync(db, sessionId, ct);
+        var deadlines = new TaskDeadlineStore(db);
+        var verdict = await TaskDeadlinePolicy.EvaluateAsync(deadlines, task, now, settings, ct);
+        var last = await TaskDeadlinePolicy.LoadLastEntryAsync(deadlines, sessionId, ct);
         var phase = verdict?.PhaseDeadline;
         var noPhase = phase is null;
         var guidance = noPhase ? "No phase deadline covers this tail; the ceiling is its only deadline."

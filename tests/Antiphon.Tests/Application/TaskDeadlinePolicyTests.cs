@@ -32,78 +32,8 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class TaskDeadlinePolicyTests
 {
-    // ---- the ceiling -----------------------------------------------------------------------------
-
-    [Test]
-    public async Task a_task_nowhere_near_a_limit_costs_one_comparison_and_returns_nothing()
-    {
-        // The cheap gate: 5 minutes in, no clock is within its preview fraction, so the policy must
-        // not even look at the transcript. This is what keeps it off a 5 s tick's hot path.
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 5);
-
-        (await scenario.EvaluateAsync(task)).ShouldBeNull();
-    }
-
-    [Test]
-    public async Task a_task_past_the_role_ceiling_is_breached_on_the_wall_clock()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 300);
-        // Idle: a finished turn. Nothing phase-aware applies, so the ceiling is the only clock.
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.UserPrompt, "the brief", 290),
-            (TranscriptKinds.TurnEnd, null, 280));
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.Ceiling);
-        verdict.Breached.ShouldBeTrue();
-        verdict.Limit.ShouldBe(TimeSpan.FromMinutes(240), "role Code ships the 240-minute ceiling");
-        verdict.Summary.ShouldContain("240-minute ceiling for role Code", customMessage:
-            "the reason must name the clock that fired without opening the session");
-    }
-
-    [Test]
-    public async Task an_unarmed_ceiling_and_unarmed_phases_evaluate_nothing_at_all()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 5_000);
-        await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "the brief", 4_900));
-
-        var verdict = await scenario.EvaluateAsync(task, new DelegationSettings
-        {
-            DefaultTimeoutMinutes = 0,
-            ModelWaitDeadlineMinutes = 0,
-            LocalExecutionDeadlineMinutes = 0,
-            // CARD-0353 S1 added a fourth limit, so "all off" now needs four zeros.
-            BootModelWaitDeadlineMinutes = 0,
-            RolePolicy = new(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Code"] = new DelegationSettings.RolePolicyEntry { TimeoutMinutes = 0 },
-            },
-        });
-
-        verdict.ShouldBeNull("0 is the documented off switch on every one of the four limits");
-    }
-
-    [Test]
-    public async Task a_role_with_no_policy_entry_falls_back_to_the_default_ceiling()
-    {
-        // Custom and Check ship without a RolePolicy entry. Unconfigured is not unwatched.
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 300, role: AgentTaskRole.Custom);
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.UserPrompt, "the brief", 290),
-            (TranscriptKinds.TurnEnd, null, 280));
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.Limit.ShouldBe(TimeSpan.FromMinutes(240), "DefaultTimeoutMinutes covers an unlisted role");
-        verdict.Breached.ShouldBeTrue();
-    }
+    // The ceiling cases, ClassifyPhase, the shipped numbers and the scripted Codex heartbeat cases run
+    // over a scripted store in TaskDeadlinePolicyUnitTests (CARD-1729 Phase 9).
 
     // ---- the phase arm ---------------------------------------------------------------------------
 
@@ -451,27 +381,6 @@ public class TaskDeadlinePolicyTests
         verdict.WorthSurfacing.ShouldBeTrue();
     }
 
-    [Test]
-    public void an_unclassified_tail_arms_no_phase_deadline_at_all()
-    {
-        // ClassifyPhase directly: TurnEnd, the boundaries and anything added to TranscriptKinds in
-        // future fall through to a ZERO limit, which the caller reads as "no phase applies". A new
-        // kind must be classified deliberately rather than inherit the tightest clock we have.
-        var modelWait = TimeSpan.FromMinutes(20);
-        var localExecution = TimeSpan.FromMinutes(90);
-
-        foreach (var kind in new[]
-        {
-            TranscriptKinds.TurnEnd, TranscriptKinds.TurnTitle, TranscriptKinds.CompactBoundary,
-            TranscriptKinds.SessionRestartBoundary, "SomethingAddedNextYear",
-        })
-        {
-            var (phase, limit) = TaskDeadlinePolicy.ClassifyPhase(kind, modelWait, localExecution);
-            phase.ShouldBe(TaskDeadlinePolicy.DeadlineKind.Ceiling, $"{kind} arms no phase clock");
-            limit.ShouldBe(TimeSpan.Zero, $"{kind} arms no phase clock");
-        }
-    }
-
     // ---- the three housekeeping negatives (plan section 3.1) -------------------------------------
 
     [Test]
@@ -596,34 +505,6 @@ public class TaskDeadlinePolicyTests
             "the real tail is two minutes old, and nothing here is within 80% of any deadline");
     }
 
-    // ---- the numbers themselves ------------------------------------------------------------------
-
-    [Test]
-    public void the_shipped_deadlines_are_the_measured_ones_and_the_ceiling_is_not_60()
-    {
-        var settings = new DelegationSettings();
-
-        // 240 = ~3x the measured p99 of 88.6 minutes. Emphatically NOT the 60 this field declared
-        // for a year while being read NOWHERE: 5 of 247 successful tasks (2.0%) ran past 60 minutes
-        // and the longest Succeeded task ran 2 732, so giving the dead default teeth would have
-        // killed real work on the day it shipped. This is the one decision on this card that a
-        // future edit is most likely to make casually, so it is pinned.
-        settings.RolePolicy["Code"].TimeoutMinutes.ShouldBe(240);
-        settings.RolePolicy["Debug"].TimeoutMinutes.ShouldBe(240);
-        settings.DefaultTimeoutMinutes.ShouldBe(
-            240, "Custom and Check have no RolePolicy entry — unconfigured is not unwatched");
-
-        // ~3x the measured maxima: 217 s for a first token after a prompt, 1 478 s after a tool
-        // result, 5 311 s for a local tool. The card's own proposal of ~60 s sits between p95 (41 s)
-        // and p99 (163 s) — roughly 1 turn in 25.
-        settings.ModelWaitDeadlineMinutes.ShouldBe(20);
-        settings.LocalExecutionDeadlineMinutes.ShouldBe(90);
-
-        // And the preview band the attention row uses, which is what makes Overdue a warning a human
-        // can still act on rather than a report of a task that has already been failed.
-        TaskDeadlinePolicy.PreviewFraction.ShouldBe(0.8);
-    }
-
     // ---- CARD-1151 R1: only an ACCEPTED prompt is a boot ------------------------------------------
 
     /// <summary>
@@ -731,63 +612,6 @@ public class TaskDeadlinePolicyTests
     }
 
     [Test]
-    public async Task twenty_one_minutes_without_a_transcript_row_or_a_token_count_still_breaches_model_wait()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 30);
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.AssistantText, "earlier", 40),
-            (TranscriptKinds.AssistantText, "silent", 21));
-        await scenario.SetCodexTokenCountAsync(21);
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.ModelWait);
-        verdict.Breached.ShouldBeTrue();
-        verdict.Limit.ShouldBe(TimeSpan.FromMinutes(20));
-        verdict.Summary.ShouldContain("waiting on the model");
-        verdict.Summary.ShouldContain("AssistantText");
-    }
-
-    [Test]
-    [Arguments(AgentKind.ClaudeCode)]
-    [Arguments(AgentKind.Grok)]
-    public async Task a_session_without_a_token_count_still_breaches_model_wait_at_twenty_one_minutes(AgentKind kind)
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 30);
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.AssistantText, "earlier", 40),
-            (TranscriptKinds.AssistantText, "silent", 21));
-        await scenario.SetAgentKindAsync(kind);
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.ModelWait);
-        verdict.Breached.ShouldBeTrue();
-        verdict.Limit.ShouldBe(TimeSpan.FromMinutes(20));
-    }
-
-    [Test]
-    public async Task a_token_count_does_not_reset_the_local_tool_clock()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 100);
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.AssistantText, "earlier", 120),
-            (TranscriptKinds.ToolCall, "build", 100));
-        await scenario.SetCodexTokenCountAsync(5);
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.LocalExecution);
-        verdict.Breached.ShouldBeTrue();
-    }
-
-    [Test]
     public async Task a_token_count_does_not_reset_the_boot_clock()
     {
         await using var scenario = new Scenario();
@@ -799,23 +623,6 @@ public class TaskDeadlinePolicyTests
 
         verdict.ShouldNotBeNull();
         verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.BootModelWait);
-        verdict.Breached.ShouldBeTrue();
-    }
-
-    [Test]
-    public async Task a_token_count_does_not_reset_the_role_ceiling()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 241);
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.UserPrompt, "the brief", 240),
-            (TranscriptKinds.TurnEnd, null, 1));
-        await scenario.SetCodexTokenCountAsync(1);
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.Kind.ShouldBe(TaskDeadlinePolicy.DeadlineKind.Ceiling);
         verdict.Breached.ShouldBeTrue();
     }
 
@@ -942,7 +749,7 @@ public class TaskDeadlinePolicyTests
         public async Task<TaskDeadlinePolicy.LastEntry?> LastEntryAsync()
         {
             await using var db = CreateContext();
-            return await TaskDeadlinePolicy.LoadLastEntryAsync(db, _sessionId, CancellationToken.None);
+            return await TaskDeadlinePolicy.LoadLastEntryAsync(new TaskDeadlineStore(db), _sessionId, CancellationToken.None);
         }
 
         public async Task<TaskDeadlinePolicy.Verdict?> EvaluateAsync(
@@ -950,7 +757,7 @@ public class TaskDeadlinePolicyTests
         {
             await using var db = CreateContext();
             return await TaskDeadlinePolicy.EvaluateAsync(
-                db, task, _clock.GetUtcNow().UtcDateTime, settings ?? new DelegationSettings(), CancellationToken.None);
+                new TaskDeadlineStore(db), task, _clock.GetUtcNow().UtcDateTime, settings ?? new DelegationSettings(), CancellationToken.None);
         }
 
         public Task<BootStallWarningWriter.Outcome> RecordBootWarningAsync(

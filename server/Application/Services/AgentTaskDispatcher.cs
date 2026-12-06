@@ -4200,7 +4200,7 @@ public sealed partial class AgentTaskDispatcher
 
         // First pass on the stored rows alone. TaskDeadlinePolicy returns null in one
         // comparison for anything not yet near a limit, so the ordinary tick costs nothing.
-        var suspected = await TaskDeadlinePolicy.EvaluateAsync(_db, task, UtcNow(), _settings, ct);
+        var suspected = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, UtcNow(), _settings, ct);
         if (suspected is not { Breached: true })
             return false;
 
@@ -4265,7 +4265,7 @@ public sealed partial class AgentTaskDispatcher
         await _db.Entry(task).ReloadAsync(ct);
         if (task.AgentSessionId != sessionId || task.Attempt != evaluatedAttempt || task.DispatchedAt != evaluatedDispatch
             || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)) return false;
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(_db, task, UtcNow(), _settings, ct, wait);
+        var verdict = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, UtcNow(), _settings, ct, wait);
         if (verdict is not { Breached: true })
         {
             _logger.LogInformation(

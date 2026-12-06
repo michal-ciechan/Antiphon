@@ -1,10 +1,9 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -138,7 +137,7 @@ internal static class TaskDeadlinePolicy
     /// applies, or the task is nowhere near one yet.
     /// </summary>
     internal static async Task<Verdict?> EvaluateAsync(
-        AppDbContext db, AgentTask task, DateTime now, DelegationSettings settings, CancellationToken ct, TaskProviderWaitFacts? providerWait = null)
+        ITaskDeadlineStore store, AgentTask task, DateTime now, DelegationSettings settings, CancellationToken ct, TaskProviderWaitFacts? providerWait = null)
     {
         if (task.AgentSessionId is not Guid sessionId || task.DispatchedAt is not DateTime dispatched)
             return null;
@@ -146,8 +145,7 @@ internal static class TaskDeadlinePolicy
             || providerWait.Binding.TaskId != task.Id || providerWait.Binding.Attempt != task.Attempt
             || providerWait.Binding.SessionId != sessionId || providerWait.Binding.DispatchedAt != dispatched))
             providerWait = null;
-        if (await db.AgentSessions.AnyAsync(s => s.Id == sessionId
-            && (s.GrokRulesState == GrokRulesState.Pending || s.GrokRulesState == GrokRulesState.Failed), ct)) return null;
+        if (await store.GrokRulesUnsettledAsync(sessionId, ct)) return null;
 
         var ceiling = TimeSpan.FromMinutes(CeilingHoldFacts.Bound(task, settings));
         var modelWait = Minutes(settings.ModelWaitDeadlineMinutes);
@@ -165,7 +163,7 @@ internal static class TaskDeadlinePolicy
         if (smallest <= TimeSpan.Zero || elapsed < smallest * PreviewFraction)
             return null;
 
-        var last = await LoadLastEntryAsync(db, sessionId, ct);
+        var last = await LoadLastEntryAsync(store, sessionId, ct);
         var lastAge = last is null ? (TimeSpan?)null : NonNegative(now - last.At);
 
         // CARD-1151 D-1: the boot predicate is read at most once per evaluation and its facts ride
@@ -175,8 +173,8 @@ internal static class TaskDeadlinePolicy
         async Task<BootStallFacts?> ReadBootAsync()
         {
             bootRead = true;
-            var launch = await LoadLaunchAsync(db, task, sessionId, ct);
-            var turn = await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(db), sessionId, launch.Clock, ct);
+            var launch = await LoadLaunchAsync(store, task, sessionId, ct);
+            var turn = await BootReplyWatch.LoadBootTurnAsync(store.BootReplies, sessionId, launch.Clock, ct);
             bootFacts = turn is null
                 ? null
                 : BootStallPolicy.Facts(
@@ -195,7 +193,7 @@ internal static class TaskDeadlinePolicy
                 + $"role {task.Role}. {DescribeLast(last, lastAge)}");
         }
         var ceilingDeadline = best;
-        var working = last is not null && await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
+        var working = last is not null && await store.IsWorkingAsync(sessionId, ct);
 
         // The phase arm. Working is asked BEFORE Kind is looked at, and only for a task that could
         // actually be near a phase deadline — see the class comment for why that order is the whole
@@ -229,7 +227,7 @@ internal static class TaskDeadlinePolicy
                 var phaseElapsed = Smaller(phaseAge, elapsed);
                 if (phaseKind == DeadlineKind.ModelWait)
                 {
-                    var heartbeat = await LoadCodexTokenCountAsync(db, sessionId, ct);
+                    var heartbeat = await store.LoadCodexTokenCountAsync(sessionId, ct);
                     if (heartbeat is DateTime hb)
                     {
                         phaseElapsed = ModelWaitElapsed(now, dispatched, last.At, hb);
@@ -307,20 +305,17 @@ internal static class TaskDeadlinePolicy
     /// session that had only just been handed its prompt.
     /// </summary>
     internal static async Task<DateTime> LaunchClockAsync(
-        AppDbContext db, AgentTask task, Guid sessionId, CancellationToken ct) =>
-        (await LoadLaunchAsync(db, task, sessionId, ct)).Clock;
+        ITaskDeadlineStore store, AgentTask task, Guid sessionId, CancellationToken ct) =>
+        (await LoadLaunchAsync(store, task, sessionId, ct)).Clock;
 
     /// <summary>
     /// <see cref="LaunchClockAsync"/> plus the session row's accepted generation, in the same one
     /// query. The generation is null when the row is missing.
     /// </summary>
     private static async Task<(DateTime Clock, DateTime? StartedAt)> LoadLaunchAsync(
-        AppDbContext db, AgentTask task, Guid sessionId, CancellationToken ct)
+        ITaskDeadlineStore store, AgentTask task, Guid sessionId, CancellationToken ct)
     {
-        var row = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.LaunchResumedAt, StartedAt = (DateTime?)s.StartedAt })
-            .FirstOrDefaultAsync(ct);
+        var row = await store.LoadLaunchAsync(sessionId, ct);
         return (LaunchClock(task.DispatchedAt, row?.LaunchResumedAt), row?.StartedAt);
     }
 
@@ -335,17 +330,6 @@ internal static class TaskDeadlinePolicy
     }
 
     /// <summary>
-    /// Newest stored Codex <c>token_count</c> time, or null when the session has none.
-    /// A missing row and a null column are the same answer: no heartbeat.
-    /// </summary>
-    private static async Task<DateTime?> LoadCodexTokenCountAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => s.CodexTokenCountAt)
-            .FirstOrDefaultAsync(ct);
-
-    /// <summary>
     /// The session's last transcript entry, with the timestamp tie-break.
     ///
     /// <para>Stored sequences are ARRIVAL-ordered, not time-ordered: a backfill rebases entries it
@@ -356,9 +340,9 @@ internal static class TaskDeadlinePolicy
     /// that can only ever make a stall look YOUNGER and so can only ever withhold a failure.</para>
     /// </summary>
     internal static async Task<LastEntry?> LoadLastEntryAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ITaskDeadlineStore store, Guid sessionId, CancellationToken ct)
     {
-        var entry = await DeadlineTranscript.LoadLastEntryAsync(db, sessionId, ct);
+        var entry = await store.LoadLastEntryAsync(sessionId, ct);
         return entry is null ? null : new LastEntry(entry.Sequence, entry.Kind, entry.At);
     }
 

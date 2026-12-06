@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Antiphon.SessionRunner.Contracts;
 
@@ -49,7 +50,7 @@ public sealed partial class AgentTaskDispatcher
             if (session is null || generation == default || session.StartedAt != generation
                 || session.Status != SessionStatus.Running || session.EndedAt is not null
                 || _runtime?.RemoteInventoryPending(session.RunnerId) == true) return false;
-            var verdict = await TaskDeadlinePolicy.EvaluateAsync(_db, task, UtcNow(), _settings, ct);
+            var verdict = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, UtcNow(), _settings, ct);
             if (verdict is not { Breached: true, Kind: TaskDeadlinePolicy.DeadlineKind.Ceiling, Boot: null, Working: true })
                 return false;
             if (!CeilingHoldFacts.CanHold(task.Status, generation, session.StartedAt,

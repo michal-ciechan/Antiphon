@@ -1282,7 +1282,7 @@ public sealed partial class AttentionService
             // resolves it however many historical warnings remain. The generic Overdue arm below
             // reuses this verdict, so the policy is still evaluated at most once per task.
             var providerWait = _providerWait is null ? null : await _providerWait.CachedAsync(task.Id, ct);
-            var deadline = await TaskDeadlinePolicy.EvaluateAsync(_db, task, now, _delegation, ct, providerWait);
+            var deadline = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, now, _delegation, ct, providerWait);
             if (_providerWait is not null && task.AgentKind == AgentKind.ClaudeCode && providerWait is null && deadline is not null)
                 deadline = deadline with { Summary = deadline.Summary + " " + TaskProviderWaitFacts.Unavailable };
             if (deadline?.Boot is { } boot)
@@ -1304,7 +1304,7 @@ public sealed partial class AttentionService
 
             if (providerWait is { IsWait: true })
             {
-                var last = await TaskDeadlinePolicy.LoadLastEntryAsync(_db, task.AgentSessionId!.Value, ct);
+                var last = await TaskDeadlinePolicy.LoadLastEntryAsync(new TaskDeadlineStore(_db), task.AgentSessionId!.Value, ct);
                 var phase = last?.Kind == TranscriptKinds.ToolCall ? _delegation.LocalExecutionDeadlineMinutes : _delegation.ModelWaitDeadlineMinutes;
                 var ceiling = TaskDeadlinePolicy.CeilingMinutes(_delegation, task.Role);
                 var limit = ceiling > 0 && (phase <= 0 || ceiling < phase) ? ceiling : phase;
