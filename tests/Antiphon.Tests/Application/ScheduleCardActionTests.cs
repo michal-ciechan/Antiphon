@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
@@ -17,6 +18,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -90,20 +92,126 @@ public class ScheduleCardActionTests
     }
 
     [Test]
-    public async Task delegate_fire_records_a_concurrency_refusal_and_never_reroutes()
+    public async Task legacy_delegate_at_the_absolute_cap_defers_until_the_next_occurrence()
     {
-        var delegates = new FakeScheduledDelegates { Refusal = new ConflictException("Review is at its stage cap.", "concurrency_limit") };
-        await using var world = await World.CreateAsync(delegates: delegates);
-        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+        await using var world = await World.CreateAsync(realDelegates: true, maxOpenTasks: 1, clock: clock);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            EveryMinutes = 60,
+            AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
+        };
+        var openTaskId = await world.CreateManualTaskAsync(request.Delegate! with
+        {
+            Goal = "Already occupying the absolute cap",
+            Title = "Occupied seat",
+            Role = AgentTaskRole.Plan,
+            Workspace = WorkspaceMode.Shared,
+        });
+        var scheduledTask = request.Delegate! with { Role = AgentTaskRole.Code, Workspace = WorkspaceMode.Shared };
+        var schedule = await world.SeedLegacyDelegateAsync(request with { Delegate = scheduledTask },
+            scheduledTask with { IgnoreConcurrencyLimit = true });
 
-        await world.FireNowAndRunAsync(created.Id);
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
 
-        var fire = (await world.FiresAsync(created.Id)).ShouldHaveSingleItem();
+        var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
         fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused);
-        fire.Detail.ShouldBe("concurrency_limit: Review is at its stage cap.");
+        fire.Detail!.ShouldStartWith("concurrency_limit:");
         fire.CreatedTaskId.ShouldBeNull();
-        delegates.Created.ShouldBeEmpty();
+        (await world.TasksAsync()).ShouldHaveSingleItem().Id.ShouldBe(openTaskId);
+        var afterRefusal = await world.ReloadScheduleAsync(schedule.Id);
+        afterRefusal.Enabled.ShouldBeTrue();
+        afterRefusal.NextFireAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddHours(1));
+
+        await world.SetTaskStatusAsync(openTaskId, AgentTaskStatus.Succeeded);
+        await world.ClaimAndFireAsync(schedule.Id);
+        (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        (await world.TasksAsync()).ShouldHaveSingleItem().Id.ShouldBe(openTaskId);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
+
+        var fires = await world.FiresAsync(schedule.Id);
+        fires.Count.ShouldBe(2);
+        fires[1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fires[1].Detail);
+        var created = (await world.TasksAsync()).Where(task => task.Id != openTaskId).ShouldHaveSingleItem();
+        fires[1].CreatedTaskId.ShouldBe(created.Id);
+        created.Goal.ShouldBe(scheduledTask.Goal);
+        created.Role.ShouldBe(scheduledTask.Role);
     }
+
+    [Test]
+    public async Task legacy_delegate_with_a_model_hold_override_still_records_the_model_refusal()
+    {
+        await using var world = await World.CreateAsync(realDelegates: true);
+        var request = DelegateSchedule(acceptSpend: true);
+        var scheduledTask = request.Delegate! with
+        {
+            Role = AgentTaskRole.Code,
+            AgentKind = AgentKind.Codex,
+            Model = ModelAlias.Gpt62Sol,
+            Workspace = WorkspaceMode.Shared,
+        };
+        await world.SeedModelHoldAsync(AgentKind.Codex, ModelAlias.Gpt62Sol);
+        var schedule = await world.SeedLegacyDelegateAsync(request with { Delegate = scheduledTask },
+            scheduledTask with { IgnoreModelDisabled = true });
+
+        await world.FireNowAndRunAsync(schedule.Id);
+
+        var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused);
+        fire.Detail!.ShouldStartWith("model_disabled:");
+        fire.CreatedTaskId.ShouldBeNull();
+        (await world.TasksAsync()).ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("ignoreConcurrencyLimit")]
+    [Arguments("ignoreSubscriptionQuota")]
+    [Arguments("ignoreModelDisabled")]
+    [Arguments("ignoreRoutingPin")]
+    [Arguments("allowUnauthenticatedProvider")]
+    public async Task delegate_create_rejects_manual_admission_overrides(string field)
+    {
+        await using var world = await World.CreateAsync();
+        var request = DelegateSchedule(acceptSpend: true);
+        var refused = await Should.ThrowAsync<ValidationException>(() => world.Schedules.CreateAsync(
+            request with { Delegate = WithAdmissionOverride(request.Delegate!, field) }, CancellationToken.None));
+
+        refused.StatusCode.ShouldBe(422);
+        refused.Errors.Keys.ShouldContain($"delegate.{field}");
+    }
+
+    [Test]
+    [Arguments("ignoreConcurrencyLimit")]
+    [Arguments("ignoreSubscriptionQuota")]
+    [Arguments("ignoreModelDisabled")]
+    [Arguments("ignoreRoutingPin")]
+    [Arguments("allowUnauthenticatedProvider")]
+    public async Task delegate_patch_rejects_manual_admission_overrides(string field)
+    {
+        await using var world = await World.CreateAsync();
+        var request = DelegateSchedule(acceptSpend: true);
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+        var refused = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(created.ConcurrencyToken,
+                Delegate: WithAdmissionOverride(request.Delegate!, field), AcceptSpend: true), CancellationToken.None));
+
+        refused.StatusCode.ShouldBe(422);
+        refused.Errors.Keys.ShouldContain($"delegate.{field}");
+        (await world.ReloadScheduleAsync(created.Id)).ConcurrencyToken.ShouldBe(created.ConcurrencyToken);
+    }
+
+    private static CreateAgentTaskRequest WithAdmissionOverride(CreateAgentTaskRequest request, string field) => field switch
+    {
+        "ignoreConcurrencyLimit" => request with { IgnoreConcurrencyLimit = true },
+        "ignoreSubscriptionQuota" => request with { IgnoreSubscriptionQuota = true },
+        "ignoreModelDisabled" => request with { IgnoreModelDisabled = true },
+        "ignoreRoutingPin" => request with { IgnoreRoutingPin = true },
+        "allowUnauthenticatedProvider" => request with { AllowUnauthenticatedProvider = true },
+        _ => throw new ArgumentOutOfRangeException(nameof(field)),
+    };
 
     [Test]
     public async Task delegate_fire_through_the_real_adapter_creates_the_task_and_a_blocked_task_counts_as_open()
@@ -533,7 +641,9 @@ public class ScheduleCardActionTests
             IScheduledDelegates? delegates = null,
             IScheduledReviewRuns? reviewRuns = null,
             bool realDelegates = false,
-            IInterceptor? interceptor = null)
+            IInterceptor? interceptor = null,
+            int maxOpenTasks = 6,
+            TimeProvider? clock = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-sched-card-{Guid.NewGuid():N}");
@@ -553,7 +663,7 @@ public class ScheduleCardActionTests
             var eventBus = new MockEventBus();
             services.AddSingleton(eventBus);
             services.AddSingleton<IEventBus>(eventBus);
-            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton(clock ?? TimeProvider.System);
             services.AddSingleton(Options.Create(new AgentSessionSettings
             {
                 FirstDeltaTimeoutMs = 1_000,
@@ -566,7 +676,11 @@ public class ScheduleCardActionTests
             {
                 InternalTrackerRepositoryPathPrefix = tempRoot,
             }));
-            services.AddSingleton(Options.Create(new DelegationSettings { AllowedRoots = [DelegateScriptRunner.RepoRoot] }));
+            services.AddSingleton(Options.Create(new DelegationSettings
+            {
+                AllowedRoots = [DelegateScriptRunner.RepoRoot],
+                MaxOpenTasks = maxOpenTasks,
+            }));
             services.AddSingleton(Options.Create(new SupervisionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(new CardWorkTransitionSettings { Enabled = true }));
@@ -632,10 +746,20 @@ public class ScheduleCardActionTests
                 // GitHub #98 (CARD-2192): the production adapter over a minimal AgentTaskService, as RolePolicyInvalidValuesCreateTests builds it.
                 services.AddSingleton<DelegationWorkspaceResolver>();
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+                services.AddScoped<IDispatchConcurrencySettingsStore, DispatchConcurrencySettingsStore>();
+                services.AddScoped<DispatchConcurrencySettingsService>();
+                services.AddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
+                services.AddScoped<DelegationOpenGate>();
+                services.AddScoped<IModelAvailabilityStore, ModelAvailabilityStore>();
+                services.AddScoped<ModelAvailability>();
                 services.AddScoped(sp => new AgentTaskService(
                     sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
                     sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
-                    sp.GetRequiredService<IDelegateSessionStopper>(), TimeProvider.System, NullLogger<AgentTaskService>.Instance));
+                    sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
+                    NullLogger<AgentTaskService>.Instance,
+                    modelAvailability: sp.GetRequiredService<ModelAvailability>(),
+                    openGate: sp.GetRequiredService<DelegationOpenGate>(),
+                    dispatchConcurrency: sp.GetRequiredService<DispatchConcurrencySettingsService>()));
                 services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();
                 services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
             }
@@ -671,6 +795,42 @@ public class ScheduleCardActionTests
                 if (claim.ScheduleId == scheduleId)
                     await Schedules.FireAsync(claim, CancellationToken.None);
             }
+        }
+
+        public async Task<ScheduleDto> SeedLegacyDelegateAsync(CreateScheduleRequest request, CreateAgentTaskRequest storedTask)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var schedule = await scope.ServiceProvider.GetRequiredService<ScheduleService>()
+                .CreateAsync(request, CancellationToken.None);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var storedJson = JsonSerializer.Serialize(storedTask, ScheduledDelegates.Json);
+            (await db.Schedules.Where(s => s.Id == schedule.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(row => row.DelegateRequestJson, storedJson))).ShouldBe(1);
+            return schedule;
+        }
+
+        public async Task<Guid> CreateManualTaskAsync(CreateAgentTaskRequest request)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var task = await scope.ServiceProvider.GetRequiredService<AgentTaskService>()
+                .CreateAsync(request, new AgentTaskService.Caller(null, null, string.Empty), CancellationToken.None);
+            return task.Id;
+        }
+
+        public async Task SeedModelHoldAsync(AgentKind kind, string modelAlias)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ModelAvailabilityHolds.Add(new ModelAvailabilityHold
+            {
+                Id = Guid.NewGuid(),
+                Kind = kind,
+                ModelAlias = modelAlias,
+                Source = ModelAvailabilitySource.Manual,
+                HitAt = Now,
+                Reason = "Scheduled delegate hold witness",
+            });
+            await db.SaveChangesAsync();
         }
 
         public async Task<int> ScanTransitionsAsync()
