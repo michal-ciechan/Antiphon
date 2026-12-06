@@ -151,16 +151,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/ExpectationWatchdogStatusService.cs` | open |
 | `server/Application/Services/ExternalTrackerSyncService.cs` | open |
 | `server/Application/Services/FailedTaskSessionOwnership.cs` | open |
-| `server/Application/Services/FeatureStatusService.cs` | open |
-| `server/Application/Services/GitHubMonitorService.cs` | open |
-| `server/Application/Services/HerdrLane.cs` | open |
-| `server/Application/Services/HerdrLaunchContextResolver.cs` | open |
-| `server/Application/Services/HerdrStatusCorroborationService.cs` | open |
-| `server/Application/Services/HomeTaskService.cs` | open |
-| `server/Application/Services/HostCleanupAttentionService.cs` | open |
-| `server/Application/Services/HostStatsAntiphonCounters.cs` | open |
-| `server/Application/Services/IncidentPageNotifier.cs` | open |
-| `server/Application/Services/LandApproval.cs` | open |
+| `server/Application/Services/FeatureStatusService.cs` | claimed: bottom z08 |
+| `server/Application/Services/GitHubMonitorService.cs` | claimed: bottom z08 |
+| `server/Application/Services/HerdrLane.cs` | claimed: bottom z08 |
+| `server/Application/Services/HerdrLaunchContextResolver.cs` | claimed: bottom z08 |
+| `server/Application/Services/HerdrStatusCorroborationService.cs` | claimed: bottom z08 |
+| `server/Application/Services/HomeTaskService.cs` | claimed: bottom z08 |
+| `server/Application/Services/HostCleanupAttentionService.cs` | claimed: bottom z08 |
+| `server/Application/Services/HostStatsAntiphonCounters.cs` | claimed: bottom z08 |
+| `server/Application/Services/IncidentPageNotifier.cs` | claimed: bottom z08 |
+| `server/Application/Services/LandApproval.cs` | claimed: bottom z08 |
 | `server/Application/Services/LandCompletionFacts.cs` | done: 2a8027229e (bottom z07) |
 | `server/Application/Services/LandFailureDiagnostic.cs` | done: 2a8027229e (bottom z07) |
 | `server/Application/Services/LandNoteExpirySweepService.cs` | done: 2a8027229e (bottom z07) |
