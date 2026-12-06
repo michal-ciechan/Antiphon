@@ -502,7 +502,10 @@ try
 
         var path = context.Request.Path;
         if (path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.Headers.CacheControl = "no-store";
             throw new NotFoundException("API route", path, "The requested API route was not found.");
+        }
 
         return serveSpa(context);
     });
