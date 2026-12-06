@@ -5673,9 +5673,9 @@
     },
     {
       "path": "server/Application/Services/BoardService.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
@@ -5703,6 +5703,7 @@
         "CardReorderApiTests",
         "CardThreadEndpointTests",
         "CardWorkTransitionServiceTests",
+        "DelegationCapabilityApiTests",
         "DiagnosisEndpointTests",
         "HerdrAlwaysOnChannelParityTests",
         "ProjectReadinessCollationTests",
@@ -9598,9 +9599,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 504,
+      "classes": 505,
       "reason": "cap",
-      "owed": 479,
+      "owed": 480,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AttentionServiceTests",
@@ -9813,6 +9814,7 @@
         "DelegateScriptWorktreeBaseTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
+        "DelegationCapabilityApiTests",
         "DelegationCostBackfillTests",
         "DelegationDenyHookPolicyTests",
         "DelegationPipelineE2ETests",
@@ -10752,9 +10754,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 200,
+      "classes": 201,
       "reason": "cap",
-      "owed": 175,
+      "owed": 176,
       "first": [
         "AgentTaskProjectScopeTests",
         "AgentTaskServiceIntegrationTests",
@@ -10847,6 +10849,7 @@
         "DecisionCardNotifierTests",
         "DefaultRunnerPinTests",
         "DelegateCheckProbeTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleServiceTests",
@@ -11419,9 +11422,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 765,
+      "classes": 766,
       "reason": "cap",
-      "owed": 740,
+      "owed": 741,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -11710,6 +11713,7 @@
         "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
@@ -12177,9 +12181,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 764,
+      "classes": 765,
       "reason": "cap",
-      "owed": 739,
+      "owed": 740,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12468,6 +12472,7 @@
         "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
@@ -13272,9 +13277,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 764,
+      "classes": 765,
       "reason": "cap",
-      "owed": 739,
+      "owed": 740,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13563,6 +13568,7 @@
         "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
@@ -14074,9 +14080,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 765,
+      "classes": 766,
       "reason": "cap",
-      "owed": 740,
+      "owed": 741,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14365,6 +14371,7 @@
         "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
@@ -14832,9 +14839,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 764,
+      "classes": 765,
       "reason": "cap",
-      "owed": 739,
+      "owed": 740,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15123,6 +15130,7 @@
         "DelegateWatchDeliveryTests",
         "DelegationBriefCeilingPtyTests",
         "DelegationBriefRecoveryTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "DelegationCostBackfillStoreTests",
         "DelegationPipelineE2ETests",
@@ -15708,6 +15716,20 @@
       "owedClasses": [
         "ScheduleCardActionTests",
         "SessionHealthTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Security/OperatorTokenFile.cs",
+      "classes": 27,
+      "reason": "cap",
+      "owed": 2,
+      "first": [
+        "PhoneHomeConnectionTests",
+        "SessionQueueAbandonTests"
+      ],
+      "owedClasses": [
+        "PhoneHomeConnectionTests",
+        "SessionQueueAbandonTests"
       ]
     },
     {
@@ -18361,18 +18383,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 91,
+      "classes": 90,
       "reason": "cap",
-      "owed": 66,
+      "owed": 65,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
-        "DelegationCapabilityApiTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
         "DispatcherSweepLifetimeRegistrationTests",
         "DistillationEndpointTests",
-        "FileSystemBrowseApiTests"
+        "FileSystemBrowseApiTests",
+        "HangfireStartupSafetyTests"
       ],
       "owedClasses": [
         "AgentReplyStyleEndpointTests",
@@ -18386,7 +18408,6 @@
         "ChannelPreamblePresetEndpointTests",
         "ClosedCardSweepApiTests",
         "DbRateEndpointTests",
-        "DelegationCapabilityApiTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
         "DispatcherSweepLifetimeRegistrationTests",
@@ -25186,6 +25207,7 @@
         "AgentTaskWorktreeBaseCreateTests",
         "C0824RefOnlyConsumerTests",
         "C1677RetentionServerTests",
+        "DelegationCapabilityApiTests",
         "DelegationCapabilityTests",
         "OutboundConversionTaskTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -40572,12 +40594,14 @@
       "path": "server/Infrastructure/Security/OperatorTokenFile.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
+        "AgentPinnedInstructionEndpointTests",
         "C0747LandNoteExpireEndpointTests",
         "C0747LandNoteExpireOffSwitchEndpointTests",
         "C0824WorkspaceSlotServerTests",
         "C1656RecordReleaseHardeningTests",
         "C1960QuarantineReleaseRouteTests",
         "C2074IncidentCapIntentTests",
+        "DelegationCapabilityApiTests",
         "ExpectationHoldReleaseEndpointTests",
         "HangfireStartupSafetyTests",
         "LiveStartupIntegrationTests",
@@ -40586,14 +40610,12 @@
         "OperatorTokenFileTests",
         "OrchestratorInstructionsEndpointTests",
         "PermissionWaitTests",
-        "PhoneHomeConnectionTests",
         "PhoneHomeRollingRunnerTests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "ProjectCascadeForeignKeyTests",
         "ReviewEvidenceRecoveryEndpointTests",
         "RunnerSlotEndpointTests",
-        "SessionQueueAbandonTests",
         "TaskCeilingControlTests",
         "VerificationCleanupPostgresTests"
       ]
@@ -43596,7 +43618,9 @@
       "path": "src/Antiphon.SessionRunner.Contracts/OwnerPrivateCredentialFile.cs",
       "classes": [
         "C0824WorkspaceSlotCustodyTests",
-        "C0824WorkspaceSlotServerTests"
+        "C0824WorkspaceSlotServerTests",
+        "CapabilityScriptTests",
+        "OperatorTokenFileTests"
       ]
     },
     {
@@ -43756,7 +43780,8 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/RunnerHttpCredentials.cs",
       "classes": [
-        "C0824WorkspaceSlotCustodyTests"
+        "C0824WorkspaceSlotCustodyTests",
+        "OperatorTokenFileTests"
       ]
     },
     {
@@ -51093,6 +51118,7 @@
       "path": "tests/Antiphon.Tests/Scripts/Nightly/LoopbackHttpStub.cs",
       "classes": [
         "AntiphonCliLauncherTests",
+        "CapabilityScriptTests",
         "NightlyHealthTests",
         "NightlyReportTests",
         "RunnerRestartOsTests"
@@ -51213,6 +51239,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyRunWorld.cs",
       "classes": [
+        "CapabilityScriptTests",
         "NightlyPrerequisiteTests",
         "NightlyRunParityTests",
         "NightlyRunTests",
