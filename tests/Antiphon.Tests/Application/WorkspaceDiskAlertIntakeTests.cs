@@ -166,9 +166,32 @@ public sealed class WorkspaceDiskAlertIntakeTests
         await blocked.TickOnceAsync(world.Ct);
         world.Fault.LedgerUnavailable = false;
         await blocked.TickOnceAsync(world.Ct);
-        (await world.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBe(outstanding[^1].Id);
+        var pending = await world.StateAsync(AlertSeverity.Critical);
+        pending.PendingAlertId.ShouldBe(outstanding[^1].Id);
         (await world.AlertsAsync()).Where(alert => alert.Severity == AlertSeverity.Critical)
             .Select(alert => alert.Id).ShouldBe(outstanding.Select(alert => alert.Id), ignoreOrder: true);
+
+        // The peer overtakes the first recovery. The later equal recovery is still
+        // needed to distinguish a subsequent low sample from the pending crossing.
+        world.Fault.LedgerUnavailable = true;
+        await ObserveAsync(blocked, 300);
+        world.Fault.LedgerUnavailable = false;
+        await ObserveAsync(peer, 77);
+        world.Fault.LedgerUnavailable = true;
+        await ObserveAsync(blocked, 300);
+        await ObserveAsync(blocked, 74);
+        world.Fault.LedgerUnavailable = false;
+        await blocked.TickOnceAsync(world.Ct);
+        var recrossed = await world.StateAsync(AlertSeverity.Critical);
+        recrossed.PendingAlertId.ShouldBe(pending.PendingAlertId);
+        recrossed.CoalescedCount.ShouldBe(pending.CoalescedCount + 1);
+
+        async Task ObserveAsync(HostStatsPollService poller, long freeGiB)
+        {
+            world.Time.Advance(TimeSpan.FromSeconds(5));
+            world.Sample(freeGiB);
+            await poller.TickOnceAsync(world.Ct);
+        }
     }
 
     [Test]
