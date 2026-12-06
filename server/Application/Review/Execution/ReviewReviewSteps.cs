@@ -578,27 +578,45 @@ public static class ReviewReviewSteps
             var output = UnverifiedOutput(selections);
             return walk.ContinuesOnFailure(node)
                 ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
-                : NodeResult.Fail(reason, spent, selections is null ? null : output);
+                : NodeResult.Fail(reason, spent, selections is not null || spent?.Calls.Count > 0 ? output : null);
+        }
+
+        var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
+        DecisionResponseDocument? acceptedResponse = null;
+        bool ValidateResponse(string text)
+        {
+            var parsed = AbfParser.ParseDecisionResponse(text, requestDoc, allowAnswerContinuation: true);
+            if (parsed.Value is not { } response)
+                return false;
+
+            // The projection also refuses missing or invalid answers. Only the last canonical record can attest to a written refusal.
+            if (!response.Answers.Any(answer => answer is { Refused: false, Probability: not null })
+                && !parsed.Document.RecordsOf("answer")
+                    .Where(record => record.Id is not null)
+                    .GroupBy(record => AbfNames.Fold(record.Id!))
+                    .Any(group => group.Last().TypedValue<bool>("refused") && requestDoc.Question(group.Key) is not null))
+                return false;
+
+            acceptedResponse = response;
+            return true;
         }
 
         CompletionChainResult answered;
         try
         {
-            answered = await completions.CompleteAsync(chain, request, ct);
+            answered = await completions.CompleteAsync(chain, request, ValidateResponse, ct);
         }
         catch (DecisionChainException ex)
         {
-            return Unverified($"No verifier answered: {ex.Message}", selectionUsage);
+            var prefix = ex.Kind is null && ex.Calls.Any(call => call.Outcome == nameof(DecisionFailureKind.SchemaFailure))
+                ? "Verifier failed: no readable decision-response/1.0"
+                : "No verifier answered";
+            var spent = ex.Calls.Count > 0 ? NodeUsage.From(ex.Calls, ex.Calls.Sum(call => call.CostUsd)) : null;
+            return Unverified($"{prefix}: {ex.Message}", NodeUsage.Add(spent, selectionUsage));
         }
 
         var usage = NodeUsage.Add(NodeUsage.From(answered.Calls, answered.CostUsd), selectionUsage);
-        var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
-        var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc, allowAnswerContinuation: true);
-        if (parsed.Value is null)
-        {
-            var codes = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error).Select(d => d.Code).Distinct());
-            return Unverified($"The verifier's answer is not a decision-response/1.0 for {requestId}: {codes}", usage);
-        }
+        var admitted = acceptedResponse ?? throw new InvalidOperationException("The completion chain admitted a response without verifier validation.");
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var keptIds = new List<string>(deterministic);
@@ -608,8 +626,8 @@ public static class ReviewReviewSteps
         var unverifiedCount = 0;
         foreach (var candidate in candidates)
         {
-            var facts = parsed.Value.Answer(FactsName(candidate.Cid));
-            var worth = parsed.Value.Answer(WorthName(candidate.Cid));
+            var facts = admitted.Answer(FactsName(candidate.Cid));
+            var worth = admitted.Answer(WorthName(candidate.Cid));
             var assessment = new ReviewVerification(facts is { Refused: false } ? facts.Probability : null,
                 worth is { Refused: false } ? worth.Probability : null, facts?.Reason, worth?.Reason);
             if (assessment is not { Facts: null, Worth: null, FactsReason: null, WorthReason: null })
