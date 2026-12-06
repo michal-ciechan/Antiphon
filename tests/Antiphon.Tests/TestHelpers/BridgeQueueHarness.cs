@@ -218,6 +218,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         var queueRegistration = ServiceDescriptor.Singleton<SessionMessageQueueService>(sp =>
             ActivatorUtilities.CreateInstance<SessionMessageQueueService>(sp, queueClock));
         services.Add(queueRegistration);
+        services.TryAddScoped<IPolicyRefreshStore, PolicyRefreshStore>();
         services.AddSingleton<PolicyRefreshService>();
         services.AddApiErrorRecoveryPersistence();
         services.AddSingleton<ApiErrorRecoveryService>();

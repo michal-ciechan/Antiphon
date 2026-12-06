@@ -1113,6 +1113,7 @@ internal static class AntiphonComposition
         // CARD-0334 S2: idle-boundary relaunch when standing instructions drifted. Singleton for
         // the same reason as compaction — the in-memory per-agent cooldown stamp has to survive
         // the supervisor hosted service's per-tick scope.
+        builder.Services.AddScoped<IPolicyRefreshStore, PolicyRefreshStore>();
         builder.Services.AddSingleton<PolicyRefreshService>();
         builder.Services.AddScoped<ISubscriptionUsageMonitorStore, SubscriptionUsageMonitorStore>();
         builder.Services.AddSingleton<SubscriptionUsageMonitorService>();

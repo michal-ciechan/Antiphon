@@ -1,13 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,6 +22,10 @@ namespace Antiphon.Server.Application.Services;
 /// <c>StopAsync</c> (that suspends supervision). A failed <c>StartAsync</c> leaves supervision
 /// untouched — the session is Stopped and the supervisor's next tick schedules its normal
 /// ladder restart, which also carries the new bundles.</para>
+///
+/// <para>CARD-1729 Phase 9: every read goes through <see cref="IPolicyRefreshStore"/> and every save through
+/// <see cref="IUnitOfWork"/>, both resolved from the scope each step already created for the context (the same
+/// untracked reads, the tracked session the notify lane stamps, the working read's caller tag).</para>
 /// </summary>
 public sealed class PolicyRefreshService
 {
@@ -88,10 +91,8 @@ public sealed class PolicyRefreshService
         Dictionary<Guid, AgentSession> sessions;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            agents = await db.Agents.AsNoTracking()
-                .Where(a => a.PersistentSessionId != null && !a.IsPoolDelegate)
-                .ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<IPolicyRefreshStore>();
+            agents = await store.ListStandingAgentsAsync(ct);
             if (agents.Count == 0)
                 return 0;
 
@@ -102,9 +103,7 @@ public sealed class PolicyRefreshService
                     sessionIds.Add(id);
             }
 
-            sessions = await db.AgentSessions.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.Id) && s.Status == SessionStatus.Running)
-                .ToDictionaryAsync(s => s.Id, ct);
+            sessions = await store.ListRunningSessionsAsync(sessionIds, ct);
         }
 
         var fired = 0;
@@ -148,9 +147,8 @@ public sealed class PolicyRefreshService
         Guid agentId, bool force, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var agent = await db.Agents.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == agentId, ct)
+        var store = scope.ServiceProvider.GetRequiredService<IPolicyRefreshStore>();
+        var agent = await store.FindAgentAsync(agentId, ct)
             ?? throw new NotFoundException(nameof(Agent), agentId);
 
         if (agent.IsPoolDelegate
@@ -160,8 +158,7 @@ public sealed class PolicyRefreshService
                 "This agent has no live session to refresh.", NotResumableCode);
         }
 
-        var session = await db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct)
+        var session = await store.FindRunningSessionAsync(sessionId, ct)
             ?? throw new ConflictException(
                 "This agent has no live session to refresh.", NotResumableCode);
 
@@ -191,9 +188,12 @@ public sealed class PolicyRefreshService
         }
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IPolicyRefreshStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
-        var attached = await AgentBundleAttachments.LoadAsync(db, agent.Id, _logger, ct);
+        // AgentBundleAttachments.LoadAsync for one agent: the same read, unknown keys dropped and logged.
+        var attached = AgentBundleAttachments.ResolveKeys(await store.ReadBundleAttachmentsAsync(agent.Id, ct), _logger)
+            .GetValueOrDefault(agent.Id, []);
         var composed = InstructionBundleComposer.Compose(
             attached,
             AgentReplyStyles.ComposedKey(agent.ReplyStyle),
@@ -220,7 +220,7 @@ public sealed class PolicyRefreshService
         if (lane == Lane.None)
             return Refuse(throwOnBlock, "This agent cannot be policy-refreshed.");
 
-        if (!await PrepareToActAsync(scope, db, agent, session.Id, force, throwOnBlock, ct))
+        if (!await PrepareToActAsync(scope, store, agent, session.Id, force, throwOnBlock, ct))
             return PolicyRefreshOutcome.None;
 
         if (lane == Lane.Notify)
@@ -228,30 +228,30 @@ public sealed class PolicyRefreshService
             if (StandingSpecialistSeatPolicy.IsCheck(agent))
                 return Refuse(throwOnBlock, "The Check interpreter needs idle requalification; no workspace-reading notification is sent.");
             return await NotifyAsync(
-                scope, db, agent, session, composed.StampLine, files.StampLine, ct);
+                scope, store, work, agent, session, composed.StampLine, files.StampLine, ct);
         }
 
         return await RelaunchAsync(
-            scope, db, agent, session, composed.StampLine, files.StampLine, ct);
+            scope, work, agent, session, composed.StampLine, files.StampLine, ct);
     }
 
     private async Task<bool> PrepareToActAsync(
         IServiceScope scope,
-        AppDbContext db,
+        IPolicyRefreshStore store,
         Agent agent,
         Guid sessionId,
         bool force,
         bool throwOnBlock,
         CancellationToken ct)
     {
-        var block = await EvaluateGatesAsync(scope, db, agent, sessionId, force, ct);
+        var block = await EvaluateGatesAsync(scope, store, agent, sessionId, force, ct);
         if (!ApplyBlock(block, throwOnBlock))
             return false;
 
         // Pull before acting: never kill or notify on a stale working/idle read (gotchas #49/#50).
         await _runtime.CatchUpTranscriptAsync(sessionId, ct);
 
-        block = await EvaluateGatesAsync(scope, db, agent, sessionId, force, ct);
+        block = await EvaluateGatesAsync(scope, store, agent, sessionId, force, ct);
         return ApplyBlock(block, throwOnBlock);
     }
 
@@ -298,7 +298,8 @@ public sealed class PolicyRefreshService
 
     private async Task<PolicyRefreshOutcome> NotifyAsync(
         IServiceScope scope,
-        AppDbContext db,
+        IPolicyRefreshStore store,
+        IUnitOfWork work,
         Agent agent,
         AgentSession session,
         string currentBundles,
@@ -306,7 +307,7 @@ public sealed class PolicyRefreshService
         CancellationToken ct)
     {
         var stamp = ComposeNotifyStamp(currentBundles, currentFiles);
-        var live = await db.AgentSessions.FirstAsync(s => s.Id == session.Id, ct);
+        var live = await store.ReadSessionAsync(session.Id, ct);
         if (string.Equals(live.PolicyNotifiedStamp, stamp, StringComparison.Ordinal))
             return PolicyRefreshOutcome.None;
 
@@ -322,11 +323,11 @@ public sealed class PolicyRefreshService
             session.Id, body, MessageSendMode.WhenIdle, ct, origin: QueuedMessageOrigin.System);
 
         live.PolicyNotifiedStamp = stamp;
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
 
         Stamp(agent.Id, UtcNow());
         await RecordAsync(
-            scope, db, agent.Id, session.Id,
+            scope, work, agent.Id, session.Id,
             AgentIncidentKind.PolicyDriftNotified, AlertSeverity.Info,
             $"Policy drift notified: {delta}",
             raiseAlert: false, ct);
@@ -339,7 +340,7 @@ public sealed class PolicyRefreshService
 
     private async Task<PolicyRefreshOutcome> RelaunchAsync(
         IServiceScope scope,
-        AppDbContext db,
+        IUnitOfWork work,
         Agent agent,
         AgentSession session,
         string currentBundles,
@@ -368,7 +369,7 @@ public sealed class PolicyRefreshService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await RecordAsync(
-                scope, db, agent.Id, session.Id,
+                scope, work, agent.Id, session.Id,
                 AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
                 $"Policy refresh kill failed: {ex.Message}",
                 raiseAlert: true, ct);
@@ -378,7 +379,7 @@ public sealed class PolicyRefreshService
         if (!await WaitUntilStoppedAsync(session.Id, ct))
         {
             await RecordAsync(
-                scope, db, agent.Id, session.Id,
+                scope, work, agent.Id, session.Id,
                 AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
                 "Policy refresh kill did not reach Stopped within 30s; not starting.",
                 raiseAlert: true, ct);
@@ -400,7 +401,7 @@ public sealed class PolicyRefreshService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await RecordAsync(
-                scope, db, agent.Id, session.Id,
+                scope, work, agent.Id, session.Id,
                 AgentIncidentKind.PolicyRefreshFailed, AlertSeverity.Warning,
                 $"Policy refresh start failed: {ex.Message}",
                 raiseAlert: true, ct);
@@ -413,7 +414,7 @@ public sealed class PolicyRefreshService
             ? $"Policy refreshed (fresh: true): {delta}"
             : $"Policy refreshed: {delta}";
         await RecordAsync(
-            scope, db, agent.Id, session.Id,
+            scope, work, agent.Id, session.Id,
             AgentIncidentKind.PolicyRefreshed, AlertSeverity.Info,
             message,
             raiseAlert: false, ct);
@@ -474,7 +475,7 @@ public sealed class PolicyRefreshService
 
     private async Task<GateBlock> EvaluateGatesAsync(
         IServiceScope scope,
-        AppDbContext db,
+        IPolicyRefreshStore store,
         Agent agent,
         Guid sessionId,
         bool force,
@@ -483,8 +484,7 @@ public sealed class PolicyRefreshService
         var notLive = !_runtime.ListLiveSessions().Contains(sessionId)
             && !_runtime.TryGetLiveMetadata(sessionId, out _);
 
-        var state = await db.AgentSupervisionStates.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct);
+        var state = await store.FindSupervisionStateAsync(agent.Id, ct);
         var suspended = state is { Suspended: true } || state?.NextRestartAt is not null;
 
         var held = false;
@@ -497,12 +497,12 @@ public sealed class PolicyRefreshService
             held = await availability.IsHeldAsync(agent.Kind, alias, ct);
         }
 
-        var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
-        var queueBusy = await HasBlockingQueueRowAsync(db, sessionId, ct);
-        var idleTooRecent = !force && !await HasBeenIdleLongEnoughAsync(db, sessionId, ct);
+        var working = await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
+        var queueBusy = await store.HasBlockingQueueRowAsync(sessionId, ct);
+        var idleTooRecent = !force && !await HasBeenIdleLongEnoughAsync(store, sessionId, ct);
         var cooldown = !force
             && (RecentlyAttempted(agent.Id, UtcNow())
-                || await HasRecentPolicyActionAsync(db, agent.Id, ct));
+                || await store.HasPolicyActionSinceAsync(agent.Id, UtcNow() - Cooldown(), ct));
 
         return new GateBlock(notLive, suspended, held, working, queueBusy, idleTooRecent, cooldown);
     }
@@ -514,25 +514,18 @@ public sealed class PolicyRefreshService
         return false;
     }
 
-    private static async Task<bool> HasBlockingQueueRowAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        return await db.SessionQueuedMessages.AsNoTracking()
-            .AnyAsync(m => m.AgentSessionId == sessionId
-                && m.Status != QueuedMessageStatus.Canceled
-                && (m.Status == QueuedMessageStatus.Pending
-                    || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null)
-                    || (m.Origin == QueuedMessageOrigin.Channel && m.ChannelReplySettledAt == null)),
-                ct);
-    }
+    /// <summary>
+    /// The working read's diagnostics tag: the same <c>file.member</c> suffix the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from this file's <c>EvaluateGatesAsync</c>.
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 
     private async Task<bool> HasBeenIdleLongEnoughAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        IPolicyRefreshStore store, Guid sessionId, CancellationToken ct)
     {
-        // CARD-1888 S4: the aggregate runs in SQL instead of reading every row of the session.
-        var newest = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (DateTime?)(t.Timestamp ?? t.CreatedAt), ct);
+        var newest = await store.ReadNewestTranscriptAtAsync(sessionId, ct);
         if (newest is not DateTime stamp)
             return false;
 
@@ -540,16 +533,6 @@ public sealed class PolicyRefreshService
         return idleFor >= TimeSpan.FromMinutes(Math.Max(1, _settings.IdleMinutes));
     }
 
-    private async Task<bool> HasRecentPolicyActionAsync(AppDbContext db, Guid agentId, CancellationToken ct)
-    {
-        var since = UtcNow() - Cooldown();
-        return await db.AgentIncidents.AsNoTracking()
-            .AnyAsync(i => i.AgentId == agentId
-                && (i.Kind == AgentIncidentKind.PolicyRefreshed
-                    || i.Kind == AgentIncidentKind.PolicyRefreshFailed
-                    || i.Kind == AgentIncidentKind.PolicyDriftNotified)
-                && i.CreatedAt >= since, ct);
-    }
 
     private async Task<bool> WaitUntilStoppedAsync(Guid sessionId, CancellationToken ct)
     {
@@ -558,11 +541,8 @@ public sealed class PolicyRefreshService
         {
             ct.ThrowIfCancellationRequested();
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var status = await db.AgentSessions.AsNoTracking()
-                .Where(s => s.Id == sessionId)
-                .Select(s => (SessionStatus?)s.Status)
-                .FirstOrDefaultAsync(ct);
+            var status = await scope.ServiceProvider.GetRequiredService<IPolicyRefreshStore>()
+                .ReadSessionStatusAsync(sessionId, ct);
             if (status == SessionStatus.Stopped)
                 return true;
             if (status is SessionStatus.Failed or null)
@@ -575,7 +555,7 @@ public sealed class PolicyRefreshService
 
     private async Task RecordAsync(
         IServiceScope scope,
-        AppDbContext db,
+        IUnitOfWork work,
         Guid agentId,
         Guid sessionId,
         AgentIncidentKind kind,
@@ -587,7 +567,7 @@ public sealed class PolicyRefreshService
         var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
         await supervisor.RecordIncidentAsync(
             agentId, sessionId, kind, severity, message, raiseAlert: raiseAlert, ct: ct);
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
     private TimeSpan Cooldown() =>
