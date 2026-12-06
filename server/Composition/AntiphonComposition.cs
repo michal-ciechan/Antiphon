@@ -864,6 +864,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IGrokRulesStore, GrokRulesStore>();
         builder.Services.AddScoped<ProjectSetupService>();
         builder.Services.AddScoped<IBoardStore, BoardStore>();
+        builder.Services.AddScoped<IEntityArchiveStore, EntityArchiveStore>();
         builder.Services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         builder.Services.AddScoped<BoardService>();
         builder.Services.AddScoped<CardTaskSettlement>();

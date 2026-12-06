@@ -34,7 +34,7 @@ internal sealed class ProjectRuntimeStore(
     }
 
     public Task EnsureArchiveableAsync(Project project, CancellationToken ct) =>
-        EntityArchive.EnsureProjectArchiveableAsync(db, project.Id, project.Name, ct);
+        EntityArchive.EnsureProjectArchiveableAsync(new EntityArchiveStore(db), project.Id, project.Name, ct);
 
     public Task<PipelineResolutionDto?> ResolvePipelineAsync(Project project, CancellationToken ct) =>
         (pipelines ?? new PipelineResolution(new PipelineResolutionStore(db))).ForProjectAsync(project, ct);

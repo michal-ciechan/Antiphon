@@ -31,7 +31,7 @@ internal sealed class BoardRuntimeStore(
     }
 
     public Task EnsureArchiveableAsync(Board board, CancellationToken ct) =>
-        EntityArchive.EnsureBoardArchiveableAsync(db, board.Id, board.Name, ct);
+        EntityArchive.EnsureBoardArchiveableAsync(new EntityArchiveStore(db), board.Id, board.Name, ct);
 
     public Task<PipelineResolutionDto?> ResolvePipelineAsync(Board board, CancellationToken ct) =>
         (pipelines ?? new PipelineResolution(new PipelineResolutionStore(db))).ForBoardAsync(board, ct);
