@@ -24,6 +24,7 @@ namespace Antiphon.Tests.Application;
 public sealed class HostIoWaitAttentionTests
 {
     private const string Kind = "HostIoWaitSustained";
+    private const string ServerHost = "server2";
     private static readonly DateTimeOffset Start = new(2026, 12, 6, 8, 20, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions ServerJson = new(JsonSerializerDefaults.Web)
     {
@@ -124,6 +125,80 @@ public sealed class HostIoWaitAttentionTests
         next.ConditionKey.ShouldNotBe(initial.ConditionKey);
         next.SinceUtc.ShouldBe(nextStart.UtcDateTime);
         AssertAnchor(next, host, nextAnchor);
+    }
+
+    [Test]
+    public async Task Delayed_ambiguous_sample_cannot_open_an_episode()
+    {
+        var edge = Start.AddMinutes(5);
+        var competing = new Collector("runner-competitor", ServerHost);
+        await using var scenario = new Scenario(competing.Binding(from: edge, to: edge.AddSeconds(5)));
+        var host = scenario.Server;
+        await scenario.SeriesAsync(host, 60, 40);
+        await scenario.ConsumeDelayedAsync(host, host.Point(edge, 40), edge.AddSeconds(6));
+
+        (await scenario.ItemsAsync()).ShouldBeEmpty("the would-be 61st high sample was ambiguous when sampled");
+    }
+
+    [Test]
+    public async Task Delayed_ambiguous_sample_cannot_clear_an_episode()
+    {
+        var edge = Start.AddSeconds(365);
+        var competing = new Collector("runner-competitor", ServerHost);
+        await using var scenario = new Scenario(competing.Binding(from: edge, to: edge.AddSeconds(5)));
+        var host = scenario.Server;
+        await scenario.SeriesAsync(host, 61, 40);
+        var active = await scenario.OneItemAsync("a complete high window before the competing binding starts");
+
+        await scenario.SeriesAsync(host, 12, 15, scenario.Now.AddSeconds(5));
+        await scenario.ConsumeDelayedAsync(host, host.Point(edge, 15), edge.AddSeconds(6));
+
+        (await scenario.OneItemAsync("the would-be 13th low sample was ambiguous when sampled")).ConditionKey
+            .ShouldBe(active.ConditionKey);
+    }
+
+    [Test]
+    public async Task Delayed_sample_cannot_open_an_episode_when_publication_is_ambiguous()
+    {
+        var edge = Start.AddMinutes(5);
+        var competing = new Collector("runner-competitor", ServerHost);
+        await using var scenario = new Scenario(competing.Binding(from: edge.AddSeconds(5)));
+        var host = scenario.Server;
+        await scenario.SeriesAsync(host, 60, 40);
+        await scenario.ConsumeDelayedAsync(host, host.Point(edge, 40), edge.AddSeconds(6));
+
+        (await scenario.ItemsAsync()).ShouldBeEmpty("the 61st high sample lost sole authority before publication");
+    }
+
+    [Test]
+    public async Task Authoritative_unknown_scope_marks_the_same_episode_unknown_immediately()
+    {
+        var secondary = new Collector("runner-secondary", ServerHost);
+        await using var scenario = new Scenario(secondary.Binding(primary: false));
+        var host = scenario.Server;
+        await scenario.SeriesAsync(host, 61, 40);
+        var active = await scenario.OneItemAsync("the authoritative stream reported 40%");
+        var lastHighAt = scenario.Now;
+
+        await scenario.AppendAsync(secondary, [secondary.Point(lastHighAt.AddSeconds(1), 10) with
+            { MetricScope = "unknown", HostLogicalCores = null }]);
+        var unchanged = await scenario.OneItemAsync("unknown scope from a secondary must be ignored");
+        unchanged.ConditionKey.ShouldBe(active.ConditionKey);
+        unchanged.Headline.ShouldBe(active.Headline);
+
+        await scenario.AppendAsync(host, [host.Point(lastHighAt.AddSeconds(5), 10) with
+            { MetricScope = "unknown", HostLogicalCores = null }]);
+        var unknown = await scenario.OneItemAsync("authoritative unknown scope preserves the open episode");
+        unknown.ConditionKey.ShouldBe(active.ConditionKey);
+        unknown.Headline.ShouldBe("Current iowait unknown. Last known 40.0% at 2026-12-06 08:25:00 UTC.");
+
+        await scenario.SeriesAsync(host, 12, 15, scenario.Now.AddSeconds(5));
+        await scenario.AppendAsync(host, [host.Point(scenario.Now.AddSeconds(5), 10) with
+            { MetricScope = "unknown", HostLogicalCores = null }]);
+        (await scenario.OneItemAsync("an unknown-scope percentage cannot complete recovery")).ConditionKey
+            .ShouldBe(active.ConditionKey);
+        await scenario.SeriesAsync(host, 13, 15, scenario.Now.AddSeconds(5));
+        (await scenario.ItemsAsync()).ShouldBeEmpty("13 new authoritative low samples complete recovery");
     }
 
     [Test]
@@ -331,10 +406,11 @@ public sealed class HostIoWaitAttentionTests
     {
         private ServiceProvider _services;
         private readonly InMemoryUnitOfWork _unit;
+        private readonly HostLoadBinding[] _additionalBindings;
         public FakeTimeProvider Clock { get; } = new(Start.AddSeconds(-1));
         public HostLoadIngestUnitTests.IngestStore Store { get; }
         public CommitBoundary Commit { get; }
-        public Collector Server { get; } = new("runner-server2", "server2");
+        public Collector Server { get; } = new("runner-server2", ServerHost);
         public Collector Peer { get; } = new("runner-peer", "peer-host");
         public Collector Desktop { get; } = new("desktop", "desktop");
         public Collector Temp { get; } = new("runner-temp", "server2");
@@ -343,8 +419,9 @@ public sealed class HostIoWaitAttentionTests
         private Collector OverlappingPrimary { get; } = new("runner-overlap", "ambiguous-host");
         public DateTimeOffset Now => Clock.GetUtcNow();
 
-        public Scenario()
+        public Scenario(params HostLoadBinding[] additionalBindings)
         {
+            _additionalBindings = additionalBindings;
             _unit = new InMemoryDatabase().OpenUnitOfWork();
             Store = new(_unit);
             Commit = new(_unit);
@@ -365,14 +442,17 @@ public sealed class HostIoWaitAttentionTests
             services.AddSingleton<IHostLoadIngestStore>(Store);
             services.AddSingleton<IUnitOfWork>(Commit);
             services.AddSingleton<IAdvisoryLocks>(new InMemoryAdvisoryLocks(_unit));
-            services.AddSingleton<ISessionRunnerClient>(new AttentionServiceTests.FakeRunnerClient());
+            var runner = new AttentionServiceTests.FakeRunnerClient();
+            services.AddSingleton<ISessionRunnerClient>(runner);
+            services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(runner));
             services.AddLogging();
             services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions()));
             services.AddScoped<AttentionService>();
             services.AddHostLoadHistory(configuration);
             services.Configure<PhoneHomeRunnerSettings>(settings => settings.Enabled = false);
             services.Configure<HostLoadHistorySettings>(settings => settings.Bindings =
-                [Server.Binding(), Peer.Binding(), Disabled.Binding(), Ambiguous.Binding(), OverlappingPrimary.Binding()]);
+                [Server.Binding(), Peer.Binding(), Disabled.Binding(), Ambiguous.Binding(), OverlappingPrimary.Binding(),
+                    .. _additionalBindings]);
             var provider = services.BuildServiceProvider();
             using (var scope = provider.CreateScope())
                 _ = scope.ServiceProvider.GetRequiredService<HostLoadIngestService>();
@@ -389,6 +469,19 @@ public sealed class HostIoWaitAttentionTests
 
         public string? Cursor(Collector collector) =>
             Store.Cursors.Snapshot().SingleOrDefault(cursor => cursor.RunnerId == collector.RunnerId)?.Cursor;
+
+        public async Task ConsumeDelayedAsync(Collector collector, HostLoadSample point, DateTimeOffset consumedAt)
+        {
+            var pump = _services.GetRequiredService<HostLoadIngestPump>();
+            var next = $"{point.Source.BootId:N}-{point.Source.Sequence}";
+            var page = new HostLoadHistoryPage(1, point.Source, [point], [], next, false, true);
+            Clock.SetUtcNow(point.SampledAt);
+            pump.TryEnqueue(new HostLoadIngestBatch(collector.RunnerId, Cursor(collector), page)).ShouldBeTrue();
+            Clock.SetUtcNow(consumedAt);
+            var receipt = await pump.ProcessOneAsync(Ct);
+            receipt.Inserted.ShouldBe(1);
+            receipt.CommittedCursor.ShouldBe(next);
+        }
 
         public async Task SeriesAsync(Collector collector, int count, double? value, DateTimeOffset? firstAt = null,
             int spacingSeconds = 5, string metricScope = "host")
@@ -469,9 +562,10 @@ public sealed class HostIoWaitAttentionTests
         public Guid Epoch { get; } = Guid.NewGuid();
         public long Sequence { get; set; }
 
-        public HostLoadBinding Binding() => new()
+        public HostLoadBinding Binding(DateTimeOffset? from = null, DateTimeOffset? to = null, bool primary = true) => new()
         {
-            RunnerId = RunnerId, PhysicalHostKey = HostKey, SourceEpoch = Epoch, From = Start.AddDays(-1),
+            RunnerId = RunnerId, PhysicalHostKey = HostKey, SourceEpoch = Epoch,
+            From = from ?? Start.AddDays(-1), To = to, Primary = primary,
         };
 
         public HostLoadSample Point(DateTimeOffset at, double? value) => new()
