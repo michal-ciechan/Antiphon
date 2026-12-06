@@ -132,7 +132,7 @@ public sealed class HerdrLane : IHerdrLane
 
     public Task<HerdrLaunchOptions> ResolveLaunchOptionsAsync(
         AgentSession session, Agent? agent, CancellationToken cancellationToken) =>
-        new HerdrLaunchContextResolver(Db)
+        new HerdrLaunchContextResolver(new HerdrLaunchContextStore(Db))
             .ResolveAsync(session, agent, HerdrLaunchContextResolver.PaneTitleFor(agent, session), cancellationToken);
 
     public async Task<HerdrLaunchOptions> ResolveRunnerLaunchOptionsAsync(

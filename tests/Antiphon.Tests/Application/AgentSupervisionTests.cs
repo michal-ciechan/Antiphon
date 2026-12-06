@@ -653,6 +653,7 @@ public class AgentSupervisionTests
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<AgentService>();
+        services.AddScoped<IHerdrLaunchContextStore, HerdrLaunchContextStore>();
         services.AddScoped<HerdrLaunchContextResolver>();
         services.AddScoped<AgentControlService>();
         services.AddSingleton<CapacityRecoveryService>();
