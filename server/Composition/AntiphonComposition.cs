@@ -821,6 +821,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AttentionSummaryCache>();
         // The home-rail projection over cards and unbound delegations (CARD-0002). Read-only —
         // bound tasks nest as a card's worker line; stuckness stays AttentionService.
+        builder.Services.AddScoped<IHomeTaskStore, HomeTaskStore>();
         builder.Services.AddScoped<HomeTaskService>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<AttentionSummaryCache>());
         builder.Services.AddScoped<DiagnosticsBundleService>();

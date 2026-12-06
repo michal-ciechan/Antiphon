@@ -102,7 +102,7 @@ public sealed class C0824RefOnlyConsumerTests
         await using var f = await RefOnlySyncFixture.CreateAsync();
         f.Task.Title = "recorded ref only";
         await f.Db.SaveChangesAsync();
-        var items = await new HomeTaskService(f.Db, TimeProvider.System).GetAsync(default);
+        var items = await new HomeTaskService(new HomeTaskStore(f.Db), TimeProvider.System).GetAsync(default);
         var item = items.Items.Single(i => i.Id == f.Task.Id);
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(item));
         json.RootElement.TryGetProperty("DesktopWorkspaceKind", out var mode)
