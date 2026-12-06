@@ -47,6 +47,33 @@ public class AbfConformanceTests
     }
 
     [Test]
+    public void An_indented_declaration_in_a_finding_body_is_preserved()
+    {
+        const string body = "The log includes an example:\n  @abf 1 review-findings/1.0\nThe example is part of the finding.";
+        var parsed = AbfParser.ParseReviewFindings($"""
+            @abf 1 review-findings/1.0
+            === finding F1
+            check: CHK-0142
+            severity: major
+            confidence: 0.8
+            file: src/Orders/OrderSaver.cs
+            anchor: _lock.Release();
+            --- body
+            {body}
+            === checks
+            CHK-0142 pass
+            === end
+            """, assignedChecks: ["CHK-0142"]);
+
+        parsed.HasErrors.ShouldBeFalse();
+        var output = parsed.Value.ShouldNotBeNull();
+        output.Checks.ShouldHaveSingleItem().CheckId.ShouldBe("CHK-0142");
+        var finding = output.Findings.ShouldHaveSingleItem();
+        finding.Id.ShouldBe("F1");
+        finding.Body.ShouldBe(body);
+    }
+
+    [Test]
     [MethodDataSource(nameof(Cases))]
     public async Task Corpus_case_parses_as_expected(string name)
     {

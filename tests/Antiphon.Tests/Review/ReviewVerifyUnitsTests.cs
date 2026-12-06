@@ -578,13 +578,43 @@ public class ReviewVerifyUnitsTests
     public async Task Unsupported_declarations_cannot_drop_a_finding(
         string indent, string version, string? openHeader, string newline, bool laterSupportedDocument)
     {
-        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
         var open = openHeader is null ? "" : $"{openHeader}{VerifyAnswer("0.9")}\n";
         var primary = $"{open}{indent}@abf 1 decision-response/{version}\n{VerifyAnswer("0.1")}\n=== end";
         if (laterSupportedDocument)
             primary += $"\n@abf 1 decision-response/1.0\n{VerifyAnswer("0.1")}\n=== end";
+        await AssertPaidFallbackAsync(primary.ReplaceLineEndings(newline), "unsupported-version");
+    }
+
+    [Test]
+    [Arguments("2.0", false)]
+    [Arguments("2.0", true)]
+    public async Task An_unsupported_open_response_cannot_be_replaced_by_a_supported_declaration(
+        string version, bool prependSupported)
+    {
+        var open = prependSupported ? $"@abf 1 decision-response/1.0\n{VerifyAnswer("0.9")}\n=== end\n" : "";
+        var reply = $"{open}@abf 1 decision-response/{version}\n{VerifyAnswer("0.9")}\n"
+            + $"\t@abf 1 decision-response/1.0\n{VerifyAnswer("0.1")}\n=== end";
+        await AssertPaidFallbackAsync(reply, "unsupported-version");
+    }
+
+    [Test]
+    [Arguments("@abf 1 decision-response/ 2.0", false)]
+    [Arguments("\t@abf 1 decision-response/", false)]
+    [Arguments(" @abf 1 decision-response/2.0 trailing text", false)]
+    [Arguments("@abf 1 decision-response/ 2.0", true)]
+    public async Task Malformed_declarations_cannot_supply_a_facts_score(string declaration, bool appendSupported)
+    {
+        var reply = $"{declaration}\n{VerifyAnswer("0.1")}\n=== end";
+        if (appendSupported)
+            reply += $"\n@abf 1 decision-response/1.0\n{VerifyAnswer("0.1")}\n=== end";
+        await AssertPaidFallbackAsync(reply, "unsupported-version");
+    }
+
+    private static async Task AssertPaidFallbackAsync(string primary, string diagnostic)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
         world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(options.ProviderId == "fake"
-            ? new(primary.ReplaceLineEndings(newline), new DecisionUsage(10, 10), 0.0001m, "actual",
+            ? new(primary, new DecisionUsage(10, 10), 0.0001m, "actual",
                 new DecisionServedBy("fake", "Http", "cheap-1"))
             : null);
         var walk = world.CreateWalk();
@@ -599,7 +629,7 @@ public class ReviewVerifyUnitsTests
         world.Model.Requests.Count.ShouldBe(2);
         var usage = result.Usage.ShouldNotBeNull();
         usage.Calls.Select(c => (c.Entry, c.Provider, c.Outcome)).ShouldBe([(0, "fake", "SchemaFailure"), (1, "strong", "ok")]);
-        usage.Calls[0].Reason.ShouldNotBeNull().ShouldContain("unsupported-version");
+        usage.Calls[0].Reason.ShouldNotBeNull().ShouldContain(diagnostic);
         usage.CostUsd.ShouldBe(0.0011m);
     }
 
