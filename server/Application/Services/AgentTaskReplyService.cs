@@ -1517,7 +1517,7 @@ public sealed partial class AgentTaskReplyService
         if (task.Status == AgentTaskStatus.Succeeded && task.Role == AgentTaskRole.Merge)
             await ResolveConflictedParentAsync(services, db, task, now, ct);
         else if (task.Role == AgentTaskRole.Merge)
-            await MergeHelperOutcome.RecordUnresolvedAsync(db, task, now, ct);
+            await MergeHelperOutcome.RecordUnresolvedAsync(new MergeHelperOutcomeStore(db), task, now, ct);
 
         // What the delegate ACTUALLY touched, against what it said it would (CARD-0063 S4).
         // Before ReleaseDelegateAsync, which retires the ephemeral agent whose working directory

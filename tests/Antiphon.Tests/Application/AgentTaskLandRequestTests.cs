@@ -291,7 +291,7 @@ public class AgentTaskLandRequestTests
         db.AgentTasks.Add(helper);
         await db.SaveChangesAsync();
 
-        await MergeHelperOutcome.RecordUnresolvedAsync(db, helper, DateTime.UtcNow, CancellationToken.None);
+        await MergeHelperOutcome.RecordUnresolvedAsync(new MergeHelperOutcomeStore(db), helper, DateTime.UtcNow, CancellationToken.None);
         await db.SaveChangesAsync();
 
         (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == owner.Id
