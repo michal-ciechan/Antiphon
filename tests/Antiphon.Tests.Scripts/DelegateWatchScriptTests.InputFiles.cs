@@ -90,12 +90,14 @@ public sealed partial class DelegateWatchScriptTests
         using var watch = new Watch();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var files = new OnFirstStreamAccessFileSystem(() =>
+        IDisposable StallOpen(string path, CancellationToken token)
         {
             opening.SetResult();
             release.Task.GetAwaiter().GetResult();
-        });
-        var run = Task.Run(() => watch.Run(files, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
+            return DelegateWatch.OpenLockHandle(path, token);
+        }
+
+        var run = Task.Run(() => watch.RunWithLockOpen(StallOpen, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
         try
         {
             await opening.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -113,6 +115,46 @@ public sealed partial class DelegateWatchScriptTests
             release.SetResult();
             await run;
         }
+    }
+
+    [Test]
+    public async Task Disposes_a_lock_acquired_by_a_worker_after_watch_timeout()
+    {
+        using var watch = new Watch();
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IDisposable CompleteLateOpen(string path, CancellationToken _)
+        {
+            // Simulate a native open already in progress when cancellation arrives.
+            opening.SetResult();
+            release.Task.GetAwaiter().GetResult();
+            return new ObservedLock(DelegateWatch.OpenLockHandle(path, CancellationToken.None), disposed);
+        }
+
+        var run = Task.Run(() => watch.RunWithLockOpen(CompleteLateOpen, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
+        try
+        {
+            await opening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            watch.Advance(TimeSpan.FromMinutes(1));
+
+            (await run.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(4);
+            disposed.Task.IsCompleted.ShouldBeFalse();
+            watch.Requests.ShouldBeEmpty();
+            File.Exists(watch.StatePath).ShouldBeFalse();
+            File.Exists(watch.StatePath + ".lock").ShouldBeFalse();
+        }
+        finally
+        {
+            release.SetResult();
+            await run;
+            if (opening.Task.IsCompletedSuccessfully)
+                await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        File.Exists(watch.StatePath + ".lock").ShouldBeTrue();
+        watch.Run(_ => Detail(First, "Succeeded"), First).ShouldBe(0);
+        watch.Requests.ShouldBe([First]);
     }
 
     [Test]
@@ -185,9 +227,13 @@ public sealed partial class DelegateWatchScriptTests
         File.WriteAllText(lockPath, "");
         File.Exists(lockPath).ShouldBeTrue();
         MkFifo(fifo, 0x180).ShouldBe(0, "mkfifo must create a private FIFO");
-        var files = new OnFirstStreamAccessFileSystem(() => File.Move(fifo, lockPath, overwrite: true));
+        IDisposable ReplaceThenOpen(string path, CancellationToken token)
+        {
+            File.Move(fifo, lockPath, overwrite: true);
+            return DelegateWatch.OpenLockHandle(path, token);
+        }
 
-        watch.Run(files, _ => Detail(First, "Succeeded"), First).ShouldBe(5);
+        watch.RunWithLockOpen(ReplaceThenOpen, _ => Detail(First, "Succeeded"), First).ShouldBe(5);
         watch.Requests.ShouldBeEmpty();
         File.Exists(watch.StatePath).ShouldBeFalse();
         watch.Lines.ShouldHaveSingleItem().ShouldContain("regular files");
@@ -207,18 +253,21 @@ public sealed partial class DelegateWatchScriptTests
         var fifo = flag == "--state-file" && !replaceAtLockOpen ? watch.StatePath : watch.PathOf("input.fifo");
         MkFifo(fifo, 0x180).ShouldBe(0, "mkfifo must create a private FIFO");
         using var writer = File.Open(fifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-        IFileSystem files = new FileSystem();
+        Func<string, CancellationToken, IDisposable>? openLock = null;
         if (replaceAtLockOpen)
         {
             File.WriteAllText(watch.StatePath, "{}");
-            // Replace the original regular state exactly when watch opens its lock, after the
-            // old pathname check and before either implementation would read the state.
-            files = new OnFirstStreamAccessFileSystem(() => File.Move(fifo, watch.StatePath, overwrite: true));
+            // Replace the original regular state before watch reads it.
+            openLock = (path, token) =>
+            {
+                File.Move(fifo, watch.StatePath, overwrite: true);
+                return DelegateWatch.OpenLockHandle(path, token);
+            };
         }
         var args = flag == "--state-file"
             ? new[] { First, "--timeout-minutes", "1" }
             : new[] { flag, fifo, "--timeout-minutes", "1" };
-        var run = Task.Run(() => watch.Run(files, _ => Detail(First, "Succeeded"), args));
+        var run = Task.Run(() => watch.RunWithLockOpen(openLock, _ => Detail(First, "Succeeded"), args));
         try
         {
             var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(2)));
@@ -237,17 +286,12 @@ public sealed partial class DelegateWatchScriptTests
     [DllImport("libc", EntryPoint = "mkfifo")]
     private static extern int MkFifo(string path, uint mode);
 
-    private sealed class OnFirstStreamAccessFileSystem(Action beforeAccess) : FileSystem
+    private sealed class ObservedLock(IDisposable handle, TaskCompletionSource disposed) : IDisposable
     {
-        private Action? _beforeAccess = beforeAccess;
-
-        public override IFileStreamFactory FileStream
+        public void Dispose()
         {
-            get
-            {
-                Interlocked.Exchange(ref _beforeAccess, null)?.Invoke();
-                return base.FileStream;
-            }
+            handle.Dispose();
+            disposed.SetResult();
         }
     }
 
@@ -281,17 +325,18 @@ public sealed partial class DelegateWatchScriptTests
         }
 
         public int Run(Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
-            Run(new FileSystem(), respond, args);
+            Run(respond, args, null, null);
 
-        public int Run(IFileSystem files, Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
-            Run(files, respond, null, args);
+        public int RunWithLockOpen(Func<string, CancellationToken, IDisposable>? openLock,
+            Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
+            Run(respond, args, null, openLock);
 
         public int RunWithRead(Func<StreamReader, CancellationToken, Task<string>> read,
             Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
-            Run(new FileSystem(), respond, read, args);
+            Run(respond, args, read, null);
 
-        private int Run(IFileSystem files, Func<string, NightlyReportHttpResponse> respond,
-            Func<StreamReader, CancellationToken, Task<string>>? read, string[] args)
+        private int Run(Func<string, NightlyReportHttpResponse> respond, string[] args,
+            Func<StreamReader, CancellationToken, Task<string>>? read, Func<string, CancellationToken, IDisposable>? openLock)
         {
             Requests.Clear();
             Delays.Clear();
@@ -326,9 +371,10 @@ public sealed partial class DelegateWatchScriptTests
             try
             {
                 var options = DelegateCliOptions.Parse(["watch", "--state-file", StatePath, .. args], env);
-                if (read != null)
+                var files = new FileSystem();
+                if (read != null || openLock != null)
                     return new DelegateWatch(options, host, files, (method, url, headers, body, _) => http(method, url, headers, body),
-                        new Dictionary<string, string>(), read).Run(_clock.GetTimestamp());
+                        new Dictionary<string, string>(), read, openLock).Run(_clock.GetTimestamp());
                 return DelegateCli.Run(options, host, files, http, http, null!);
             }
             catch (NightlyUsageException error)

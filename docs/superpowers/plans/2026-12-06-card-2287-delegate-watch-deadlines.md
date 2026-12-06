@@ -3,7 +3,7 @@
 Base `b09cefd43ffaed55325d73d0939612022d99884c`. The Code brief and the
 CARD-2275 investigation define this slice. The exclusive state lock covers
 loading, observing, and saving state. A timed-out lock open must leave state
-untouched and issue zero HTTP requests. Ordinary sharing failures still exit 5.
+untouched and issue zero HTTP requests. Untimed sharing failures still exit 5.
 Finite ID and state reads must observe the watch deadline even when it exceeds
 the timer's maximum interval.
 
@@ -14,6 +14,13 @@ the timer's maximum interval.
   shared deadline helper.
 - V-3. Replacing a regular lock pathname with a FIFO at open is refused before
   loading state or reaching HTTP. Validate the acquired handle.
+- V-4. Refuse a linked lock leaf at open, with a real existing or dangling target
+  outside the state directory. Keep the target unchanged and issue zero HTTP calls.
+- V-5. For a finite watch, retry live lock contention with bounded backoff. A
+  release before expiry allows polling. A holder that outlasts the deadline yields
+  exit 4 and zero HTTP calls. An untimed watch still fails immediately with exit 5.
+- V-6. Dispose a successful lock acquisition returned by a worker after the watch
+  has already exited 4. A subsequent watch can acquire the same lock and poll.
 - R-1. The watch class preserves input validation, state transitions,
   ordinary contention, and timeout output.
 - R-2. The watch endpoint preserves its four existing behaviors.
@@ -38,6 +45,8 @@ the timer's maximum interval.
 | CP-5 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2287-invariants/` | green | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-4 | 1 passed, 0 failed or skipped | 1 | 4 | true |
 | CP-6 | S2 | CP-3 | green | `/*/Antiphon.Tests.Scripts/(LiveLaneRunnerTests)\|(NightlyCoreGoldenTests)/*` | R-7 | Both classes executed, 0 failed or skipped | 37 | 2 | true |
 | CP-7 | S1b | `tests/Antiphon.Tests.Scripts -> bin-c2287-lock-red/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/Refuses_a_fifo_replaced_at_lock_open` | V-3 | 1 failed, 0 skipped on Linux | 1 | 5 | true |
+| CP-8 | S3a | `tests/Antiphon.Tests.Scripts -> bin-c2287-round2-red-build/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/(Refuses_a_lock_symlink_without_touching_its_target)\|(Timed_watch_waits_for_a_live_lock_holder)` | V-4, V-5 | 4 failed, 0 skipped on Linux, with round-one production code | 4 | 5 | true |
+| CP-9 | S3b | `tests/Antiphon.Tests.Scripts -> bin-c2287-round2-green/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1 through V-6, R-1 | 28 passed, 0 failed or skipped on Linux | 28 | 5 | true |
 
 The single-row checkpoint command runs each entry with the committed source SHA.
 The assigned server's plan route returns HTTP 422. Use CP-3's verified build for
@@ -46,3 +55,18 @@ cleanup guard reads tracked source and builds in the smaller Invariants project.
 Use the rc Windows row for the real disk-read case
 `Combines_space_comma_and_file_inputs_and_deduplicates_canonical_ids` and the
 real lock case `Busy_or_corrupt_state_file_is_refused_without_overwriting_it`.
+
+Review round two starts at `688cfd4c9786a2c307c4978411cab329f161836f`.
+CP-8 witnesses the two defects reported by Review `76b0c005`. CP-9 adds the late
+completion witness and reruns the previous watch cases. CP-1, CP-2 and CP-7 keep
+their original outcomes. Use the native Windows rc row for the linked lock,
+including both target cases on a host that can create file symlinks, and for
+timed contention and late disposal. macOS needs the same native lock witnesses.
+
+## Performance budget
+
+Round two budgets five minutes each for CP-8 and CP-9 including an isolated
+build per source revision. The lock cases use per-test temporary paths and an
+in-process fake HTTP callback. The contention and deadline tests advance a fake
+clock and start no child processes. Retain checkpoint TRX, phase records and
+slot wait separately. Estimates are provisional pending the round-two receipts.
