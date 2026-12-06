@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Abstractions;
 using System.Security.AccessControl;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -193,7 +194,7 @@ public sealed class CapabilityScriptTests
     {
         using var fixture = new AdminCliFixture();
         var grant = Metadata("script-cap", fixture.Root);
-        var revoked = Metadata("script-cap", fixture.Root, revoked: true);
+        var revoked = Metadata("script-cap", fixture.Root, revokedAt: DateTimeOffset.UtcNow);
         using var revoke = LoopbackHttpStub.Start(($"/{Id}", grant), ($"/{Id}/revoke", revoked));
         var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
         run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
@@ -410,7 +411,8 @@ public sealed class CapabilityScriptTests
         var blob = Path.Combine(store.Path, "script-cap.dpapi");
         File.WriteAllBytes(blob, [1, 2, 3]);
         var http = new RecordingOperatorHttp(call => call.Method == "GET"
-            ? new(200, "[" + Metadata("Script-Cap", store.Path, OtherId, revoked: true) + "," + Metadata("script-cap", store.Path) + "]")
+            ? new(200, "[" + Metadata("Script-Cap", store.Path, OtherId, revokedAt: DateTimeOffset.UtcNow.AddDays(-1))
+                + "," + Metadata("script-cap", store.Path) + "]")
             : new(200, Issued(token, "script-cap", store.Path)));
         var run = Run(http, store.Path, bytes =>
         {
@@ -452,6 +454,26 @@ public sealed class CapabilityScriptTests
         run.Exit.ShouldBe(1, "the CLI must refuse to confirm an unproven revocation");
         run.Output.ShouldBeEmpty();
         run.Error.ShouldContain("server did not report the grant revoked");
+        http.Calls.Count(call => call.Method == "POST").ShouldBe(1);
+    }
+
+    [Test]
+    public void Revoke_refuses_a_revocation_time_before_the_active_lookup()
+    {
+        using var fixture = new AdminCliFixture();
+        var now = DateTimeOffset.UtcNow;
+        var grant = JsonNode.Parse(Metadata("script-cap", fixture.Root))!.AsObject();
+        grant["createdAt"] = now.AddDays(-2);
+        var active = grant.ToJsonString();
+        grant["revokedAt"] = now.AddDays(-1);
+        var historicalRevocation = grant.ToJsonString();
+        var http = new RecordingOperatorHttp(call => new(200, call.Method == "GET" ? active : historicalRevocation));
+        var result = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
+
+        fixture.AssertSafeOutput(result);
+        result.Exit.ShouldBe(1, "a timestamp before the observed active state is not confirmation of revocation");
+        result.Output.ShouldBeEmpty();
+        result.Error.ShouldContain("server did not report the grant revoked");
         http.Calls.Count(call => call.Method == "POST").ShouldBe(1);
     }
 
@@ -566,9 +588,71 @@ public sealed class CapabilityScriptTests
     }
 
     [Test]
+    public async Task Rotate_waits_for_issue_to_publish_and_installs_the_newer_bearer()
+    {
+        using var fixture = new AdminCliFixture();
+        const string name = "script-cap";
+        var issued = NewCanary();
+        var rotated = NewCanary();
+        var blob = Path.Combine(fixture.Store, name + ".dpapi");
+        var issueCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rotateContended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseIssue = new ManualResetEventSlim();
+        var issueHttp = new RecordingOperatorHttp(_ =>
+        {
+            issueCommitted.TrySetResult();
+            if (!releaseIssue.Wait(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("test must release the issue response");
+            return new(201, Issued(issued, name, fixture.Root)) { Location = Collection + "/" + Id };
+        });
+        var issuePublishedBeforeRotate = false;
+        var rotateHttp = new RecordingOperatorHttp(call =>
+        {
+            if (call.Method == "GET") return new(200, Metadata(name, fixture.Root));
+            issuePublishedBeforeRotate = File.Exists(blob) && File.ReadAllBytes(blob).SequenceEqual(new byte[] { 1 });
+            return new(200, Issued(rotated, name, fixture.Root));
+        });
+        var issue = Task.Run(() => Run(issueHttp, fixture.Store, fixture.OperatorPath, bytes =>
+        {
+            (Encoding.ASCII.GetString(bytes) == issued).ShouldBeTrue("issue must protect the issued bearer");
+            return [1];
+        }, "issue", "--name", name, "--roots", fixture.Root));
+        Task<BoardCommandRun.Result>? rotate = null;
+        try
+        {
+            await issueCommitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var files = new ContentionObservingFileSystem(() => rotateContended.TrySetResult());
+            rotate = Task.Run(() => BoardCommandRun.Run(host => CapabilityCli.Run(
+                CapabilityCliOptions.Parse(["rotate", "--id", Id], BoardCommandRun.Api, Path.Combine(fixture.Store, ".")),
+                host, files, rotateHttp.Transport, fixture.OperatorPath, bytes =>
+                {
+                    (Encoding.ASCII.GetString(bytes) == rotated).ShouldBeTrue("rotate must protect the replacement bearer");
+                    return [2];
+                })));
+            // The fake issue response stays held until rotation encounters the real lock or finishes without it.
+            await Task.WhenAny(rotateContended.Task, rotate).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            releaseIssue.Set();
+            await issue;
+            if (rotate is not null) await rotate;
+        }
+
+        fixture.AssertSafeOutput(issue.Result, issued, rotated);
+        fixture.AssertSafeOutput(rotate!.Result, issued, rotated);
+        issue.Result.Exit.ShouldBe(0);
+        rotate.Result.Exit.ShouldBe(0);
+        File.ReadAllBytes(blob).ShouldBe(new byte[] { 2 }, "the replacement bearer must remain installed after issue returns");
+        rotateContended.Task.IsCompletedSuccessfully.ShouldBeTrue("rotation must wait while the issue response is held");
+        issuePublishedBeforeRotate.ShouldBeTrue("rotation must post only after issuance publishes its bearer");
+    }
+
+    [Test]
     public void Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused()
     {
-        var http = new RecordingOperatorHttp(call => new(200, Metadata("gone", "/test", revoked: call.Method == "POST")));
+        var http = new RecordingOperatorHttp(call => new(200, Metadata("gone", "/test",
+            revokedAt: call.Method == "POST" ? DateTimeOffset.UtcNow : null)));
         var revoke = Run(http, "unused", null, "revoke", "--id", Id);
         revoke.Exit.ShouldBe(0, revoke.Error);
         revoke.Output.Trim().ShouldBe("Revoked capability 'gone'");
@@ -576,6 +660,11 @@ public sealed class CapabilityScriptTests
             ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"),
         ]);
         http.Calls[0].Headers.ShouldBeEmpty();
+
+        var historical = Metadata("gone", "/test", revokedAt: DateTimeOffset.UtcNow.AddDays(-1));
+        var repeat = Run(new RecordingOperatorHttp(_ => new(200, historical)), "unused", null, "revoke", "--id", Id);
+        repeat.Exit.ShouldBe(0);
+        repeat.Output.Trim().ShouldBe("Revoked capability 'gone'");
 
         var rows = new RecordingOperatorHttp(_ => new(200, "[" + Metadata("twin", "/test") + "," + Metadata("twin", "/test", OtherId) + "]"));
         var ambiguous = Run(rows, "unused", null, "revoke", "--name", "twin");
@@ -630,9 +719,30 @@ public sealed class CapabilityScriptTests
     }
 
     private static string ActiveGrant(string name, string root) => "[" + Metadata(name, root) + "]";
-    private static string Metadata(string name, string root, string id = Id, bool revoked = false) =>
-        JsonSerializer.Serialize(new { id, name, roots = new[] { root }, revokedAt = revoked ? "2026-09-01T00:00:00Z" : null });
+    private static string Metadata(string name, string root, string id = Id, DateTimeOffset? revokedAt = null) =>
+        JsonSerializer.Serialize(new { id, name, roots = new[] { root }, revokedAt });
     private static string NewCanary() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    private sealed class ContentionObservingFileSystem(Action contended) : FileSystem
+    {
+        public override IFile File => new ContentionObservingFile(this, contended);
+
+        private sealed class ContentionObservingFile(IFileSystem files, Action contended) : FileWrapper(files)
+        {
+            public override FileSystemStream Open(string path, FileMode mode, FileAccess access, FileShare share)
+            {
+                try
+                {
+                    return base.Open(path, mode, access, share);
+                }
+                catch (IOException) when (mode == FileMode.OpenOrCreate && share == FileShare.None)
+                {
+                    contended();
+                    throw;
+                }
+            }
+        }
+    }
 
     private sealed class AdminCliFixture : IDisposable
     {
