@@ -41,7 +41,7 @@ public static class AbfParser
     /// <summary>Parses and validates a <c>decision-response/1.x</c> against its request (spec 7.3).</summary>
     public static AbfTyped<DecisionResponseDocument> ParseDecisionResponse(
         string? text, DecisionRequestDocument? request, AbfMode mode = AbfMode.Tolerant,
-        bool allowAnswerContinuation = false)
+        bool allowAnswerContinuation = false, bool rejectMalformedHeader = false)
     {
         var document = Parse(text, new AbfParseOptions
         {
@@ -49,6 +49,7 @@ public static class AbfParser
             Expect = new AbfTypeRef("decision-response", 1, 0),
             Request = request,
             AllowAnswerContinuation = mode == AbfMode.Tolerant && allowAnswerContinuation,
+            RejectMalformedHeader = rejectMalformedHeader,
         });
         return new(document, DecisionResponseDocument.From(document, request));
     }
@@ -80,6 +81,10 @@ public static class AbfParser
             var document = Missing(expect, AbfCodes.WrongType, found[^1].HeaderLine);
             return document;
         }
+
+        // An explicit declaration that failed scanning must not acquire the consumer's version through repair.
+        if (options.RejectMalformedHeader && Array.FindIndex(lines, AbfLines.IsHeaderDeclaration) is >= 0 and var declared)
+            return Missing(expect, AbfCodes.MalformedHeader, declared + 1);
 
         var headerless = AbfScanner.FindHeaderless(lines, options.AllowAnswerContinuation);
         return headerless is null ? Missing(expect, AbfCodes.MissingDocument) : Build(headerless, expect, options);

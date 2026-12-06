@@ -331,8 +331,10 @@ public sealed class ReviewWorkflowExecutor(
         await SaveAndPublishAsync(walk, ct);
 
         var isVerify = node.Run == ReviewPublishConfiguration.VerifyStep;
-        using var verifyDeadline = isVerify ? StartVerifyDeadline(now + Lease) : null;
+        Func<TimeSpan>? verifyTimeRemaining = null;
+        using var verifyDeadline = isVerify ? StartVerifyDeadline(now + Lease, out verifyTimeRemaining) : null;
         walk.VerifyDeadline = verifyDeadline?.Token ?? default;
+        walk.VerifyTimeRemaining = verifyTimeRemaining;
         NodeResult result;
         walk.Warnings.Clear();
         walk.TemplateRender = null;
@@ -722,10 +724,13 @@ public sealed class ReviewWorkflowExecutor(
         return true;
     }
 
-    private CancellationTokenSource StartVerifyDeadline(DateTime leaseExpiry)
+    private CancellationTokenSource StartVerifyDeadline(DateTime leaseExpiry, out Func<TimeSpan> timeRemaining)
     {
         // Reserve time for the seat's bounded cancellation and the final database write.
-        var remaining = leaseExpiry - Now() - TimeSpan.FromSeconds(15);
+        var started = time.GetTimestamp();
+        var budget = leaseExpiry - Now() - TimeSpan.FromSeconds(15);
+        timeRemaining = () => budget - time.GetElapsedTime(started);
+        var remaining = timeRemaining();
         if (remaining > TimeSpan.Zero)
             return new CancellationTokenSource(remaining, time);
 

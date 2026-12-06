@@ -611,7 +611,8 @@ public static class ReviewReviewSteps
             var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
             bool ValidateResponse(string text)
             {
-                var parsed = AbfParser.ParseDecisionResponse(text, requestDoc, allowAnswerContinuation: true);
+                var parsed = AbfParser.ParseDecisionResponse(text, requestDoc, allowAnswerContinuation: true,
+                    rejectMalformedHeader: true);
                 if (parsed.Value is not { } response)
                     return false;
 
@@ -627,7 +628,7 @@ public static class ReviewReviewSteps
                 return true;
             }
 
-            answered = await completions.CompleteAsync(chain, request, ValidateResponse, verifyToken);
+            answered = await completions.CompleteAsync(chain, request, ValidateResponse, walk.VerifyTimeRemaining, verifyToken);
             if (verifyToken.IsCancellationRequested)
                 throw new CompletionChainCanceledException(answered.Calls, new OperationCanceledException(verifyToken), verifyToken);
         }

@@ -244,7 +244,8 @@ public sealed class DecisionChain(
             catch (DecisionProviderException ex)
             {
                 var outcome = Outcome(ex.Kind);
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, outcome, asked, 0, 0, 0m, "actual",
+                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, ex.ResolvedModel, outcome, asked,
+                    ex.Usage?.InputTokens ?? 0, ex.Usage?.OutputTokens ?? 0, ex.CostUsd, "actual",
                     Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
                 if (ex.Kind == DecisionFailureKind.Rejected)
                 {

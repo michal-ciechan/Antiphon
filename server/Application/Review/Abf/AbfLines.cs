@@ -42,6 +42,11 @@ internal static class AbfLines
         "^@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>-?[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
         Options | RegexOptions.IgnoreCase);
 
+    private static readonly Regex HeaderDeclarationPattern = new(
+        @"^[\s\uFEFF]*@abf(?=\s|$)", Options | RegexOptions.IgnoreCase);
+
+    public static bool IsHeaderDeclaration(string line) => HeaderDeclarationPattern.IsMatch(line);
+
     private static readonly Regex RecordPattern = new(
         "^===\\s+(?<type>[A-Za-z][A-Za-z0-9_-]*)(?:\\s+(?<id>\\S+)(?:\\s+(?<stray>.*?))?)?\\s*$", Options);
 

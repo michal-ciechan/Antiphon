@@ -160,6 +160,7 @@ public sealed record AbfParseOptions
     public DecisionRequestDocument? Request { get; init; }
 
     internal bool AllowAnswerContinuation { get; init; }
+    internal bool RejectMalformedHeader { get; init; }
 
     /// <summary>For <c>review-findings</c>: the checks assigned in the pack (spec 7.1).</summary>
     public IReadOnlyCollection<string>? AssignedChecks { get; init; }
@@ -176,6 +177,7 @@ public static class AbfCodes
     public const string UnsupportedSyntax = "unsupported-syntax";
     public const string UnsupportedVersion = "unsupported-version";
     public const string MissingHeader = "missing-header";
+    public const string MalformedHeader = "malformed-header";
     public const string MissingEnd = "missing-end";
     public const string WrappedDocument = "wrapped-document";
     public const string DuplicateDocument = "duplicate-document";

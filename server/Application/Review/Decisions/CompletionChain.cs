@@ -51,8 +51,13 @@ public sealed class CompletionChain(
     /// Applies <paramref name="validateResponse"/> to each successful adapter response. Return false to
     /// record a schema failure with the call's usage and cost and try the next entry.
     /// </summary>
-    public async Task<CompletionChainResult> CompleteAsync(
-        string chain, CompletionRequest request, Func<string, bool>? validateResponse, CancellationToken ct)
+    public Task<CompletionChainResult> CompleteAsync(
+        string chain, CompletionRequest request, Func<string, bool>? validateResponse, CancellationToken ct) =>
+        CompleteAsync(chain, request, validateResponse, null, ct);
+
+    internal async Task<CompletionChainResult> CompleteAsync(
+        string chain, CompletionRequest request, Func<string, bool>? validateResponse,
+        Func<TimeSpan>? remainingBudget, CancellationToken ct)
     {
         var options = settings.Value;
         if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)
@@ -77,6 +82,12 @@ public sealed class CompletionChain(
             }
 
             var timeout = TimeSpan.FromSeconds(Math.Max(1, provider.TimeoutSeconds));
+            if (remainingBudget is not null && timeout > remainingBudget())
+            {
+                throw new DecisionChainException(
+                    $"Completion chain '{chain}' exhausted the Verify deadline: provider '{entry.Provider}' needs its {timeout.TotalSeconds:0}s timeout.", calls);
+            }
+
             var started = Stopwatch.GetTimestamp();
             var startedAt = _time.GetUtcNow().UtcDateTime;
             CompletionResult result;

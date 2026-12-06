@@ -36,10 +36,30 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
         }
         catch (CompletionProviderException ex)
         {
-            throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode) { PublicDiagnostic = ex.PublicDiagnostic };
+            throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode)
+            {
+                PublicDiagnostic = ex.PublicDiagnostic,
+                Usage = ex.Usage,
+                CostUsd = ex.CostUsd,
+                ResolvedModel = ex.ResolvedModel,
+            };
         }
 
-        var answers = ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy);
+        IReadOnlyDictionary<string, DecisionAnswer> answers;
+        try
+        {
+            answers = ClaudeCliDecisionModel.ParseAnswers(request, result.Text, result.ServedBy);
+        }
+        catch (DecisionProviderException ex)
+        {
+            throw new DecisionProviderException(ex.Kind, ex.Message, ex.StatusCode)
+            {
+                PublicDiagnostic = ex.PublicDiagnostic,
+                Usage = result.Usage,
+                CostUsd = result.CostUsd,
+                ResolvedModel = result.ServedBy.ResolvedModel,
+            };
+        }
         if (result.TokenConfidence is { } cap)
             answers = answers.ToDictionary(pair => pair.Key, pair => pair.Value.Confidence is { } confidence
                 ? pair.Value with { Confidence = Math.Min(confidence, cap) }
