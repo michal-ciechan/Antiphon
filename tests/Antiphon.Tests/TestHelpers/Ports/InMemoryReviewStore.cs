@@ -1,5 +1,7 @@
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -117,9 +119,14 @@ internal sealed class InMemoryReviewStore : IReviewStore
         var runs = Scoped(scope).ToList();
         var ids = runs.Select(r => r.Id).ToHashSet();
         var nodes = Nodes.Where(n => ids.Contains(n.RunId)).ToList();
-        var usage = nodes.Where(n => n.Model != null)
-            .GroupBy(n => (n.Model, n.Provider, n.Transport))
-            .Select(g => new ReviewModelUsage(g.Key.Model!, g.Key.Provider, g.Key.Transport, g.Count(), g.Sum(n => n.CostUsd)))
+        var usage = nodes.Where(n => !string.IsNullOrEmpty(n.Model))
+            .Select(n => new ReviewModelUsage(n.Model!, n.Provider, n.Transport, 1, n.CostUsd))
+            .Concat(nodes.Where(n => string.IsNullOrEmpty(n.Model)).SelectMany(PaidCalls)
+                .Select(call => new ReviewModelUsage(call.Model!, call.Provider,
+                    Enum.TryParse<ReviewTransport>(call.Transport, ignoreCase: true, out var transport) ? transport : null,
+                    1, call.CostUsd)))
+            .GroupBy(row => (row.Model, row.Provider, row.Transport))
+            .Select(g => new ReviewModelUsage(g.Key.Model, g.Key.Provider, g.Key.Transport, g.Count(), g.Sum(row => row.Cost)))
             .ToList();
         return Task.FromResult(new ReviewKpiTotals(
             runs.Count(r => activeStatuses.Contains(r.Status)),
@@ -130,6 +137,17 @@ internal sealed class InMemoryReviewStore : IReviewStore
             Findings.Count(f => ids.Contains(f.RunId) && acceptedStatuses.Contains(f.Status)),
             usage));
     }
+
+    public Task<Dictionary<Guid, IReadOnlyList<string>>> ModelsInUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
+        Task.FromResult(Nodes.Where(n => runIds.Contains(n.RunId))
+            .SelectMany(n => PaidCalls(n).Select(call => call.Model).Prepend(n.Model)
+                .Where(model => !string.IsNullOrEmpty(model)).Select(model => (n.RunId, Model: model!)))
+            .GroupBy(row => row.RunId)
+            .ToDictionary(g => g.Key,
+                g => (IReadOnlyList<string>)g.Select(row => row.Model).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList()));
+
+    private static IEnumerable<DecisionCallTrace> PaidCalls(ReviewNodeExecution node) =>
+        NodeDecisionFields.ReadCalls(node).Calls.Where(call => call.CostUsd != 0 && !string.IsNullOrEmpty(call.Model));
 
     public Task<string?> ExecutionSummaryWindowAsync(ReviewRunScope scope, Guid runId, Guid executionId, int offset, int length,
         CancellationToken ct)

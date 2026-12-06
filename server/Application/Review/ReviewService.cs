@@ -2387,13 +2387,7 @@ public sealed class ReviewService(
         var ids = runs.Select(r => r.Id).ToList();
         var counts = await FindingCountsAsync(ids, ct);
         var costs = await CostsAsync(ids, ct);
-        var models = (await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => ids.Contains(n.RunId) && n.Model != null)
-                .Select(n => new { n.RunId, n.Model })
-                .Distinct()
-                .ToListAsync(ct))
-            .GroupBy(m => m.RunId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.Model!).Order(StringComparer.Ordinal).ToList());
+        var models = await store.ModelsInUseAsync(ids, ct);
         var open = (await db.ReviewGates.AsNoTracking().Where(g => ids.Contains(g.RunId) && g.Status != ReviewQueueItemStatus.Done).ToListAsync(ct))
             .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => g.ToList());
         var gates = new Dictionary<Guid, ReviewOpenGateDto?>();
@@ -2542,7 +2536,13 @@ public sealed class ReviewService(
         ReviewRun run, FindingCounts counts, RunCosts costs, WorkflowDefinition workflow, bool existing, GateSubject gateSubject,
         IReadOnlyDictionary<Guid, LiveExecution> live, int foundByOthers)
     {
-        var models = run.Nodes.Where(n => n.Model != null).Select(n => n.Model!).Distinct().Order(StringComparer.Ordinal).ToList();
+        var nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
+            .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
+            .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList();
+        var models = run.Nodes.Select(n => n.Model)
+            .Concat(nodes.SelectMany(n => n.Decision?.Calls ?? []).Where(call => call.CostUsd != 0).Select(call => call.Model))
+            .Where(model => !string.IsNullOrEmpty(model)).Select(model => model!)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var summary = ToSummary(run, counts, costs, models, ReviewOpenGateDto.From(run.Gates, workflow), ActiveExecutions(live.Values));
         return new ReviewRunDetailDto
         {
@@ -2579,9 +2579,7 @@ public sealed class ReviewService(
             PendingWorkflowRevisionId = run.PendingWorkflowRevisionId,
             Iterations = run.Iterations.OrderBy(i => i.Iteration)
                 .Select(i => new ReviewIterationDto(i.Iteration, i.Round, i.Trigger, i.StartedAt, i.BaseSha, i.HeadSha)).ToList(),
-            Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
-                .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
-                .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList(),
+            Nodes = nodes,
             Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),
         };
     }

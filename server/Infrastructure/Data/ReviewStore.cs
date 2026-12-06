@@ -165,14 +165,52 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
         var costToday = await nodes.Where(n => (n.CompletedAt ?? n.StartedAt) >= since).SumAsync(n => n.CostUsd, ct);
         var totalCost = await runs.SumAsync(r => r.CostUsd, ct);
         var acceptedCount = await db.ReviewFindings.CountAsync(f => runIds.Contains(f.RunId) && accepted.Contains(f.Status), ct);
-        var usage = await nodes
-            .Where(n => n.Model != null)
+        var usage = await ModelUsageRows(includeAnsweredCalls: false)
+            .Where(n => runIds.Contains(n.RunId))
             .GroupBy(n => new { n.Model, n.Provider, n.Transport })
             .Select(g => new { g.Key.Model, g.Key.Provider, g.Key.Transport, Calls = g.Count(), Cost = g.Sum(n => n.CostUsd) })
             .ToListAsync(ct);
         return new ReviewKpiTotals(inReview, waitingOnHumans, averageRounds, costToday, totalCost, acceptedCount,
-            usage.Select(u => new ReviewModelUsage(u.Model!, u.Provider, u.Transport, u.Calls, u.Cost)).ToList());
+            usage.Select(u => new ReviewModelUsage(u.Model, u.Provider,
+                Enum.TryParse<ReviewTransport>(u.Transport, ignoreCase: true, out var transport) ? transport : null,
+                u.Calls, u.Cost)).ToList());
     }
+
+    public async Task<Dictionary<Guid, IReadOnlyList<string>>> ModelsInUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    {
+        var models = await ModelUsageRows(includeAnsweredCalls: true)
+            .Where(row => runIds.Contains(row.RunId))
+            .Select(row => new { row.RunId, row.Model })
+            .Distinct()
+            .ToListAsync(ct);
+        return models.GroupBy(row => row.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(row => row.Model).Order(StringComparer.Ordinal).ToList());
+    }
+
+    private sealed record ModelUsageRow(Guid RunId, string Model, string? Provider, string? Transport, decimal CostUsd);
+
+    // Answered executions still contribute their original KPI row. Without an answer, each paid
+    // call in the stored #128 ledger contributes its own row. Run model lists use both sources.
+    private IQueryable<ModelUsageRow> ModelUsageRows(bool includeAnsweredCalls) => db.Database.SqlQuery<ModelUsageRow>($"""
+        SELECT n."RunId", n."Model", n."Provider", lower(n."Transport") AS "Transport", n."CostUsd"
+        FROM "ReviewNodeExecutions" AS n
+        WHERE NULLIF(n."Model", '') IS NOT NULL
+        UNION ALL
+        SELECT n."RunId", ledger.call->>'model', ledger.call->>'provider', lower(ledger.call->>'transport'), spend.cost
+        FROM "ReviewNodeExecutions" AS n
+        CROSS JOIN LATERAL jsonb_array_elements(
+            CASE WHEN jsonb_typeof(n."OutputJson"->'decisionCalls') = 'array'
+                 THEN n."OutputJson"->'decisionCalls' END) AS ledger(call)
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN jsonb_typeof(ledger.call->'costUsd') = 'number'
+                        THEN (ledger.call->>'costUsd')::numeric END AS cost
+        ) AS spend
+        WHERE n."Kind" IN ('Decision', 'Completion')
+          AND ({includeAnsweredCalls} OR NULLIF(n."Model", '') IS NULL)
+          AND jsonb_typeof(ledger.call->'model') = 'string'
+          AND ledger.call->>'model' <> ''
+          AND spend.cost <> 0
+        """);
 
     public Task<string?> ExecutionSummaryWindowAsync(ReviewRunScope scope, Guid runId, Guid executionId, int offset, int length,
         CancellationToken ct)

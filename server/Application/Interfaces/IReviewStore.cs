@@ -187,6 +187,9 @@ public interface IReviewStore
     Task<ReviewKpiTotals> KpisAsync(ReviewRunScope scope, DateTime since, IReadOnlyCollection<ReviewRunStatus> activeStatuses,
         IReadOnlyCollection<ReviewFindingStatus> acceptedStatuses, CancellationToken ct);
 
+    /// <summary>Execution models and paid call models for an already scoped set of run ids.</summary>
+    Task<Dictionary<Guid, IReadOnlyList<string>>> ModelsInUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
     /// <summary>
     /// <paramref name="length"/> Unicode scalars of the execution's summary from scalar <paramref name="offset"/>
     /// (PostgreSQL <c>substr</c>), or null when the execution is not in scope or has no summary.
