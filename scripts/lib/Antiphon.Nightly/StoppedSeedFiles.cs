@@ -396,15 +396,8 @@ namespace Antiphon.Nightly
                     var orphanSuite = match.Groups[1].Value;
                     var orphanChunk = match.Groups[2].Value;
                     if (plannedKeys.Contains(orphanSuite + "/" + orphanChunk)) continue;
-                    var orphanClasses = new List<object>();
-                    try
-                    {
-                        var rows = TrxRows(ReadInput(trxFile.FullName, false));
-                        foreach (var row in rows) orphanClasses.Add(NightlyClassNames.Bare(PsValue.Str(PsValue.Prop(row, "ClassName"))));
-                    }
-                    catch (Exception e) when (!Message(e).StartsWith("seed-", StringComparison.Ordinal)) { }
-                    var group = PsValue.Record(("chunk", orphanChunk), ("classes", DispatchSchedule.OrdinalStrings(orphanClasses)),
-                        ("plannedTestIds", new object[0]), ("fromTrxOnly", true));
+                    var group = PsValue.Record(("chunk", orphanChunk), ("classes", Array.Empty<string>()),
+                        ("plannedTestIds", Array.Empty<object>()), ("fromTrxOnly", true));
                     documents.Add(PsValue.Record(("version", 1), ("runId", SourceRunId), ("sourceDigest", SourceSha), ("suite", orphanSuite),
                         ("groups", new object[] { group })));
                 }
@@ -685,16 +678,6 @@ namespace Antiphon.Nightly
                 doc.Load(reader);
             return doc;
         }
-
-        private static object[] IdentityRows(XmlDocument xml)
-        {
-            var result = NightlyTrx.IdentityRows(xml);
-            var error = PsValue.Str(PsValue.Prop(result, "Error"));
-            if (!string.IsNullOrEmpty(error)) throw new InvalidDataException(error);
-            return PsValue.AsArray(PsValue.Prop(result, "Rows"));
-        }
-
-        private static object[] TrxRows(string text) => IdentityRows(LoadXml(text));
 
         internal static bool UnderRoot(string path, string root) =>
             path.Equals(root, PathComparison) || path.StartsWith(root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, PathComparison);

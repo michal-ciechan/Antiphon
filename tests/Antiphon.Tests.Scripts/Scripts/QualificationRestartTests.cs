@@ -277,19 +277,30 @@ public sealed class QualificationRestartTests
                 world.Trx(run, "Failed", offset: 5);
                 break;
             case "missing-discovery":
+                world.Trx(run, "Passed");
+                break;
             case "short-pass":
                 world.Trx(run, "Passed");
                 AssertCredit(world.Plan(run), decision, reason, failure);
-                if (variant == "short-pass")
-                {
-                    var trx = world.Trx(run, "Passed");
-                    var text = File.ReadAllText(trx);
-                    File.WriteAllText(trx, text.Replace("executed=\"1\"", "executed=\"3\"", StringComparison.Ordinal));
-                    AssertCredit(world.Plan(run), decision, reason, failure);
-                    var duplicate = "<UnitTestResult testId=\"g-one\" outcome=\"Passed\"/>";
-                    File.WriteAllText(trx, text.Replace("</Results>", duplicate + "</Results>", StringComparison.Ordinal));
-                    AssertCredit(world.Plan(run), "unrun", "trx-unreadable");
-                }
+                var exact = world.Run(name: "rc-exact-count");
+                var trx = world.Trx(exact, "Passed");
+                var oneResult = File.ReadAllText(trx);
+                AssertCredit(world.Plan(exact), "skip", "");
+                File.WriteAllText(trx, oneResult.Replace("executed=\"1\"", "executed=\"3\"", StringComparison.Ordinal));
+                AssertCredit(world.Plan(exact), decision, reason, failure);
+
+                // Two executions of the same method are valid under distinct identities, but only when both were owed.
+                const string definition = "<UnitTest id=\"g-two\"><TestMethod className=\"Fixture.ReaderTests\" name=\"Read\"/></UnitTest>";
+                const string secondResult = "<UnitTestResult testId=\"g-two\" outcome=\"Passed\"/>";
+                var twoResults = oneResult.Replace("</TestDefinitions>", definition + "</TestDefinitions>", StringComparison.Ordinal)
+                    .Replace("</Results>", secondResult + "</Results>", StringComparison.Ordinal)
+                    .Replace("total=\"1\" executed=\"1\"", "total=\"2\" executed=\"2\"", StringComparison.Ordinal);
+                File.WriteAllText(trx, twoResults);
+                AssertCredit(world.Plan(exact), decision, reason, failure);
+                world.Run(["g-one", "g-two"], name: "rc-exact-count");
+                AssertCredit(world.Plan(exact), "skip", "");
+                File.WriteAllText(trx, twoResults.Replace("testId=\"g-two\"", "testId=\"g-one\"", StringComparison.Ordinal));
+                AssertCredit(world.Plan(exact), "unrun", "trx-unreadable");
                 return;
             case "short-failure":
                 world.BindResult(run, world.Trx(run, "Failed"), passed: false);
@@ -667,7 +678,19 @@ public sealed class QualificationRestartTests
             second.Launched.ShouldBe([roster.Id], second.Refusal);
             second.AllGreen.ShouldBeTrue(second.Refusal);
             File.ReadLines(journal).Count().ShouldBe(1);
-            return variant == "incremental-before-append" ? beforeAppend! : Plan(run);
+            if (variant == "incremental-before-append") return beforeAppend!;
+            var credited = Plan(run);
+            var markerPath = Path.Combine(run, Suite + "-" + Chunk + ".chunk-attempt.json");
+            var sealedBytes = File.ReadAllBytes(markerPath);
+            var changed = JsonNode.Parse(sealedBytes)!;
+            changed["sourceSha"] = new string('e', 40);
+            File.WriteAllText(markerPath, changed.ToJsonString());
+            AssertCredit(Plan(run), "unrun", "attempt-ambiguous");
+            changed = JsonNode.Parse(sealedBytes)!;
+            changed["baselineDigest"] = changed["trxDigest"]!.GetValue<string>();
+            File.WriteAllText(markerPath, changed.ToJsonString());
+            AssertCredit(Plan(run), "unrun", "attempt-ambiguous");
+            return credited;
         }
 
         public string Install(JsonNode golden)

@@ -298,7 +298,7 @@ namespace Antiphon.Nightly
                 }
                 var resume = executed.TryGetValue(id, out var prior);
                 var row = resume ? (IDictionary)RcChunkReceipt.FromJson(prior) : null;
-                if (resume && chunk.Suite.Length > 0 && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, scope, prior))
+                if (resume && !string.IsNullOrEmpty(chunk.Suite) && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, scope, prior))
                     resume = false;
                 if (resume && chunk.RequiresFreshInvariantExecution
                     && !RcChunkReceipt.FreshInvariant(row, run, chunk, scope, attemptDirectory).Reusable)
@@ -307,7 +307,7 @@ namespace Antiphon.Nightly
                 {
                     // A sealed ledger is published evidence for this attempt. A contradiction opens
                     // work for a fresh attempt, before the launcher can replace its fixed TRX path.
-                    if (chunk.Suite.Length > 0 && File.Exists(ledgerPath)) return Refuse(answer, "incremental-ledger-closed:" + id);
+                    if (!string.IsNullOrEmpty(chunk.Suite) && File.Exists(ledgerPath)) return Refuse(answer, "incremental-ledger-closed:" + id);
                     row = launch(chunk) ?? throw new NightlyRefusal("incremental-launch-no-row:" + id);
                     if (chunk.RequiresFreshInvariantExecution)
                     {

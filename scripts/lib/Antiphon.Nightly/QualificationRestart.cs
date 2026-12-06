@@ -154,7 +154,7 @@ namespace Antiphon.Nightly
                     if (durations == null && state.Length == 0)
                     {
                         row.Why = "unrun";
-                        if (complete || carried != null) row.EvidenceReason = "seed-credit-unverified";
+                        if (complete || started || carried != null) row.EvidenceReason = "seed-credit-unverified";
                     }
                     else if (carried == null || started) row.Why = "unrun";
                     else if (Hit(row)) row.Why = "impacted";

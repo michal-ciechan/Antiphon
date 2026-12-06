@@ -53,7 +53,7 @@ namespace Antiphon.Nightly
             this.runId = runId;
             this.sourceSha = sourceSha;
             this.runStart = runStart;
-            this.runEnd = runEnd;
+            this.runEnd = runEnd ?? DateTimeOffset.UtcNow;
             this.read = read;
             alternates = IndexAlternates(root, files);
             foreach (var directory in EvidenceDirectories(root, timingRoot))
@@ -177,16 +177,17 @@ namespace Antiphon.Nightly
                     ? Gap("launch-without-current-trx") : new(Untouched);
             if (started.HasValue && (started > result.Finish || started > result.Start)) return Gap("launch-without-current-trx");
             if (!hasMarker && !bound && phase == "run" && !completed.HasValue) return Gap("launch-incomplete");
-            if (result.Unfinished.Length > 0) return Gap(result.Unfinished, last: result.Finish);
+            if (classes.Length == 0)
+                classes = DispatchSchedule.OrdinalStrings(result.Rows.Select(row => (object)NightlyClassNames.Bare(row.ClassName)).ToList());
+            if (result.Rows.Any(row => !classes.Contains(NightlyClassNames.Bare(row.ClassName), StringComparer.Ordinal)))
+                throw new NightlyRefusal("seed-trx-class-unplanned");
+            // A uniquely attributable open result can identify owed classes, but supplies no terminal methods or credit.
+            if (result.Unfinished.Length > 0) return Gap(result.Unfinished, last: result.Finish) with { Classes = classes };
             var finish = result.Finish ?? (bound ? completed : null);
             if (finish == null || runStart == null && started == null || finish < runStart || result.Start < runStart
                 || finish > runEnd || finish < result.Start) return Gap("attempt-ambiguous", last: finish);
             var seconds = Span(result.Start, result.Finish) ?? Span(started, completed);
             var methods = result.Rows.Where(row => Failures.Contains(row.Outcome)).ToArray();
-            if (classes.Length == 0)
-                classes = DispatchSchedule.OrdinalStrings(result.Rows.Select(row => (object)NightlyClassNames.Bare(row.ClassName)).ToList());
-            if (result.Rows.Any(row => !classes.Contains(NightlyClassNames.Bare(row.ClassName), StringComparer.Ordinal)))
-                throw new NightlyRefusal("seed-trx-class-unplanned");
             var manifestFailure = !hasMarker && bound && myBindings.Any(b => b.Path == result.Path && b.Digest == result.Digest && b.Failed);
             var sealedFailure = hasMarker && Text(marked, "outcome") == "failed";
             if (methods.Length > 0 || Failures.Contains(result.Outcome) || manifestFailure || sealedFailure)
@@ -303,7 +304,7 @@ namespace Antiphon.Nightly
             var complete = closed && planned > 0 && rows.Error.Length == 0 && rows.Rows.Length == planned && executed + skipped == planned
                 && Counter("executed", executed) && Counter("total", planned) && Counter("failed", failed)
                 && Counter("passed", executed - failed) && Counter("notExecuted", skipped);
-            var identities = rows.Error.Length == 0 && closed ? rows.Rows : Array.Empty<TrxIdentity>();
+            var identities = rows.Error.Length == 0 ? rows.Rows : Array.Empty<TrxIdentity>();
             return new(path, digest, ParseTime(times?.GetAttribute("start")), ParseTime(times?.GetAttribute("finish")), outcome, identities,
                 complete, closed ? rows.Error.Length == 0 ? "" : "trx-unreadable" : "trx-result-open");
         }
