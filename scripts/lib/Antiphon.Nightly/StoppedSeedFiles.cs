@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -32,6 +33,9 @@ namespace Antiphon.Nightly
 
         private const string Format = "antiphon-nightly-stopped-seed-v1";
         private const string Kind = "operator-seed-from-stopped-run";
+        internal const string RestartPassed = "passed";
+        internal const string RestartUnobserved = "unobserved";
+        private const string RestartUnverified = "unverified";
         private const int PrefixLimit = 33554432;
         private static readonly Regex Sha40 = new Regex("^[a-f0-9]{40}$");
         private static readonly Regex Sha64 = new Regex("^[a-f0-9]{64}$");
@@ -41,6 +45,9 @@ namespace Antiphon.Nightly
         private static readonly Regex ShortRunId = new Regex("-([A-Za-z0-9]{8})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OwnerFile = new Regex(@"^.*owner.*\.json$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OrphanTrx = new Regex(@"^(antiphon|session-runner|pty-host|agents-pty|messaging|e2e|markdown-pdf|observability|server-git|resilience|git-in-process|migrations)-([A-Za-z0-9_-]+)\.trx$");
+        private static readonly Regex LaunchNonce = new Regex(@"\A[0-9a-fA-F]{32}\z");
+        private static readonly Regex ZonedTimestamp = new Regex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\z",
+            RegexOptions.CultureInvariant);
         private static readonly string[] FailedOutcomes = { "Failed", "Error", "Timeout", "Aborted" };
         private static readonly string[] ClosedSummaries = { "Completed", "Passed", "Failed", "Error", "Timeout", "Aborted" };
         private static readonly string[] RanToEnd = { "Completed", "Passed", "Failed" };
@@ -270,6 +277,14 @@ namespace Antiphon.Nightly
             private readonly Action<string> _barrier;
             private readonly Dictionary<string, string> _inputs = new Dictionary<string, string>(StringComparer.Ordinal);
             private readonly Dictionary<string, string> _chunkInputs = new Dictionary<string, string>(StringComparer.Ordinal);
+            private readonly HashSet<string> _proofInputs = new HashSet<string>(StringComparer.Ordinal);
+            private readonly Dictionary<(string Suite, string Chunk), TestPhaseJournalRecord> _journalRows = new();
+            private ILookup<string, HistoryWalkFile> _trxCandidates, _orphanTrxCandidates;
+            private ILookup<(string Suite, string Chunk), object> _executed;
+            private HashSet<string> _projectedTrxLeaves;
+            private object _projection, _generation;
+            private bool _projectionUnreadable;
+            private RcReceiptInventory _receipts;
             private string _root;
             private string _timing;
 
@@ -368,12 +383,17 @@ namespace Antiphon.Nightly
                 }
                 if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = PsValue.Str(PsValue.Prop(documents[0], "runId"));
                 if (string.IsNullOrEmpty(SourceSha)) SourceSha = PsValue.Str(PsValue.Prop(documents[0], "sourceDigest"));
+                var plannedLeaves = documents.SelectMany(plan => PsValue.AsArray(PsValue.Prop(plan, "groups")),
+                    (plan, group) => Text(plan, "suite") + "-" + Text(group, "chunk") + ".trx").ToHashSet(StringComparer.Ordinal);
+                _trxCandidates = files.Where(file => plannedLeaves.Contains(file.Name)).ToLookup(file => file.Name, StringComparer.Ordinal);
+                ReadExecutionProof();
                 // A stopped run can retain a TRX whose historical group row is missing. Keep its identities
                 // independently of plan lookup; missing membership elsewhere must never erase a resolvable failure. Only
                 // supervisor per-chunk names at the supplied root are admitted, never nested discovery/diagnostic TRX files.
                 var trxFiles = new List<HistoryWalkFile>();
                 foreach (var file in files)
                     if (string.Equals(file.DirectoryName, _root, StringComparison.OrdinalIgnoreCase) && string.Equals(file.Extension, ".trx", StringComparison.Ordinal)) trxFiles.Add(file);
+                _orphanTrxCandidates = trxFiles.ToLookup(file => file.Name, StringComparer.Ordinal);
                 trxFiles.Sort((a, b) => ByName(a.Name, b.Name));
                 foreach (var trxFile in trxFiles)
                 {
@@ -411,14 +431,11 @@ namespace Antiphon.Nightly
                     SourceSha = planSha;
                     foreach (var group in PsValue.AsArray(PsValue.Prop(plan, "groups")))
                     {
-                        var row = ChunkRow(plan, group, seen, ref observed, out var chunkFailed, out var dropFailures);
-                        if (!dropFailures)
+                        var row = ChunkRow(plan, group, seen, ref observed, out var chunkFailed);
+                        foreach (var item in chunkFailed)
                         {
-                            foreach (var item in chunkFailed)
-                            {
-                                var failureKey = row["suite"] + "/" + row["chunk"] + "\0" + item["className"] + "\0" + item["method"];
-                                if (failedKeys.Add(failureKey)) failed.Add(item);
-                            }
+                            var failureKey = row["suite"] + "/" + row["chunk"] + "\0" + item["className"] + "\0" + item["method"];
+                            if (failedKeys.Add(failureKey)) failed.Add(item);
                         }
                         chunks.Add(row);
                     }
@@ -429,7 +446,16 @@ namespace Antiphon.Nightly
                 // Chunk-file drift marks that chunk unfinished. Plan, owner and summary-prefix drift still refuse the export.
                 foreach (var path in new List<string>(_inputs.Keys))
                 {
-                    if (string.Equals(Sha(path), _inputs[path], StringComparison.Ordinal)) continue;
+                    NoLink(_links, path, _force);
+                    if (InputUnchanged(path)) continue;
+                    if (_proofInputs.Contains(path))
+                    {
+                        _inputs.Remove(path);
+                        foreach (var row in chunks)
+                            if ((string)row["restartEvidence"] == RestartPassed || (string)row["restartEvidence"] == RestartUnobserved)
+                                row["restartEvidence"] = RestartUnverified;
+                        continue;
+                    }
                     if (!_chunkInputs.TryGetValue(path, out var changedKey)) throw new NightlyRefusal("seed-source-changed");
                     _inputs.Remove(path);
                     var kind = path.EndsWith(".trx", StringComparison.Ordinal) ? "trx-changed" : "timing-changed";
@@ -437,6 +463,7 @@ namespace Antiphon.Nightly
                     {
                         if (!string.Equals(row["suite"] + "/" + row["chunk"], changedKey, StringComparison.Ordinal)) continue;
                         row["completed"] = false;
+                        row["restartEvidence"] = RestartUnverified;
                         var prior = row.Contains("unfinishedReason") ? (string)row["unfinishedReason"] : "";
                         row["unfinishedReason"] = string.IsNullOrEmpty(prior) ? kind : prior + "," + kind;
                     }
@@ -479,115 +506,380 @@ namespace Antiphon.Nightly
                 return output;
             }
 
-            // One planned group's row; its failures in chunkFailed (dropFailures when the TRX cannot be trusted).
-            private OrderedDictionary ChunkRow(object plan, object group, HashSet<string> seen, ref DateTimeOffset observed,
-                out List<OrderedDictionary> chunkFailed, out bool dropFailures)
+            private sealed class TrxObservation
             {
-                var suite = PsValue.Str(PsValue.Prop(plan, "suite"));
-                var chunk = PsValue.Str(PsValue.Prop(group, "chunk"));
+                public string Path;
+                public DateTimeOffset? Start, Finish, HistoryFinish;
+                public string Outcome;
+                public TrxIdentity[] Rows;
+            }
+
+            private OrderedDictionary ChunkRow(object plan, object group, HashSet<string> seen, ref DateTimeOffset observed,
+                out List<OrderedDictionary> chunkFailed)
+            {
+                var suite = Text(plan, "suite");
+                var chunk = Text(group, "chunk");
                 var key = suite + "/" + chunk;
                 if (!SuiteId.IsMatch(suite) || !ChunkId.IsMatch(chunk)) throw new NightlyRefusal("seed-plan-identity");
                 if (!seen.Add(key)) throw new NightlyRefusal("seed-plan-duplicate");
-                var planned = new List<object>();
-                foreach (var cls in PsValue.AsArray(PsValue.Prop(group, "classes"))) planned.Add(NightlyClassNames.Bare(PsValue.Str(cls)));
-                var classes = DispatchSchedule.OrdinalStrings(planned);
+                var planned = PsValue.AsArray(PsValue.Prop(group, "classes")).Select(PsValue.Str).ToArray();
+                var ids = PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Select(PsValue.Str).ToArray();
+                var classes = DispatchSchedule.OrdinalStrings(planned.Select(c => (object)NightlyClassNames.Bare(c)).ToList());
                 var stem = suite + "-" + chunk;
-                object timing = null;
-                DateTimeOffset? last = null;
-                var completed = false;
-                var started = false;
+                var attempt = Text(plan, "attempt");
+                var run = Text(plan, "runId");
                 var reasons = new List<string>();
-                chunkFailed = new List<OrderedDictionary>();
-
-                var timingPath = HistoryLinkCache.FullPath(Path.Combine(_root, stem + ".timing.json"));
-                if (ChunkPresent(timingPath))
+                var timings = new List<object>();
+                var started = false;
+                DateTimeOffset? last = null;
+                var timingPaths = _timing == null ? new[] { Path.Combine(_root, stem + ".timing.json") }
+                    : new[] { Path.Combine(_root, stem + ".timing.json"), Path.Combine(_timing, stem + ".timing.json") };
+                foreach (var timingPath in timingPaths)
                 {
+                    if (!ChunkPresent(timingPath)) continue;
                     started = true;
                     try
                     {
-                        timing = NightlyJson.ParseText(ReadInput(timingPath, true), 1024, true) ?? throw new InvalidDataException("timing-json");
-                        _chunkInputs[timingPath] = key;
-                        if (!PsOps.StrEqValue(PsValue.Prop(timing, "suite"), suite) || !PsOps.StrEqValue(PsValue.Prop(timing, "chunk"), chunk)) AddReason(reasons, "timing-identity");
-                        else
+                        var timing = NightlyJson.ParseText(ReadChunkInput(timingPath, key), 1024)
+                            ?? throw new InvalidDataException("timing-json");
+                        if (Text(timing, "suite") != suite || Text(timing, "chunk") != chunk
+                            || !SameWhenPresent(timing, "runId", run) || !SameWhenPresent(timing, "attempt", attempt)
+                            || !SameWhenPresent(timing, "sha", SourceSha) || !SameWhenPresent(timing, "sourceDigest", SourceSha))
                         {
-                            foreach (var field in new[] { "startedAt", "completedAt", "lastPhaseUtc" }) Later(ref observed, StoppedSeed.Utc(PsValue.Prop(timing, field)));
-                            last = StoppedSeed.Utc(PsValue.Prop(timing, "startedAt"));
+                            AddReason(reasons, "timing-identity");
+                            continue;
                         }
+                        timings.Add(timing);
+                        foreach (var field in new[] { "startedAt", "completedAt", "lastPhaseUtc" })
+                            Later(ref observed, StoppedSeed.Utc(PsValue.Prop(timing, field)));
+                        var startedAt = StoppedSeed.Utc(PsValue.Prop(timing, "startedAt"));
+                        if (last == null || startedAt > last) last = startedAt;
                     }
                     catch (Exception e) { ChunkReadFailed("timing", Message(e), reasons); }
                 }
-                var trxPath = HistoryLinkCache.FullPath(Path.Combine(_root, stem + ".trx"));
-                if (ChunkPresent(trxPath))
+
+                var candidates = new List<TrxObservation>();
+                // Unplanned root TRXs still supply historical failures through the orphan membership fallback.
+                var files = PsValue.IsTrue(PsValue.Prop(group, "fromTrxOnly"))
+                    ? _orphanTrxCandidates[stem + ".trx"] : _trxCandidates[stem + ".trx"];
+                started |= ChunkPresent(Path.Combine(_root, stem + ".trx"));
+                foreach (var file in files)
                 {
                     started = true;
+                    if (!IsCandidatePath(file.FullName))
+                    {
+                        AddReason(reasons, "trx-unexpected-path");
+                        continue;
+                    }
                     try
                     {
-                        var trxText = ReadInput(trxPath, true);
-                        _chunkInputs[trxPath] = key;
-                        // A file still being appended has no closing tag. Do not apply the ResultSummary closed guard to it.
-                        if (trxText.IndexOf("</TestRun>", StringComparison.Ordinal) < 0) AddReason(reasons, "trx-open");
-                        else
-                        {
-                            var xml = LoadXml(trxText);
-                            var rows = IdentityRows(xml);
-                            if (classes.Length == 0)
-                            {
-                                var fromRows = new List<object>();
-                                foreach (var row in rows) fromRows.Add(NightlyClassNames.Bare(PsValue.Str(PsValue.Prop(row, "ClassName"))));
-                                classes = DispatchSchedule.OrdinalStrings(fromRows);
-                            }
-                            var terminal = xml.SelectSingleNode("//*[local-name()='ResultSummary']") as XmlElement;
-                            var times = xml.SelectSingleNode("//*[local-name()='Times']") as XmlElement;
-                            DateTimeOffset? finish = null;
-                            if (times != null) finish = StoppedSeed.Utc(times.GetAttribute("finish"));
-                            if (finish == null && timing != null) finish = StoppedSeed.Utc(PsValue.Prop(timing, "completedAt"));
-                            if (finish != null) { last = finish; Later(ref observed, finish); }
-                            var summaryOutcome = terminal != null ? terminal.GetAttribute("outcome") : "";
-                            var closed = Array.IndexOf(ClosedSummaries, summaryOutcome) >= 0;
-                            // MTP writes an explicit [Skip] as NotExecuted ('Skipped' in other writers). A test that never
-                            // started has no row, which the planned-count check covers. Skips count as completed only under a
-                            // summary that ran to the end; any other outcome stays unfinished.
-                            var finished = new List<string> { "Passed", "Failed", "Error", "Timeout", "Aborted" };
-                            if (Array.IndexOf(RanToEnd, summaryOutcome) >= 0) { finished.Add("NotExecuted"); finished.Add("Skipped"); }
-                            var allFinished = true;
-                            foreach (var row in rows) if (!finished.Contains(PsValue.Str(PsValue.Prop(row, "Outcome")))) { allFinished = false; break; }
-                            // closed stays in this conjunction so a missing ResultSummary cannot count as completed.
-                            completed = closed && finish != null && rows.Length > 0 && rows.Length >= PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Length && allFinished;
-                            if (!closed) AddReason(reasons, "trx-result-open");
-                            foreach (var row in rows)
-                            {
-                                var cls = NightlyClassNames.Bare(PsValue.Str(PsValue.Prop(row, "ClassName")));
-                                if (Array.IndexOf(classes, cls) < 0) throw new NightlyRefusal("seed-trx-class-unplanned");
-                                var outcome = PsValue.Str(PsValue.Prop(row, "Outcome"));
-                                if (Array.IndexOf(FailedOutcomes, outcome) >= 0)
-                                    chunkFailed.Add(new OrderedDictionary
-                                    {
-                                        { "suite", suite }, { "chunk", chunk }, { "className", cls },
-                                        { "method", PsValue.Str(PsValue.Prop(row, "MethodName")) }, { "outcome", outcome },
-                                    });
-                            }
-                        }
+                        var candidate = ReadTrxObservation(file.FullName, key, reasons);
+                        if (candidate == null) continue;
+                        Later(ref observed, candidate.HistoryFinish);
+                        candidates.Add(candidate);
                     }
                     catch (Exception e) { ChunkReadFailed("trx", Message(e), reasons); }
                 }
-                var force = false;
-                dropFailures = false;
-                foreach (var reason in reasons)
+
+                candidates.Sort((a, b) => Nullable.Compare(a.Start, b.Start));
+                var latest = candidates.LastOrDefault();
+                var ordered = latest != null && ValidInterval(latest);
+                for (var i = 0; ordered && i < candidates.Count - 1; i++)
                 {
-                    if (reason != "trx-result-open") force = true;
-                    if (reason == "trx-unreadable" || reason == "trx-changed" || reason == "trx-open") dropFailures = true;
+                    var earlier = candidates[i];
+                    ordered = ValidInterval(earlier) && earlier.Finish < candidates[i + 1].Start;
                 }
-                if (force) completed = false;
+                if (candidates.Count > 1 && !ordered) AddReason(reasons, "trx-ambiguous-times");
+
+                var completed = false;
+                chunkFailed = new List<OrderedDictionary>();
+                var projections = _executed?[(suite, chunk)].ToArray() ?? Array.Empty<object>();
+                var foundExecution = started || projections.Length > 0 || _projectionUnreadable
+                    || (_projectedTrxLeaves?.Contains(stem + ".trx") ?? false)
+                    || (_receipts?.Rows.Any(row => Text(row, "chunk") == key && Text(row, "disposition") == "executed") ?? false);
+                var evidence = foundExecution ? RestartUnverified : RestartUnobserved;
+                if (latest != null)
+                {
+                    var finish = latest.HistoryFinish ?? timings.Select(t => StoppedSeed.Utc(PsValue.Prop(t, "completedAt"))).Max();
+                    if (finish != null) { last = finish; Later(ref observed, finish); }
+                    var closed = Array.IndexOf(ClosedSummaries, latest.Outcome) >= 0;
+                    var ranToEnd = Array.IndexOf(RanToEnd, latest.Outcome) >= 0;
+                    if (!closed) AddReason(reasons, "trx-result-open");
+                    if (classes.Length == 0)
+                        classes = DispatchSchedule.OrdinalStrings(latest.Rows.Select(row => (object)NightlyClassNames.Bare(row.ClassName)).ToList());
+                    if (latest.Rows.Any(row => Array.IndexOf(classes, NightlyClassNames.Bare(row.ClassName)) < 0))
+                        AddReason(reasons, "trx-class-unplanned");
+
+                    completed = closed && finish != null && latest.Rows.Length > 0 && latest.Rows.Length >= ids.Length
+                        && latest.Rows.All(row => row.Outcome == "Passed" || Array.IndexOf(FailedOutcomes, row.Outcome) >= 0
+                            || (ranToEnd && (row.Outcome == "NotExecuted" || row.Outcome == "Skipped")))
+                        && reasons.Count == 0;
+
+                    if (closed && ordered && !reasons.Any(reason => reason.StartsWith("trx-", StringComparison.Ordinal)))
+                    {
+                        foreach (var row in latest.Rows.Where(row => Array.IndexOf(FailedOutcomes, row.Outcome) >= 0))
+                            chunkFailed.Add(new OrderedDictionary
+                            {
+                                { "suite", suite }, { "chunk", chunk }, { "className", NightlyClassNames.Bare(row.ClassName) },
+                                { "method", row.MethodName }, { "outcome", row.Outcome },
+                            });
+                    }
+                    if (ordered && completed && (latest.Outcome == "Completed" || latest.Outcome == "Passed")
+                        && latest.Rows.All(row => row.Outcome == "Passed")
+                        && timings.All(timing => TimingMatches(timing, latest, candidates))
+                        && CoversEarlierFailures(latest, candidates)
+                        && ProjectionMatches(projections, latest, run, attempt, suite, chunk)
+                        && ExactRoster(latest, ids, planned, run, attempt, suite, chunk))
+                        evidence = RestartPassed;
+                }
+
                 var chunkRow = new OrderedDictionary
                 {
                     { "suite", suite }, { "chunk", chunk }, { "classes", classes },
                     { "membershipSource", PsValue.IsTrue(PsValue.Prop(group, "fromTrxOnly")) ? "trx-without-plan-row" : "plan" },
-                    { "completed", completed }, { "started", started },
+                    { "completed", completed }, { "started", started }, { "restartEvidence", evidence },
                     { "lastRunAtUtc", last.HasValue ? last.Value.ToString("o", CultureInfo.InvariantCulture) : null },
                 };
                 if (reasons.Count > 0) chunkRow["unfinishedReason"] = string.Join(",", reasons);
                 return chunkRow;
             }
+
+            private static bool ValidInterval(TrxObservation trx) => trx.Start != null && trx.Finish != null && trx.Start <= trx.Finish;
+
+            private bool IsCandidatePath(string path)
+            {
+                if (!UnderRoot(path, _root)) return false;
+                var parts = Path.GetRelativePath(_root, path).Split(Path.DirectorySeparatorChar);
+                return parts.Length == 1 || (parts.Length == 3 && parts[0] == ".watch-qual-verdicts" && LaunchNonce.IsMatch(parts[1]));
+            }
+
+            private TrxObservation ReadTrxObservation(string path, string key, List<string> reasons)
+            {
+                var text = ReadChunkInput(path, key);
+                if (!text.Contains("</TestRun>", StringComparison.Ordinal))
+                {
+                    AddReason(reasons, "trx-open");
+                    return null;
+                }
+                var xml = LoadXml(text);
+                var root = xml.DocumentElement;
+                if (root.LocalName != "TestRun") throw new InvalidDataException("trx-root");
+                var read = NightlyTrx.Identities(xml, exact: true);
+                if (read.Error.Length > 0) throw new InvalidDataException(read.Error);
+                var times = root.ChildNodes.OfType<XmlElement>().Where(node => node.LocalName == "Times").SingleOrDefault();
+                var summary = root.ChildNodes.OfType<XmlElement>().Where(node => node.LocalName == "ResultSummary").SingleOrDefault();
+                var finish = times?.GetAttribute("finish");
+                return new TrxObservation
+                {
+                    Path = path, Start = ExplicitUtc(times?.GetAttribute("start")), Finish = ExplicitUtc(finish),
+                    HistoryFinish = StoppedSeed.Utc(finish), Outcome = summary?.GetAttribute("outcome"), Rows = read.Rows,
+                };
+            }
+
+            private bool TimingMatches(object timing, TrxObservation latest, List<TrxObservation> candidates)
+            {
+                var start = ExplicitUtc(Text(timing, "startedAt"));
+                if (start == null || start > latest.Start) return false;
+                var path = Text(timing, "trx");
+                return path.Length == 0 || candidates.Any(candidate => candidate.Start >= start && MatchesPath(path, candidate));
+            }
+
+            private static bool CoversEarlierFailures(TrxObservation latest, List<TrxObservation> candidates)
+            {
+                if (candidates.Count == 1) return true;
+                var byId = latest.Rows.ToDictionary(row => row.TestId, StringComparer.Ordinal);
+                foreach (var row in candidates.Take(candidates.Count - 1).SelectMany(candidate => candidate.Rows))
+                {
+                    if (byId.TryGetValue(row.TestId, out var current))
+                    {
+                        if (current.ClassName != row.ClassName || current.MethodName != row.MethodName) return false;
+                    }
+                    else if (Array.IndexOf(FailedOutcomes, row.Outcome) >= 0) return false;
+                }
+                return true;
+            }
+
+            private bool MatchesPath(string path, TrxObservation candidate)
+            {
+                if (!Path.IsPathFullyQualified(path))
+                    return path == Path.GetRelativePath(_root, candidate.Path).Replace(Path.DirectorySeparatorChar, '/');
+                return string.Equals(path, candidate.Path, PathComparison);
+            }
+
+            private static DateTimeOffset? ExplicitUtc(string value)
+            {
+                if (string.IsNullOrEmpty(value) || !ZonedTimestamp.IsMatch(value)) return null;
+                try { return XmlConvert.ToDateTimeOffset(value).ToUniversalTime(); }
+                catch (Exception e) when (e is FormatException || e is ArgumentException) { return null; }
+            }
+
+            private static string Text(object record, string name) => PsValue.Str(PsValue.Prop(record, name));
+
+            private static bool SameWhenPresent(object record, string name, string expected)
+            {
+                var value = Text(record, name);
+                return value.Length == 0 || value == expected;
+            }
+
+            private string ReadChunkInput(string path, string key)
+            {
+                _chunkInputs[path] = key;
+                return ReadInput(path, true);
+            }
+
+            private string ReadProofInput(string path)
+            {
+                _proofInputs.Add(path);
+                return ReadInput(path, true);
+            }
+
+            private bool InputUnchanged(string path)
+            {
+                try { return string.Equals(Sha(path), _inputs[path], StringComparison.Ordinal); }
+                catch (Exception e) when ((_chunkInputs.ContainsKey(path) || _proofInputs.Contains(path))
+                    && (e is IOException || e is UnauthorizedAccessException)) { return false; }
+            }
+
+            private void ReadExecutionProof()
+            {
+                var receiptPath = Path.Combine(_root, "rc-chunk-receipts.json");
+                if (ChunkPresent(receiptPath))
+                {
+                    try
+                    {
+                        _receipts = RcChunkReceipt.ReadBytes(Encoding.UTF8.GetBytes(ReadProofInput(receiptPath)));
+                    }
+                    catch (Exception e) when (UnusableProof(e)) { _projectionUnreadable = true; }
+                    if (_receipts != null && _receipts.Refusal.Length > 0) _projectionUnreadable = true;
+                }
+
+                var timing = _timing ?? (ChunkPresent(Path.Combine(_root, "groups-executed.json")) ? _root : Path.Combine(_root, "timing"));
+                var flat = Path.Combine(timing, "groups-executed.json");
+                var journal = TestPhaseJournal.JournalRoot(timing);
+                var current = Path.Combine(journal, "current.json");
+                if (!ChunkPresent(flat))
+                {
+                    _projectionUnreadable |= ChunkPresent(current);
+                    return;
+                }
+
+                try
+                {
+                    _projection = NightlyJson.ParseText(ReadProofInput(flat), 1024);
+                    var chunks = PsValue.Prop(_projection, "chunks");
+                    if (!PsValue.Eq(PsValue.Prop(_projection, "version"), 1, false) || !PsOps.IsArray(chunks))
+                    {
+                        _projectionUnreadable = true;
+                        return;
+                    }
+                    var rows = PsValue.AsArray(chunks);
+                    _executed = rows.ToLookup(row => (Text(row, "suite"), Text(row, "chunk")));
+                    _projectedTrxLeaves = rows.Select(row => Path.GetFileName(Text(row, "trx").Replace('\\', '/')))
+                        .ToHashSet(StringComparer.Ordinal);
+                }
+                catch (Exception e) when (UnusableProof(e))
+                {
+                    _projectionUnreadable = true;
+                    return;
+                }
+
+                try
+                {
+                    var pointer = NightlyJson.ParseText(ReadProofInput(current), 1024);
+                    var generation = Text(pointer, "generation");
+                    if (!PsValue.Eq(PsValue.Prop(pointer, "version"), 1, false) || !LaunchNonce.IsMatch(generation)
+                        || !string.Equals(Text(pointer, "timingRoot"), timing, PathComparison)) return;
+
+                    var generationDir = Path.Combine(journal, generation);
+                    var metadataPath = Path.Combine(generationDir, "metadata.json");
+                    var metadata = NightlyJson.ParseText(ReadProofInput(metadataPath), 1024);
+                    if (Text(pointer, "metadataDigest") != _inputs[metadataPath] || Text(metadata, "generation") != generation
+                        || !PsValue.Eq(PsValue.Prop(metadata, "version"), 1, false) || PsValue.IsTrue(PsValue.Prop(metadata, "unresolved"))) return;
+
+                    var state = NightlyJson.ParseText(ReadProofInput(Path.Combine(timing, "groups-executed.state.json")), 1024);
+                    if (!PsValue.Eq(PsValue.Prop(state, "version"), 1, false) || !PsValue.IsTrue(PsValue.Prop(state, "publicationComplete"))
+                        || PsValue.IsTrue(PsValue.Prop(state, "unresolved")) || Text(state, "generation") != generation
+                        || PsValue.AsArray(PsValue.Prop(state, "quality")).Length > 0
+                        || !string.Equals(Text(state, "root"), timing, PathComparison) || Text(state, "projectionDigest") != _inputs[flat]) return;
+
+                    var records = new List<object>();
+                    var prefix = TestPhaseJournalRead.ReadPrefix(generationDir, 1, false, records, ReadProofInput);
+                    var sequence = prefix.Expected - 1;
+                    if (prefix.Corrupt || sequence == 0 || !PsValue.Eq(PsValue.Prop(state, "sequence"), sequence, false)) return;
+
+                    // The flat projection can include seed rows imported from older generations. Only a record
+                    // actually committed in the current generation may supply its source pin to this chunk.
+                    foreach (var record in records.Cast<TestPhaseJournalRecord>().Where(record => record.Kind == "chunk"))
+                        _journalRows[(record.FreshSuite, record.FreshChunk)] = record;
+                    _generation = metadata;
+                }
+                catch (Exception e) when (UnusableProof(e)) { }
+            }
+
+            private bool ProjectionMatches(object[] projections, TrxObservation latest, string run, string attempt, string suite, string chunk)
+            {
+                if (run.Length == 0 || attempt.Length == 0 || _generation == null || projections.Length != 1
+                    || Text(_generation, "source") != SourceSha || Text(_generation, "runId") != run || Text(_generation, "attempt") != attempt
+                    || !SameWhenPresent(_generation, "suite", suite) || Text(_projection, "runId") != run || Text(_projection, "attempt") != attempt
+                    || !_journalRows.TryGetValue((suite, chunk), out var record)
+                    || record.HeaderRun != run || record.HeaderAttempt != attempt || record.HeaderSuite != suite) return false;
+
+                var projected = projections[0];
+                var committed = NightlyJson.ParseText(record.FreshJson, 1024);
+                if (Text(projected, "runId") != run || Text(projected, "attempt") != attempt
+                    || Text(committed, "runId") != run || Text(committed, "attempt") != attempt
+                    || Text(committed, "suite") != suite || Text(committed, "chunk") != chunk
+                    || PsValue.IsTrue(PsValue.Prop(projected, "trxMissing")) || PsValue.IsTrue(PsValue.Prop(committed, "trxMissing"))) return false;
+
+                var path = Text(projected, "trx");
+                var digest = Text(projected, "trxDigest");
+                return path == Text(committed, "trx") && digest == Text(committed, "trxDigest")
+                    && path == Path.GetRelativePath(_root, latest.Path).Replace(Path.DirectorySeparatorChar, '/')
+                    && digest == _inputs[latest.Path];
+            }
+
+            private bool ExactRoster(TrxObservation latest, string[] ids, string[] planned, string run, string attempt, string suite, string chunk)
+            {
+                if (ids.Length == 0 || ids.Length != latest.Rows.Length || ids.Any(string.IsNullOrWhiteSpace)) return false;
+                var expected = ids.ToHashSet(StringComparer.Ordinal);
+                if (expected.Count != ids.Length) return false;
+                // A manifest supplies discovery UIDs and may also give qualified class names.
+                if (planned.Length > 0 && planned.All(name => name.Contains('.'))
+                    && latest.Rows.Any(row => !planned.Contains(row.ClassName, StringComparer.Ordinal))) return false;
+                if (expected.SetEquals(latest.Rows.Select(row => row.TestId))) return true;
+
+                if (_receipts == null || _receipts.Refusal.Length > 0 || _receipts.Sha != SourceSha) return false;
+                var key = suite + "/" + chunk;
+                var relevant = _receipts.Rows.Where(row => Text(row, "id") == suite && Text(row, "chunk") == key).ToArray();
+                if (relevant.Length != 1) return false;
+                var receipt = relevant[0];
+                if (Text(receipt, "disposition") != "executed" || Text(receipt, "runId") != run || Text(receipt, "attempt") != attempt
+                    || Text(receipt, "sha") != SourceSha || !MatchesPath(Text(receipt, "trx"), latest)
+                    || Text(receipt, "trxDigest") != _inputs[latest.Path]) return false;
+                try
+                {
+                    var diagnosticPath = Text(receipt, "executionDiagnostic");
+                    if (diagnosticPath.Length == 0) return false;
+                    var path = Path.GetFullPath(diagnosticPath, _root);
+                    if (!UnderRoot(path, _root) && (_timing == null || !UnderRoot(path, _timing))) return false;
+                    var diagnostic = ReadProofInput(path);
+                    if (Text(receipt, "executionDiagnosticDigest") != _inputs[path]) return false;
+                    var nodes = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.ReadText(diagnostic, "execution", path), "Nodes"));
+                    if (nodes.Length != ids.Length || !expected.SetEquals(nodes.Select(node => Text(node, "Uid")))
+                        || nodes.Any(node => NightlyClassNames.NormalizedOutcome(Text(node, "State")) != "Passed")) return false;
+
+                    var observed = latest.Rows.Select(row => (row.ClassName, row.MethodName));
+                    var mapped = nodes.Select(node => (ClassName: Text(node, "ClassName"), MethodName: Text(node, "Method")));
+                    return observed.OrderBy(m => m.ClassName, StringComparer.Ordinal).ThenBy(m => m.MethodName, StringComparer.Ordinal)
+                        .SequenceEqual(mapped.OrderBy(m => m.ClassName, StringComparer.Ordinal).ThenBy(m => m.MethodName, StringComparer.Ordinal));
+                }
+                catch (Exception e) when (UnusableProof(e)) { return false; }
+            }
+
+            private static bool UnusableProof(Exception e) =>
+                (e is NightlyRefusal || e is IOException || e is UnauthorizedAccessException || e is JsonException
+                    || e is ArgumentException || e is InvalidOperationException || e is FormatException || e is InvalidCastException)
+                && Message(e) != "evidence-link";
 
             private static void ChunkReadFailed(string kind, string message, List<string> reasons)
             {
@@ -620,8 +912,11 @@ namespace Antiphon.Nightly
                 try
                 {
                     digest = Sha(full);
-                    text = File.ReadAllText(full);
+                    var bytes = File.ReadAllBytes(full);
+                    if (!string.Equals(TestPhaseRecords.Sha256Hex(bytes), digest, StringComparison.Ordinal)) throw new NightlyRefusal("seed-source-changed");
+                    using (var reader = new StreamReader(new MemoryStream(bytes))) text = reader.ReadToEnd();
                     _barrier?.Invoke(full);
+                    NoLink(_links, full, _force);
                     if (!string.Equals(Sha(full), digest, StringComparison.Ordinal)) throw new NightlyRefusal("seed-source-changed");
                 }
                 catch (Exception e)

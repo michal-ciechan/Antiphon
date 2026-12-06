@@ -30,13 +30,16 @@ namespace Antiphon.Nightly
         /// The identity rows of a loaded TRX, or the refusal Read-NightlyTrxIdentities would throw (Error, empty when
         /// none; Rows then holds the rows read before it). Plain records: no PowerShell types.
         /// </summary>
-        public static TrxIdentityRead Identities(XmlDocument doc)
+        public static TrxIdentityRead Identities(XmlDocument doc) => Identities(doc, exact: false);
+
+        internal static TrxIdentityRead Identities(XmlDocument doc, bool exact)
         {
             var nsm = doc.DocumentElement == null ? "" : doc.DocumentElement.NamespaceURI;
             var qualified = !string.IsNullOrEmpty(nsm);
             var ns = new XmlNamespaceManager(doc.NameTable);
             if (qualified) ns.AddNamespace("t", nsm);
-            var definitions = new Dictionary<string, Definition>(StringComparer.OrdinalIgnoreCase);
+            var comparer = exact ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            var definitions = new Dictionary<string, Definition>(comparer);
             foreach (XmlNode node in Select(doc, ns, qualified, "//t:TestDefinitions/t:UnitTest", "//TestDefinitions/UnitTest"))
             {
                 var unit = (XmlElement)node;
@@ -54,12 +57,13 @@ namespace Antiphon.Nightly
                     className = method.GetAttribute("className");
                     methodName = method.GetAttribute("name");
                 }
+                if (exact && definitions.ContainsKey(id)) return new TrxIdentityRead { Error = "duplicate definition testId=" + id };
                 definitions[id] = new Definition { ClassName = className, MethodName = methodName };
             }
             var results = Select(doc, ns, qualified, "//t:Results/t:UnitTestResult", "//Results/UnitTestResult");
             if (results.Count == 0) results = Select(doc, ns, qualified, "//t:UnitTestResult", "//UnitTestResult");
             var rows = new List<TrxIdentity>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(comparer);
             var error = "";
             foreach (XmlNode node in results)
             {

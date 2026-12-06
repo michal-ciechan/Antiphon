@@ -186,6 +186,19 @@ Pending control bindings for Code and Review:
 
 Inventory totals are 31 guards and 31 unique controls with 0 missing mappings and 0 duplicate maps. All 31 controls are scheduled for post-land execution.
 
+#### Code binding for Review
+
+The methods and red oracles above remain the control selectors. The exporter code in `StoppedSeedFiles.cs` provides the following production anchors, and `QualificationRestart.Classify` provides the carry anchors. Review checks the compiling control edits and the red oracles against the committed source. SourceLanding Mutation owns execution.
+
+| Controls | Production anchor and fixture |
+|---|---|
+| PC-1 through PC-5, PC-7, PC-9 through PC-12, PC-29 | `IsCandidatePath`, `ChunkRow`, `ValidInterval`, `ExplicitUtc`, `TimingMatches`, `ReadTrxObservation` and `ReadInput`. `bound-overlap` projects the later nested pass for PC-4. `reversed-time` projects the only result for PC-29. `linked-trx` replaces a published exact root file with a real link on Linux for PC-12. |
+| PC-6 | `ExplicitUtc` requires `ZonedTimestamp`. `bound-no-offset` has a single bound pass with both offsets absent. `nonzero-offset` passes with different explicit offsets on its start and finish. |
+| PC-8, PC-13 through PC-20, PC-31 | `ProjectionMatches` checks row ownership and the winner's relative path and digest. `path-only-mismatch` deletes the projected nested file and leaves its exact bytes at the eligible root path for PC-8. `ReadExecutionProof` checks current publication and metadata digests. `metadata-digest-mismatch` changes only journal metadata's source so it looks current while the pointer still commits to the foreign metadata for PC-31. |
+| PC-21 through PC-24 | `ExactRoster` checks UIDs and the receipt join. `ChunkRow` checks Passed outcomes. `diagnostic-matching` demonstrates the native ID mismatch with a sealed Incremental inventory. The negative arms bind either the wrong diagnostic digest or the wrong namespace with the same simple class and method. |
+| PC-25 through PC-28 | `QualificationRestart.Classify` interprets verified seed states, limits `CarryMatch` to unobserved chunks, retains the inherited pass SHA and applies Impact. |
+| PC-30 | `SeedExport.Run` rechecks the deciding inputs before writing the seed. `changed-proof` changes the previously read executed projection during the later TRX read so the final recheck is decisive. |
+
 ### Out of scope
 
 - Live rc, watcher and supervisor behavior, restart or rollout, native MTP compatibility beyond the bound receipt fixtures, and a producer upgrade remain in their existing rc scopes.

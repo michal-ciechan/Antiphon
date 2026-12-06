@@ -14,7 +14,7 @@
 //   --output-directory <empty dir> [--carry <restart-carry.json>] [--impacted <impacted-classes json>] [--repo <dir>]
 //   [--source-candidate-id <id>]
 // The stopped run is read through export-nightly-stopped-run-seed (StoppedSeedFiles.Export, then Read): its chunks carry
-// suite, chunk id, classes and completed, its failedTests the failed chunks; chunk durations come from the run directory's
+// suite, chunk id, classes and restart evidence, its failedTests the failed chunks; chunk durations come from the run directory's
 // <suite>-<chunk>.trx Times (else .timing.json). Without --impacted the selector runs in-process on --repo (default: the
 // current directory). Outputs in the output directory: restart-selection.json (an -ImpactSelectionPath document, mode
 // restart: RcImpactSelection reads its run and skip rows), prior-failures-seed.json (the exported seed, printed with its
@@ -113,7 +113,7 @@ namespace Antiphon.Nightly
             }
         }
 
-        // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
+        // A legacy seed still contributes failures. Pass and inheritance require an explicit exporter decision.
         private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
@@ -128,19 +128,21 @@ namespace Antiphon.Nightly
                     Suite = PsValue.Str(PsValue.Prop(chunk, "suite")), Chunk = PsValue.Str(PsValue.Prop(chunk, "chunk")),
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
+                var evidence = PsValue.Str(PsValue.Prop(chunk, "restartEvidence"));
                 if (failed.Contains(row.Suite + "/" + row.Chunk)) row.Why = "failed";
-                else if (PsValue.IsTrue(PsValue.Prop(chunk, "completed")))
+                else if (evidence == StoppedSeedFiles.RestartPassed)
                 {
                     if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = oldSha;
                 }
-                else
+                else if (evidence == StoppedSeedFiles.RestartUnobserved)
                 {
                     var carried = CarryMatch(carry, row);
                     if (carried == null) row.Why = "unrun";
                     else if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = carried.PassedSha;
                 }
+                else row.Why = "unrun";
                 rows.Add(row);
             }
             return rows;

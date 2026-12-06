@@ -81,7 +81,10 @@ namespace Antiphon.Nightly
         /// (Kind, Sequence, FreshJson, SettledJson, the decoded keys, PublicationId) to loaded until the prefix ends
         /// or breaks (unreadable-record, bad-digest, malformed-record, sequence-mismatch).
         /// </summary>
-        public static PrefixStep ReadPrefix(string generationDir, int expected, bool deferred, List<object> loaded)
+        public static PrefixStep ReadPrefix(string generationDir, int expected, bool deferred, List<object> loaded) =>
+            ReadPrefix(generationDir, expected, deferred, loaded, null);
+
+        internal static PrefixStep ReadPrefix(string generationDir, int expected, bool deferred, List<object> loaded, Func<string, string> read)
         {
             var step = new PrefixStep();
             while (true)
@@ -92,7 +95,7 @@ namespace Antiphon.Nightly
                 var exists = deferred ? EvidenceFiles.PathExists(path) : (File.Exists(path) || Directory.Exists(path));
                 if (!exists) return step;
                 string text;
-                try { text = deferred ? EvidenceFiles.ReadAllText(path) : File.ReadAllText(path); }
+                try { text = read != null ? read(path) : deferred ? EvidenceFiles.ReadAllText(path) : File.ReadAllText(path); }
                 catch (Exception) { step.Corrupt = true; step.Reason = "unreadable-record"; return step; }
                 if (string.IsNullOrWhiteSpace(text) || !DigestMatches(text))
                 {

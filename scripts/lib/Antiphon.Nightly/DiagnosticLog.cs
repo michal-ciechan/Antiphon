@@ -48,7 +48,11 @@ namespace Antiphon.Nightly
         public static object Read(string path, string kind)
         {
             if (string.IsNullOrEmpty(path) || (!File.Exists(path) && !Directory.Exists(path))) throw Refuse("missing diagnostic " + path);
-            var text = File.ReadAllText(path);
+            return ReadText(File.ReadAllText(path), kind, path);
+        }
+
+        internal static object ReadText(string text, string kind, string path)
+        {
             var trimmed = text.TrimStart();
             if (trimmed.Length == 0) throw Refuse("empty diagnostic " + path);
             if (trimmed.StartsWith("{"))

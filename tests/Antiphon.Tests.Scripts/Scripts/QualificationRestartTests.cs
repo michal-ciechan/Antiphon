@@ -95,7 +95,8 @@ public sealed class QualificationRestartTests
             if (variant == "changed-proof")
                 StoppedSeedFiles.ReadBarrier = path =>
                 {
-                    if (path == projection) File.AppendAllText(projection, " ");
+                    // The projection was read before the candidate. Only the final proof recheck sees this drift.
+                    if (path == trx) File.AppendAllText(projection, " ");
                 };
 
             PlanResult result;
@@ -578,7 +579,7 @@ public sealed class QualificationRestartTests
             }.ToJsonString());
             var row = new OrderedDictionary
             {
-                ["runId"] = Path.GetFileName(run), ["attempt"] = "2", ["id"] = "antiphon", ["chunk"] = "g-one",
+                ["runId"] = Path.GetFileName(run), ["attempt"] = "2", ["id"] = "antiphon", ["chunk"] = "antiphon/g-one",
                 ["trx"] = trx, ["trxDigest"] = RcChunkReceipt.FileDigest(trx), ["executionDiagnostic"] = diagnostic,
                 ["executionDiagnosticDigest"] = variant == "diagnostic-digest-mismatch" ? new string('0', 64) : RcChunkReceipt.FileDigest(diagnostic),
             };
