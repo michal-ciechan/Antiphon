@@ -71,29 +71,12 @@ public sealed partial class ReviewPoller
 
         var rules = await RulesAsync(repo, route.RepositoryId, hint.AuthorLogin, ct);
         var overrides = await ActiveOverridesAsync(decisions, route.RepositoryId, number, ct);
-        var outcome = ReviewTriggerResolver.Decide(route.Enrolled, trackedState, hint, trigger, rules, overrides: overrides);
-        if (!afterDebounce && tracked is { State: ReviewTrackedState.Open } && trigger == ReviewTriggerEvent.Synchronize
-            && outcome.Result == ReviewTriggerResult.NewRound && outcome.Effective.UpdateDebounceSeconds is > 0 and var seconds)
-        {
-            await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, hint.HeadSha, trigger, outcome, ct);
-            QueueRefresh(tracked.RunId, hint.HeadSha, seconds, fromEvent: true, async token =>
-            {
-                var gate = state.GateForIdentity(route.RepositoryId);
-                await gate.WaitAsync(token);
-                try
-                {
-                    await ApplyPrEventAsync(route, number, tracked, action, evt, tally, token, afterDebounce: true);
-                }
-                finally
-                {
-                    gate.Release();
-                }
-            });
+        var outcome = Decide(route.Enrolled, trackedState, hint, trigger, rules, overrides: overrides);
+        if (!outcome.NeedsFilePolicyFacts && await DeferEventRefreshAsync(hint.HeadSha))
             return;
-        }
 
         // Evaluate incomplete hints against the live PR only when this is a start candidate.
-        if (command is null && !outcome.NeedsSkipReason && outcome.Result == ReviewTriggerResult.Ignore
+        if (command is null && !outcome.NeedsFilePolicyFacts && !outcome.NeedsSkipReason && outcome.Result == ReviewTriggerResult.Ignore
             && (trackedState != ReviewTrackedState.None || !route.Enrolled || !ReviewWebhookEvents.CanStart(trigger)
                 || outcome.Effective.Start is ReviewStartMode.Off or ReviewStartMode.Command
                 || (ReviewWebhookEvents.HasStartFacts(evt) && !outcome.NeedsChangedPaths)))
@@ -121,7 +104,10 @@ public sealed partial class ReviewPoller
             trigger = ReviewTriggerEvent.Synchronize;
 
         rules = await RulesAsync(repo, route.RepositoryId, pr.AuthorLogin, ct);
-        outcome = ReviewTriggerResolver.Decide(route.Enrolled, trackedState, Facts(pr), trigger, rules, overrides: overrides);
+        var facts = await FileFactsAsync(binding, route.RepositoryId, number, Facts(pr), route.Enrolled, trackedState, rules, pr, ct);
+        outcome = Decide(route.Enrolled, trackedState, facts, trigger, rules, overrides: overrides);
+        if (await DeferEventRefreshAsync(pr.HeadSha))
+            return;
         if (outcome.NeedsSkipReason && pr.State == CodeHostPullRequestState.Open)
             await RequestSkipReasonAsync(services.GetRequiredService<IReviewPollingStore>(), services.GetRequiredService<IUnitOfWork>(),
                 router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository } }),
@@ -136,7 +122,7 @@ public sealed partial class ReviewPoller
             };
             binding = binding with { Target = binding.Target with { Repository = pr.Repository } };
             var passes = await PassesPathFilterAsync(binding, filter, state.For(repo), open, ct);
-            outcome = ReviewTriggerResolver.Decide(route.Enrolled, trackedState, Facts(pr), trigger, rules, passes, overrides);
+            outcome = Decide(route.Enrolled, trackedState, facts, trigger, rules, passes, overrides);
         }
 
         if (outcome.Result == ReviewTriggerResult.StartRun)
@@ -190,6 +176,29 @@ public sealed partial class ReviewPoller
             }
             return true;
         });
+
+        async Task<bool> DeferEventRefreshAsync(string head)
+        {
+            if (afterDebounce || tracked is not { State: ReviewTrackedState.Open } || trigger != ReviewTriggerEvent.Synchronize
+                || outcome.Result != ReviewTriggerResult.NewRound || outcome.Effective.UpdateDebounceSeconds is not (> 0 and var seconds))
+                return false;
+
+            await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
+            QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
+            {
+                var gate = state.GateForIdentity(route.RepositoryId);
+                await gate.WaitAsync(token);
+                try
+                {
+                    await ApplyPrEventAsync(route, number, tracked, action, evt, tally, token, afterDebounce: true);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+            return true;
+        }
     }
 
     private async Task ReconcileTrackedAsync(ReviewTriggerSnapshot.Snapshot snapshot, string trigger,
@@ -225,8 +234,9 @@ public sealed partial class ReviewPoller
                     var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed
                         : tracked.State == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened
                         : SameHead(pr.HeadSha, run.HeadSha) ? ReviewTriggerEvent.Other : ReviewTriggerEvent.Synchronize;
-                    var outcome = ReviewTriggerResolver.Decide(false, tracked.State, Facts(pr), evt,
-                        await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct),
+                    var rules = await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct);
+                    var facts = await FileFactsAsync(binding, tracked.RepositoryId, tracked.Pr, Facts(pr), false, tracked.State, rules, pr, ct);
+                    var outcome = Decide(false, tracked.State, facts, evt, rules,
                         overrides: await ActiveOverridesAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(),
                             tracked.RepositoryId, tracked.Pr, ct));
                     await RecordDecisionAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(), repo, tracked.RepositoryId,

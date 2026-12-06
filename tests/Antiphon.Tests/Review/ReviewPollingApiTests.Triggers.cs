@@ -96,6 +96,59 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    public async Task Polling_and_events_record_the_file_that_disables_automatic_start()
+    {
+        const string repo = "acme/docs-trigger-test";
+        const int polled = 8463, pushed = 8464;
+        var identity = new CodeHostRepositoryIdentity(DefaultIdentity.Issuer, polled);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity?.Invoke(target);
+        factory.Host.ContainsPullRequest = (target, number) => target.Repo == repo && number is polled or pushed;
+        foreach (var number in new[] { polled, pushed })
+            factory.Host.Open(number, "Only docs changed", "dana", BaseSha, HeadSha,
+                [new("docs/guide.md", CodeHostFileStatus.Modified, 1, 1)], "");
+        using var client = factory.CreateClient();
+        var services = factory.Services;
+        var snapshot = services.GetRequiredService<ReviewTriggerSnapshot>();
+        var dispatcher = services.GetRequiredService<ReviewTriggerDispatcher>();
+        await using var scope = services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var now = DateTimeOffset.UtcNow;
+        var row = new ReviewTriggerRepository(ReviewHost.GitHub, identity.Key, repo, "acme", true, "ops", now);
+        try
+        {
+            await store.SetEnrollmentAsync(row, default);
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, identity.Key,
+                new() { Paths = [new() { Match = ["docs/**"], Start = ReviewStartMode.Off }] }, "ops", now, default);
+            await snapshot.ReloadAsync(default);
+
+            (await dispatcher.HandleAsync(Synchronize(repo, identity.Id, pushed, HeadSha, "phase-4a-docs"), default)).ShouldBeTrue();
+            var pass = await services.GetRequiredService<ReviewPoller>().PollRepositoryAsync(new ReviewPollingRepo { Repo = repo }, "test", default);
+            pass.RunsStarted.ShouldBe(0);
+            (await RunsByPrInRepoAsync(client, repo, polled, pushed)).ShouldBeEmpty();
+
+            foreach (var number in new[] { polled, pushed })
+            {
+                var decision = (await store.DecisionsAsync(ReviewRunScope.Instance, identity.Key, number, null, 10, default))
+                    .ShouldHaveSingleItem();
+                decision.Result.ShouldBe("Ignore");
+                decision.DecidingFile.ShouldBe("docs/guide.md");
+                factory.Host.ChangedFileListings[number].ShouldBe(1);
+            }
+        }
+        finally
+        {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, identity.Key, null, "ops", now, default);
+            await store.SetEnrollmentAsync(row with { Enrolled = false }, default);
+            await snapshot.ReloadAsync(default);
+            factory.Host.ContainsPullRequest = null;
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.Pr(polled).Close();
+            factory.Host.Pr(pushed).Close();
+        }
+    }
+
+    [Test]
     public async Task Trigger_events_start_one_run_and_refresh_it_by_repository_id_after_a_rename()
     {
         const int number = 331;
@@ -112,15 +165,22 @@ public partial class ReviewPollingApiTests
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings { UpdateDebounceSeconds = 10 }),
+        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
             clock, NullLogger<ReviewTriggerSnapshot>.Instance);
         using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
         var health = services.GetRequiredService<ReviewTriggerHealth>();
         var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
         var dispatcher = new ReviewTriggerDispatcher(actions, health, NullLogger<ReviewTriggerDispatcher>.Instance);
+        await using var policyScope = scopes.CreateAsyncScope();
+        var store = policyScope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
         string? id = null;
         try
         {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new()
+            {
+                Updates = ReviewUpdateMode.Command,
+                Paths = [new() { Match = ["src/**"], Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 10 }],
+            }, "ops", clock.GetUtcNow(), default);
             var pollingRepo = new ReviewPollingRepo { Repo = Repo };
             snapshot.Identify(pollingRepo, DefaultIdentity.Key);
             factory.Host.BeforeListOpen = (_, _) => throw new InvalidOperationException("Kafka must not list PRs.");
@@ -156,6 +216,7 @@ public partial class ReviewPollingApiTests
         }
         finally
         {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", clock.GetUtcNow(), default);
             factory.Host.BeforeListOpen = null;
             factory.Host.ContainsPullRequest = null;
             // The class shares one database: close the run so later passes in other tests do not refresh it.

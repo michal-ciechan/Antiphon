@@ -62,36 +62,40 @@ public sealed partial class ReviewTriggerStore
     private async Task<IReadOnlyList<ReviewTriggerOverride>> RecordUserOverridesAsync(ReviewTriggerDecision decision, CancellationToken ct)
     {
         var result = decision.Outcome.Overrides?.ToList() ?? [];
-        var user = decision.Outcome.Contributions.LastOrDefault(rule => rule.Origin.Scope == ReviewTriggerScope.User);
-        if (user is null || string.IsNullOrWhiteSpace(user.Settings.Reason) || decision.Outcome.Locks is not { Count: > 0 } locks)
+        if (decision.Outcome.Locks is not { Count: > 0 } locks)
             return result;
-        var groups = locks.Where(pair => decision.Outcome.Provenance.GetValueOrDefault(pair.Key) == user.Origin)
-            .GroupBy(pair => pair.Value).ToArray();
-        if (groups.Length == 0)
-            return result;
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({$"review-trigger-rule:{ReviewTriggerScope.User}:{user.Origin.Key}"}, 0))", ct);
-        var current = await db.Set<RuleRow>().AsNoTracking().Where(row => row.Id == user.Id && !row.Deleted)
-            .Select(row => (int?)row.Revision).SingleOrDefaultAsync(ct);
-        if (current is null || current != user.Origin.Revision)
-            return result;
-        var existing = await db.Set<OverrideRow>().AsNoTracking().Where(row =>
-            row.RepositoryId == decision.RepositoryId && row.UserLogin == user.Origin.Key && row.RemovedAt == null
-            && row.UserRuleRevision == current).ToListAsync(ct);
-        foreach (var group in groups)
+        foreach (var user in decision.Outcome.Contributions
+            .Where(rule => rule.Origin.Scope == ReviewTriggerScope.User && !string.IsNullOrWhiteSpace(rule.Settings.Reason))
+            .OrderBy(rule => rule.Origin.Key, StringComparer.Ordinal))
         {
-            var origin = group.Key;
-            var fields = group.Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
-            var row = existing.Find(item => item.RuleScope == origin.Scope && item.RuleKey == origin.Key
-                && item.RuleRevision == origin.Revision && item.Fields.SequenceEqual(fields));
-            if (row is null)
+            var groups = locks.Where(pair => decision.Outcome.Provenance.GetValueOrDefault(pair.Key) == user.Origin)
+                .GroupBy(pair => pair.Value).ToArray();
+            if (groups.Length == 0)
+                continue;
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({$"review-trigger-rule:{ReviewTriggerScope.User}:{user.Origin.Key}"}, 0))", ct);
+            var current = await db.Set<RuleRow>().AsNoTracking().Where(row => row.Id == user.Id && !row.Deleted)
+                .Select(row => (int?)row.Revision).SingleOrDefaultAsync(ct);
+            if (current is null || current != user.Origin.Revision)
+                continue;
+            var existing = await db.Set<OverrideRow>().AsNoTracking().Where(row =>
+                row.RepositoryId == decision.RepositoryId && row.UserLogin == user.Origin.Key && row.RemovedAt == null
+                && row.UserRuleRevision == current).ToListAsync(ct);
+            foreach (var group in groups)
             {
-                row = ToRow(new(Guid.NewGuid(), decision.RepositoryId, decision.Repo, null, user.Origin.Key, origin,
-                    fields, user.Settings.Reason.Trim(), user.UpdatedBy ?? user.Origin.Key, decision.CreatedAt));
-                row.UserRuleRevision = current;
-                db.Add(row);
+                var origin = group.Key;
+                var fields = group.Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+                var row = existing.Find(item => item.RuleScope == origin.Scope && item.RuleKey == origin.Key
+                    && item.RuleRevision == origin.Revision && item.Fields.SequenceEqual(fields));
+                if (row is null)
+                {
+                    row = ToRow(new(Guid.NewGuid(), decision.RepositoryId, decision.Repo, null, user.Origin.Key, origin,
+                        fields, user.Settings.Reason.Trim(), user.UpdatedBy ?? user.Origin.Key, decision.CreatedAt));
+                    row.UserRuleRevision = current;
+                    db.Add(row);
+                }
+                result.Add(ToOverride(row));
             }
-            result.Add(ToOverride(row));
         }
         return result;
     }
@@ -114,7 +118,8 @@ public sealed partial class ReviewTriggerStore
         var result = decision.Outcome.Result.ToString();
         var summary = new ReviewTriggerDecisionSummary(decision.Id, decision.CreatedAt, decision.RepositoryId,
             decision.Repo, decision.Pr, decision.HeadSha, decision.Event.ToString(), result, decision.Outcome.Reason,
-            origin?.Scope.ToString(), origin?.Key, origin?.Source, origin?.Revision, overrides);
+            origin?.Scope.ToString(), origin?.Key, origin?.Source, origin?.Revision, overrides,
+            decision.Outcome.DecidingFile, decision.Outcome.FilesCutShort);
         var json = JsonSerializer.Serialize(summary, Json);
         return db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO review_trigger_override_decision (id, created_at, repository_id, pr, head_sha, result, audit_key, decision)

@@ -92,9 +92,12 @@ public sealed partial class ReviewTriggerSnapshot
             var head = (await binding.Host.GetBranchStateAsync(target, branch, branch, ct)).BaseTipSha;
             if (string.IsNullOrEmpty(head))
                 return snapshot;
+            ReviewTriggerPaths.Compiled[]? compiled = null;
             var file = prior?.HeadSha == head ? prior with { CheckedAt = checkedAt }
                 : ReviewTriggerRepoFile.Parse(head, await binding.Host.ReadFileAsync(target, head, ReviewTriggerRepoFile.Path, ct),
-                    checkedAt, prior);
+                    checkedAt, prior, out compiled);
+            if (compiled is not null)
+                RememberPatterns(RepoFileRule(id, repo.Repo, file), compiled);
             var repository = snapshot.ById(id) ?? new(repo.Host, id, repo.Repo, Owner(repo.Repo), false);
             await scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>().SaveRepoFileAsync(repository, file, ct);
             return await ReloadAsync(ct);

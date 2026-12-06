@@ -13,8 +13,13 @@ internal static class ReviewTriggerRepoFile
 {
     public const string Path = ".antiphon/review/policy.yaml";
 
-    public static ReviewRepoTriggerFile Parse(string head, string? content, DateTimeOffset now, ReviewRepoTriggerFile? prior)
+    public static ReviewRepoTriggerFile Parse(string head, string? content, DateTimeOffset now, ReviewRepoTriggerFile? prior) =>
+        Parse(head, content, now, prior, out _);
+
+    internal static ReviewRepoTriggerFile Parse(string head, string? content, DateTimeOffset now, ReviewRepoTriggerFile? prior,
+        out ReviewTriggerPaths.Compiled[]? compiled)
     {
+        compiled = null;
         if (content is null)
             return new(now, head, null, null, null, []);
 
@@ -41,6 +46,7 @@ internal static class ReviewTriggerRepoFile
                 var field = Scalar(key);
                 settings = field switch
                 {
+                    "paths" => settings with { Paths = Paths(value) },
                     "start" => settings with { Start = EnumValue<ReviewStartMode>(value) },
                     "updates" => settings with { Updates = EnumValue<ReviewUpdateMode>(value) },
                     "baseMoved" => settings with { BaseMoved = EnumValue<ReviewBaseMovedMode>(value) },
@@ -59,6 +65,8 @@ internal static class ReviewTriggerRepoFile
                     _ => Warn(field),
                 };
             }
+            if (settings.Paths is { } paths)
+                compiled = ReviewTriggerPaths.Compile(paths);
             return new(now, head, sha, settings, null, warnings, sha);
 
             ReviewTriggerRuleSettings Warn(string field)
@@ -71,6 +79,35 @@ internal static class ReviewTriggerRepoFile
         {
             return new(now, head, sha, prior?.Triggers, ex.Message, warnings, prior?.AppliedFileSha);
         }
+    }
+
+    private static IReadOnlyList<ReviewTriggerPathRule> Paths(YamlNode node)
+    {
+        if (node is not YamlSequenceNode sequence)
+            throw new FormatException("Expected a list for triggers.paths.");
+        var entries = new List<ReviewTriggerPathRule>();
+        foreach (var child in sequence.Children)
+        {
+            if (child is not YamlMappingNode mapping)
+                throw new FormatException("Expected a mapping in triggers.paths.");
+            var entry = new ReviewTriggerPathRule();
+            foreach (var (key, value) in mapping.Children)
+            {
+                var field = Scalar(key);
+                entry = field switch
+                {
+                    "match" => entry with { Match = List(value) },
+                    "owners" => entry with { Owners = List(value) },
+                    "start" => entry with { Start = EnumValue<ReviewStartMode>(value) },
+                    "updates" => entry with { Updates = EnumValue<ReviewUpdateMode>(value) },
+                    "updateDebounceSeconds" => entry with { UpdateDebounceSeconds = Nonnegative(value) },
+                    "baseMoved" => entry with { BaseMoved = EnumValue<ReviewBaseMovedMode>(value) },
+                    _ => throw new FormatException($"Unsupported path rule field {JsonSerializer.Serialize(field)}."),
+                };
+            }
+            entries.Add(entry);
+        }
+        return entries;
     }
 
     private static string Scalar(YamlNode node) => node is YamlScalarNode { Value: { } value }

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Core;
@@ -15,7 +17,9 @@ public sealed record ReviewTriggerRuleSettings
     public ReviewRepositorySelector? Selector { get; init; }
     public bool? EnrollBySelector { get; init; }
     public int? MaxRunsPerDay { get; init; }
-    public string? AppliesTo { get; init; }
+    [JsonConverter(typeof(ReviewTriggerAppliesToConverter))]
+    public IReadOnlyList<string>? AppliesTo { get; init; }
+    public IReadOnlyList<ReviewTriggerPathRule>? Paths { get; init; }
     public IReadOnlyList<string>? LockedFields { get; init; }
     public string? Reason { get; init; }
     public ReviewStartMode? Start { get; init; }
@@ -32,6 +36,33 @@ public sealed record ReviewTriggerRuleSettings
     public ReviewBaseMovedMode? BaseMoved { get; init; }
     public bool? AllowSkipLabel { get; init; }
     public bool? CommandsOnUnenrolledRepos { get; init; }
+}
+
+public sealed record ReviewTriggerPathRule
+{
+    public IReadOnlyList<string>? Match { get; init; }
+    public IReadOnlyList<string>? Owners { get; init; }
+    public ReviewStartMode? Start { get; init; }
+    public ReviewUpdateMode? Updates { get; init; }
+    public int? UpdateDebounceSeconds { get; init; }
+    public ReviewBaseMovedMode? BaseMoved { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? UnknownFields { get; init; }
+}
+
+internal sealed class ReviewTriggerAppliesToConverter : JsonConverter<IReadOnlyList<string>>
+{
+    public override IReadOnlyList<string>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String ? [reader.GetString()!] : JsonSerializer.Deserialize<string[]>(ref reader, options);
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<string> value, JsonSerializerOptions options)
+    {
+        if (value is ["authors"])
+            writer.WriteStringValue("authors");
+        else
+            JsonSerializer.Serialize(writer, value.ToArray(), options);
+    }
 }
 
 public sealed record ReviewCustomPropertySelector(string Name, string Value);
@@ -54,7 +85,8 @@ public sealed record ReviewTriggerBudget(string Scope, string Key, int? Limit, R
 
 public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
 public sealed record ReviewTriggerRule(Guid Id, ReviewRuleOrigin Origin, ReviewTriggerRuleSettings Settings,
-    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false, bool IsLayerTeam = false, int? RunsToday = null);
+    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false, bool IsLayerTeam = false, int? RunsToday = null,
+    [property: JsonIgnore] bool OwnerOnly = false, [property: JsonIgnore] string? ContentVersion = null);
 
 public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryId, string FullName, string Owner,
     bool Enrolled, string? EnrolledBy = null, DateTimeOffset? EnrolledAt = null, string? LayerTeam = null,
@@ -62,14 +94,23 @@ public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryI
     ReviewRepositoryMetadata? Metadata = null, ReviewRepoTriggerFile? RepoFile = null);
 
 public sealed record ReviewTriggerFacts(string AuthorLogin, bool IsDraft, string BaseRef, IReadOnlyList<string> Labels,
-    string HeadSha, IReadOnlyList<string>? ChangedPaths = null, string? AuthorAssociation = null);
+    string HeadSha, IReadOnlyList<string>? ChangedPaths = null, string? AuthorAssociation = null,
+    IReadOnlyDictionary<string, ReviewTriggerFileOwners>? FileOwners = null, int? ChangedFileCount = null,
+    bool FilesCutShort = false, [property: JsonIgnore] IReadOnlyList<string>? FilePolicyPaths = null);
+
+public sealed record ReviewTriggerFileOwners(IReadOnlyList<string> Teams, IReadOnlyList<string> Users, string Source);
+public sealed record ReviewTriggerFileDecision(string File, ReviewTriggerFileOwners? Owners, int? MatchedPathRuleIndex,
+    ReviewRuleOrigin? PathRule, ReviewStartMode? Start, ReviewUpdateMode? Updates);
 
 public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Reason, ReviewRuleOrigin? DecidingRule,
     ReviewTriggerRuleSettings Effective, IReadOnlyDictionary<string, ReviewRuleOrigin> Provenance,
     IReadOnlyList<ReviewTriggerRule> Contributions, bool NeedsChangedPaths = false,
     IReadOnlyDictionary<string, ReviewRuleOrigin>? Locks = null, IReadOnlyList<ReviewTriggerConflict>? Conflicts = null,
     IReadOnlyList<ReviewTriggerBlockedField>? Blocked = null, IReadOnlyList<ReviewTriggerOverride>? Overrides = null,
-    bool NeedsSkipReason = false, ReviewRepoTriggerFile? RepoFile = null, bool BudgetReached = false);
+    bool NeedsSkipReason = false, ReviewRepoTriggerFile? RepoFile = null, bool BudgetReached = false,
+    IReadOnlyList<ReviewTriggerFileDecision>? Files = null, int? ChangedFileCount = null, bool FilesCutShort = false,
+    IReadOnlyDictionary<string, string>? DecidingFiles = null, string? DecidingFile = null, bool NeedsFilePolicyFacts = false,
+    int? EvaluatedPathCount = null, [property: JsonIgnore] bool PathFiltered = false);
 
 public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);
@@ -82,7 +123,8 @@ public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, Re
 
 public sealed record ReviewTriggerDecisionSummary(Guid Id, DateTimeOffset CreatedAt, string RepositoryId, string Repo,
     int Pr, string HeadSha, string Event, string Result, string Reason, string? DecidingScope, string? DecidingKey,
-    string? DecidingSource, int? DecidingRevision, IReadOnlyList<ReviewTriggerOverride>? Overrides = null);
+    string? DecidingSource, int? DecidingRevision, IReadOnlyList<ReviewTriggerOverride>? Overrides = null,
+    string? DecidingFile = null, bool FilesCutShort = false);
 
 public sealed record ReviewTrackedPr(string RepositoryId, int Pr, ReviewTrackedState State, Guid RunId, string Repo, string BaseRef, string HeadSha, string AuthorLogin);
 

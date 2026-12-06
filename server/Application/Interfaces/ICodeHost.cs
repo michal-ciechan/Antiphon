@@ -246,6 +246,7 @@ public sealed record CodeHostPullRequest(
     DateTime? UpdatedAt = null,
     DateTime? ClosedAt = null)
 {
+    public int? ChangedFileCount { get; init; }
     public string? AuthorAssociation { get; init; }
 }
 

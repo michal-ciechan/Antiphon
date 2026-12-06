@@ -27,6 +27,96 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Factory factory)
 {
     [Test]
+    public async Task Path_policy_validates_explains_renames_and_shares_owner_reads_by_base()
+    {
+        const string repo = "acme/file-policy-test", baseSha = "file-policy-base", head = "file-policy-head";
+        const int first = 8461, second = 8462;
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), first);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        var originalCapabilities = factory.Host.Capabilities;
+        var originalReadFailure = factory.Host.ReadFailure;
+        var ownerReads = 0;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity?.Invoke(target);
+        factory.Host.Capabilities = originalCapabilities with { CanReadFiles = true };
+        factory.Host.ReadFailure = path =>
+        {
+            if (ReviewCodeOwners.Locations.Contains(path))
+                Interlocked.Increment(ref ownerReads);
+            return originalReadFailure?.Invoke(path);
+        };
+        factory.Host.FileContents[(baseSha, ".github/CODEOWNERS")] = "docs/** @acme/payments alice";
+        factory.Host.Open(first, "Rename docs", "bob", baseSha, head,
+            [new("moved/guide.md", CodeHostFileStatus.Renamed, 0, 0, "docs/guide.md")], "");
+        factory.Host.Open(second, "Change docs", "bob", baseSha, head,
+            [new("docs/other.md", CodeHostFileStatus.Modified, 1, 1)], "");
+        using var client = factory.CreateClient();
+        var key = Uri.EscapeDataString(identity.Key);
+        var enrollment = $"/api/review-triggers/repos/{key}/enrollment";
+        var path = $"/api/review-triggers/rules/repo/{key}";
+        try
+        {
+            (await client.PutAsJsonAsync(enrollment, new { enrolled = true, repo })).EnsureSuccessStatusCode();
+            (await Explain(first)).GetProperty("result").GetString().ShouldBe("StartRun");
+            ownerReads.ShouldBe(0);
+            factory.Host.ChangedFileListings.GetValueOrDefault(first).ShouldBe(0);
+
+            using var bad = await client.PutAsJsonAsync(path, new { paths = new[] { new { match = new[] { "!docs/**" }, start = "off" } } });
+            bad.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await bad.Content.ReadAsStringAsync()).ShouldContain("!docs/**");
+            using var disallowed = await client.PutAsJsonAsync(path,
+                new { paths = new[] { new { match = new[] { "docs/**" }, includeDrafts = true } } });
+            disallowed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await disallowed.Content.ReadAsStringAsync()).ShouldContain("includeDrafts");
+            (await client.PutAsJsonAsync(path,
+                new { paths = new[] { new { owners = new[] { "@acme/payments" }, start = "off" } } })).EnsureSuccessStatusCode();
+
+            var mixed = await Explain(first);
+            mixed.GetProperty("result").GetString().ShouldBe("StartRun");
+            mixed.GetProperty("decidingFile").GetString().ShouldBe("moved/guide.md");
+            mixed.GetProperty("changedFileCount").GetInt32().ShouldBe(1);
+            mixed.GetProperty("evaluatedPathCount").GetInt32().ShouldBe(2);
+            var owned = mixed.GetProperty("files").EnumerateArray().Single(row => row.GetProperty("file").GetString() == "docs/guide.md");
+            owned.GetProperty("owners").GetProperty("source").GetString().ShouldBe("CODEOWNERS (.github/CODEOWNERS)");
+            owned.GetProperty("matchedPathRuleIndex").GetInt32().ShouldBe(0);
+            owned.GetProperty("start").GetString().ShouldBe("Off");
+            (await Explain(second)).GetProperty("result").GetString().ShouldBe("Ignore");
+            await Explain(first);
+            ownerReads.ShouldBe(1);
+            factory.Host.ChangedFileListings[first].ShouldBe(1);
+            factory.Host.ChangedFileListings[second].ShouldBe(1);
+
+            var evt = new ReviewWebhookEvent("push", null, JsonSerializer.SerializeToElement(new
+            {
+                @ref = "refs/heads/main", after = "new-default",
+                repository = new { id = identity.Id, full_name = repo, default_branch = "main" },
+                head_commit = new { modified = new[] { ".github/CODEOWNERS" } },
+            }), Guid.NewGuid().ToString(), false);
+            await factory.Services.GetRequiredService<ReviewTriggerDispatcher>()
+                .HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt);
+            await Explain(second);
+            ownerReads.ShouldBe(2);
+            factory.Host.ChangedFileListings[second].ShouldBe(1);
+        }
+        finally
+        {
+            await client.DeleteAsync(path);
+            await client.PutAsJsonAsync(enrollment, new { enrolled = false });
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.Capabilities = originalCapabilities;
+            factory.Host.ReadFailure = originalReadFailure;
+            factory.Host.Pr(first).Close();
+            factory.Host.Pr(second).Close();
+        }
+
+        async Task<JsonElement> Explain(int pr)
+        {
+            using var response = await client.PostAsJsonAsync("/api/review-triggers/explain", new { repo, pr });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
+
+    [Test]
     public async Task Selectors_manage_only_their_enrollments_and_default_branch_pushes_reload_policy()
     {
         using var client = factory.CreateClient();

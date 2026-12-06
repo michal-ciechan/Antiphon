@@ -478,6 +478,51 @@ repeat is skipped. A failed action is counted and left to the polling fallback. 
 state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the
 handled, ignored and failed counts by event type, and the polling interval in force. It also gives the lag per partition and the last catch-up. When a partition is assigned and its committed offset is older than the topic's oldest message, events were lost to retention while Antiphon was away, so it runs one full poll pass to catch up. The runs page strip shows the event state, the last event and how many are waiting, with the counts on hover.
 
+#### Trigger rules by path and code owner
+
+Set ordered `paths` on an org, team, or repository trigger rule. In
+`.antiphon/review/policy.yaml`, put them under `triggers`:
+
+```yaml
+triggers:
+  paths:
+    - match: ["docs/**", "*.md"]
+      start: off
+    - match: ["services/payments/"]
+      updates: auto
+      updateDebounceSeconds: 30
+    - match: ["services/payments/"]
+      owners: ["@acme/payments"]
+      start: auto
+      updates: auto
+      updateDebounceSeconds: 30
+```
+
+A rule with both `match` and `owners` requires both to match. Paths use CODEOWNERS
+syntax. For example, `*.md` matches at any depth, `docs/*` matches files directly in
+`docs/`, and `docs/**` includes descendants. The last matching entry in the list
+supplies the file-specific settings. Entries can set `start`, `updates`,
+`updateDebounceSeconds` and `baseMoved`. Draft, branch, label and path filters
+still apply to the PR as a whole.
+
+Use `{"appliesTo":["owners"],"start":"auto"}` on the `acme/payments` team rule to
+request reviews of files owned by `@acme/payments`, including in repos with
+another layer team. Use the same settings on the user rule for `alice` to apply
+it to files she owns directly. The resolver reads CODEOWNERS at the PR base SHA
+and uses the configured `Review:Owners` fallbacks for files without a match.
+Both the old and new paths of a rename participate.
+
+The resolver combines file settings using the most active value and the
+shortest debounce. A docs-only PR in the example stays off. A PR that also
+changes an ordinary source file can start automatically. The PR author's own
+rule and PR labels or commands apply after the combination, subject to the
+existing locks and reasoned opt-outs.
+
+The explain endpoint shows the first 200 path evaluations, their owners and
+source, the zero-based index of the matched path rule, and the file deciding
+each combined value. It reports when evaluation was cut short at 3,000 changed
+files.
+
 ### Event coverage
 
 An unrecognised event for a configured repository can trigger a fallback poll. The note records whether

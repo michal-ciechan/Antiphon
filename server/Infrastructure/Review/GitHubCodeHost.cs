@@ -1018,6 +1018,8 @@ public sealed class GitHubCodeHost(
             UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
         {
             AuthorAssociation = Text(root, "author_association"),
+            ChangedFileCount = root.TryGetProperty("changed_files", out var changedFiles) &&
+                changedFiles.ValueKind == JsonValueKind.Number && changedFiles.TryGetInt32(out var count) ? count : null,
         };
     }
 

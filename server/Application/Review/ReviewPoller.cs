@@ -251,8 +251,9 @@ public sealed partial class ReviewPoller(
                     var pr = await ReadPrAsync(binding, repositoryKey, closed.Pr, ct);
                     if (pr.State != CodeHostPullRequestState.Open)
                         return;
-                    var outcome = ReviewTriggerResolver.Decide(true, closed.State, Facts(pr), ReviewTriggerEvent.Reopened,
-                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct),
+                    var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+                    var facts = await FileFactsAsync(binding, repositoryKey, closed.Pr, Facts(pr), true, closed.State, rules, pr, ct);
+                    var outcome = Decide(true, closed.State, facts, ReviewTriggerEvent.Reopened, rules,
                         overrides: await ActiveOverridesAsync(decisions, repositoryKey, closed.Pr, ct));
                     await RecordDecisionAsync(decisions, repo, repositoryKey, closed.Pr, pr.HeadSha, ReviewTriggerEvent.Reopened, outcome, ct);
                     if (outcome.Result != ReviewTriggerResult.NewRound)
@@ -269,12 +270,13 @@ public sealed partial class ReviewPoller(
             await ActAsync(tally, $"#{pr.Number}", async () =>
             {
                 var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
-                var facts = Facts(pr);
+                var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), true,
+                    ReviewTrackedState.None, rules, null, ct);
                 const ReviewTriggerEvent trigger = ReviewTriggerEvent.Opened;
                 var overrides = await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct);
-                var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, trigger, rules, overrides: overrides);
+                var outcome = Decide(true, ReviewTrackedState.None, facts, trigger, rules, overrides: overrides);
                 if (outcome.NeedsSkipReason)
-                    await RequestSkipReasonAsync(store, work, binding, repositoryKey, pr.Number, pr.HeadSha, outcome, ct);
+                    await RequestSkipReasonAsync(store, work, binding, repositoryKey, pr.Number, facts.HeadSha, outcome, ct);
                 if (outcome.NeedsChangedPaths)
                 {
                     var filter = new ReviewPollingRepo
@@ -284,14 +286,14 @@ public sealed partial class ReviewPoller(
                         PathMatch = outcome.Effective.PathMatch!,
                     };
                     var passes = await PassesPathFilterAsync(binding, filter, repositoryState, pr, ct);
-                    outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, trigger, rules, passes, overrides);
-                    if (!passes)
-                        tally.PathSkipped++;
+                    outcome = Decide(true, ReviewTrackedState.None, facts, trigger, rules, passes, overrides);
                 }
+                if (outcome.PathFiltered)
+                    tally.PathSkipped++;
 
                 if (outcome.Result != ReviewTriggerResult.StartRun)
                 {
-                    await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, pr.Number, facts.HeadSha, trigger, outcome, ct);
                     return;
                 }
 
@@ -314,18 +316,18 @@ public sealed partial class ReviewPoller(
                             return;
                         runId = run.Id;
                     }
-                    await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, pr.Number, facts.HeadSha, trigger, outcome, ct);
                     await transaction.CommitAsync(ct);
                 }
                 if (runId is null)
                 {
-                    await PostBudgetNoticeAsync(store, work, binding, repositoryKey, pr.Number, pr.HeadSha, outcome, ct);
+                    await PostBudgetNoticeAsync(store, work, binding, repositoryKey, pr.Number, facts.HeadSha, outcome, ct);
                     return;
                 }
                 await AnnounceAsync(runId.Value, name, ct);
                 tally.Started++;
                 // Creation is the earliest eligibility change. UpdatedAt also covers reopen and filter changes.
-                tally.Observe(pr.Number, ReviewTriggerChange.Open, pr.HeadSha,
+                tally.Observe(pr.Number, ReviewTriggerChange.Open, facts.HeadSha,
                     pr.UpdatedAt != DateTime.MinValue ? pr.UpdatedAt : pr.CreatedAt);
             }, ct);
         }
@@ -341,7 +343,7 @@ public sealed partial class ReviewPoller(
         {
             await ActAsync(tally, $"#{listed.Number} skip label", async () =>
             {
-                var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Facts(listed), ReviewTriggerEvent.Other,
+                var outcome = Decide(true, ReviewTrackedState.Open, Facts(listed), ReviewTriggerEvent.Other,
                     await RulesAsync(repo, repositoryKey, listed.AuthorLogin, ct),
                     overrides: await ActiveOverridesAsync(decisions, repositoryKey, listed.Number, ct));
                 if (outcome.NeedsSkipReason)
@@ -379,8 +381,9 @@ public sealed partial class ReviewPoller(
 
                     var pr = await ReadPrAsync(binding, repositoryKey, run.PrNumber, ct);
                     var evt = pr.State == CodeHostPullRequestState.Open ? ReviewTriggerEvent.Synchronize : ReviewTriggerEvent.Closed;
-                    var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Facts(pr), evt,
-                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct),
+                    var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+                    var facts = await FileFactsAsync(binding, repositoryKey, run.PrNumber, Facts(pr), true, ReviewTrackedState.Open, rules, pr, ct);
+                    var outcome = Decide(true, ReviewTrackedState.Open, facts, evt, rules,
                         overrides: await ActiveOverridesAsync(decisions, repositoryKey, run.PrNumber, ct));
                     await RecordDecisionAsync(decisions, repo, repositoryKey, run.PrNumber, pr.HeadSha, evt, outcome, ct);
                     await ApplyTrackedAsync(s, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
@@ -592,8 +595,8 @@ public sealed partial class ReviewPoller(
                     comment, command, enrolled, fresh, ct);
         var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
-        var outcome = ReviewTriggerResolver.Decide(enrolled, tracked, Facts(pr),
-            trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
+        var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
+        var outcome = Decide(enrolled, tracked, facts, trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
         if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
         {
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
@@ -625,6 +628,23 @@ public sealed partial class ReviewPoller(
 
     private async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(ReviewPollingRepo repo, string id, string author, CancellationToken ct) =>
         policy is null ? [ReviewTriggerSnapshot.ConfigRule(repo, id)] : await policy.RulesAsync(await policy.GetAsync(ct), repo, id, author, ct);
+
+    private async Task<ReviewTriggerFacts> FileFactsAsync(CodeHostBinding binding, string repositoryId, int number,
+        ReviewTriggerFacts facts, bool enrolled, ReviewTrackedState tracked, IReadOnlyList<ReviewTriggerRule> rules,
+        CodeHostPullRequest? fresh, CancellationToken ct)
+    {
+        if (policy is null || !ReviewTriggerPaths.RequiresFiles(rules, enrolled, tracked))
+            return facts;
+        var pr = fresh ?? await ReadPrAsync(binding, repositoryId, number, ct);
+        return await policy.WithFilePolicyFactsAsync(binding with { Target = binding.Target with { PrNumber = number } },
+            pr, Facts(pr), ct);
+    }
+
+    private ReviewTriggerOutcome Decide(bool enrolled, ReviewTrackedState tracked, ReviewTriggerFacts facts,
+        ReviewTriggerEvent trigger, IReadOnlyList<ReviewTriggerRule> rules, bool? passesPaths = null,
+        IReadOnlyList<ReviewTriggerOverride>? overrides = null) =>
+        policy?.Decide(enrolled, tracked, facts, trigger, rules, passesPaths, overrides)
+        ?? ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, passesPaths, overrides);
 
     private static ReviewTriggerFacts Facts(CodeHostOpenPullRequest pr) =>
         new(pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.Labels, pr.HeadSha, AuthorAssociation: pr.AuthorAssociation);
@@ -693,9 +713,11 @@ public sealed partial class ReviewPoller(
             && string.Equals(known.HeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase) && known.Filter == filter)
             return known.Passes;
 
-        var files = await binding.Host.ListChangedFilesAsync(binding.Target with { PrNumber = pr.Number },
-            new CodeHostRange(pr.BaseRef, pr.HeadSha), ct);
-        var passes = MatchesPaths(repo, files.SelectMany(f => f.PreviousPath is { } previous ? [f.Path, previous] : new[] { f.Path }));
+        binding = binding with { Target = binding.Target with { PrNumber = pr.Number } };
+        var range = new CodeHostRange(pr.BaseRef, pr.HeadSha);
+        var files = policy is null ? await binding.Host.ListChangedFilesAsync(binding.Target, range, ct)
+            : await policy.ChangedFilesAsync(binding, range, ct);
+        var passes = MatchesPaths(repo, ReviewTriggerSnapshot.PathsOf(files));
         repositoryState.PathVerdicts[pr.Number] = (pr.HeadSha, filter, passes);
         return passes;
     }

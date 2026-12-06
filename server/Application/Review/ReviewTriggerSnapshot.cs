@@ -174,15 +174,18 @@ public sealed partial class ReviewTriggerSnapshot(
         {
             ReviewTriggerScope.Instance => true,
             ReviewTriggerScope.Org => r.Origin.Key.Equals(owner, StringComparison.OrdinalIgnoreCase),
-            ReviewTriggerScope.Team => r.Origin.Key == layerTeam,
+            ReviewTriggerScope.Team => r.Origin.Key == layerTeam && AppliesAsLayer(r),
             ReviewTriggerScope.Repo => r.Origin.Key == repositoryId,
-            ReviewTriggerScope.User => r.Origin.Key.Equals(author, StringComparison.OrdinalIgnoreCase),
+            ReviewTriggerScope.User => r.Origin.Key.Equals(author, StringComparison.OrdinalIgnoreCase)
+                || r.Settings.AppliesTo?.Contains("owners") == true,
             _ => false,
         }).Select(r => r.Origin.Scope == ReviewTriggerScope.Repo
             ? r with { Origin = r.Origin with { DisplayName = repo.Repo } }
-            : r.Origin.Scope == ReviewTriggerScope.Team ? r with { IsLayerTeam = true } : r));
-        if (row?.RepoFile is { Triggers: { } triggers })
-            rules.Add(new(Guid.Empty, new(ReviewTriggerScope.Repo, repositoryId, "repo-file", DisplayName: repo.Repo), triggers));
+            : r.Origin.Scope == ReviewTriggerScope.Team ? r with { IsLayerTeam = true }
+            : r.Origin.Scope == ReviewTriggerScope.User
+                ? r with { OwnerOnly = !r.Origin.Key.Equals(author, StringComparison.OrdinalIgnoreCase) } : r));
+        if (row?.RepoFile is { Triggers: not null } file)
+            rules.Add(RepoFileRule(repositoryId, repo.Repo, file));
         return rules;
     }
 
@@ -283,7 +286,9 @@ public sealed partial class ReviewTriggerSnapshot(
                 foreach (var repo in enrolled)
                 {
                     var target = new ReviewPollingRepo { Host = repo.Host, Repo = repo.FullName };
-                    await LayerTeamAsync(current, target, repo.RepositoryId, stoppingToken);
+                    if (current.Rules.Any(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
+                        && AppliesAsLayer(rule)))
+                        await LayerTeamAsync(current, target, repo.RepositoryId, stoppingToken);
                     current = await RefreshRepoFileAsync(current, target, repo.RepositoryId, stoppingToken);
                 }
                 var enrolledIds = enrolled.Select(repo => repo.RepositoryId).ToHashSet();
@@ -292,6 +297,7 @@ public sealed partial class ReviewTriggerSnapshot(
                         current = await RefreshRepoFileAsync(current, new() { Repo = run.Repo }, run.RepositoryId, stoppingToken);
                 if (now - _prunedAt >= TimeSpan.FromHours(1))
                 {
+                    PruneFileCaches(current);
                     await using var scope = scopes.CreateAsyncScope();
                     var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
                     while (await store.PruneAsync(now - ReviewTriggerCoverage.Retention, stoppingToken) > 0) { }

@@ -308,6 +308,10 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         var tracked = current.RelevantRuns(id, action.PrNumber, action.Branch);
         var enrolled = snapshot.IsEventEnrolled(current, id);
         var name = tracked.FirstOrDefault()?.Repo ?? current.ById(id)?.FullName ?? snapshot.ConfiguredName(id) ?? action.Repo;
+        if (action.EventType == "push" && evt is not null
+            && action.Branch == ReviewWebhookEvents.Str(evt.Payload, "repository", "default_branch")
+            && ReviewWebhookEvents.TouchesCodeOwners(evt.Payload))
+            snapshot.InvalidateOwnerFiles(id);
         var command = action.Kind == ReviewTriggerKind.Command && action.EventType == "issue_comment"
             && snapshot.CommandsOnUnenrolledRepos(current);
 

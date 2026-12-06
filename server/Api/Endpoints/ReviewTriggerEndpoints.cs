@@ -156,11 +156,13 @@ public static class ReviewTriggerEndpoints
             IOptions<ReviewSettings> settings, IReviewRepoAccess access, TimeProvider time, CancellationToken ct) =>
         {
             var ruleScope = ParseScope(scope, ref key);
-            ValidateSettings(ruleScope, request);
+            var compiledPaths = ValidateSettings(ruleScope, request);
             await RequireRuleWriteAsync(ruleScope, key, policy, reads, viewer, settings.Value, access, ct);
             if (ruleScope == ReviewTriggerScope.User && string.IsNullOrWhiteSpace(request.Reason))
                 await ValidateUserReasonAsync(policy, key, request, ct);
             var rule = await store.WriteRuleAsync(ruleScope, key, request, viewer.Login, time.GetUtcNow(), ct);
+            if (rule is not null && compiledPaths is not null)
+                policy.RememberPatterns(rule, compiledPaths);
             await policy.ReloadAsync(ct);
             return Results.Ok(rule);
         });
@@ -210,13 +212,15 @@ public static class ReviewTriggerEndpoints
             var enrolled = policy.IsEnrolled(snapshot, id, repo);
             var trigger = request.Event ?? (pullRequest?.State is CodeHostPullRequestState.Closed or CodeHostPullRequestState.Merged
                 ? ReviewTriggerEvent.Closed : ReviewTriggerEvent.Opened);
-            var decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
+            if (binding is not null && pullRequest is not null && ReviewTriggerPaths.RequiresFiles(rules, enrolled, tracked))
+                facts = await policy.WithFilePolicyFactsAsync(binding, pullRequest, facts, ct);
+            var decision = policy.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
             if (decision.NeedsChangedPaths && binding is not null && pullRequest is not null)
             {
-                var files = await binding.Host.ListChangedFilesAsync(binding.Target with { Repository = pullRequest.Repository },
+                var files = await policy.ChangedFilesAsync(binding with { Target = binding.Target with { Repository = pullRequest.Repository } },
                     new CodeHostRange(pullRequest.BaseSha, pullRequest.HeadSha), ct);
-                facts = facts with { ChangedPaths = files.SelectMany(f => f.PreviousPath is { } previous ? [f.Path, previous] : new[] { f.Path }).ToArray() };
-                decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
+                facts = facts with { ChangedPaths = ReviewTriggerSnapshot.PathsOf(files).ToArray() };
+                decision = policy.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
             }
             snapshot = await policy.GetAsync(ct);
             var repoFile = enrolled || tracked != ReviewTrackedState.None ? snapshot.ById(id)?.RepoFile : null;
@@ -258,8 +262,23 @@ public static class ReviewTriggerEndpoints
         return parsed;
     }
 
-    private static void ValidateSettings(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
+    private static ReviewTriggerPaths.Compiled[]? ValidateSettings(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
     {
+        ReviewTriggerPaths.Compiled[]? compiled = null;
+        try
+        {
+            if (settings.Paths is { } paths)
+            {
+                if (scope is not (ReviewTriggerScope.Org or ReviewTriggerScope.Team or ReviewTriggerScope.Repo))
+                    throw new FormatException("Path rules require org, team or repo scope.");
+                compiled = ReviewTriggerPaths.Compile(paths);
+            }
+        }
+        catch (FormatException ex)
+        {
+            throw new BadRequestException(ex.Message);
+        }
+
         if (settings.MaxRunsPerDay < 0 || (settings.MaxRunsPerDay is not null && !ReviewTriggerBudgets.HasBudget(scope))
             || (settings.EnrollBySelector is not null && scope != ReviewTriggerScope.Org)
             || (settings.EnrollBySelector == true && settings.Selector is null)
@@ -267,7 +286,9 @@ public static class ReviewTriggerEndpoints
                 || (selector.Topic is null && selector.CustomProperty is null)
                 || (selector.Topic is not null && string.IsNullOrWhiteSpace(selector.Topic))
                 || (selector.CustomProperty is { } property && (string.IsNullOrWhiteSpace(property.Name) || string.IsNullOrWhiteSpace(property.Value)))))
-            || (settings.AppliesTo is not null && (scope != ReviewTriggerScope.Team || settings.AppliesTo != "authors"))
+            || (settings.AppliesTo is { } applies && (applies.Count == 0 || applies.Distinct().Count() != applies.Count
+                || applies.Any(value => !((scope == ReviewTriggerScope.Team && value is "layer" or "authors")
+                    || (scope is ReviewTriggerScope.Team or ReviewTriggerScope.User && value == "owners")))))
             || (settings.LockedFields is { Count: > 0 } locks && (scope == ReviewTriggerScope.User
                 || locks.Distinct(StringComparer.Ordinal).Count() != locks.Count
                 || locks.Any(field => !SetFields(scope, settings).Contains(field))))
@@ -280,6 +301,7 @@ public static class ReviewTriggerEndpoints
             || (settings.OptInLabel is not null && string.IsNullOrWhiteSpace(settings.OptInLabel))
             || (settings.CommandsOnUnenrolledRepos is not null && scope != ReviewTriggerScope.Instance))
             throw new BadRequestException("Invalid review trigger settings. Commands on unenrolled repos is an instance setting.");
+        return compiled;
     }
 
     private static IReadOnlyCollection<string> SetFields(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
@@ -303,7 +325,7 @@ public static class ReviewTriggerEndpoints
         foreach (var rule in current.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Org))
             Check([rule]);
         foreach (var rule in current.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Team
-                     && rule.Settings.AppliesTo == "authors" && rule.Settings.LockedFields is { Count: > 0 }))
+                     && rule.Settings.AppliesTo?.Contains("authors") == true && rule.Settings.LockedFields is { Count: > 0 }))
         {
             if (await policy.IsTeamMemberAsync(new() { Repo = rule.Origin.Key }, rule.Origin.Key, login, ct))
                 Check([rule]);
@@ -311,7 +333,8 @@ public static class ReviewTriggerEndpoints
 
         void Check(IEnumerable<ReviewTriggerRule> rules)
         {
-            var outcome = Resolve(rules.Where(rule => rule.Origin.Scope != ReviewTriggerScope.User).Append(candidate));
+            var outcome = ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new(login, false, "", [], ""),
+                ReviewTriggerEvent.Other, rules.Where(rule => rule.Origin.Scope != ReviewTriggerScope.User).Append(candidate));
             if (outcome.Blocked?.FirstOrDefault(field => field.Attempt == candidate.Origin) is { } blocked)
                 throw new BadRequestException($"A reason is required to override {blocked.Field}, locked by "
                     + $"{blocked.Lock.Scope} {blocked.Lock.Key}.");

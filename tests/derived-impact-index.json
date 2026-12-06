@@ -22983,6 +22983,7 @@
     {
       "path": "server/Application/Core/ReviewTriggerPolicy.cs",
       "classes": [
+        "ReviewCodeOwnersTests",
         "ReviewKafkaTriggerTests",
         "ReviewPollingApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -25602,7 +25603,8 @@
       "path": "server/Application/Review/ReviewCodeOwners.cs",
       "classes": [
         "ReviewCodeOwnersResolveTests",
-        "ReviewCodeOwnersTests"
+        "ReviewCodeOwnersTests",
+        "ReviewTriggerPolicyApiTests"
       ]
     },
     {
@@ -26095,6 +26097,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTriggerPaths.cs",
+      "classes": [
+        "LiveLaneEvidenceTests",
+        "ReviewCodeOwnersTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTriggerRepoFile.cs",
       "classes": [
         "ReviewTriggerPolicyApiTests",
@@ -26104,6 +26113,14 @@
     {
       "path": "server/Application/Review/ReviewTriggerResolver.cs",
       "classes": [
+        "ReviewTriggerResolverTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewTriggerSnapshot.Files.cs",
+      "classes": [
+        "ReviewPollingApiTests",
+        "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
     },

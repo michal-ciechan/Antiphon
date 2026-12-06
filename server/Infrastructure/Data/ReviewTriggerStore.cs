@@ -158,8 +158,15 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
         }
         var rows = await decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToListAsync(ct);
         var auditRows = await audit.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToListAsync(ct);
-        return rows.Select(d => new ReviewTriggerDecisionSummary(d.Id, d.CreatedAt, d.RepositoryId, d.Repo, d.Pr, d.HeadSha,
-                d.Event, d.Result, d.Reason, d.DecidingScope, d.DecidingKey, d.DecidingSource, d.DecidingRevision))
+        return rows.Select(d =>
+            {
+                using var details = JsonDocument.Parse(d.Details);
+                var root = details.RootElement;
+                return new ReviewTriggerDecisionSummary(d.Id, d.CreatedAt, d.RepositoryId, d.Repo, d.Pr, d.HeadSha,
+                    d.Event, d.Result, d.Reason, d.DecidingScope, d.DecidingKey, d.DecidingSource, d.DecidingRevision,
+                    DecidingFile: root.TryGetProperty("decidingFile", out var file) ? file.GetString() : null,
+                    FilesCutShort: root.TryGetProperty("filesCutShort", out var truncated) && truncated.ValueKind == JsonValueKind.True);
+            })
             .Concat(auditRows.Select(d => JsonSerializer.Deserialize<ReviewTriggerDecisionSummary>(d.Decision, Json)!))
             .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToArray();
     }
@@ -169,7 +176,12 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var origin = decision.Outcome.DecidingRule;
         var overrides = await RecordUserOverridesAsync(decision, ct);
-        var details = JsonSerializer.Serialize(decision.Outcome.Provenance, Json);
+        var details = decision.Outcome.DecidingFile is null && !decision.Outcome.FilesCutShort
+            ? JsonSerializer.Serialize(decision.Outcome.Provenance, Json)
+            : JsonSerializer.Serialize(new
+            {
+                decision.Outcome.Provenance, decision.Outcome.DecidingFile, decision.Outcome.FilesCutShort,
+            }, Json);
         var auditKey = overrides.Count == 0 ? "" : string.Join(",", overrides.Select(item =>
             item.Id.ToString("N") + (item.RemovedAt is null ? "" : "-removed")).Order(StringComparer.Ordinal));
         if (decision.Event is ReviewTriggerEvent.Skip or ReviewTriggerEvent.Unskip or ReviewTriggerEvent.Pause or ReviewTriggerEvent.Resume)
@@ -203,7 +215,7 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
                 decidingRule = origin is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(origin, Json),
                 details = JsonSerializer.SerializeToElement(decision.Outcome.Provenance, Json),
                 overrides, locks = decision.Outcome.Locks, conflicts = decision.Outcome.Conflicts, blocked = decision.Outcome.Blocked,
-                decision.Outcome.BudgetReached,
+                decision.Outcome.BudgetReached, decision.Outcome.DecidingFile, decision.Outcome.FilesCutShort,
                 matchedSelectors = decision.Outcome.Contributions.Where(rule => rule.Settings.Selector is not null)
                     .Select(rule => rule.Origin),
             }, "repo:" + decision.RepositoryId, decision.Repo, decision.Pr);

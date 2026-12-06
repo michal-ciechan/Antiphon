@@ -11,6 +11,126 @@ public sealed class ReviewTriggerResolverTests
     private static readonly ReviewTriggerFacts Bob = new("bob", false, "main", [], "head");
 
     [Test]
+    public void Combines_files_by_most_active_behavior_and_names_the_deciding_file()
+    {
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new()
+        {
+            Updates = ReviewUpdateMode.Command, UpdateDebounceSeconds = 90, BaseMoved = ReviewBaseMovedMode.Off,
+            Paths =
+            [
+                new() { Match = ["docs/**"], Start = ReviewStartMode.Off },
+                new() { Match = ["services/payments/"], Updates = ReviewUpdateMode.Auto,
+                    UpdateDebounceSeconds = 30, BaseMoved = ReviewBaseMovedMode.Auto },
+            ],
+        });
+        var docs = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None,
+            Bob with { ChangedPaths = ["docs/readme.md"] }, ReviewTriggerEvent.Opened, [repo]);
+        docs.Result.ShouldBe(ReviewTriggerResult.Ignore);
+        docs.DecidingFile.ShouldBe("docs/readme.md");
+        docs.Files!.ShouldHaveSingleItem().MatchedPathRuleIndex.ShouldBe(0);
+
+        var mixed = Bob with { ChangedPaths = ["docs/readme.md", "src/app.cs", "services/payments/new/charge.cs"] };
+        var start = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, mixed, ReviewTriggerEvent.Opened, [repo]);
+        start.Result.ShouldBe(ReviewTriggerResult.StartRun);
+        start.DecidingFile.ShouldBe("src/app.cs");
+        var update = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, mixed, ReviewTriggerEvent.Synchronize, [repo]);
+        update.Result.ShouldBe(ReviewTriggerResult.NewRound);
+        update.Effective.UpdateDebounceSeconds.ShouldBe(30);
+        update.Effective.BaseMoved.ShouldBe(ReviewBaseMovedMode.Auto);
+        update.DecidingFile.ShouldBe("services/payments/new/charge.cs");
+        update.DecidingFiles!["updateDebounceSeconds"].ShouldBe(update.DecidingFile);
+        update.DecidingFiles["baseMoved"].ShouldBe(update.DecidingFile);
+    }
+
+    [Test]
+    public void Matches_owner_and_path_together_then_applies_direct_owner_user_and_pr_author_rules()
+    {
+        const string file = "payments/main.cs";
+        var facts = Bob with
+        {
+            ChangedPaths = [file],
+            FileOwners = new Dictionary<string, ReviewTriggerFileOwners> { [file] = new(["@acme/payments"], ["alice"], "CODEOWNERS") },
+        };
+        var org = Rule(ReviewTriggerScope.Org, "acme", new() { Start = ReviewStartMode.Off, Updates = ReviewUpdateMode.Off });
+        var team = Rule(ReviewTriggerScope.Team, "acme/payments", new() { AppliesTo = ["owners"], Start = ReviewStartMode.Command });
+        var layer = Rule(ReviewTriggerScope.Team, "acme/platform", new() { Updates = ReviewUpdateMode.Command }) with { IsLayerTeam = true };
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new()
+        {
+            Paths =
+            [
+                new() { Match = ["payments/"], Owners = ["@acme/payments"], Start = ReviewStartMode.Auto },
+                new() { Match = ["docs/"], Owners = ["@acme/payments"], Start = ReviewStartMode.Off },
+            ],
+        });
+        var owner = Rule(ReviewTriggerScope.User, "alice", new() { AppliesTo = ["owners"], Updates = ReviewUpdateMode.Auto });
+        var author = Rule(ReviewTriggerScope.User, "bob", new() { Updates = ReviewUpdateMode.Off });
+
+        ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, ReviewTriggerEvent.Opened, [org, team, layer])
+            .Effective.Start.ShouldBe(ReviewStartMode.Command);
+        var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, ReviewTriggerEvent.Opened,
+            [org, team, layer, repo, owner, author]);
+        outcome.Result.ShouldBe(ReviewTriggerResult.StartRun);
+        var row = outcome.Files!.ShouldHaveSingleItem();
+        row.MatchedPathRuleIndex.ShouldBe(0);
+        row.Updates.ShouldBe(ReviewUpdateMode.Auto);
+        row.Owners!.Users.ShouldBe(["alice"]);
+        outcome.Effective.Updates.ShouldBe(ReviewUpdateMode.Off);
+        outcome.DecidingFiles!.ContainsKey("updates").ShouldBeFalse();
+    }
+
+    [Test]
+    public void Last_path_entry_wins_and_locked_fields_require_a_user_reason()
+    {
+        var facts = Bob with { ChangedPaths = ["docs/guide.md"] };
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new()
+        {
+            Paths = [new() { Match = ["docs/**"], Start = ReviewStartMode.Label },
+                new() { Match = ["*.md"], Start = ReviewStartMode.Off }],
+        });
+        var locked = Rule(ReviewTriggerScope.Org, "acme", new() { Start = ReviewStartMode.Auto, LockedFields = ["start"] });
+        var author = Rule(ReviewTriggerScope.User, "bob", new() { Start = ReviewStartMode.Off, Reason = "Maintaining docs" });
+        var last = Decide(repo);
+        last.Files!.ShouldHaveSingleItem().MatchedPathRuleIndex.ShouldBe(1);
+        last.Effective.Start.ShouldBe(ReviewStartMode.Off);
+        var protectedStart = Decide(locked, repo, author with { Settings = author.Settings with { Reason = null } });
+        protectedStart.Result.ShouldBe(ReviewTriggerResult.StartRun);
+        protectedStart.Blocked!.ShouldContain(blocked => blocked.Attempt == repo.Origin && blocked.Field == "start");
+        Decide(locked, repo, author).Result.ShouldBe(ReviewTriggerResult.Ignore);
+
+        ReviewTriggerOutcome Decide(params ReviewTriggerRule[] rules) =>
+            ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, ReviewTriggerEvent.Opened, rules);
+    }
+
+    [Test]
+    public void Evaluates_at_most_3000_files_and_returns_at_most_200_rows()
+    {
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new() { Paths = [new() { Match = ["docs/**"], Start = ReviewStartMode.Off }] });
+        var paths = Enumerable.Range(0, 3000).Select(i => $"docs/{i}.md").Append("src/ignored.cs").ToArray();
+        var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, Bob with { ChangedPaths = paths }, ReviewTriggerEvent.Opened, [repo]);
+        outcome.Result.ShouldBe(ReviewTriggerResult.Ignore);
+        outcome.FilesCutShort.ShouldBeTrue();
+        outcome.Reason.ShouldContain("cut short");
+        outcome.ChangedFileCount.ShouldBe(3001);
+        outcome.EvaluatedPathCount.ShouldBe(3000);
+        outcome.Files!.Count.ShouldBe(200);
+        outcome.DecidingFile.ShouldBe("docs/0.md");
+    }
+
+    [Test]
+    public void Repo_file_path_entries_survive_invalid_revisions()
+    {
+        var valid = ReviewTriggerRepoFile.Parse("one",
+            "triggers: { paths: [{ match: [docs/**], start: off }, { owners: ['@acme/payments'], updates: auto }] }",
+            DateTimeOffset.UnixEpoch, null);
+        valid.Error.ShouldBeNull();
+        valid.Triggers!.Paths!.Count.ShouldBe(2);
+        var invalid = ReviewTriggerRepoFile.Parse("two", "triggers: { paths: [{ match: [docs/**], includeDrafts: true }] }",
+            DateTimeOffset.UnixEpoch, valid);
+        invalid.Error.ShouldNotBeNull().ShouldContain("includeDrafts");
+        invalid.Triggers.ShouldBe(valid.Triggers);
+    }
+
+    [Test]
     public void Repo_file_is_between_database_and_user_and_cannot_enroll_or_override_locks()
     {
         var repo = Rule(ReviewTriggerScope.Repo, "widgets", new() { Updates = ReviewUpdateMode.Off });
@@ -153,7 +273,7 @@ public sealed class ReviewTriggerResolverTests
     [Test]
     public void Layer_team_wins_a_conflict_and_its_lock_blocks_repo_and_plain_skip()
     {
-        var authors = Rule(ReviewTriggerScope.Team, "acme/authors", new() { AppliesTo = "authors", AllowSkipLabel = true });
+        var authors = Rule(ReviewTriggerScope.Team, "acme/authors", new() { AppliesTo = ["authors"], AllowSkipLabel = true });
         var layer = Rule(ReviewTriggerScope.Team, "acme/payments",
             new() { AllowSkipLabel = false, LockedFields = ["allowSkipLabel"] }) with { IsLayerTeam = true };
         var repo = Rule(ReviewTriggerScope.Repo, "1", new() { AllowSkipLabel = true });

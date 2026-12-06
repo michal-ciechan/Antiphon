@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Review;
 using Shouldly;
 using TUnit.Core;
@@ -23,6 +24,33 @@ public class ReviewCodeOwnersTests
     /// bound. Each rule matches under a 100 ms timeout, and a rule that times out counts as no match: an earlier rule
     /// that does match still decides the owners.
     /// </summary>
+    [Test]
+    [Arguments("/server/", "tools/server/a.cs", false)]
+    [Arguments("server/", "tools/server/a.cs", true)]
+    [Arguments("docs/*", "docs/nested/a.md", false)]
+    [Arguments("docs/**", "docs/nested/a.md", true)]
+    [Arguments("*.md", "nested/a.md", true)]
+    public void Trigger_patterns_use_the_codeowners_matcher(string pattern, string path, bool matches)
+    {
+        var rule = new ReviewTriggerRule(Guid.NewGuid(),
+            new(ReviewTriggerScope.Repo, "test", "database"),
+            new() { Paths = [new() { Match = [pattern] }] });
+        var compiled = ReviewTriggerPaths.CompileRule(rule).ShouldHaveSingleItem();
+        compiled.Matches(path, null).ShouldBe(matches);
+    }
+
+    [Test]
+    public void Trigger_patterns_treat_a_timeout_as_no_match()
+    {
+        var pattern = string.Concat(Enumerable.Repeat("**/", 12)) + "Lease.cs";
+        var rule = new ReviewTriggerRule(Guid.NewGuid(),
+            new(ReviewTriggerScope.Repo, "test", "database"),
+            new() { Paths = [new() { Match = [pattern] }] });
+        var compiled = ReviewTriggerPaths.CompileRule(rule).ShouldHaveSingleItem();
+        compiled.Patterns!.ShouldHaveSingleItem().Match.MatchTimeout.ShouldBe(ReviewCodeOwners.MatchTimeout);
+        compiled.Matches(string.Join("/", Enumerable.Repeat("a", 64)) + "/Other.cs", null).ShouldBeFalse();
+    }
+
     [Test]
     public void GH75_Stacked_double_star_patterns_time_out_as_no_match()
     {

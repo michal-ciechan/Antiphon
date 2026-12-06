@@ -42,14 +42,12 @@ public sealed partial class ReviewTriggerSnapshot
                 var identity = CodeHostRepositoryIdentity.Parse(id);
                 var target = binding.Target with { Repository = identity };
                 var branch = await binding.Host.GetBranchStateAsync(target, branches[0], branches[0], ct);
-                foreach (var path in ReviewCodeOwners.Locations)
+                if (await OwnerFileAsync(binding with { Target = target }, branch.BaseTipSha, ct) is { } owners)
                 {
-                    if (await binding.Host.ReadFileAsync(target, branch.BaseTipSha, path, ct) is not { } owners)
-                        continue;
-                    var catchAll = ReviewCodeOwners.Parse(owners).LastOrDefault(rule => rule.Pattern == "*");
+                    var catchAll = owners.Rules.LastOrDefault(rule => rule.Pattern == "*");
                     var owner = catchAll?.Owners.FirstOrDefault();
                     return new LayerTeam(owner is not null && owner.StartsWith('@') && NormalizeTeam(owner) is { } slug
-                        ? slug : null, path);
+                        ? slug : null, owners.Location);
                 }
                 return new LayerTeam(null, null);
             });
@@ -78,17 +76,20 @@ public sealed partial class ReviewTriggerSnapshot
         string id, string author, CancellationToken ct)
     {
         snapshot = await RefreshRepoFileAsync(snapshot, repo, id, ct);
-        var teams = snapshot.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Team
+        var teams = snapshot.Rules.Where(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
             && (rule.Settings.Selector is null || rule.Settings.Selector.Matches(snapshot.ById(id)))).ToArray();
         if (teams.Length == 0)
             return Rules(snapshot, repo, id, author);
-        var layer = await LayerTeamAsync(snapshot, repo, id, ct);
+        var layer = teams.Any(AppliesAsLayer) ? await LayerTeamAsync(snapshot, repo, id, ct) : new LayerTeam(null, null);
         var rules = Rules(snapshot, repo, id, author).Where(rule => rule.Origin.Scope != ReviewTriggerScope.Team).ToList();
         foreach (var team in teams)
         {
-            var isLayer = team.Origin.Key == layer.Team;
-            if (isLayer || (team.Settings.AppliesTo == "authors" && await IsTeamMemberAsync(repo, team.Origin.Key, author, ct)))
-                rules.Add(team with { IsLayerTeam = isLayer });
+            var isLayer = AppliesAsLayer(team) && team.Origin.Key == layer.Team;
+            var isAuthor = team.Settings.AppliesTo?.Contains("authors") == true
+                && !isLayer && await IsTeamMemberAsync(repo, team.Origin.Key, author, ct);
+            var isOwner = team.Settings.AppliesTo?.Contains("owners") == true;
+            if (isLayer || isAuthor || isOwner)
+                rules.Add(team with { IsLayerTeam = isLayer, OwnerOnly = !isLayer && !isAuthor });
         }
         return rules;
     }
@@ -108,13 +109,22 @@ public sealed partial class ReviewTriggerSnapshot
                 _membership.TryRemove(key, out _);
     }
 
+    private static bool AppliesAsLayer(ReviewTriggerRule rule) =>
+        rule.Settings.AppliesTo is null or ["authors"] || rule.Settings.AppliesTo.Contains("layer");
+
     internal async Task RefreshLayerTeamAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent evt, CancellationToken ct)
     {
-        if (!route.Enrolled || action.Branch != ReviewWebhookEvents.Str(evt.Payload, "repository", "default_branch")
+        if (action.Branch != ReviewWebhookEvents.Str(evt.Payload, "repository", "default_branch")
             || !ReviewWebhookEvents.TouchesCodeOwners(evt.Payload))
             return;
         _layerTeams.TryRemove(route.RepositoryId, out _);
-        await LayerTeamAsync(await GetAsync(ct), route.Repo, route.RepositoryId, ct);
+        if (route.Enrolled)
+        {
+            var snapshot = await GetAsync(ct);
+            if (snapshot.Rules.Any(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
+                && AppliesAsLayer(rule)))
+                await LayerTeamAsync(snapshot, route.Repo, route.RepositoryId, ct);
+        }
     }
 
     public static string? NormalizeTeam(string team)

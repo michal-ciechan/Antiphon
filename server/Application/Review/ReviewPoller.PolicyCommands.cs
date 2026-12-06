@@ -62,8 +62,8 @@ public sealed partial class ReviewPoller
         };
         var field = trigger is ReviewTriggerEvent.Skip or ReviewTriggerEvent.Unskip ? "allowSkipLabel" : "updates";
         var rules = await RulesAsync(repo, id, pr.AuthorLogin, ct);
-        var facts = Facts(pr);
-        var before = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules);
+        var facts = await FileFactsAsync(binding, id, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
+        var before = Decide(enrolled, tracked, facts, trigger, rules);
         var active = await decisions.ActiveOverridesAsync(id, pr.Number, ct);
         var previous = active.LastOrDefault(item => item.Fields.Contains(field));
         var origin = previous?.Rule ?? before.Locks?.GetValueOrDefault(field) ?? before.Provenance[field];
@@ -85,7 +85,7 @@ public sealed partial class ReviewPoller
             ReviewTriggerEvent.Pause => "Automatic review updates paused.",
             _ => "Automatic review updates resumed according to the trigger policy.",
         };
-        var outcome = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules,
+        var outcome = Decide(enrolled, tracked, facts, trigger, rules,
             overrides: active.Concat(changed).ToArray()) with { Reason = reply, DecidingRule = origin };
         await RecordDecisionAsync(decisions, repo, id, pr, trigger, outcome, ct);
 
@@ -93,7 +93,7 @@ public sealed partial class ReviewPoller
             return (reply, null);
 
         var evaluate = tracked == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened : ReviewTriggerEvent.Opened;
-        outcome = ReviewTriggerResolver.Decide(enrolled, tracked, facts, evaluate, rules, overrides: active);
+        outcome = Decide(enrolled, tracked, facts, evaluate, rules, overrides: active);
         if (outcome.NeedsChangedPaths)
         {
             var filter = new ReviewPollingRepo
@@ -103,7 +103,7 @@ public sealed partial class ReviewPoller
                 PathMatch = outcome.Effective.PathMatch!,
             };
             var passes = await PassesPathFilterAsync(binding, filter, state.For(repo), pr, ct);
-            outcome = ReviewTriggerResolver.Decide(enrolled, tracked, facts, evaluate, rules, passes, active);
+            outcome = Decide(enrolled, tracked, facts, evaluate, rules, passes, active);
         }
         if (outcome.Result == ReviewTriggerResult.StartRun)
         {
