@@ -85,6 +85,7 @@ public sealed class C1514HostLoadFixture : IAsyncDisposable
         services.AddSingleton<HostLoadCounterCache>(); services.AddSingleton<HostLoadShadowCache>(); services.AddSingleton<HostLoadRecommendation>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>(); services.AddScoped<IHostLoadCapacityReader, HostLoadCapacityReader>();
         services.AddScoped<IHostLoadIngestStore, HostLoadIngestStore>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IHostStatsCountersStore, Antiphon.Server.Infrastructure.Data.HostStatsCountersStore>();
         services.AddScoped<HostLoadHistoryService>(); services.AddScoped<HostLoadIngestService>();
         services.AddScoped<HostLoadTaskWindowObserver>(); services.AddScoped<HostLoadDerivedService>();
         services.AddScoped(sp => new AgentTaskService(sp.GetRequiredService<AppDbContext>(),
@@ -266,6 +267,7 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
         services.AddSingleton<HostLoadCounterCache>(); services.AddSingleton<HostLoadShadowCache>(); services.AddSingleton<HostLoadRecommendation>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IHostBudgetStore, Antiphon.Server.Infrastructure.Data.HostBudgetStore>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IUnitOfWork, Antiphon.Server.Infrastructure.Data.EfUnitOfWork>(); services.AddScoped<Antiphon.Server.Application.Interfaces.IAdvisoryLocks, Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks>(); services.AddScoped<HostBudgetService>(); services.AddScoped<IHostLoadCapacityReader, HostLoadCapacityReader>();
         services.AddScoped<IHostLoadIngestStore, HostLoadIngestStore>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.IHostStatsCountersStore, Antiphon.Server.Infrastructure.Data.HostStatsCountersStore>();
         services.AddScoped<HostLoadHistoryService>(); services.AddScoped<HostLoadIngestService>();
         services.AddScoped<HostLoadTaskWindowObserver>(); services.AddScoped<HostLoadDerivedService>(); services.AddSingleton<HostLoadIngestPump>();
         Services = services.BuildServiceProvider(); Pump = Services.GetRequiredService<HostLoadIngestPump>();
