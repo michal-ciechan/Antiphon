@@ -259,22 +259,21 @@ public sealed partial class ReleaseGatePlatformTests
         }
 
         // Every use of the token outside a canonical marker line, a comment line and an exempt file's reference forms fails
-        // closed, even where C# would ignore it. CARD-1707 and CARD-1711: the census carries the block-comment and string
-        // state across lines, lexes interpolation holes and reads every C# line end.
+        // closed, even where C# would ignore it. Roslyn supplies the comment and literal boundaries across physical lines.
         foreach (var (name, path, text, expected) in FailClosed)
         {
             r = Census("fail-closed-" + name, With(Files, path, text));
             rows.Check(SameSet(r.Problems, expected.Select(e => Fx(e.Replace("{Z}", Z, StringComparison.Ordinal)))), "C1323 c1686-fail-closed-" + name, Problems(r));
         }
 
-        // CARD-1711 A-3: a long run of $ outside a string is walked in linear time. A 64k run took 12.9 s when every position
-        // retried the run (measured at base on server2); the fixed walk takes milliseconds, so 5 s is generous for 128k.
+        // CARD-1711 A-3: fail closed on a long run of $ outside a string. A 64k run took 12.9 s when the old lexer
+        // retried at every position (measured at base on server2). Keep the existing 5 s budget for 128k.
         var dollarRoot = CensusRoot(fixture, "dollar-run", With(Files, Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    " + new string('$', 131072) + "\n    [NLO(\"x\")]\n    public void M() { }\n}\n"));
         var clock = Stopwatch.StartNew();
         r = LinuxOnlyCensus.Run(dollarRoot, policy, catalog);
         clock.Stop();
-        rows.Check(SameSet(r.Problems, ["marker-without-row:antiphon|ZetaTests|M"]) && clock.Elapsed.TotalSeconds < 5, "C1323 c1686-dollar-run-is-linear",
+        rows.Check(SameSet(r.Problems, [$"lexer-failure:{Z}:5:CS9009"]) && clock.Elapsed.TotalSeconds < 5, "C1323 c1686-dollar-run-is-linear",
             "seconds=" + Math.Round(clock.Elapsed.TotalSeconds, 2) + "; " + Problems(r));
 
         r = Census("comments", With(Files, "tests/Antiphon.Tests/PortableTests.cs", Comments));
@@ -419,7 +418,7 @@ public sealed partial class ReleaseGatePlatformTests
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    int x = 2\n        * 3; [NLO(\"y\")] public void M() { }\n}\n",
             ["marker-noncanonical:{Z}:6"]),
         ("nested-block-comment", Z,
-            "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    /* outer /* inner */\n     * [NLO(\"y\")] public void M() { }\n}\n",
+            "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    int x = 2 /* outer /* inner */\n     * 3; [NLO(\"y\")] public void M() { }\n}\n",
             ["marker-noncanonical:{Z}:6"]),
         ("string-literal-opener", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int Y = \"/*\".Length\n        * 2; [NLO(\"y\")] public void N() { }\n    [NLO(\"x\")]\n    public void M() { }\n}\n",

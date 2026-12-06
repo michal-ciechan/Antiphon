@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -63,9 +66,6 @@ internal static class LinuxOnlyCensus
     private static readonly Regex Owner = new("^CARD-[0-9]{4}$");
     private static readonly Regex Indent = new(@"^\s*");
 
-    // CARD-1711 A-2: C# lines end at CR LF, CR, LF, U+2028, U+2029 or U+0085.
-    private static readonly Regex LineEnd = new("\r\n|[\r\n\u2028\u2029\u0085]");
-
     /// <summary>
     /// The census of root's tests tree against the policy's rc rows. catalog: the selection catalog (the -AsHashtable
     /// reading, or a fixture's dictionary); null skips the routing check.
@@ -124,49 +124,72 @@ internal static class LinuxOnlyCensus
             if (!text.Contains(Name, StringComparison.Ordinal)) continue;
             var rel = Path.GetFullPath(file).Substring(rootPrefix).Replace('\\', '/');
             if (fixtureProjects.Any(p => rel.StartsWith(p, StringComparison.Ordinal))) continue;
-            // Line-based and fail closed. A line whose trimmed text starts with the canonical marker is a marker; a line
-            // that starts with // is a comment line, and so is one that starts with /* unless a */ precedes the token (the
-            // comment closed and code follows). CARD-1707: the block-comment state is carried across lines (strings and
-            // char literals skipped), so a line that starts with * is a comment line only inside a block comment that
-            // opened at the start of its line; any other line inside an open block comment, or inside a multi-line string,
-            // that names the token fails closed instead of counting. Any other line (and any second use on a marker line)
-            // that names the whole-word token fails closed; an exempt file strips its reference forms first.
-            // A lexical failure is reported at its source. Only lines before the incomplete token can supply markers.
-            var lines = LineEnd.Split(text);
+            // Roslyn supplies physical lines and the active code's comment and literal boundaries. DisabledTextTrivia
+            // stays opaque to the parser. The policy still inventories canonical marker lines across all branches.
+            var tree = CSharpSyntaxTree.ParseText(text);
+            var syntax = tree.GetRoot();
+            var sourceLines = tree.GetText().Lines;
+            var lines = sourceLines.Select(line => line.ToString()).ToArray();
+            var scannableLines = lines.Length;
+            var error = tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+                .MinBy(d => d.Location.SourceSpan.Start);
+            if (error is not null)
+            {
+                var position = error.Location.SourceSpan.Start;
+                // Roslyn can place an unterminated raw string error at EOF. Point at the literal's opening line.
+                if (error.Id == "CS8997" && position > 0)
+                {
+                    var token = syntax.FindToken(position - 1, findInsideTrivia: true);
+                    if (token.Kind() is SyntaxKind.MultiLineRawStringLiteralToken or SyntaxKind.SingleLineRawStringLiteralToken)
+                        position = token.SpanStart;
+                }
+                scannableLines = sourceLines.IndexOf(position);
+                problems.Add($"lexer-failure:{rel}:{scannableLines + 1}:{error.Id}");
+            }
+
             var exempt = exemptFiles.Contains(rel, StringComparer.Ordinal);
             var hits = new List<int>();
-            var states = LineStates(string.Join("\n", lines));
-            if (states.Failure is { } failure)
-                problems.Add($"lexer-failure:{rel}:{failure.Line}:{failure.Construct}");
-            for (var i = 0; i < states.ScannableLineCount; i++)
+            for (var i = 0; i < scannableLines; i++)
             {
                 var line = lines[i];
-                var trimmed = line.Trim();
+                if (!Word.IsMatch(line)) continue;
+                var trimmed = line.TrimStart();
+                var lineStart = sourceLines[i].Start;
+                var firstText = lineStart + line.Length - trimmed.Length;
+                var trivia = syntax.FindTrivia(firstText);
                 var scan = line;
-                if (states.Modes[i] == Mode.Block)
+                if (IsInsideMultilineLiteral(syntax, lineStart, firstText))
                 {
-                    var close = line.IndexOf("*/", StringComparison.Ordinal);
-                    if (close < 0 || !Word.IsMatch(line.Substring(close + 2)))
+                    if (exempt) scan = References.Replace(line, "");
+                }
+                else if (trivia.Kind() is SyntaxKind.MultiLineCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
+                {
+                    var commentStart = trivia.FullSpan.Start;
+                    var commentLineStart = sourceLines.GetLineFromPosition(commentStart).Start;
+                    var afterComment = trivia.FullSpan.End - lineStart;
+                    if (afterComment >= line.Length || !Word.IsMatch(line, afterComment))
                     {
-                        if (Word.IsMatch(line) && !(states.AtStart[i] && (trimmed.StartsWith('*') || trimmed.StartsWith("/*", StringComparison.Ordinal))))
+                        var opensAtStart = text.AsSpan(commentLineStart, commentStart - commentLineStart).Trim().IsEmpty;
+                        if (!opensAtStart || !(trimmed.StartsWith('*') || trimmed.StartsWith("/*", StringComparison.Ordinal)))
                             problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
                         continue;
                     }
                     if (exempt) scan = References.Replace(line, "");
                 }
-                else if (states.Modes[i] != Mode.Code)
+                else if (trivia.Kind() is SyntaxKind.SingleLineCommentTrivia or SyntaxKind.SingleLineDocumentationCommentTrivia)
                 {
-                    if (exempt) scan = References.Replace(line, "");
+                    continue;
+                }
+                else if (trivia.IsKind(SyntaxKind.DisabledTextTrivia) && (trimmed.StartsWith("//", StringComparison.Ordinal)
+                    || (trimmed.StartsWith("/*", StringComparison.Ordinal) && !ClosedThenToken.IsMatch(trimmed))))
+                {
+                    continue;
                 }
                 else if (trimmed.StartsWith("[" + Name + "(", StringComparison.Ordinal))
                 {
                     hits.Add(i);
                     scan = Marker.Replace(line, "");
                     if (scan == line) scan = trimmed.Substring(("[" + Name).Length);
-                }
-                else if (trimmed.StartsWith("//", StringComparison.Ordinal) || (trimmed.StartsWith("/*", StringComparison.Ordinal) && !ClosedThenToken.IsMatch(trimmed)))
-                {
-                    continue;
                 }
                 else if (exempt)
                 {
@@ -293,306 +316,15 @@ internal static class LinuxOnlyCensus
         return new LinuxOnlyCensusResult(problems.Count == 0, problems.ToArray(), rowKeys.ToArray(), markerKeys.ToArray(), markerFiles.ToArray());
     }
 
-    /// <summary>The lexical state at the start of a line.</summary>
-    internal enum Mode { Code, String, Block }
-
-    internal sealed record ScanFailure(int Line, string Construct);
-    internal sealed record States(Mode[] Modes, bool[] AtStart, int ScannableLineCount, ScanFailure? Failure);
-
-    // The census reads all preprocessor branches. It skips directive text but still visits the source between directives.
-    // Callers normalize line endings to LF. A complete token owns every line start it spans, including its holes.
-    internal static States LineStates(string text)
+    // Interpolation holes belong to the surrounding string for the line-based marker policy.
+    private static bool IsInsideMultilineLiteral(SyntaxNode syntax, int lineStart, int firstText)
     {
-        var starts = new List<int> { 0 };
-        for (var offset = text.IndexOf('\n'); offset >= 0; offset = text.IndexOf('\n', offset + 1))
-            starts.Add(offset + 1);
+        var token = syntax.FindToken(firstText, findInsideTrivia: true);
+        if (token.SpanStart < lineStart && token.Span.Contains(firstText))
+            return true;
 
-        var modes = new Mode[starts.Count];
-        var atStart = new bool[starts.Count];
-        var lexer = new Lexer(text);
-        var line = 0;
-        while (lexer.Offset < text.Length)
-        {
-            var start = lexer.Offset;
-            while (line + 1 < starts.Count && starts[line + 1] <= start)
-                line++;
-
-            Mode mode;
-            try
-            {
-                mode = lexer.ReadCodeToken();
-            }
-            catch (LexicalException error)
-            {
-                var failureLine = starts.BinarySearch(error.Offset);
-                if (failureLine < 0)
-                    failureLine = ~failureLine - 1;
-                return new States(modes, atStart, line, new ScanFailure(failureLine + 1, error.Construct));
-            }
-
-            if (mode == Mode.Code || line + 1 == starts.Count || starts[line + 1] >= lexer.Offset)
-                continue;
-
-            var firstText = text.AsSpan(starts[line], start - starts[line]).Trim().IsEmpty;
-            while (line + 1 < starts.Count && starts[line + 1] < lexer.Offset)
-            {
-                line++;
-                modes[line] = mode;
-                atStart[line] = firstText;
-            }
-        }
-        return new States(modes, atStart, starts.Count, null);
-    }
-
-    private enum LiteralKind { Regular, Verbatim, Raw, Character }
-
-    private sealed class LexicalException(int offset, string construct) : Exception
-    {
-        public int Offset { get; } = offset;
-        public string Construct { get; } = construct;
-    }
-
-    // Only lexical boundaries are relevant. Expressions inside holes need delimiter balance, not a C# syntax tree.
-    private sealed class Lexer(string text)
-    {
-        public int Offset { get; private set; }
-
-        private bool AtEnd => Offset == text.Length;
-        private char Current => text[Offset];
-        private char Next => Offset + 1 < text.Length ? text[Offset + 1] : '\0';
-
-        public Mode ReadCodeToken()
-        {
-            var start = Offset;
-            switch (Current)
-            {
-                case '/' when Next == '/':
-                case '#' when StartsDirective():
-                    var newline = text.IndexOf('\n', Offset);
-                    Offset = newline < 0 ? text.Length : newline;
-                    return Mode.Code;
-
-                case '/' when Next == '*':
-                    var close = text.IndexOf("*/", Offset + 2, StringComparison.Ordinal);
-                    if (close < 0)
-                        throw new LexicalException(start, "block comment");
-                    Offset = close + 2;
-                    return Mode.Block;
-
-                case '\'':
-                    Offset++;
-                    ReadLiteralText(start, LiteralKind.Character, 1, 0);
-                    return Mode.String;
-
-                case '"':
-                case '$':
-                case '@':
-                    return ReadString();
-
-                default:
-                    Offset++;
-                    return Mode.Code;
-            }
-        }
-
-        private bool StartsDirective()
-        {
-            var previous = Offset - 1;
-            while (previous >= 0 && text[previous] != '\n' && char.IsWhiteSpace(text[previous]))
-                previous--;
-            return previous < 0 || text[previous] == '\n';
-        }
-
-        private Mode ReadString()
-        {
-            var start = Offset;
-            var verbatim = Current == '@';
-            if (verbatim)
-                Offset++;
-
-            // Consume a dollar run once even when it does not introduce a literal.
-            var dollars = Count('$');
-            Offset += dollars;
-            if (!verbatim && dollars > 0 && !AtEnd && Current == '@' && Next == '"')
-            {
-                verbatim = true;
-                Offset++;
-            }
-            if (AtEnd || Current != '"')
-                return Mode.Code;
-
-            var quotes = verbatim ? 1 : Count('"');
-            var kind = verbatim ? LiteralKind.Verbatim : quotes >= 3 ? LiteralKind.Raw : LiteralKind.Regular;
-            if (kind != LiteralKind.Raw)
-            {
-                if (dollars > 1)
-                    throw new LexicalException(start, "string delimiter");
-                quotes = 1;
-            }
-
-            Offset += quotes;
-            ReadLiteralText(start, kind, quotes, dollars);
-            return Mode.String;
-        }
-
-        private void ReadLiteralText(int start, LiteralKind kind, int quotes, int dollars, bool format = false)
-        {
-            var quote = kind == LiteralKind.Character ? '\'' : '"';
-            var singleLine = kind is LiteralKind.Regular or LiteralKind.Character;
-            var construct = format ? "interpolation format" : kind switch
-            {
-                LiteralKind.Character => "character literal",
-                LiteralKind.Verbatim => "verbatim string",
-                LiteralKind.Raw => "raw string",
-                _ => "string",
-            };
-
-            while (!AtEnd)
-            {
-                var current = Current;
-                if (singleLine && current == '\\')
-                {
-                    Offset++;
-                    if (AtEnd || Current == '\n')
-                        break;
-                    Offset++;
-                }
-                else if (singleLine && current == '\n')
-                {
-                    break;
-                }
-                else if (current == quote)
-                {
-                    if (kind == LiteralKind.Raw)
-                    {
-                        var count = Count(quote);
-                        Offset += count;
-                        if (count < quotes)
-                            continue;
-                        if (count > quotes)
-                            break;
-                    }
-                    else
-                    {
-                        Offset++;
-                        if (kind == LiteralKind.Verbatim && !AtEnd && Current == quote)
-                        {
-                            Offset++;
-                            continue;
-                        }
-                    }
-                    if (format)
-                        break;
-                    return;
-                }
-                else if (dollars > 0 && current is '{' or '}')
-                {
-                    if (format)
-                    {
-                        var count = Count(current);
-                        if (current == '}' && count >= dollars)
-                        {
-                            Offset += dollars;
-                            return;
-                        }
-                        if (count >= dollars)
-                            break;
-                        Offset += count;
-                    }
-                    else
-                    {
-                        ReadBraces(kind, quotes, dollars);
-                    }
-                }
-                else
-                {
-                    Offset++;
-                }
-            }
-            throw new LexicalException(start, construct);
-        }
-
-        private void ReadBraces(LiteralKind kind, int quotes, int dollars)
-        {
-            var open = Current == '{';
-            var count = Count(Current);
-            if (kind == LiteralKind.Raw)
-            {
-                // When a raw opening run is longer than the delimiter, its leading braces are literal.
-                if (count < dollars)
-                {
-                    Offset += count;
-                    return;
-                }
-                if (!open || count - dollars >= dollars)
-                    throw new LexicalException(Offset, "raw interpolation delimiter");
-                Offset += count - dollars;
-            }
-            else
-            {
-                Offset += count - count % 2;
-                if (count % 2 == 0)
-                    return;
-                if (!open)
-                    throw new LexicalException(Offset, "interpolation delimiter");
-            }
-
-            var holeStart = Offset;
-            Offset += dollars;
-            ReadHole(holeStart, kind, quotes, dollars);
-        }
-
-        private void ReadHole(int start, LiteralKind kind, int quotes, int dollars)
-        {
-            if (!System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
-                throw new LexicalException(start, "interpolation nesting");
-
-            Stack<char>? closers = null;
-            while (!AtEnd)
-            {
-                switch (Current)
-                {
-                    case '{':
-                    case '(':
-                    case '[':
-                        (closers ??= new()).Push(Current switch { '{' => '}', '(' => ')', _ => ']' });
-                        Offset++;
-                        break;
-
-                    case '}' when closers is null || closers.Count == 0:
-                        if (Count('}') < dollars)
-                            throw new LexicalException(start, "interpolation hole");
-                        Offset += dollars;
-                        return;
-
-                    case '}':
-                    case ')':
-                    case ']':
-                        if (closers == null || !closers.TryPop(out var closer) || closer != Current)
-                            throw new LexicalException(start, "interpolation hole");
-                        Offset++;
-                        break;
-
-                    case ':' when closers is null || closers.Count == 0:
-                        Offset++;
-                        ReadLiteralText(start, kind, quotes, dollars, format: true);
-                        return;
-
-                    default:
-                        ReadCodeToken();
-                        break;
-                }
-            }
-            throw new LexicalException(start, "interpolation hole");
-        }
-
-        private int Count(char value)
-        {
-            var end = Offset;
-            while (end < text.Length && text[end] == value)
-                end++;
-            return end - Offset;
-        }
+        return token.Parent?.AncestorsAndSelf().OfType<InterpolatedStringExpressionSyntax>()
+            .Any(s => s.SpanStart < lineStart && s.Span.Contains(firstText)) == true;
     }
 
     // A catalog value as foreach enumerates it: null is none, a string or dictionary one item, another enumerable its items.

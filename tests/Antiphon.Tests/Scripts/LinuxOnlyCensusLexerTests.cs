@@ -55,18 +55,18 @@ public sealed class LinuxOnlyCensusLexerTests
     }
 
     [Test]
-    [Arguments("var value = \"truncated", 2, "string", false)]
-    [Arguments("var value = @\"truncated", 4, "verbatim string", true)]
-    [Arguments("var value = \"\"\"\ntruncated", 2, "raw string", false)]
-    [Arguments("var value = '\\", 2, "character literal", false)]
-    [Arguments("var value = $\"{F(\n\"truncated", 3, "string", false)]
-    [Arguments("var value = 1; /* truncated", 2, "block comment", false)]
-    [Arguments("var value = $$\"unrecognised\";", 2, "string delimiter", false)]
-    public void Reports_where_lexing_failed(string code, int line, string construct, bool markerBefore)
+    [Arguments("var value = \"truncated", 2, "CS1010", false)]
+    [Arguments("class Broken { string Value = @\"truncated", 4, "CS1039", true)]
+    [Arguments("var value = \"\"\"\ntruncated", 2, "CS8997", false)]
+    [Arguments("var value = '\\", 2, "CS1010", false)]
+    [Arguments("var value = $\"{F(\n\"truncated", 2, "CS8076", false)]
+    [Arguments("var value = 1; /* truncated", 2, "CS1035", false)]
+    [Arguments("var value = $$\"unrecognised\";", 2, "CS9004", false)]
+    public void Reports_where_lexing_failed(string code, int line, string diagnosticId, bool markerBefore)
     {
         var census = Read(code, markerBefore);
 
-        var failure = $"lexer-failure:{Source}:{line}:{construct}";
+        var failure = $"lexer-failure:{Source}:{line}:{diagnosticId}";
         string[] expectedProblems = markerBefore ? [failure] : [failure, "row-without-marker:" + MarkerKey];
         string[] expectedMarkers = markerBefore ? [MarkerKey] : [];
         census.Ok.ShouldBeFalse();
