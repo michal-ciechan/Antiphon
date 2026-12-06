@@ -3,34 +3,15 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>CARD-0727 D-6. The durable drain row. The directory hears about it only after the save.</summary>
-public interface IRunnerStateStore
-{
-    Task<SessionRunnerState?> FindAsync(string runnerId, CancellationToken ct);
-    Task SaveAsync(SessionRunnerState row, CancellationToken ct);
-}
-
-public sealed class DbRunnerStateStore(AppDbContext db) : IRunnerStateStore
-{
-    public Task<SessionRunnerState?> FindAsync(string runnerId, CancellationToken ct) =>
-        db.SessionRunnerStates.FirstOrDefaultAsync(s => s.RunnerId == runnerId, ct);
-
-    public async Task SaveAsync(SessionRunnerState row, CancellationToken ct)
-    {
-        if (db.Entry(row).State == EntityState.Detached)
-            db.SessionRunnerStates.Add(row);
-        await db.SaveChangesAsync(ct);
-    }
-}
-
-/// <summary>Hosts with no database (a connection-less test host) still answer the route.</summary>
+/// <summary>
+/// Hosts with no database (a connection-less test host) still answer the route. The database store is
+/// <c>DbRunnerStateStore</c> in Infrastructure/Data (CARD-1729 Phase 9).
+/// </summary>
 public sealed class MemoryRunnerStateStore : IRunnerStateStore
 {
     private readonly Dictionary<string, SessionRunnerState> _rows = new(StringComparer.Ordinal);
