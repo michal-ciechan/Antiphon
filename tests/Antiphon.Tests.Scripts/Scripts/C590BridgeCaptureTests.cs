@@ -79,7 +79,11 @@ public sealed class C590BridgeCaptureTests
     {
         var evidence = scenario["outsideEvidence"]?.GetValue<bool>() == true ? Path.Combine(world.Root, "evidence") : Path.Combine(world.Checkout, ".antiphon", "evidence");
         var map = new Dictionary<string, string> { ["$CHECKOUT"] = world.Checkout, ["$EVID"] = evidence, ["$REMOTE"] = world.Remote, ["$DIR"] = world.Root };
-        string Expand(string text) => map.Aggregate(text, (t, pair) => t.Replace(pair.Key, pair.Value, StringComparison.Ordinal));
+        string Expand(string text, bool path = false)
+        {
+            var expanded = map.Aggregate(text, (t, pair) => t.Replace(pair.Key, pair.Value, StringComparison.Ordinal));
+            return path ? expanded.Replace('\\', Path.DirectorySeparatorChar) : expanded;
+        }
         string ExpandJson(string text) => map.Aggregate(text, (t, pair) => t.Replace(pair.Key, JsonEncodedText.Encode(pair.Value).ToString(), StringComparison.Ordinal));
         if (scenario["remoteEvidence"] is JsonObject remote)
             foreach (var (file, text) in remote)
@@ -91,13 +95,14 @@ public sealed class C590BridgeCaptureTests
         if (scenario["files"] is JsonObject files)
             foreach (var (file, text) in files)
             {
-                var path = Expand(file).Replace('\\', Path.DirectorySeparatorChar);
+                var path = Expand(file, path: true);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, Expand(text!.GetValue<string>()));
             }
         world.Rules(scenario["rules"] is JsonNode rules ? JsonNode.Parse(ExpandJson(rules.ToJsonString()))!.AsArray() : null);
         if (scenario["env"] is JsonObject env)
-            foreach (var (key, value) in env) world.Variables[key] = value == null ? null : Expand(value.GetValue<string>());
+            foreach (var (key, value) in env)
+                world.Variables[key] = value == null ? null : Expand(value.GetValue<string>(), path: key == "ANTIPHON_OPERATOR_TOKEN_FILE");
         var manifest = Path.Combine(world.Root, "manifest.json");
         File.WriteAllText(manifest, ExpandJson(scenario["raw"]?.GetValue<string>() ?? scenario["manifest"]!.ToJsonString()));
         using var output = new StringWriter();

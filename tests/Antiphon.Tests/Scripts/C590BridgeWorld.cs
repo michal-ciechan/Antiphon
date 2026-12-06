@@ -329,44 +329,61 @@ internal sealed class C590BridgeWorld : IC590BridgeWorld, IC1609Processes, IDisp
         public void Dispose() => _stdin.Close();
     }
 
-    /// <summary>A reader over text written to it from another thread; ReadAsync completes when text or the end is there.</summary>
+    /// <summary>The fake child's output pipe. Writes and EOF complete pending reads directly.</summary>
     internal sealed class QueueReader(object? gate = null) : TextReader
     {
         private readonly StringBuilder _pending = new();
         private readonly object _gate = gate ?? new();
-        private TaskCompletionSource<bool> _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Memory<char> _readBuffer;
+        private TaskCompletionSource<int>? _read;
         private bool _complete;
 
         public void Write(string text)
         {
-            lock (_gate) { _pending.Append(text); _signal.TrySetResult(true); }
+            lock (_gate)
+            {
+                _pending.Append(text);
+                if (_read != null && _pending.Length > 0) CompleteRead(CopyBuffered(_readBuffer));
+            }
         }
 
         public void Complete()
         {
-            lock (_gate) { _complete = true; _signal.TrySetResult(true); }
+            lock (_gate)
+            {
+                _complete = true;
+                CompleteRead(0);
+            }
         }
 
-        public override async Task<int> ReadAsync(char[] buffer, int index, int count)
+        public override Task<int> ReadAsync(char[] buffer, int index, int count)
         {
-            while (true)
+            var destination = buffer.AsMemory(index, count);
+            lock (_gate)
             {
-                Task wait;
-                lock (_gate)
-                {
-                    if (_pending.Length > 0)
-                    {
-                        var n = Math.Min(count, _pending.Length);
-                        _pending.CopyTo(0, buffer, index, n);
-                        _pending.Remove(0, n);
-                        return n;
-                    }
-                    if (_complete) return 0;
-                    if (_signal.Task.IsCompleted) _signal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    wait = _signal.Task;
-                }
-                await wait.ConfigureAwait(false);
+                if (_pending.Length > 0) return Task.FromResult(CopyBuffered(destination));
+                if (_complete || destination.IsEmpty) return Task.FromResult(0);
+                if (_read != null) throw new InvalidOperationException("A read is already pending.");
+                _readBuffer = destination;
+                _read = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                return _read.Task;
             }
+        }
+
+        private int CopyBuffered(Memory<char> destination)
+        {
+            var count = Math.Min(destination.Length, _pending.Length);
+            _pending.CopyTo(0, destination.Span, count);
+            _pending.Remove(0, count);
+            return count;
+        }
+
+        private void CompleteRead(int count)
+        {
+            var read = _read;
+            _read = null;
+            _readBuffer = default;
+            read?.SetResult(count);
         }
     }
 
