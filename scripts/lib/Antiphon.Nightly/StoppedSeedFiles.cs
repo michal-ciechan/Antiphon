@@ -145,9 +145,10 @@ namespace Antiphon.Nightly
             public object Document;
             public string Sha;
             public int Length;
+            public bool Torn;
         }
 
-        private static Prefix ReadPrefix(string path)
+        private static Prefix ReadPrefix(string path, bool recoverTorn = false)
         {
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
@@ -177,9 +178,34 @@ namespace Antiphon.Nightly
                 if (text.Length > 0 && text[0] == (char)0xFEFF) text = text.Substring(1);
                 text = text.TrimEnd().TrimEnd(',');
                 if (!text.EndsWith("}", StringComparison.Ordinal)) text += "}";
-                var document = NightlyJson.ParseText(text, 1024, true) ?? throw new NightlyRefusal("seed-summary-header");
-                return new Prefix { Document = document, Sha = TestPhaseRecords.Sha256Hex(prefix), Length = cut };
+                var document = NightlyJson.ParseText(text, 1024, true);
+                var torn = document == null;
+                if (torn && !recoverTorn) throw new NightlyRefusal("seed-summary-header");
+                return new Prefix { Document = document ?? ReadTornIdentity(prefix), Sha = TestPhaseRecords.Sha256Hex(prefix), Length = cut, Torn = torn };
             }
+        }
+
+        // Complete identity fields in a torn header can contradict the other inputs, but cannot establish a run.
+        private static object ReadTornIdentity(ReadOnlySpan<byte> prefix)
+        {
+            if (prefix.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) prefix = prefix.Slice(3);
+            var identity = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
+            var reader = new Utf8JsonReader(prefix, isFinalBlock: false, new JsonReaderState(new JsonReaderOptions { MaxDepth = 1024 }));
+            try
+            {
+                while (reader.Read())
+                {
+                    if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName) continue;
+                    var name = reader.GetString();
+                    if (name != "runId" && name != "sha" && name != "candidateId") continue;
+                    if (!reader.Read()) break;
+                    if (reader.TokenType != JsonTokenType.String) continue;
+                    if (identity.Contains(name)) throw new NightlyRefusal("seed-summary-header");
+                    identity.Add(name, reader.GetString());
+                }
+            }
+            catch (JsonException) { }
+            return identity;
         }
 
         private static string PrefixSha(string path, int length)
@@ -253,14 +279,10 @@ namespace Antiphon.Nightly
         /// files and summary do not carry comes from the arguments; a conflict refuses. The process link cache restarts.
         /// </summary>
         public static object Export(string runDirectory, string outputPath, string sourceRunId, string sourceCandidateId,
-            string sourceSha, string timingRoot) => Export(runDirectory, outputPath, sourceRunId, sourceCandidateId, sourceSha, timingRoot, null);
-
-        // Terminal harness verdicts are planner inputs. The seed continues to contain only test-level failure identities.
-        internal static object Export(string runDirectory, string outputPath, string sourceRunId, string sourceCandidateId,
-            string sourceSha, string timingRoot, Dictionary<string, (bool Failed, string Reason)> restartTerminal)
+            string sourceSha, string timingRoot)
         {
             HistoryLinkCache.Reset();
-            var export = new SeedExport(HistoryLinkCache.Current, HistoryNodeIdentity.ForceWindows, ReadBarrier, restartTerminal)
+            var export = new SeedExport(HistoryLinkCache.Current, HistoryNodeIdentity.ForceWindows, ReadBarrier)
             {
                 SourceRunId = sourceRunId ?? "", SourceCandidateId = sourceCandidateId ?? "", SourceSha = sourceSha ?? "",
             };
@@ -275,19 +297,17 @@ namespace Antiphon.Nightly
             private readonly Action<string> _barrier;
             private readonly Dictionary<string, string> _inputs = new Dictionary<string, string>(StringComparer.Ordinal);
             private readonly Dictionary<string, string> _chunkInputs = new Dictionary<string, string>(StringComparer.Ordinal);
-            private readonly Dictionary<string, (bool Failed, string Reason)> _restartTerminal;
+            private readonly Dictionary<string, (bool Failed, string Reason)> _restartTerminal = new Dictionary<string, (bool Failed, string Reason)>(StringComparer.Ordinal);
             private string _root;
             private string _timing;
 
             public string SourceRunId, SourceCandidateId, SourceSha;
 
-            public SeedExport(HistoryLinkCache links, bool forceWindows, Action<string> readBarrier,
-                Dictionary<string, (bool Failed, string Reason)> restartTerminal)
+            public SeedExport(HistoryLinkCache links, bool forceWindows, Action<string> readBarrier)
             {
                 _links = links ?? new HistoryLinkCache();
                 _force = forceWindows;
                 _barrier = readBarrier;
-                _restartTerminal = restartTerminal;
             }
 
             public string Run(string runDirectory, string outputPath, string timingRoot)
@@ -303,23 +323,34 @@ namespace Antiphon.Nightly
                 if (File.Exists(output)) throw new NightlyRefusal("seed-output-exists");
 
                 Prefix summaryPrefix = null;
+                object closedSummary = null;
+                string summaryHash = null;
                 var summaryPath = Path.Combine(_root, "summary.json");
                 var declaredTiming = "";
                 if (File.Exists(summaryPath))
                 {
                     NoLink(_links, summaryPath, _force);
-                    summaryPrefix = ReadPrefix(summaryPath);
-                    var summary = summaryPrefix.Document;
-                    Adopt(summary, "runId", ref SourceRunId, "seed-summary-run-mismatch");
-                    Adopt(summary, "sha", ref SourceSha, "seed-summary-sha-mismatch");
-                    Adopt(summary, "candidateId", ref SourceCandidateId, "seed-summary-candidate-mismatch");
+                    summaryPrefix = ReadPrefix(summaryPath, recoverTorn: true);
+                    summaryHash = Sha(summaryPath);
+                    closedSummary = NightlyJson.ReadFile(summaryPath, true, new[] { "timingChunks", "suiteTimeline", "suiteExclusions", "suites[].exclusions" });
+                    var summary = closedSummary ?? (summaryPrefix.Torn ? null : summaryPrefix.Document);
+                    AdoptSummaryIdentity(summary);
                     declaredTiming = PsValue.Str(PsValue.Prop(summary, "timingRoot"));
                 }
+                var observed = DateTimeOffset.MinValue;
+                if (summaryPrefix != null && !summaryPrefix.Torn)
+                    foreach (var field in new[] { "startedAt", "completedAt" }) Later(ref observed, StoppedSeed.Utc(PsValue.Prop(summaryPrefix.Document, field)));
                 var inRunPlans = 0;
                 foreach (var name in Directory.EnumerateFiles(_root))
                 {
                     var file = Path.GetFileName(name);
                     if (IsPlanFile(file) || string.Equals(file, "groups-planned.json", StringComparison.Ordinal)) inRunPlans++;
+                    if (!OwnerFile.IsMatch(file)) continue;
+                    var owner = NightlyJson.ParseText(ReadInput(name, false), 1024, true) ?? throw new NightlyRefusal("seed-owner-schema");
+                    Claim(owner, "runId", ref SourceRunId);
+                    Claim(owner, "candidateId", ref SourceCandidateId);
+                    Claim(owner, "sha", ref SourceSha);
+                    Later(ref observed, StoppedSeed.Utc(PsValue.Prop(owner, "startedAt")));
                 }
                 if (!string.IsNullOrWhiteSpace(declaredTiming))
                 {
@@ -352,19 +383,6 @@ namespace Antiphon.Nightly
                     foreach (var file in files) if (string.Equals(file.DirectoryName, planRoot, StringComparison.Ordinal) && string.Equals(file.Name, "groups-planned.json", StringComparison.Ordinal)) plans.Add(file);
                 if (plans.Count == 0) throw new NightlyRefusal("seed-plan-missing");
 
-                var observed = DateTimeOffset.MinValue;
-                if (summaryPrefix != null)
-                    foreach (var field in new[] { "startedAt", "completedAt" }) Later(ref observed, StoppedSeed.Utc(PsValue.Prop(summaryPrefix.Document, field)));
-                foreach (var ownerFile in files)
-                {
-                    if (!string.Equals(ownerFile.DirectoryName, _root, StringComparison.Ordinal) || !OwnerFile.IsMatch(ownerFile.Name)) continue;
-                    var owner = NightlyJson.ParseText(ReadInput(ownerFile.FullName, false), 1024, true) ?? throw new NightlyRefusal("seed-owner-schema");
-                    Claim(owner, "runId", ref SourceRunId);
-                    Claim(owner, "candidateId", ref SourceCandidateId);
-                    Claim(owner, "sha", ref SourceSha);
-                    Later(ref observed, StoppedSeed.Utc(PsValue.Prop(owner, "startedAt")));
-                }
-
                 var documents = new List<object>();
                 var plannedKeys = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var file in plans)
@@ -376,6 +394,13 @@ namespace Antiphon.Nightly
                 }
                 if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = PsValue.Str(PsValue.Prop(documents[0], "runId"));
                 if (string.IsNullOrEmpty(SourceSha)) SourceSha = PsValue.Str(PsValue.Prop(documents[0], "sourceDigest"));
+                if (_timing == null && !string.IsNullOrEmpty(SourceRunId))
+                {
+                    // A run-root plan already supplies membership. An exact sibling can still hold its timing copy.
+                    var sibling = Path.Combine(Path.GetDirectoryName(_root), "timing-" + SourceRunId);
+                    if (Directory.Exists(sibling)) _timing = ResolveTimingRoot(_root, sibling, SourceRunId, _force);
+                    if (_timing != null && UnderRoot(output, _timing)) throw new NightlyRefusal("seed-output-inside-source");
+                }
                 // A stopped run can retain a TRX whose historical group row is missing. Keep its identities
                 // independently of plan lookup; missing membership elsewhere must never erase a resolvable failure. Only
                 // supervisor per-chunk names at the supplied root are admitted, never nested discovery/diagnostic TRX files.
@@ -433,6 +458,7 @@ namespace Antiphon.Nightly
                 }
                 if (string.IsNullOrEmpty(SourceRunId) || string.IsNullOrEmpty(SourceCandidateId) || !Sha40.IsMatch(SourceSha ?? "") || observed == DateTimeOffset.MinValue)
                     throw new NightlyRefusal("seed-source-identity-or-time-missing: supply source candidate/run/sha where owner metadata is absent");
+                if (summaryPrefix?.Torn == true) AdoptSummaryIdentity(summaryPrefix.Document);
 
                 // Chunk-file drift marks that chunk unfinished. Plan, owner and summary-prefix drift still refuse the export.
                 foreach (var path in new List<string>(_inputs.Keys))
@@ -449,13 +475,22 @@ namespace Antiphon.Nightly
                         row["unfinishedReason"] = string.IsNullOrEmpty(prior) ? kind : prior + "," + kind;
                     }
                     if (kind == "trx-changed") failed.RemoveAll(item => string.Equals(item["suite"] + "/" + item["chunk"], changedKey, StringComparison.Ordinal));
-                    else if (_restartTerminal != null && _restartTerminal.ContainsKey(changedKey))
+                    else if (_restartTerminal.ContainsKey(changedKey))
                         _restartTerminal[changedKey] = (false, "terminal-timing-changed");
                 }
-                if (_restartTerminal != null && StoppedSeed.Utc(PsValue.Prop(summaryPrefix?.Document, "completedAt")) != null)
-                    ReadTerminalSummary(summaryPath, seen);
-                if (summaryPrefix != null && !string.Equals(PrefixSha(summaryPath, summaryPrefix.Length), summaryPrefix.Sha, StringComparison.Ordinal))
+                ReadTerminalSummary(closedSummary, seen);
+                if (summaryPrefix != null && (!string.Equals(PrefixSha(summaryPath, summaryPrefix.Length), summaryPrefix.Sha, StringComparison.Ordinal)
+                    || (closedSummary != null && !string.Equals(Sha(summaryPath), summaryHash, StringComparison.Ordinal))))
                     throw new NightlyRefusal("seed-summary-tampered");
+
+                // Old readers ignore this additive field. A failed method already records the verdict for its chunk.
+                var failedChunks = new HashSet<string>(failed.Select(item => item["suite"] + "/" + item["chunk"]), StringComparer.Ordinal);
+                foreach (var row in chunks)
+                {
+                    var key = row["suite"] + "/" + row["chunk"];
+                    if (!failedChunks.Contains(key) && _restartTerminal.TryGetValue(key, out var terminal))
+                        row["restartVerdict"] = terminal.Failed ? "failed" : terminal.Reason;
+                }
 
                 var evidencePaths = new List<string>(_inputs.Keys);
                 evidencePaths.Sort(ByName);
@@ -491,11 +526,8 @@ namespace Antiphon.Nightly
                 return output;
             }
 
-            private void ReadTerminalSummary(string path, HashSet<string> keys)
+            private void ReadTerminalSummary(object summary, HashSet<string> keys)
             {
-                // Require the whole JSON document to close. The header alone can exist while the writer is still open.
-                NoLink(_links, path, _force);
-                var summary = NightlyJson.ReadFile(path, true, new[] { "timingChunks", "suiteTimeline", "suiteExclusions", "suites[].exclusions" });
                 if (StoppedSeed.Utc(PsValue.Prop(summary, "completedAt")) == null) return;
 
                 var verdicts = new Dictionary<string, (bool Failed, string Reason)>(StringComparer.Ordinal);
@@ -540,6 +572,18 @@ namespace Antiphon.Nightly
 
             private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
+            private static (bool Failed, string Reason)? TimingVerdict(object timing, string suite, string chunk)
+            {
+                var timingSuite = PsValue.Str(PsValue.Prop(timing, "suite"));
+                var timingChunk = PsValue.Str(PsValue.Prop(timing, "chunk"));
+                // The writer binds the sidecar by its file name. Present identity fields must agree with it.
+                if ((timingSuite.Length > 0 && !Same(timingSuite, suite)) || (timingChunk.Length > 0 && !Same(timingChunk, chunk)))
+                    return (false, "terminal-timing-identity");
+                var phase = PsValue.Str(PsValue.Prop(timing, "lastPhase"));
+                var why = PsValue.Str(PsValue.Prop(timing, "why"));
+                return Same(phase, "timeout") || Same(why, "timeout") || Same(why, "completed-but-hung") ? (true, "") : null;
+            }
+
             // One planned group's row; its failures in chunkFailed (dropFailures when the TRX cannot be trusted).
             private OrderedDictionary ChunkRow(object plan, object group, HashSet<string> seen, ref DateTimeOffset observed,
                 out List<OrderedDictionary> chunkFailed, out bool dropFailures)
@@ -560,36 +604,33 @@ namespace Antiphon.Nightly
                 var reasons = new List<string>();
                 chunkFailed = new List<OrderedDictionary>();
 
-                var timingPath = HistoryLinkCache.FullPath(Path.Combine(_root, stem + ".timing.json"));
-                if (ChunkPresent(timingPath))
+                var timingPath = Path.Combine(_root, stem + ".timing.json");
+                var primary = ChunkPresent(timingPath);
+                if (!primary && _timing != null) timingPath = Path.Combine(_timing, stem + ".timing.json");
+                if (primary || (_timing != null && ChunkPresent(timingPath)))
                 {
-                    started = true;
+                    started = primary;
                     try
                     {
-                        timing = NightlyJson.ParseText(ReadInput(timingPath, true), 1024, true) ?? throw new InvalidDataException("timing-json");
+                        var text = ReadInput(timingPath, true);
                         _chunkInputs[timingPath] = key;
-                        if (!PsOps.StrEqValue(PsValue.Prop(timing, "suite"), suite) || !PsOps.StrEqValue(PsValue.Prop(timing, "chunk"), chunk)) AddReason(reasons, "timing-identity");
-                        else
+                        var record = NightlyJson.ParseText(text, 1024, true) ?? throw new InvalidDataException("timing-json");
+                        if (TimingVerdict(record, suite, chunk) is { } verdict) _restartTerminal[key] = verdict;
+                        else if (!primary) _inputs.Remove(timingPath);
+
+                        // Keep the legacy completion and timestamp inputs. The sibling contributes terminal evidence.
+                        if (primary)
                         {
-                            foreach (var field in new[] { "startedAt", "completedAt", "lastPhaseUtc" }) Later(ref observed, StoppedSeed.Utc(PsValue.Prop(timing, field)));
-                            last = StoppedSeed.Utc(PsValue.Prop(timing, "startedAt"));
+                            timing = record;
+                            if (!PsOps.StrEqValue(PsValue.Prop(timing, "suite"), suite) || !PsOps.StrEqValue(PsValue.Prop(timing, "chunk"), chunk)) AddReason(reasons, "timing-identity");
+                            else
+                            {
+                                foreach (var field in new[] { "startedAt", "completedAt", "lastPhaseUtc" }) Later(ref observed, StoppedSeed.Utc(PsValue.Prop(timing, field)));
+                                last = StoppedSeed.Utc(PsValue.Prop(timing, "startedAt"));
+                            }
                         }
                     }
                     catch (Exception e) { ChunkReadFailed("timing", Message(e), reasons); }
-                }
-                if (_restartTerminal != null && timing != null)
-                {
-                    var phase = PsValue.Str(PsValue.Prop(timing, "lastPhase"));
-                    var why = PsValue.Str(PsValue.Prop(timing, "why"));
-                    if (Same(phase, "timeout") || Same(why, "timeout") || Same(why, "completed-but-hung"))
-                    {
-                        var timingSuite = PsValue.Str(PsValue.Prop(timing, "suite"));
-                        var timingChunk = PsValue.Str(PsValue.Prop(timing, "chunk"));
-                        // The writer binds the sidecar by its file name. Present identity fields must agree with it.
-                        var attributed = (timingSuite.Length == 0 || Same(timingSuite, suite))
-                            && (timingChunk.Length == 0 || Same(timingChunk, chunk));
-                        _restartTerminal[key] = attributed ? (true, "") : (false, "terminal-timing-identity");
-                    }
                 }
                 var trxPath = HistoryLinkCache.FullPath(Path.Combine(_root, stem + ".trx"));
                 if (ChunkPresent(trxPath))
@@ -724,6 +765,13 @@ namespace Antiphon.Nightly
             }
 
             // A summary value fills an identity the caller left empty, and refuses one that differs.
+            private void AdoptSummaryIdentity(object summary)
+            {
+                Adopt(summary, "runId", ref SourceRunId, "seed-summary-run-mismatch");
+                Adopt(summary, "sha", ref SourceSha, "seed-summary-sha-mismatch");
+                Adopt(summary, "candidateId", ref SourceCandidateId, "seed-summary-candidate-mismatch");
+            }
+
             private static void Adopt(object summary, string field, ref string current, string mismatch)
             {
                 var value = PsValue.Prop(summary, field);

@@ -87,22 +87,25 @@ namespace Antiphon.Nightly
 
                 Directory.CreateDirectory(outDir);
                 object seed;
-                var terminal = new Dictionary<string, (bool Failed, string Reason)>(StringComparer.Ordinal);
                 try
                 {
-                    if (seedPath.Length == 0)
+                    seed = seedPath.Length > 0 ? StoppedSeedFiles.Read(seedPath, "") : null;
+                    if (runDirectory.Length > 0)
                     {
+                        // When both inputs are supplied, bind the directory to the seed's identity and export its current evidence.
                         seedPath = Path.Combine(outDir, SeedFile);
-                        StoppedSeedFiles.Export(runDirectory, seedPath, "", flags.Value("--source-candidate-id", ""), "", "", terminal);
+                        StoppedSeedFiles.Export(runDirectory, seedPath, PsValue.Str(PsValue.Prop(seed, "sourceRunId")),
+                            seed == null ? flags.Value("--source-candidate-id", "") : PsValue.Str(PsValue.Prop(seed, "sourceCandidateId")),
+                            PsValue.Str(PsValue.Prop(seed, "sourceSha")), "");
+                        seed = StoppedSeedFiles.Read(seedPath, "");
                     }
-                    seed = StoppedSeedFiles.Read(seedPath, "");
                 }
                 catch (NightlyRefusal e) { throw new NightlyRefusal("restart-stopped-run-unrecognised: " + e.Message); }
                 var pin = PsValue.Str(PsValue.Prop(seed, "sourceSha"));
                 if (!string.Equals(pin, oldSha, StringComparison.OrdinalIgnoreCase))
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
-                var rows = Classify(seed, impact, carry, oldSha, terminal);
+                var rows = Classify(seed, impact, carry, oldSha);
                 if (runDirectory.Length > 0) foreach (var row in rows) row.Seconds = Duration(runDirectory, row.Suite, row.Chunk);
                 Write(output, outDir, seed, seedPath, impact, rows, oldSha, newSha);
                 return 0;
@@ -114,9 +117,16 @@ namespace Antiphon.Nightly
             }
         }
 
-        // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
-        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha,
-            Dictionary<string, (bool Failed, string Reason)> terminal)
+        // Restart decisions, first matching row wins. Directory exports and replay use the same seed fields.
+        // TRX                Timing (primary, else bound sibling) / summary            Carry       Verdict
+        // Failed method      any                                                      any         failed
+        // any                bound timeout or last failure in a closed summary        any         failed
+        // any                conflicting terminal identity                            any         unrun + reason
+        // Completed          no terminal verdict (missing/torn summary or no failure) any         own pass credit
+        // Incomplete/absent  no terminal verdict                                      matching    carry pass credit
+        // Incomplete/absent  no terminal verdict                                      absent      unrun
+        // Closure and attribution use the full summary regardless of member order. Impact turns pass credit into a rerun.
+        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
@@ -131,11 +141,12 @@ namespace Antiphon.Nightly
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
                 var key = row.Suite + "/" + row.Chunk;
-                if (failed.Contains(key)) row.Why = "failed";
-                else if (terminal.TryGetValue(key, out var disposition))
+                var terminal = PsValue.Str(PsValue.Prop(chunk, "restartVerdict"));
+                if (failed.Contains(key) || terminal == "failed") row.Why = "failed";
+                else if (terminal.Length > 0)
                 {
-                    row.Why = disposition.Failed ? "failed" : "unrun";
-                    if (!disposition.Failed) row.UnrunReason = disposition.Reason;
+                    row.Why = "unrun";
+                    row.UnrunReason = terminal;
                 }
                 else if (PsValue.IsTrue(PsValue.Prop(chunk, "completed")))
                 {
