@@ -190,7 +190,8 @@ public sealed class CapabilityScriptTests
     {
         using var fixture = new AdminCliFixture();
         var grant = Metadata("script-cap", fixture.Root);
-        using var revoke = LoopbackHttpStub.Start(($"/{Id}", grant), ($"/{Id}/revoke", grant));
+        var revoked = Metadata("script-cap", fixture.Root, revoked: true);
+        using var revoke = LoopbackHttpStub.Start(($"/{Id}", grant), ($"/{Id}/revoke", revoked));
         var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
         run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
         revoke.RequestHeaders.Count.ShouldBe(2);
@@ -198,7 +199,7 @@ public sealed class CapabilityScriptTests
         AssertRequest(revoke.RequestHeaders[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
         fixture.AssertSafeOutput(run);
 
-        using var lookup = LoopbackHttpStub.Start((Collection, ActiveGrant("script-cap", fixture.Root)), ($"/{Id}/revoke", grant));
+        using var lookup = LoopbackHttpStub.Start((Collection, ActiveGrant("script-cap", fixture.Root)), ($"/{Id}/revoke", revoked));
         var byName = await fixture.RunAsync(lookup, "revoke", "--name", "script-cap");
         byName.Exit.ShouldBe(0);
         var requests = lookup.RequestHeaders;
@@ -424,9 +425,147 @@ public sealed class CapabilityScriptTests
     }
 
     [Test]
+    [Arguments("active")]
+    [Arguments("future")]
+    [Arguments("past")]
+    [Arguments("before-creation")]
+    public void Revoke_requires_a_plausible_revocation_timestamp(string state)
+    {
+        using var fixture = new AdminCliFixture();
+        var grant = Metadata("script-cap", fixture.Root);
+        var response = JsonNode.Parse(grant)!.AsObject();
+        response["createdAt"] = "2026-09-02T00:00:00Z";
+        response["revokedAt"] = state switch
+        {
+            "future" => "9999-12-31T00:00:00Z",
+            "past" => "0001-01-01T00:00:00Z",
+            "before-creation" => "2026-09-01T00:00:00Z",
+            _ => null,
+        };
+        var http = new RecordingOperatorHttp(call => call.Method == "GET" ? new(200, grant) : new(200, response.ToJsonString()));
+        var run = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
+
+        fixture.AssertSafeOutput(run);
+        run.Exit.ShouldBe(1, "the CLI must refuse to confirm an unproven revocation");
+        run.Output.ShouldBeEmpty();
+        run.Error.ShouldContain("server did not report the grant revoked");
+        http.Calls.Count(call => call.Method == "POST").ShouldBe(1);
+    }
+
+    [Test]
+    public void Issue_refuses_a_returned_root_containing_the_bearer()
+    {
+        using var fixture = new AdminCliFixture();
+        var canary = NewCanary();
+        var http = new RecordingOperatorHttp(_ => new(201, Issued(canary, "script-cap", Path.Combine(fixture.Root, canary)))
+        {
+            Location = Collection + "/" + Id,
+        });
+        var writes = 0;
+        var run = Run(http, fixture.Store, fixture.OperatorPath, _ => { writes++; return [9]; },
+            "issue", "--name", "script-cap", "--roots", fixture.Root);
+
+        fixture.AssertSafeOutput(run, canary);
+        run.Exit.ShouldBe(1);
+        run.Output.ShouldBeEmpty();
+        writes.ShouldBe(0, "validate the issued roots before protecting the bearer");
+        File.Exists(Path.Combine(fixture.Store, "script-cap.dpapi")).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Issue_accepts_server_normalized_roots_but_prints_the_submitted_roots()
+    {
+        using var fixture = new AdminCliFixture();
+        const string submitted = "/srv/checkouts/./demo/../project";
+        const string normalized = "/srv/checkouts/project";
+        var canary = NewCanary();
+        var http = new RecordingOperatorHttp(_ => new(201, Issued(canary, "script-cap", normalized))
+        {
+            Location = Collection + "/" + Id,
+        });
+        var run = Run(http, fixture.Store, fixture.OperatorPath, _ => [9],
+            "issue", "--name", "script-cap", "--roots", submitted + "," + normalized);
+
+        fixture.AssertSafeOutput(run, canary);
+        run.Exit.ShouldBe(0);
+        run.Output.ShouldContain("Roots: " + submitted + ", " + normalized);
+        File.ReadAllBytes(Path.Combine(fixture.Store, "script-cap.dpapi")).ShouldBe(new byte[] { 9 });
+    }
+
+    [Test]
+    public void Rotate_refuses_a_non_hex_bearer_without_replacing_the_blob()
+    {
+        using var fixture = new AdminCliFixture();
+        var invalid = new string('g', 64);
+        var blob = Path.Combine(fixture.Store, "script-cap.dpapi");
+        File.WriteAllBytes(blob, [1, 2, 3]);
+        var http = new RecordingOperatorHttp(call => call.Method == "GET"
+            ? new(200, ActiveGrant("script-cap", fixture.Root)) : new(200, Issued(invalid, "script-cap", fixture.Root)));
+        var writes = 0;
+        var run = Run(http, fixture.Store, fixture.OperatorPath, _ => { writes++; return [9]; }, "rotate", "--name", "script-cap");
+
+        fixture.AssertSafeOutput(run, invalid);
+        run.Exit.ShouldBe(1, "only the issuer's 64 lowercase hex digits may replace the installed bearer");
+        writes.ShouldBe(0);
+        File.ReadAllBytes(blob).ShouldBe(new byte[] { 1, 2, 3 });
+    }
+
+    [Test]
+    public async Task Overlapping_rotations_install_the_newer_bearer()
+    {
+        using var fixture = new AdminCliFixture();
+        var older = NewCanary();
+        var newer = NewCanary();
+        var blob = Path.Combine(fixture.Store, "script-cap.dpapi");
+        File.WriteAllBytes(blob, [0]);
+        var olderSealing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newerLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseOlder = new ManualResetEventSlim();
+        var firstHttp = new RecordingOperatorHttp(call => call.Method == "GET"
+            ? new(200, ActiveGrant("script-cap", fixture.Root)) : new(200, Issued(older, "script-cap", fixture.Root)));
+        var secondHttp = new RecordingOperatorHttp(call =>
+        {
+            if (call.Method != "GET") return new(200, Issued(newer, "script-cap", fixture.Root));
+            newerLookup.TrySetResult();
+            return new(200, Metadata("script-cap", fixture.Root));
+        });
+        var first = Task.Run(() => Run(firstHttp, fixture.Store, fixture.OperatorPath, bytes =>
+        {
+            (Encoding.ASCII.GetString(bytes) == older).ShouldBeTrue("first protector must receive the older bearer");
+            olderSealing.TrySetResult();
+            releaseOlder.Wait(TimeSpan.FromSeconds(5)).ShouldBeTrue("test must release the older publication");
+            return [1];
+        }, "rotate", "--name", "script-cap"));
+        Task<BoardCommandRun.Result>? second = null;
+        try
+        {
+            await olderSealing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            second = Task.Run(() => Run(secondHttp, Path.Combine(fixture.Store, "."), fixture.OperatorPath, bytes =>
+            {
+                (Encoding.ASCII.GetString(bytes) == newer).ShouldBeTrue("second protector must receive the newer bearer");
+                return [2];
+            }, "rotate", "--id", Id));
+            await newerLookup.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1)));
+        }
+        finally
+        {
+            releaseOlder.Set();
+            await first;
+            if (second is not null) await second;
+        }
+
+        fixture.AssertSafeOutput(first.Result, older, newer);
+        fixture.AssertSafeOutput(second!.Result, older, newer);
+        first.Result.Exit.ShouldBe(0);
+        second.Result.Exit.ShouldBe(0);
+        File.ReadAllBytes(blob).ShouldBe(new byte[] { 2 }, "the newer bearer must remain installed");
+    }
+
+    [Test]
     public void Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused()
     {
-        var http = new RecordingOperatorHttp(_ => new(200, Metadata("gone", "/test")));
+        var http = new RecordingOperatorHttp(call => new(200, Metadata("gone", "/test", revoked: call.Method == "POST")));
         var revoke = Run(http, "unused", null, "revoke", "--id", Id);
         revoke.Exit.ShouldBe(0, revoke.Error);
         revoke.Output.Trim().ShouldBe("Revoked capability 'gone'");

@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Security;
 using Antiphon.SessionRunner.Contracts;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Exceptions;
 using Microsoft.Extensions.Configuration;
 
 namespace Antiphon.Tests.Infrastructure;
@@ -136,6 +137,60 @@ public class OperatorTokenFileTests
         RunnerHttpCredentials.IsLocalAbsolutePath("//localhost/antiphon-fixture/operator-token").ShouldBeFalse();
         RunnerHttpCredentials.IsLocalAbsolutePath(Path.Combine(Path.GetTempPath(), "operator-token")).ShouldBeTrue();
         (OperatorTokenFile.ReadExisting("operator-token") == null).ShouldBeTrue();
+    }
+
+    [Test]
+    public void Posix_startup_reuses_a_preexisting_owner_private_credential()
+    {
+        if (OperatingSystem.IsWindows())
+            throw new SkipTestException("Requires POSIX credential permissions.");
+
+        var directory = Directory.CreateTempSubdirectory("antiphon-operator-");
+        var path = Path.Combine(directory.FullName, "operator-token");
+        const string fake = "posix-fixture-credential";
+        try
+        {
+            using (var stream = OwnerPrivateCredentialFile.Create(path))
+                stream.Write(Encoding.ASCII.GetBytes(fake));
+            File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+            RunnerHttpCredentials.Matches(fake, RunnerHttpCredentials.Read(path)).ShouldBeTrue("read the existing owner-private credential");
+            RunnerHttpCredentials.Matches(fake, OperatorTokenFile.ReadOrCreate(path)).ShouldBeTrue("startup must reuse the existing credential");
+            directory.GetFiles().Length.ShouldBe(1);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void Windows_credential_reader_requires_a_fixed_local_volume()
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new SkipTestException("Requires Windows drive and file handles.");
+
+        var directory = Directory.CreateTempSubdirectory("antiphon-operator-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "operator-token");
+            new DriveInfo(Path.GetPathRoot(path)!).DriveType.ShouldBe(DriveType.Fixed);
+            const string fake = "windows-fixture-credential";
+            using (var stream = OwnerPrivateCredentialFile.Create(path))
+                stream.Write(Encoding.ASCII.GetBytes(fake));
+            RunnerHttpCredentials.Matches(fake, RunnerHttpCredentials.Read(path)).ShouldBeTrue("the private file on a fixed volume must be readable");
+
+            var present = DriveInfo.GetDrives().Select(drive => drive.Name[0]).ToHashSet();
+            var unused = Enumerable.Range('A', 26).Select(letter => (char)letter).First(letter => !present.Contains(letter));
+            var nonFixedRoot = $@"{unused}:\";
+            new DriveInfo(nonFixedRoot).DriveType.ShouldNotBe(DriveType.Fixed);
+            RunnerHttpCredentials.IsLocalAbsolutePath(Path.Combine(nonFixedRoot, "operator-token")).ShouldBeFalse("a drive letter alone does not prove fixed local storage");
+            (RunnerHttpCredentials.Read(@"\\localhost\fixture\operator-token") == null).ShouldBeTrue("UNC input is refused before opening");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Test]
