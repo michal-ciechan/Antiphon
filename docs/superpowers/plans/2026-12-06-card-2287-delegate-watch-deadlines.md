@@ -17,8 +17,8 @@ the timer's maximum interval.
   ordinary contention, and timeout output.
 - R-2. The watch endpoint preserves its four existing behaviors.
 - R-3. The lane category guard preserves the test classification invariant.
-- R-4. The fixture cleanup guard checks tracked test source for unsafe
-  cleanup and process custody patterns.
+- R-4. The fixture cleanup guard checks test source for unsafe Git fixture
+  cleanup.
 - R-5. Check the full base-to-tip evidence diff and a clean merge tree.
 - R-6. Check the SHA-bound OS declaration. Native Windows input and startup
   verification remains an rc obligation. The CLI uses the same runner and

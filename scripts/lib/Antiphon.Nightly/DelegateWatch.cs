@@ -26,6 +26,7 @@ namespace Antiphon.Nightly
         private const int MaxAttempts = 3;
         private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+        private static readonly TimeSpan MaxFileTimerInterval = TimeSpan.FromMilliseconds(int.MaxValue - 1);
         private static readonly Regex IdSeparators = new(@"[,\s]+", RegexOptions.CultureInvariant);
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         {
@@ -81,16 +82,12 @@ namespace Antiphon.Nightly
                     throw new NightlyUsageException("--state-file requires a path");
 
                 _statePath = stateOption == null ? DefaultStatePath() : ResolvePath(stateOption);
-                _files.Directory.CreateDirectory(_files.Path.GetDirectoryName(_statePath));
-                if (IsSpecialLock(_statePath + ".lock"))
-                    return Error(StateFailed, "state file and lock must be regular files: " + _statePath);
-                if (Expired) return Timeout();
-
                 // Keep a stable lock file so two watches cannot load the same checkpoint and race its replacement.
-                using var lease = _files.FileStream.New(_statePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                using var lease = RunFileOperation(token => Task.FromResult(OpenStateLock(token)), stream => stream.Dispose());
                 string content;
                 try { content = ReadInputFile(_statePath); }
                 catch (FileNotFoundException) { content = null; }
+                if (Expired) return Timeout();
                 if (content != null)
                 {
                     var state = JsonSerializer.Deserialize<SavedState>(content, Json);
@@ -185,17 +182,85 @@ namespace Antiphon.Nightly
             return ids.Select(id => Guid.TryParse(id, out var full) ? full.ToString("D") : id.ToLowerInvariant()).Distinct().ToArray();
         }
 
-        private string ReadInputFile(string path)
+        private string ReadInputFile(string path) => RunFileOperation(token => ReadOpenedInputAsync(path, token));
+
+        private FileSystemStream OpenStateLock(CancellationToken token)
         {
-            var remaining = _timeout - Elapsed;
-            if (remaining <= TimeSpan.Zero) throw new OperationCanceledException();
-            using var deadline = remaining is { TotalMilliseconds: <= uint.MaxValue - 1 } budget
-                ? new CancellationTokenSource(budget)
-                : null;
-            var token = deadline?.Token ?? CancellationToken.None;
-            // The operation owns the handle until it completes, including if the caller's deadline expires.
-            var read = deadline is null ? ReadOpenedInputAsync(path, token) : Task.Run(() => ReadOpenedInputAsync(path, token), token);
-            return read.WaitAsync(token).GetAwaiter().GetResult();
+            var path = _statePath + ".lock";
+            _files.Directory.CreateDirectory(_files.Path.GetDirectoryName(_statePath));
+            token.ThrowIfCancellationRequested();
+            if (IsSpecialLock(path)) throw new NonRegularInputException();
+            var factory = _files.FileStream;
+            token.ThrowIfCancellationRequested();
+            var lease = factory.New(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                RequireRegularHandle(((FileStream)lease).SafeFileHandle);
+                if (!lease.CanSeek) throw new NonRegularInputException();
+                return lease;
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
+        }
+
+        private T RunFileOperation<T>(Func<CancellationToken, Task<T>> start, Action<T> release = null)
+        {
+            if (_timeout == null) return start(CancellationToken.None).GetAwaiter().GetResult();
+
+            var cancellation = new CancellationTokenSource();
+            var token = cancellation.Token;
+            Task<T> operation = null;
+            var delivered = false;
+            try
+            {
+                while (true)
+                {
+                    var remaining = _timeout.Value - Elapsed;
+                    if (remaining <= TimeSpan.Zero) throw new OperationCanceledException();
+
+                    // Cap each timer interval while keeping the original watch deadline.
+                    using var wake = new CancellationTokenSource(
+                        remaining < MaxFileTimerInterval ? remaining : MaxFileTimerInterval, _host.Clock);
+                    if (Expired) throw new OperationCanceledException();
+                    operation ??= Task.Run(() => start(token), token);
+                    try
+                    {
+                        var result = operation.WaitAsync(wake.Token).GetAwaiter().GetResult();
+                        if (Expired) throw new OperationCanceledException();
+                        delivered = true;
+                        return result;
+                    }
+                    catch (OperationCanceledException ex) when (ex.CancellationToken == wake.Token)
+                    {
+                        // Recheck elapsed time before rearming; the timer may cover only part of the deadline.
+                    }
+                }
+            }
+            finally
+            {
+                if (delivered || operation == null)
+                    cancellation.Dispose();
+                else
+                    _ = FinishAbandonedFileOperationAsync(operation, cancellation, release);
+            }
+        }
+
+        private static async Task FinishAbandonedFileOperationAsync<T>(Task<T> operation, CancellationTokenSource cancellation,
+            Action<T> release)
+        {
+            using (cancellation)
+            {
+                // Native opens can outlive cancellation. The worker still owns its handle, and a
+                // successful late result must be disposed without holding up the watch.
+                try { await Task.WhenAll(operation, cancellation.CancelAsync()).ConfigureAwait(ConfigureAwaitOptions.ForceYielding); }
+                catch (Exception) { } // The watch already propagated the failure or timeout.
+                if (operation.IsCompletedSuccessfully)
+                    release?.Invoke(operation.Result);
+            }
         }
 
         private async Task<string> ReadOpenedInputAsync(string path, CancellationToken token)
@@ -204,9 +269,7 @@ namespace Antiphon.Nightly
             using var handle = OperatingSystem.IsLinux()
                 ? OpenLinuxInput(path)
                 : File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous);
-            if (OperatingSystem.IsWindows() && (GetFileType(handle) != WindowsDiskFile
-                || (File.GetAttributes(handle) & (FileAttributes.Directory | FileAttributes.Device)) != 0))
-                throw new NonRegularInputException();
+            RequireRegularHandle(handle);
             using var stream = new FileStream(handle, FileAccess.Read);
             if (!stream.CanSeek) throw new NonRegularInputException();
             using var reader = new StreamReader(stream);
@@ -217,7 +280,6 @@ namespace Antiphon.Nightly
         {
             const int nonBlocking = 0x800;
             const int closeOnExec = 0x80000;
-            const int emptyPath = 0x1000;
             var fd = Open(path, nonBlocking | closeOnExec);
             if (fd < 0)
             {
@@ -225,18 +287,22 @@ namespace Antiphon.Nightly
                 throw new IOException("cannot open input file");
             }
 
-            var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
-            try
+            return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+        }
+
+        private static void RequireRegularHandle(SafeFileHandle handle)
+        {
+            if (OperatingSystem.IsLinux())
             {
-                if (Statx(fd, "", emptyPath, LinuxTypeMask, out var stat) != 0)
-                    throw new IOException("cannot determine opened input file type");
+                const int emptyPath = 0x1000;
+                if (Statx(handle.DangerousGetHandle().ToInt32(), "", emptyPath, LinuxTypeMask, out var stat) != 0)
+                    throw new IOException("cannot determine opened file type");
                 if (!IsRegularLinuxFile(stat)) throw new NonRegularInputException();
-                return handle;
             }
-            catch
+            else if (OperatingSystem.IsWindows() && (GetFileType(handle) != WindowsDiskFile
+                || (File.GetAttributes(handle) & (FileAttributes.Directory | FileAttributes.Device)) != 0))
             {
-                handle.Dispose();
-                throw;
+                throw new NonRegularInputException();
             }
         }
 
