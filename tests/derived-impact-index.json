@@ -11448,9 +11448,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 766,
+      "classes": 767,
       "reason": "cap",
-      "owed": 741,
+      "owed": 742,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12208,9 +12208,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 765,
+      "classes": 766,
       "reason": "cap",
-      "owed": 740,
+      "owed": 741,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13305,9 +13305,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 765,
+      "classes": 766,
       "reason": "cap",
-      "owed": 740,
+      "owed": 741,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14109,9 +14109,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 766,
+      "classes": 767,
       "reason": "cap",
-      "owed": 741,
+      "owed": 742,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14869,9 +14869,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 765,
+      "classes": 766,
       "reason": "cap",
-      "owed": 740,
+      "owed": 741,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
