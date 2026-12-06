@@ -45,7 +45,7 @@ public class DeliverableBundleServiceTests
             `docs/features/001-kalshi-ref-data-downloader/04-test.md`.
             """;
 
-        await CreateService().TryBuildAsync(task, report, db: null, CancellationToken.None);
+        await CreateService().TryBuildAsync(task, report, store: null, CancellationToken.None);
 
         task.DeliverableBundleDir.ShouldNotBeNull();
         task.DeliverableBundleDir.ShouldBe(
@@ -93,7 +93,7 @@ public class DeliverableBundleServiceTests
             `docs/features/001-kalshi-ref-data-downloader/02-design.md`,
             `docs/features/001-kalshi-ref-data-downloader/03-api.md`,
             `docs/features/001-kalshi-ref-data-downloader/04-test.md`.
-            """, db: null, CancellationToken.None);
+            """, store: null, CancellationToken.None);
 
         task.DeliverableFileCount.ShouldBe(4);
         task.DeliverablePdfPath.ShouldBeNull();
@@ -117,7 +117,7 @@ public class DeliverableBundleServiceTests
         var task = NewTask(workspace.Path, AgentTaskRole.Docs, WorkspaceMode.Shared);
         var report = "`docs/features/one/ok.md` `docs/cards/CARD-0001.md` `.antiphon/note.md`";
 
-        await CreateService().TryBuildAsync(task, report, db: null, CancellationToken.None);
+        await CreateService().TryBuildAsync(task, report, store: null, CancellationToken.None);
 
         task.DeliverableFileCount.ShouldBe(1);
         File.Exists(Path.Combine(task.DeliverableBundleDir!, "ok.md")).ShouldBeTrue();
@@ -133,7 +133,7 @@ public class DeliverableBundleServiceTests
         var task = NewTask(workspace.Path, AgentTaskRole.Docs, WorkspaceMode.Shared);
         var report = string.Join(" ", names.Select(n => $"`docs/features/001-kalshi-ref-data-downloader/{n}`"));
 
-        await CreateService().TryBuildAsync(task, report, db: null, CancellationToken.None);
+        await CreateService().TryBuildAsync(task, report, store: null, CancellationToken.None);
 
         Directory.GetFiles(task.DeliverableBundleDir!, "*.md").ShouldBeEmpty();
         var zip = Directory.GetFiles(task.DeliverableBundleDir!, "*-sources.zip").ShouldHaveSingleItem();
@@ -195,7 +195,7 @@ public class DeliverableBundleServiceTests
         task.WorkingDirectory = working;
 
         await CreateService().TryBuildAsync(task,
-            "`docs/features/source.md`", db: null, CancellationToken.None);
+            "`docs/features/source.md`", store: null, CancellationToken.None);
 
         task.DeliverableFileCount.ShouldBe(1);
         var copy = DeliverableBundleService.ListAttachableFiles(task).ShouldHaveSingleItem();
@@ -235,7 +235,7 @@ public class DeliverableBundleServiceTests
         task.WorkingDirectory = working;
         await CreateService().TryBuildAsync(task,
             string.Join(' ', expected.Keys.Select(path => $"`{path}`")),
-            db: null, CancellationToken.None);
+            store: null, CancellationToken.None);
 
         task.DeliverableFileCount.ShouldBe(6);
         var zip = DeliverableBundleService.ListAttachableFiles(task).ShouldHaveSingleItem();
@@ -318,7 +318,7 @@ public class DeliverableBundleServiceTests
         var task = NewTask(repo.Path, AgentTaskRole.Code, WorkspaceMode.Worktree);
         task.WorktreeBaseSha = baseSha;
 
-        await CreateService().TryBuildAsync(task, "rewrote A.cs and a note.", db: null, CancellationToken.None);
+        await CreateService().TryBuildAsync(task, "rewrote A.cs and a note.", store: null, CancellationToken.None);
 
         task.DeliverableBundleDir.ShouldBeNull();
         task.DeliverableFileCount.ShouldBe(0);
@@ -334,7 +334,7 @@ public class DeliverableBundleServiceTests
         var task = NewTask(repo.Path, AgentTaskRole.Code, WorkspaceMode.Worktree);
         task.WorktreeBaseSha = baseSha;
 
-        await CreateService().TryBuildAsync(task, "docs only.", db: null, CancellationToken.None);
+        await CreateService().TryBuildAsync(task, "docs only.", store: null, CancellationToken.None);
 
         task.DeliverableBundleDir.ShouldNotBeNull();
         task.DeliverableFileCount.ShouldBe(1);
@@ -361,7 +361,7 @@ public class DeliverableBundleServiceTests
         task.WorktreeBranch = "feat/plan";
 
         await CreateService().TryBuildAsync(
-            task, "delivered `docs/superpowers/plans/plan.md`.", db: null, CancellationToken.None);
+            task, "delivered `docs/superpowers/plans/plan.md`.", store: null, CancellationToken.None);
 
         task.DeliverableBundleDir.ShouldNotBeNull();
         task.DeliverableFileCount.ShouldBe(1);
@@ -397,7 +397,7 @@ public class DeliverableBundleServiceTests
         task.WorktreeBranch = "feat/sources";
         await CreateService().TryBuildAsync(task,
             string.Join(' ', expected.Keys.Select(path => $"`{path}`")),
-            db: null, CancellationToken.None);
+            store: null, CancellationToken.None);
 
         task.DeliverableFileCount.ShouldBe(6);
         DeliverableBundleService.FormatNoteBit(task).ShouldBe("6 md, sources zip");
@@ -437,7 +437,7 @@ public class DeliverableBundleServiceTests
         };
 
         await CreateService(settings).TryBuildAsync(
-            task, "`docs/features/001-kalshi-ref-data-downloader/01-requirements.md`", db: null,
+            task, "`docs/features/001-kalshi-ref-data-downloader/01-requirements.md`", store: null,
             CancellationToken.None);
 
         task.DeliverableBundleDir.ShouldBeNull();
@@ -455,7 +455,7 @@ public class DeliverableBundleServiceTests
 
         await CreateService().TryBuildAsync(task,
             "`docs/features/001-kalshi-ref-data-downloader/01-requirements.md`",
-            db: null, CancellationToken.None);
+            store: null, CancellationToken.None);
 
         task.DeliverableBundleDir.ShouldBeNull();
         task.DeliverableFileCount.ShouldBe(0);

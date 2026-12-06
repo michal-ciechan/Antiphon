@@ -4018,7 +4018,7 @@ public sealed partial class AgentTaskReplyService
             var bundles = services.GetService<DeliverableBundleService>();
             if (bundles is null)
                 return;
-            await bundles.TryBuildAsync(task, report, db, ct);
+            await bundles.TryBuildAsync(task, report, new DeliverableBundleStore(db), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
