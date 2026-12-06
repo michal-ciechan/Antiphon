@@ -5,6 +5,7 @@ using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
@@ -94,6 +95,40 @@ public class ReviewEvalsTests
         ReviewEvals.ParseTrigger(ReviewEvals.Trigger("abc123def456", "core", "loop-abort")).ShouldBe(("abc123def456", "core", "loop-abort"));
         ReviewEvals.ParseTrigger("manual").ShouldBeNull();
         ReviewEvals.Trigger("abc123def456", "s", new string('x', ReviewEvals.MaxSuiteCaseLength - 2)).Length.ShouldBe(64);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Ceiling_budget_distinguishes_exact_spend_from_capped_spend_in_live_and_replay(bool saturated)
+    {
+        const decimal ceiling = 999_999_999_999.999999m;
+        var run = new ReviewRun { Id = Guid.NewGuid(), Status = ReviewRunStatus.AtGate, CostUsd = ceiling };
+        run.Nodes.Add(new ReviewNodeExecution
+        {
+            Warnings = saturated ? ["Review run cost reached the storage limit; the total was capped."] : null,
+        });
+        var budget = new ReviewEvalCase { Expect = new() { MaxCostUsd = ceiling } };
+        var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0m);
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var artifacts = new FileReviewArtifactStore(Options.Create(new ReviewArtifactSettings { Path = root.FullName }),
+                TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
+            var location = new ReviewArtifactLocation(run.Id, Guid.NewGuid(), 1, DateTime.UtcNow);
+            var ct = CancellationToken.None;
+            await ReviewEvalArtifactReplay.SaveAsync(artifacts, location, state, exclude: false, ct);
+            var restored = (await ReviewEvalArtifactReplay.LoadAsync(artifacts, location, exclude: false, ct)).ShouldNotBeNull();
+
+            var live = ReviewEvals.Score(budget, state);
+            var replay = ReviewEvals.Score(budget, restored);
+            (live.CostUsd, replay.CostUsd).ShouldBe((ceiling, ceiling));
+            (live.Passed, replay.Passed).ShouldBe((!saturated, !saturated), "live and retained scores must agree about overflow");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Test]

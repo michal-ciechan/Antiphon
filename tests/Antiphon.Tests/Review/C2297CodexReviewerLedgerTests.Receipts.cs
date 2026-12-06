@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Net;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Cache;
@@ -9,6 +10,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Review;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -31,7 +33,12 @@ public sealed partial class C2297CodexReviewerLedgerTests
     private const decimal StorageLimit = 999_999_999_999.999999m;
 
     [Test]
-    public Task Shutdown_at_receipt_lock_resumes_with_both_charges_once() =>
+    public Task Shutdown_at_receipt_lock_resumes_with_both_charges_once() => ShutdownDuringReceiptAsync(atCommit: false);
+
+    [Test]
+    public Task Shutdown_at_receipt_commit_resumes_with_both_charges_once() => ShutdownDuringReceiptAsync(atCommit: true);
+
+    private static Task ShutdownDuringReceiptAsync(bool atCommit) =>
         WithReceiptFixtureAsync(async (fixture, ct) =>
         {
             var id = await fixture.SeedAsync(ct, executor: true);
@@ -45,11 +52,16 @@ public sealed partial class C2297CodexReviewerLedgerTests
             using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
             fixture.OnCompletion = (_, _) =>
             {
-                fixture.ReceiptLock.BeforeLock = shutdown.Cancel;
+                if (atCommit)
+                    fixture.ReceiptCommit.BeforeCommit = shutdown.Cancel;
+                else
+                    fixture.ReceiptLock.BeforeLock = shutdown.Cancel;
                 return Task.CompletedTask;
             };
             await Should.ThrowAsync<OperationCanceledException>(() => fixture.Executor.RunPendingAsync(shutdown.Token));
-            shutdown.IsCancellationRequested.ShouldBeTrue("shutdown must occur while acquiring the receipt's write lock");
+            shutdown.IsCancellationRequested.ShouldBeTrue(atCommit
+                ? "shutdown must occur while committing the receipt"
+                : "shutdown must occur while acquiring the receipt's write lock");
             var released = await fixture.ReadAsync(id, ct);
             (released.Status, released.Nodes.Single(node => node.NodeId == FanOut.Id).Status)
                 .ShouldBe((ReviewRunStatus.Queued, ReviewNodeStatus.Pending), "the executor must run its recovery save");
@@ -138,9 +150,68 @@ public sealed partial class C2297CodexReviewerLedgerTests
             run.CostUsd.ShouldBe(StorageLimit);
             paid.Warnings.ShouldNotBeNull().ShouldContain(ReviewCostClampWarning);
             fixture.Log.Warnings.ShouldContain(warning => warning.Contains(ReviewCostClampWarning, StringComparison.Ordinal));
+            ReviewEvals.Score(Budget(StorageLimit), ReviewEvalArtifactReplay.Project(run, [], [], [], 0m))
+                .Checks.ShouldHaveSingleItem().Passed.ShouldBeFalse();
         }, boundary: true);
 
+    [Test]
+    [Arguments("-0.000001")]
+    [Arguments("NaN")]
+    [Arguments("Infinity")]
+    [Arguments("-Infinity")]
+    public Task Invalid_provider_charge_preserves_prior_spend_and_budget_verdict(string charge) =>
+        WithReceiptFixtureAsync(async (fixture, ct) =>
+        {
+            fixture.Paid.Charges = [charge];
+            var id = await fixture.SeedAsync(ct, executor: true, paidNode: true);
+            (await fixture.Executor.RunPendingAsync(ct)).ShouldBe(1);
+            await fixture.WaitForAttemptAsync(id, 1, ct);
+            (await fixture.Executor.RunPendingAsync(ct)).ShouldBe(1);
+            await fixture.WaitForAttemptAsync(id, 2, ct);
+            await fixture.Db.ReviewRuns.Where(run => run.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(run => run.CostUsd, run => run.CostUsd + ConcurrentSpend), ct);
+            (await fixture.Executor.RunPendingAsync(ct)).ShouldBe(1);
+
+            var run = await fixture.ReadAsync(id, ct);
+            var paid = run.Nodes.Single(node => node.NodeId == PaidNode);
+            run.Status.ShouldBe(ReviewRunStatus.AtGate);
+            fixture.Paid.Calls.ShouldBe(1);
+            run.CostUsd.ShouldBe(0.045761m, "an invalid provider charge cannot change previously recorded spend");
+            ReviewEvals.Score(Budget(0.045760m), ReviewEvalArtifactReplay.Project(run, [], [], [], 0m))
+                .Checks.ShouldHaveSingleItem().Passed.ShouldBeFalse();
+            paid.CostUsd.ShouldBe(0m);
+            paid.Warnings.ShouldNotBeNull().ShouldContain(InvalidChargeWarning);
+            paid.Warnings.ShouldNotContain(ReviewCostClampWarning);
+            fixture.Log.Warnings.ShouldContain(warning => warning.Contains(InvalidChargeWarning, StringComparison.Ordinal));
+        }, malformedFirst: true);
+
+    [Test]
+    public Task Paid_prompt_fallback_caps_the_node_and_preserves_both_calls() =>
+        WithReceiptFixtureAsync(async (fixture, ct) =>
+        {
+            fixture.Paid.Charges = ["500000000000", "500000000000"];
+            var id = await fixture.SeedAsync(ct, executor: true, paidNode: true);
+            (await fixture.Executor.RunPendingAsync(ct)).ShouldBe(1);
+            await fixture.WaitForAttemptAsync(id, 1, ct);
+            (await fixture.Executor.RunPendingAsync(ct)).ShouldBe(1);
+
+            var run = await fixture.ReadAsync(id, ct);
+            run.Status.ShouldBe(ReviewRunStatus.AtGate);
+            var paid = run.Nodes.Single(node => node.NodeId == PaidNode);
+            (paid.Status, paid.CostUsd, run.CostUsd).ShouldBe((ReviewNodeStatus.Succeeded, StorageLimit, StorageLimit));
+            var attempts = ReviewWalk.Output<PromptOutput>(paid).ShouldNotBeNull().Attempts;
+            attempts.Select(attempt => attempt.Outcome).ShouldBe(["SchemaFailure", "ok"]);
+            attempts.Select(attempt => attempt.CostUsd).ShouldBe([500_000_000_000m, 500_000_000_000m]);
+            paid.Warnings.ShouldNotBeNull().ShouldContain(NodeCostClampWarning);
+            paid.Warnings.ShouldContain(ReviewCostClampWarning);
+            fixture.Log.Warnings.ShouldContain(warning => warning.Contains(NodeCostClampWarning, StringComparison.Ordinal));
+        });
+
+    private static ReviewEvalCase Budget(decimal limit) => new() { Expect = new() { MaxCostUsd = limit } };
+
     private const string ReviewCostClampWarning = "Review run cost reached the storage limit; the total was capped.";
+    private const string NodeCostClampWarning = "Review node cost reached the storage limit; the total was capped.";
+    private const string InvalidChargeWarning = "Invalid review cost was ignored.";
 
     private static async Task WithReceiptFixtureAsync(Func<ReceiptFixture, CancellationToken, Task> test,
         bool malformedFirst = false, bool unpriced = false, bool boundary = false)
@@ -165,11 +236,13 @@ public sealed partial class C2297CodexReviewerLedgerTests
         private readonly CliReviewAgentRunner _runner;
         private readonly ServiceProvider _services;
         private readonly ScriptedPr _pr;
+        private readonly HttpClient _completionHttp;
         private int _invocations;
         private int _retryRequests;
 
         public AppDbContext Db { get; }
         public CancelAtReceiptLock ReceiptLock { get; } = new();
+        public CancelAtReceiptCommit ReceiptCommit { get; } = new();
         public RecordingCli Cli { get; }
         public PaidCompletion Paid { get; } = new();
         public ReviewTestLog Log { get; } = new();
@@ -181,7 +254,7 @@ public sealed partial class C2297CodexReviewerLedgerTests
 
         public ReceiptFixture(string connectionString, string root, bool malformedFirst, bool unpriced, bool boundary)
         {
-            _dbOptions = TestDbFixture.CreateDbContextOptions(connectionString, ReceiptLock);
+            _dbOptions = TestDbFixture.CreateDbContextOptions(connectionString, ReceiptLock, ReceiptCommit);
             Db = new AppDbContext(_dbOptions);
             var host = new ScriptedCodeHost();
             _pr = host.Open(57, "Fixture change", "fixture-author", new string('a', 40), new string('b', 40), [], "");
@@ -198,9 +271,17 @@ public sealed partial class C2297CodexReviewerLedgerTests
             var decisions = Options.Create(new ReviewDecisionSettings());
             var completions = Options.Create(new ReviewCompletionSettings
             {
-                Providers = { ["scripted"] = new ReviewCompletionProvider { Dialect = "paid-fixture", Model = Model } },
-                Chains = { [Chain] = [new ReviewDecisionChainEntry { Provider = "scripted" }] },
+                Providers =
+                {
+                    ["scripted"] = new ReviewCompletionProvider
+                    {
+                        Dialect = ReviewCompletionDialects.OpenAiChat, Model = Model,
+                        BaseUrl = "https://completion.example", ApiKey = "fixture", InputPricePerMillionUsd = 1m,
+                    },
+                },
+                Chains = { [Chain] = [new ReviewDecisionChainEntry { Provider = "scripted" }, new ReviewDecisionChainEntry { Provider = "scripted" }] },
             });
+            _completionHttp = new HttpClient(Paid);
             _services = new ServiceCollection()
                 .AddLogging(logging => logging.AddProvider(Log))
                 .AddScoped(_ => new AppDbContext(_dbOptions))
@@ -218,7 +299,8 @@ public sealed partial class C2297CodexReviewerLedgerTests
                 .AddSingleton<ReviewWorkflowService>()
                 .AddSingleton<ReviewWorkflowExecutor>()
                 .AddSingleton<ReviewExecutorSignal>()
-                .AddSingleton(new CompletionChain([Paid], completions, NullLogger<CompletionChain>.Instance))
+                .AddSingleton(new CompletionChain([new OpenAiChatCompletionModel(_completionHttp, completions)], completions,
+                    NullLogger<CompletionChain>.Instance))
                 .AddSingleton(new ReviewModelCachePruneGate())
                 .AddSingleton(Options.Create(new ReviewModelCacheSettings { Mode = ReviewModelCacheModes.Always }))
                 .AddSingleton<IClaudeCliVersionProbe, CodexVersionProbe>()
@@ -303,6 +385,7 @@ public sealed partial class C2297CodexReviewerLedgerTests
             await _services.DisposeAsync();
             await _runner.DisposeAsync();
             await Db.DisposeAsync();
+            _completionHttp.Dispose();
         }
 
         private sealed class ObservedRunner(ReceiptFixture fixture) : IReviewAgentRunner
@@ -342,17 +425,37 @@ public sealed partial class C2297CodexReviewerLedgerTests
         }
     }
 
-    private sealed class PaidCompletion : ICompletionModel
+    private sealed class CancelAtReceiptCommit : DbTransactionInterceptor
+    {
+        public Action? BeforeCommit { get; set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            var cancel = BeforeCommit;
+            BeforeCommit = null;
+            cancel?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class PaidCompletion : HttpMessageHandler
     {
         public int Calls { get; private set; }
+        public string[] Charges { get; set; } = ["0.000001"];
 
-        public bool Serves(string dialect) => dialect == "paid-fixture";
-
-        public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Calls++;
-            return Task.FromResult(new CompletionResult("""{"summary":"Review finished."}""", new DecisionUsage(1, 1), 0.000001m,
-                "actual", new DecisionServedBy(options.ProviderId, nameof(ReviewTransport.OneShot), options.Model)));
+            var charge = Charges[Calls++];
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(Calls == Charges.Length
+                    ? """{"choices":[{"message":{"content":"{\"summary\":\"Review finished.\"}"}}],"usage":{"prompt_tokens":1}}"""
+                    : """{"choices":[{"message":{"content":"Wrong shape"}}],"usage":{"prompt_tokens":1}}"""),
+            };
+            response.Headers.TryAddWithoutValidation(OpenAiChatCompletionModel.CostHeader, charge).ShouldBeTrue();
+            return Task.FromResult(response);
         }
     }
 }

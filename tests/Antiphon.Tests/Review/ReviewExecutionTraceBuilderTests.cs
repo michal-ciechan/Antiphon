@@ -137,6 +137,50 @@ public sealed class ReviewExecutionTraceBuilderTests
     }
 
     [Test]
+    public async Task Empty_rate_table_attempt_reads_like_the_historical_header_with_an_explicit_basis()
+    {
+        var (run, node) = SampleRun();
+        var location = ReviewArtifactLocation.For(run, node);
+        const string answer = "Fixture answer.\nSecond line.";
+        const string model = "gpt-6.2-sol";
+        var historical = OneShotOutputHeader.Parse(
+            "Provider: codex-cli\nTransport: OneShot\nModel: gpt-6.2-sol\nCLI: codex 0.172.0\nDuration: 1 ms\n"
+            + "Exit code: 0\nTokens: 17343 in, 6 out\nReported cost USD: 0\nStatus: completed\nError: \n\n"
+            + $"Stderr:\n\n\nParsed answer:\n{answer}").ShouldNotBeNull();
+
+        var root = Directory.CreateTempSubdirectory("antiphon-c2297-unpriced-trace-");
+        try
+        {
+            var store = new FileReviewArtifactStore(Options.Create(new ReviewArtifactSettings { Path = root.FullName }),
+                TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
+            var settings = Options.Create(new ReviewAgentSettings
+            {
+                Cli = { Profiles = { ["codex"] = new() { DefaultModel = model } } },
+            });
+            var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request, CodexAnswer(answer,
+                """{"input_tokens":17343,"cached_input_tokens":14208,"output_tokens":6}"""))));
+            await using var runner = new CliReviewAgentRunner(cli, new RecordingCheckout(), settings,
+                TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root.FullName, store);
+            var request = new ReviewAgentRequest(run.Id, 1, 1, "security", "Fixture pack", "hash", [],
+                "acme/widgets", 57, new string('a', 40), 1, CliProfile: "codex", ArtifactLocation: location);
+            var started = await runner.RunAsync(request, CancellationToken.None);
+            await runner.Completion(started.Handle.ShouldNotBeNull()).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6));
+            var output = (await store.ReadAsync(location, 1, "output", CancellationToken.None)).ShouldNotBeNull();
+            output.ShouldContain("Recorded cost USD: 0\nCost basis: unpriced");
+            var current = OneShotOutputHeader.Parse(output).ShouldNotBeNull();
+            (historical.HasHeader, current.HasHeader).ShouldBe((true, true));
+            (historical.CostUsd, current.CostUsd).ShouldBe((0d, 0d));
+            (historical.CostBasis, current.CostBasis).ShouldBe((null, "unpriced"));
+            (historical.Answer, current.Answer).ShouldBe((answer, answer));
+            (current.Model, current.InputTokens, current.OutputTokens).ShouldBe((model, 17343L, 6L));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public void Content_on_adds_the_redacted_prompt_answer_and_stderr()
     {
         var (run, node) = SampleRun();
