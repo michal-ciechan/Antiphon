@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -79,15 +80,76 @@ public sealed class RetirementCoordinatorDrainTests
         child.WaitedForExit.ShouldBeTrue();
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void Follow_up_read_cannot_erase_an_overdue_pipe(bool stdoutReady)
+    {
+        var (exit, receipt, child) = CoordinateAtDeadline(1, child =>
+        {
+            var ready = stdoutReady ? child.Output : child.Error;
+            var pending = stdoutReady ? child.Error : child.Output;
+            QueueTwoChunks(ready);
+            ready.OnFollowUpRead = pending.Complete;
+        });
+
+        exit.ShouldBe(2, receipt);
+        receipt.ShouldBe(Receipt(2, C1609Coordinator.Site, "drain"));
+        (stdoutReady ? child.Output : child.Error).Reads.ShouldBe(2);
+        child.WaitedForExit.ShouldBeFalse();
+    }
+
+    [Test]
+    public void Eof_at_the_deadline_wins_with_two_buffered_chunks_on_the_other_pipe()
+    {
+        var (exit, receipt, child) = CoordinateAtDeadline(0, child =>
+        {
+            QueueTwoChunks(child.Error);
+            child.Output.Complete();
+        });
+
+        exit.ShouldBe(0, receipt);
+        receipt.ShouldBe(Receipt(0));
+        child.Error.Reads.ShouldBe(3);
+        child.WaitedForExit.ShouldBeTrue();
+    }
+
+    [Test]
+    public void Buffered_proof_request_from_exited_peer_starts_no_proof_processes()
+    {
+        var child = new ExitedChild(0);
+        using var world = new C590BridgeWorld { CoordinatorProcess = child };
+        Directory.CreateDirectory(world.Remote);
+        File.WriteAllText(Path.Combine(world.Remote, "c590-result.json"), """{"accepted":true}""");
+        File.WriteAllText(Path.Combine(world.Remote, "private-origins.txt"), "");
+        world.Rules(new JsonArray(new JsonObject
+        {
+            ["name"] = "scp",
+            ["copyFrom"] = world.Remote,
+        }));
+        child.Output.Write($"C1609_PROOF_REQUEST {new string('1', 32)} {new string('2', 32)} initial none {new string('3', 64)}\n");
+        child.Output.Complete();
+        child.Error.Complete();
+
+        var (exit, receipt) = Coordinate(world, new FakeTimeProvider(), () => throw new InvalidOperationException("Both pipes are ready."));
+
+        (world.Names().Length - 1).ShouldBe(0, "only the coordinator SSH child should start");
+        exit.ShouldBe(2, receipt);
+        receipt.ShouldBe(Receipt(2, C1609Coordinator.Site, "controller-eof"));
+    }
+
+    private static void QueueTwoChunks(ObservedPipe pipe)
+    {
+        // Fill the first 4096-character read and leave data buffered for its follow-up.
+        pipe.Write(new string('x', 4095) + "\nsecond chunk\n");
+        pipe.Complete();
+    }
+
     private static (int Exit, string Receipt, ExitedChild Child) CoordinateAtDeadline(int lateByMs, Action<ExitedChild> closePipes, int childExit = 0)
     {
         var child = new ExitedChild(childExit);
         using var world = new C590BridgeWorld { CoordinatorProcess = child };
-        using var output = new StringWriter();
-        using var error = new StringWriter();
         var clock = new FakeTimeProvider();
-        var receiptPath = Path.Combine(world.Root, "remote-output.txt");
-        var session = new C590Bridge.Session(world.Checkout, world.Host(output, error), new FileSystem(), world.Seams(), false);
         var polls = 0;
 
         void Poll()
@@ -106,8 +168,18 @@ public sealed class RetirementCoordinatorDrainTests
             }
         }
 
-        var exit = session.Coordinate("true", world.Root, "c727aabbccddee00", "", "", receiptPath, clock, Poll);
-        return (exit, File.ReadAllText(receiptPath), child);
+        var (exit, receipt) = Coordinate(world, clock, Poll);
+        return (exit, receipt, child);
+    }
+
+    private static (int Exit, string Receipt) Coordinate(C590BridgeWorld world, FakeTimeProvider clock, Action poll)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var receiptPath = Path.Combine(world.Root, "remote-output.txt");
+        var session = new C590Bridge.Session(world.Checkout, world.Host(output, error), new FileSystem(), world.Seams(), false);
+        var exit = session.Coordinate("true", world.Root, "c727aabbccddee00", "c1008" + new string('4', 32), "", receiptPath, clock, poll);
+        return (exit, File.ReadAllText(receiptPath));
     }
 
     private static string Receipt(int exit, string site = "", string reason = "") =>
@@ -140,6 +212,7 @@ public sealed class RetirementCoordinatorDrainTests
 
         public int Reads { get; private set; }
         public Task<int>? PendingRead { get; private set; }
+        public Action? OnFollowUpRead { get; set; }
 
         public void Write(string text) => _pipe.Write(text);
         public void Complete() => _pipe.Complete();
@@ -147,7 +220,9 @@ public sealed class RetirementCoordinatorDrainTests
         public override Task<int> ReadAsync(char[] buffer, int index, int count)
         {
             Reads++;
-            return PendingRead = _pipe.ReadAsync(buffer, index, count);
+            PendingRead = _pipe.ReadAsync(buffer, index, count);
+            if (Reads == 2) OnFollowUpRead?.Invoke();
+            return PendingRead;
         }
     }
 }
