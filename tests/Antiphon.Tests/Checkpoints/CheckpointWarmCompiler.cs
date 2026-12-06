@@ -226,7 +226,9 @@ internal static class CheckpointWarmCompiler
                 {
                     candidate = Process.GetProcessById((int)entry.ProcessId);
                     _ = candidate.Handle;
-                    if (candidate.StartTime >= buildStart && !candidate.HasExited)
+                    // Re-check the name on the pinned handle: the snapshot's PID could have been reused.
+                    if (candidate.StartTime >= buildStart && !candidate.HasExited
+                        && candidate.ProcessName.Equals("VBCSCompiler", StringComparison.OrdinalIgnoreCase))
                     {
                         var pinned = candidate;
                         candidate = null;
