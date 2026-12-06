@@ -61,6 +61,25 @@ public class AbfConformanceTests
         }
     }
 
+    [Test]
+    [Arguments("2")]
+    [Arguments("99999999999")]
+    [Arguments("-1")]
+    public async Task A_declared_unsupported_major_is_never_repaired_as_headerless(string major)
+    {
+        var document = AbfParser.Parse($"""
+            @abf 1 decision-response/{major}.0
+            === response verify-1
+            === answer facts_c1
+            value: 0.1
+            === end
+            """, AbfParseOptions.Expecting("decision-response/1.0", AbfMode.Tolerant));
+
+        document.RecordsOf("answer").ShouldBeEmpty();
+        document.Diagnostics.Select(d => d.Code).ShouldContain(AbfCodes.UnsupportedVersion);
+        await Task.CompletedTask;
+    }
+
     private static AbfDocument Parse(string name, string input, string expect, AbfMode mode)
     {
         var options = AbfParseOptions.Expecting(expect, mode);

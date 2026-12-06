@@ -150,6 +150,45 @@ public class ReviewVerifyUnitsTests
         AssertCacheKeyParity(world, invocation);
     }
 
+    [Test]
+    [Arguments("2")]
+    [Arguments("99999999999")]
+    [Arguments("-1")]
+    public async Task Unsupported_document_major_cannot_drop_a_finding(string major)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: ["cheap", "strong"]);
+        var unsupported = Readable.Replace("decision-response/1.0", $"decision-response/{major}.0");
+        var kept = Readable.Replace("value: 0.1", "value: 0.9");
+        var invocations = ScriptVerifier(world, unsupported, kept);
+
+        var result = await RunVerifierWitnessAsync(world);
+
+        result.Output.ShouldBeOfType<VerifyOutput>().Decisions!.Single().Outcome.ShouldBe("kept");
+        invocations.Select(call => call.Options.ProviderId).ShouldBe(["cheap", "strong"]);
+        AssertVerifierAccounting(result, "strong", "ok");
+    }
+
+    [Test]
+    public async Task Exhausted_verifier_keeps_scorer_spend_in_order_without_borrowing_identity()
+    {
+        var decisions = new ScriptedDecisions().Yes("unit_0", 0.95).Yes("unit_1", 0.1).Yes("unit_2", 0.5).Yes("unit_3", 0.8);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, decisions: decisions,
+            scorers: [new() { Kind = ReviewContextScorerKind.DecisionModel }], verifierChain: ["cheap", "strong"]);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Host.FileContents[("head", "Caller.cs")] = "Fallback evidence";
+        ScriptVerifier(world, Prose, TruncatedFacts);
+
+        var result = await RunVerifierWitnessAsync(world);
+
+        result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull()
+            .ShouldHaveSingleItem().Scorer.ShouldBe("decision-model:context-relevance");
+        var usage = result.Usage.ShouldNotBeNull();
+        (usage.Provider, usage.Model, usage.Transport).ShouldBe(((string?)null, (string?)null, (ReviewTransport?)null));
+        NodeDecisionFields.ReadCalls(VerifierReceipt(result)).Calls.Select(call => call.Provider)
+            .ShouldBe(["fake", "cheap", "strong"]);
+        usage.CostUsd.ShouldBe(0.0076m);
+    }
+
     private static async Task<NodeResult> RunVerifierWitnessAsync(VerifyWorld world, bool secondFinding = false)
     {
         var culture = CultureInfo.CurrentCulture;

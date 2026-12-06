@@ -412,6 +412,39 @@ public class CompletionModelTests
     }
 
     [Test]
+    [Arguments("", "stop")]
+    [Arguments("truncated", "length")]
+    public async Task Billed_chat_schema_failure_keeps_usage_and_cost_in_the_fallback_chain(string text, string finish)
+    {
+        using var http = new HttpClient(new Handler(_ =>
+        {
+            var response = Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+            {
+                model = "billed-model",
+                choices = new[] { new { message = new { content = text }, finish_reason = finish } },
+                usage = new { prompt_tokens = 1200, completion_tokens = 80 },
+            }));
+            response.Headers.Add(OpenAiChatCompletionModel.CostHeader, "0.0042");
+            return response;
+        }));
+        var settings = Settings(s =>
+        {
+            s.Providers["primary"] = LiteLlm();
+            s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.Delegation };
+            s.Chains["billed"] = [new() { Provider = "primary" }, new() { Provider = "fallback", Transport = "Seat" }];
+        });
+        var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings)], settings, NullLogger<CompletionChain>.Instance);
+
+        var ex = await Should.ThrowAsync<DecisionChainException>(() => chain.CompleteAsync("billed", Request, CancellationToken.None));
+
+        ex.Calls.Sum(call => call.CostUsd).ShouldBe(0.0042m);
+        var paid = ex.Calls[0];
+        (paid.Outcome, paid.InputTokens, paid.OutputTokens, paid.CostBasis, paid.ResolvedModel)
+            .ShouldBe(("SchemaFailure", 1200L, 80L, "actual", "billed-model"));
+        ex.Calls[1].Provider.ShouldBe("fallback");
+    }
+
+    [Test]
     public async Task A_delegate_seat_answers_in_a_read_only_low_task_and_is_cancelled_at_its_deadline()
     {
         var gateway = new ReviewDelegationRunnerApiTests.ScriptedTaskGateway();
