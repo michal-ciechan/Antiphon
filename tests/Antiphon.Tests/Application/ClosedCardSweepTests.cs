@@ -131,7 +131,8 @@ public sealed class ClosedCardSweepTests
         public AppDbContext Connect() => Connect(_schema);
 
         public CardTaskSettlement Settlement(AppDbContext db, IDelegateSessionStopper stopper) => new(
-            db,
+            new CardTaskSettlementStore(db),
+            new EfUnitOfWork(db),
             new AgentTaskService(
                 db,
                 new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),

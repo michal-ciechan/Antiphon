@@ -877,6 +877,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IEntityArchiveStore, EntityArchiveStore>();
         builder.Services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         builder.Services.AddScoped<BoardService>();
+        builder.Services.AddScoped<ICardTaskSettlementStore, CardTaskSettlementStore>();
         builder.Services.AddScoped<CardTaskSettlement>();
         builder.Services.AddScoped<CardService>();
         builder.Services.AddScoped<ICardStore, CardStore>();
