@@ -156,7 +156,7 @@ public class StandingBootStatementBudgetTests
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(f.ConnectionString, direct)))
         {
             var result = await StandingBootAttentionProjection.ProjectAsync(
-                db, new DelegationSettings(), f.Clock.GetUtcNow().UtcDateTime, NullLogger.Instance, CancellationToken.None);
+                new StandingBootAttentionStore(db), new BootReplyStore(db), new DelegationSettings(), f.Clock.GetUtcNow().UtcDateTime, NullLogger.Instance, CancellationToken.None);
             projected = result.Items.Select(i => i.SessionId!.Value).ToList();
         }
 

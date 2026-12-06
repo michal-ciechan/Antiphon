@@ -967,7 +967,8 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         var retainAllStanding = false;
         try
         {
-            protectedKeys = await StandingBootAttentionProjection.CurrentEpisodeKeysAsync(_db, ct);
+            protectedKeys = await StandingBootAttentionProjection.CurrentEpisodeKeysAsync(
+                new StandingBootAttentionStore(_db), new BootReplyStore(_db), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

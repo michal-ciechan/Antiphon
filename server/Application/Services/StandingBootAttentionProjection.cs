@@ -1,10 +1,8 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -37,9 +35,6 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 internal static class StandingBootAttentionProjection
 {
-    private static readonly AgentTaskStatus[] OpenTaskStatuses =
-        [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
-
     /// <param name="Items">One <see cref="AttentionKind.LivenessProbeFailed"/> row per current episode.</param>
     /// <param name="Covered">
     /// Every live session an AlwaysOn agent points at, whether or not a stage is due. Legacy
@@ -59,15 +54,12 @@ internal static class StandingBootAttentionProjection
     }
 
     internal static async Task<Result> ProjectAsync(
-        AppDbContext db, DelegationSettings delegation, DateTime now, ILogger logger, CancellationToken ct)
+        IStandingBootAttentionStore store, IBootReplyStore bootReplies, DelegationSettings delegation, DateTime now,
+        ILogger logger, CancellationToken ct)
     {
         // Every agent sharing a persistent pointer with an AlwaysOn agent, so the owner shape (count,
         // AlwaysOn, conflict) is read exactly as the sweep reads it. One read.
-        var pointers = await db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId != null
-                && db.Agents.Any(b => b.AlwaysOn && b.PersistentSessionId == a.PersistentSessionId))
-            .Select(a => new { a.Id, a.Name, a.AlwaysOn, a.PersistentSessionId })
-            .ToListAsync(ct);
+        var pointers = await store.ListStandingPointersAsync(ct);
         if (pointers.Count == 0)
             return Result.Empty;
 
@@ -85,21 +77,12 @@ internal static class StandingBootAttentionProjection
             return Result.Empty;
 
         var ids = owners.Keys.ToList();
-        var sessions = await db.AgentSessions.AsNoTracking()
-            .Where(s => ids.Contains(s.Id) && StandingBootWatchObservation.LiveStatuses.Contains(s.Status))
-            .ToListAsync(ct);
+        var sessions = await store.ListLiveSessionsAsync(ids, ct);
         if (sessions.Count == 0)
             return Result.Empty;
 
         var liveIds = sessions.Select(s => s.Id).ToList();
-        var taskOwned = (await db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentSessionId != null
-                    && liveIds.Contains(t.AgentSessionId.Value)
-                    && OpenTaskStatuses.Contains(t.Status))
-                .Select(t => t.AgentSessionId!.Value)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        var taskOwned = (await store.ListOpenTaskSessionIdsAsync(liveIds, ct)).ToHashSet();
 
         // Optional history: a failed read cannot abort the feed. Every episode is then projected as
         // if it had no receipt, from the clock stage alone; after a clock rollback below the boot due
@@ -108,15 +91,8 @@ internal static class StandingBootAttentionProjection
         ILookup<Guid, (Guid Id, Guid SessionId, string FailureReason)> receipts;
         try
         {
-            receipts = (await db.AgentIncidents.AsNoTracking()
-                    .Where(i => i.SessionId != null
-                        && liveIds.Contains(i.SessionId.Value)
-                        && i.Kind == AgentIncidentKind.LivenessProbeFailed
-                        && i.FailureReason != null
-                        && i.FailureReason.StartsWith(StandingBootWatchPolicy.KeyPrefix))
-                    .Select(i => new { i.Id, SessionId = i.SessionId!.Value, i.FailureReason })
-                    .ToListAsync(ct))
-                .Select(r => (r.Id, r.SessionId, r.FailureReason!))
+            receipts = (await store.ListReceiptsAsync(liveIds, ct))
+                .Select(r => (r.Id, r.SessionId, r.FailureReason))
                 .ToLookup(r => r.SessionId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -150,10 +126,10 @@ internal static class StandingBootAttentionProjection
 
             // The boot predicate over the loaded row, revalidated now: any qualifying model reply on this
             // launch resolves the episode, whoever produced it (HasModelReplySinceAsync decides what qualifies).
-            if (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), session.Id, clock, ct))
+            if (await BootReplyWatch.HasModelReplySinceAsync(bootReplies, session.Id, clock, ct))
                 continue;
 
-            var turn = await BootReplyWatch.LoadPromptTurnAsync(new BootReplyStore(db), session.Id, clock, ct);
+            var turn = await BootReplyWatch.LoadPromptTurnAsync(bootReplies, session.Id, clock, ct);
             var decision = StandingBootWatchPolicy.Decide(observation with
             {
                 ReplyObserved = false,
@@ -246,15 +222,10 @@ internal static class StandingBootAttentionProjection
     /// episode). One candidate read, then the boot predicate's two reads per candidate; no receipts
     /// are loaded. A fault is the caller's to handle, and it must then retain every receipt.</para>
     /// </summary>
-    internal static async Task<IReadOnlyList<string>> CurrentEpisodeKeysAsync(AppDbContext db, CancellationToken ct)
+    internal static async Task<IReadOnlyList<string>> CurrentEpisodeKeysAsync(
+        IStandingBootAttentionStore store, IBootReplyStore bootReplies, CancellationToken ct)
     {
-        var candidates = await db.AgentSessions.AsNoTracking()
-            .Where(s => StandingBootWatchObservation.LiveStatuses.Contains(s.Status)
-                && db.AgentIncidents.Any(i => i.SessionId == s.Id
-                    && i.Kind == AgentIncidentKind.LivenessProbeFailed
-                    && i.FailureReason != null
-                    && i.FailureReason.StartsWith(StandingBootWatchPolicy.KeyPrefix)))
-            .ToListAsync(ct);
+        var candidates = await store.ListLiveSessionsWithReceiptsAsync(ct);
 
         var keys = new List<string>();
         foreach (var session in candidates)
@@ -262,9 +233,9 @@ internal static class StandingBootAttentionProjection
             if (session.StartedAt == default)
                 continue;
             var clock = BootReplyWatch.LaunchClock(session);
-            if (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), session.Id, clock, ct))
+            if (await BootReplyWatch.HasModelReplySinceAsync(bootReplies, session.Id, clock, ct))
                 continue;
-            var turn = await BootReplyWatch.LoadPromptTurnAsync(new BootReplyStore(db), session.Id, clock, ct);
+            var turn = await BootReplyWatch.LoadPromptTurnAsync(bootReplies, session.Id, clock, ct);
             if (turn is null)
                 continue;
 

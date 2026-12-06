@@ -2711,7 +2711,8 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildBootReplyMissingItemsAsync(
         DateTime now, DateTime since, HashSet<Guid> attachedIncidents, CancellationToken ct)
     {
-        var standing = await StandingBootAttentionProjection.ProjectAsync(_db, _delegation, now, _logger, ct);
+        var standing = await StandingBootAttentionProjection.ProjectAsync(
+            new StandingBootAttentionStore(_db), new BootReplyStore(_db), _delegation, now, _logger, ct);
         attachedIncidents.UnionWith(standing.AttachedReceipts);
         var items = new List<AttentionItemDto>(standing.Items);
 

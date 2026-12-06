@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -43,7 +44,7 @@ internal static class StandingBootWatchPolicy
     internal const int DefaultOperatorMinutes = BootStallPolicy.DefaultOperatorMinutes;
 
     /// <summary>The versioned receipt prefix. Old <c>bootSeq=</c> receipts keep their own parser.</summary>
-    internal const string KeyPrefix = "standingBoot:v1;";
+    internal const string KeyPrefix = StandingBootReceiptKey.Prefix;
 
     internal const string DetectedStage = "detected";
     internal const string OperatorStage = "operator";
