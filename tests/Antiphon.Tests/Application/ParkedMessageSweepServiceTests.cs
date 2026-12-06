@@ -272,6 +272,7 @@ public class ParkedMessageSweepServiceTests
             }));
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
+            services.AddScoped<IParkedMessageSweepStore, ParkedMessageSweepStore>();
             services.AddScoped<ParkedMessageSweepService>();
             services.AddLogging();
 

@@ -1,7 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -11,10 +10,13 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-0091: discards machine-origin parked messages once their session has no open task. This
 /// deliberately reads durable queue/task rows only; session state and transcript liveness are not
 /// evidence that a message is stale.
+///
+/// <para>CARD-1729 Phase 9: the candidate and owner reads go through <see cref="IParkedMessageSweepStore"/> (both
+/// untracked, as before); the cancel stays <see cref="SessionMessageQueueService.CancelParkedIfStaleAsync"/>.</para>
 /// </summary>
 public sealed class ParkedMessageSweepService
 {
-    private readonly AppDbContext _db;
+    private readonly IParkedMessageSweepStore _store;
     private readonly SessionMessageQueueService _queue;
     private readonly ParkedMessageSweepSettings _settings;
     private readonly SupervisionSettings _supervision;
@@ -22,14 +24,14 @@ public sealed class ParkedMessageSweepService
     private readonly ILogger<ParkedMessageSweepService> _logger;
 
     public ParkedMessageSweepService(
-        AppDbContext db,
+        IParkedMessageSweepStore store,
         SessionMessageQueueService queue,
         IOptions<ParkedMessageSweepSettings> settings,
         IOptions<SupervisionSettings> supervision,
         TimeProvider timeProvider,
         ILogger<ParkedMessageSweepService> logger)
     {
-        _db = db;
+        _store = store;
         _queue = queue;
         _settings = settings.Value;
         _supervision = supervision.Value;
@@ -46,33 +48,7 @@ public sealed class ParkedMessageSweepService
         var maxAttempts = Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
         var floor = _timeProvider.GetUtcNow().UtcDateTime
             - TimeSpan.FromMinutes(Math.Max(0, _settings.MinParkedMinutes));
-        var candidates = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Status == QueuedMessageStatus.Pending
-                && m.RulesRefreshKey == null
-                && m.AgentSession.GrokRulesState != GrokRulesState.Pending
-                && m.AgentSession.GrokRulesState != GrokRulesState.Failed
-                && m.DeliveryAttempts >= maxAttempts
-                && m.SourceTaskId == null
-                && (m.ConversationKey == null || m.ConversationKey.StartsWith("task-input:"))
-                && (m.Origin == QueuedMessageOrigin.Delegation
-                    || m.Origin == QueuedMessageOrigin.System
-                    || m.Origin == QueuedMessageOrigin.Check
-                    || m.Origin == QueuedMessageOrigin.Supervision)
-                && (m.LastDeliveryStartedAt ?? m.CreatedAt) <= floor
-                && !_db.AgentTasks.Any(t => t.AgentSessionId == m.AgentSessionId
-                    && (t.Status == AgentTaskStatus.Dispatched
-                        || t.Status == AgentTaskStatus.Working
-                        || t.Status == AgentTaskStatus.Blocked)))
-            .Select(m => new Candidate(
-                m.Id,
-                m.AgentSessionId,
-                m.Origin,
-                m.DeliveryAttempts,
-                m.CreatedAt,
-                m.LastDeliveryStartedAt,
-                m.ConversationKey,
-                m.Body.Substring(0, 80)))
-            .ToListAsync(ct);
+        var candidates = await _store.ListCandidatesAsync(maxAttempts, floor, ct);
 
         // A task-input key is a delivery identity, not a live conversation. Accept only keys
         // produced by the input service; other keyed correlations still require human handling.
@@ -85,13 +61,7 @@ public sealed class ParkedMessageSweepService
         {
             try
             {
-                var owner = await _db.AgentTasks.AsNoTracking()
-                    .Where(t => t.AgentSessionId == candidate.SessionId
-                        && t.DispatchedAt != null
-                        && t.DispatchedAt <= candidate.CreatedAt.AddSeconds(5))
-                    .OrderByDescending(t => t.DispatchedAt)
-                    .Select(t => new { t.Id, t.Status })
-                    .FirstOrDefaultAsync(ct);
+                var owner = await _store.ReadOwnerAsync(candidate.SessionId, candidate.CreatedAt, ct);
 
                 if (_settings.DryRun)
                 {
@@ -127,7 +97,7 @@ public sealed class ParkedMessageSweepService
 
     private void LogDiscard(
         string action,
-        Candidate candidate,
+        ParkedMessageCandidate candidate,
         Guid? owningTaskId,
         AgentTaskStatus? owningTaskStatus)
     {
@@ -145,14 +115,4 @@ public sealed class ParkedMessageSweepService
             owningTaskStatus,
             candidate.Head);
     }
-
-    private sealed record Candidate(
-        Guid Id,
-        Guid SessionId,
-        QueuedMessageOrigin Origin,
-        int DeliveryAttempts,
-        DateTime CreatedAt,
-        DateTime? LastDeliveryStartedAt,
-        string? ConversationKey,
-        string Head);
 }

@@ -901,6 +901,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ISessionReconciliationStore, SessionReconciliationStore>();
         builder.Services.AddScoped<SessionReconciliationService>();
         builder.Services.AddScoped<CardWorkTransitionService>();
+        builder.Services.AddScoped<IParkedMessageSweepStore, ParkedMessageSweepStore>();
         builder.Services.AddScoped<ParkedMessageSweepService>();
         ZombieCensusRegistration.AddProcessCensus(builder.Services);
         builder.Services.AddSingleton<ZombieCensusState>();
