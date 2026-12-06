@@ -29,6 +29,80 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     [Test]
+    public async Task Stalled_lock_open_times_out_before_state_or_http()
+    {
+        using var watch = new Watch();
+        using var release = new ManualResetEventSlim();
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var files = new OnFirstStreamAccessFileSystem(() =>
+        {
+            opening.SetResult();
+            release.Wait();
+        });
+        var run = Task.Run(() => watch.Run(files, _ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1"));
+        try
+        {
+            await opening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            watch.Advance(TimeSpan.FromMinutes(1));
+
+            var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(5)));
+            finished.ShouldBeSameAs(run, "the watch must return while the lock open is still stalled");
+            (await run).ShouldBe(4);
+            watch.Requests.ShouldBeEmpty();
+            File.Exists(watch.StatePath).ShouldBeFalse();
+            watch.Lines.ShouldBe(["ERROR watch timeout expired pollErrors=0"]);
+        }
+        finally
+        {
+            release.Set();
+            await run;
+        }
+    }
+
+    [Test]
+    [Arguments("--ids-file")]
+    [Arguments("--state-file")]
+    public async Task Hundred_day_deadline_cancels_a_stalled_input_read(string flag)
+    {
+        using var watch = new Watch();
+        using var release = new CancellationTokenSource();
+        var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var path = flag == "--ids-file" ? watch.PathOf("ids.txt") : watch.StatePath;
+        File.WriteAllText(path, First);
+
+        async Task<string> Stall(StreamReader reader, CancellationToken token)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(release.Token, token);
+            using var registration = token.Register(() => canceled.TrySetResult());
+            reading.SetResult(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, linked.Token);
+            return await reader.ReadToEndAsync(token);
+        }
+
+        var run = Task.Run(() => watch.RunWithRead(Stall, _ => Detail(First, "Succeeded"),
+            First, flag, path, "--timeout-minutes", "144000"));
+        try
+        {
+            var token = await reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            token.CanBeCanceled.ShouldBeTrue("a finite 100-day watch must pass cancellation to the read");
+            watch.Advance(TimeSpan.FromDays(50));
+            token.IsCancellationRequested.ShouldBeFalse("the watch still has 50 days left");
+            watch.Advance(TimeSpan.FromDays(50));
+
+            (await run.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(4);
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            watch.Requests.ShouldBeEmpty();
+            watch.Lines.ShouldBe(["ERROR watch timeout expired pollErrors=0"]);
+        }
+        finally
+        {
+            release.Cancel();
+            await run;
+        }
+    }
+
+    [Test]
     [Arguments("--ids-file", 2, false)]
     [Arguments("--state-file", 5, false)]
     [Arguments("--state-file", 5, true)]
@@ -106,6 +180,7 @@ public sealed partial class DelegateWatchScriptTests
         public int Flushes => _output.Flushes;
         public string StatePath => PathOf("watch.json");
         public string PathOf(string name) => _fixture.PathOf(name);
+        public void Advance(TimeSpan interval) => _clock.Advance(interval);
 
         public Dictionary<string, string> SavedStates()
         {
@@ -116,7 +191,15 @@ public sealed partial class DelegateWatchScriptTests
         public int Run(Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
             Run(new FileSystem(), respond, args);
 
-        public int Run(IFileSystem files, Func<string, NightlyReportHttpResponse> respond, params string[] args)
+        public int Run(IFileSystem files, Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
+            Run(files, respond, null, args);
+
+        public int RunWithRead(Func<StreamReader, CancellationToken, Task<string>> read,
+            Func<string, NightlyReportHttpResponse> respond, params string[] args) =>
+            Run(new FileSystem(), respond, read, args);
+
+        private int Run(IFileSystem files, Func<string, NightlyReportHttpResponse> respond,
+            Func<StreamReader, CancellationToken, Task<string>>? read, string[] args)
         {
             Requests.Clear();
             Delays.Clear();
@@ -145,6 +228,9 @@ public sealed partial class DelegateWatchScriptTests
             try
             {
                 var options = DelegateCliOptions.Parse(["watch", "--state-file", StatePath, .. args], env);
+                if (read != null)
+                    return new DelegateWatch(options, host, files, (method, url, headers, body, _) => http(method, url, headers, body),
+                        new Dictionary<string, string>(), read).Run(_clock.GetTimestamp());
                 return DelegateCli.Run(options, host, files, http, http, null!);
             }
             catch (NightlyUsageException error)

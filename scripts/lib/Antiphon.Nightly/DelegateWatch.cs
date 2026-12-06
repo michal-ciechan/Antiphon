@@ -39,6 +39,7 @@ namespace Antiphon.Nightly
         private readonly IFileSystem _files;
         private readonly CancellableNightlyReportHttp _http;
         private readonly IReadOnlyDictionary<string, string> _headers;
+        private readonly Func<StreamReader, CancellationToken, Task<string>> _readToEndAsync;
         private readonly Dictionary<Guid, string> _current = new();
         private Dictionary<Guid, string> _saved = new();
         private readonly string _apiKey;
@@ -51,13 +52,14 @@ namespace Antiphon.Nightly
         private int _pollErrors;
 
         public DelegateWatch(DelegateCliOptions options, NightlyHost host, IFileSystem files, CancellableNightlyReportHttp http,
-            IReadOnlyDictionary<string, string> headers)
+            IReadOnlyDictionary<string, string> headers, Func<StreamReader, CancellationToken, Task<string>> readToEndAsync = null)
         {
             _options = options;
             _host = host;
             _files = files;
             _http = http;
             _headers = headers;
+            _readToEndAsync = readToEndAsync ?? ((reader, token) => reader.ReadToEndAsync(token));
             _apiKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(options.Api))).ToLowerInvariant();
             _until = options.Value("--until") ?? "all-terminal";
             _timeout = Minutes("--timeout-minutes");
@@ -196,7 +198,7 @@ namespace Antiphon.Nightly
             return read.WaitAsync(token).GetAwaiter().GetResult();
         }
 
-        private static async Task<string> ReadOpenedInputAsync(string path, CancellationToken token)
+        private async Task<string> ReadOpenedInputAsync(string path, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             using var handle = OperatingSystem.IsLinux()
@@ -208,7 +210,7 @@ namespace Antiphon.Nightly
             using var stream = new FileStream(handle, FileAccess.Read);
             if (!stream.CanSeek) throw new NonRegularInputException();
             using var reader = new StreamReader(stream);
-            return await reader.ReadToEndAsync(token).ConfigureAwait(false);
+            return await _readToEndAsync(reader, token).ConfigureAwait(false);
         }
 
         private static SafeFileHandle OpenLinuxInput(string path)
