@@ -615,6 +615,7 @@ internal static class AntiphonComposition
         // survives between the dispatcher's 5 s scopes; it can never fail a dispatch (a missing or
         // malformed map degrades to "no names known").
         builder.Services.AddSingleton<AreaMapLoader>();
+        builder.Services.AddScoped<IDelegationWorktreeStore, DelegationWorktreeStore>();
         builder.Services.AddScoped<DelegationWorktreeService>();
         builder.Services.AddScoped<AgentTaskWorktreeBaseResolver>();
         builder.Services.AddScoped<CardSiblingInspectionService>();
