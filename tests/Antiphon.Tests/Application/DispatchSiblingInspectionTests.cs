@@ -179,7 +179,7 @@ public class DispatchSiblingInspectionTests
             selected.GitCommands.ShouldBeLessThanOrEqualTo(4);
         }
         trace.Commands.Clear();
-        var guard = await new CardSiblingInspectionService(db, trace, Options.Create(new GitSettings()),
+        var guard = await new CardSiblingInspectionService(new CardSiblingInspectionStore(db), trace, Options.Create(new GitSettings()),
             TimeProvider.System, new GitProcessGate()).InspectAsync(request, default);
         guard.Hold.ShouldBeNull();
         if (scenario is "invalid OID" or "batch error") guard.Reason.ShouldBe("git_inspection_error");
@@ -222,7 +222,7 @@ public class DispatchSiblingInspectionTests
         result.Decision.ShouldBe(pending ? CardWorktreeBaseDecision.WaitForLand : CardWorktreeBaseDecision.Continue);
         if (!pending) result.SourceSha.ShouldBe(sha);
         var trace = new RecordingGit();
-        var guard = await new CardSiblingInspectionService(db, trace, Options.Create(new GitSettings()),
+        var guard = await new CardSiblingInspectionService(new CardSiblingInspectionStore(db), trace, Options.Create(new GitSettings()),
             TimeProvider.System, new GitProcessGate()).InspectAsync(request, default);
         if (pending) guard.Hold.ShouldNotBeNull().TaskId.ShouldBe(source.Id);
         else guard.Warnings.ShouldHaveSingleItem().FullTipSha.ShouldBe(sha);
@@ -278,7 +278,7 @@ public class DispatchSiblingInspectionTests
             {
                 if (legacy)
                 {
-                    var r = await new CardSiblingInspectionService(db, git, Options.Create(config), clock, gate)
+                    var r = await new CardSiblingInspectionService(new CardSiblingInspectionStore(db), git, Options.Create(config), clock, gate)
                         .InspectAsync(request, caller.Token);
                     return (r.Reason, r.Reason is not null);
                 }
@@ -662,7 +662,7 @@ public class DispatchSiblingInspectionTests
                 return result;
             },
         };
-        var result = await new CardSiblingInspectionService(db, git, Options.Create(new GitSettings()),
+        var result = await new CardSiblingInspectionService(new CardSiblingInspectionStore(db), git, Options.Create(new GitSettings()),
             clock, new GitProcessGate()).InspectAsync(NewRequest(repo, card.Id), default);
         result.GitCommands.ShouldBeLessThanOrEqualTo(128);
         if (scenario == "identical/chain")
@@ -713,7 +713,7 @@ public class DispatchSiblingInspectionTests
             },
         };
         var request = NewRequest(repo, card.Id);
-        var result = await new CardSiblingInspectionService(db, git, Options.Create(new GitSettings()),
+        var result = await new CardSiblingInspectionService(new CardSiblingInspectionStore(db), git, Options.Create(new GitSettings()),
             clock, new GitProcessGate()).InspectAsync(request, default);
         slowed.ShouldBeTrue("the witness must inject the slow enrichment, not a fast inspection");
         result.Reason.ShouldBe("inspection_timeout");

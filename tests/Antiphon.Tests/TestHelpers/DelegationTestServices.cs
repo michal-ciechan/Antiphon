@@ -128,6 +128,7 @@ internal static class DelegationTestServices
         services.TryAddScoped<RefOnlyDesktopProvisioner>();
         services.TryAddSingleton<GitProcessGate>();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<ICardSiblingInspectionStore, CardSiblingInspectionStore>();
         services.TryAddScoped<CardSiblingInspectionService>();
         services.TryAddSingleton<CardSiblingInspectionQueue>();
         services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();

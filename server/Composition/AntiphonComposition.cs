@@ -620,6 +620,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<DelegationWorktreeService>();
         builder.Services.AddScoped<AgentTaskWorktreeBaseResolver>();
         builder.Services.AddScoped<ICardSiblingInventoryStore, CardSiblingInventoryStore>();
+        builder.Services.AddScoped<ICardSiblingInspectionStore, CardSiblingInspectionStore>();
         builder.Services.AddScoped<CardSiblingInspectionService>();
         builder.Services.AddSingleton<CardSiblingInspectionQueue>();
         builder.Services.AddHostedService<CardSiblingInspectionHostedService>();

@@ -269,7 +269,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         services.RemoveAll<IWorktreeManager>();
         services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = repo.WorktreeRoot });
         services.RemoveAll<ILandingGit>(); services.AddSingleton<ILandingGit>(git);
-        services.AddScoped(sp => new CardSiblingInspectionService(sp.GetRequiredService<AppDbContext>(), git,
+        services.AddScoped(sp => new CardSiblingInspectionService(new CardSiblingInspectionStore(sp.GetRequiredService<AppDbContext>()), git,
             sp.GetRequiredService<IOptions<GitSettings>>(), inspectionClock, sp.GetRequiredService<GitProcessGate>()));
         services.AddSingleton(sp => new CardSiblingInspectionQueue(sp.GetRequiredService<IServiceScopeFactory>(),
             inspectionClock, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CardSiblingInspectionQueue>>()));

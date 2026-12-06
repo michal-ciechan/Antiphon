@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -61,8 +59,11 @@ public sealed record SiblingBaseGuard(
 }
 
 
-/// <summary>Read-only legacy warnings and pending-land guard, using frozen refs and a single budget.</summary>
-public sealed class CardSiblingInspectionService(AppDbContext db, ILandingGit git,
+/// <summary>
+/// Read-only legacy warnings and pending-land guard, using frozen refs and a single budget. CARD-1729 Phase 9: the
+/// project, card and inventory reads go through <see cref="ICardSiblingInspectionStore"/>.
+/// </summary>
+public sealed class CardSiblingInspectionService(ICardSiblingInspectionStore store, ILandingGit git,
     IOptions<GitSettings> settings, TimeProvider clock, GitProcessGate gate,
     ILogger<CardSiblingInspectionService>? logger = null)
 {
@@ -74,8 +75,7 @@ public sealed class CardSiblingInspectionService(AppDbContext db, ILandingGit gi
     {
         ct.ThrowIfCancellationRequested();
         var projectDefault = task.ProjectId is Guid projectId
-            ? await inspection.ReadAsync(token => db.Projects.AsNoTracking().Where(p => p.Id == projectId)
-                .Select(p => p.BaseBranch).FirstOrDefaultAsync(token)) : null;
+            ? await inspection.ReadAsync(token => store.FindProjectBaseBranchAsync(projectId, token)) : null;
         return WorktreeBaseResolver.ChooseConfiguredDefault(projectDefault, settings.Value.DefaultBranch);
     }
 
@@ -135,13 +135,12 @@ public sealed class CardSiblingInspectionService(AppDbContext db, ILandingGit gi
         {
             var configured = await ConfiguredDefaultAsync(task, inspection, ct);
             baseRef ??= configured;
-            var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(db)).ReadAsync(task, true, inspection, ct);
+            var inventory = await new CardSiblingInventory(store.Inventory).ReadAsync(task, true, inspection, ct);
             metadata = MetadataOf(inventory);
             raw = inventory.Rows.Count;
             unresolvedPending = inventory.PendingLands.Where(p => SameRepo(task, p.Task)).ToList();
             pendingKnown = true;
-            identifier = await inspection.ReadAsync(token => db.Cards.AsNoTracking()
-                .Where(c => c.Id == task.CardId).Select(c => c.Identifier).FirstOrDefaultAsync(token)) ?? identifier;
+            identifier = await inspection.ReadAsync(token => store.FindCardIdentifierAsync(task.CardId, token)) ?? identifier;
             if (unresolvedPending.Count > 0 && GitObjectId.TryNormalize(task.WorktreeBaseRequestedRef, out var startSha))
             {
                 // The other object format's ID length can be a mutable ref name in this repository.
