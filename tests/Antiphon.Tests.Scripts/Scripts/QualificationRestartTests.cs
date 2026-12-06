@@ -417,12 +417,13 @@ public sealed class QualificationRestartTests
                 }
                 else
                 {
-                    Decision().ShouldBe("failed");
                     var foreign = world.StoppedRun("babecafe", world.A, (target, cls, "Passed"));
-                    Directory.Move(foreign, Path.Combine(world.Root, "runs", "timing-babecafe"));
                     File.Delete(Path.Combine(run, "owner.json"));
+                    Decision().ShouldBe("failed");
                     var seed = Path.Combine(world.Root, "foreign.json");
-                    StoppedSeedFiles.Export(Path.Combine(world.Root, "runs", "timing-babecafe"), seed, "", "", "", "");
+                    StoppedSeedFiles.Export(foreign, seed, "", "", "", "");
+                    var foreignTiming = Directory.CreateDirectory(Path.Combine(world.Root, "runs", "timing-babecafe")).FullName;
+                    File.Move(Path.Combine(foreign, "groups-planned-antiphon.json"), Path.Combine(foreignTiming, "groups-planned-antiphon.json"));
                     result = Decision(seed);
                 }
                 break;
@@ -589,7 +590,7 @@ public sealed class QualificationRestartTests
         {
             var directory = Path.Combine(Root, "out-" + Guid.NewGuid().ToString("N"));
             List<string> args = ["--old-sha", oldSha, "--new-sha", newSha, "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
-            if (run != null) args.AddRange(["--stopped-run-directory", run]);
+            if (run != null) args.AddRange(["--stopped-run-directory", run, "--source-candidate-id", "rc-fixture"]);
             if (seed != null) args.AddRange(["--seed", seed]);
             if (carry != null) args.AddRange(["--carry", carry]);
             if (compiled)

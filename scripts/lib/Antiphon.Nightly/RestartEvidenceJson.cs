@@ -84,8 +84,13 @@ namespace Antiphon.Nightly
                             if (summary && depth == 1 && IsBulk(name)) prefix = false;
                             if (depth == 1 && summary && Same(name, "suites"))
                             {
-                                if (reader.Read()) suiteArray = reader.TokenType == JsonTokenType.StartArray;
-                                if (!suiteArray && reader.TokenType != JsonTokenType.PropertyName) ambiguous = true;
+                                var next = reader;
+                                if (next.Read())
+                                {
+                                    suiteArray = next.TokenType == JsonTokenType.StartArray;
+                                    if (suiteArray) reader = next;
+                                    else ambiguous = true;
+                                }
                             }
                             else if (depth == 1 && HeaderFields.Contains(name))
                             {
@@ -110,6 +115,9 @@ namespace Antiphon.Nightly
 
             try { StrictUtf8.GetCharCount(bytes); }
             catch (DecoderFallbackException) { ambiguous = true; }
+            if (complete)
+                foreach (var b in bytes.Slice((int)reader.BytesConsumed))
+                    if (b is not ((byte)' ' or (byte)'\r' or (byte)'\n' or (byte)'\t')) invalid = true;
             evidence.Status = ambiguous ? RestartEvidenceStatus.Ambiguous
                 : invalid || !root ? RestartEvidenceStatus.Unreadable
                 : complete ? RestartEvidenceStatus.Complete : RestartEvidenceStatus.Torn;

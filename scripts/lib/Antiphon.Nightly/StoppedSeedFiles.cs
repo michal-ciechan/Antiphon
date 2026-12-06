@@ -339,7 +339,8 @@ namespace Antiphon.Nightly
                 var timingPlans = _timing == null ? new List<object>() : ReadPlans(Walk(_timing), _timing);
                 var documents = (!string.IsNullOrEmpty(timingRoot) || rootPlans.Count == 0) && timingPlans.Count != 0
                     ? timingPlans : rootPlans;
-                if (documents.Count == 0) throw new NightlyRefusal("seed-plan-missing");
+                if (documents.Count == 0 && (priorSeed == null || _sourceRunId.Length == 0))
+                    throw new NightlyRefusal("seed-plan-missing");
                 CheckDirectoryRunId(_root, _sourceRunId);
                 foreach (var (field, value) in summary.Claims) AdoptSummaryClaim(field, value);
                 Claim(requestedRunId, ref _sourceRunId, "seed-run-mismatch");
@@ -422,10 +423,10 @@ namespace Antiphon.Nightly
                     row["completed"] = false;
                     var prior = (string)row["unfinishedReason"];
                     row["unfinishedReason"] = string.IsNullOrEmpty(prior) ? kind : prior + "," + kind;
-                    var evidence = _evidence[input.Key];
+                    var snapshot = _evidence[input.Key];
                     var changed = new RestartObservation(RestartEvidenceStatus.Unreadable, Reason: "terminal-" + kind);
-                    _evidence[input.Key] = trx ? evidence with { Trx = changed }
-                        : input.Sibling ? evidence with { SiblingTiming = changed } : evidence with { PrimaryTiming = changed };
+                    _evidence[input.Key] = trx ? snapshot with { Trx = changed }
+                        : input.Sibling ? snapshot with { SiblingTiming = changed } : snapshot with { PrimaryTiming = changed };
                     if (trx) failed.RemoveAll(item => Key(item) == input.Key);
                     _durations[input.Key] = null;
                 }
@@ -538,6 +539,8 @@ namespace Antiphon.Nightly
                     if (attributable)
                     {
                         // The summary writer keeps dispatch order. A subsequent attributable, closed pass belongs to a later execution.
+                        if (!failed && result.TryGetValue(matches[0], out var prior) && prior.Status == RestartEvidenceStatus.Contradictory)
+                            continue;
                         result[matches[0]] = new RestartObservation(failed ? RestartEvidenceStatus.Failed : RestartEvidenceStatus.Passed,
                             EndedAt: RestartObservation.Time(row.CompletedAt) ?? closedAt);
                     }
