@@ -149,9 +149,15 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
-    public async Task Trigger_events_start_one_run_and_refresh_it_by_repository_id_after_a_rename()
+    public Task Trigger_events_start_one_run_and_refresh_it_by_repository_id_after_a_rename() =>
+        VerifyDebouncedTriggerRefreshAsync(331, firstDelay: 10, replacementAfter: 5, replacementDelay: 10);
+
+    [Test]
+    public Task Shorter_debounce_replaces_an_armed_week_slice_and_refreshes_once() =>
+        VerifyDebouncedTriggerRefreshAsync(334, firstDelay: 8 * 24 * 60 * 60, replacementAfter: 1, replacementDelay: 11);
+
+    private async Task VerifyDebouncedTriggerRefreshAsync(int number, int firstDelay, int replacementAfter, int replacementDelay)
     {
-        const int number = 331;
         factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is number;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.2);
@@ -176,15 +182,11 @@ public partial class ReviewPollingApiTests
         string? id = null;
         try
         {
-            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new()
-            {
-                Updates = ReviewUpdateMode.Command,
-                Paths = [new() { Match = ["src/**"], Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 10 }],
-            }, "ops", clock.GetUtcNow(), default);
+            await WriteDebounceRuleAsync(firstDelay);
             var pollingRepo = new ReviewPollingRepo { Repo = Repo };
             snapshot.Identify(pollingRepo, DefaultIdentity.Key);
             factory.Host.BeforeListOpen = (_, _) => throw new InvalidOperationException("Kafka must not list PRs.");
-            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, "card-2213-sync-1"), CancellationToken.None))
+            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, $"card-2213-{number}-sync-1"), CancellationToken.None))
                 .ShouldBeTrue();
             id = (await RunsByPrAsync(client, number))[number];
             var run = await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
@@ -194,22 +196,30 @@ public partial class ReviewPollingApiTests
             factory.Decisions.Yes("still_present_f1", 0.9);
             var intermediate = new string('d', 40);
             pr.Push(intermediate, FixFiles, FixDiff);
-            (await dispatcher.HandleAsync(Synchronize("acme/widgets-renamed", DefaultIdentity.Id, number, intermediate, "card-2213-sync-2"),
+            (await dispatcher.HandleAsync(Synchronize("acme/widgets-renamed", DefaultIdentity.Id, number, intermediate, $"card-2213-{number}-sync-2"),
                 CancellationToken.None)).ShouldBeTrue("tracked by repository id");
-            clock.Advance(TimeSpan.FromSeconds(5));
+            clock.Advance(TimeSpan.FromSeconds(replacementAfter));
+            if (firstDelay != replacementDelay)
+            {
+                await WriteDebounceRuleAsync(replacementDelay);
+                await snapshot.ReloadAsync(default);
+            }
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
-            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, FixedHeadSha, "card-2213-sync-3"), default)).ShouldBeTrue();
-            clock.Advance(TimeSpan.FromSeconds(5));
+            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, FixedHeadSha, $"card-2213-{number}-sync-3"), default)).ShouldBeTrue();
+            clock.Advance(TimeSpan.FromSeconds(replacementDelay - 1));
             var before = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
             before.GetProperty("iterations").GetArrayLength().ShouldBe(1);
-            clock.Advance(TimeSpan.FromSeconds(5));
+            clock.Advance(TimeSpan.FromSeconds(1));
             run = await WaitForAsync(client, id, "AwaitingFixes", iterations: 2);
             var second = Iteration(run, 2);
             (second.GetProperty("trigger").GetString(), second.GetProperty("round").GetInt32(), second.GetProperty("headSha").GetString())
                 .ShouldBe(("push", 2, FixedHeadSha));
 
+            if (firstDelay > replacementDelay)
+                clock.Advance(TimeSpan.FromDays(7));
+
             // 3. Neither the name nor the id is configured: dropped.
-            (await dispatcher.HandleAsync(Synchronize("acme/elsewhere", 99_999, number, FixedHeadSha, "card-2213-sync-4"), CancellationToken.None))
+            (await dispatcher.HandleAsync(Synchronize("acme/elsewhere", 99_999, number, FixedHeadSha, $"card-2213-{number}-sync-4"), CancellationToken.None))
                 .ShouldBeFalse();
             (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}")).GetProperty("iterations").GetArrayLength().ShouldBe(2);
             health.ToDto().Handled["pull_request"].ShouldBeGreaterThanOrEqualTo(2);
@@ -226,6 +236,12 @@ public partial class ReviewPollingApiTests
                 closed.EnsureSuccessStatusCode();
             }
         }
+
+        Task WriteDebounceRuleAsync(int seconds) => store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new()
+        {
+            Updates = ReviewUpdateMode.Command,
+            Paths = [new() { Match = ["src/**"], Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = seconds }],
+        }, "ops", clock.GetUtcNow(), default);
     }
 
     [Test]
