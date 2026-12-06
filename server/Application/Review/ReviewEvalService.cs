@@ -196,6 +196,18 @@ public sealed class ReviewEvalService(
             throw new ValidationException("checksFolder", $"Checks folder '{folder}' is not an existing absolute folder on this server.");
         if (overrides.CheckIds is { } ids && (ids.Count > 500 || ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 200)))
             throw new ValidationException("checkIds", "checkIds lists at most 500 non-blank check ids.");
+        // GitHub #174: candidate layer bundles name a known layer and something to read differently, one candidate per layer
+        // (per facet for facets).
+        if (overrides.Bundles is { Count: > 0 } bundles)
+        {
+            if (bundles.Count > 20)
+                throw new ValidationException("bundles", "bundles lists at most 20 layer candidates.");
+            if (bundles.Select(b => b.Problem()).OfType<string>().FirstOrDefault() is { } bundleProblem)
+                throw new ValidationException("bundles", bundleProblem);
+            if (bundles.GroupBy(b => (b.Kind, b.Kind == Layers.ReviewLayerKinds.Facet ? b.Name?.Trim() : null)).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                throw new ValidationException("bundles", $"bundles names the {twice.Key.Kind} layer{(twice.Key.Item2 is { } facet ? $" {facet}" : "")} more than once.");
+        }
+
         // GitHub #172: the context plan's mode for the case runs.
         if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
             throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");

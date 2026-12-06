@@ -242,6 +242,8 @@ public partial class AppDbContext
             e.Property(r => r.EvalCase).HasMaxLength(64);
             e.Property(r => r.EvalVariant).HasMaxLength(64);
             e.Property(r => r.RunOverrides).HasColumnType("jsonb");
+            // GitHub #174: the layer bundles the run read.
+            e.Property(r => r.ConfigBundles).HasColumnType("jsonb");
             e.HasIndex(r => r.EvalId);
             e.HasIndex(r => new { r.EvalSuite, r.EvalVariant });
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);

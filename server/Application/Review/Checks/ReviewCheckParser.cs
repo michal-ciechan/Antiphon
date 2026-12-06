@@ -147,7 +147,7 @@ public static partial class ReviewCheckParser
     /// Exactly one of the three keys, a non-empty name of letters, digits, <c>-</c>, <c>_</c> or <c>.</c>, and a profile that is
     /// built in. Whether a tier or chain exists is checked against the instance settings when the checks are grouped.
     /// </summary>
-    private static ReviewModelChoice? ParseModel(YamlNode node, string source, List<string> errors)
+    internal static ReviewModelChoice? ParseModel(YamlNode node, string source, List<string> errors)
     {
         const string shape = "'model' must be a mapping with exactly one of tier, chain or profile, for example model: { tier: cheap }";
         if (node is not YamlMappingNode mapping)

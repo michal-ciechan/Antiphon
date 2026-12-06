@@ -19,6 +19,21 @@ public sealed record WorkflowOverlayResult(
     public bool Rebased => ExtendsHash is { Length: > 0 } extends && !BaseHash.StartsWith(extends, StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>GitHub #174: one layer's overlay in a stack and what it gave.</summary>
+public sealed record WorkflowOverlayLayerResult(string Layer, WorkflowOverlayResult Result);
+
+/// <summary>
+/// GitHub #174: a layer overlay stack's result: the effective graph (the last good one when a layer conflicted), each layer's result
+/// in order, and the layer the stack stopped at (null when every layer applied).
+/// </summary>
+public sealed record WorkflowOverlayStackResult(WorkflowDefinition Effective, IReadOnlyList<WorkflowOverlayLayerResult> Layers, string? StoppedAt)
+{
+    /// <summary>One line per layer: applied, or why it was left out.</summary>
+    public IReadOnlyList<string> Notes => Layers.Select(l => l.Result.Conflicts.Count == 0
+        ? $"{l.Layer} workflow.yaml applied"
+        : $"{l.Layer} workflow.yaml was left out (the run uses the graph without it and the layers after it): {string.Join("; ", l.Result.Conflicts)}").ToList();
+}
+
 /// <summary>
 /// An instance workflow overlay (GitHub #81): changes to the default graph rather than a fork of it, so
 /// an upstream change to the default is picked up by applying the overlay again. The format:
@@ -34,18 +49,58 @@ public sealed record WorkflowOverlayResult(
 /// override:                              # replaces the named keys of an existing node
 ///   node-id: { description: "...", onFailure: continue }
 /// </code>
+/// GitHub #174 adds, for the per-layer overlay stack:
+/// <code>
+/// set:                                   # one field of a node: a param, or description / run / kind
+///   "verify.onFailure": stop
+/// skip: [ conventions ]                  # the node is bypassed: its incoming edges go to its one successor
+/// replace:                               # the node's whole definition, keeping its id and edges
+///   verify: { kind: completion, run: VerifyFindings, chain: completions-deep }
+/// insert:                                # a sub-path on an existing edge: a -> n1 -> n2 -> b
+///   - { nodes: [n1, n2], between: "a -> b", section: intake, definitions: { n1: {...}, n2: {...} } }
+/// </code>
 /// Every operation names its anchors; one that is missing in the default (a node removed or renamed
 /// upstream, an edge gone) is a conflict, and a conflicted overlay yields no graph. Nodes the overlay
-/// adds, inserts or overrides carry an <c>overlay</c> param so the Workflow tab can tell them apart.
+/// adds, inserts or overrides carry an <c>overlay</c> param so the Workflow tab can tell them apart; in a
+/// layer stack (<see cref="ApplyStack"/>) they also carry <c>overlayLayer</c>, the layer that changed them last.
 /// </summary>
 public static class ReviewWorkflowOverlay
 {
     public const string OriginParam = "overlay";
 
+    /// <summary>GitHub #174: the layer (bundle label) whose overlay last changed a node, in a layer stack.</summary>
+    public const string LayerParam = "overlayLayer";
+
     public static string HashOf(string overlayYaml) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(overlayYaml.ReplaceLineEndings("\n")))).ToLowerInvariant();
 
-    public static WorkflowOverlayResult Apply(WorkflowDefinition baseline, string overlayYaml)
+    /// <summary>
+    /// GitHub #174: applies each layer's overlay, in layer order, on top of <paramref name="baseline"/> (the upstream default with the
+    /// instance overlay). A layer whose overlay conflicts, or whose graph <paramref name="validate"/> refuses, is left out and the stack
+    /// stops there: the result is the graph of the layers before it (the last good graph), with every layer's result.
+    /// </summary>
+    public static WorkflowOverlayStackResult ApplyStack(WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays,
+        Func<WorkflowDefinition, IReadOnlyList<string>>? validate = null)
+    {
+        var current = baseline;
+        var results = new List<WorkflowOverlayLayerResult>();
+        foreach (var (layer, yaml) in overlays)
+        {
+            var result = Apply(current, yaml, layer);
+            var conflicts = result.Conflicts.ToList();
+            if (result.Effective is { } effective && validate is not null)
+                conflicts.AddRange(validate(effective));
+            results.Add(new WorkflowOverlayLayerResult(layer, conflicts.Count == 0 ? result : result with { Effective = null, Conflicts = conflicts }));
+            if (conflicts.Count > 0)
+                return new WorkflowOverlayStackResult(current, results, layer);
+            current = result.Effective!;
+        }
+
+        return new WorkflowOverlayStackResult(current, results, null);
+    }
+
+    /// <param name="layer">GitHub #174: the layer applying this overlay in a stack; null for the instance overlay alone (#81).</param>
+    public static WorkflowOverlayResult Apply(WorkflowDefinition baseline, string overlayYaml, string? layer = null)
     {
         var baseHash = baseline.Hash();
         var overlayHash = HashOf(overlayYaml);
@@ -73,13 +128,23 @@ public static class ReviewWorkflowOverlay
         var edges = baseline.Edges.ToList();
         var sections = baseline.Sections.Select(s => s with { NodeIds = s.NodeIds.ToList() }).ToList();
 
+        var unknown = root.Children.Keys.OfType<YamlScalarNode>().Select(k => k.Value ?? "")
+            .Where(k => k is not ("extends" or "add" or "insert" or "remove" or "removeEdges" or "override" or "set" or "skip" or "replace"))
+            .ToList();
+        if (unknown.Count > 0 && layer is not null)
+            conflicts.Add($"The overlay has unknown operation(s) {string.Join(", ", unknown)}; use add, insert, remove, removeEdges, override, set, skip or replace.");
+
+        WorkflowNode Mark(WorkflowNode node, string origin) => MarkNode(node, origin, layer);
         try
         {
             ApplyRemove(root, nodes, edges, sections, conflicts);
             ApplyRemoveEdges(root, edges, conflicts);
-            ApplyAdd(root, nodes, edges, conflicts);
-            ApplyInsert(root, nodes, edges, sections, conflicts);
-            ApplyOverride(root, nodes, conflicts);
+            ApplySkip(root, nodes, edges, sections, conflicts);
+            ApplyAdd(root, nodes, edges, conflicts, Mark);
+            ApplyInsert(root, nodes, edges, sections, conflicts, Mark);
+            ApplyReplace(root, nodes, conflicts, Mark);
+            ApplyOverride(root, nodes, conflicts, Mark);
+            ApplySet(root, nodes, conflicts, Mark);
         }
         catch (WorkflowYamlException ex)
         {
@@ -126,7 +191,120 @@ public static class ReviewWorkflowOverlay
         }
     }
 
-    private static void ApplyAdd(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<string> conflicts)
+    /// <summary>
+    /// GitHub #174: <c>skip: [id]</c> bypasses a node: it must have exactly one outgoing edge; every incoming edge then goes to that
+    /// edge's target (keeping its label and limits), and the node leaves the graph and its section.
+    /// </summary>
+    private static void ApplySkip(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts)
+    {
+        foreach (var id in Strings(root, "skip"))
+        {
+            if (nodes.All(n => n.Id != id))
+            {
+                conflicts.Add($"skip: node '{id}' is not in the default.");
+                continue;
+            }
+
+            var outgoing = edges.Where(e => e.From == id).ToList();
+            var incoming = edges.Where(e => e.To == id).ToList();
+            if (outgoing.Count != 1)
+            {
+                conflicts.Add($"skip: node '{id}' has {outgoing.Count} outgoing edges; only a node with one successor can be skipped (use remove or replace).");
+                continue;
+            }
+
+            if (incoming.Count == 0)
+            {
+                conflicts.Add($"skip: node '{id}' has no incoming edge; an entry node cannot be skipped.");
+                continue;
+            }
+
+            var next = outgoing[0].To;
+            for (var i = 0; i < edges.Count; i++)
+            {
+                if (edges[i].To == id && edges[i].From != id)
+                    edges[i] = edges[i] with { To = next };
+            }
+
+            edges.RemoveAll(e => e.From == id || e.To == id);
+            // Two rewired edges that became the same edge keep one.
+            var seen = new HashSet<(string, string, string)>();
+            edges.RemoveAll(e => !seen.Add((e.From, e.To, e.Label ?? "")));
+            nodes.RemoveAll(n => n.Id == id);
+            for (var i = 0; i < sections.Count; i++)
+                sections[i] = sections[i] with { NodeIds = sections[i].NodeIds.Where(n => n != id).ToList() };
+        }
+    }
+
+    /// <summary>GitHub #174: <c>replace: { id: {...} }</c>: the node's whole definition (kind, run, description, params), keeping its id and edges.</summary>
+    private static void ApplyReplace(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
+    {
+        if (Child(root, "replace") is not YamlMappingNode replacements)
+            return;
+        foreach (var (key, value) in replacements.Children)
+        {
+            var id = NodeId(key, "replace");
+            var index = nodes.FindIndex(n => n.Id == id);
+            if (index < 0)
+            {
+                conflicts.Add($"replace: node '{id}' is not in the default.");
+                continue;
+            }
+
+            nodes[index] = mark(ReviewWorkflowYaml.ParseNode(id, value), "replaced");
+        }
+    }
+
+    /// <summary>
+    /// GitHub #174: <c>set: { "node.field": value }</c>: one field of an existing node: <c>description</c>, <c>run</c>, <c>kind</c>, or
+    /// any param (<c>onFailure</c>, <c>chain</c>, a gate's <c>decisions</c>).
+    /// </summary>
+    private static void ApplySet(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
+    {
+        if (Child(root, "set") is not YamlMappingNode fields)
+            return;
+        foreach (var (key, value) in fields.Children)
+        {
+            var path = NodeId(key, "set");
+            var dot = path.IndexOf('.');
+            if (dot <= 0 || dot == path.Length - 1)
+                throw new WorkflowYamlException($"set: '{path}' must be 'node.field'.");
+            var (id, field) = (path[..dot], path[(dot + 1)..]);
+            var index = nodes.FindIndex(n => n.Id == id);
+            if (index < 0)
+            {
+                conflicts.Add($"set: node '{id}' is not in the default.");
+                continue;
+            }
+
+            var node = nodes[index];
+            switch (field)
+            {
+                case "description":
+                    node = node with { Description = (value as YamlScalarNode)?.Value };
+                    break;
+                case "run":
+                    node = node with { Run = (value as YamlScalarNode)?.Value };
+                    break;
+                case "kind":
+                    if (!WorkflowDefinition.TryParseKind((value as YamlScalarNode)?.Value, out var kind))
+                        throw new WorkflowYamlException($"set: '{path}' names an unknown kind.");
+                    node = node with { Kind = kind };
+                    break;
+                default:
+                    var parameters = new Dictionary<string, object?>(node.Params, StringComparer.Ordinal);
+                    foreach (var (name, parameter) in ReviewWorkflowYaml.ParseParams(new YamlMappingNode(new YamlScalarNode(field), value)))
+                        parameters[name] = parameter;
+                    node = node with { Params = parameters };
+                    break;
+            }
+
+            nodes[index] = node.Params.ContainsKey(OriginParam) ? mark(node, node.StringParam(OriginParam)!) : mark(node, "set");
+        }
+    }
+
+    private static void ApplyAdd(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<string> conflicts,
+        Func<WorkflowNode, string, WorkflowNode> mark)
     {
         if (Child(root, "add") is not YamlMappingNode add)
             return;
@@ -141,7 +319,7 @@ public static class ReviewWorkflowOverlay
                     continue;
                 }
 
-                nodes.Add(Mark(ReviewWorkflowYaml.ParseNode(id, value), "added"));
+                nodes.Add(mark(ReviewWorkflowYaml.ParseNode(id, value), "added"));
             }
         }
 
@@ -152,67 +330,90 @@ public static class ReviewWorkflowOverlay
         }
     }
 
-    private static void ApplyInsert(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts)
+    /// <summary>
+    /// <c>insert</c>: one node (<c>node</c> with an optional <c>definition</c>), or GitHub #174 a sub-path (<c>nodes: [n1, n2]</c> with
+    /// optional <c>definitions</c>), on one existing edge: <c>a[x] -&gt; b</c> becomes <c>a[x] -&gt; n1 -&gt; n2 -&gt; b</c>.
+    /// </summary>
+    private static void ApplyInsert(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections,
+        List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
     {
         if (Child(root, "insert") is not YamlSequenceNode list)
             return;
         foreach (var item in list.Children.OfType<YamlMappingNode>())
         {
-            var id = Scalar(item, "node") ?? throw new WorkflowYamlException("insert: each item needs 'node'.");
-            var between = Scalar(item, "between") ?? throw new WorkflowYamlException($"insert: '{id}' needs 'between: a -> b'.");
+            var ids = Scalar(item, "node") is { } single ? new List<string> { single }
+                : Child(item, "nodes") is YamlSequenceNode path ? path.Children.OfType<YamlScalarNode>().Select(s => s.Value ?? "").ToList()
+                : throw new WorkflowYamlException("insert: each item needs 'node' (one node) or 'nodes' (a sub-path).");
+            var name = string.Join(" -> ", ids);
+            if (ids.Count == 0 || ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count)
+                throw new WorkflowYamlException($"insert: '{name}' needs distinct, non-empty node ids.");
+            var between = Scalar(item, "between") ?? throw new WorkflowYamlException($"insert: '{name}' needs 'between: a -> b'.");
             var anchors = ReviewWorkflowYaml.ParseEdgeItem(new YamlScalarNode(between)).ToList();
             if (anchors.Count != 1)
-                throw new WorkflowYamlException($"insert: '{id}' goes between one edge, 'a -> b', not '{between}'.");
+                throw new WorkflowYamlException($"insert: '{name}' goes between one edge, 'a -> b', not '{between}'.");
             var anchor = anchors[0];
             var index = edges.FindIndex(e => SameEdge(e, anchor));
             if (index < 0)
             {
-                conflicts.Add($"insert: '{id}' goes between {between}, which is not in the default.");
+                conflicts.Add($"insert: '{name}' goes between {between}, which is not in the default.");
                 continue;
             }
 
-            if (Child(item, "definition") is { } definition)
+            var definitions = Child(item, "definitions") as YamlMappingNode;
+            var placed = true;
+            foreach (var id in ids)
             {
-                if (nodes.Any(n => n.Id == id))
+                var definition = ids.Count == 1 ? Child(item, "definition") : null;
+                if (definition is null && definitions is not null && Child(definitions, id) is { } own)
+                    definition = own;
+                if (definition is not null)
                 {
-                    conflicts.Add($"insert: node '{id}' is already in the default.");
-                    continue;
+                    if (nodes.Any(n => n.Id == id))
+                    {
+                        conflicts.Add($"insert: node '{id}' is already in the default.");
+                        placed = false;
+                        continue;
+                    }
+
+                    nodes.Add(mark(ReviewWorkflowYaml.ParseNode(id, definition), "inserted"));
                 }
+                else if (nodes.FindIndex(n => n.Id == id) is var at and >= 0)
+                {
+                    nodes[at] = mark(nodes[at], "inserted");
+                }
+                else
+                {
+                    conflicts.Add($"insert: node '{id}' has no definition and is not added.");
+                    placed = false;
+                }
+            }
 
-                nodes.Add(Mark(ReviewWorkflowYaml.ParseNode(id, definition), "inserted"));
-            }
-            else if (nodes.FindIndex(n => n.Id == id) is var at and >= 0)
-            {
-                nodes[at] = Mark(nodes[at], "inserted");
-            }
-            else
-            {
-                conflicts.Add($"insert: node '{id}' has no definition and is not added.");
+            if (!placed)
                 continue;
-            }
 
-            // a[x] -> b becomes a[x] -> node -> b; the original edge's limits stay on the first hop.
+            // a[x] -> b becomes a[x] -> n1 -> ... -> nk -> b; the original edge's limits stay on the first hop.
             var original = edges[index];
-            edges[index] = original with { To = id };
-            edges.Insert(index + 1, new WorkflowEdge(id, original.To, null, null, null, null));
+            edges[index] = original with { To = ids[0] };
+            for (var i = 0; i < ids.Count; i++)
+                edges.Insert(index + 1 + i, new WorkflowEdge(ids[i], i + 1 < ids.Count ? ids[i + 1] : original.To, null, null, null, null));
             if (Scalar(item, "section") is { } sectionId)
             {
                 var section = sections.FindIndex(s => s.Id == sectionId);
                 if (section < 0)
                 {
-                    conflicts.Add($"insert: section '{sectionId}' for '{id}' is not in the default.");
+                    conflicts.Add($"insert: section '{sectionId}' for '{name}' is not in the default.");
                     continue;
                 }
 
                 var members = sections[section].NodeIds.ToList();
                 var after = members.IndexOf(original.From);
-                members.Insert(after >= 0 ? after + 1 : members.Count, id);
+                members.InsertRange(after >= 0 ? after + 1 : members.Count, ids);
                 sections[section] = sections[section] with { NodeIds = members };
             }
         }
     }
 
-    private static void ApplyOverride(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts)
+    private static void ApplyOverride(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
     {
         if (Child(root, "override") is not YamlMappingNode overrides)
             return;
@@ -245,7 +446,7 @@ public static class ReviewWorkflowOverlay
                 Description = Scalar(body, "description") ?? node.Description,
                 Params = parameters,
             };
-            nodes[index] = node.Params.ContainsKey(OriginParam) ? node : Mark(node, "overridden");
+            nodes[index] = node.Params.ContainsKey(OriginParam) ? mark(node, node.StringParam(OriginParam)!) : mark(node, "overridden");
         }
     }
 
@@ -255,8 +456,14 @@ public static class ReviewWorkflowOverlay
             ? scalar.Value ?? ""
             : throw new WorkflowYamlException($"{operation}: a node id must be a plain name, not {key.NodeType.ToString().ToLowerInvariant()} {key}.");
 
-    private static WorkflowNode Mark(WorkflowNode node, string origin) =>
-        node with { Params = new Dictionary<string, object?>(node.Params, StringComparer.Ordinal) { [OriginParam] = origin } };
+    /// <summary>The node marked with its overlay origin and, in a layer stack (GitHub #174), the layer that changed it.</summary>
+    private static WorkflowNode MarkNode(WorkflowNode node, string origin, string? layer)
+    {
+        var parameters = new Dictionary<string, object?>(node.Params, StringComparer.Ordinal) { [OriginParam] = origin };
+        if (layer is not null)
+            parameters[LayerParam] = layer;
+        return node with { Params = parameters };
+    }
 
     private static bool SameEdge(WorkflowEdge a, WorkflowEdge b) =>
         a.From == b.From && a.To == b.To && string.Equals(a.Label ?? "", b.Label ?? "", StringComparison.Ordinal);

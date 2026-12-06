@@ -1499,6 +1499,25 @@ repo wins:
 - **Later.** Language and framework facet layers, and a repo-level `sources.yaml` that adds further
   common repos. Facets stay out of v1 because they cut across teams, so they need their own place in
   the resolution order, and the 2-teams promotion already has the company layer as its target.
+- **As built (GitHub #174), and where it differs from the above.**
+  - The order is system defaults, then the org/instance layer, then the team, then facets, then the repo, then run and
+    eval overrides. The instance is no longer a layer between the team and the repo: today's instance settings and
+    files are the org level, with the org bundle over them, so a team layer wins over the instance.
+  - Bundle sources are settings (`Review:Layers:Org`, `Teams` with a `default` path template, `Facets`), not `Org` and
+    `Team` entities; each is a repo, a folder, and a pinned `Sha` or a floating `Ref` resolved at intake. The team is
+    the repo's layer team as policy layers (#160) and trigger rules (#100) find it.
+  - Facets are a layer now: a selection hook between the team and the repo that selects none until #175.
+  - Each bundle has one layout (`layer.yaml`, `policy.yaml`, `workflow.yaml` overlay, `models.yaml`, `checks/`,
+    `checks.patch.yaml`, `prompts/`, `facets/<name>/`, `sources.lock`). `sources.lock` is per bundle, not repo-only: it
+    records the parents' commits and the merges, and Antiphon writes it in the re-merge proposal. There is no
+    `resolved/` folder: the agent re-merge proposes new override files for the bundle repo instead.
+  - Merge per kind: policy by key (#160), checks by id plus `checks.patch.yaml`, models by key, workflow overlays
+    stacked (`set`, `skip`, `replace`, sub-path insert added to #81), prompts appended (anchored patches are #176).
+  - The run stamps every bundle read (repo, folder, commit, hash) in `ReviewRuns.ConfigBundles` and reads them again at
+    those commits. Per-item hashes and drift states are #177; guards beyond the instance policy guards are #179.
+  - Re-merge: a moved parent is watched like a #68 source; the agent re-merge (top-tier chain by default) is approved
+    without a person when it has no conflict and enough confidence, else it waits at the source's gate. The PR to the
+    bundle repo is not opened yet.
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.

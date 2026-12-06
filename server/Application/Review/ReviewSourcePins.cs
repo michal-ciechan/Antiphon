@@ -105,6 +105,19 @@ public sealed class ReviewSourcePinService(
     {
         Require();
         var (source, status) = await MovedAsync(name, null, ct);
+        // GitHub #174: a moved layer upstream is drafted by the agent re-merge, not the conversion draft.
+        if (source.Mode == Layers.ReviewLayerWatch.LayerMode)
+        {
+            try
+            {
+                return await watcher.ReMergeAsync(name, ct);
+            }
+            catch (Exception ex) when (ex is DecisionChainException or InvalidOperationException or CodeHostException)
+            {
+                throw new ConflictException($"Re-merging {name} failed: {ex.Message}", "review_source_draft_failed");
+            }
+        }
+
         var chain = settings.Value.SourceDraftChain;
         if (string.IsNullOrWhiteSpace(chain) || !completions.IsConfigured(chain))
             throw new ConflictException(
@@ -158,8 +171,16 @@ public sealed class ReviewSourcePinService(
     /// <summary>The source and its status, which must be moved (or rejected) and, with <paramref name="toSha"/>, at that upstream commit.</summary>
     private async Task<(ReviewSourceSettings Source, ReviewSourceStatusDto Status)> MovedAsync(string name, string? toSha, CancellationToken ct)
     {
-        var source = settings.Value.Sources.FirstOrDefault(s => s.Name == name)
-            ?? throw new NotFoundException("Review source", name);
+        // GitHub #174: a watched layer upstream is a source too, found by the watcher's last check.
+        var source = watcher.Find(name);
+        if (source is null && name.StartsWith(Layers.ReviewLayerWatch.NamePrefix, StringComparison.Ordinal))
+        {
+            await watcher.CheckAsync(ct);
+            source = watcher.Find(name);
+        }
+
+        if (source is null)
+            throw new NotFoundException("Review source", name);
         if (string.IsNullOrWhiteSpace(source.Sha) || string.IsNullOrWhiteSpace(source.Ref))
             throw new ConflictException($"Source {name} is not watched: it needs both Sha and Ref.", "review_source_not_watched");
         // The decision is on what the watcher last saw, so a person approves the diff they could read.

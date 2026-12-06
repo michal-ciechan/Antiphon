@@ -51,6 +51,12 @@ public record ReviewEvalVariantDefinition
     /// </summary>
     public string? ReviewerTransport { get; init; }
 
+    /// <summary>
+    /// GitHub #174 (point 8): candidate layer bundles: an org, team or facet layer read from another ref, sha, repo or folder for each
+    /// case run, so a suite runs with the candidate layer against a variant (or none) with the current one.
+    /// </summary>
+    public List<Layers.ReviewBundleOverride>? Bundles { get; init; }
+
     /// <summary>The definition's own fields (no name or bookkeeping), for storage.</summary>
     public ReviewEvalVariantDefinition ToDefinition() => new()
     {
@@ -61,6 +67,7 @@ public record ReviewEvalVariantDefinition
         WorkflowRevisionId = WorkflowRevisionId is { } revision && revision != Guid.Empty ? revision : null,
         CliProfile = Blank(CliProfile), CredentialProfile = Blank(CredentialProfile), ModelCache = Blank(ModelCache),
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
+        Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
     };
 
     /// <summary>The run overrides (check set, chains, reviewer routing) this variant gives each case run; null when it gives none.</summary>
@@ -69,6 +76,7 @@ public record ReviewEvalVariantDefinition
         ChecksFolder = Blank(ChecksFolder), CheckIds = CheckIds is { Count: > 0 } ids ? ids : null,
         DecisionChain = Blank(DecisionChain), CompletionChain = Blank(CompletionChain), Reviewers = Reviewers,
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
+        Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
     } is { IsEmpty: false } overrides ? overrides : null;
 
     public static ReviewEvalVariantDefinition Read(string json) =>
@@ -120,7 +128,7 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
             CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
-            ReviewerTransport = d.ReviewerTransport,
+            ReviewerTransport = d.ReviewerTransport, Bundles = d.Bundles,
         };
     }
 }

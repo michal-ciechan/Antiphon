@@ -48,9 +48,15 @@ public sealed record ReviewRunOverrides
     /// </summary>
     public string? ReviewerTransport { get; init; }
 
+    /// <summary>
+    /// GitHub #174: candidate layer bundles for this run: an org, team or facet layer read from another ref, commit, repo or folder,
+    /// so an eval compares a layer change with the current layer before it is merged.
+    /// </summary>
+    public IReadOnlyList<Layers.ReviewBundleOverride>? Bundles { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport);
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 

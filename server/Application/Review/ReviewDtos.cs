@@ -162,6 +162,12 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
     public decimal CacheSavedUsd { get; init; }
+
+    /// <summary>
+    /// GitHub #174: the layer bundles the run read (org, team, facets, repo: repo, folder, commit, pinned or floating, hash), the team
+    /// and facets chosen and why, and what was left out; null when no bundle is configured.
+    /// </summary>
+    public Layers.ReviewConfigBundleStamp? ConfigBundles { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);

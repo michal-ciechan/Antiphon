@@ -26,10 +26,13 @@ public sealed class ReviewPolicyResolver(
     /// <summary>What a resolution reads: the run's repo, base, changed paths, workflow, team and overrides.</summary>
     /// <param name="Team">An explicit <c>org/team</c>; null looks up the repo's layer team when any team layer is stored.</param>
     /// <param name="RepoFileContent">The repo file's text for a preview; null reads it at <paramref name="BaseSha"/>.</param>
+    /// <param name="Bundles">GitHub #174: the run's layer bundles; each org, team and facet bundle's <c>policy.yaml</c> is a layer
+    /// after the stored layer of the same scope (org bundle after the stored org layer, team bundle after the stored team layer,
+    /// facets after the team), before the graph layers.</param>
     public sealed record Context(ReviewHost Host, string Repo, string? RepositoryKey = null, int? PrNumber = null, string? BaseRef = null,
         string? HeadRef = null, string? BaseSha = null, IReadOnlyList<string>? ChangedPaths = null, string? WorkflowName = null,
         Guid? WorkflowRevisionId = null, JsonObject? RunOverrides = null, bool MayLowerGates = false, string? Team = null,
-        string? RepoFileContent = null);
+        string? RepoFileContent = null, IReadOnlyList<Layers.ReviewBundle>? Bundles = null);
 
     public ReviewPolicySettings Instance => policy.Value;
 
@@ -40,10 +43,13 @@ public sealed class ReviewPolicyResolver(
         var stored = store is null ? [] : await store.ListAsync(ct);
 
         AddStored(ReviewPolicyLayering.OrgLayer, ReviewTriggerSnapshot.Owner(context.Repo).ToLowerInvariant());
+        AddBundles(Layers.ReviewLayerKinds.Org, ReviewPolicyLayering.OrgLayer);
         var team = context.Team is { } given ? ReviewTriggerSnapshot.NormalizeTeam(given)
             : stored.Any(l => l.Scope == ReviewPolicyLayering.TeamLayer) ? await LayerTeamAsync(context, ct) : null;
         if (team is not null)
             AddStored(ReviewPolicyLayering.TeamLayer, team);
+        AddBundles(Layers.ReviewLayerKinds.Team, ReviewPolicyLayering.TeamLayer);
+        AddBundles(Layers.ReviewLayerKinds.Facet, ReviewPolicyLayering.FacetLayer);
         if (!string.IsNullOrWhiteSpace(context.WorkflowName))
             AddStored(ReviewPolicyLayering.GraphLayer, context.WorkflowName.Trim());
         if (context.WorkflowRevisionId is { } revisionId)
@@ -76,6 +82,31 @@ public sealed class ReviewPolicyResolver(
 
         var resolved = ReviewPolicyLayering.Resolve(policy.Value, context.Repo, layers);
         return notes.Count == 0 ? resolved : resolved with { Warnings = [.. notes, .. resolved.Warnings] };
+
+        // GitHub #174: a bundle's policy.yaml has the repo file's shape: policy, then each policyPaths entry a changed file matches.
+        void AddBundles(string kind, string scope)
+        {
+            foreach (var bundle in (context.Bundles ?? []).Where(b => b.Kind == kind))
+            {
+                if (bundle.File(Layers.ReviewBundleLayout.PolicyFile) is not { } text)
+                    continue;
+                var file = ReviewTriggerRepoFile.ParsePolicy(text);
+                var detail = $"{bundle.Label} {Layers.ReviewBundleLayout.PolicyFile}";
+                if (file.Problem is { } problem)
+                    notes.Add($"{detail} was left out: {problem}");
+                if (file.Policy is { } bundlePolicy)
+                    layers.Add(new(scope, bundle.Label, bundlePolicy, Detail: detail));
+                var paths = context.ChangedPaths ?? [];
+                for (var i = 0; i < file.Paths.Count; i++)
+                {
+                    var matcher = new Matcher(StringComparison.Ordinal);
+                    matcher.AddIncludePatterns(file.Paths[i].Match);
+                    if (paths.Count > 0 && matcher.Match(paths).HasMatches)
+                        layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", file.Paths[i].Policy,
+                            Detail: $"{detail} policyPaths[{i}] ({string.Join(", ", file.Paths[i].Match)})"));
+                }
+            }
+        }
 
         void AddStored(string scope, string key)
         {
