@@ -272,7 +272,7 @@ public sealed class AgentTaskPipelineStatusService
 
         IReadOnlyList<SessionRunnerCatalogueEntryDto> runners = _directory is null
             ? []
-            : await SessionRunnerCatalogue.ListAsync(_directory, _db, _settings, _remotePrep, ct);
+            : await SessionRunnerCatalogue.ListAsync(_directory, new SessionRunnerCatalogueStore(_db), _settings, _remotePrep, ct);
         var defaults = _runnerDefaults is null
             ? null
             : await _runnerDefaults.ReadAsync(ct);

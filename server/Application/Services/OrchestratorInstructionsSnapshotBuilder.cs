@@ -112,7 +112,7 @@ public sealed class OrchestratorInstructionsSnapshotBuilder(
             return [];
 
         var entries = await SessionRunnerCatalogue.ListAsync(
-            directory, db, _settings, services.GetService<RemoteWorkspacePreparer>(), ct);
+            directory, new SessionRunnerCatalogueStore(db), _settings, services.GetService<RemoteWorkspacePreparer>(), ct);
         if (entries.Any(entry => entry.UnavailableReason == "catalogue_read_failed"))
             throw new InvalidOperationException("Runner catalogue read failed.");
 

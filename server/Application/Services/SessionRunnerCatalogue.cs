@@ -3,9 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -16,20 +14,20 @@ public static class SessionRunnerCatalogue
 {
     public static async Task<IReadOnlyList<SessionRunnerCatalogueEntryDto>> ListAsync(
         IPhoneHomeRunnerDirectory directory,
-        AppDbContext? db,
+        ISessionRunnerCatalogueStore? store,
         DelegationSettings delegation,
         RemoteWorkspacePreparer? prep,
         CancellationToken ct)
     {
         var rows = new List<SessionRunnerCatalogueEntryDto>();
         var desktop = await directory.DescribeAsync(null, ct);
-        rows.Add(ProjectCli(await DesktopAsync(desktop, db, delegation, ct), desktop?.Capabilities,
+        rows.Add(ProjectCli(await DesktopAsync(desktop, store, delegation, ct), desktop?.Capabilities,
             directory.CodexCliEvidenceNow));
         foreach (var id in directory.KnownRunnerIds.Where(id => !RunnerRequestIntent.IsDesktopAlias(id)))
         {
             try
             {
-                rows.Add(await RemoteAsync(directory, id, db, prep, ct));
+                rows.Add(await RemoteAsync(directory, id, store, prep, ct));
             }
             catch (OperationCanceledException)
             {
@@ -65,19 +63,11 @@ public static class SessionRunnerCatalogue
     }
 
     private static async Task<SessionRunnerCatalogueEntryDto> DesktopAsync(
-        RunnerDescriptor? described, AppDbContext? db, DelegationSettings delegation, CancellationToken ct)
+        RunnerDescriptor? described, ISessionRunnerCatalogueStore? store, DelegationSettings delegation, CancellationToken ct)
     {
         int? occupied = null;
-        if (db is not null)
-        {
-            occupied = await db.AgentTasks.AsNoTracking()
-                .Where(AgentTaskRoles.NotSpecialist)
-                .CountAsync(
-                    t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-                        && !t.CapacityWaitRetained
-                        && (t.RunnerId == null || t.RunnerId == ""),
-                    ct);
-        }
+        if (store is not null)
+            occupied = await store.CountDesktopOccupiedAsync(ct);
 
         return Row(described, RunnerPlatformWire.DesktopId, "Desktop", "delegatedTasks",
             delegation.MaxConcurrentTasks, occupied, described is not null, draining: false, retired: false);
@@ -86,7 +76,7 @@ public static class SessionRunnerCatalogue
     private static async Task<SessionRunnerCatalogueEntryDto> RemoteAsync(
         IPhoneHomeRunnerDirectory directory,
         string id,
-        AppDbContext? db,
+        ISessionRunnerCatalogueStore? store,
         RemoteWorkspacePreparer? prep,
         CancellationToken ct)
     {
@@ -94,22 +84,11 @@ public static class SessionRunnerCatalogue
         int? capacity = null;
         int? occupied = null;
         var observed = described is { DispatchEligible: true };
-        if (observed && db is not null)
+        if (observed && store is not null)
         {
             capacity = directory.DeclaredCapacity(id);
-            var sessions = await db.AgentSessions.AsNoTracking().CountAsync(
-                s => s.RunnerId == id
-                    && (s.Status == SessionStatus.Created
-                        || s.Status == SessionStatus.Starting
-                        || s.Status == SessionStatus.Running
-                        || s.Status == SessionStatus.Stopping),
-                ct);
-            var pending = await db.AgentTasks.AsNoTracking().CountAsync(
-                t => t.RunnerId == id
-                    && t.Status == AgentTaskStatus.Queued
-                    && t.AgentSessionId == null
-                    && t.RemoteWorktreePath != null,
-                ct);
+            var sessions = await store.CountRunnerSessionsAsync(id, ct);
+            var pending = await store.CountRunnerPendingAsync(id, ct);
             occupied = sessions + pending + (prep?.InFlightCount(id, Guid.Empty) ?? 0);
         }
 

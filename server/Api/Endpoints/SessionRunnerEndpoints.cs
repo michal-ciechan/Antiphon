@@ -57,11 +57,12 @@ public static class SessionRunnerEndpoints
             PhoneHomeRunnerDirectory directory,
             CancellationToken ct) =>
         {
-            var db = http.RequestServices.GetService<AppDbContext>();
+            // A phone-home host can map this route without the database: no store, no occupancy.
+            var store = http.RequestServices.GetService<AppDbContext>() is { } db ? new SessionRunnerCatalogueStore(db) : null;
             var delegation = http.RequestServices.GetService<IOptions<DelegationSettings>>()?.Value
                 ?? new DelegationSettings();
             var prep = http.RequestServices.GetService<RemoteWorkspacePreparer>();
-            var rows = await SessionRunnerCatalogue.ListAsync(directory, db, delegation, prep, ct);
+            var rows = await SessionRunnerCatalogue.ListAsync(directory, store, delegation, prep, ct);
             var load = http.RequestServices.GetService<HostLoadShadowCache>();
             // A phone-home host maps this route without the host-load graph. The default key is desktop.
             var keys = http.RequestServices.GetService<HostLoadRunnerKeys>() ?? HostLoadRunnerKeys.Default;
