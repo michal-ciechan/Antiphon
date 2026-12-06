@@ -336,8 +336,100 @@ Rules:
 3. **Repo-owned policy and selectors.** The `triggers:` section in `.antiphon/review/policy.yaml`, the
    topic and custom-property selectors, `enrollBySelector`, and per-scope run budgets (`maxRunsPerDay`, with excess
    PRs moved to `command` and a note).
+4. **Rules inside one repo: files and code owners** (the section below).
+
+## Rules inside one repo: files and code owners (phase 4)
+
+Owner, 2026-12-06: allow overrides within a single repo, both by sets of files and by code owner. For example:
+"`docs/**` is never reviewed on its own"; "anything under `services/payments/` gets every push reviewed"; "PRs that
+touch code owned by `@acme/payments` are reviewed automatically, as that team asked".
+
+**Path rules.** A repo rule (and an org or team rule) can carry an ordered list of path rules:
+
+```yaml
+paths:
+  - match: ["docs/**", "*.md"]
+    start: off
+  - match: ["services/payments/"]
+    updates: auto
+    updateDebounceSeconds: 30
+  - owners: ["@acme/payments"]      # files whose code owners include this team or user
+    start: auto
+```
+
+- **Matching** uses the CODEOWNERS syntax and the matcher already in `ReviewCodeOwners`. That matcher follows
+  gitignore rules:
+  - A pattern with a slash before its end is anchored at the root; a pattern without one matches at any depth.
+  - A trailing slash or a folder name covers everything under it.
+  - `*` stays within a path segment and `**` crosses segments.
+  - The last matching rule wins for each file, and each pattern has a match timeout.
+
+  Patterns are compiled once per rule revision. A path rule matches on `match` patterns, on `owners`, or on both,
+  in which case a file must satisfy both.
+- **What a path rule can set:** the behaviour fields `start`, `updates`, `updateDebounceSeconds` and `baseMoved`.
+  The PR-level filters (drafts, base branches, labels, `includePaths`) stay on the repo rule, so they keep a single
+  meaning.
+
+**Code owners.** A file's owners are worked out the way intake already does it: CODEOWNERS at the PR's base SHA
+(`.github/`, the root, then `docs/`), then the configured owner fallbacks (`Review:Owners`). The changed files are
+taken over the base to head range, and renames count under both paths. Owners are used in three ways:
+
+1. In path rules, as `owners: [...]` above.
+2. **Team rules can apply as owners.** `appliesTo: [owners]` makes a team rule apply to every changed file that the
+   team owns. It sits beside the layer team and author teams from phase 2. "Review every PR that touches our code"
+   is then one team rule, wherever that code lives.
+3. **User rules can apply as owners.** `appliesTo: [owners]` on a user rule makes it apply to files that user owns
+   directly, not through a team. An example is "always review changes to code I own".
+
+**How a PR's settings come out of its files.** Settings are worked out per changed file, then combined:
+
+1. For each changed file, take the rules in order:
+   - instance
+   - org
+   - team rules that apply as owners of that file
+   - author-team rules
+   - the layer team
+   - the repo rule
+   - the repo's path rules that match the file (last match wins)
+   - user rules that apply as owners of that file
+2. Combine the files into one PR value per field: **the most active value any file asks for wins.**
+   - For `start`: `auto` beats `label`, which beats `command`, which beats `off`.
+   - For `updates`: `auto` beats `command`, which beats `off`.
+   - `baseMoved: auto` beats `off`.
+   - `updateDebounceSeconds`: the shortest wins.
+
+   So a docs-only PR with `docs/**: start: off` is not reviewed, but a PR that also touches `src/` is.
+3. Then apply the PR author's own user rule, then the PR-level labels and commands, as before.
+
+Locks and opt-outs with a reason (phase 2) work across all of this. A locked field still beats more specific path
+and owner rules, and a reason still lets a person opt out.
+
+**Explain.** The explain output gains a per-file table: the file, its owners and where they came from, the path rule
+that matched, and that file's `start` and `updates`. It also names the file that decided each PR-level value. The
+decision record keeps the deciding file, or the first one when there are many.
+
+**Cost.**
+- The changed-file list is already read for path filters; it is cached by PR head.
+- CODEOWNERS is read once per base SHA and cached; a push to the default branch that touches CODEOWNERS drops the
+  cache, as phase 2's layer-team refresh does.
+- None of this runs unless an applicable rule uses `paths`, `owners` or `appliesTo: [owners]`, so repos without them
+  cost nothing extra.
+- PRs with very many changed files are capped: the first 3,000 files, as the code host lists them. Beyond that the
+  decision says the list was cut short.
+
+**Phase 4 work:**
+- the `paths` field on rules, with validation and the API;
+- the owner lookup for triggers, reusing `ReviewCodeOwners`, with caching;
+- `appliesTo: [owners]` for team and user rules;
+- the per-file resolver and the "most active wins" combination;
+- the per-file explain table;
+- UI for editing path rules in the rule editor, and the per-file explain view;
+- docs.
 
 ## Open questions
+
+Decided (owner, 2026-12-06): add phase 4, with rules inside one repo by file sets (CODEOWNERS/gitignore-style
+patterns) and by code owner, including rules that target code owners for automatic reviews.
 
 Decided (owner, 2026-12-05):
 
