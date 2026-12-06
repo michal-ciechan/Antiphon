@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -150,8 +151,9 @@ public class ReviewCliProfileTests
         adapter.Environment.ShouldBeEmpty();
 
         var parsed = adapter.Parse(0, CodexTurn.ReplaceLineEndings("\n"), "", request);
-        parsed.ShouldBe(new ClaudeCliResult("@abf 1 review-findings/1.0\n=== end", "gpt-5.6-codex", 17343, 6, 0m),
-            "the last agent message; cached input is a subset of input_tokens; Codex reports no cost");
+        (parsed.Text, parsed.Model, parsed.InputTokens, parsed.OutputTokens, parsed.CostUsd)
+            .ShouldBe(("@abf 1 review-findings/1.0\n=== end", "gpt-5.6-codex", 17343L, 6L, 0m),
+                "the last agent message; the adapter reports no USD amount");
         adapter.Parse(0, CodexTurn.ReplaceLineEndings("\r\n"), "", request with { Model = "" }).Model.ShouldBe("unknown");
 
         var failed = Should.Throw<ClaudeCliException>(() => adapter.Parse(1,
@@ -233,7 +235,8 @@ public class ReviewCliProfileTests
     [Test]
     public async Task A_run_profile_reaches_the_cli_with_its_model_and_the_usage_records_the_cli_name_and_version()
     {
-        var cli = new RecordingCli(_ => Task.FromResult(new ClaudeCliResult(Findings, "gpt-5.6-codex", 2000, 100, 0m, "codex", "0.172.0")));
+        var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request,
+            CodexAnswer(Findings, """{"input_tokens":2000,"cached_input_tokens":0,"output_tokens":100}"""))));
         var settings = new ReviewAgentSettings
         {
             Cli = { CostBasis = "actual", Profiles = { ["codex"] = new() { Models = { ["deep"] = "gpt-5.6-codex" }, DefaultModel = "gpt-5.6-mini" } } },
@@ -247,11 +250,13 @@ public class ReviewCliProfileTests
         var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
 
         done.Status.ShouldBe(ReviewAgentStatus.Completed);
-        done.Usage.ShouldBe(new ReviewAgentUsage("codex-cli", "gpt-5.6-codex", ReviewTransport.OneShot, 2000, 100, 0m, "actual", "codex", "0.172.0"));
+        var usage = done.Usage.ShouldNotBeNull();
+        usage.ShouldBe(new ReviewAgentUsage("codex-cli", "gpt-5.6-codex", ReviewTransport.OneShot, 2000, 100, 0m, usage.CostBasis, "codex", "0.172.0"));
         var sent = cli.Requests.ShouldHaveSingleItem();
         sent.Profile.ShouldBe("codex");
         sent.Model.ShouldBe("gpt-5.6-codex");
         sent.Tools.ShouldBe(["Read", "Grep", "Glob"]);
+        usage.CostBasis.ShouldBe("unpriced", "an empty price table still records zero USD and explicitly flags the missing price");
     }
 
     [Test]
@@ -269,7 +274,94 @@ public class ReviewCliProfileTests
         sent.Profile.ShouldBeNull();
         sent.Model.ShouldBe("sonnet");
         done.Usage!.Provider.ShouldBe("claude-cli");
+        done.Usage.CostUsd.ShouldBe(0.01m, "the empty Codex rate table preserves the Claude-reported baseline cost");
         (done.Usage.CliName, done.Usage.CliVersion).ShouldBe(("claude-code", "2.1.3"));
+    }
+
+    [Test]
+    public async Task Configured_codex_reviewer_records_exact_estimated_cost()
+    {
+        var usage = await RunCodexAsync(" gpt-6.2-astra ", "GPT-6.2-ASTRA",
+            """{"input_tokens":2000,"cached_input_tokens":0,"output_tokens":100}""");
+
+        (usage.Model, usage.InputTokens, usage.OutputTokens).ShouldBe(("gpt-6.2-astra", 2000L, 100L));
+        usage.CostUsd.ShouldBe(0.006000m, "$0.005 for input plus $0.001 for output, independent of the Claude multiplier");
+        usage.CostBasis.ShouldBe("api-equivalent");
+    }
+
+    [Test]
+    public async Task Codex_prices_the_cached_subset_and_final_snapshot_once()
+    {
+        var usage = await RunCodexAsync("gpt-6.2-sol", "gpt-6.2-sol",
+            """{"input_tokens":17343,"cached_input_tokens":14208,"output_tokens":6,"reasoning_output_tokens":6}""",
+            preceding: CodexAnswer("earlier answer", """{"input_tokens":10000,"cached_input_tokens":9000,"output_tokens":4}""") + "\n");
+
+        (usage.InputTokens, usage.OutputTokens).ShouldBe((17343L, 6L));
+        // 3,135 ordinary input tokens cost $0.0078375, 14,208 cached cost $0.0056832, and 6 output cost $0.0000600.
+        usage.CostUsd.ShouldBe(0.013581m, "$0.0135807 rounded once to six places");
+        usage.CostBasis.ShouldBe("api-equivalent");
+    }
+
+    [Test]
+    [Arguments("0.5", 1)]
+    [Arguments("0", 0)]
+    public async Task Configured_codex_receipt_remains_priced_at_the_microdollar_boundary(string cachedRate, int expectedMicrodollars)
+    {
+        var usage = await RunCodexAsync("gpt-5.6-luna", "gpt-5.6-luna",
+            """{"input_tokens":1,"cached_input_tokens":1,"output_tokens":0}""", cachedRate: cachedRate);
+
+        usage.CostUsd.ShouldBe(expectedMicrodollars / 1_000_000m, "round half a microdollar away from zero");
+        usage.CostBasis.ShouldBe("api-equivalent", "zero configured spend can still carry a price");
+    }
+
+    [Test]
+    [Arguments("gpt-unknown-fixture", "gpt-5.6-luna", "gpt-unknown-fixture")]
+    [Arguments(null, "unknown", "unknown")]
+    public async Task Unmatched_codex_model_records_unpriced_zero(string? requestModel, string rateModel, string expectedModel)
+    {
+        var usage = await RunCodexAsync(requestModel, rateModel, """{"input_tokens":1000,"cached_input_tokens":10,"output_tokens":50}""");
+
+        (usage.Model, usage.InputTokens, usage.OutputTokens).ShouldBe((expectedModel, 1000L, 50L));
+        usage.CostUsd.ShouldBe(0m);
+        usage.CostBasis.ShouldBe("unpriced");
+    }
+
+    [Test]
+    [Arguments("{\"input_tokens\":2000,\"cached_input_tokens\":2001,\"output_tokens\":100}", 2000L, 100L)]
+    [Arguments("{\"input_tokens\":-1,\"cached_input_tokens\":0,\"output_tokens\":100}", 0L, 100L)]
+    [Arguments("{\"input_tokens\":2000,\"cached_input_tokens\":-1,\"output_tokens\":100}", 2000L, 100L)]
+    [Arguments("{\"input_tokens\":2000,\"cached_input_tokens\":0,\"output_tokens\":-1}", 2000L, 0L)]
+    [Arguments("{\"input_tokens\":2000,\"cached_input_tokens\":0.5,\"output_tokens\":100}", 2000L, 100L)]
+    [Arguments("{\"input_tokens\":2000,\"output_tokens\":100}", 2000L, 100L)]
+    [Arguments("{\"cached_input_tokens\":0,\"output_tokens\":100}", 0L, 100L)]
+    [Arguments("{\"input_tokens\":2000,\"cached_input_tokens\":0}", 2000L, 0L)]
+    [Arguments("{\"input_tokens\":9223372036854775808,\"cached_input_tokens\":0,\"output_tokens\":100}", 0L, 100L)]
+    [Arguments(null, 0L, 0L)]
+    [Arguments("null", 0L, 0L)]
+    [Arguments("{\"input_tokens\":0,\"cached_input_tokens\":0,\"output_tokens\":0}", 0L, 0L)]
+    public async Task Unusable_codex_usage_records_unpriced_zero(string? usageJson, long expectedInput, long expectedOutput)
+    {
+        var usage = await RunCodexAsync("gpt-5.6-luna", "gpt-5.6-luna", usageJson);
+
+        usage.ShouldSatisfyAllConditions(
+            value => value.CostBasis.ShouldBe("unpriced"),
+            value => value.CostUsd.ShouldBe(0m),
+            value => (value.InputTokens, value.OutputTokens).ShouldBe((expectedInput, expectedOutput)));
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("-0.4")]
+    [Arguments("1000000000000000000000")]
+    [Arguments("79228162514264337593543950335")]
+    public async Task Unusable_codex_rates_record_unpriced_zero(string? cachedRate)
+    {
+        var usage = await RunCodexAsync("gpt-6.2-sol", "gpt-6.2-sol",
+            """{"input_tokens":2000,"cached_input_tokens":1000,"output_tokens":100}""", cachedRate: cachedRate);
+
+        (usage.InputTokens, usage.OutputTokens).ShouldBe((2000L, 100L));
+        usage.CostUsd.ShouldBe(0m);
+        usage.CostBasis.ShouldBe("unpriced");
     }
 
     [Test]
@@ -295,21 +387,85 @@ public class ReviewCliProfileTests
         Guid.Parse("6f1d3c52-0a5b-4c8e-9d61-2f7a0e4b9c13"), 1, 1, "correctness", "## Diff\n+ x", "abcdef0123456789", ["SEED-0001"], "acme/widgets", 7,
         new string('b', 40), 1);
 
+    private static async Task<ReviewAgentUsage> RunCodexAsync(string? model, string rateModel, string? usageJson,
+        string? cachedRate = "0.40", string preceding = "")
+    {
+        var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request, preceding + CodexAnswer(Findings, usageJson))));
+        var request = Request() with { CliProfile = "codex" };
+        var root = Directory.CreateTempSubdirectory("antiphon-c2297-profile-");
+        try
+        {
+            await using var runner = new CliReviewAgentRunner(cli, new RecordingCheckout(),
+                CodexSettings(model, rateModel, cachedRate), TimeProvider.System,
+                NullLogger<CliReviewAgentRunner>.Instance, root.FullName);
+            var started = await runner.RunAsync(request, CancellationToken.None);
+            started.Status.ShouldBe(ReviewAgentStatus.Pending);
+            var handle = started.Handle.ShouldNotBeNull();
+            await runner.Completion(handle).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6));
+            var done = await runner.RunAsync(request with { Handle = handle }, CancellationToken.None);
+            done.Status.ShouldBe(ReviewAgentStatus.Completed);
+            done.Text.ShouldBe(Findings);
+            var sent = cli.Requests.ShouldHaveSingleItem();
+            sent.Profile.ShouldBe("codex");
+            sent.Model.ShouldBe(model?.Trim() ?? "");
+            return done.Usage.ShouldNotBeNull();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    internal static IOptions<ReviewAgentSettings> CodexSettings(string? model, string rateModel, string? cachedRate = "0.40")
+    {
+        const string profile = "Review:Agents:Cli:Profiles:codex";
+        var rates = $"{profile}:Prices:{rateModel}";
+        var values = new Dictionary<string, string?>
+        {
+            ["Review:Agents:Transport"] = "cli",
+            ["Review:Agents:Cli:CostBasis"] = "actual",
+            ["Review:Agents:Cli:PriceMultiplier"] = "9",
+            [$"{rates}:InputPerMillionUsd"] = "2.50",
+            [$"{rates}:OutputPerMillionUsd"] = "10.00",
+        };
+        if (model is not null)
+            values[$"{profile}:DefaultModel"] = model;
+        if (cachedRate is not null)
+            values[$"{rates}:CachedInputPerMillionUsd"] = cachedRate;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        return Options.Create(config.GetRequiredSection("Review:Agents").Get<ReviewAgentSettings>().ShouldNotBeNull());
+    }
+
+    internal static string CodexAnswer(string text, string? usageJson)
+    {
+        var item = System.Text.Json.JsonSerializer.Serialize(new { type = "item.completed", item = new { type = "agent_message", text } });
+        var usage = usageJson is null ? "" : $",\"usage\":{usageJson}";
+        return item + "\n{\"type\":\"turn.completed\"" + usage + "}";
+    }
+
+    internal static ClaudeCliResult ParseCodex(ClaudeCliRequest request, string jsonl)
+    {
+        var profile = ReviewCliProfiles.RequireReadOnly(request.Profile);
+        return CliProfileAdapters.For(profile).Parse(0, jsonl, "", request) with { CliName = profile.Name, CliVersion = "0.172.0" };
+    }
+
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
 
-    private sealed class RecordingCli(Func<ClaudeCliRequest, Task<ClaudeCliResult>> answer) : IClaudeCli
+    internal sealed class RecordingCli(Func<ClaudeCliRequest, CancellationToken, Task<ClaudeCliResult>> answer) : IClaudeCli
     {
+        public RecordingCli(Func<ClaudeCliRequest, Task<ClaudeCliResult>> answer) : this((request, _) => answer(request)) { }
+
         public List<ClaudeCliRequest> Requests { get; } = [];
 
         public Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct)
         {
             lock (Requests)
                 Requests.Add(request);
-            return answer(request);
+            return answer(request, ct);
         }
     }
 
-    private sealed class RecordingCheckout : IReviewCheckout
+    internal sealed class RecordingCheckout : IReviewCheckout
     {
         public int Calls { get; private set; }
 

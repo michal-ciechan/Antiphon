@@ -1,0 +1,255 @@
+using System.Security.Cryptography;
+using System.Text;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+using static Antiphon.Tests.Review.ReviewCliProfileTests;
+
+namespace Antiphon.Tests.Review;
+
+[Category("Integration")]
+public sealed class C2297CodexReviewerLedgerTests
+{
+    private const string Group = "correctness";
+    private const string Reviewer = "reviewer";
+    private const string Check = "SEED-0001";
+    private const string Model = "gpt-6.2-sol";
+    private const decimal PriorSpend = 0.025000m;
+    private const decimal ConcurrentSpend = 0.004000m;
+    private const decimal RetrySpend = 0.016761m;
+
+    private static readonly WorkflowNode FanOut = new("fan-out", ReviewNodeKind.FanOut, null, null,
+        new Dictionary<string, object?> { ["node"] = Reviewer });
+    private static readonly WorkflowDefinition Workflow = new("codex-ledger", 1, [],
+        [
+            new("groups", ReviewNodeKind.Code, ReviewWorkflowSteps.GroupChecks, null, new Dictionary<string, object?>()),
+            new("packs", ReviewNodeKind.Code, ReviewWorkflowSteps.BuildPacks, null, new Dictionary<string, object?>()),
+            FanOut,
+            new(Reviewer, ReviewNodeKind.Agent, null, null, new Dictionary<string, object?>()),
+        ], []);
+
+    [Test]
+    public async Task Codex_reviewer_retry_counts_each_completed_invocation_once()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var host = new ScriptedCodeHost();
+        var pr = host.Open(57, "Fixture change", "fixture-author", new string('a', 40), new string('b', 40), [], "");
+        var settings = CodexSettings(Model, Model);
+        var firstReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var invocation = 0;
+        var cli = new RecordingCli(async (request, stopping) =>
+        {
+            switch (Interlocked.Increment(ref invocation))
+            {
+                case 1:
+                    await firstReady.Task.WaitAsync(stopping);
+                    return ParseCodex(request, CodexAnswer("invalid ABF response",
+                        """{"input_tokens":17343,"cached_input_tokens":14208,"output_tokens":6}"""));
+                case 2:
+                    await secondReady.Task.WaitAsync(stopping);
+                    return ParseCodex(request, CodexAnswer("""
+                        @abf 1 review-findings/1.0
+                        === checks
+                        SEED-0001 pass
+                        === end
+                        """, """{"input_tokens":1200,"cached_input_tokens":200,"output_tokens":60}"""));
+                default:
+                    throw new InvalidOperationException("The reviewer should launch exactly two CLI invocations.");
+            }
+        });
+        var root = Directory.CreateTempSubdirectory("antiphon-c2297-ledger-");
+        try
+        {
+            await using var runner = new CliReviewAgentRunner(cli, new RecordingCheckout(), settings,
+                TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root.FullName);
+            await using var services = new ServiceCollection()
+                .AddLogging()
+                .AddSingleton<ICodeHost>(host)
+                .AddSingleton<CodeHostRouter>()
+                .AddSingleton<IReviewAgentRunner>(runner)
+                .AddSingleton(settings)
+                .AddSingleton(Options.Create(new ReviewSettings()))
+                .Configure<ReviewCodeHostSettings>(settings => settings.ApplyDefaults())
+                .BuildServiceProvider();
+            await using var setup = new AppDbContext(options);
+            var id = await SeedAsync(setup, pr, ct);
+
+            (await PollAsync()).Kind.ShouldBe(NodeResultKind.Polling);
+            var pending = await ReadAsync();
+            var pendingChild = Child(pending);
+            var firstHandle = Handle(pendingChild, 1);
+            (await PollAsync()).Kind.ShouldBe(NodeResultKind.Polling);
+            var repolled = await ReadAsync();
+            var repolledChild = Child(repolled);
+            Handle(repolledChild, 1).ShouldBe(firstHandle);
+            repolledChild.Id.ShouldBe(pendingChild.Id);
+            (repolledChild.CostUsd, repolled.CostUsd).ShouldBe((0m, PriorSpend));
+            firstReady.SetResult();
+            await runner.Completion(firstHandle).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6), ct);
+
+            (await PollAsync()).Kind.ShouldBe(NodeResultKind.Polling);
+            var retry = await ReadAsync();
+            var retryChild = Child(retry);
+            retryChild.Id.ShouldBe(pendingChild.Id);
+            var secondHandle = Handle(retryChild, 2);
+            secondHandle.ShouldNotBe(firstHandle);
+            (retryChild.InputTokens, retryChild.OutputTokens).ShouldBe((17343L, 6L));
+            (await PollAsync()).Kind.ShouldBe(NodeResultKind.Polling);
+            var retryRepolled = await ReadAsync();
+            Handle(Child(retryRepolled), 2).ShouldBe(secondHandle);
+
+            // Two walkers have read the same pending attempt. An independent writer commits more
+            // cost before either consumes that attempt. The first consumption must add to that value.
+            await using var currentDb = new AppDbContext(options);
+            await using var staleDb = new AppDbContext(options);
+            var current = await LoadAsync(currentDb);
+            var stale = await LoadAsync(staleDb);
+            await setup.ReviewRuns.Where(run => run.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(run => run.CostUsd, run => run.CostUsd + ConcurrentSpend), ct);
+            secondReady.SetResult();
+            await runner.Completion(secondHandle).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6), ct);
+            var completed = await FanOutAsync(currentDb, current);
+            completed.Kind.ShouldBe(NodeResultKind.Succeeded);
+            completed.Usage.ShouldBeNull("the workflow executor must not add child spend through parent usage");
+
+            var settled = await ReadAsync();
+            var child = Child(settled);
+            child.Id.ShouldBe(pendingChild.Id);
+            child.Status.ShouldBe(ReviewNodeStatus.Succeeded);
+            var output = ReviewWalk.Output<ReviewerOutput>(child).ShouldNotBeNull();
+            output.Attempts.ShouldBe(2);
+            output.Handle.ShouldBeNull();
+            output.Checks.ShouldHaveSingleItem().Id.ShouldBe(Check);
+            (child.CliName, child.Transport, child.Model).ShouldBe(("codex", (ReviewTransport?)ReviewTransport.OneShot, Model));
+            (child.InputTokens, child.OutputTokens).ShouldBe((18543L, 66L));
+
+            await FanOutAsync(staleDb, stale);
+            (await PollAsync()).Kind.ShouldBe(NodeResultKind.Succeeded);
+            var replayed = await ReadAsync();
+            var replayedChild = Child(replayed);
+            (replayedChild.Id, replayedChild.Status, replayedChild.OutputJson)
+                .ShouldBe((child.Id, child.Status, child.OutputJson));
+            (replayedChild.InputTokens, replayedChild.OutputTokens).ShouldBe((18543L, 66L));
+            replayed.Nodes.Single(node => node.NodeId == FanOut.Id).CostUsd.ShouldBe(0m);
+            cli.Requests.Select(request => request.Model).ShouldBe([Model, Model]);
+
+            // Supply the later workflow's gate status so the real grader scores the persisted cost.
+            await setup.ReviewRuns.Where(run => run.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(run => run.Status, ReviewRunStatus.AtGate), ct);
+            var eval = ReviewEvals.Parse("host: GitHub\nrepo: acme/widgets\nprNumber: 57\nexpect:\n  maxCostUsd: 0.045760\n");
+            var state = ReviewEvalArtifactReplay.Project(await ReadAsync(), [], [], [], 0m);
+            var score = ReviewEvals.Score(eval, state);
+            score.State.ShouldBe("scored");
+            var check = score.Checks.ShouldHaveSingleItem();
+            check.Expectation.ShouldStartWith("cost at most");
+
+            // First receipt $0.013581. Second receipt $0.002500 + $0.000080 + $0.000600 = $0.003180.
+            retryChild.ShouldSatisfyAllConditions(
+                node => node.CostUsd.ShouldBe(0.013581m, "the completed malformed answer is billed before its retry finishes"),
+                _ => retry.CostUsd.ShouldBe(0.038581m, "the first receipt is persisted with the pending retry"),
+                _ => retryRepolled.CostUsd.ShouldBe(retry.CostUsd, "pending polls have no charge"),
+                _ => child.CostUsd.ShouldBe(RetrySpend, "two completed invocations appear once in the persisted reviewer ledger"),
+                _ => child.CostBasis.ShouldBe("api-equivalent"),
+                _ => settled.CostUsd.ShouldBe(0.045761m, "sum both receipts and preserve prior and concurrent spend"),
+                _ => replayedChild.CostUsd.ShouldBe(child.CostUsd, "a stale and a fresh replay cannot bill the receipt again"),
+                _ => replayed.CostUsd.ShouldBe(settled.CostUsd, "replaying the child cannot increment the run"),
+                _ => score.CostUsd.ShouldBe(0.045761m, "eval projects the stored run cost"),
+                _ => check.Passed.ShouldBeFalse("the stored cost is one microdollar above maxCostUsd"));
+
+            async Task<ReviewRun> ReadAsync()
+            {
+                await using var db = new AppDbContext(options);
+                return await LoadAsync(db, tracked: false);
+            }
+
+            Task<ReviewRun> LoadAsync(AppDbContext db, bool tracked = true)
+            {
+                var source = tracked ? db.ReviewRuns.AsTracking() : db.ReviewRuns.AsNoTracking();
+                return source.Include(run => run.Subject).Include(run => run.Nodes).Include(run => run.Iterations)
+                    .SingleAsync(run => run.Id == id, ct);
+            }
+
+            async Task<NodeResult> PollAsync()
+            {
+                await using var db = new AppDbContext(options);
+                return await FanOutAsync(db, await LoadAsync(db));
+            }
+
+            Task<NodeResult> FanOutAsync(AppDbContext db, ReviewRun run)
+            {
+                var walk = new ReviewWalk(services, db, run, run.Iterations.ShouldHaveSingleItem(), Workflow, TimeProvider.System);
+                return ReviewReviewSteps.FanOutAsync(walk, FanOut, walk.Latest(FanOut.Id).ShouldNotBeNull(), ct);
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static ReviewNodeExecution Child(ReviewRun run) =>
+        run.Nodes.Where(node => node.NodeId == Reviewer && node.ItemKey == Group).ShouldHaveSingleItem();
+
+    private static string Handle(ReviewNodeExecution child, int attempt)
+    {
+        child.Status.ShouldBe(ReviewNodeStatus.Waiting);
+        var output = ReviewWalk.Output<ReviewerOutput>(child).ShouldNotBeNull();
+        output.Attempts.ShouldBe(attempt);
+        return output.Handle.ShouldNotBeNull();
+    }
+
+    private static async Task<Guid> SeedAsync(AppDbContext db, ScriptedPr pr, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var id = Guid.NewGuid();
+        var subject = new ReviewSubject
+        {
+            Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = pr.Number, Title = pr.Title,
+            BaseRef = "main", BaseSha = pr.BaseSha, HeadRef = "fixture", HeadSha = pr.HeadSha, CreatedAt = now,
+        };
+        const string content = "## Selected check\nSEED-0001 Fixture check\n\n## Diff\n+ fixture change\n";
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        db.ReviewRuns.Add(new ReviewRun
+        {
+            Id = id, Subject = subject, SubjectId = subject.Id, Status = ReviewRunStatus.Running,
+            Stage = ReviewStage.Review, CliProfile = "codex", StartedAt = now, UpdatedAt = now, CostUsd = PriorSpend,
+            Iterations = [new() { Id = Guid.NewGuid(), RunId = id, Iteration = 1, Round = 1,
+                BaseSha = pr.BaseSha, HeadSha = pr.HeadSha, StartedAt = now }],
+            Nodes =
+            [
+                SeedNode("groups", 1, ReviewNodeKind.Code, ReviewNodeStatus.Succeeded,
+                    new GroupOutput([new(Group, [Check], false, "standard", 30)])),
+                SeedNode("packs", 2, ReviewNodeKind.Code, ReviewNodeStatus.Succeeded,
+                    new PacksOutput(hash, [new(Group, hash, 30)], 0, 0)),
+                SeedNode(FanOut.Id, 3, FanOut.Kind, ReviewNodeStatus.Running),
+            ],
+        });
+        db.ReviewContextPacks.Add(new ReviewContextPack
+        {
+            Id = Guid.NewGuid(), RunId = id, Iteration = 1, GroupKey = Group, Content = content,
+            Hash = hash, PrefixHash = hash, TokenEstimate = 30, CreatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        return id;
+
+        ReviewNodeExecution SeedNode(string nodeId, int sequence, ReviewNodeKind kind, ReviewNodeStatus status, object? output = null) =>
+            new() { Id = Guid.NewGuid(), RunId = id, NodeId = nodeId, Iteration = 1, Sequence = sequence, Kind = kind,
+                Status = status, StartedAt = now, OutputJson = output is null ? null : ReviewWalk.ToJson(output) };
+    }
+}
