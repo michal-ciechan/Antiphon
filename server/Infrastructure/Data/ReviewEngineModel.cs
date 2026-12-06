@@ -31,9 +31,45 @@ public partial class AppDbContext
 
     public DbSet<ReviewTriggerCoverageEntry> ReviewTriggerCoverageNotes => Set<ReviewTriggerCoverageEntry>();
 
+    /// <summary>GitHub #159: user-managed LLM credentials (envelope-encrypted) and their audit trail.</summary>
+    public DbSet<ReviewStoredCredential> ReviewStoredCredentials => Set<ReviewStoredCredential>();
+
+    public DbSet<ReviewStoredCredentialEvent> ReviewStoredCredentialEvents => Set<ReviewStoredCredentialEvent>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
+        model.Entity<ReviewStoredCredential>(e =>
+        {
+            e.ToTable("ReviewStoredCredentials");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Name).HasMaxLength(100);
+            e.Property(c => c.OwnerKind).HasMaxLength(16);
+            e.Property(c => c.Owner).HasMaxLength(200);
+            e.Property(c => c.Provider).HasMaxLength(64);
+            e.Property(c => c.BaseUrl).HasMaxLength(500);
+            e.Property(c => c.SpendCapUsd).HasPrecision(18, 6);
+            e.Property(c => c.Ciphertext).HasColumnType("bytea");
+            e.Property(c => c.WrappedDataKey).HasMaxLength(2000);
+            e.Property(c => c.KeyWrapper).HasMaxLength(32);
+            e.Property(c => c.Last4).HasMaxLength(4);
+            e.Property(c => c.Sha256Prefix).HasMaxLength(16);
+            e.Property(c => c.CreatedBy).HasMaxLength(200);
+            e.Property(c => c.RevokedBy).HasMaxLength(200);
+            e.Ignore(c => c.ProfileName);
+            e.HasIndex(c => new { c.OwnerKind, c.Owner });
+        });
+        model.Entity<ReviewStoredCredentialEvent>(e =>
+        {
+            e.ToTable("ReviewStoredCredentialEvents");
+            e.HasKey(entry => entry.Id);
+            e.Property(entry => entry.Action).HasMaxLength(32);
+            e.Property(entry => entry.Actor).HasMaxLength(200);
+            e.Property(entry => entry.Detail).HasMaxLength(1000);
+            e.HasOne<ReviewStoredCredential>().WithMany().HasForeignKey(entry => entry.CredentialId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(entry => new { entry.CredentialId, entry.CreatedAt });
+            e.HasIndex(entry => new { entry.CredentialId, entry.RunId, entry.Action });
+        });
         model.Entity<ReviewTriggerCoverageEntry>(e =>
         {
             e.ToTable("review_trigger_coverage_note");
@@ -138,6 +174,7 @@ public partial class AppDbContext
             e.Property(r => r.CliProfile).HasMaxLength(64);
             e.Property(r => r.ModelCache).HasMaxLength(16);
             e.Property(r => r.CredentialProfile).HasMaxLength(64);
+            e.Property(r => r.StartedBy).HasMaxLength(200);
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(r => r.Iterations).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReviewWorkflowRevision>().WithMany().HasForeignKey(r => r.WorkflowRevisionId).OnDelete(DeleteBehavior.Restrict);

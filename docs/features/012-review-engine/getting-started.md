@@ -1092,6 +1092,71 @@ Keys are read while the server runs, so a rotated key or a new profile needs no 
   (a missing file, an unset configuration key). Never the value.
 - When a key changes the server logs its old and new fingerprints (never the value). Each node execution records the
   fingerprints of the keys its calls and CLI launches used (`credentialFingerprint`, shown in the node panel), for audit.
+
+#### Your own LLM credentials (GitHub #159)
+
+People and teams add their own long-lived LLM keys through the UI (user menu, **LLM credentials**, `/credentials`) or
+`/api/credentials`, without editing deployment secrets or restarting. Each stored credential is a credential profile named
+`cred:<id>` (shown on the page with a copy button), selectable exactly like a configured profile: a run's or an eval start's
+`credentialProfile`, `Review:Policy:Repos:<repo>:CredentialProfile`, or `Review:Credentials:Triggers:<source>`.
+
+```json
+"Review": {
+  "Credentials": {
+    "Store": {
+      "Enabled": true,
+      "KeyWrapper": "data-protection",
+      "MasterKeyFile": null,
+      "PreviousMasterKeyFiles": [],
+      "TestCallsPerHour": 6,
+      "TestProvider": "litellm-chat",
+      "MaxPerOwner": 25
+    }
+  }
+}
+```
+
+- **Encryption.** Each value is sealed with AES-256-GCM under its own random data key; the associated data is the record id and
+  owner, so a row copied to another id or owner does not decrypt. The data key is wrapped by a master key held outside the
+  database: `KeyWrapper: data-protection` (the default) uses the app's ASP.NET Data Protection key ring, the same ring, readiness
+  check and folder as stored API keys and BYOA (#84); `KeyWrapper: file` uses a 256-bit key read from `MasterKeyFile` (base64,
+  for example a mounted Kubernetes secret: `openssl rand -base64 32`). A Vault transit key is not built in.
+- **Rotating the master key** never re-enters a secret: put the new key in place (file: the new file in `MasterKeyFile`, the old
+  one in `PreviousMasterKeyFiles`; Data Protection rotates its own keys and keeps the old ones for reading), then call
+  `POST /api/admin/credentials/rewrap` (instance administrator). Every active credential's data key is unwrapped and wrapped again
+  under the current master key; the ciphertext is unchanged. The answer lists any record that could not be unwrapped. Switching
+  `KeyWrapper` and re-wrapping moves every record to the other master key. Once nothing failed, the old file can be removed.
+- **Ownership and scope.** A credential belongs to the person who added it, or to a team they are in (`ownerTeam`;
+  `Review:Viewers:<login>:Teams`). It can be limited to repos (`allowedRepos`, `*` and `?` globs), provider ids its key may be sent
+  to (`allowedProviders`: decision or completion provider ids, `claude-cli`, `codex-cli`), base URL prefixes (`allowedBaseUrls`;
+  a CLI's own default endpoint is always allowed), an expiry (`expiresAt`) and a spend cap (`spendCapUsd` over `spendCapDays`, or
+  all time). `ownerRunsOnly` keeps a person's own key to the runs that person starts (not triggers, policies or other people).
+  A stored credential is never handed to a delegated reviewer: its value does not leave the server.
+- **Who sees what.** Owners (and team members) list, rotate, re-scope, test and revoke theirs. Instance administrators (instance-wide
+  access, on `Review:WorkflowEditors` when set) see every credential's metadata and may revoke any, but cannot rotate or read one.
+  Nobody can read a value back: the API returns the fingerprint (last 4 characters and a SHA-256 prefix), provider, created, last
+  used, last rotated, last tested, spend so far and status. A BYOA key may not use these routes.
+- **Use.** At intake a stored credential must exist, be active, allow the run's repo, and be usable by whoever named it (its owner,
+  a team member, or an administrator when it is not kept to its owner's runs); otherwise the answer is a 422 on
+  `credentialProfile`. When each step starts it is read and decrypted again (missing, revoked, expired, past its cap, or a master
+  key that is gone fail the step with the reason), and when each HTTP call starts or CLI process launches it is checked again, so
+  a revoke, an expiry or a rotation reaches the next call; a call already sent keeps its key. Every node execution under it records
+  `cred:<id>` as its credential profile, so its usage and cost (and its spend cap) are those executions'.
+- **Test.** `POST /api/credentials/{id}/test` (the **Test** button) makes one short completion ("reply OK") through the configured
+  HTTP completion provider (`provider` in the body, else the credential's first allowed one, else `TestProvider`, else the first
+  configured), at most `TestCallsPerHour` per credential (429 with `Retry-After` past it).
+- **Audit and safety.** Every create, rotate, scope change, test, revoke and re-wrap, and each run's first use, is recorded with
+  who and when (`GET /api/credentials/{id}/events`, the **History** button), with fingerprints only. Values are never logged and
+  never reach review events, model-call artifacts (the call's key is redacted there) or traces. Revoking erases the ciphertext and
+  wrapped data key.
+- **Back up the master key with the database.** Stored credentials are only as recoverable as the master key that wrapped their
+  data keys: back up the Data Protection key ring folder (or the master key file) together with every database backup, and
+  restore both together. A database restored without its master key cannot decrypt any stored credential: steps under one fail
+  with "could not be decrypted", and each owner must revoke it and add the key again. The key ring is not in the database.
+- Left for later: another server process sees a revoke, rotation or scope change made elsewhere when its next step starts (the
+  call-time check covers changes made through the same process); no UI yet to pick a credential when starting a run (copy the
+  `cred:<id>` profile into the request).
+
 ### 5.3 Jev
 
 Jev ("Jev System One", from TypeSafe) is a typed-decision model. You send it a state and a list of

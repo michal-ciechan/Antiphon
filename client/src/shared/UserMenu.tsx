@@ -1,7 +1,7 @@
 import { Avatar, Menu, Text, UnstyledButton } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { TbBrandGithub, TbLogout } from 'react-icons/tb'
+import { TbBrandGithub, TbKey, TbLogout } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { getReviewAuthStatus, reviewAuthKeys, signOut } from '../api/reviewAuth'
 import { ByoaIcon } from '../features/byoa/ByoaIcon'
@@ -16,6 +16,15 @@ function ByoaKeysItem() {
   return (
     <Menu.Item component={Link} to="/byoa/keys" leftSection={<ByoaIcon size={14} />} data-testid="user-menu-byoa-keys">
       BYOA keys
+    </Menu.Item>
+  )
+}
+
+/** GitHub #159: the user menu's LLM credentials entry, in either mode. */
+function CredentialsItem() {
+  return (
+    <Menu.Item component={Link} to="/credentials" leftSection={<TbKey size={14} />} data-testid="user-menu-credentials">
+      LLM credentials
     </Menu.Item>
   )
 }
@@ -38,6 +47,7 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
         </Menu.Target>
         <Menu.Dropdown>
           <ByoaKeysItem />
+          <CredentialsItem />
         </Menu.Dropdown>
       </Menu>
     )
@@ -65,6 +75,7 @@ export function UserMenu({ fallback }: { fallback: ReactNode }) {
         </Menu.Item>
         <Menu.Divider />
         <ByoaKeysItem />
+        <CredentialsItem />
         <Menu.Item leftSection={<TbLogout size={14} />} onClick={signOut} data-testid="user-menu-sign-out">
           Sign out
         </Menu.Item>

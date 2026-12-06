@@ -1419,6 +1419,14 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewCredentialResolver>();
         // GitHub #158: the live key reader (key files, configuration as it currently stands, fingerprints) shared by every step.
         builder.Services.AddSingleton<ReviewCredentialKeys>();
+        // GitHub #159: user-managed LLM credentials, envelope-encrypted (the Data Protection wrapper is registered with the key
+        // ring in DataProtectionKeyRingSetup; the mounted-file master key here). A host without a database resolves no store.
+        builder.Services.AddSingleton<IReviewCredentialKeyWrapper, FileReviewCredentialKeyWrapper>();
+        builder.Services.AddSingleton<ReviewStoredCredentialVault>();
+        builder.Services.AddSingleton<ReviewCredentialTestLimiter>();
+        builder.Services.AddScoped<IReviewStoredCredentialStore>(sp =>
+            sp.GetService<AppDbContext>() is { } credentialDb ? new ReviewStoredCredentialStore(credentialDb) : null!);
+        builder.Services.AddScoped<ReviewStoredCredentialService>();
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>

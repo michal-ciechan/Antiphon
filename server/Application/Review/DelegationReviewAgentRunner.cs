@@ -48,7 +48,8 @@ public sealed class DelegationReviewAgentRunner(
     {
         if (ReviewCredentialScope.Current is not { } scope)
             return null;
-        if (scope.Refusal is { } refusal)
+        // GitHub #159: a stored credential refuses the delegation provider (its value never leaves the server).
+        if (scope.RefusalFor(CredentialProvider) is { } refusal)
             return refusal;
         var credential = scope.For(CredentialProvider);
         return credential.ApiKey is not null && string.IsNullOrWhiteSpace(credential.SecretRef)

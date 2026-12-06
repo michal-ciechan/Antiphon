@@ -84,6 +84,18 @@ public sealed class ReviewEvalService(
             if (!string.IsNullOrWhiteSpace(request.CredentialProfile)
                 && (credentials?.CurrentValue ?? new ReviewCredentialSettings()).Problem(request.CredentialProfile, c.Repo) is { } credentialProblem)
                 throw new ValidationException("credentialProfile", $"Case '{c.Name}': {credentialProblem}");
+            // GitHub #159: a stored credential must be active, allowed for every case's repo and usable by whoever starts the eval.
+            if (ReviewCredentialSettings.IsStored(request.CredentialProfile))
+            {
+                try
+                {
+                    await reviews.CheckStoredCredentialAsync(request.CredentialProfile, c.Repo, viewer.Login, chosenByRun: true, ct);
+                }
+                catch (ValidationException ex) when (ex.Errors.TryGetValue("credentialProfile", out var errors))
+                {
+                    throw new ValidationException("credentialProfile", $"Case '{c.Name}': {string.Join(" ", errors)}");
+                }
+            }
         }
 
         // GitHub #118: refuse an unknown cache directive before any case's run is created.

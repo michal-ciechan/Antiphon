@@ -88,6 +88,9 @@ const ReviewRoutingPage = lazy(() =>
 const ByoaKeysPage = lazy(() =>
   import('./features/byoa/ByoaKeysPage').then((m) => ({ default: m.ByoaKeysPage })),
 )
+const CredentialsPage = lazy(() =>
+  import('./features/credentials/CredentialsPage').then((m) => ({ default: m.CredentialsPage })),
+)
 const ByoaGuidePage = lazy(() =>
   import('./features/byoa/ByoaGuidePage').then((m) => ({ default: m.ByoaGuidePage })),
 )
@@ -339,6 +342,17 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Attention error">
                       <SuspenseBoundary variant="page">
                         <AttentionPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                {/* GitHub #159: the user's LLM credentials (user menu). */}
+                <Route
+                  path="credentials"
+                  element={
+                    <ErrorBoundary fallbackTitle="LLM credentials error">
+                      <SuspenseBoundary variant="page">
+                        <CredentialsPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

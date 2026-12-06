@@ -119,6 +119,13 @@ public sealed class ReviewRun
     /// </summary>
     public string? CredentialProfile { get; set; }
 
+    /// <summary>
+    /// GitHub #159: the login of the person who started the run (the request's viewer, or a comment command's author); null for a
+    /// run a trigger started (polling, Kafka, schedule) and for runs before GitHub #159. A stored credential kept to its owner's runs
+    /// (<c>OwnerRunsOnly</c>) is used only when this is its owner.
+    /// </summary>
+    public string? StartedBy { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 

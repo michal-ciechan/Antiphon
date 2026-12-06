@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Settings;
 
@@ -35,6 +36,12 @@ public sealed class ReviewCredentialSettings
     /// </summary>
     public int KeyCacheSeconds { get; set; } = 10;
 
+    /// <summary>GitHub #159: the encrypted store of user-managed credentials (<c>/api/credentials</c>).</summary>
+    public ReviewCredentialStoreSettings Store { get; set; } = new();
+
+    /// <summary>GitHub #159: a stored credential's profile name (<c>cred:&lt;id&gt;</c>), checked against the store at intake, not here.</summary>
+    public static bool IsStored(string? name) => ReviewStoredCredential.TryParseProfile(name, out _);
+
     /// <summary>The configured profile named <paramref name="name"/>, or null (also for an unconfigured <c>Default</c>).</summary>
     public ReviewCredentialProfileSettings? Find(string? name) =>
         string.IsNullOrWhiteSpace(name) ? Profiles.GetValueOrDefault(DefaultProfile) : Profiles.GetValueOrDefault(name.Trim());
@@ -62,6 +69,9 @@ public sealed class ReviewCredentialSettings
     {
         if (ReviewCredentialScope.IsDefault(name) && Find(DefaultProfile) is null)
             return null;
+        // GitHub #159: a stored credential's existence, state and scope are read from the store at intake.
+        if (IsStored(name))
+            return null;
         var profile = Find(name);
         if (profile is null)
             return $"Credential profile '{name!.Trim()}' is not configured ({SectionName}:Profiles). Known: {KnownNames}.";
@@ -77,6 +87,8 @@ public sealed class ReviewCredentialSettings
     {
         if (ReviewCredentialScope.IsDefault(name))
             return null;
+        if (ReviewStoredCredential.TryParseProfile(name, out var stored))
+            return ReviewStoredCredential.Profile(stored);
         var trimmed = name!.Trim();
         return Profiles.Keys.FirstOrDefault(k => string.Equals(k, trimmed, StringComparison.OrdinalIgnoreCase)) ?? trimmed;
     }
@@ -103,9 +115,63 @@ public sealed class ReviewCredentialSettings
         {
             if (!TriggerSources.Contains(source.Trim(), StringComparer.OrdinalIgnoreCase))
                 problems.Add($"{SectionName}:Triggers:{source} is not a trigger source; use one of {string.Join(", ", TriggerSources)}.");
-            else if (!ReviewCredentialScope.IsDefault(name) && Find(name) is null)
+            else if (!ReviewCredentialScope.IsDefault(name) && !IsStored(name) && Find(name) is null)
                 problems.Add($"{SectionName}:Triggers:{source} names credential profile '{name}', which is not configured.");
         }
+        problems.AddRange(Store.Problems());
+        return problems;
+    }
+}
+
+/// <summary>
+/// GitHub #159: <c>Review:Credentials:Store</c>, the encrypted store users and admins add LLM credentials to through
+/// <c>/api/credentials</c>. Each value is sealed with AES-GCM under its own data key; the data key is wrapped by the master key
+/// <see cref="KeyWrapper"/> names, held outside the database. Back the master key up with the database: without it the stored
+/// credentials cannot be decrypted and their owners must enter them again.
+/// </summary>
+public sealed class ReviewCredentialStoreSettings
+{
+    public const string DataProtectionWrapper = "data-protection";
+    public const string FileWrapper = "file";
+
+    /// <summary>Off: <c>/api/credentials</c> refuses to add or change credentials (stored ones already selected still resolve).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// The master key new and re-wrapped data keys use: <c>data-protection</c> (the app's Data Protection key ring, the default) or
+    /// <c>file</c> (<see cref="MasterKeyFile"/>). Records keep the wrapper that wrapped them until re-wrapped.
+    /// </summary>
+    public string KeyWrapper { get; set; } = DataProtectionWrapper;
+
+    /// <summary>A file holding the 256-bit master key as base64 (a mounted Kubernetes secret), for <c>KeyWrapper: file</c>.</summary>
+    public string? MasterKeyFile { get; set; }
+
+    /// <summary>Older master key files still accepted for unwrapping, while <c>POST /api/admin/credentials/rewrap</c> moves records off them.</summary>
+    public List<string> PreviousMasterKeyFiles { get; set; } = [];
+
+    /// <summary>Test calls (<c>POST /api/credentials/{id}/test</c>) each credential may make per hour.</summary>
+    public int TestCallsPerHour { get; set; } = 6;
+
+    /// <summary>The completion provider a test call goes through when the credential names no allowed provider and the request none.</summary>
+    public string? TestProvider { get; set; }
+
+    /// <summary>The most active credentials one owner (user or team) may hold.</summary>
+    public int MaxPerOwner { get; set; } = 25;
+
+    public bool UsesFile => string.Equals(KeyWrapper?.Trim(), FileWrapper, StringComparison.OrdinalIgnoreCase);
+
+    public IReadOnlyList<string> Problems()
+    {
+        var problems = new List<string>();
+        var section = ReviewCredentialSettings.SectionName + ":Store";
+        if (!string.Equals(KeyWrapper?.Trim(), DataProtectionWrapper, StringComparison.OrdinalIgnoreCase) && !UsesFile)
+            problems.Add($"{section}:KeyWrapper must be {DataProtectionWrapper} or {FileWrapper}.");
+        if (UsesFile && string.IsNullOrWhiteSpace(MasterKeyFile))
+            problems.Add($"{section}:KeyWrapper {FileWrapper} needs {section}:MasterKeyFile.");
+        if (TestCallsPerHour < 1)
+            problems.Add($"{section}:TestCallsPerHour must be 1 or more.");
+        if (MaxPerOwner < 1)
+            problems.Add($"{section}:MaxPerOwner must be 1 or more.");
         return problems;
     }
 }

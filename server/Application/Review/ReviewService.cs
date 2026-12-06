@@ -46,7 +46,8 @@ public sealed class ReviewService(
     IOptions<ReviewTraceViewerSettings>? traceViewer = null,
     ReviewTriggerSnapshot? triggerSnapshot = null,
     IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
-    ReviewCredentialKeys? credentialKeys = null)
+    ReviewCredentialKeys? credentialKeys = null,
+    IReviewStoredCredentialStore? storedCredentials = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -189,6 +190,10 @@ public sealed class ReviewService(
         // GitHub #157: the request's credential profile, else the trigger source's, the repo's or the instance's; a profile that
         // is not configured, or not allowed for this repo, is refused before the run exists.
         var credentialProfile = SelectCredentialProfile(credentials?.CurrentValue, policy.Value, request.CredentialProfile, triggerSource, repo);
+        // GitHub #159: who started the run (a person, or a comment command's author; null for polling, Kafka and schedules), and a
+        // stored credential checked against the store: active, allowed for this repo, usable by whoever chose it.
+        var startedBy = triggerSource is null || string.Equals(triggerSource, "comment", StringComparison.OrdinalIgnoreCase) ? viewer.Login : null;
+        await CheckStoredCredentialAsync(credentialProfile, repo, startedBy, !string.IsNullOrWhiteSpace(request.CredentialProfile), ct);
         var restricted = !reads.HasInstanceScope(viewer);
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
@@ -250,6 +255,7 @@ public sealed class ReviewService(
             CliProfile = cliProfile,
             ModelCache = modelCache,
             CredentialProfile = credentialProfile,
+            StartedBy = startedBy,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -377,9 +383,32 @@ public sealed class ReviewService(
     /// </summary>
     private void RequireCredentialAdmin() => RequireCredentialAdmin(reads, viewer);
 
+    /// <summary>GitHub #159: an instance administrator for credentials (see <see cref="RequireCredentialAdmin(ReviewReadScope, ReviewViewer)"/>).</summary>
+    public static bool IsCredentialAdmin(ReviewReadScope reads, ReviewViewer viewer) =>
+        reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer) && viewer.ByoaKeyId is null;
+
+    /// <summary>
+    /// GitHub #159: when <paramref name="profile"/> (the run's own choice, or the trigger's, repo's or instance's) is a stored credential, it
+    /// must exist, be active, allow <paramref name="repo"/>, and be usable by whoever chose it; the eval start checks every case's repo
+    /// with this before any case's run is created. Throws <see cref="ValidationException"/> on <c>credentialProfile</c>.
+    /// </summary>
+    public async Task CheckStoredCredentialAsync(string? profile, string repo, string? startedBy, bool chosenByRun, CancellationToken ct)
+    {
+        if (!ReviewStoredCredential.TryParseProfile(profile, out var id))
+            return;
+        if (storedCredentials is null)
+            throw new ValidationException("credentialProfile", $"Stored credential {ReviewStoredCredential.Profile(id)} cannot be read on this server.");
+        var credential = await storedCredentials.FindAsync(id, tracked: false, ct);
+        var visible = credential is not null && (!chosenByRun || ReviewStoredCredentialRules.Manages(credential, viewer) || IsCredentialAdmin(reads, viewer));
+        if (credential is null || !visible)
+            throw new ValidationException("credentialProfile", $"Stored credential {ReviewStoredCredential.Profile(id)} does not exist.");
+        if (ReviewStoredCredentialRules.IntakeProblem(credential, Now(), repo, startedBy, chosenByRun ? viewer : null, IsCredentialAdmin(reads, viewer)) is { } problem)
+            throw new ValidationException("credentialProfile", problem);
+    }
+
     public static void RequireCredentialAdmin(ReviewReadScope reads, ReviewViewer viewer)
     {
-        if (!reads.HasInstanceScope(viewer) || !reads.IsWorkflowEditor(viewer) || viewer.ByoaKeyId is not null)
+        if (!IsCredentialAdmin(reads, viewer))
             throw new ForbiddenException("Credential administration needs an instance administrator (instance-wide review access, "
                 + "on Review:WorkflowEditors when that list is set, not a BYOA key).", "review_admin_required");
     }

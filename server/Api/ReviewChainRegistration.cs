@@ -51,7 +51,8 @@ public static class ReviewChainRegistration
             .Bind(configuration.GetSection(ReviewCredentialSettings.SectionName))
             .Validate(s => s.Problems().Count == 0,
                 "Review:Credentials is not valid: KeyCacheSeconds 0 or more, SpendCapUsd 0 or more, SpendCapDays 1 or more, one of ApiKeyFile, "
-                + "ApiKeyConfigKey and SecretRef per entry, and Triggers keyed by polling, kafka, comment or schedule naming configured profiles.")
+                + "ApiKeyConfigKey and SecretRef per entry, Triggers keyed by polling, kafka, comment or schedule naming configured profiles "
+                + "(or a stored credential, cred:<id>), and Store:KeyWrapper data-protection or file (with MasterKeyFile).")
             .ValidateOnStart();
 
         // GitHub #120: a claude-cli provider's CliProfile must be a built-in profile that can run read-only.

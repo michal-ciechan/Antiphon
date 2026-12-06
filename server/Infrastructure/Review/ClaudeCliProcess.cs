@@ -61,8 +61,10 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             throw new ClaudeCliException(ex.Message, ClaudeCliFailureKind.Refused);
         }
 
-        // GitHub #157: a credential profile past its spend cap launches nothing.
-        if (ReviewCredentialScope.Current?.Refusal is { } refusal)
+        // GitHub #157: a credential profile past its spend cap launches nothing. GitHub #159: nor does a stored credential that is
+        // revoked, expired or not allowed for this CLI.
+        if (ReviewCredentialScope.Current is { } credentialScope
+            && credentialScope.RefusalFor(profile.Provider, credentialScope.BaseUrlFor(profile.Provider)) is { } refusal)
             throw new ClaudeCliException(refusal, ClaudeCliFailureKind.Refused);
 
         var command = settings.Value.Cli.CommandFor(profile);
@@ -72,6 +74,10 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             ? new ReviewOneShotNativeTranscript(profile.Name, adapter.Environment, sink) : null;
         // GitHub #158: the profile's key is read at launch and set in the child's environment; the process keeps it to the end.
         var credential = ReviewCredentialEnvironment.ForLaunch(profile);
+        // GitHub #159: the launched key is redacted from this call's artifacts (stdout, stderr), as an HTTP call's key is.
+        if (ReviewModelCallCapture.Current is { } capture
+            && (credential.Environment.GetValueOrDefault("ANTHROPIC_API_KEY") ?? credential.Environment.GetValueOrDefault("OPENAI_API_KEY")) is { } launchedKey)
+            capture.Credential ??= launchedKey;
         try
         {
             outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
