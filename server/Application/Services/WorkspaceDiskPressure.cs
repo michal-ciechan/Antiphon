@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -83,9 +85,22 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             {
                 var raise = new AlertRaise(severity, AlertSource, $"Runner {runnerId} disk space is low",
                     detail, $"{AlertKeyPrefix}{runnerId}:{disk.Path}:{severity}");
-                return new(AlertService.CreateAlert(raise, Guid.NewGuid(), capturedAt), thresholds);
+                var id = CrossingId(runnerId, disk.Path, severity, capturedAt);
+                return new(AlertService.CreateAlert(raise, id, capturedAt), thresholds);
             }
         }
+    }
+
+    private static Guid CrossingId(string runnerId, string path, AlertSeverity severity, DateTime capturedAt)
+    {
+        // Validated volume components cannot contain NUL. Use the normalized UTC sample time
+        // and numeric severity so process culture and configuration text cannot affect the ID.
+        var name = FormattableString.Invariant($"antiphon:workspace-disk-crossing:v1\0{runnerId}\0{path}\0{(int)severity}\0{capturedAt.Ticks}");
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(Encoding.UTF8.GetBytes(name), hash);
+        hash[6] = (byte)((hash[6] & 0x0f) | 0x80); // Name-based UUID version 8, network byte order.
+        hash[8] = (byte)((hash[8] & 0x3f) | 0x80);
+        return new Guid(hash[..16], bigEndian: true);
     }
 
     private static IEnumerable<Reading> ReadVolumes(HostStatsCache cache, WorkspaceDiskAlarmSettings settings,

@@ -53,12 +53,14 @@ public sealed class ChannelAlertStore(AppDbContext db) : IChannelAlertStore
     public async Task StampRecoveredAsync(Guid[] ids, DateTime routedAt, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Capture locks the ledger before touching Alerts. Take the same lock order
+        // here so attaching a fallback alert cannot deadlock broker acknowledgement.
+        var pending = db.WorkspaceDiskAlertStates.Where(state => state.Severity == AlertSeverity.Critical
+            && state.PendingAlertId.HasValue && ids.Contains(state.PendingAlertId.Value)
+            && db.Alerts.Any(alert => alert.Id == state.PendingAlertId));
+        await WorkspaceDiskAlertStore.ClearPendingAsync(pending, ct);
         await db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, routedAt), ct);
-        var routed = db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt != null);
-        var pending = db.WorkspaceDiskAlertStates.Where(state => state.Severity == AlertSeverity.Critical
-            && routed.Any(alert => alert.Id == state.PendingAlertId));
-        await WorkspaceDiskAlertStore.ClearPendingAsync(pending, ct);
         await transaction.CommitAsync(ct);
     }
 }

@@ -1,13 +1,16 @@
 using System.Data;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<WorkspaceDiskAlertStore> logger)
+internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSettings> settings,
+    ILogger<WorkspaceDiskAlertStore> logger)
     : IWorkspaceDiskAlertStore
 {
     private const int BatchSize = 16;
@@ -56,17 +59,20 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<Workspace
             }
 
             var alert = level.Payload;
-            Alert? existing = null;
-            if (level.LegacyIntakeAttempted)
+            if (!level.FallbackAccepted && await TryInsertAlertAsync(alert, ct))
+            {
+                inserted.Add(alert);
+            }
+            else
             {
                 // Serialize attachment of a fallback alert with the digest's routed stamp.
-                existing = await db.Alerts.FromSqlInterpolated($"""
+                var existing = await db.Alerts.FromSqlInterpolated($"""
                     SELECT * FROM "Alerts" WHERE "Id" = {alert.Id} FOR UPDATE
                     """).AsNoTracking().SingleOrDefaultAsync(ct);
-                if (existing?.RoutedAt is not null
-                    || (level.LegacyIntakeAccepted && (state.Severity != AlertSeverity.Critical || existing is null)))
+                if (existing is null || existing.RoutedAt is not null
+                    || (level.FallbackAccepted && state.Severity != AlertSeverity.Critical))
                     continue;
-                alert = existing ?? alert;
+                alert = existing;
             }
 
             state.PendingAlertId = alert.Id;
@@ -75,11 +81,6 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<Workspace
             state.PendingDetail = alert.Detail;
             state.PendingDedupKey = alert.DedupKey;
             state.NextAttemptAt = now;
-            if (existing is null)
-            {
-                db.Alerts.Add(alert);
-                inserted.Add(alert);
-            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -87,6 +88,24 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<Workspace
         catch (Exception ex) { throw new WorkspaceDiskAlertCommitUnconfirmedException(ex); }
         return inserted;
     }
+
+    public async Task<WorkspaceDiskFallbackIntake> PersistFallbackAsync(Alert alert, CancellationToken ct)
+    {
+        if (await TryInsertAlertAsync(alert, ct))
+            return new(Inserted: true, NeedsRouting: true);
+
+        var unrouted = await db.Alerts.AnyAsync(row => row.Id == alert.Id && row.RoutedAt == null, ct);
+        return new(Inserted: false, NeedsRouting: unrouted);
+    }
+
+    private async Task<bool> TryInsertAlertAsync(Alert alert, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Alerts" ("Id", "Severity", "Source", "AgentId", "SessionId", "Title", "Detail",
+                "DedupKey", "CreatedAt", "SuppressedCount")
+            VALUES ({alert.Id}, {(int)alert.Severity}, {alert.Source}, {alert.AgentId}, {alert.SessionId},
+                {alert.Title}, {alert.Detail}, {alert.DedupKey}, {alert.CreatedAt}, {alert.SuppressedCount})
+            ON CONFLICT ("Id") DO NOTHING
+            """, ct) == 1;
 
     public Task<WorkspaceDiskAlertProgress[]> ReadProgressAsync(WorkspaceDiskAlertVolume volume, CancellationToken ct) =>
         db.WorkspaceDiskAlertStates.AsNoTracking()
@@ -114,29 +133,25 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<Workspace
             .ToDictionaryAsync(alert => alert.Id, ct);
         var claimed = new List<WorkspaceDiskAlertClaim>(due.Count);
         var quarantined = new List<Guid>();
+        var expired = new List<Guid>();
+        var retentionCutoff = now.AddDays(-settings.Value.AlertRetentionDays);
         foreach (var state in due)
         {
             var id = state.PendingAlertId!.Value;
             if (!alerts.TryGetValue(id, out var alert))
             {
-                if (state.PendingCreatedAt is not { } createdAt || state.PendingTitle is not { } title
-                    || state.PendingDedupKey is not { } dedupKey)
+                // An older server may have stamped and then pruned this alert. The remaining
+                // payload cannot establish whether it was sent.
+                if (state.PendingCreatedAt is { } createdAt && createdAt < retentionCutoff)
                 {
-                    state.ClaimId = null;
-                    state.ClaimUntil = null;
-                    state.NextAttemptAt = null;
-                    quarantined.Add(id);
+                    expired.Add(id);
                     continue;
                 }
-                // A rollback server may have applied age retention while this ID was pending.
-                // Keep the original payload and identity when restoring it.
-                alert = new Alert
-                {
-                    Id = id, CreatedAt = createdAt, Severity = state.Severity,
-                    Title = title, Detail = state.PendingDetail,
-                    Source = WorkspaceDiskAlertObservation.AlertSource, DedupKey = dedupKey,
-                };
-                db.Alerts.Add(alert);
+                state.ClaimId = null;
+                state.ClaimUntil = null;
+                state.NextAttemptAt = null;
+                quarantined.Add(id);
+                continue;
             }
             var claimId = Guid.NewGuid();
             state.ClaimId = claimId;
@@ -145,10 +160,15 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<Workspace
             claimed.Add(new WorkspaceDiskAlertClaim(id, state.Severity, claimId, state.Attempts, alert.RoutedAt is not null));
         }
 
+        if (expired.Count > 0)
+            await ClearPendingAsync(db.WorkspaceDiskAlertStates.Where(state =>
+                state.PendingAlertId.HasValue && expired.Contains(state.PendingAlertId.Value)), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        foreach (var id in expired)
+            logger.LogWarning("Workspace disk alert {AlertId} expired: Alerts row is absent past retention; cleared pending pointer", id);
         foreach (var id in quarantined)
-            logger.LogWarning("Workspace disk alert {AlertId} is quarantined: missing stored payload", id);
+            logger.LogWarning("Workspace disk alert {AlertId} is quarantined: Alerts row is absent; operator reconciliation required", id);
         return claimed;
     }
 

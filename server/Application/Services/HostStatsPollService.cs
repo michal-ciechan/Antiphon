@@ -26,6 +26,7 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
     private readonly Dictionary<WorkspaceDiskAlertVolume, PendingDiskObservations> _diskCaptures = [];
+    private const int MaxDiskSamplesPerVolume = 16;
 
     internal int BufferedDiskObservationCount(WorkspaceDiskAlertVolume volume) =>
         _diskCaptures.TryGetValue(volume, out var pending) ? pending.Samples.Count : 0;
@@ -140,7 +141,9 @@ public sealed class HostStatsPollService : BackgroundService
         {
             if (!_diskCaptures.TryGetValue(observation.Volume, out var pending))
                 _diskCaptures.Add(observation.Volume, pending = new());
-            pending.Add(observation);
+            if (pending.Add(observation) is { } evicted)
+                _logger.LogWarning("Workspace disk alert buffer full for {RunnerId} {VolumePath}; evicted observation {CapturedAt}",
+                    evicted.Volume.RunnerId, evicted.Volume.VolumePath, evicted.CapturedAt);
         }
 
         await RunDiskAlertPhaseAsync("capture", async token =>
@@ -206,7 +209,7 @@ public sealed class HostStatsPollService : BackgroundService
             {
                 _logger.LogWarning(ex, "Workspace disk alert capture failed for {RunnerId}", volume.RunnerId);
                 if (!pending.CommitUnconfirmed)
-                    await TryLegacyDiskIntakeAsync(volume, pending.Samples, ct);
+                    await TryFallbackDiskIntakeAsync(volume, pending.Samples, ct);
                 return;
             }
 
@@ -221,7 +224,7 @@ public sealed class HostStatsPollService : BackgroundService
         }
     }
 
-    private async Task TryLegacyDiskIntakeAsync(WorkspaceDiskAlertVolume volume,
+    private async Task TryFallbackDiskIntakeAsync(WorkspaceDiskAlertVolume volume,
         IReadOnlyList<WorkspaceDiskAlertObservation> observations, CancellationToken ct)
     {
         try
@@ -240,13 +243,19 @@ public sealed class HostStatsPollService : BackgroundService
                     continue;
                 progress[severity] = new(severity, observation.CapturedAt, level.Thresholds, previous.PendingAlertId);
                 if (previous.PendingAlertId is not null || (level.Thresholds & ~previous.Thresholds) == 0
-                    || !attempted.Add(severity) || level.LegacyIntakeAccepted)
+                    || !attempted.Add(severity) || level.FallbackAccepted)
                     continue;
 
                 await using var intake = _scopes.CreateAsyncScope();
-                level.LegacyIntakeAttempted = true;
+                var writer = intake.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+                var persisted = await writer.PersistFallbackAsync(level.Payload, ct);
+                level.FallbackPersisted = true;
                 var alerts = intake.ServiceProvider.GetRequiredService<AlertService>();
-                level.LegacyIntakeAccepted = await alerts.TryRaiseDiskAlertAsync(level.Payload, ct);
+                if (persisted.Inserted)
+                    await alerts.PublishPersistedAsync(level.Payload, ct);
+                // The durable flusher owns Critical alerts, including those inserted by fallback.
+                level.FallbackAccepted = !persisted.NeedsRouting || severity == AlertSeverity.Critical
+                    || await intake.ServiceProvider.GetRequiredService<IAlertRouter>().TryRouteAsync(level.Payload.Id, ct);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -386,36 +395,52 @@ public sealed class HostStatsPollService : BackgroundService
         public List<WorkspaceDiskAlertObservation> Samples { get; } = [];
         public bool CommitUnconfirmed { get; set; }
 
-        public void Add(WorkspaceDiskAlertObservation observation)
+        public WorkspaceDiskAlertObservation? Add(WorkspaceDiskAlertObservation observation)
         {
             if (Samples.Count > 0 && Samples[^1].CapturedAt >= observation.CapturedAt)
-                return;
+                return null;
             Samples.Add(observation);
-            if (Samples.Count < 3)
-                return;
 
-            // Per watched volume, the oldest sample, the first rise and fall of each
-            // threshold bit, and the latest sample preserve crossings and recovery
-            // through a sustained outage. Keep any identity already offered to intake.
-            var edges = Samples[0].Levels.ToDictionary(level => level.Payload.Severity,
-                level => (Previous: level.Thresholds, Rises: 0, Falls: 0));
-            for (var i = 1; i < Samples.Count - 1;)
+            // Preserve the first sample in a run of equal readings and the latest sample
+            // for the watermark. A fallback attempt may still need local reconciliation.
+            for (var i = Samples.Count - 2; i > 0; i--)
             {
-                var keep = false;
+                if (!Samples[i].Levels.Any(level => level.FallbackPersisted)
+                    && Samples[i].Levels.Select(level => level.Thresholds)
+                        .SequenceEqual(Samples[i - 1].Levels.Select(level => level.Thresholds)))
+                    Samples.RemoveAt(i);
+            }
+            if (Samples.Count <= MaxDiskSamplesPerVolume)
+                return null;
+
+            // Allow the oldest sample to retry an uncertain transaction, and preserve each
+            // threshold's newest first-low sample and the preceding observation. Only older
+            // intermediate evidence can be evicted. Any committed fallback ID lives in Alerts.
+            var latestRises = new Dictionary<(AlertSeverity Severity, int ThresholdBit), int>();
+            var previous = Samples[0].Levels.ToDictionary(level => level.Payload.Severity, level => level.Thresholds);
+            for (var i = 1; i < Samples.Count; i++)
+            {
                 foreach (var level in Samples[i].Levels)
                 {
                     var severity = level.Payload.Severity;
-                    var (previous, rises, falls) = edges[severity];
-                    var rise = level.Thresholds & ~previous;
-                    var fall = previous & ~level.Thresholds;
-                    keep |= level.LegacyIntakeAttempted || (rise & ~rises) != 0 || (fall & ~falls) != 0;
-                    edges[severity] = (level.Thresholds, rises | rise, falls | fall);
+                    var risen = level.Thresholds & ~previous[severity];
+                    previous[severity] = level.Thresholds;
+                    while (risen != 0)
+                    {
+                        var bit = risen & -risen;
+                        latestRises[(severity, bit)] = i;
+                        risen &= ~bit;
+                    }
                 }
-                if (keep)
-                    i++;
-                else
-                    Samples.RemoveAt(i);
             }
+
+            // There are five threshold bits across the three severities, so at most
+            // ten interior indexes are protected and a 17th sample always has a victim.
+            var evict = Enumerable.Range(1, Samples.Count - 2)
+                .First(index => !latestRises.Values.Any(rise => index == rise || index == rise - 1));
+            var evicted = Samples[evict];
+            Samples.RemoveAt(evict);
+            return evicted;
         }
     }
 }

@@ -222,6 +222,11 @@ public sealed class WorkspaceDiskAlertIntakeTests
         (await world.AlertsAsync()).ShouldBeEmpty();
 
         world.Time.Advance(TimeSpan.FromSeconds(5));
+        world.Sample(135);
+        await poll.TickOnceAsync(world.Ct);
+        (await world.AlertsAsync()).ShouldBeEmpty();
+
+        world.Time.Advance(TimeSpan.FromSeconds(5));
         world.Sample(300);
         world.ConnectionFault.Unavailable = false;
         world.Fault.LedgerUnavailable = true;
@@ -272,10 +277,12 @@ public sealed class WorkspaceDiskAlertIntakeTests
         world.Router.Accept = _ => true;
         await world.StepAsync(80);
         var original = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
+        (await world.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBe(original.Id);
         await world.AddCriticalSinkAsync();
         (await world.FlushAsync()).ShouldBe(1);
         world.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain(original.Detail!);
         (await world.AlertsAsync()).Single(alert => alert.Id == original.Id).RoutedAt.ShouldNotBeNull();
+        (await world.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBeNull();
 
         await using var restarted = new IntakeWorld(connectionString, world.Ct);
         restarted.Time.Advance(TimeSpan.FromDays(31));
@@ -531,18 +538,16 @@ public sealed class WorkspaceDiskAlertIntakeTests
         {
             (await AlertDigestFlushHostedService.PruneExpiredAsync(db, cutoff, world.Ct)).ShouldBe(1);
             (await db.Alerts.SingleAsync(world.Ct)).Id.ShouldBe(first.Id);
-            // Model the old server's retention during a rollback.
-            await db.Alerts.Where(alert => alert.Id == first.Id).ExecuteDeleteAsync(world.Ct);
         }
 
         var competing = await Task.WhenAll(world.ClaimAsync(), world.ClaimAsync());
         var winner = competing.SelectMany(batch => batch).ShouldHaveSingleItem();
         winner.AlertId.ShouldBe(first.Id);
         winner.ClaimId.ShouldNotBe(abandoned.ClaimId);
-        var restored = (await world.AlertsAsync()).ShouldHaveSingleItem();
-        restored.Id.ShouldBe(first.Id);
-        restored.CreatedAt.ShouldBe(first.CreatedAt);
-        restored.Detail.ShouldBe(first.Detail);
+        var retained = (await world.AlertsAsync()).ShouldHaveSingleItem();
+        retained.Id.ShouldBe(first.Id);
+        retained.CreatedAt.ShouldBe(first.CreatedAt);
+        retained.Detail.ShouldBe(first.Detail);
         (await world.SettleAsync(abandoned)).ShouldBe(0, "an expired owner cannot settle the replacement claim");
 
         await world.StepAsync(300);
