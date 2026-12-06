@@ -11,7 +11,7 @@ public sealed partial class ReviewPoller
 {
     // Even stored settings above the API limit must stay well within Task.Delay's timer range.
     private static readonly TimeSpan MaxTimerSlice = TimeSpan.FromDays(7);
-    private static readonly TimeSpan TimerRegistrationRetry = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan RefreshRetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly object _debounceGate = new();
     private readonly Dictionary<Guid, RefreshWorker> _refreshWorkers = [];
@@ -22,7 +22,10 @@ public sealed partial class ReviewPoller
     internal sealed class RefreshAdmissionClosedException(CancellationToken token)
         : OperationCanceledException("Review debounce admission is closed.", token);
 
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, Func<CancellationToken, Task> Refresh);
+    private sealed class RefreshHeadReadException(Exception innerException)
+        : Exception("The debounced refresh could not read the current PR head.", innerException);
+
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, Func<CancellationToken, Task> Refresh, bool Retried = false);
 
     private sealed class RefreshWorker
     {
@@ -60,10 +63,10 @@ public sealed partial class ReviewPoller
             }
             var tally = new Tally(route.Repo.Repo, "event", ledger);
             foreach (var tracked in route.Tracked)
-                await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
+                await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, capturedHead: null, ct);
 
             if (route.Tracked.Count == 0 && action.PrNumber is { } number)
-                await ApplyPrEventAsync(route, number, null, action, evt, tally, ct);
+                await ApplyPrEventAsync(route, number, null, action, evt, tally, capturedHead: null, ct);
         }
         finally
         {
@@ -72,7 +75,7 @@ public sealed partial class ReviewPoller
     }
 
     private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
-        ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
+        ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, string? capturedHead, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -106,7 +109,11 @@ public sealed partial class ReviewPoller
             return;
         }
 
-        var pr = await ReadPrAsync(binding, route.RepositoryId, number, ct);
+        var pr = capturedHead is null
+            ? await ReadPrAsync(binding, route.RepositoryId, number, ct)
+            : await ReadMatchingRefreshHeadAsync(binding, route.RepositoryId, number, capturedHead, ct);
+        if (pr is null)
+            return;
         var open = OpenPr(number, pr);
         if (command is not null)
         {
@@ -193,14 +200,16 @@ public sealed partial class ReviewPoller
             }
             else
             {
-                await ApplyTrackedAsync(service, tracked.RunId, number, pr, trigger, outcome, tally, fromEvent: true, ct, afterDebounce);
+                await ApplyTrackedAsync(service, tracked.RunId, number, binding.Target, pr, trigger, outcome, tally,
+                    fromEvent: true, afterDebounce: capturedHead is not null, ct);
             }
             return true;
         });
 
         async Task<bool> DeferEventRefreshAsync(string head)
         {
-            if (afterDebounce || tracked is not { State: ReviewTrackedState.Open } || trigger != ReviewTriggerEvent.Synchronize
+            if (capturedHead is not null || string.IsNullOrWhiteSpace(head)
+                || tracked is not { State: ReviewTrackedState.Open } || trigger != ReviewTriggerEvent.Synchronize
                 || outcome.Result != ReviewTriggerResult.NewRound || outcome.Effective.UpdateDebounceSeconds is not (> 0 and var seconds))
                 return false;
 
@@ -211,7 +220,7 @@ public sealed partial class ReviewPoller
                 await gate.WaitAsync(token);
                 try
                 {
-                    await ApplyPrEventAsync(route, number, tracked, action, evt, tally, token, afterDebounce: true);
+                    await ApplyPrEventAsync(route, number, tracked, action, evt, tally, head, token);
                 }
                 finally
                 {
@@ -267,7 +276,8 @@ public sealed partial class ReviewPoller
                     await WithServiceAsync(PollerActor, async service =>
                     {
                         if (tracked.State == ReviewTrackedState.Open)
-                            await ApplyTrackedAsync(service, tracked.RunId, tracked.Pr, pr, evt, outcome, tally, fromEvent: false, ct);
+                            await ApplyTrackedAsync(service, tracked.RunId, tracked.Pr, binding.Target, pr, evt, outcome, tally,
+                                fromEvent: false, afterDebounce: false, ct);
                         else if (evt == ReviewTriggerEvent.Reopened && outcome.Result == ReviewTriggerResult.NewRound)
                             await service.RequestRoundAsync(tracked.RunId, null, PollerActor, null, ct, pr, reopen: true);
                         return true;
@@ -288,6 +298,30 @@ public sealed partial class ReviewPoller
         if (pr.Repository != identity)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
         return pr;
+    }
+
+    // Delayed callers hold the repository gate from this read through the refresh.
+    private async Task<CodeHostPullRequest?> ReadMatchingRefreshHeadAsync(CodeHostBinding binding, string repositoryId,
+        int number, string capturedHead, CancellationToken ct)
+    {
+        CodeHostPullRequest current;
+        try
+        {
+            current = await ReadPrAsync(binding, repositoryId, number, ct);
+            if (string.IsNullOrWhiteSpace(current.HeadSha))
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "The live pull request did not include a head SHA.");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            throw new RefreshHeadReadException(ex);
+        }
+
+        if (SameHead(current.HeadSha, capturedHead))
+            return current;
+
+        logger.LogDebug("Dropped debounced refresh for {RepositoryId}#{Pr}: captured head {CapturedHead} differs from current head {CurrentHead}",
+            repositoryId, number, capturedHead, current.HeadSha);
+        return null;
     }
 
     /// <summary>The PR, or null when the repository name now resolves to a different repository identity.</summary>
@@ -314,8 +348,8 @@ public sealed partial class ReviewPoller
             pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
     }
 
-    private Task ApplyTrackedAsync(ReviewService service, Guid id, int number, CodeHostPullRequest pr, ReviewTriggerEvent evt,
-        ReviewTriggerOutcome outcome, Tally tally, bool fromEvent, CancellationToken ct, bool afterDebounce = false)
+    private Task ApplyTrackedAsync(ReviewService service, Guid id, int number, CodeHostTarget target, CodeHostPullRequest pr,
+        ReviewTriggerEvent evt, ReviewTriggerOutcome outcome, Tally tally, bool fromEvent, bool afterDebounce, CancellationToken ct)
     {
         var round = outcome.Result == ReviewTriggerResult.NewRound;
         var seconds = outcome.Effective.UpdateDebounceSeconds ?? 0;
@@ -335,9 +369,12 @@ public sealed partial class ReviewPoller
                     var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
                     var overrides = await decisions.ActiveOverridesAsync(repository.Key, number, token);
                     var startRound = overrides.Count == 0;
+                    var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>()
+                        .Resolve(target.Kind, target.Repo, number, null, null);
                     await WithServiceAsync(PollerActor, async delayed =>
                     {
-                        await Refresh(delayed, token, startRound);
+                        if (await ReadMatchingRefreshHeadAsync(binding, repository.Key, number, pr.HeadSha, token) is { } current)
+                            await Refresh(delayed, current, startRound, token);
                         return true;
                     });
                 }
@@ -356,12 +393,12 @@ public sealed partial class ReviewPoller
             }
         }
 
-        return Refresh(service, ct, round);
+        return Refresh(service, pr, round, ct);
 
-        Task Refresh(ReviewService current, CancellationToken token, bool startRound) =>
+        Task Refresh(ReviewService current, CodeHostPullRequest fresh, bool startRound, CancellationToken token) =>
             current.RefreshAsync(id, latest => ObserveChange(tally, number, latest), token,
                 (_, started, sync) => tally.ObserveSync(number, new DateTimeOffset(started), sync),
-                fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
+                fresh: fresh, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
     }
 
     internal bool HasRefreshWorker(Guid id, string? firingHead = null)
@@ -376,6 +413,8 @@ public sealed partial class ReviewPoller
     // Admit later       | Start owner          | Replace and signal          | Queue and signal for same owner
     // Timer expires     | No active timer      | Re-read due, claim if ready | No active timer
     // Registration fails| No registration      | Log, wait for retry         | No registration
+    // Live head read    | No refresh           | No refresh before deadline  | Within repo gate: match fires, mismatch drops
+    // Head read fails   | No refresh           | No refresh before deadline  | Retry once after backoff if still current work
     // Admit in backoff  | No backoff           | Update pending deadline     | No backoff
     // Stop or dispose   | Close admission      | Cancel and release owner    | Cancel and discard queued work on exit
     // Closed admission  | Reject               | Reject                      | Reject
@@ -457,7 +496,25 @@ public sealed partial class ReviewPoller
                 if (remaining > TimeSpan.Zero)
                     await WaitForRefreshAsync(id, remaining > MaxTimerSlice ? MaxTimerSlice : remaining, wake, ct);
                 else if (!ct.IsCancellationRequested)
-                    await pending.Refresh(ct);
+                {
+                    try
+                    {
+                        await pending.Refresh(ct);
+                    }
+                    catch (RefreshHeadReadException ex) when (!pending.Retried && !ct.IsCancellationRequested)
+                    {
+                        lock (_debounceGate)
+                        {
+                            if (worker.Pending is not null)
+                                continue;
+                            worker.FiringHead = null;
+                            worker.Pending = pending with { Retried = true };
+                        }
+
+                        logger.LogWarning(ex.InnerException, "Debounced refresh head read failed for review run {RunId}; retrying", id);
+                        await WaitForRetryAsync(ct);
+                    }
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -487,13 +544,7 @@ public sealed partial class ReviewPoller
             {
                 logger.LogWarning(ex, "Debounced refresh timer registration failed for review run {RunId}; retrying", id);
                 // Admission still updates Pending. Retry pacing uses the system clock because the injected timer failed.
-                var started = TimeProvider.System.GetTimestamp();
-                var remaining = TimerRegistrationRetry;
-                do
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), ct);
-                    remaining = TimerRegistrationRetry - TimeProvider.System.GetElapsedTime(started);
-                } while (remaining > TimeSpan.Zero);
+                await WaitForRetryAsync(ct);
                 return;
             }
 
@@ -505,5 +556,16 @@ public sealed partial class ReviewPoller
             // A replacement may leave most of a seven-day slice outstanding.
             wait.Cancel();
         }
+    }
+
+    private static async Task WaitForRetryAsync(CancellationToken ct)
+    {
+        var started = TimeProvider.System.GetTimestamp();
+        var remaining = RefreshRetryDelay;
+        do
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), ct);
+            remaining = RefreshRetryDelay - TimeProvider.System.GetElapsedTime(started);
+        } while (remaining > TimeSpan.Zero);
     }
 }

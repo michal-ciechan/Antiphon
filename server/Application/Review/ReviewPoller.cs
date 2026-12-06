@@ -394,7 +394,8 @@ public sealed partial class ReviewPoller(
                     var outcome = Decide(true, ReviewTrackedState.Open, facts, evt, rules,
                         overrides: await ActiveOverridesAsync(decisions, repositoryKey, run.PrNumber, ct));
                     await RecordDecisionAsync(decisions, repo, repositoryKey, run.PrNumber, pr.HeadSha, evt, outcome, ct);
-                    await ApplyTrackedAsync(s, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
+                    await ApplyTrackedAsync(s, run.Id, run.PrNumber, binding.Target, pr, evt, outcome, tally,
+                        fromEvent: false, afterDebounce: false, ct);
                     return true;
                 });
                 tally.Refreshed++;
