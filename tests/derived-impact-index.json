@@ -16581,18 +16581,18 @@
     },
     {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests",
+        "SpaFallbackTests",
         "TaskPlatformDispatchTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
-        "ChannelOutboundMaterializationTests",
-        "GrokRulesLiveMappedDispatchTests"
+        "ChannelOutboundMaterializationTests"
       ],
       "owedClasses": [
         "ChannelFollowUpAttachmentTests",
@@ -16602,6 +16602,7 @@
         "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests",
+        "SpaFallbackTests",
         "TaskPlatformDispatchTests"
       ]
     },
@@ -19151,9 +19152,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -19225,6 +19226,7 @@
         "ReviewWorkflowScopedSaveApiTests",
         "RunnerAlarmWiringTests",
         "ScheduleEndpointsTests",
+        "SpaFallbackTests",
         "StageOutcomeFindingEndpointTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TaskCeilingControlTests",
