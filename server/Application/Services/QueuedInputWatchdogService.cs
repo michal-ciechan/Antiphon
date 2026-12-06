@@ -146,7 +146,7 @@ public sealed class QueuedInputWatchdogService
         var head = enqueue.Text is { Length: > 0 } text
             ? (text.Length > 120 ? text[..120] + "…" : text)
             : "(empty)";
-        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, sessionId, ct);
+        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
         var message =
             $"Input was accepted into the TUI's own composer queue {Math.Round(stuckFor.TotalMinutes)}m ago "
             + $"and never became a prompt (enqueue seq {enqueueSequence}: \"{head}\"). The session reads "

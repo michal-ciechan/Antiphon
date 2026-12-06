@@ -138,7 +138,7 @@ public sealed class OrchestratorInvestigationSweepService
                 known.Add(seq);
         }
 
-        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, sessionId, ct);
+        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
         var raised = 0;
         foreach (var run in runs)
         {

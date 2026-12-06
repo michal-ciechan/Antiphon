@@ -1,5 +1,4 @@
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -31,22 +30,12 @@ internal static class SessionOwnerLookup
     /// fault visible.</para>
     /// </summary>
     public static async Task<Guid?> ResolveOwningAgentIdAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionOwnerLookupStore store, Guid sessionId, CancellationToken ct)
     {
-        var sessionIdText = sessionId.ToString("D");
-        var standing = await db.Agents
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var standing = await store.FindStandingOwnerAsync(sessionId, ct);
         if (standing is Guid standingId)
             return standingId;
 
-        return await db.AgentTasks
-            .Where(t => t.AgentSessionId == sessionId
-                && t.AgentId != null
-                && db.Agents.Any(a => a.Id == t.AgentId))
-            .OrderByDescending(t => t.DispatchedAt ?? t.CreatedAt)
-            .Select(t => t.AgentId)
-            .FirstOrDefaultAsync(ct);
+        return await store.FindNewestExistingTaskAgentAsync(sessionId, ct);
     }
 }

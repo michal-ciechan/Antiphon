@@ -3606,7 +3606,7 @@ public sealed partial class SessionMessageQueueService
             // has a later start and therefore owes its own decision if it too stays unknown.
             if (await db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId
                     && i.FailureReason == reason && i.CreatedAt >= started, ct)) return;
-            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, sessionId, ct);
+            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
                 "Input delivery is still unknown after the transcript confirmation deadline; "
@@ -3968,7 +3968,7 @@ public sealed partial class SessionMessageQueueService
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, sessionId, ct);
+            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
             if (owner is not Guid agentId)
                 return;
 

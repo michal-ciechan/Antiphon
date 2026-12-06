@@ -366,7 +366,7 @@ public sealed class BootReplyWatchdogService
         if (already)
             return false;
 
-        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(db, session.Id, ct);
+        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), session.Id, ct);
 
         var prompt = await db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == session.Id && t.Sequence == sequence)

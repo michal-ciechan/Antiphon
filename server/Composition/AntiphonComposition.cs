@@ -592,6 +592,7 @@ internal static class AntiphonComposition
         // GitHub #147: a session's stored transcript as an OTLP/JSONL trace.
         builder.Services.AddScoped<ISessionTranscriptTraceStore, SessionTranscriptTraceStore>();
         builder.Services.AddScoped<ISessionRunnerCatalogueStore, SessionRunnerCatalogueStore>();
+        builder.Services.AddScoped<ISessionOwnerLookupStore, SessionOwnerLookupStore>();
         builder.Services.AddScoped<SessionTranscriptTraceService>();
         builder.Services.AddScoped<AgentSessionLaunchComposer>();
         // Cancel/escalate on a delegated task must actually stop the delegate, not just relabel the row.
