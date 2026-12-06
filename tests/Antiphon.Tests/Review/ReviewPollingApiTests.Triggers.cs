@@ -229,6 +229,7 @@ public partial class ReviewPollingApiTests
             await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", clock.GetUtcNow(), default);
             factory.Host.BeforeListOpen = null;
             factory.Host.ContainsPullRequest = null;
+            pr.Close();
             // The class shares one database: close the run so later passes in other tests do not refresh it.
             if (id is not null)
             {

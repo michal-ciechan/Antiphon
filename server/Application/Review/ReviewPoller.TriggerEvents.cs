@@ -11,17 +11,29 @@ public sealed partial class ReviewPoller
 {
     // Even stored settings above the API limit must stay well within Task.Delay's timer range.
     private static readonly TimeSpan MaxTimerSlice = TimeSpan.FromDays(7);
+    private static readonly TimeSpan TimerRegistrationRetry = TimeSpan.FromSeconds(1);
 
     private readonly object _debounceGate = new();
-    private readonly Dictionary<Guid, PendingRefresh> _pendingRefreshes = [];
+    private readonly Dictionary<Guid, RefreshWorker> _refreshWorkers = [];
     private readonly CancellationTokenSource _refreshLifetime = new();
 
     private sealed record PendingRefresh(DateTimeOffset Due, string Head, Func<CancellationToken, Task> Refresh);
 
+    private sealed class RefreshWorker
+    {
+        public PendingRefresh? Pending { get; set; }
+        public TaskCompletionSource Wake { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        _refreshLifetime.Cancel();
+        return base.StopAsync(cancellationToken);
+    }
+
     public override void Dispose()
     {
-        if (!_refreshLifetime.IsCancellationRequested)
-            _refreshLifetime.Cancel();
+        _refreshLifetime.Cancel();
         base.Dispose();
     }
 
@@ -303,11 +315,8 @@ public sealed partial class ReviewPoller
         {
             if (!fromEvent && pr.UpdatedAt is { } updated && updated.AddSeconds(seconds) <= Now())
             {
-                lock (_debounceGate)
-                {
-                    if (_pendingRefreshes.ContainsKey(id))
-                        return Task.CompletedTask;
-                }
+                if (HasDebouncedRefresh(id))
+                    return Task.CompletedTask;
             }
             else
             {
@@ -349,40 +358,76 @@ public sealed partial class ReviewPoller
                 fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
     }
 
+    internal bool HasDebouncedRefresh(Guid id)
+    {
+        lock (_debounceGate)
+            return _refreshWorkers.ContainsKey(id);
+    }
+
+    // Event             | Idle                 | Waiting                     | Firing (claimed request)
+    // Admit earlier     | Start owner          | Replace and signal          | Queue and signal for same owner
+    // Admit later       | Start owner          | Replace and signal          | Queue and signal for same owner
+    // Timer expires     | No active timer      | Re-read due, claim if ready | No active timer
+    // Registration fails| No registration      | Log, wait for retry or wake | No registration
+    // Stop or dispose   | Close admission      | Cancel and release owner    | Cancel and discard queued work on exit
+    // Same-head retry   | Start owner          | Keep pending deadline       | Queue if no pending request for that head
+    //
+    // Admission and claiming a due request share the gate. Claiming clears Pending while
+    // retaining the owner through the callback, so admission during a refresh queues the
+    // next request without starting a competing worker.
     internal Task? QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
     {
-        bool running;
+        RefreshWorker worker;
         lock (_debounceGate)
         {
             if (_refreshLifetime.IsCancellationRequested)
                 return null;
 
-            running = _pendingRefreshes.TryGetValue(id, out var previous);
-            if (running && !fromEvent && SameHead(previous!.Head, head))
+            var existing = _refreshWorkers.GetValueOrDefault(id);
+            if (!fromEvent && existing?.Pending is { } previous && SameHead(previous.Head, head))
                 return null;
-            _pendingRefreshes[id] = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
+
+            worker = existing ?? new RefreshWorker();
+            worker.Pending = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
+            worker.Wake.TrySetResult();
+            if (existing is not null)
+                return null;
+            _refreshWorkers.Add(id, worker);
         }
-        return running ? null : RunPendingRefreshAsync(id, _refreshLifetime.Token);
+        return RunPendingRefreshAsync(id, worker, _refreshLifetime.Token);
     }
 
-    private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
+    private async Task RunPendingRefreshAsync(Guid id, RefreshWorker worker, CancellationToken ct)
     {
-        PendingRefresh? ready = null;
         while (!ct.IsCancellationRequested)
         {
             PendingRefresh pending;
+            Task wake;
+            TimeSpan remaining;
             lock (_debounceGate)
-                pending = _pendingRefreshes[id];
+            {
+                if (worker.Pending is not { } current)
+                {
+                    _refreshWorkers.Remove(id);
+                    return;
+                }
 
-            Exception? waitFailure = null;
+                pending = current;
+                remaining = pending.Due - time.GetUtcNow();
+                if (remaining <= TimeSpan.Zero)
+                    worker.Pending = null;
+
+                if (worker.Wake.Task.IsCompleted)
+                    worker.Wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                wake = worker.Wake.Task;
+            }
+
             try
             {
-                var delay = pending.Due - time.GetUtcNow();
-                if (delay > TimeSpan.Zero)
-                {
-                    await Task.Delay(delay > MaxTimerSlice ? MaxTimerSlice : delay, time, ct);
-                    continue;
-                }
+                if (remaining > TimeSpan.Zero)
+                    await WaitForRefreshAsync(id, remaining > MaxTimerSlice ? MaxTimerSlice : remaining, wake, ct);
+                else if (!ct.IsCancellationRequested)
+                    await pending.Refresh(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -390,45 +435,38 @@ public sealed partial class ReviewPoller
             }
             catch (Exception ex)
             {
-                waitFailure = ex;
+                logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; reconciliation will retry", id);
             }
-
-            // Admission uses the same gate. A replacement keeps this worker and its own deadline.
-            bool removed;
-            lock (_debounceGate)
-                removed = TryRemovePendingRefreshLocked(id, pending);
-
-            if (waitFailure is not null)
-                logger.LogWarning(waitFailure, "Debounced refresh wait failed for review run {RunId}", id);
-            if (!removed)
-                continue;
-            if (waitFailure is not null)
-                return;
-            ready = pending;
-            break;
         }
 
-        if (ready is null)
-        {
-            // Shutdown closes admission. Release the entry this worker currently owns.
-            lock (_debounceGate)
-                TryRemovePendingRefreshLocked(id, _pendingRefreshes[id]);
-            return;
-        }
-        if (ct.IsCancellationRequested)
-            return;
-
-        try
-        {
-            await ready.Refresh(ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; reconciliation will retry", id);
-        }
+        lock (_debounceGate)
+            _refreshWorkers.Remove(id);
     }
 
-    private bool TryRemovePendingRefreshLocked(Guid id, PendingRefresh pending) =>
-        ReferenceEquals(_pendingRefreshes[id], pending) && _pendingRefreshes.Remove(id);
+    private async Task WaitForRefreshAsync(Guid id, TimeSpan slice, Task wake, CancellationToken ct)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            Task timer;
+            try
+            {
+                timer = Task.Delay(slice, time, wait.Token);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Debounced refresh timer registration failed for review run {RunId}; retrying", id);
+                // The injected timer may still be unavailable on the next attempt.
+                timer = Task.Delay(TimerRegistrationRetry, wait.Token);
+            }
+
+            var completed = await Task.WhenAny(timer, wake);
+            await completed;
+        }
+        finally
+        {
+            // A replacement may leave most of a seven-day slice outstanding.
+            wait.Cancel();
+        }
+    }
 }
