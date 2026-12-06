@@ -9463,9 +9463,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 342,
+      "classes": 343,
       "reason": "cap",
-      "owed": 317,
+      "owed": 318,
       "first": [
         "StandingRestartAccountingTests",
         "AgentSessionRuntimeTests",
@@ -9618,6 +9618,7 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "DistillationEndpointTests",
         "DockerDeliveryDatabaseTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotTests",
         "ExpectationSnapshotTests",
         "GhostSeatReleaseTests",
@@ -11379,9 +11380,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 198,
+      "classes": 199,
       "reason": "cap",
-      "owed": 173,
+      "owed": 174,
       "first": [
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
@@ -11460,6 +11461,7 @@
         "DistillationEndpointTests",
         "DockerDeliveryDatabaseTests",
         "EfProductionClockQueryTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotTests",
         "ExpectationDebtTests",
         "ExpectationDirectDeliveryTests",
@@ -11610,9 +11612,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 169,
+      "classes": 170,
       "reason": "cap",
-      "owed": 144,
+      "owed": 145,
       "first": [
         "GhostSeatReleaseTests",
         "ReviewLoopTests",
@@ -11670,6 +11672,7 @@
         "DiagnosticsBundleServiceTests",
         "DispatchBaseNotificationTests",
         "DispatchConcurrencyDispatchTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "ExpectationResponseTests",
         "GhostSeatReleaseTests",
         "GrokDelegateDispatchTests",
@@ -11804,9 +11807,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 821,
+      "classes": 822,
       "reason": "cap",
-      "owed": 796,
+      "owed": 797,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12124,6 +12127,7 @@
         "DockerDeliveryDatabaseTests",
         "EfCompiledQueryCacheTests",
         "EffectiveSettingsPipelineTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EntityScalarSnapshotTests",
         "ExpectationEscalationTests",
@@ -12618,9 +12622,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 820,
+      "classes": 821,
       "reason": "cap",
-      "owed": 795,
+      "owed": 796,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12938,6 +12942,7 @@
         "DockerDeliveryDatabaseTests",
         "EfCompiledQueryCacheTests",
         "EffectiveSettingsPipelineTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EntityScalarSnapshotTests",
         "ExpectationEscalationTests",
@@ -13791,9 +13796,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 820,
+      "classes": 821,
       "reason": "cap",
-      "owed": 795,
+      "owed": 796,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14111,6 +14116,7 @@
         "DockerDeliveryDatabaseTests",
         "EfCompiledQueryCacheTests",
         "EffectiveSettingsPipelineTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EntityScalarSnapshotTests",
         "ExpectationEscalationTests",
@@ -14649,9 +14655,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 821,
+      "classes": 822,
       "reason": "cap",
-      "owed": 796,
+      "owed": 797,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14969,6 +14975,7 @@
         "DockerDeliveryDatabaseTests",
         "EfCompiledQueryCacheTests",
         "EffectiveSettingsPipelineTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EntityScalarSnapshotTests",
         "ExpectationEscalationTests",
@@ -15463,9 +15470,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 820,
+      "classes": 821,
       "reason": "cap",
-      "owed": 795,
+      "owed": 796,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15783,6 +15790,7 @@
         "DockerDeliveryDatabaseTests",
         "EfCompiledQueryCacheTests",
         "EffectiveSettingsPipelineTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EntityScalarSnapshotTests",
         "ExpectationEscalationTests",
@@ -17104,9 +17112,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 499,
+      "classes": 500,
       "reason": "cap",
-      "owed": 474,
+      "owed": 475,
       "first": [
         "HerdrRunnerSessionTests",
         "C0824WorkspaceSlotCustodyTests",
@@ -17298,6 +17306,7 @@
         "DispatcherRemotePrepStarvationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "DurableRunnerSpillReceiptTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "ExpectationDebtTests",
         "ExpectationDirectDeliveryTests",
         "ExpectationEscalationTests",
@@ -21894,13 +21903,15 @@
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "PlanCoverageBindingInvariantTests",
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
+        "PlanCoverageBindingInvariantTests",
         "VolumeRetirementReceiptTests"
       ]
     },
@@ -24882,6 +24893,7 @@
       "path": "server/Application/Core/SessionStateSnapshot.cs",
       "classes": [
         "DelegationDispatchRecoveryBoundaryTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "LandReceiptScanCacheTests",
         "ReceiptScanDestinationTests",
         "SessionStateWarmupTests",
@@ -39391,6 +39403,7 @@
       "classes": [
         "BootReplyWatchTests",
         "BootReplyWatchdogTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "Phase9BootReplyStoreTests",
         "StandingBootStatementBudgetTests"
       ]
@@ -40564,6 +40577,7 @@
     {
       "path": "server/Infrastructure/Data/PolicyRefreshStore.cs",
       "classes": [
+        "EffectiveTranscriptTimestampMigrationTests",
         "Phase9PolicyRefreshStoreTests"
       ]
     },
@@ -41215,6 +41229,7 @@
         "ChannelOutboundRetentionTests",
         "CodexBootPointerCanaryTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "GrokDelegateEndToEndTests",
         "SessionRunnerEventPumpTests",
         "StaleWorkingTranscriptWatchdogTests"
@@ -48619,6 +48634,7 @@
       "path": "tests/Antiphon.Migrations.Tests/MigrationDatabase.cs",
       "classes": [
         "BaselineEquivalenceTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests",
@@ -57171,11 +57187,11 @@
         "CheckpointShapeConflictTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "GitRepositoryProbeBoundaryTests",
         "LandingRemovalPolicyControlTests",
         "LinuxOwnedGitProcessTests",
         "NativeLinuxPolicyWitnessMutationTests",
-        "PlanCoverageBindingInvariantTests",
         "ProjectReadinessCollationTests",
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
