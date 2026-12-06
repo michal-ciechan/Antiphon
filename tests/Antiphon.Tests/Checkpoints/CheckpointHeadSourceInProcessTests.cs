@@ -10,16 +10,14 @@ namespace Antiphon.Tests.Checkpoints;
 /// The head source mode's in-process reading (Antiphon.GitInProcess.WorkTreeHeadState) against its git
 /// reading, on real repositories: the same observation (status, refusal code, HEAD, dirty count, fingerprint and
 /// worktree root) in every state, read in process where the shape allows it and through git where it declines. Each
-/// scenario names which: <c>InProcess</c> (no git read ran), or the git reads it falls back to.
+/// scenario names which: no <c>Decline</c> (no git read ran), or the decline reason it must give.
 /// </summary>
 [Category("Integration")]
 [Category("C835")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointHeadSourceInProcessTests
 {
-    private const string Status = "status --porcelain=v1 -z --untracked-files=no --ignore-submodules=untracked --no-renames";
-
-    private sealed record Scenario(string Name, Action<Repo> Arrange, bool InProcess = true, string? Code = null,
+    private sealed record Scenario(string Name, Action<Repo> Arrange, string? Decline = null, string? Code = null,
         int? Dirty = null, bool UnixOnly = false, Func<Repo, string>? From = null);
 
     private static readonly Scenario[] Scenarios =
@@ -27,6 +25,8 @@ public sealed class CheckpointHeadSourceInProcessTests
         // Right after the fixture commit every entry is racy (same second as the index): checked by content.
         new("clean", _ => { }, Dirty: 0),
         new("clean-settled", r => r.Settle(), Dirty: 0),
+        // Deterministic racy-clean: an entry in the index file's own second, earlier by nanoseconds, unchanged.
+        new("racy-same-second-clean", r => r.RacySameSecond(edit: false), Dirty: 0),
         new("modified", r => r.Write("seed.txt", "edited\n"), Dirty: 1),
         new("modified-same-size-settled", r => { r.Settle(); r.Write("seed.txt", "SEED\n"); }, Dirty: 1),
         new("staged", r => { r.Write("seed.txt", "staged\n"); r.Git("add", "seed.txt"); }, Dirty: 1),
@@ -53,39 +53,41 @@ public sealed class CheckpointHeadSourceInProcessTests
         new("autocrlf-racy", r =>
         {
             r.Git("config", "core.autocrlf", "true");
-            r.Write("crlf.txt", "one\r\ntwo\r\n");
-            r.Git("add", "crlf.txt");
-            r.Git("commit", "-qm", "crlf");
-        }, InProcess: false, Dirty: 0),
+            r.CommitRacy(("crlf.txt", "one\r\ntwo\r\n"));
+        }, Decline: "racy crlf.txt", Dirty: 0),
         // git's accepted racy divergence (LibGit2VsGitWorkingTreeVerdictTests): a same-size edit whose mtime is put
-        // back inside the index's own second, earlier by nanoseconds. libgit2 trusts the stat; git re-reads it.
-        new("racy-same-second-edit", r =>
+        // back inside the index's own second, earlier by nanoseconds. On Windows libgit2 trusts the stat and git
+        // re-reads it (dirty), so the content check declines; on Linux libgit2 already sees the edit (ctime), as
+        // that verdict test's same-size-edit-mtime-restored-* scenarios are Windows-only.
+        new("racy-same-second-edit", r => r.RacySameSecond(edit: true),
+            Decline: OperatingSystem.IsWindows() ? "racy s.txt" : null, Dirty: OperatingSystem.IsWindows() ? 1 : null),
+        // ident: libgit2 applies it as git does once settled; a racy $Id file is not hashed raw.
+        new("ident-settled", r => { r.Ident(); r.Settle(); }, Dirty: 0),
+        new("ident-racy", r => r.Ident(), Decline: "racy id.txt", Dirty: 0),
+        // A conversion libgit2 lacks leaves the status to git, whatever it matches.
+        new("filter-attribute", r => r.CommitAttributes("*.bin filter=fixture\n"), Decline: "status conversion:", Dirty: 0),
+        new("working-tree-encoding", r => r.CommitAttributes("*.u16 working-tree-encoding=UTF-16\n"), Decline: "status conversion:", Dirty: 0),
+        // git diff --quiet calls a stat-only change different without auto-refresh; no status shows it.
+        new("diff-auto-refresh-off", r =>
         {
-            var second = DateTime.UtcNow.AddMinutes(-10);
-            second = second.AddTicks(-(second.Ticks % TimeSpan.TicksPerSecond));
-            r.Write("s.txt", "alpha\n");
-            File.SetLastWriteTimeUtc(r.Full("s.txt"), second.AddMilliseconds(100));
-            r.Git("add", "s.txt");
-            r.Git("commit", "-qm", "s");
-            File.SetLastWriteTimeUtc(Path.Combine(r.Root, ".git", "index"), second.AddMilliseconds(500));
-            r.Write("s.txt", "AAAAA\n");
-            File.SetLastWriteTimeUtc(r.Full("s.txt"), second.AddMilliseconds(100));
-            // Git for Windows compares at second precision: dirty to git (libgit2 alone would call it clean).
-        }, InProcess: false, Dirty: OperatingSystem.IsWindows() ? 1 : null),
+            r.Settle();
+            r.Git("config", "diff.autoRefreshIndex", "false");
+            File.SetLastWriteTimeUtc(r.Full("seed.txt"), DateTime.UtcNow.AddMinutes(-5));
+        }, Decline: "diff.autoRefreshIndex", Dirty: 1),
         new("assume-unchanged-edit", r =>
         {
             r.Git("update-index", "--assume-unchanged", "seed.txt");
             r.Write("seed.txt", "hidden\n");
         }, Code: "indexed_path_hidden"),
         new("assume-unchanged-clean", r => r.Git("update-index", "--assume-unchanged", "seed.txt"), Code: "indexed_path_hidden"),
-        // A version 3 index: ls-files -v and the status are git's.
-        new("skip-worktree", r => r.Git("update-index", "--skip-worktree", "seed.txt"), InProcess: false, Code: "indexed_path_hidden"),
-        new("intent-to-add", r => { r.Write("planned.txt", "p\n"); r.Git("add", "-N", "planned.txt"); }, InProcess: false, Dirty: 1),
-        new("index-version-4", r => { r.Write("seed.txt", "edited\n"); r.Git("update-index", "--index-version", "4"); }, InProcess: false, Dirty: 1),
+        // A version 3 or 4 index, or a gitlink: ls-files -v is git's.
+        new("skip-worktree", r => r.Git("update-index", "--skip-worktree", "seed.txt"), Decline: "index-flags", Code: "indexed_path_hidden"),
+        new("intent-to-add", r => { r.Write("planned.txt", "p\n"); r.Git("add", "-N", "planned.txt"); }, Decline: "index-flags", Dirty: 1),
+        new("index-version-4", r => { r.Write("seed.txt", "edited\n"); r.Git("update-index", "--index-version", "4"); }, Decline: "index-flags", Dirty: 1),
+        new("submodule-gitlink", r => r.Git("update-index", "--add", "--cacheinfo", "160000," + r.Head + ",sub"), Decline: "index-flags"),
         // git pairs an added and a deleted path as a rename unless --no-renames; the in-process listing declines.
-        new("staged-rename", r => r.Git("mv", "seed.txt", "renamed.txt"), InProcess: false, Dirty: 2),
-        new("submodule-gitlink", r => r.Git("update-index", "--add", "--cacheinfo", "160000," + r.Head + ",sub"), InProcess: false),
-        new("unmerged", r => r.Conflict(), InProcess: false),
+        new("staged-rename", r => r.Git("mv", "seed.txt", "renamed.txt"), Decline: "status listing", Dirty: 2),
+        new("unmerged", r => r.Conflict(), Decline: "index-tag M"),
         new("executable-bit", r =>
         {
             r.Git("config", "core.filemode", "true");
@@ -107,7 +109,7 @@ public sealed class CheckpointHeadSourceInProcessTests
             File.CreateSymbolicLink(r.Full("seed.txt"), ".gitignore");
         }, Dirty: 1, UnixOnly: true),
         // A subdirectory is git's to discover: the whole reading declines to git.
-        new("from-subdirectory", r => r.Write("nested/x.txt", "x\n"), InProcess: false, Dirty: 0, From: r => r.Full("nested")),
+        new("from-subdirectory", r => r.Write("nested/x.txt", "x\n"), Decline: "toplevel", Dirty: 0, From: r => r.Full("nested")),
     ];
 
     public static IEnumerable<string> ScenarioNames() => Scenarios.Select(s => s.Name);
@@ -126,13 +128,21 @@ public sealed class CheckpointHeadSourceInProcessTests
 
         // In process first: git's own reads here never write the index (GIT_OPTIONAL_LOCKS=0), but keep the order.
         var gitReads = new List<string>();
-        var mine = Read(from, inProcess: true, gitReads);
+        var declines = new List<string>();
+        var mine = Read(from, inProcess: true, gitReads, declines);
         var git = Read(from, inProcess: false, null);
 
         Facts(mine).ShouldBe(Facts(git), name);
-        if (scenario.InProcess) gitReads.ShouldBeEmpty(name + ": every read in process");
-        else gitReads.ShouldNotBeEmpty(name + ": declined to git");
-        if (scenario.From is not null) gitReads.ShouldContain("rev-parse --show-toplevel", name);
+        if (scenario.Decline is { } reason)
+        {
+            declines.ShouldHaveSingleItem(name).ShouldStartWith(reason, Case.Sensitive, name);
+            gitReads.ShouldNotBeEmpty(name + ": declined to git");
+        }
+        else
+        {
+            declines.ShouldBeEmpty(name);
+            gitReads.ShouldBeEmpty(name + ": every read in process");
+        }
         if (scenario.Code is { } code)
         {
             mine.CaptureStatus.ShouldBe("unknown", name);
@@ -157,9 +167,11 @@ public sealed class CheckpointHeadSourceInProcessTests
         {
             Run(root, "init", "-q");
             var gitReads = new List<string>();
-            var mine = Read(root, inProcess: true, gitReads);
+            var declines = new List<string>();
+            var mine = Read(root, inProcess: true, gitReads, declines);
             Facts(mine).ShouldBe(Facts(Read(root, inProcess: false, null)));
             mine.ErrorCode.ShouldBe("git_exit");
+            declines.ShouldBe(["head"]);
             gitReads.ShouldContain("rev-parse --verify HEAD^{commit}", "HEAD is git's to refuse");
         }
         finally { GitFixtureCleanup.Delete(root); }
@@ -186,11 +198,110 @@ public sealed class CheckpointHeadSourceInProcessTests
         }
     }
 
-    private static SourceObservation Read(string repository, bool inProcess, ICollection<string>? gitReads)
+    // Review round 1: the status compares the work tree with the HEAD of the moment; the commit must be that HEAD.
+    // A reset --hard to the parent between the HEAD read and the status (index and work tree now the parent's, so
+    // the status is clean) must not certify the newer commit as clean.
+    [Test]
+    public void head_moved_between_the_commit_and_the_status_declines()
     {
-        try { return SourceSnapshot.ReadHead(repository, inProcess, gitReads); }
+        using var repo = new Repo();
+        var parent = repo.Head;
+        repo.Write("seed.txt", "second\n");
+        repo.Git("commit", "-qam", "second");
+        var second = repo.Head;
+        var moved = false;
+        var declines = new List<string>();
+        SourceSnapshot.HeadInProcess.SetReadProbe(stage =>
+        {
+            if (stage != "head-read" || moved) return;
+            moved = true;
+            repo.Git("reset", "-q", "--hard", parent);
+        });
+        SourceObservation mine;
+        try { mine = Read(repo.Root, inProcess: true, null, declines); }
+        finally { SourceSnapshot.HeadInProcess.SetReadProbe(null); }
+
+        moved.ShouldBeTrue();
+        declines.ShouldBe(["head-moved"]);
+        (mine.Commit, mine.DirtyFiles).ShouldNotBe((second, (int?)0), "the moved-away commit is never certified clean");
+        (mine.Commit, mine.DirtyFiles).ShouldBe((parent, (int?)0), "git reads the checkout as it now is");
+    }
+
+    [Test]
+    public void index_rewritten_during_the_status_declines()
+    {
+        using var repo = new Repo();
+        var rewritten = false;
+        var declines = new List<string>();
+        SourceSnapshot.HeadInProcess.SetReadProbe(stage =>
+        {
+            if (stage != "status-read" || rewritten) return;
+            rewritten = true;
+            repo.Write("seed.txt", "staged meanwhile\n");
+            repo.Git("add", "seed.txt");
+        });
+        SourceObservation mine;
+        try { mine = Read(repo.Root, inProcess: true, null, declines); }
+        finally { SourceSnapshot.HeadInProcess.SetReadProbe(null); }
+
+        rewritten.ShouldBeTrue();
+        declines.ShouldBe(["index-changed"]);
+        mine.DirtyFiles.ShouldBe(1, "git reads the staged change");
+    }
+
+    [Test]
+    public void switched_off_reads_through_git()
+    {
+        using var repo = new Repo();
+        var declines = new List<string>();
+        var gitReads = new List<string>();
+        SourceSnapshot.HeadInProcess.SetSwitchedOff(true);
+        SourceObservation mine;
+        try { mine = Read(repo.Root, inProcess: true, gitReads, declines); }
+        finally { SourceSnapshot.HeadInProcess.SetSwitchedOff(false); }
+        declines.ShouldBe(["disabled"]);
+        gitReads.Count.ShouldBe(5, "toplevel, HEAD, ls-files -v, diff --quiet, status");
+        Facts(mine).ShouldBe(Facts(Read(repo.Root, inProcess: false, null)));
+    }
+
+    [Test]
+    public void a_child_environment_that_moves_the_repository_reads_through_git()
+    {
+        using var repo = new Repo();
+        var declines = new List<string>();
+        SourceSnapshot.HeadInProcess.EnvironmentProbe.Value = environment =>
+            environment["GIT_OBJECT_DIRECTORY"] = Path.Combine(repo.Root, ".git", "objects");
+        try { Read(repo.Root, inProcess: true, null, declines); }
+        finally { SourceSnapshot.HeadInProcess.EnvironmentProbe.Value = null; }
+        declines.ShouldBe(["environment GIT_OBJECT_DIRECTORY"]);
+    }
+
+    // Review round 1: a capture whose second pass declines reads both passes through git, never one of each.
+    [Test]
+    public void a_capture_never_mixes_readers()
+    {
+        using var repo = new Repo();
+        repo.Write("seed.txt", "dirty\n");
+        var heads = 0;
+        SourceSnapshot.HeadInProcess.SetReadProbe(stage =>
+        {
+            if (stage == "head-read" && ++heads == 2) throw new InvalidOperationException("second pass declines");
+        });
+        SourceObservation captured;
+        try { captured = SourceSnapshot.CaptureHead(repo.Root); }
+        finally { SourceSnapshot.HeadInProcess.SetReadProbe(null); }
+        heads.ShouldBe(2, "the second in-process pass was attempted and declined");
+        Facts(captured).ShouldBe(Facts(Read(repo.Root, inProcess: false, null)));
+        captured.DirtyFiles.ShouldBe(1);
+    }
+
+    private static SourceObservation Read(string repository, bool inProcess, ICollection<string>? gitReads,
+        ICollection<string>? declines = null)
+    {
+        try { return SourceSnapshot.ReadHead(repository, inProcess, gitReads, declines); }
         catch (SourceReadException ex) { return SourceObservation.Unknown(ex.Code); }
     }
+
 
     private static (string, string?, string?, int?, string?, string?) Facts(SourceObservation o) =>
         (o.CaptureStatus, o.ErrorCode, o.Commit, o.DirtyFiles, o.Fingerprint, o.WorktreeRoot);
@@ -269,6 +380,50 @@ public sealed class CheckpointHeadSourceInProcessTests
                 Write("crlf.txt", "one\r\nTWO\r\n");
                 File.SetLastWriteTimeUtc(Full("crlf.txt"), DateTime.UtcNow.AddHours(-1).AddSeconds(5));
             }
+        }
+
+        /// <summary>
+        /// s.txt committed with an mtime 0.1 s into a past second and the index file's mtime put at 0.5 s into the same
+        /// second: git re-reads the entry (same second), libgit2 trusts its stat (earlier). Optionally a same-size edit
+        /// with the mtime put back.
+        /// </summary>
+        public void RacySameSecond(bool edit)
+        {
+            var second = CommitRacy(("s.txt", "alpha\n"));
+            if (!edit) return;
+            Write("s.txt", "AAAAA\n");
+            File.SetLastWriteTimeUtc(Full("s.txt"), second.AddMilliseconds(100));
+        }
+
+        /// <summary>id.txt under the ident attribute, committed holding <c>$Id$</c>.</summary>
+        public void Ident() => CommitRacy((".gitattributes", "id.txt ident\n"), ("id.txt", "$Id$\n"));
+
+        /// <summary>
+        /// Commits <paramref name="files"/> with mtimes 0.1 s into a past second, then puts the index file's mtime 0.5 s
+        /// into the same second, so those entries are racy to git (same second) and trusted by libgit2 (earlier), not by
+        /// the luck of the clock. Returns that second.
+        /// </summary>
+        public DateTime CommitRacy(params (string Path, string Text)[] files)
+        {
+            var second = DateTime.UtcNow.AddMinutes(-10);
+            second = second.AddTicks(-(second.Ticks % TimeSpan.TicksPerSecond));
+            foreach (var (path, text) in files)
+            {
+                Write(path, text);
+                File.SetLastWriteTimeUtc(Full(path), second.AddMilliseconds(100));
+            }
+            Git(["add", .. files.Select(file => file.Path)]);
+            Git("commit", "-qm", "racy");
+            File.SetLastWriteTimeUtc(Path.Combine(Root, ".git", "index"), second.AddMilliseconds(500));
+            return second;
+        }
+
+        /// <summary>A committed .gitattributes holding <paramref name="text"/>.</summary>
+        public void CommitAttributes(string text)
+        {
+            Write(".gitattributes", text);
+            Git("add", ".gitattributes");
+            Git("commit", "-qm", "attributes");
         }
 
         /// <summary>A content conflict on seed.txt from a merge.</summary>
