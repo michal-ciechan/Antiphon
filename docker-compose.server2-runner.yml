@@ -180,6 +180,7 @@ services:
 
   build-slots:
     profiles: [broker]
+    init: true
     image: antiphon-server2/session-testing:${BUILD_SLOTS_SHA12:?BUILD_SLOTS_SHA12 is required}
     user: "1654:1654"
     working_dir: /app
