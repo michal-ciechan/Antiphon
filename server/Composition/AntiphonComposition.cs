@@ -696,6 +696,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CallerWakeService>();
         builder.Services.AddScoped<IKeepSixStore, KeepSixStore>();
         builder.Services.AddScoped<KeepSixService>();
+        builder.Services.AddScoped<IOrchestratorInstructionsSnapshotStore, OrchestratorInstructionsSnapshotStore>();
         builder.Services.AddScoped<OrchestratorInstructionsSnapshotBuilder>();
         builder.Services.AddSingleton<AgentTaskLandQueue>();
         builder.Services.AddSingleton<ILandingGit, LandingGit>();
