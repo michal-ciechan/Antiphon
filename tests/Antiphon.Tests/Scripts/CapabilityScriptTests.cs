@@ -1,9 +1,13 @@
 using System.Diagnostics;
+using System.Security.AccessControl;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -24,6 +28,80 @@ namespace Antiphon.Tests.Scripts;
 public sealed class CapabilityScriptTests
 {
     private const string Id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+
+    [Test]
+    [Arguments("oversized")]
+    [Arguments("padded")]
+    [Arguments("permissions")]
+    [Arguments("relative")]
+    [Arguments("unc")]
+    public async Task Unsafe_operator_file_refuses_before_any_request(string variant)
+    {
+        using var fixture = new AdminCliFixture();
+        var path = fixture.OperatorPath;
+        switch (variant)
+        {
+            case "oversized": File.WriteAllText(path, new string('a', 4097)); break;
+            case "padded": File.WriteAllText(path, fixture.OperatorToken + new string(' ', 4096)); break;
+            case "permissions":
+                if (OperatingSystem.IsWindows())
+                {
+                    var file = new FileInfo(path);
+                    var security = file.GetAccessControl();
+                    security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                        FileSystemRights.ReadData, AccessControlType.Allow));
+                    file.SetAccessControl(security);
+                }
+                else
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+                break;
+            case "relative": path = Path.GetFileName(path); break;
+            case "unc": path = @"\\localhost\antiphon-fixture-missing\operator-token"; break;
+        }
+
+        using var origin = LoopbackHttpStub.Start(("/revoke", "{}"));
+        var result = await fixture.RunAsync(origin, ["revoke", "--id", Id], fixture.Store, path);
+        origin.RequestHeaders.Count.ShouldBe(0, "an unsafe operator path or file must stop before HTTP");
+        result.Exit.ShouldBe(1);
+        result.Error.Contains("ANTIPHON_OPERATOR_TOKEN_FILE", StringComparison.Ordinal).ShouldBeTrue();
+        fixture.AssertSafeOutput(result);
+    }
+
+    [Test]
+    [Arguments("wrong-name")]
+    [Arguments("wrong-id")]
+    [Arguments("case-collision")]
+    [Arguments("roots-object-element")]
+    [Arguments("roots-not-array")]
+    public void Untrusted_mutation_response_preserves_the_existing_blob(string variant)
+    {
+        using var fixture = new AdminCliFixture();
+        const string name = "script-cap";
+        var canary = NewCanary();
+        var root = fixture.Root;
+        var existing = variant switch { "wrong-name" => "other-cap", "case-collision" => "Script-Cap", _ => name };
+        var blob = Path.Combine(fixture.Store, existing + ".dpapi");
+        byte[] previous = [1, 2, 3];
+        File.WriteAllBytes(blob, previous);
+        var response = JsonNode.Parse(Issued(canary, variant == "wrong-name" ? existing : name, root))!.AsObject();
+        switch (variant)
+        {
+            case "wrong-id": response["id"] = Guid.NewGuid().ToString("D"); break;
+            case "roots-object-element": response["roots"] = new JsonArray(new JsonObject { ["credential"] = canary }); break;
+            case "roots-not-array": response["roots"] = new JsonObject { ["credential"] = canary }; break;
+        }
+        var lookup = new JsonArray(new JsonObject { ["id"] = Id, ["name"] = name, ["roots"] = new JsonArray(JsonValue.Create(root)), ["revokedAt"] = null });
+        var http = new RecordingOperatorHttp(call => call.Method == "GET" ? new(200, lookup.ToJsonString()) : new(200, response.ToJsonString()));
+        var writes = 0;
+        var result = Run(http, fixture.Store, fixture.OperatorPath, _ => { writes++; return [9]; }, "rotate", "--name", name);
+
+        fixture.AssertSafeOutput(result, canary);
+        result.Exit.ShouldBe(1, "an untrusted mutation response or case-colliding destination must be refused");
+        result.Output.ShouldBeEmpty();
+        writes.ShouldBe(0, "validate before calling DPAPI");
+        File.ReadAllBytes(blob).ShouldBe(previous);
+        Directory.EnumerateFiles(fixture.Store).Count().ShouldBe(2, "only the two existing fixture blobs may remain");
+    }
 
     [Test]
     public async Task issue_does_not_print_the_token_and_dpapi_round_trips()
@@ -373,14 +451,15 @@ public sealed class CapabilityScriptTests
         {
             Store = Directory.CreateDirectory(Path.Combine(Root, "store")).FullName;
             OperatorPath = Path.Combine(Root, "operator-file-" + Guid.NewGuid().ToString("N"));
-            File.WriteAllText(OperatorPath, "  " + OperatorToken + Environment.NewLine);
+            using (var file = OwnerPrivateCredentialFile.Create(OperatorPath))
+                file.Write(Encoding.UTF8.GetBytes("  " + OperatorToken + Environment.NewLine));
             File.WriteAllText(FallbackBlob, _fakeCapabilityValue);
         }
 
         public Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, params string[] args) =>
             RunAsync(origin, args, Store);
 
-        public async Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, string[] args, string store)
+        public async Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, string[] args, string store, string? operatorPath = null)
         {
             var start = new ProcessStartInfo("dotnet")
             {
@@ -393,7 +472,7 @@ public sealed class CapabilityScriptTests
             start.Environment.Remove("ANTIPHON_CLI_CHECK");
             start.Environment["ANTIPHON_API"] = origin.BaseUrl;
             start.Environment["NO_PROXY"] = "127.0.0.1";
-            start.Environment["ANTIPHON_OPERATOR_TOKEN_FILE"] = OperatorPath;
+            start.Environment["ANTIPHON_OPERATOR_TOKEN_FILE"] = operatorPath ?? OperatorPath;
             start.Environment["ANTIPHON_TASK_TOKEN"] = _taskToken;
             start.Environment["ANTIPHON_CAPABILITY_STORE"] = store;
             start.Environment["ANTIPHON_CAPABILITY"] = "unused-fixture";

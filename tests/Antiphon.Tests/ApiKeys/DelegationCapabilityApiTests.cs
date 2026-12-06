@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
@@ -224,6 +227,69 @@ public sealed class DelegationCapabilityApiTests(CapabilityApiWebAppFactory fact
             File.Move(saved, path, overwrite: true);
         }
     }
+
+    [Test]
+    [Arguments("padded")]
+    [Arguments("permissions")]
+    [Arguments("symlink")]
+    [Arguments("hardlink")]
+    public async Task Unsafe_operator_file_does_not_authorize_capability_administration(string variant)
+    {
+        using var client = factory.CreateClient();
+        using var root = new TempDir();
+        var path = factory.OperatorTokenPath;
+        var saved = path + ".saved-by-test";
+        var token = await OperatorTokenAsync();
+        var before = await SnapshotAsync();
+        File.Move(path, saved);
+        try
+        {
+            if (variant == "symlink" && !OperatingSystem.IsWindows())
+                File.CreateSymbolicLink(path, saved);
+            else if (variant == "hardlink")
+            {
+                var linked = OperatingSystem.IsWindows() ? CreateHardLink(path, saved, IntPtr.Zero) : Link(saved, path) == 0;
+                linked.ShouldBeTrue("the isolated credential fixture must have a second hard link");
+            }
+            else
+            {
+                using (var file = Antiphon.SessionRunner.Contracts.OwnerPrivateCredentialFile.Create(path))
+                    file.Write(Encoding.ASCII.GetBytes(variant == "padded" ? token + new string(' ', 4096) : token));
+                if (variant == "permissions" || variant == "symlink")
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        var file = new FileInfo(path);
+                        var security = file.GetAccessControl();
+                        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                            FileSystemRights.ReadData, AccessControlType.Allow));
+                        file.SetAccessControl(security);
+                    }
+                    else
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+                }
+            }
+
+            // A malformed issue body ensures a still-authorized baseline cannot create or log a bearer.
+            using var response = await SendAsync(client, HttpMethod.Post, Collection,
+                new StringContent("{", Encoding.UTF8, "application/json"), token, OperatorTokenFile.Header);
+            response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, "an unsafe file must be rejected before binding the request body");
+            await AssertRefusalAsync(response, "unsafe operator file after startup", token, path);
+            await AssertUnchangedAsync(before);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Move(saved, path);
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "link")]
+    private static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string existing, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string path, string existing, IntPtr reserved);
 
     private async Task AssertDeniedMatrixAsync(HttpClient client, string root, Issued issued, string? token, string caller)
     {
