@@ -684,7 +684,11 @@ public sealed class QualificationRestartTests
             {
                 // Terminal status and TRX bytes are independent evidence.
                 var verdict = PsValue.Record(("ExitCode", 0), ("coverageComplete", true), ("testsPassed", true));
-                if (result != null) PsValue.SetNote(verdict, "result", result);
+                if (result != null)
+                {
+                    PsValue.SetNote(verdict, "result", result);
+                    PsValue.SetNote(verdict, "sourceSha", sha);
+                }
                 if (timingDigest != null) PsValue.SetNote(verdict, "timingDigest", timingDigest);
                 foreach (var (chunk, trx) in results)
                     TestPhaseManifests.WriteExecuted(verdict, run, trx, suite, chunk, runId, attempt, 60, context, scope).ShouldBeTrue(chunk);

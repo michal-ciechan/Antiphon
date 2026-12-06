@@ -941,8 +941,9 @@ namespace Antiphon.Nightly
             {
                 var verdict = ObservationVerdict(run, coverageComplete, testsPassed);
                 PsValue.SetNote(verdict, "result", passed ? "PASS" : "FAIL");
+                PsValue.SetNote(verdict, "sourceSha", c.Sha);
                 var timing = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".timing.json");
-                if (File.Exists(timing)) PsValue.SetNote(verdict, "timingDigest", RcChunkReceipt.FileDigest(timing));
+                if (EvidenceFiles.FileExists(timing)) PsValue.SetNote(verdict, "timingDigest", EvidenceFiles.Sha256(timing));
                 c.PublishObservation(new NightlyExecutedObservation(verdict, c.LogRoot, trxPath, suiteId, chunkId, c.InvocationId, c.Attempt, hostWallSeconds));
             }
             catch (Exception) { WriteFailureMarker(c, "phase-summary-failed"); }

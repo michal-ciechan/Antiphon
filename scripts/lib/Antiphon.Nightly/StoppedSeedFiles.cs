@@ -589,6 +589,7 @@ namespace Antiphon.Nightly
                             continue;
                         }
                         timings.Add((timing, _inputs[timingFile.FullName]));
+                        if (!SameWhenPresent(timing, "runId", run) || !SameWhenPresent(timing, "attempt", attempt)) continue;
                         foreach (var field in new[] { "startedAt", "completedAt", "lastPhaseUtc" })
                             Later(ref observed, HistoryUtc(Text(timing, field)));
                         var startedAt = HistoryUtc(Text(timing, "startedAt"));
@@ -643,7 +644,8 @@ namespace Antiphon.Nightly
                 chunkFailed = new List<OrderedDictionary>();
                 if (latest != null)
                 {
-                    var finish = latest.HistoryFinish ?? timings.Select(timing => HistoryUtc(Text(timing.Row, "completedAt"))).Max();
+                    var finish = latest.HistoryFinish ?? timings.Where(timing => SameWhenPresent(timing.Row, "runId", run)
+                        && SameWhenPresent(timing.Row, "attempt", attempt)).Select(timing => HistoryUtc(Text(timing.Row, "completedAt"))).Max();
                     if (finish != null) { last = finish; Later(ref observed, finish); }
                     var closed = Array.IndexOf(ClosedSummaries, latest.Outcome) >= 0;
                     var ranToEnd = Array.IndexOf(RanToEnd, latest.Outcome) >= 0;
@@ -905,7 +907,8 @@ namespace Antiphon.Nightly
                 var projected = projections[0];
                 var path = Text(authority.Terminal, "trx");
                 var digest = Text(authority.Terminal, "trxDigest");
-                if (Text(_projection, "runId") != run || Text(_projection, "attempt") != attempt
+                // A new generation can inherit the container header. The terminal row and its generation own the attempt.
+                if (Text(_projection, "runId") != authority.Record.HeaderRun || Text(_projection, "attempt") != authority.Record.HeaderAttempt
                     || Text(projected, "runId") != run || Text(projected, "attempt") != attempt
                     || PsValue.IsTrue(PsValue.Prop(projected, "trxMissing")) || PsValue.IsTrue(PsValue.Prop(authority.Terminal, "trxMissing"))
                     || !PassWhenPresent(projected) || PsValue.Prop(projected, "coverageComplete") is not true
@@ -919,10 +922,13 @@ namespace Antiphon.Nightly
                 var earlier = journal.Where(row => !ReferenceEquals(row, authority)).ToArray();
                 if (earlier.Any(row => !EarlierAttempt(row, run, attempt, suite, chunk))) return false;
                 if (candidates.Any(candidate => candidate != bound && !earlier.Any(row => MatchesTrx(row, candidate)))) return false;
-                if (timings.Any(timing => !TimingConfirms(timing.Row, bound, run, attempt, timing.Digest == Text(authority.Terminal, "timingDigest"))
-                    && !earlier.Any(row => timing.Digest == Text(row.Terminal, "timingDigest")))) return false;
+                var timingDigest = Text(authority.Terminal, "timingDigest");
+                if (timingDigest.Length > 0 && !timings.Any(timing => timing.Digest == timingDigest)) return false;
+                if (timings.Any(timing => timing.Digest == timingDigest
+                    ? !TimingConfirms(timing.Row, bound, run, attempt)
+                    : !earlier.Any(row => timing.Digest == Text(row.Terminal, "timingDigest")))) return false;
                 if (receipts.Any(receipt => !ReceiptConfirms(receipt, bound, run, attempt, suite)
-                    && !earlier.Any(row => Text(receipt, "runId") == run && Text(receipt, "attempt") == row.Record.HeaderAttempt
+                    && !earlier.Any(row => Text(receipt, "runId") == run && Text(receipt, "attempt") == Text(row.Terminal, "attempt")
                         && Text(receipt, "sha") == SourceSha && Text(receipt, "trxDigest") == Text(row.Terminal, "trxDigest")
                         && candidates.Any(candidate => MatchesTrx(row, candidate) && MatchesPath(Text(receipt, "trx"), candidate))))) return false;
 
@@ -932,14 +938,13 @@ namespace Antiphon.Nightly
             private bool JournalIdentity(JournalChunk row, string run, string attempt, string suite, string chunk) =>
                 run.Length > 0 && attempt.Length > 0 && Text(row.Metadata, "source") == SourceSha
                 && Text(row.Metadata, "runId") == run && Text(row.Metadata, "attempt") == attempt && SameWhenPresent(row.Metadata, "suite", suite)
-                && row.Record.HeaderRun == run && row.Record.HeaderAttempt == attempt
-                && Text(row.Terminal, "runId") == run && Text(row.Terminal, "attempt") == attempt
+                && Text(row.Terminal, "sourceSha") == SourceSha && Text(row.Terminal, "runId") == run && Text(row.Terminal, "attempt") == attempt
                 && Text(row.Terminal, "suite") == suite && Text(row.Terminal, "chunk") == chunk;
 
             private bool EarlierAttempt(JournalChunk row, string run, string attempt, string suite, string chunk) =>
-                !row.Current && JournalIdentity(row, run, row.Record.HeaderAttempt, suite, chunk)
+                !row.Current && JournalIdentity(row, run, Text(row.Terminal, "attempt"), suite, chunk)
                 && Text(row.Terminal, "result") is "PASS" or "FAIL"
-                && int.TryParse(row.Record.HeaderAttempt, NumberStyles.None, CultureInfo.InvariantCulture, out var prior)
+                && int.TryParse(Text(row.Terminal, "attempt"), NumberStyles.None, CultureInfo.InvariantCulture, out var prior)
                 && int.TryParse(attempt, NumberStyles.None, CultureInfo.InvariantCulture, out var current) && prior > 0 && prior < current;
 
             private bool MatchesTrx(JournalChunk row, TrxObservation trx) =>
@@ -949,8 +954,8 @@ namespace Antiphon.Nightly
             private static bool PassWhenPresent(object evidence) =>
                 Text(evidence, "result").Length == 0 || string.Equals(Text(evidence, "result"), "pass", StringComparison.OrdinalIgnoreCase);
 
-            private bool TimingConfirms(object timing, TrxObservation bound, string run, string attempt, bool digestMatches) =>
-                digestMatches && SameWhenPresent(timing, "runId", run) && SameWhenPresent(timing, "attempt", attempt)
+            private bool TimingConfirms(object timing, TrxObservation bound, string run, string attempt) =>
+                SameWhenPresent(timing, "runId", run) && SameWhenPresent(timing, "attempt", attempt)
                 && Text(timing, "lastPhase") == "complete" && Text(timing, "why").Length == 0 && PassWhenPresent(timing)
                 && !PsValue.IsTrue(PsValue.Prop(timing, "trxMissing")) && MatchesPath(Text(timing, "trx"), bound);
 
@@ -965,6 +970,7 @@ namespace Antiphon.Nightly
                 && !PsValue.IsTrue(PsValue.Prop(receipt, "timedOut")) && !PsValue.IsTrue(PsValue.Prop(receipt, "skipped"))
                 && Text(receipt, "hangCapture").Length == 0 && Text(receipt, "detail").Length == 0
                 && (!receipt.Contains("coverageComplete") || PsValue.Prop(receipt, "coverageComplete") is true)
+                && (!receipt.Contains("testsPassed") || PsValue.Prop(receipt, "testsPassed") is true)
                 && MatchesPath(Text(receipt, "trx"), bound) && Text(receipt, "trxDigest") == _inputs[bound.Path];
 
             private bool ExactRoster(TrxObservation latest, string[] ids, string[] planned, string run, string attempt, string suite, string chunk)

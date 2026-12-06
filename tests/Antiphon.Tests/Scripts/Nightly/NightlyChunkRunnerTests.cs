@@ -257,7 +257,8 @@ public sealed class NightlyChunkRunnerTests
     {
         using var world = new NightlyChunkWorld();
         var suite = world.Suite();
-        var outcome = NightlyChunkRunner.Run(world.Context(), suite, NightlyChunkWorld.Chunk());
+        var context = world.Context();
+        var outcome = NightlyChunkRunner.Run(context, suite, NightlyChunkWorld.Chunk());
 
         outcome.Error.ShouldBeNull();
         outcome.CoverageComplete.ShouldBeTrue(Joined(outcome.Reasons));
@@ -310,6 +311,8 @@ public sealed class NightlyChunkRunnerTests
         PsValue.Prop(seen.Verdict, "coverageComplete").ShouldBe(true);
         PsValue.Prop(seen.Verdict, "childrenExited").ShouldBe(true);
         PsValue.Prop(seen.Verdict, "result").ShouldBe("PASS");
+        PsValue.Prop(seen.Verdict, "sourceSha").ShouldBe(context.Sha);
+        PsValue.Prop(seen.Verdict, "timingDigest").ShouldBe(EvidenceFiles.Sha256(world.LogPath("antiphon-all.timing.json")));
         world.Active.Select(a => a.State).ShouldBe(new[] { "Active", "Idle" });
         world.Active[0].Directory.ShouldBe(world.TimingRoot);
         File.ReadAllText(world.LogPath("antiphon-all-tests.log")).ShouldStartWith("C487_INVOCATION=" + NightlyChunkWorld.InvocationId + Environment.NewLine + "C487_INVOCATION fake");

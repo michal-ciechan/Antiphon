@@ -490,7 +490,7 @@ namespace Antiphon.Nightly
         /// <summary>
         /// Write-TestPhaseExecutedManifest's chunk document: the outcome rows of the TRX when it is read completely (none
         /// otherwise; trxMissing when it is not a regular file), their passed count, the TRX's relative path and digest,
-        /// and the verdict's ExitCode, coverageComplete, testsPassed and terminal result where it has them.
+        /// and the verdict's ExitCode, coverageComplete, testsPassed and terminal receipt fields where it has them.
         /// </summary>
         public static OrderedDictionary FreshChunk(object verdict, string logRoot, string trxPath, string suite, string chunk, string runId, string attempt,
             double hostWallSeconds, TestPhasePublicationScope scope)
@@ -522,8 +522,9 @@ namespace Antiphon.Nightly
             }
             var fresh = TestPhaseJournal.FreshChunk(chunk, runId, attempt, suite, hostWallSeconds, !regular, passed, outcomeRows,
                 TestPhaseText.RelativePath(logRoot, trxPath), digest, exitCode, coverageComplete, testsPassed);
-            if (verdict != null && Has(verdict, "result")) fresh["result"] = PsValue.Prop(verdict, "result");
-            if (verdict != null && Has(verdict, "timingDigest")) fresh["timingDigest"] = PsValue.Prop(verdict, "timingDigest");
+            if (verdict != null)
+                foreach (var field in new[] { "result", "sourceSha", "timingDigest" })
+                    if (Has(verdict, field)) fresh[field] = PsValue.Prop(verdict, field);
             return fresh;
         }
 
