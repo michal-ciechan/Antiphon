@@ -500,6 +500,8 @@ At `TranscriptTailer.cs` near `EmitLine` (base line 729), qualify raw native pai
 
 ### Checkpoints
 
+totalTimeoutMinutes: 30
+
 The S1a row uses the portable runner lane. The 2026-12-06 `GET /api/runner-defaults` and `GET /api/session-runners` readback showed defaults revision 2 and Linux and Windows catalogue entries. Re-read before dispatch. Use default placement without `--runner` or `--platform`. Verify the selected method, argument IDs and counts in fresh TRX. The class and method names are exact and uniquely declared in the base roster. If a later slice requires OR, use parenthesized trailing-star operands such as `(NameA*)\|(NameB*)` in a table and check for unintended suffix matches. [Combined class filters](../../testing-and-build.md#combined-class-filters-card-0403).
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
