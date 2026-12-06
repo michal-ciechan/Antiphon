@@ -518,7 +518,7 @@ public sealed class NightlyChunkRunnerTests
         var ask = world.Discoveries.Single();
         var trxPath = (string)outcome.Row!["trx"]!;
         ask.OutputPath.ShouldBe(Path.ChangeExtension(trxPath, ".discovery.json"));
-        ask.DiagnosticDirectory.ShouldBe(Path.Combine(Path.GetDirectoryName(trxPath)!, "discovery"));
+        ask.DiagnosticDirectory.ShouldBe(world.LogPath("antiphon-all-discovery"));
         ask.Environment["C487_INVOCATION"].ShouldBe(NightlyChunkWorld.InvocationId);
         // The fake producer wrote nothing: the verdict says so.
         Items(outcome.Row, "evidenceReasons").Select(PsValue.Str).ShouldContain("missing-discovery");

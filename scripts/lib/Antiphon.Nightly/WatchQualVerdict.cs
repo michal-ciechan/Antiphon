@@ -106,7 +106,9 @@ namespace Antiphon.Nightly
             if (before == null) return null;
             using var stream = OpenSharedRead(files, path);
             var digest = Convert.ToHexString(SHA256.HashData(stream));
-            return WatchQualRunFiles.StampIfPresent(files, path) == before ? digest : null;
+            if (WatchQualRunFiles.StampIfPresent(files, path) != before)
+                throw new InvalidDataException(path + ": artifact changed while it was being read.");
+            return digest;
         }
 
         private static bool UtcTimestamp(string? text) =>
@@ -291,8 +293,9 @@ namespace Antiphon.Nightly
                             && schedule.LaunchGeneration == Nonce)
                         {
                             var slots = WatchQualRunFiles.ReadChunkSlots(_files, logDir, schedule);
+                            verdict = unverified with { LogDir = logDir, Reason = "unverified-chunk-artifact" };
                             var artifacts = WatchQualRunFiles.ChunkArtifactsDigest(_files, logDir, schedule, slots);
-                            verdict = artifacts == null ? unverified with { LogDir = logDir, Reason = "unverified-chunk-artifact" } : outcome with
+                            if (artifacts != null) verdict = outcome with
                             {
                                 ScheduleSha256 = schedule.Digest,
                                 ChunkReceiptsSha256 = WatchQualRunFiles.ChunkReceiptsDigest(schedule, slots),

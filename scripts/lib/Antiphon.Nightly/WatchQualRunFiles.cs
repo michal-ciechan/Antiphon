@@ -140,16 +140,22 @@ namespace Antiphon.Nightly
             foreach (var chunk in schedule.Chunks.Values)
             {
                 var verdict = BoundChunk(schedule, slots[chunk.Name]).Verdict;
-                var (extension, expected) = verdict?.TrxSha256 is { } trx ? (".trx", trx) : (".json", verdict?.ClientSha256);
-                if (expected == null)
+                var extension = chunk switch
+                {
+                    { IsCommand: false } => ".trx",
+                    { Suite: "client" } => ".json",
+                    _ => null,
+                };
+                if (extension == null)
                 {
                     digests.Add("-");
                     continue;
                 }
                 var artifact = files.Path.Combine(logDir, chunk.Name + extension);
                 var observed = WatchQualVerdict.FileDigest(files, artifact);
-                if (!string.Equals(expected, observed, StringComparison.OrdinalIgnoreCase)) return null;
-                digests.Add(observed!);
+                var expected = verdict?.TrxSha256 ?? verdict?.ClientSha256;
+                if (expected != null && !string.Equals(expected, observed, StringComparison.OrdinalIgnoreCase)) return null;
+                digests.Add(observed ?? "-");
             }
             return WatchQualVerdict.Digest(string.Join("\n", digests));
         }

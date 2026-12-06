@@ -958,15 +958,21 @@ public sealed class WatchQualTests
         {
             var schedule = StampSchedule(files, logDir!, FixtureNonce);
             body["scheduleSha256"] = SnapshotDigest(schedule.ToJsonString());
-            var receipts = schedule["entries"]!.AsArray().Select(entry =>
+            var entries = schedule["entries"]!.AsArray();
+            var receipts = entries.Select(entry =>
             {
                 var path = VerdictPath(files, logDir!, "fixture", "1", "chunk", entry!["suite"]!.GetValue<string>(),
                     entry["chunk"]!.GetValue<string>(), ".json");
                 return files.File.Exists(path) ? files.File.ReadAllText(path) : null;
             }).ToArray();
             body["chunkReceiptsSha256"] = SnapshotDigest(string.Join('\n', receipts.Select(json => json == null ? "-" : SnapshotDigest(json))));
-            body["chunkArtifactsSha256"] = SnapshotDigest(string.Join('\n', receipts.Select(json =>
-                json == null ? "-" : JsonNode.Parse(json)!["trxSha256"]?.GetValue<string>() ?? "-")));
+            body["chunkArtifactsSha256"] = SnapshotDigest(string.Join('\n', entries.Select(entry =>
+            {
+                var scheduledSuite = entry!["suite"]!.GetValue<string>();
+                var scheduledChunk = entry["chunk"]!.GetValue<string>();
+                return files.File.Exists(files.Path.Combine(logDir!, scheduledSuite + "-" + scheduledChunk + ".trx"))
+                    ? DigestTrx(files, logDir!, scheduledSuite, scheduledChunk) : "-";
+            })));
             body["logDir"] = logDir;
             body["wrapperExit"] = exit;
             body["testsPassed"] = true;

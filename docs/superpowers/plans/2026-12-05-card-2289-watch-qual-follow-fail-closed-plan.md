@@ -154,8 +154,9 @@ cannot turn the refusal into success. Native and client producer cases exercise
 refused observer storage.
 
 Run CP-10 on the round-three witness commit and CP-11 through CP-16 on the
-round-three repair. Run CP-17 against a detached scratch merge with the fetched
-master to use its refreshed goldens. CP-1 through CP-9 retain their earlier
+round-three repair. CP-18 covers the additional integration classes selected by
+the impact resolver. Run CP-17 against a detached scratch merge with the fetched
+master to use its four refreshed goldens. CP-1 through CP-9 retain their earlier
 commit groups. The invariant is one owned supervisor and one writer for each
 legacy output root, with the observed artifact bytes required for terminal
 success. The named evidence readers are bounded by CP-16, and no unbounded
@@ -191,7 +192,8 @@ digests, with the comparison.
 | CP-14 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable repository invariants | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)/*` | Lane category, plan class selection and C2082 reader namespace | Both classes including C2082, zero failures | 2 | 5 |
 | CP-15 | S1-round3 | `tests/Antiphon.Tests.Invariants -> bin-c2289-watch-r3-guards/` | portable repository invariant | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | Fixture cleanup | Zero failures | 1 | 10 |
 | CP-16 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable compatibility readers | `/*/*/(QualificationSupervisorTests*)\|(RcStoppedRunSeedTests*)\|(NightlyTestsParityTests*)/*` | Supervisor, restart planner and history export | All three classes, zero failures | 3 | 10 |
-| CP-17 | S1-round3-scratch-merge | `tests/Antiphon.Tests -> bin-c2289-watch-r3-golden/` | portable named impact | `/*/Antiphon.Tests.Scripts/NightlyCoreGoldenTests/*` | Goldens with refreshed master fixtures | Four executed, zero failed or skipped | 4 | 15 |
+| CP-17 | S1-round3-scratch-merge | `tests/Antiphon.Tests -> bin-c2289-watch-r3-golden/` | portable named impact | `/*/Antiphon.Tests.Scripts/NightlyCoreGoldenTests/*` | Goldens with four refreshed master fixtures | Entire class green | 30 | 15 |
+| CP-18 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable named impact | `/*/Antiphon.Tests.Scripts/(RcDirtyLaunchOrderTests*)\|(RcRunEvidenceTests*)/*` | Derived launch order and run evidence | Both classes, zero failures | 2 | 10 |
 
 Run each committed group through the checkpoint tool. Set `CARD2289_CHECKPOINT` to `CP-1` on the red SHA and `CP-2` on the repair SHA, then await the receipt. The class name is unique in the pinned and parked test sources, and neither filter uses a class or method suffix pattern. Inspect the fresh TRX names and counts. Zero discovery, fixture failures, or failure to build do not satisfy CP-1. The Code report retains unedited CHECKPOINT lines and provenance. The round-two
 red row (CP-3) requires all five assertions to fail with the old false success.
