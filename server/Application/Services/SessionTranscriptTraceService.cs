@@ -4,9 +4,6 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.TranscriptTrace;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -17,7 +14,7 @@ namespace Antiphon.Server.Application.Services;
 /// stored rows, without first syncing from the runner), and the route admits the same callers. Content (the rows' text)
 /// is exported only when asked for, redacted and capped.
 /// </summary>
-public sealed class SessionTranscriptTraceService(AppDbContext db, TimeProvider time)
+public sealed class SessionTranscriptTraceService(ISessionTranscriptTraceStore store, TimeProvider time)
 {
     /// <summary>At most this many rows (the first, in sequence order) are read for one session trace.</summary>
     public const int MaxRows = ReviewTraceExportService.MaxSessionRows;
@@ -25,25 +22,10 @@ public sealed class SessionTranscriptTraceService(AppDbContext db, TimeProvider 
     public async Task<ReviewTraceDocument> ExportAsync(Guid sessionId, string? format, bool content, CancellationToken ct)
     {
         var chosen = ReviewTraceExportService.ParseFormat(format);
-        var session = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.Id, s.DefinitionName, s.AgentKind, s.Status, s.StartedAt, s.CreatedAt, s.EndedAt, s.EffectiveModelId })
-            .FirstOrDefaultAsync(ct)
+        var session = await store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
 
-        var rows = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .OrderBy(t => t.Sequence)
-            .Take(MaxRows + 1)
-            .Select(t => new ReviewerTranscriptRow(
-                t.Sequence, t.Kind, t.Timestamp ?? t.CreatedAt, t.Uuid, t.ApiCallId, t.Model, t.StopReason,
-                t.ToolName, t.ToolUseId, t.ToolIsError,
-                t.Kind == TranscriptKinds.ToolCall ? t.ToolInput : null,
-                t.Text == null ? 0 : t.Text.Length,
-                t.Kind == TranscriptKinds.CompactBoundary ? t.Text : null,
-                t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
-                t.IsApiError, t.ApiErrorClass, t.ApiErrorStatus, content ? t.Text : null))
-            .ToListAsync(ct);
+        var rows = await store.ListRowsAsync(sessionId, MaxRows + 1, content, ct);
         var truncated = rows.Count > MaxRows;
         if (truncated)
             rows.RemoveRange(MaxRows, rows.Count - MaxRows);
