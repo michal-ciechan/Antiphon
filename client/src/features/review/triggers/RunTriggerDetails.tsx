@@ -39,6 +39,8 @@ function DecisionWhy({ decision, title }: { decision: TriggerDecision; title: st
   return (
     <Text size="sm">
       <strong>{title}</strong> · {decision.reason}{rule && ` · ${rule}`}
+      {decision.decidingFile && <span> · File {decision.decidingFile}</span>}
+      {decision.filesCutShort && <span> · Changed-file list cut short</span>}
       {overrides?.map((override) => (
         <span key={override.id}> · Override by {override.actor} ({override.fields.join(', ')}) · {override.reason}</span>
       ))}

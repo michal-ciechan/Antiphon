@@ -1,8 +1,8 @@
-import { Alert, Anchor, Button, Code, Group, Loader, NumberInput, Paper, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Code, Group, Loader, NumberInput, Pagination, Paper, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type TriggerExplanation, type TriggerRepository, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerExplanation, type TriggerPathBehavior, type TriggerRepository, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
@@ -27,7 +27,7 @@ function ExplainPr({ repo }: { repo: string }) {
         <Button size="xs" type="submit" loading={explain.isPending} disabled={!isLiveReview() || typeof pr !== 'number' || pr < 1}>Explain PR</Button>
       </Group>
       {explain.error && <Alert color="red">{triggerError(explain.error)}</Alert>}
-      {result && <TriggerExplanationDetails result={result} />}
+      {result && <TriggerExplanationDetails key={explain.submittedAt} result={result} />}
     </Stack>
   )
 }
@@ -48,9 +48,9 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
           ].filter(Boolean).join(' and ')}
         </Text>
       ))}
-      <Table.ScrollContainer minWidth={500}>
+      <Table.ScrollContainer minWidth={650}>
         <Table fz="sm">
-          <Table.Thead><Table.Tr>{['Field', 'Value', 'Scope', 'Source', 'Lock'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
+          <Table.Thead><Table.Tr>{['Field', 'Value', 'Scope', 'Source', 'Lock', 'Deciding file'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
           <Table.Tbody>{Object.entries(result.provenance).map(([field, origin]) => {
             const key = field as keyof TriggerRuleSettings
             const lock = result.locks?.[key]
@@ -61,11 +61,13 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
                 <Table.Td>{origin.scope} {origin.displayName ?? origin.key}</Table.Td>
                 <Table.Td>{origin.source}</Table.Td>
                 <Table.Td>{lock ? ruleOrigin(lock) : '—'}</Table.Td>
+                <Table.Td>{result.decidingFiles?.[field as TriggerPathBehavior] ?? '—'}</Table.Td>
               </Table.Tr>
             )
           })}</Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      <TriggerFileTable result={result} />
       {result.blocked?.map(({ field, lock, attempt }) => (
         <Text size="sm" key={JSON.stringify([field, lock, attempt])}>
           {field} · {attempt ? `Blocked ${ruleOrigin(attempt)}` : 'Skip requires a reason'} · Locked by {ruleOrigin(lock)}
@@ -89,6 +91,52 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
   )
 }
 
+const FILES_PER_PAGE = 100
+
+function TriggerFileTable({ result }: { result: TriggerExplanation }) {
+  const [page, setPage] = useState(1)
+  const files = result.files ?? []
+  const totalPages = Math.ceil(files.length / FILES_PER_PAGE)
+  const offset = (Math.min(page, totalPages || 1) - 1) * FILES_PER_PAGE
+  if (!files.length && !result.filesCutShort) return null
+  return (
+    <Stack gap="xs">
+      <Title order={5}>Per-file decisions</Title>
+      {result.filesCutShort && <Alert color="yellow">The changed-file list was cut short before evaluation.</Alert>}
+      {result.evaluatedPathCount != null && result.evaluatedPathCount > files.length && (
+        <Text size="sm">Explain returned {files.length} of {result.evaluatedPathCount} evaluated paths.</Text>
+      )}
+      {!!files.length && (
+        <Table.ScrollContainer minWidth={650}>
+          <Table fz="sm" aria-label="Per-file decisions">
+            <Table.Thead><Table.Tr>
+              {['File', 'Owners and source', 'Matched entry', 'Start', 'Updates'].map((heading) => (
+                <Table.Th key={heading}>{heading}</Table.Th>
+              ))}
+            </Table.Tr></Table.Thead>
+            <Table.Tbody>{files.slice(offset, offset + FILES_PER_PAGE).map((row) => (
+              <Table.Tr key={row.file}>
+                <Table.Td>{row.file}</Table.Td>
+                <Table.Td>{row.owners ? <>
+                  {[...row.owners.teams, ...row.owners.users].join(', ') || 'No owners'}
+                  <Text size="xs" c="dimmed">{row.owners.source}</Text>
+                </> : '—'}</Table.Td>
+                <Table.Td>{row.matchedPathRuleIndex == null ? '—' : `Entry ${row.matchedPathRuleIndex + 1}`}
+                  {row.pathRule && <Text size="xs" c="dimmed">{ruleOrigin(row.pathRule)}</Text>}
+                </Table.Td>
+                <Table.Td>{triggerValue(row.start)}</Table.Td>
+                <Table.Td>{triggerValue(row.updates)}</Table.Td>
+              </Table.Tr>
+            ))}</Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+      {totalPages > 1 && <Pagination aria-label="Per-file decision pages" size="sm" total={totalPages}
+        value={Math.min(page, totalPages)} onChange={setPage} />}
+    </Stack>
+  )
+}
+
 function RepoDetails({ repo }: { repo: TriggerRepository }) {
   const decisions = useTriggerQuery(['repo-decisions', repo.repositoryId],
     () => reviewTriggerApi.decisions({ repositoryId: repo.repositoryId, limit: 10 }))
@@ -102,6 +150,8 @@ function RepoDetails({ repo }: { repo: TriggerRepository }) {
         <Text size="sm" key={decision.id}>
           #{decision.pr} · <Code title={decision.headSha}>{decision.headSha.slice(0, 8)}</Code> · {decision.event} · {decision.result} · {triggerDate(decision.createdAt)}
           <br />{decision.reason}{decidingRule(decision) && ` · ${decidingRule(decision)}`}
+          {decision.decidingFile && <span> · File {decision.decidingFile}</span>}
+          {decision.filesCutShort && <span> · Changed-file list cut short</span>}
         </Text>
       ))}
       <ExplainPr repo={repo.fullName} />

@@ -8,6 +8,7 @@ import type { TriggerExplanation } from '../../../api/reviewEngine'
 import { ReviewReposPage, TriggerExplanationDetails } from './ReviewReposPage'
 import { ReviewTeamPage, ReviewTriggerCoveragePage } from './ReviewTriggerPages'
 import { RunTriggerDetails } from './RunTriggerDetails'
+import { pathEntryDraft, TriggerPathEditor } from './TriggerPathEditor'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
 import { triggerKey } from './useTriggerPolicy'
 
@@ -25,6 +26,14 @@ const explanation: TriggerExplanation = {
   provenance: { start: team, allowSkipLabel: team }, locks: { allowSkipLabel: team },
   conflicts: [{ field: 'start', firstTeam: 'acme/platform', secondTeam: team.key, winner: team.key }],
   overrides: [override],
+  files: [
+    { file: 'docs/guide.md', matchedPathRuleIndex: 0, pathRule: ruleOrigin, start: 'Off', updates: 'Off' },
+    { file: 'services/payments/refund.cs', matchedPathRuleIndex: 1, pathRule: team, start: 'Auto', updates: 'Auto',
+      owners: { teams: ['@acme/payments'], users: ['alice'], source: 'CODEOWNERS (.github/CODEOWNERS)' } },
+  ],
+  decidingFiles: { start: 'services/payments/refund.cs' },
+  filesCutShort: true,
+
 }
 const run = { ...createSeed(Date.parse(when)).runs[0], behindHeadSha: 'ef50a8c81eb', behindSince: when,
   triggerPolicyReason: 'Review skipped by alice: Reviewed in pairing\nReview updates paused by bob' }
@@ -52,7 +61,7 @@ function StoryShell({ children }: { children: ReactNode }) {
     })
     query.setQueryData(triggerKey('revisions', 'repo', 'widget'), [])
     query.setQueryData(triggerKey('rule', 'team', team.key), {
-      origin: team, settings: { start: 'Auto', allowSkipLabel: false, lockedFields: ['allowSkipLabel'] },
+      origin: team, settings: { start: 'Auto', allowSkipLabel: false, lockedFields: ['allowSkipLabel'], appliesTo: ['layer', 'owners'] },
     })
     query.setQueryData(triggerKey('inherited', 'team', team.key), {
       effective: { updates: 'Command' }, provenance: { updates: defaultOrigin }, locks: { updates: defaultOrigin },
@@ -63,7 +72,7 @@ function StoryShell({ children }: { children: ReactNode }) {
       reason: 'Reviewed offline', removedAt: when, removedBy: 'bob',
     }])
     query.setQueryData(triggerKey('rule', 'user', 'alice'), {
-      origin: { scope: 'User', key: 'alice', source: 'database' }, settings: { updates: 'Off' },
+      origin: { scope: 'User', key: 'alice', source: 'database' }, settings: { updates: 'Off', appliesTo: ['owners'] },
     })
     query.setQueryData(triggerKey('inherited', 'user', 'alice'), {
       effective: { updates: 'Command' }, provenance: { updates: defaultOrigin }, locks: { updates: defaultOrigin },
@@ -99,3 +108,13 @@ export const TeamRule: Story = {
 }
 export const UserOverride: Story = { render: () => <TriggerRuleEditor scope="user" ruleKey="alice" /> }
 export const Explanation: Story = { render: () => <TriggerExplanationDetails result={explanation} /> }
+
+function EditablePathRules() {
+  const [entries, setEntries] = useState(() => [
+    pathEntryDraft({ match: ['docs/**', '*.md'], start: 'Off' }, 0),
+    pathEntryDraft({ match: ['services/payments/'], owners: ['@acme/payments'], updates: 'Auto', updateDebounceSeconds: 30 }, 1),
+  ])
+  return <TriggerPathEditor entries={entries} onChange={setEntries} disabled={false} />
+}
+
+export const FilesAndOwners: Story = { render: () => <EditablePathRules /> }

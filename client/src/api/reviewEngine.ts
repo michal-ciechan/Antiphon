@@ -1227,11 +1227,14 @@ export interface TriggerRepositorySelector {
   customProperty?: { name: string; value: string } | null
 }
 
+export type TriggerApplicability = 'layer' | 'authors' | 'owners'
+
 export interface TriggerRuleSettings {
   selector?: TriggerRepositorySelector | null
   enrollBySelector?: boolean | null
   maxRunsPerDay?: number | null
-  appliesTo?: 'authors' | null
+  appliesTo?: TriggerApplicability[] | 'authors' | null
+  paths?: TriggerPathRule[] | null
   lockedFields?: (keyof TriggerRuleSettings)[] | null
   reason?: string | null
   start?: 'Auto' | 'Label' | 'Command' | 'Off' | null
@@ -1248,6 +1251,13 @@ export interface TriggerRuleSettings {
   commandsOnUnenrolledRepos?: boolean | null
   requireLabel?: string | null
   allowSkipLabel?: boolean | null
+}
+
+export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' | 'baseMoved'
+
+export interface TriggerPathRule extends Pick<TriggerRuleSettings, TriggerPathBehavior> {
+  match?: string[] | null
+  owners?: string[] | null
 }
 
 export interface TriggerRuleOrigin {
@@ -1299,7 +1309,21 @@ export interface TriggerOverride {
   removedBy?: string | null
 }
 
+export interface TriggerFileExplanation {
+  file: string
+  owners?: { teams: string[]; users: string[]; source: string } | null
+  matchedPathRuleIndex?: number | null
+  pathRule?: TriggerRuleOrigin | null
+  start: TriggerRuleSettings['start']
+  updates: TriggerRuleSettings['updates']
+}
+
 export interface TriggerExplanation extends TriggerResolution {
+  files?: TriggerFileExplanation[] | null
+  changedFileCount?: number | null
+  evaluatedPathCount?: number | null
+  filesCutShort?: boolean
+  decidingFiles?: Partial<Record<TriggerPathBehavior, string>> | null
   result: string
   reason: string
   needsChangedPaths: boolean
@@ -1339,6 +1363,8 @@ export interface TriggerDecision {
   decidingKey?: string | null
   decidingSource?: string | null
   decidingRevision?: number | null
+  decidingFile?: string | null
+  filesCutShort?: boolean
   overrides?: TriggerOverride[] | null
 }
 

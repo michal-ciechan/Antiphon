@@ -1,3 +1,4 @@
+import { within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -8,7 +9,8 @@ import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewReposPage } from './ReviewReposPage'
-import { ReviewTeamPage } from './ReviewTriggerPages'
+import { MyReviewSettingsPage, ReviewTeamPage } from './ReviewTriggerPages'
+import { matchingPathEntry } from './triggerPaths'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
 
 const policy = '/api/review-triggers'
@@ -288,6 +290,12 @@ test('explains conflicts, lock provenance and a PR override', async () => {
       provenance: { start: team }, locks: { start: instance },
       conflicts: [{ field: 'start', firstTeam: 'acme/platform', secondTeam: team.key, winner: team.key }],
       overrides: [prOverride],
+      files: Array.from({ length: 101 }, (_, index) => ({
+        file: `docs/${index}.md`, start: 'Auto', updates: 'Command',
+        owners: { teams: ['@acme/payments'], users: ['alice'], source: 'CODEOWNERS (.github/CODEOWNERS)' },
+        matchedPathRuleIndex: 0, pathRule: team,
+      })),
+      decidingFiles: { start: 'docs/309.md' }, filesCutShort: true, evaluatedPathCount: 3000,
     })),
   )
   const user = userEvent.setup()
@@ -298,4 +306,122 @@ test('explains conflicts, lock provenance and a PR override', async () => {
   expect(await screen.findByText(/start.*acme\/platform and acme\/payments.*Winner acme\/payments/)).toBeVisible()
   expect(screen.getByRole('cell', { name: 'Instance default (default)' })).toBeVisible()
   expect(screen.getByText('Reviewed in pairing')).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'docs/309.md' })).toBeVisible()
+  expect(screen.getByText(/changed-file list was cut short/)).toBeVisible()
+  const table = within(screen.getByRole('table', { name: 'Per-file decisions' }))
+  const firstFile = within(table.getByRole('row', { name: /docs\/0.md/ }))
+  expect(firstFile.getByText('@acme/payments, alice')).toBeVisible()
+  expect(firstFile.getByText('CODEOWNERS (.github/CODEOWNERS)')).toBeVisible()
+  expect(firstFile.getByText('Entry 1')).toBeVisible()
+  expect(firstFile.getByRole('cell', { name: 'Auto' })).toBeVisible()
+  expect(firstFile.getByRole('cell', { name: 'Command' })).toBeVisible()
+  expect(table.queryByRole('cell', { name: 'docs/100.md' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: '2' }))
+  expect(table.getByRole('cell', { name: 'docs/100.md' })).toBeVisible()
+})
+
+test('edits, reorders, previews and removes path entries, and shows the server error on its entry', async () => {
+  const url = `${policy}/rules/repo/widget`
+  const origin = { scope: 'Repo', key: 'widget', source: 'database' }
+  let settings: TriggerRuleSettings = { paths: [{ match: ['docs/'], start: 'Off' }] }
+  const writes: TriggerRuleSettings[] = []
+  const message = 'Invalid CODEOWNERS pattern "[invalid]".'
+  server.use(
+    http.get(url, () => HttpResponse.json({ origin, settings })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({ effective: {}, provenance: {} })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+    http.put(url, async ({ request }) => {
+      const submitted = await request.json() as TriggerRuleSettings
+      writes.push(submitted)
+      if (submitted.paths?.some((entry) => entry.match?.includes('[invalid]')))
+        return HttpResponse.json({ detail: message }, { status: 400 })
+      settings = submitted
+      return HttpResponse.json({ origin, settings })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="repo" ruleKey="widget" />)
+  await user.click(await screen.findByRole('button', { name: 'Add path entry' }))
+  const entry = (number: number) => within(screen.getByRole('group', { name: `Path entry ${number}` }))
+  await user.type(entry(2).getByLabelText('Match patterns'), 'docs/**{enter}*.md')
+  await user.type(entry(2).getByLabelText('Owners'), '@acme/docs, alice')
+  await user.selectOptions(entry(2).getByLabelText('Updates'), 'Auto')
+  await user.selectOptions(entry(2).getByLabelText('Base moved'), 'Auto')
+  await user.type(entry(2).getByLabelText('Update debounce (seconds)'), '30')
+  await user.type(screen.getByLabelText('Test a path'), 'docs/guide.md')
+  expect(screen.getByText('Matches path entry 1.')).toBeVisible()
+  await user.type(screen.getByLabelText('Code owners for test path'), '@ALICE')
+  expect(screen.getByText('Matches path entry 2.')).toBeVisible()
+  await user.click(entry(2).getByRole('button', { name: 'Move up' }))
+  expect(entry(1).getByLabelText('Owners')).toHaveValue('@acme/docs, alice')
+  expect(screen.getByText('Matches path entry 2.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{ paths: [
+    { match: ['docs/**', '*.md'], owners: ['@acme/docs', 'alice'], updates: 'Auto', baseMoved: 'Auto', updateDebounceSeconds: 30 },
+    { match: ['docs/'], start: 'Off' },
+  ] }]))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save rule' })).toBeEnabled())
+  const patterns = entry(1).getByLabelText('Match patterns')
+  await user.clear(patterns)
+  await user.type(patterns, 'docs/**{enter}[[invalid]')
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  expect(await entry(1).findByRole('alert')).toHaveTextContent(message)
+  expect(entry(2).queryByRole('alert')).toBeNull()
+  await user.click(entry(1).getByRole('button', { name: 'Remove entry' }))
+  expect(screen.queryByRole('group', { name: 'Path entry 2' })).toBeNull()
+  expect(entry(1).getByLabelText('Match patterns')).toHaveValue('docs/')
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes.at(-1)).toEqual({ paths: [{ match: ['docs/'], start: 'Off' }] }))
+})
+
+test('reopens and saves team owner applicability with layer and author applicability', async () => {
+  const url = `${policy}/rules/team/:key`
+  const writes: unknown[] = []
+  server.use(
+    http.get(url, () => HttpResponse.json({ origin: team, settings: { appliesTo: ['owners', 'layer'] } })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({ effective: {}, provenance: {} })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+    http.put(url, async ({ request }) => {
+      const settings = await request.json()
+      writes.push(settings)
+      return HttpResponse.json({ origin: team, settings })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="team" ruleKey={team.key} />)
+  const control = await screen.findByLabelText('Applies to')
+  expect(control).toHaveValue('layer,owners')
+  await user.selectOptions(control, 'layer,authors,owners')
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{ appliesTo: ['layer', 'authors', 'owners'] }]))
+})
+
+test('opts into and out of direct code ownership in My review settings', async () => {
+  const writes = serveRule('database')
+  server.use(http.get('/api/review-me', () => HttpResponse.json({ login: 'alice', teams: [] })))
+  const user = userEvent.setup()
+  renderWithProviders(<MyReviewSettingsPage />)
+  const ownerSwitch = () => screen.findByRole('switch', { name: /^Also apply to files I own/ })
+  expect(await ownerSwitch()).not.toBeChecked()
+  await user.click(await ownerSwitch())
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{ updates: 'Command', includeDrafts: false, appliesTo: ['owners'] }]))
+  await waitFor(async () => expect(await ownerSwitch()).toBeEnabled())
+  expect(await ownerSwitch()).toBeChecked()
+  await user.click(await ownerSwitch())
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes.at(-1)).toEqual({ updates: 'Command', includeDrafts: false }))
+})
+
+test('previews CODEOWNERS anchoring, folder matches and wildcard boundaries', () => {
+  const match = (pattern: string, file: string) => matchingPathEntry([{ match: [pattern] }], file, []) === 0
+  expect(match('docs/', 'src/docs/nested/a.md')).toBe(true)
+  expect(match('/docs/', 'src/docs/a.md')).toBe(false)
+  expect(match('docs/*', 'docs/a.md')).toBe(true)
+  expect(match('docs/*', 'docs/nested/a.md')).toBe(false)
+  expect(match('docs/**/a?.md', 'docs/a1.md')).toBe(true)
+  expect(match('docs/**/a?.md', 'docs/nested/a2.md')).toBe(true)
+  expect(match('docs/**/a?.md', 'src/docs/nested/a2.md')).toBe(false)
+  expect(match('docs/**', 'Docs/a.md')).toBe(false)
+  expect(matchingPathEntry([{ owners: ['@acme/docs'] }], 'unrelated.cs', ['@ACME/docs'])).toBe(0)
 })

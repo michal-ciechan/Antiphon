@@ -480,6 +480,14 @@ handled, ignored and failed counts by event type, and the polling interval in fo
 
 #### Trigger rules by path and code owner
 
+In **Review repos**, open an organization or repository rule, or follow the
+layer team link to its team rule. Under **Files and owners**, add and reorder
+entries and use **Test a path** with a file path and any known code owners.
+Use **Applies to** on a team rule to include files the team owns, or turn on
+**Also apply to files I own** in **My review settings** for files you own directly.
+In a repository's **Decisions and explain** panel, **Explain PR** shows which
+entries matched each file and which files decided the PR-level values.
+
 Set ordered `paths` on an org, team, or repository trigger rule. In
 `.antiphon/review/policy.yaml`, put them under `triggers`:
 

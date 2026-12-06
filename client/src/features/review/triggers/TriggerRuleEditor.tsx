@@ -1,8 +1,10 @@
-import { Alert, Button, Checkbox, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Text, TextInput, Textarea, Title } from '@mantine/core'
+import { Alert, Button, Checkbox, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title } from '@mantine/core'
+import { pathEntryDraft, pathEntrySettings, TriggerPathEditor } from './TriggerPathEditor'
+import { pathValidationError } from './triggerPaths'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { reviewTriggerApi, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerApplicability, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import { isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery, useTriggerRule } from './useTriggerPolicy'
 
 interface RuleField {
@@ -11,6 +13,15 @@ interface RuleField {
   choices?: string[]
   type?: 'number' | 'boolean' | 'list'
 }
+
+const teamApplicability = [
+  { value: '', label: 'Layer team' },
+  { value: 'authors', label: 'Layer team and authors' },
+  { value: 'owners', label: 'Code owners' },
+  { value: 'layer,owners', label: 'Layer team and code owners' },
+  { value: 'authors,owners', label: 'Authors and code owners' },
+  { value: 'layer,authors,owners', label: 'Layer team, authors and code owners' },
+]
 
 const fields: RuleField[] = [
   { key: 'start', label: 'Start', choices: ['Auto', 'Label', 'Command', 'Off'] },
@@ -52,8 +63,8 @@ function RuleRevisions({ revisions }: { revisions: TriggerRule[] }) {
             <Text fw={600} size="sm">Revision {rule.origin.revision} · {rule.updatedBy} · {triggerDate(rule.updatedAt)}</Text>
             {rule.deleted ? <Text size="sm">Deleted rule</Text> : changes.length ? changes.map((field) => (
               <Text key={field} size="sm">
-                {fields.find((item) => item.key === field)?.label ?? field} · {previous[field] == null ? 'Inherited' : triggerValue(previous[field])}
-                {' → '}{rule.settings[field] == null ? 'Inherited' : triggerValue(rule.settings[field])}
+                {field === 'paths' ? 'Files and owners' : fields.find((item) => item.key === field)?.label ?? field} · {previous[field] == null ? 'Inherited' : (field === 'paths' ? JSON.stringify(previous.paths) : triggerValue(previous[field]))}
+                {' → '}{rule.settings[field] == null ? 'Inherited' : (field === 'paths' ? JSON.stringify(rule.settings.paths) : triggerValue(rule.settings[field]))}
               </Text>
             )) : <Text size="sm">No field changes</Text>}
           </Paper>
@@ -91,7 +102,13 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const visibleFields = fields.filter(({ key }) => scope === 'instance' || key !== 'commandsOnUnenrolledRepos')
   const [draft, setDraft] = useState<Partial<Record<keyof TriggerRuleSettings, string | null>>>({})
   const [locks, setLocks] = useState(() => rule?.settings.lockedFields ?? [])
-  const [appliesTo, setAppliesTo] = useState(rule?.settings.appliesTo ?? '')
+  const [appliesTo, setAppliesTo] = useState(() => {
+    const saved = rule?.settings.appliesTo
+    if (!Array.isArray(saved)) return saved ?? ''
+    return (['layer', 'authors', 'owners'] as const)
+      .filter((value) => saved.includes(value) && (value !== 'layer' || saved.includes('owners'))).join(',')
+  })
+  const [paths, setPaths] = useState(() => (rule?.settings.paths ?? []).map(pathEntryDraft))
   const [reason, setReason] = useState(rule?.settings.reason ?? '')
   const [topic, setTopic] = useState(rule?.settings.selector?.topic ?? '')
   const [propertyName, setPropertyName] = useState(rule?.settings.selector?.customProperty?.name ?? '')
@@ -99,7 +116,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const [enroll, setEnroll] = useState(rule?.settings.enrollBySelector ?? false)
   const [budget, setBudget] = useState(String(rule?.settings.maxRunsPerDay ?? ''))
   const canSelect = scope === 'org' || scope === 'team'
-  const canBudget = canSelect || scope === 'repo'
+  const canEditPaths = canSelect || scope === 'repo'
   const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()))
   const client = useQueryClient()
   const configured = rule?.origin.source === 'configuration'
@@ -114,6 +131,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     },
   })
   const disabled = configured || !isLiveReview() || save.isPending
+  const pathError = canEditPaths ? pathValidationError(save.error, paths.map(pathEntrySettings)) : undefined
 
   const alias = rule?.settings.requireLabel?.trim()
   function fieldValue(key: RuleField['key']) {
@@ -152,8 +170,11 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     const lockedFields = visibleFields.filter((field) => locks.includes(field.key) && hasValue(field)).map(({ key }) => key)
     if (lockedFields.length) settings.lockedFields = lockedFields
     else delete settings.lockedFields
-    if (scope === 'team' && appliesTo === 'authors') settings.appliesTo = appliesTo
+    if ((scope === 'team' || scope === 'user') && appliesTo)
+      settings.appliesTo = appliesTo === 'authors' ? 'authors' : appliesTo.split(',') as TriggerApplicability[]
     else delete settings.appliesTo
+    if (canEditPaths && paths.length) settings.paths = paths.map(pathEntrySettings)
+    else if (canEditPaths) delete settings.paths
     if (scope === 'user' && reason.trim()) settings.reason = reason.trim()
     else delete settings.reason
     if (canSelect) {
@@ -164,7 +185,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
       else delete settings.selector
     }
     if (scope === 'org') settings.enrollBySelector = enroll
-    if (canBudget && budget !== '') settings.maxRunsPerDay = Number(budget)
+    if (canEditPaths && budget !== '') settings.maxRunsPerDay = Number(budget)
     else delete settings.maxRunsPerDay
     save.mutate(settings)
   }
@@ -173,13 +194,18 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     <Paper withBorder p="md" component="form" onSubmit={submit}>
       <Stack>
         {configured && <Alert>Configuration supplies this rule. Change it in the server configuration.</Alert>}
-        {save.error && <Alert color="red">{triggerError(save.error)}</Alert>}
+        {save.error && !pathError && <Alert color="red">{triggerError(save.error)}</Alert>}
         {save.isSuccess && <Text size="sm" role="status">Rule updated.</Text>}
         {scope === 'team' && (
-          <NativeSelect label="Applies to" description="Author rules also apply when this is the repository’s layer team."
+          <NativeSelect label="Applies to"
             disabled={disabled} value={appliesTo}
-            data={[{ value: '', label: 'Layer team' }, { value: 'authors', label: 'Authors' }]}
+            data={teamApplicability}
             onChange={(event) => setAppliesTo(event.currentTarget.value)} />
+        )}
+        {scope === 'user' && (
+          <Switch label="Also apply to files I own" description="Applies when you are listed directly as a code owner."
+            checked={appliesTo === 'owners'} disabled={disabled}
+            onChange={(event) => setAppliesTo(event.currentTarget.checked ? 'owners' : '')} />
         )}
         {canSelect && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -193,7 +219,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
               onChange={(event) => setEnroll(event.currentTarget.checked)} />}
           </SimpleGrid>
         )}
-        {canBudget && <TextInput label="Maximum runs per day" type="number" min={0} max={2147483647}
+        {canEditPaths && <TextInput label="Maximum runs per day" type="number" min={0} max={2147483647}
           description={`${inherited.runsToday ?? rule?.runsToday ?? 0} automatic runs started today (UTC)`}
           value={budget} disabled={disabled} onChange={(event) => setBudget(event.currentTarget.value)} />}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -240,6 +266,10 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
             )
           })}
         </SimpleGrid>
+        {canEditPaths && <TriggerPathEditor entries={paths} disabled={disabled} error={pathError} onChange={(entries) => {
+          if (save.error) save.reset()
+          setPaths(entries)
+        }} />}
         {scope === 'user' && (
           <Textarea label="Override reason" description="Required when your settings override a locked field."
             required={reasonRequired} disabled={disabled} value={reason}
