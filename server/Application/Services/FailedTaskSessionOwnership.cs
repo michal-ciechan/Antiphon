@@ -1,7 +1,5 @@
-using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -10,6 +8,8 @@ namespace Antiphon.Server.Application.Services;
 /// unfinished session and of its agent, and the session generation is proved.
 /// Later means (DispatchedAt ?? CreatedAt), then CreatedAt, then Id.
 /// Janitor, attention and task detail all use this. An unproved generation is not a hold.
+/// CARD-1729 Phase 9: the binding reads go through the caller's <see cref="IFailedTaskSessionOwnershipStore"/>
+/// (callers that hold a context pass a store over it).
 /// </summary>
 internal static class FailedTaskSessionOwnership
 {
@@ -38,7 +38,7 @@ internal static class FailedTaskSessionOwnership
     /// releases the hold. Callers bound the session set; this does not cap or skip an owner.
     /// </summary>
     public static async Task<Dictionary<Guid, Binding>> CurrentOwnersAsync(
-        AppDbContext db,
+        IFailedTaskSessionOwnershipStore store,
         IReadOnlyDictionary<Guid, (SessionStatus Status, DateTime StartedAt)> sessions,
         CancellationToken ct)
     {
@@ -46,16 +46,14 @@ internal static class FailedTaskSessionOwnership
             return [];
 
         var sessionIds = sessions.Keys.ToList();
-        var onSessions = await LoadAsync(db.AgentTasks.AsNoTracking()
-            .Where(task => task.AgentSessionId != null && sessionIds.Contains(task.AgentSessionId.Value)), ct);
+        var onSessions = Bind(await store.ListTasksOnSessionsAsync(sessionIds, ct));
         var agentIds = onSessions.Where(task => task.AgentId != null)
             .Select(task => task.AgentId!.Value)
             .Distinct()
             .ToList();
         var onAgents = agentIds.Count == 0
             ? new List<Binding>()
-            : await LoadAsync(db.AgentTasks.AsNoTracking()
-                .Where(task => task.AgentId != null && agentIds.Contains(task.AgentId.Value)), ct);
+            : Bind(await store.ListTasksOnAgentsAsync(agentIds, ct));
         return CurrentOwners(sessions, onSessions, onAgents);
     }
 
@@ -105,20 +103,7 @@ internal static class FailedTaskSessionOwnership
         return owners;
     }
 
-    private static async Task<List<Binding>> LoadAsync(IQueryable<AgentTask> query, CancellationToken ct)
-    {
-        var rows = await query
-            .Select(task => new
-            {
-                task.Id,
-                task.AgentId,
-                task.AgentSessionId,
-                task.Status,
-                task.CreatedAt,
-                task.DispatchedAt,
-            })
-            .ToListAsync(ct);
-        return rows.Select(task => new Binding(
-            task.Id, task.AgentId, task.AgentSessionId, task.Status, task.CreatedAt, task.DispatchedAt)).ToList();
-    }
+    private static List<Binding> Bind(List<FailedTaskBindingRow> rows) =>
+        rows.Select(task => new Binding(
+            task.Id, task.AgentId, task.SessionId, task.Status, task.CreatedAt, task.DispatchedAt)).ToList();
 }

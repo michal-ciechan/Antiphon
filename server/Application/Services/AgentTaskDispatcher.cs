@@ -9966,7 +9966,7 @@ public sealed partial class AgentTaskDispatcher
         var ownerSessions = new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>(unfinishedSessionIds.Count);
         foreach (var sid in unfinishedSessionIds)
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
-        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_db, ownerSessions, ct);
+        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), ownerSessions, ct);
         var failedLiveSessionIds = failedOwners.Keys.ToHashSet();
 
         // Protect in both the TTL and cap arms. Query the whole warm set so a protected cap
@@ -10092,7 +10092,7 @@ public sealed partial class AgentTaskDispatcher
         var recheckSessions = recheckRows.ToDictionary(
             s => s.Id,
             s => (Status: s.Status, StartedAt: s.StartedAt));
-        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_db, recheckSessions, ct))
+        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), recheckSessions, ct))
             .Keys.ToHashSet();
         var recheckMissingBoundary = await SessionsWithoutTurnBoundaryAsync(retireSessionIds, ct);
 

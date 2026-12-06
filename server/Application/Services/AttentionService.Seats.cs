@@ -2,6 +2,7 @@ using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -207,7 +208,7 @@ public sealed partial class AttentionService
         var candidates = sessions.ToDictionary(
             pair => pair.Key,
             pair => (pair.Value.Status, pair.Value.StartedAt));
-        var owners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_db, candidates, ct);
+        var owners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), candidates, ct);
         if (owners.Count == 0)
             return [];
 
@@ -285,7 +286,7 @@ public sealed partial class AttentionService
             .Where(pair => pair.Value.Status is SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping)
             .ToDictionary(pair => pair.Key, pair => (pair.Value.Status, pair.Value.StartedAt));
-        var failed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_db, failedCandidates, ct))
+        var failed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), failedCandidates, ct))
             .Keys.ToHashSet();
         var ttl = TimeSpan.FromMinutes(Math.Max(1, _delegation.PoolIdleRetireMinutes));
         var items = new List<AttentionItemDto>();
