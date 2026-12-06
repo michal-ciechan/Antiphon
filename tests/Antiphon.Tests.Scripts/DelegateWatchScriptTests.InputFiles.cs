@@ -32,6 +32,58 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Refuses_a_lock_symlink_without_touching_its_target(bool targetExists)
+    {
+        using var watch = new Watch("state");
+        var target = watch.PathOf("outside-lock-target");
+        const string contents = "outside file contents";
+        if (targetExists) File.WriteAllText(target, contents);
+        Directory.CreateDirectory(Path.GetDirectoryName(watch.StatePath)!);
+        var link = File.CreateSymbolicLink(watch.StatePath + ".lock", target);
+        link.LinkTarget.ShouldBe(target);
+        File.Exists(target).ShouldBe(targetExists);
+
+        var exit = watch.Run(_ => Detail(First, "Succeeded"), First);
+
+        File.Exists(target).ShouldBe(targetExists, "opening the lock must never create its link target");
+        if (targetExists) File.ReadAllText(target).ShouldBe(contents);
+        exit.ShouldBe(5);
+        watch.Requests.ShouldBeEmpty();
+        File.Exists(watch.StatePath).ShouldBeFalse();
+        watch.Lines.ShouldHaveSingleItem().ShouldContain("regular files");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void Timed_watch_waits_for_a_live_lock_holder(bool releaseBeforeExpiry)
+    {
+        using var watch = new Watch();
+        using var holder = File.Open(watch.StatePath + ".lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        if (releaseBeforeExpiry) watch.OnDelay = _ => holder.Dispose();
+
+        var exit = watch.Run(_ => Detail(First, "Succeeded"), First, "--timeout-minutes", "1");
+
+        exit.ShouldBe(releaseBeforeExpiry ? 0 : 4);
+        watch.Delays.ShouldNotBeEmpty();
+        watch.Delays.ShouldAllBe(delay => delay > TimeSpan.Zero && delay <= TimeSpan.FromMilliseconds(500));
+        if (releaseBeforeExpiry)
+        {
+            watch.Requests.ShouldBe([First]);
+            watch.SavedStates()[First].ShouldBe("Succeeded");
+        }
+        else
+        {
+            watch.Delays.Aggregate(TimeSpan.Zero, (total, delay) => total + delay).ShouldBe(TimeSpan.FromMinutes(1));
+            watch.Requests.ShouldBeEmpty();
+            File.Exists(watch.StatePath).ShouldBeFalse();
+            watch.Lines.ShouldBe(["ERROR watch timeout expired pollErrors=0"]);
+        }
+    }
+
+    [Test]
     public async Task Stalled_lock_open_times_out_before_state_or_http()
     {
         using var watch = new Watch();
@@ -204,7 +256,7 @@ public sealed partial class DelegateWatchScriptTests
         public override void Flush() => Flushes++;
     }
 
-    private sealed class Watch : IDisposable
+    private sealed class Watch(string stateDirectory = "") : IDisposable
     {
         private readonly NightlyFixture _fixture = NightlyFixture.Create("delegate-watch");
         private readonly FakeTimeProvider _clock = new(NightlyFixture.DefaultNow);
@@ -213,10 +265,11 @@ public sealed partial class DelegateWatchScriptTests
 
         public List<string> Requests { get; } = [];
         public List<TimeSpan> Delays { get; } = [];
+        public Action<TimeSpan>? OnDelay { get; set; }
         public string[] Lines => _output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         public string Error => _error.ToString();
         public int Flushes => _output.Flushes;
-        public string StatePath => PathOf("watch.json");
+        public string StatePath => PathOf(Path.Combine(stateDirectory, "watch.json"));
         public string PathOf(string name) => _fixture.PathOf(name);
         public void Advance(TimeSpan interval) => _clock.Advance(interval);
 
@@ -246,7 +299,13 @@ public sealed partial class DelegateWatchScriptTests
             var env = new DelegateCliEnvironment { Api = "http://delegate.test", WorkingDirectory = _fixture.Root };
             var host = new NightlyHost
             {
-                Clock = _clock, Sleep = delay => { Delays.Add(delay); _clock.Advance(delay); },
+                Clock = _clock,
+                Sleep = delay =>
+                {
+                    Delays.Add(delay);
+                    _clock.Advance(delay);
+                    OnDelay?.Invoke(delay);
+                },
                 Git = new FakeGit().Run, Launcher = new RecordingLauncher(),
                 Processes = new FakeProcessTable(), Probe = new FakeHostProbe(), Out = _output, Error = _error,
                 Trace = TextWriter.Null,
