@@ -330,10 +330,10 @@ internal sealed class C590BridgeWorld : IC590BridgeWorld, IC1609Processes, IDisp
     }
 
     /// <summary>A reader over text written to it from another thread; ReadAsync completes when text or the end is there.</summary>
-    internal sealed class QueueReader : TextReader
+    internal sealed class QueueReader(object? gate = null) : TextReader
     {
         private readonly StringBuilder _pending = new();
-        private readonly object _gate = new();
+        private readonly object _gate = gate ?? new();
         private TaskCompletionSource<bool> _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _complete;
 

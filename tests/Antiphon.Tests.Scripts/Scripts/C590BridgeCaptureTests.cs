@@ -55,6 +55,25 @@ public sealed class C590BridgeCaptureTests
         await Task.CompletedTask;
     }
 
+    [Test]
+    public async Task Fake_ssh_pipe_completes_a_pending_read_at_eof()
+    {
+        var gate = new object();
+        using var pipe = new C590BridgeWorld.QueueReader(gate);
+        var buffer = new char[1];
+        Task<int> read;
+        lock (gate)
+        {
+            read = pipe.ReadAsync(buffer, 0, buffer.Length);
+            read.IsCompleted.ShouldBeFalse();
+
+            // Hold the pipe gate so a queued reader continuation cannot run before the child reports exit.
+            pipe.Complete();
+            read.IsCompletedSuccessfully.ShouldBeTrue("the coordinator must see EOF without waiting on a reader continuation after child exit");
+        }
+        (await read).ShouldBe(0);
+    }
+
     /// <summary>Runs one scenario on the world as the capture driver set it up; the result in the capture's shape.</summary>
     internal static JsonObject Run(C590BridgeWorld world, JsonObject scenario)
     {
