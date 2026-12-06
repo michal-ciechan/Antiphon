@@ -5,4 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj" />
+    <Compile Include="../Shared/FixtureHolderProtocol.cs" Link="FixtureHolderProtocol.cs" />
+  </ItemGroup>
 </Project>

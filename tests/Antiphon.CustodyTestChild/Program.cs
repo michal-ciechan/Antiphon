@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using Antiphon.TestSupport;
 
 // Native executable shim for the audit fixture: ProcessStartInfo bypasses git.cmd.
 if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "git"
@@ -25,6 +26,9 @@ if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "git"
 // The fake `codex --version` child of the Codex CLI version probe tests (CodexVersionChild.cs, unit 40).
 if (args.Length >= 1 && args[0] == CodexVersionChild.Command)
     return CodexVersionChild.Run(args);
+
+if (args is [FixtureHolderProtocol.Command, var pipeName, var nonce])
+    return await OwnedFixtureHolderChild.RunAsync(pipeName, nonce);
 
 // Owned, unpaid native peer. Named events keep ancestry/exit cuts deterministic.
 if (!OperatingSystem.IsWindows() || args.Length != 3) return 2;

@@ -752,43 +752,69 @@ public sealed class LandingGitTests
         await repo.CommitFileAsync("README.md", "seed\n");
         await repo.AddBareOriginAsync();
         await repo.CommitFileAsync("more.md", "more\n");
-        // The sleeper records its pid so the test can close the pipe. Tree kill does not reach a
-        // reparented msys grandchild, so the journal clear follows the holder, not the return.
-        var pidFile = Path.Combine(repo.Path, "holder.pid");
+        await using var owner = new FixtureHolderConnection();
+        var staged = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild");
+        var invocation = OperatingSystem.IsWindows()
+            ? QuoteHookArgument(staged + ".exe")
+            : QuoteHookArgument(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+                + " " + QuoteHookArgument(staged + ".dll");
         var hook = await InstallExecutableHookAsync(repo.Path, "pre-push",
-            "#!/bin/sh\npid=$$\nif [ -r \"/proc/$$/winpid\" ]; then pid=$(cat \"/proc/$$/winpid\"); fi\necho \"$pid\" > \""
-            + pidFile.Replace('\\', '/') + "\"\nsleep 30\nexit 0\n", ct);
+            $"#!/bin/sh\nexec {invocation} {FixtureHolderProtocol.Command} {owner.PipeName} {owner.Nonce}\n", ct);
         var git = new LandingGit();
 
         var watch = Stopwatch.StartNew();
-        try
+        var admission = AdmitHolderAsync();
+        var push = RunTimedPushAsync();
+        await Task.WhenAll(admission, push);
+        var (holder, admittedAfter) = await admission;
+        var (thrown, pushElapsed) = await push;
+        admittedAfter.ShouldBeLessThan(FixtureHolderProtocol.AdmissionBudget,
+            "the actual pre-push pipe holder must be admitted within the original push budget");
+        var expectedBackend = OperatingSystem.IsWindows() ? "windows-handle"
+            : Environment.GetEnvironmentVariable("ANTIPHON_C2295_EXPECT_HOLDER_BACKEND");
+        if (expectedBackend is not null) holder.Backend.ShouldBe(expectedBackend);
+
+        Console.WriteLine($"C1076_BUDGET elapsed={pushElapsed} error={thrown}");
+        thrown.Message.ShouldBe("git_timeout");
+        pushElapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15) + LandingGit.KillDrainGrace);
+        var common = await git.CommonDirectoryAsync(repo.Path, ct);
+        var children = Path.Combine(common, "antiphon", "children");
+        (await owner.StopAsync()).ShouldBe(holder.Identity, "cleanup must observe exit of the admitted generation");
+        Console.WriteLine($"C1076_HOLDER_EXIT elapsed={watch.Elapsed} backend={holder.Backend} {holder.Identity}");
+
+        var cleared = Stopwatch.StartNew();
+        while (JournalFiles(children).Length > 0)
         {
-            var thrown = await Should.ThrowAsync<TimeoutException>(async () => await git.RunAsync(repo.Path,
-                ["push", "origin", "master"], new LandingGitRunOptions(Budget: TimeSpan.FromSeconds(2)), ct));
-            watch.Stop();
-
-            Console.WriteLine($"C1076_BUDGET elapsed={watch.Elapsed} error={thrown}");
-
-            thrown.Message.ShouldBe("git_timeout");
-            watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15) + LandingGit.KillDrainGrace);
-            var common = await git.CommonDirectoryAsync(repo.Path, ct);
-            var children = Path.Combine(common, "antiphon", "children");
-            KillHolder(pidFile);
-            var cleared = Stopwatch.StartNew();
-            while (JournalFiles(children).Length > 0)
-            {
-                if (cleared.Elapsed > TimeSpan.FromSeconds(5)) break;
-                await Task.Delay(50, ct);
-            }
-            JournalFiles(children).ShouldBeEmpty();
-            File.Delete(hook);
-            (await git.RunAsync(repo.Path, ["push", "origin", "master"], ct)).Succeeded.ShouldBeTrue();
+            if (cleared.Elapsed > TimeSpan.FromSeconds(5)) break;
+            await Task.Delay(50, ct);
         }
-        finally
+        JournalFiles(children).ShouldBeEmpty();
+        Console.WriteLine($"C1076_JOURNAL_CLEAR elapsed={watch.Elapsed} wait={cleared.Elapsed}");
+        File.Delete(hook);
+        (await git.RunAsync(repo.Path, ["push", "origin", "master"], ct)).Succeeded.ShouldBeTrue();
+        Console.WriteLine($"C1076_RETRY_SUCCEEDED elapsed={watch.Elapsed}");
+
+        async Task<(OwnedFixtureProcess Holder, TimeSpan Elapsed)> AdmitHolderAsync()
         {
-            KillHolder(pidFile);
+            OwnedFixtureProcess? admitted = null;
+            try { admitted = await owner.AcceptAsync(ct); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            var process = admitted.ShouldNotBeNull("the real pre-push pipe holder must complete admission");
+            var elapsed = watch.Elapsed;
+            Console.WriteLine($"C1076_HOLDER_ADMITTED elapsed={elapsed} backend={process.Backend} {process.Identity}");
+            return (process, elapsed);
+        }
+
+        async Task<(TimeoutException Error, TimeSpan Elapsed)> RunTimedPushAsync()
+        {
+            var error = await Should.ThrowAsync<TimeoutException>(async () => await git.RunAsync(repo.Path,
+                ["push", "origin", "master"], new LandingGitRunOptions(Budget: TimeSpan.FromSeconds(2)), ct));
+            return (error, watch.Elapsed);
         }
     }
+
+    private static string QuoteHookArgument(string value) =>
+        "'" + value.Replace('\\', '/').Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     // CARD-1076. Windows qualification 28bbb58e: the 2s push budget did not return until 30.5s,
     // the pre-push sleeper's own lifetime. Kill(entireProcessTree) does not reach a grandchild
