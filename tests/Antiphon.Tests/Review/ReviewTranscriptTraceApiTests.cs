@@ -252,10 +252,17 @@ public sealed class ReviewTranscriptTraceApiTests(AntiphonWebAppFactory factory)
         return (run, reviewer);
     }
 
+    /// <summary>
+    /// A stopped session as a real one is stored. <c>LastSeenAt</c> must be set: left at its default (year 1) the row
+    /// is a 90-day-stale terminal session, and the host's startup retention sweep (<c>DataRetentionHostedService</c>,
+    /// which every boot of this factory, including the first test's <c>WithWebHostBuilder</c> host, runs against the
+    /// same cloned database) deletes it, and the route then answers 404.
+    /// </summary>
     private static AgentSession NewSession(DateTime start) => new()
     {
         Id = Guid.NewGuid(), DefinitionName = "reviewer", AgentKind = AgentKind.ClaudeCode, Status = SessionStatus.Stopped,
         CreatedAt = start, StartedAt = start, Cwd = Path.GetTempPath(), EndedAt = start.AddMinutes(5),
+        LastSeenAt = start.AddMinutes(5),
     };
 
     private static List<TranscriptEntry> SessionRows(Guid sessionId, DateTime start)
