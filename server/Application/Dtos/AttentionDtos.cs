@@ -413,6 +413,9 @@ public enum AttentionKind
     /// <c>workspace-disk-low:{runnerId}</c>.
     /// </summary>
     WorkspaceDiskLow = 65,
+
+    /// <summary>CARD-2119: an allow-listed physical host has an open sustained iowait episode.</summary>
+    HostIoWaitSustained = 66,
 }
 
 /// <summary>

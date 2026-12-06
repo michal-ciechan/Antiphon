@@ -48,6 +48,7 @@ public sealed class HostIoWaitAttentionTests
         item.Headline.ShouldContain("5 minutes");
         item.Headline.ShouldContain("since 2026-12-06 08:20:00 UTC");
         item.Severity.ShouldBe(AlertSeverity.Warning);
+        ((int)item.Kind).ShouldBe(66);
         item.SinceUtc.ShouldBe(Start.UtcDateTime);
         item.Actions.ShouldBeEmpty();
         item.TaskId.ShouldBeNull();
@@ -105,7 +106,10 @@ public sealed class HostIoWaitAttentionTests
         await scenario.SeriesAsync(host, 1, 20, scenario.Now.AddSeconds(5));
 
         await scenario.SeriesAsync(host, 12, 15, scenario.Now.AddSeconds(5));
-        (await scenario.OneItemAsync("12 low observations over 55 seconds")).ConditionKey.ShouldBe(initial.ConditionKey);
+        var recovering = await scenario.OneItemAsync("12 low observations over 55 seconds");
+        recovering.ConditionKey.ShouldBe(initial.ConditionKey);
+        recovering.Headline.ShouldContain("15.0% iowait");
+        recovering.Headline.ShouldContain("60 seconds at or below 15%");
         await scenario.SeriesAsync(host, 1, 20, scenario.Now.AddSeconds(5));
         await scenario.SeriesAsync(host, 12, 15, scenario.Now.AddSeconds(5));
         (await scenario.OneItemAsync("the dead-band reading restarted recovery")).ConditionKey.ShouldBe(initial.ConditionKey);

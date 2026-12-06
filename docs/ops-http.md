@@ -1150,6 +1150,27 @@ runner, physical key, revision, source epoch, primary flag and half-open validit
 interval. Only one collector is primary for a physical host/epoch. Raw retention
 is seven days, hourly/terminal-task retention 90 days; open windows remain.
 
+`HostLoadHistory:IoWaitAttentionHosts` is an opt-in list of physical host keys and
+defaults to empty. The Attention feed raises one `HostIoWaitSustained` Warning per
+host after at least 61 consecutive committed host observations strictly above
+25% iowait over at least five minutes. The rule requires a single current primary
+binding for that physical host across epochs. Verify the binding and compare six
+minutes of runner and server raw history for identity, gaps, ingest lag and
+sample age before enabling a host.
+
+An observation must arrive within 30 seconds of its sample time. Consecutive
+observations can be at most 10 seconds apart. An open item clears after at least
+13 consecutive observations at or below 15% over at least 60 seconds. Missing
+or invalid telemetry interrupts qualification or recovery. An open item remains
+visible, shows the last valid reading and time, and marks the current value
+unknown when the next eligible reading is invalid or the last valid reading
+ages past 30 seconds.
+
+A runner restart interrupts a streak and preserves any open item's identity.
+A server restart resets the in-memory projection. Only fresh observations from
+the new server process count toward a full window, so sustained pressure can
+reappear under a new key. Activation requires a server restart.
+
 On server2 (CARD-1893) the standing runner sets `HistoryPath` to `/state/host-load` on its
 runner-state volume, `PhysicalHostKey` `server2`, `BindingRevision` `1`, a literal
 `SourceEpoch` GUID and `AuthorityId` `server2-build-slots` in

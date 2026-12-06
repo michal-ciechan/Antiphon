@@ -14,12 +14,18 @@ public static class HostLoadRegistration
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<HostLoadRunnerKeys>();
         services.AddSingleton<HostLoadCounterCache>(); services.AddSingleton<HostLoadShadowCache>();
+        services.AddSingleton<HostIoWaitAttentionState>();
         services.AddSingleton<HostLoadRecommendation>();
         services.AddScoped<IHostLoadCapacityReader, HostLoadCapacityReader>();
         services.AddScoped<HostLoadHistoryService>(); services.AddScoped<HostLoadIngestService>();
         services.AddScoped<HostLoadTaskWindowObserver>(); services.AddScoped<HostLoadDerivedService>();
         services.AddSingleton<HostLoadIngestPump>();
-        services.AddHostedService(sp => sp.GetRequiredService<HostLoadIngestPump>());
+        services.AddHostedService(sp =>
+        {
+            // Capture the process-start cutoff when hosted services are resolved, before polling or serving Attention.
+            _ = sp.GetRequiredService<HostIoWaitAttentionState>();
+            return sp.GetRequiredService<HostLoadIngestPump>();
+        });
         services.AddHostedService<HostLoadDerivedWorker>();
         return services;
     }

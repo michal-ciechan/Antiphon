@@ -115,6 +115,35 @@ public sealed partial class AttentionService
         return items;
     }
 
+    private static IEnumerable<AttentionItemDto> BuildHostIoWaitItems(HostIoWaitAttentionState.Episode[] episodes)
+    {
+        const string utcFormat = "yyyy-MM-dd HH:mm:ss 'UTC'";
+        foreach (var episode in episodes)
+        {
+            var since = episode.Since.ToString(utcFormat, CultureInfo.InvariantCulture);
+            var lastAt = episode.LastValid.At.ToString(utcFormat, CultureInfo.InvariantCulture);
+            var percent = episode.LastValid.Percent.ToString("F1", CultureInfo.InvariantCulture);
+            var requirement = FormattableString.Invariant(
+                $"above {HostIoWaitAttentionState.RaisePercent}% for at least {HostIoWaitAttentionState.RaiseMinutes} minutes");
+            var headline = !episode.CurrentKnown
+                ? $"Current iowait unknown. Last known {percent}% at {lastAt}."
+                : episode.LastValid.Percent > HostIoWaitAttentionState.RaisePercent
+                    ? $"{percent}% iowait, {requirement}, since {since}"
+                    : FormattableString.Invariant(
+                        $"{percent}% iowait. Recovery requires {HostIoWaitAttentionState.ClearSeconds} seconds at or below {HostIoWaitAttentionState.ClearPercent}%.");
+
+            yield return new AttentionItemDto(
+                AttentionKind.HostIoWaitSustained, AlertSeverity.Warning,
+                null, null, null, null,
+                $"{episode.HostKey} sustained I/O wait",
+                headline,
+                $"Episode started at {since} ({requirement}). Last valid iowait was {percent}% at {lastAt}.",
+                episode.Since.UtcDateTime, null, [],
+                ConditionKey: FormattableString.Invariant(
+                    $"host-iowait:{episode.HostKey}:{episode.RunnerStoreId:N}:{episode.BootId:N}:{episode.Sequence}"));
+        }
+    }
+
     /// <summary>
     /// S-7: integers, so 85.0 percent is exactly 85. <see cref="Int128"/> keeps <c>100 * Total</c> exact
     /// for any long. A reading that cannot be a disk (no total, free outside 0..total) raises nothing.

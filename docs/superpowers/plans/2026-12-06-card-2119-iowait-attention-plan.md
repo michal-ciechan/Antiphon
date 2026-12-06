@@ -146,7 +146,10 @@ D-3 adds a synchronous handoff. Its producer is `HostLoadIngestService` after cu
 
 ### Positive controls
 
-The planned defects below are unbound until Code exists. Bind file/symbol, exact method filter, input variant and decisive assertion after Code. Testing policy v2 assigns no mutation execution to this handoff. The unchanged-code red witness supplies ordinary test-first evidence. A commissioned mutation run must break, observe the named assertion red, restore and rerun the same method green.
+The [SourceLanding Mutation candidate](../mutations/2026-12-06-card-2119-iowait-candidate.md)
+binds these controls to the implemented symbols and exact method filters. The
+committed pre-fix red supplies the ordinary test-first evidence. All controls
+await method-scoped SourceLanding Mutation.
 
 | PC | Compiling defect and exact method | Predicted red assertion |
 |---|---|---|
@@ -175,7 +178,7 @@ The planned defects below are unbound until Code exists. Bind file/symbol, exact
 | PC-23 | G-23 hydrate the prior episode when constructing the new process state. `Server_restart_requires_new_evidence_without_replaying_an_episode`. | Empty after service provider recreation and duplicate replay. |
 | PC-24 | G-24 omit the feed projection or use the wrong enum, severity or visible copy. `Sustained_40_percent_raises_one_attention_item`. | One `HostIoWaitSustained` row with Warning, operator details and a census of one. |
 
-Guard audit **24 guards, 24 mapped, 0 missing, 0 duplicate PC maps**. The binding must record the exact production seams after Code, including any necessary variant at the evaluator input for guards that overlap at ingest. No compiling defects were injected in TestDesign.
+Guard audit **24 guards, 24 mapped, 0 missing, 0 duplicate PC maps** at TestDesign. Candidate controls use the committed-input and feed boundaries. The wire does not admit non-finite values, so PC-13 exercises the numeric range boundary with 101%.
 
 ### Out of scope
 
