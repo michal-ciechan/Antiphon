@@ -351,52 +351,62 @@ public sealed partial class ReviewPoller
 
     internal Task? QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
     {
+        bool running;
         lock (_debounceGate)
         {
-            var running = _pendingRefreshes.TryGetValue(id, out var previous);
+            if (_refreshLifetime.IsCancellationRequested)
+                return null;
+
+            running = _pendingRefreshes.TryGetValue(id, out var previous);
             if (running && !fromEvent && SameHead(previous!.Head, head))
                 return null;
             _pendingRefreshes[id] = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
-            return running ? null : RunPendingRefreshAsync(id, _refreshLifetime.Token);
         }
+        return running ? null : RunPendingRefreshAsync(id, _refreshLifetime.Token);
     }
 
     private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
     {
-        PendingRefresh? ready = null;
-        try
+        PendingRefresh pending;
+        while (true)
         {
+            lock (_debounceGate)
+                pending = _pendingRefreshes[id];
+
+            Exception? waitFailure = null;
             try
             {
-                while (!ct.IsCancellationRequested)
+                ct.ThrowIfCancellationRequested();
+                var delay = pending.Due - time.GetUtcNow();
+                if (delay > TimeSpan.Zero)
                 {
-                    TimeSpan delay;
-                    lock (_debounceGate)
-                    {
-                        var pending = _pendingRefreshes[id];
-                        delay = pending.Due - time.GetUtcNow();
-                        if (delay <= TimeSpan.Zero)
-                        {
-                            _pendingRefreshes.Remove(id);
-                            ready = pending;
-                            break;
-                        }
-                    }
                     await Task.Delay(delay > MaxTimerSlice ? MaxTimerSlice : delay, time, ct);
+                    continue;
                 }
             }
-            finally
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                // The entry belongs to this worker until dequeue. Afterwards a new worker may own it.
-                if (ready is null)
-                {
-                    lock (_debounceGate)
-                        _pendingRefreshes.Remove(id);
-                }
+                waitFailure = ex;
             }
 
-            if (ready is not null)
-                await ready.Refresh(ct);
+            // Admission uses the same gate. A replacement keeps this worker and its own deadline.
+            bool removed;
+            lock (_debounceGate)
+                removed = ReferenceEquals(_pendingRefreshes[id], pending) && _pendingRefreshes.Remove(id);
+
+            if (waitFailure is not null)
+                logger.LogWarning(waitFailure, "Debounced refresh wait failed for review run {RunId}", id);
+            if (!removed)
+                continue;
+            if (waitFailure is not null || ct.IsCancellationRequested)
+                return;
+            break;
+        }
+
+        try
+        {
+            await pending.Refresh(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
