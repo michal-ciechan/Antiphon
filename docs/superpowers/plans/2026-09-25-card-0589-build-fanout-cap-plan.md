@@ -379,8 +379,9 @@ acquire answers `unlimited`, wrappers print `BUILD SLOT unlimited` and apply the
 `maxCpuCount`); `-NoSlot` on a single wrapper call (operator shells). Old runner binary + new
 scripts = unleased runs with the line (D-6). New runner + old scripts = no gate, no harm. Post-land
 activation check, not inferred from `/health`: `GET http://localhost:17204/build-slots` on the
-desktop and `docker exec antiphon-runner-session-runner-1 curl -fsS http://127.0.0.1:8080/build-slots`
-on server2 both answer 200 with `budget` equal to the configured value.
+desktop and the [shared broker probe](../../docker-stack.md#shared-build-slot-broker-probe) on
+server2 both answer 200 with `budget` equal to the configured value. The server2 runner
+loopback reports only its own broker state.
 
 ## Verification design
 
