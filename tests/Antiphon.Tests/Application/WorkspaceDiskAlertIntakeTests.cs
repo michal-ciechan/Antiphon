@@ -67,17 +67,18 @@ public sealed class WorkspaceDiskAlertIntakeTests
         world.Time.Advance(TimeSpan.FromSeconds(5));
         world.Sample(300);
         world.ConnectionFault.Unavailable = false;
-        world.Fault.DatabaseUnavailable = true;
+        world.Fault.LedgerUnavailable = true;
         await poll.TickOnceAsync(world.Ct);
         var original = (await world.AlertsAsync()).ShouldHaveSingleItem(
             "legacy intake must preserve the crossing even when the next sample is healthy");
         original.CreatedAt.ShouldBe(originalTime);
         original.Detail.ShouldBe("/work has 140 GiB free. New task dispatch is open on this runner.");
 
-        world.Fault.DatabaseUnavailable = false;
+        world.Fault.LedgerUnavailable = false;
         await poll.TickOnceAsync(world.Ct);
         (await world.AlertsAsync()).ShouldHaveSingleItem().Id.ShouldBe(original.Id);
         world.Router.Attempts.ShouldHaveSingleItem().ShouldBe(original.Id);
+        world.Bus.PublishedEvents.Count(e => e.EventName == "AlertRaised").ShouldBe(1);
         var settled = await world.StateAsync(AlertSeverity.Warning);
         settled.Thresholds.ShouldBe(0);
         settled.PendingAlertId.ShouldBeNull();
@@ -209,7 +210,8 @@ public sealed class WorkspaceDiskAlertIntakeTests
     {
         world.Fault.LoseNextCommit = true;
         world.Sample(140);
-        var first = world.TickAsync();
+        using var firstPoll = world.CreatePoll();
+        var first = firstPoll.TickOnceAsync(world.Ct);
         try
         {
             await world.Fault.Committed.Task.WaitAsync(TimeSpan.FromSeconds(5), world.Ct);
@@ -225,7 +227,11 @@ public sealed class WorkspaceDiskAlertIntakeTests
             world.Fault.ReturnCommit.TrySetResult();
             await first;
         }
+        world.Time.Advance(TimeSpan.FromSeconds(1));
+        world.Sample(300);
+        await firstPoll.TickOnceAsync(world.Ct);
         (await world.AlertsAsync()).ShouldHaveSingleItem().Id.ShouldBe(world.Router.Attempts.ShouldHaveSingleItem());
+        (await world.StateAsync(AlertSeverity.Warning)).Thresholds.ShouldBe(0);
         world.Bus.PublishedEvents.ShouldNotContain(e => e.EventName == "AlertRaised");
     }
 
@@ -265,7 +271,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
             var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
             var path = $"/retired-{i}";
             var payload = AlertService.CreateAlert(new AlertRaise(AlertSeverity.Warning, "workspace-disk", path),
-                Guid.Empty, now.AddSeconds(i));
+                Guid.NewGuid(), now.AddSeconds(i));
             var result = await store.CaptureAsync(new(new(world.RunnerId, path), payload.CreatedAt, [new(payload, 1)]),
                 i == 0 ? now.AddSeconds(-1) : now, world.Ct);
             ids.Add(result.ShouldHaveSingleItem().Id);
@@ -586,14 +592,14 @@ public sealed class WorkspaceDiskAlertIntakeTests
     {
         private int _loseNextCommit;
         public bool LoseNextCommit { set => Volatile.Write(ref _loseNextCommit, value ? 1 : 0); }
-        public bool DatabaseUnavailable { get; set; }
+        public bool LedgerUnavailable { get; set; }
         public TaskCompletionSource Committed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReturnCommit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection,
             TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
             CancellationToken cancellationToken = default) =>
-            DatabaseUnavailable ? throw new TimeoutException("test database unavailable")
+            LedgerUnavailable ? throw new TimeoutException("test ledger transactions unavailable")
                 : base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
 
         public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,

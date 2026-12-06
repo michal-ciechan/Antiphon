@@ -35,17 +35,21 @@ public sealed class AlertService : IAlertService
     }
 
     public async Task RaiseAsync(AlertRaise raise, CancellationToken ct) =>
-        _ = await RaiseCoreAsync(Guid.NewGuid(), raise, retryable: false, ct);
+        _ = await RaiseCoreAsync(CreateAlert(raise, Guid.NewGuid()), retryable: false, publishExisting: true, ct);
 
     public Task<bool> TryRaiseAsync(Guid id, AlertRaise raise, CancellationToken ct) =>
-        RaiseCoreAsync(id, raise, retryable: true, ct);
+        RaiseCoreAsync(CreateAlert(raise, id), retryable: true, publishExisting: true, ct);
 
-    private async Task<bool> RaiseCoreAsync(Guid id, AlertRaise raise, bool retryable, CancellationToken ct)
+    internal Task<bool> TryRaiseDiskAlertAsync(Alert alert, CancellationToken ct) =>
+        RaiseCoreAsync(alert, retryable: true, publishExisting: false, ct);
+
+    private async Task<bool> RaiseCoreAsync(Alert alert, bool retryable, bool publishExisting, CancellationToken ct)
     {
-        var alert = CreateAlert(raise, id);
+        bool inserted;
         try
         {
-            if (!retryable || !await _store.ExistsAsync(id, ct))
+            inserted = !retryable || !await _store.ExistsAsync(alert.Id, ct);
+            if (inserted)
             {
                 _store.Add(alert);
                 await _unitOfWork.SaveAsync(ct);
@@ -58,11 +62,14 @@ public sealed class AlertService : IAlertService
         }
         catch (Exception ex)
         {
-            if (!await PersistOutOfBandAsync(alert, ex, retryable, ct))
+            var recovered = await PersistOutOfBandAsync(alert, ex, retryable, ct);
+            if (!recovered.Persisted)
                 return false;
+            inserted = recovered.Inserted;
         }
 
-        await PublishAsync(alert, ct, route: false);
+        if (inserted || publishExisting)
+            await PublishAsync(alert, ct, route: false);
 
         try { return await _router.TryRouteAsync(alert.Id, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -178,7 +185,8 @@ public sealed class AlertService : IAlertService
     /// scope), then try once more on a context of our own, where nobody else's pending work can
     /// take us down. Returns whether the alert is now persisted.</para>
     /// </summary>
-    private async Task<bool> PersistOutOfBandAsync(Alert alert, Exception cause, bool retryable, CancellationToken ct)
+    private async Task<(bool Persisted, bool Inserted)> PersistOutOfBandAsync(
+        Alert alert, Exception cause, bool retryable, CancellationToken ct)
     {
         Forget(alert);
 
@@ -188,7 +196,7 @@ public sealed class AlertService : IAlertService
             var store = scope.ServiceProvider.GetRequiredService<IAlertStore>();
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             if (retryable && await store.ExistsAsync(alert.Id, ct))
-                return true;
+                return (true, false);
             store.Add(alert);
             await unitOfWork.SaveAsync(ct);
             store.Detach(alert);
@@ -199,12 +207,12 @@ public sealed class AlertService : IAlertService
                 + "on a context of its own instead. Something else staged on that context is failing "
                 + "to save.",
                 alert.Source, alert.Title);
-            return true;
+            return (true, true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Alert raise failed ({Source}: {Title})", alert.Source, alert.Title);
-            return false;
+            return (false, false);
         }
     }
 

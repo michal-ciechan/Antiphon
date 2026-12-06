@@ -83,7 +83,7 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             {
                 var raise = new AlertRaise(severity, AlertSource, $"Runner {runnerId} disk space is low",
                     detail, $"{AlertKeyPrefix}{runnerId}:{disk.Path}:{severity}");
-                return new(AlertService.CreateAlert(raise, Guid.Empty, capturedAt), thresholds);
+                return new(AlertService.CreateAlert(raise, Guid.NewGuid(), capturedAt), thresholds);
             }
         }
     }

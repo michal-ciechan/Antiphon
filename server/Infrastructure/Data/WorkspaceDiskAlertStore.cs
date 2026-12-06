@@ -1,11 +1,14 @@
 using System.Data;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-internal sealed class WorkspaceDiskAlertStore(AppDbContext db) : IWorkspaceDiskAlertStore
+internal sealed class WorkspaceDiskAlertStore(AppDbContext db, ILogger<WorkspaceDiskAlertStore> logger)
+    : IWorkspaceDiskAlertStore
 {
     private const int BatchSize = 16;
     private static readonly TimeSpan ClaimDuration = TimeSpan.FromSeconds(30);
@@ -53,21 +56,44 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db) : IWorkspaceDiskA
             }
 
             var alert = level.Payload;
-            alert.Id = Guid.NewGuid();
+            Alert? existing = null;
+            if (level.LegacyIntakeAttempted)
+            {
+                // Serialize attachment of a fallback alert with the digest's routed stamp.
+                existing = await db.Alerts.FromSqlInterpolated($"""
+                    SELECT * FROM "Alerts" WHERE "Id" = {alert.Id} FOR UPDATE
+                    """).AsNoTracking().SingleOrDefaultAsync(ct);
+                if (existing?.RoutedAt is not null
+                    || (level.LegacyIntakeAccepted && (state.Severity != AlertSeverity.Critical || existing is null)))
+                    continue;
+                alert = existing ?? alert;
+            }
+
             state.PendingAlertId = alert.Id;
             state.PendingCreatedAt = alert.CreatedAt;
             state.PendingTitle = alert.Title;
             state.PendingDetail = alert.Detail;
             state.PendingDedupKey = alert.DedupKey;
             state.NextAttemptAt = now;
-            db.Alerts.Add(alert);
-            inserted.Add(alert);
+            if (existing is null)
+            {
+                db.Alerts.Add(alert);
+                inserted.Add(alert);
+            }
         }
 
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        try { await transaction.CommitAsync(ct); }
+        catch (Exception ex) { throw new WorkspaceDiskAlertCommitUnconfirmedException(ex); }
         return inserted;
     }
+
+    public Task<WorkspaceDiskAlertProgress[]> ReadProgressAsync(WorkspaceDiskAlertVolume volume, CancellationToken ct) =>
+        db.WorkspaceDiskAlertStates.AsNoTracking()
+            .Where(state => state.RunnerId == volume.RunnerId && state.VolumePath == volume.VolumePath)
+            .Select(state => new WorkspaceDiskAlertProgress(state.Severity, state.LastSampleAt, state.Thresholds,
+                state.PendingAlertId))
+            .ToArrayAsync(ct);
 
     public async Task<IReadOnlyList<WorkspaceDiskAlertClaim>> ClaimDueAsync(DateTime now, CancellationToken ct)
     {
@@ -87,30 +113,42 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db) : IWorkspaceDiskA
         var alerts = await db.Alerts.AsNoTracking().Where(alert => ids.Contains(alert.Id))
             .ToDictionaryAsync(alert => alert.Id, ct);
         var claimed = new List<WorkspaceDiskAlertClaim>(due.Count);
+        var quarantined = new List<Guid>();
         foreach (var state in due)
         {
             var id = state.PendingAlertId!.Value;
-            var claimId = Guid.NewGuid();
-            state.ClaimId = claimId;
-            state.ClaimUntil = now + ClaimDuration;
-            state.NextAttemptAt = state.ClaimUntil;
             if (!alerts.TryGetValue(id, out var alert))
             {
+                if (state.PendingCreatedAt is not { } createdAt || state.PendingTitle is not { } title
+                    || state.PendingDedupKey is not { } dedupKey)
+                {
+                    state.ClaimId = null;
+                    state.ClaimUntil = null;
+                    state.NextAttemptAt = null;
+                    quarantined.Add(id);
+                    continue;
+                }
                 // A rollback server may have applied age retention while this ID was pending.
                 // Keep the original payload and identity when restoring it.
                 alert = new Alert
                 {
-                    Id = id, CreatedAt = state.PendingCreatedAt!.Value, Severity = state.Severity,
-                    Title = state.PendingTitle!, Detail = state.PendingDetail,
-                    Source = WorkspaceDiskAlertObservation.AlertSource, DedupKey = state.PendingDedupKey!,
+                    Id = id, CreatedAt = createdAt, Severity = state.Severity,
+                    Title = title, Detail = state.PendingDetail,
+                    Source = WorkspaceDiskAlertObservation.AlertSource, DedupKey = dedupKey,
                 };
                 db.Alerts.Add(alert);
             }
+            var claimId = Guid.NewGuid();
+            state.ClaimId = claimId;
+            state.ClaimUntil = now + ClaimDuration;
+            state.NextAttemptAt = state.ClaimUntil;
             claimed.Add(new WorkspaceDiskAlertClaim(id, state.Severity, claimId, state.Attempts, alert.RoutedAt is not null));
         }
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        foreach (var id in quarantined)
+            logger.LogWarning("Workspace disk alert {AlertId} is quarantined: missing stored payload", id);
         return claimed;
     }
 
@@ -119,17 +157,7 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db) : IWorkspaceDiskA
         var owned = db.WorkspaceDiskAlertStates
             .Where(state => state.PendingAlertId == claim.AlertId && state.ClaimId == claim.ClaimId);
         if (accepted)
-            return owned.ExecuteUpdateAsync(update => update
-                .SetProperty(state => state.PendingAlertId, (Guid?)null)
-                .SetProperty(state => state.PendingCreatedAt, (DateTime?)null)
-                .SetProperty(state => state.PendingTitle, (string?)null)
-                .SetProperty(state => state.PendingDetail, (string?)null)
-                .SetProperty(state => state.PendingDedupKey, (string?)null)
-                .SetProperty(state => state.ClaimId, (Guid?)null)
-                .SetProperty(state => state.ClaimUntil, (DateTime?)null)
-                .SetProperty(state => state.NextAttemptAt, (DateTime?)null)
-                .SetProperty(state => state.Attempts, 0)
-                .SetProperty(state => state.CoalescedCount, 0), ct);
+            return ClearPendingAsync(owned, ct);
 
         var delay = TimeSpan.FromSeconds(Math.Min(300, 5 << Math.Min(claim.Attempts, 6)));
         return owned.ExecuteUpdateAsync(update => update
@@ -138,6 +166,19 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db) : IWorkspaceDiskA
             .SetProperty(state => state.NextAttemptAt, now + delay)
             .SetProperty(state => state.Attempts, claim.Attempts == int.MaxValue ? int.MaxValue : claim.Attempts + 1), ct);
     }
+
+    internal static Task<int> ClearPendingAsync(IQueryable<WorkspaceDiskAlertState> owned, CancellationToken ct) =>
+        owned.ExecuteUpdateAsync(update => update
+            .SetProperty(state => state.PendingAlertId, (Guid?)null)
+            .SetProperty(state => state.PendingCreatedAt, (DateTime?)null)
+            .SetProperty(state => state.PendingTitle, (string?)null)
+            .SetProperty(state => state.PendingDetail, (string?)null)
+            .SetProperty(state => state.PendingDedupKey, (string?)null)
+            .SetProperty(state => state.ClaimId, (Guid?)null)
+            .SetProperty(state => state.ClaimUntil, (DateTime?)null)
+            .SetProperty(state => state.NextAttemptAt, (DateTime?)null)
+            .SetProperty(state => state.Attempts, 0)
+            .SetProperty(state => state.CoalescedCount, 0), ct);
 
     public Task<int> PruneRetiredAsync(IReadOnlyList<WorkspaceDiskAlertVolume> watched, CancellationToken ct)
     {
