@@ -135,7 +135,7 @@ public sealed class CardSiblingInspectionService(AppDbContext db, ILandingGit gi
         {
             var configured = await ConfiguredDefaultAsync(task, inspection, ct);
             baseRef ??= configured;
-            var inventory = await new CardSiblingInventory(db).ReadAsync(task, true, inspection, ct);
+            var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(db)).ReadAsync(task, true, inspection, ct);
             metadata = MetadataOf(inventory);
             raw = inventory.Rows.Count;
             unresolvedPending = inventory.PendingLands.Where(p => SameRepo(task, p.Task)).ToList();

@@ -6008,7 +6008,7 @@ public sealed partial class AgentTaskDispatcher
                     && CardSiblingInspectionIntent.From(claimed, fallback) == siblingIntent;
                 if (valid)
                 {
-                    var inventory = await new CardSiblingInventory(_db).ReadAsync(claimed, true, claimInspection, ct);
+                    var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(_db)).ReadAsync(claimed, true, claimInspection, ct);
                     valid = CardSiblingInspectionService.MetadataOf(inventory) == siblingObservation.Metadata;
                 }
                 if (valid && siblingObservation.FrozenRefs is { } refs)
