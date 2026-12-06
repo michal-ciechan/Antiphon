@@ -832,6 +832,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AgentSessionLaunchQueue>();
         builder.Services.AddSingleton<ILaunchOwnership>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         builder.Services.AddSingleton<ILaunchDrain>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
+        builder.Services.AddScoped<IOperatorShutdownStore, OperatorShutdownStore>();
         builder.Services.AddSingleton<OperatorShutdownCoordinator>();
         builder.Services.AddScoped<LlmProviderService>();
         builder.Services.AddScoped<IProjectStore, ProjectStore>();

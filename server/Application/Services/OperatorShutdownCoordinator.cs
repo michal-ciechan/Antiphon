@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,7 +10,11 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>CARD-0716 D-2. Drains launches, records what a shutdown interrupts, then stops the host.</summary>
+/// <summary>
+/// CARD-0716 D-2. Drains launches, records what a shutdown interrupts, then stops the host.
+/// CARD-1729 Phase 9: the launch reads and events go through an <see cref="IOperatorShutdownStore"/> and the save
+/// through the <see cref="IUnitOfWork"/> of a fresh scope; a host without the store (no database) records nothing.
+/// </summary>
 public sealed class OperatorShutdownCoordinator
 {
     private readonly ILaunchDrain _drain;
@@ -59,9 +61,10 @@ public sealed class OperatorShutdownCoordinator
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetService<AppDbContext>();
-            if (db is not null)
-                starting = await RecordInterruptedLaunchesAsync(db, reason, CancellationToken.None);
+            var store = scope.ServiceProvider.GetService<IOperatorShutdownStore>();
+            if (store is not null)
+                starting = await RecordInterruptedLaunchesAsync(store, scope.ServiceProvider.GetRequiredService<IUnitOfWork>(),
+                    reason, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -84,22 +87,13 @@ public sealed class OperatorShutdownCoordinator
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetService<AppDbContext>();
-            if (db is null)
+            var store = scope.ServiceProvider.GetService<IOperatorShutdownStore>();
+            if (store is null)
                 return 0;
-            var startingIds = await db.AgentSessions.AsNoTracking()
-                .Where(s => s.Status == SessionStatus.Starting)
-                .Select(s => s.Id)
-                .ToListAsync(ct);
+            var startingIds = await store.ListStartingSessionIdsAsync(ct);
             if (startingIds.Count == 0)
                 return 0;
-            return await db.AgentTasks.AsNoTracking()
-                .Where(t => t.AgentSessionId != null
-                    && startingIds.Contains(t.AgentSessionId.Value)
-                    && t.Status == AgentTaskStatus.Dispatched)
-                .Select(t => t.AgentSessionId!.Value)
-                .Distinct()
-                .CountAsync(ct);
+            return await store.CountDispatchedSessionsAsync(startingIds, ct);
         }
         catch (Exception ex)
         {
@@ -109,21 +103,14 @@ public sealed class OperatorShutdownCoordinator
     }
 
     public async Task<IReadOnlyList<Guid>> RecordInterruptedLaunchesAsync(
-        AppDbContext db, string? reason, CancellationToken ct)
+        IOperatorShutdownStore store, IUnitOfWork work, string? reason, CancellationToken ct)
     {
-        var sessions = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Status == SessionStatus.Starting)
-            .Select(s => new { s.Id, s.RunnerId })
-            .ToListAsync(ct);
+        var sessions = await store.ListStartingSessionsAsync(ct);
         if (sessions.Count == 0)
             return [];
 
         var ids = sessions.Select(s => s.Id).ToArray();
-        var tasks = await db.AgentTasks
-            .Where(t => t.AgentSessionId != null && ids.Contains(t.AgentSessionId.Value)
-                && t.Status == AgentTaskStatus.Dispatched)
-            .Select(t => new { t.Id, SessionId = t.AgentSessionId!.Value })
-            .ToListAsync(ct);
+        var tasks = await store.ListDispatchedLaunchesAsync(ids, ct);
         if (tasks.Count == 0)
             return [];
 
@@ -134,10 +121,10 @@ public sealed class OperatorShutdownCoordinator
         {
             runnerBySession.TryGetValue(task.SessionId, out var runnerId);
             var runner = string.IsNullOrWhiteSpace(runnerId) ? "local" : runnerId;
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
-                AgentTaskId = task.Id,
+                AgentTaskId = task.TaskId,
                 Type = AgentTaskEventType.Warning,
                 Detail =
                     $"launch interrupted by an operator shutdown (reason={reason}) while Starting on runner '{runner}'; "
@@ -148,7 +135,7 @@ public sealed class OperatorShutdownCoordinator
                 recorded.Add(task.SessionId);
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return recorded;
     }
 }
