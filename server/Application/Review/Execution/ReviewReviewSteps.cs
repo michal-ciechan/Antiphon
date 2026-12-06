@@ -217,7 +217,10 @@ public static class ReviewReviewSteps
         if (groups.Count == 0)
             return NodeResult.Ok(null, "No reviewer groups: nothing to review");
 
-        var packRefs = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.Packs ?? [];
+        var packsOutput = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks));
+        var packRefs = packsOutput?.Packs ?? [];
+        // GitHub #176: the layers' anchored patches of the reviewer brief, checked at the packs step; every group gets the same brief.
+        var briefPatches = packsOutput?.BriefPatches;
         var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
             .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
             .ToDictionaryAsync(p => p.GroupKey, ct);
@@ -269,7 +272,7 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport), ct);
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches), ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
                     {
@@ -1036,6 +1039,9 @@ public static class ReviewReviewSteps
             try
             {
                 summaryTemplate = await ReviewStateTemplate.LoadAsync(walk, "publish", timeout.Token);
+                // GitHub #176: anchor markers name sections for the layers' patches and are never posted.
+                if (summaryTemplate.Text is { } publishText)
+                    summaryTemplate = (Layers.ReviewPromptAnchors.Strip(publishText), summaryTemplate.Source);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
             {

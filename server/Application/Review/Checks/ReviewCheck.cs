@@ -55,6 +55,13 @@ public sealed record ReviewCheck(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? PatchedBy { get; init; }
 
+    /// <summary>
+    /// GitHub #176: the check file's text with its anchors (comment markers and the <c># @audience: name</c> headings), which a
+    /// layer's anchored patch (<c>check:&lt;id&gt;</c>) changes before the check is parsed again; never serialized.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Text { get; init; }
+
     /// <summary>GitHub #174: the source prefix of a check read from a layer bundle (<c>layer:&lt;bundle label&gt;:&lt;path&gt;</c>).</summary>
     public const string BundlePrefix = "layer:";
 

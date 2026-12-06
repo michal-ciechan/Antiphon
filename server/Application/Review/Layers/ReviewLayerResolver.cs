@@ -216,8 +216,8 @@ public sealed class ReviewLayerResolver(
                 if (binding.Host.Capabilities.CanReadFiles)
                 {
                     binding = binding with { Target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(context.RepositoryKey) } };
-                    var files = await ReviewBundleReader.ReadNamedAsync(binding.Host, binding.Target, baseSha, ReviewBundleLayout.RepoRoot,
-                        ReviewBundleLayout.RepoOnlyFiles, ct);
+                    // GitHub #176: with its anchored prompt patches (prompts/*.patch.md).
+                    var files = await ReviewBundleReader.ReadRepoAsync(binding.Host, binding.Target, baseSha, ct);
                     if (files.Count > 0)
                         bundles.Add(new ReviewBundle(ReviewLayerKinds.Repo, context.Repo, context.Host, context.Repo, ReviewBundleLayout.RepoRoot, baseSha,
                             true, null, files, []) { Selected = "the repo's .antiphon/review at the base SHA" });
@@ -348,8 +348,7 @@ public sealed class ReviewLayerResolver(
                 {
                     if (!run.Host.Capabilities.CanReadFiles || baseSha.Length == 0)
                         continue;
-                    var files = await ReviewBundleReader.ReadNamedAsync(run.Host, run.Target, baseSha, ReviewBundleLayout.RepoRoot,
-                        ReviewBundleLayout.RepoOnlyFiles, ct);
+                    var files = await ReviewBundleReader.ReadRepoAsync(run.Host, run.Target, baseSha, ct);
                     bundles.Add(new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, baseSha, true, null, files, [])
                         { Selected = entry.Selected });
                     continue;

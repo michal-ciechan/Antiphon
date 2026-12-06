@@ -412,6 +412,9 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             overrides?.ChecksFolder, bundles.Count == 0 ? null : bundles);
         if (BundleProblems.Count > 0)
             set = set with { Problems = [.. set.Problems, .. BundleProblems] };
+        // GitHub #176: each check the layers patched by anchor, as resolved, on the run's stamp.
+        foreach (var prompt in set.Prompts)
+            RecordPrompt(prompt);
         return _checks = overrides is null ? set : overrides.Apply(set);
     }
 
@@ -432,6 +435,19 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             || Services.GetService<Layers.ReviewLayerResolver>() is not { } resolver)
             return _bundles = [];
         return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct);
+    }
+
+    /// <summary>
+    /// GitHub #176: records one prompt as the run resolved it (its sections' provenance and what each anchored patch did) on the run's
+    /// stamp, in place of that prompt's earlier entry. A run with no stamp (no bundle configured) has no patches and records nothing.
+    /// </summary>
+    internal void RecordPrompt(Layers.ReviewPromptStampEntry entry)
+    {
+        if (Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { } stamp)
+            return;
+        var json = stamp.WithPrompt(entry).ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
     }
 
     private StrongBox<ReviewRunOverrides?>? _overrides;

@@ -2256,7 +2256,8 @@ today:
 | The decision prompt for `claude-cli` | `server/Infrastructure/Review/ClaudeCliModels.cs` |
 
 So you tune a review through checks: what to look for (`@model` sections) and when it applies
-(`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
+(`triggers` and the selector). GitHub #176: the reviewer's brief is built from named sections a layer bundle can patch
+(see "Anchored prompt patches"). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
 ### Reviewer instructions: layers and precedence (GitHub #72, #119, #154)
@@ -2316,7 +2317,8 @@ the head's), with its `policyPaths`; then the run's own and an eval variant's ov
   models.yaml         # reviewer routing in the shape of Review:Reviewers: categories, paths, chainFallback
   checks/             # new checks, or checks that replace one below by id
   checks.patch.yaml   # disable inherited checks, or change some of their fields
-  prompts/            # reviewer.md (appended to the reviewer instructions)
+  prompts/            # reviewer.md (appended to the reviewer instructions), <name>.tpl state templates,
+                      # *.patch.md anchored patches (GitHub #176)
   facets/<name>/      # optional nested facet bundles
   sources.lock        # written by Antiphon (the re-merge proposal), never by hand
 ```
@@ -2415,7 +2417,8 @@ reaches that team's repos only, after the instance's layers.
     SEED-0001: { severity: minor, requiresHuman: true, status: shadow, model: { tier: deep }, triggers: { globs: ["src/**"] } }
   ```
 - **Prompts**: each bundle's `prompts/reviewer.md` joins the reviewer instructions after the instance's layers and
-  before the repo's own file. Anchored patches of a section (`*.patch.md`) are GitHub #176.
+  before the repo's own file. A bundle's `prompts/<name>.tpl` replaces the state template below it whole, and its
+  `prompts/*.patch.md` change one named section of a prompt below it: see "Anchored prompt patches" below.
 - **Models**: each bundle's `models.yaml` lies over `Review:Reviewers` by key, in layer order, under a run's or eval
   variant's own routes. A bundle whose routes name an unknown tier or an unsafe profile is left out with a warning.
 
@@ -2438,6 +2441,61 @@ hash over them all. The intake step's summary says the same in one line (`Layers
 (3 of 3 production files match languages csharp); not k8s (0 of 3 production files match globs ...)`). The run's later steps read its
 bundles again at the stamped commits (the repo bundle at the iteration's base SHA), so a run is reproducible. Checks
 from a bundle show their layer in the select summary (`1 from org org@<sha12>`).
+
+**Anchored prompt patches (GitHub #176).** A layer changes part of an upstream prompt with a small patch instead of a
+full copy, so the rest keeps following upstream. Upstream prompts carry named **anchors**: a line
+`<!-- @section: do-not-flag -->` in markdown, or `{{!-- @section: do-not-flag --}}` in a state template. A section runs to
+the next anchor or to `<!-- @end -->`. Anchors are ids, not headings, so they survive rewording, and they are never
+rendered: a prompt with anchors and no patch reads exactly as the same text without them. The prompts you can patch:
+
+| Prompt (`patches:`) | Anchors |
+|---|---|
+| `reviewer-brief` | The built-in reviewer brief: `task` (locked), `read-only`, `how-to-review`, `do-not-flag` and `severity-rubric` (empty: places to add your own), `answer-format` (locked) |
+| `reviewer` (or `reviewer-instructions`) | The anchors in the reviewer instructions' layers (the instance file, `RepoReviewerInstructions` files, the bundles' `prompts/reviewer.md`, the repo's): the latest layer that defines the anchor |
+| `check:<id>` | A check's `# @model: Prompt` style headings (`prompt`, `selector`, `examples`, ...: the name in lower case, words joined by `-`) and any anchor lines in it |
+| `template:<name>` | The anchors in the state template (`packs`, `select`, `verify`, ...) as the layers below resolved it |
+
+A patch is a file in any layer's `prompts/` folder ending `.patch.md` (the repo's `.antiphon/review/prompts/` too):
+
+```markdown
+---
+patches: reviewer        # or reviewer-brief, check:<id>, template:<name>
+---
+@append do-not-flag
+- Generated client code under `**/Generated/**`.
+
+@replace severity-rubric
+Blocker only for data loss or a security boundary crossed.
+
+@remove legacy-hints
+```
+
+`append`, `prepend` and `replace` take the text below them; `remove` takes none. For a prompt without anchors,
+`extends: <prompt>` (in place of `patches:`) adds the file's whole body at the end. Patches apply in layer order (org,
+team, facets, repo), each after its own layer's text; a whole copy still replaces what is below it (a layer's
+`prompts/<name>.tpl` template, or a check with the same id), and patches above it then no longer apply to it.
+
+A patch applies whole or not at all. An anchor that is missing (the upstream removed or renamed it) is a **conflict**,
+never ignored: the prompt stays as it was resolved before that patch (the last good prompt), later patches of the same
+prompt are not applied, and the run is flagged: its stamp lists the conflict in `promptConflicts`, and the packs step's
+summary says `Prompt patch conflicts (the run uses the last good prompt): ...`. A patch file that does not read (no front
+matter, an unknown prompt, `@remove` with text) is reported the same way.
+
+**Guards.** A layer can lock anchors in its `layer.yaml` (`guards: { lockAnchors: [severity-rubric,
+"reviewer-brief#do-not-flag"] }`): the layers below it may append or prepend to a locked anchor but not replace or remove
+it (that is a conflict). `Review:Layers:LockAnchors` locks anchors for every bundle; the brief's `task` and
+`answer-format` are always locked.
+
+**Provenance and drift.** The run's stamp (`GET /api/review-runs/{id}` `configBundles.prompts`) records, for each patched
+prompt, every anchored or patched section with the layer that wrote it and the layers that patched it (`append by team
+acme/payments@<sha12>`), and every patch operation: its anchor, the layer that wrote the anchored section, the hash of
+that section as written (`anchorHash`) and the outcome (`applied`, `conflict`, `skipped`, `invalid`). In the pack
+artifact's spans the reviewer instructions' anchored sections are named the same way (`policy#do-not-flag org
+org@<sha12>; append by team acme/payments@<sha12>`). When Antiphon re-merges a layer onto a moved parent, it writes the
+hash of each anchor the layer's patches name into the layer's `sources.lock` (`anchors: { "reviewer#do-not-flag":
+<sha256> }`); a run compares it with the section it patched (`lockedHash`, `drifted`), so the upstream rewording another
+section is not drift for the patch, while a change to the patched section is (`drifted: true`) and a removed anchor is a
+conflict. Drift states and what a run does about drift are GitHub #177.
 
 **Upstream moves and the agent re-merge.** A team (or org) bundle records the parent it overrides and the commit it was
 written against: `sources.lock` `parents: { org: { repo, path, ref, sha } }`, else `layer.yaml` `pins`. With

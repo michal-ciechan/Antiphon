@@ -140,11 +140,18 @@ public static class ReviewLayerReMerge
         {
             [layer.Parent] = new(layer.Source.Repo, layer.Source.Path, layer.Source.Ref, from),
         };
-        var files = new SortedDictionary<string, string>(proposal.Files.Where(f => ReviewBundleLayout.InLayout(f.Key) && f.Key != ReviewBundleLayout.LockFile)
-            .ToDictionary(f => f.Key, f => f.Value), StringComparer.Ordinal)
+        var changed = proposal.Files.Where(f => ReviewBundleLayout.InLayout(f.Key) && f.Key != ReviewBundleLayout.LockFile)
+            .ToDictionary(f => f.Key, f => f.Value);
+        // GitHub #176 point 5: the lock records, per anchor the layer's patches name, the hash of that section in the new parent, so
+        // a later upstream change to another section is not drift for the patch.
+        var merged = new Dictionary<string, string>(ours, StringComparer.Ordinal);
+        foreach (var (path, text) in changed)
+            merged[path] = text;
+        var anchors = ReviewPromptLockHashes.Of(merged, theirs);
+        var files = new SortedDictionary<string, string>(changed, StringComparer.Ordinal)
         {
             [ReviewBundleLayout.LockFile] = ReviewBundleLock.Write(parents, layer.Parent, from, to, "agent", proposal.Model, proposal.Confidence,
-                auto ? "auto" : "pending"),
+                auto ? "auto" : "pending", anchors),
         };
         var gate = auto ? AutoApproved : HumanGate;
         var reason = auto
@@ -194,7 +201,8 @@ public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions)
         upstream. Do a three-way merge: "base" is the parent at the commit the layer was written against, "theirs" is the parent at the
         new commit, "ours" is the layer's own files. Keep every intent of the layer's overrides; carry them onto the new parent: keep
         check ids, patch only checks that still exist, keep workflow overlay anchors (node ids, edges) that still exist, and adapt
-        overrides whose anchor was renamed upstream. Never copy parent files into the layer unless the layer already copied them.
+        overrides whose anchor was renamed upstream (anchored prompt patches, prompts/*.patch.md, name section anchors such as
+        <!-- @section: do-not-flag -->: point them at the renamed anchor). Never copy parent files into the layer unless the layer already copied them.
         Answer with one JSON object only, no prose and no code fence:
         {"files": {"<path in the layer>": "<full new text>", ...}, "confidence": <0..1>, "conflicts": ["<an override you could not carry, and why>", ...], "summary": "<what changed upstream and what you did>"}
         List in files only the layer files that change. A conflict is an override whose anchor is gone or whose meaning the upstream

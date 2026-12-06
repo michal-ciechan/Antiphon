@@ -6,7 +6,11 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Review.Checks;
 
 /// <summary>The checks a run selects from, where they came from, and the files that did not parse.</summary>
-public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string Sources, IReadOnlyList<string> Problems);
+public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string Sources, IReadOnlyList<string> Problems)
+{
+    /// <summary>GitHub #176: each check the layers patched by anchor, as resolved (provenance and patch records); empty for none.</summary>
+    public IReadOnlyList<Layers.ReviewPromptStampEntry> Prompts { get; init; } = [];
+}
 
 /// <summary>
 /// Loads the check catalogue (design 9, 10): the instance folder (<c>Review:InstanceChecksPath</c>),
@@ -53,15 +57,19 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             : [];
         // GitHub #174: each layer bundle's checks (new or replacing by id) and checks.patch.yaml, between the instance and the repo;
         // the repo bundle's patch applies last, over the repo's own checks.
-        var bundleLayers = BundleLayers(bundles ?? [], problems);
-        var repoPatch = bundles?.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo) is { } repoBundle
+        // GitHub #176: and each bundle's anchored patches of a check's text (check:<id>), after that layer's checks and patch file.
+        var prompts = bundles is { Count: > 0 } ? Layers.ReviewPromptPatchSet.From(bundles, settings.Value.Layers?.LockAnchors) : null;
+        var bundleLayers = BundleLayers(bundles ?? [], problems, prompts);
+        var repoBundle = bundles?.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo);
+        var repoPatch = repoBundle is not null
             ? Layers.ReviewChecksPatch.Parse(repoBundle.File(Layers.ReviewBundleLayout.ChecksPatchFile), repoBundle.Label, problems)
             : null;
         var includeSeeds = settings.Value.IncludeSeeds;
         var seeds = includeSeeds || instance.Count + repo.Count + external.Count + bundleLayers.Sum(l => l.Checks.Count) == 0 ? LoadSeeds(problems) : [];
-        var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null
+        var checkPatches = prompts is not null && prompts.CheckTargets().Count > 0 ? new CheckPromptPatcher(prompts, repoBundle?.Label) : null;
+        var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null && checkPatches is null
             ? Layer(seeds, external, instance, repo)
-            : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems);
+            : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems, checkPatches);
         if (configEvents is { Enabled: true })
         {
             var target = binding.Target;
@@ -77,7 +85,10 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
                     review.TrustContext, review.RepoTrustContext, review.Sources },
                 new { sections = new[] { "Review", "Review:Policy" } }, ct);
         }
-        return new ReviewCheckSet(WithProvenance(checks, configured, effective, watcher?.Status), sources, problems);
+        return new ReviewCheckSet(WithProvenance(checks, configured, effective, watcher?.Status), sources, problems)
+        {
+            Prompts = checkPatches?.Entries() ?? [],
+        };
     }
 
     /// <summary>
@@ -137,7 +148,8 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     internal sealed record BundleCheckLayer(string Label, IReadOnlyList<ReviewCheck> Checks, Layers.ReviewChecksPatch? Patch);
 
     /// <summary>GitHub #174: the org, team and facet bundles' checks (source <c>layer:&lt;label&gt;:&lt;path&gt;</c>) and patches, in layer order.</summary>
-    internal List<BundleCheckLayer> BundleLayers(IReadOnlyList<Layers.ReviewBundle> bundles, List<string> problems)
+    internal List<BundleCheckLayer> BundleLayers(IReadOnlyList<Layers.ReviewBundle> bundles, List<string> problems,
+        Layers.ReviewPromptPatchSet? prompts = null)
     {
         var layers = new List<BundleCheckLayer>();
         foreach (var bundle in bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo))
@@ -150,11 +162,89 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             }
 
             var patch = Layers.ReviewChecksPatch.Parse(bundle.File(Layers.ReviewBundleLayout.ChecksPatchFile), bundle.Label, problems);
-            if (checks.Count > 0 || patch is not null)
+            // GitHub #176: a layer whose only change to the checks is an anchored patch of a check's text keeps its place too.
+            var patchesChecks = prompts?.Patches.Any(p => p.Layer == bundle.Label
+                && p.Target.StartsWith(Layers.ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)) == true;
+            if (checks.Count > 0 || patch is not null || patchesChecks)
                 layers.Add(new BundleCheckLayer(bundle.Label, checks, patch));
         }
 
         return layers;
+    }
+
+    /// <summary>
+    /// GitHub #176: applies the layers' anchored patches of check texts (<c>check:&lt;id&gt;</c>) as the catalogue layers the checks: a
+    /// layer's patches apply to the check as the layers up to it left it (a check a later layer replaces whole is patched from its new
+    /// text); the patched text is parsed again, and the check records the patch in <see cref="ReviewCheck.PatchedBy"/>. A patch of a
+    /// check no layer defines, or with a missing or locked anchor, is a conflict: the check keeps the text resolved before it.
+    /// </summary>
+    internal sealed class CheckPromptPatcher(Layers.ReviewPromptPatchSet set, string? repoLabel)
+    {
+        private readonly Dictionary<string, (Layers.ReviewPromptResolution Resolution, string? Text)> _targets = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _layers = new(StringComparer.Ordinal);
+
+        public string? RepoLabel => repoLabel;
+
+        public void ApplyLayer(string? label, Dictionary<string, ReviewCheck> byId)
+        {
+            if (label is null || !_layers.Add(label))
+                return;
+            foreach (var patch in set.Patches.Where(p => p.Layer == label && p.Target.StartsWith(Layers.ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)))
+            {
+                var id = patch.Target[Layers.ReviewPromptTargets.CheckPrefix.Length..];
+                if (!_targets.TryGetValue(patch.Target, out var state))
+                    state = (new Layers.ReviewPromptResolution(patch.Target, set), null);
+                var resolution = state.Resolution;
+                if (!byId.TryGetValue(id, out var check) || check.Text is null)
+                {
+                    if (resolution.Conflicted || patch.Problem is not null)
+                        resolution.Apply(patch);
+                    else
+                        resolution.Refuse(patch, $"check '{id}' is not defined by this layer or one below it.");
+                    _targets[patch.Target] = state;
+                    continue;
+                }
+
+                if (!string.Equals(state.Text, check.Text, StringComparison.Ordinal))
+                    resolution.Replace(check.Layer, Layers.ReviewPromptAnchors.Parse(check.Text, check.Layer, Layers.ReviewPromptAnchors.CheckHeading));
+                var before = resolution.Records.Count;
+                resolution.Apply(patch);
+                var text = check.Text;
+                if (resolution.Records.Skip(before).Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied))
+                {
+                    var patched = resolution.Documents[0].Doc.RenderMarked();
+                    if (ReviewCheckParser.Parse(patched, check.Source, check.Category).Check is { } reparsed)
+                    {
+                        var what = patch.Extends ? "extends" : string.Join(", ", patch.Ops.Select(o => $"{o.Op} {o.Anchor}"));
+                        byId[check.Id] = check with
+                        {
+                            Sections = reparsed.Sections,
+                            PromptHash = reparsed.PromptHash,
+                            Text = patched,
+                            PatchedBy = [.. check.PatchedBy ?? [], $"prompt patched by {patch.Layer} ({what})"],
+                        };
+                        text = patched;
+                    }
+                    else
+                    {
+                        resolution.Refuse(patch, $"the patched check '{id}' no longer parses; it keeps the text resolved before this patch.");
+                    }
+                }
+
+                _targets[patch.Target] = (resolution, text);
+            }
+        }
+
+        /// <summary>The layers whose check patches did not apply in their place (a layer the catalogue has no entry for), in layer order.</summary>
+        public void ApplyRemaining(Dictionary<string, ReviewCheck> byId)
+        {
+            foreach (var label in set.Patches.Where(p => p.Target.StartsWith(Layers.ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal))
+                         .OrderBy(p => p.LayerIndex).Select(p => p.Layer).Distinct(StringComparer.Ordinal).ToList())
+                ApplyLayer(label, byId);
+        }
+
+        public IReadOnlyList<Layers.ReviewPromptStampEntry> Entries() =>
+            _targets.Values.Select(t => t.Resolution.Entry()).OrderBy(e => e.Target, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>
@@ -164,7 +254,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     /// </summary>
     internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> external,
         IReadOnlyList<ReviewCheck> instance, IReadOnlyList<BundleCheckLayer> bundles, IReadOnlyList<ReviewCheck> repo, Layers.ReviewChecksPatch? repoPatch,
-        List<string> problems)
+        List<string> problems, CheckPromptPatcher? checkPatches = null)
     {
         var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
         foreach (var check in seeds.Concat(external).Concat(instance))
@@ -174,11 +264,18 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             foreach (var check in layer.Checks)
                 byId[check.Id] = check;
             layer.Patch?.Apply(byId, problems);
+            checkPatches?.ApplyLayer(layer.Label, byId);
         }
 
         foreach (var check in repo)
             byId[check.Id] = check;
         repoPatch?.Apply(byId, problems);
+        if (checkPatches is not null)
+        {
+            checkPatches.ApplyLayer(checkPatches.RepoLabel, byId);
+            checkPatches.ApplyRemaining(byId);
+            problems.AddRange(checkPatches.Entries().SelectMany(e => e.Conflicts()));
+        }
 
         var (checks, sources) = Layer([], [], byId.Values.ToList(), []);
         // Layer() above counts seed, instance, repo and source checks; bundle checks are counted per bundle here.

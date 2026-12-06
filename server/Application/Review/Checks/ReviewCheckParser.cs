@@ -27,6 +27,9 @@ public static partial class ReviewCheckParser
     {
         var errors = new List<string>();
         var warnings = new List<string>();
+        // GitHub #176: anchor markers (<!-- @section: id -->) name sections for the layers' patches and are never part of a prompt.
+        var original = text;
+        text = Layers.ReviewPromptAnchors.Strip(text);
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         if (lines.Length == 0 || lines[0].TrimEnd() != "---")
             return Fail($"{source}: a check starts with YAML front matter between '---' lines.");
@@ -136,6 +139,7 @@ public static partial class ReviewCheckParser
             string.Equals(Scalar(front, "group")?.Trim(), "own", StringComparison.OrdinalIgnoreCase))
         {
             Model = model,
+            Text = original,
         };
         return new ReviewCheckParseResult(check, errors, warnings);
 

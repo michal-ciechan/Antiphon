@@ -64,6 +64,13 @@ public sealed class ReviewLayerSettings
     /// <summary>A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person.</summary>
     public double MergeMinConfidence { get; set; } = 0.8;
 
+    /// <summary>
+    /// GitHub #176 point 6: anchors the instance locks for every layer bundle: a layer's anchored prompt patch may append or prepend to
+    /// them but not replace or remove them. Each entry is an anchor (<c>do-not-flag</c>, in every prompt) or <c>&lt;prompt&gt;#&lt;anchor&gt;</c>
+    /// (<c>reviewer#severity-rubric</c>). The reviewer brief's <c>task</c> and <c>answer-format</c> are always locked.
+    /// </summary>
+    public List<string> LockAnchors { get; set; } = [];
+
     public bool IsConfigured => Org is not null || Teams.Count > 0 || Facets is not null || RepoBundle;
 
     public string EffectiveMergeChain => string.IsNullOrWhiteSpace(MergeChain) ? DefaultMergeChain : MergeChain.Trim();
@@ -84,6 +91,13 @@ public sealed class ReviewLayerSettings
         {
             if (!IsFacetName(FacetOrder[i]))
                 problems.Add($"{SectionName}:FacetOrder:{i} ('{FacetOrder[i]}') is not a facet name (letters, digits, '-', '_' or '.').");
+        }
+
+        for (var i = 0; i < LockAnchors.Count; i++)
+        {
+            if (!IsLockAnchor(LockAnchors[i]))
+                problems.Add($"{SectionName}:LockAnchors:{i}: '{LockAnchors[i]}' is not an anchor ('anchor' or '<prompt>#anchor', the prompt "
+                    + "reviewer-brief, reviewer, check:<id> or template:<name>).");
         }
 
         for (var i = 0; i < RepoTeams.Count; i++)
@@ -116,6 +130,27 @@ public sealed class ReviewLayerSettings
             if (template is not null && (source.Path ?? "").IndexOf(template, StringComparison.Ordinal) < 0)
                 problems.Add($"{key}:Path '{source.Path}' needs '{template}' to name each bundle's folder.");
         }
+    }
+
+    /// <summary>
+    /// GitHub #176: a <see cref="LockAnchors"/> entry: an anchor id (letters, digits, <c>-</c>, <c>_</c>, <c>.</c>; starting with a letter
+    /// or digit), optionally after <c>&lt;prompt&gt;#</c> where the prompt is <c>reviewer-brief</c>, <c>reviewer</c>,
+    /// <c>reviewer-instructions</c>, <c>check:&lt;id&gt;</c> or <c>template:&lt;name&gt;</c>.
+    /// </summary>
+    public static bool IsLockAnchor(string? entry)
+    {
+        var text = (entry ?? "").Trim();
+        var hash = text.LastIndexOf('#');
+        var anchor = text[(hash + 1)..];
+        if (anchor is not { Length: > 0 and <= 64 } || !char.IsAsciiLetterOrDigit(anchor[0]) || !anchor.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+            return false;
+        if (hash < 0)
+            return true;
+        var prompt = text[..hash].Trim();
+        return prompt is "reviewer-brief" or "reviewer" or "reviewer-instructions"
+            || ((prompt.StartsWith("check:", StringComparison.OrdinalIgnoreCase) || prompt.StartsWith("template:", StringComparison.OrdinalIgnoreCase))
+                && prompt[(prompt.IndexOf(':') + 1)..].Trim() is { Length: > 0 and <= 128 } name
+                && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
     }
 
     /// <summary>GitHub #175: a facet's name: 1 to 64 letters, digits, <c>-</c>, <c>_</c> or <c>.</c> (a folder name under the facets source).</summary>
