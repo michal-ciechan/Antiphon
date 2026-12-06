@@ -167,7 +167,7 @@ public sealed partial class SessionMessageQueueService
     {
         if (_sessionProfile is null)
             return Ceilings;
-        return await _sessionProfile.ForSessionAsync(db, sessionId, ct);
+        return await _sessionProfile.ForSessionAsync(new SessionDeliveryProfileStore(db), sessionId, ct);
     }
 
     private static void ValidateMentionIdentity(SessionQueuedMessage existing, Guid sessionId, string? digest)

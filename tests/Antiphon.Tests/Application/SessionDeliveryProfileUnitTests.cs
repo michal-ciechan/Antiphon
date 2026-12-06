@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -16,18 +14,22 @@ using TUnit.Core.Exceptions;
 
 namespace Antiphon.Tests.Application;
 
-/// <summary>CARD-0161 B2 — per-session ceiling resolution.</summary>
+/// <summary>
+/// CARD-0161 B2 — per-session ceiling resolution, over an in-memory <see cref="ISessionDeliveryProfileStore"/>
+/// (CARD-1729 Phase 9; formerly SessionDeliveryProfileTests on PostgreSQL). Phase9SessionDeliveryProfileStoreTests covers
+/// the snapshot read.
+/// </summary>
 [Category("Unit")]
-public class SessionDeliveryProfileTests
+public class SessionDeliveryProfileUnitTests
 {
     [Test]
     public async Task PtyHost_snapshot_delegates_to_process_wide_pty_profile()
     {
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        var session = await SeedSessionAsync(db, SessionBackend.PtyHost);
+        var store = new Store();
+        var session = await SeedSessionAsync(store, SessionBackend.PtyHost);
         await using var owned = Build(advertiseHerdr: true);
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, session.Id, CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
 
         ceilings.Backend.ShouldBe(owned.Pty.Ceilings.Backend);
         ceilings.BriefInlineMaxBytes.ShouldBe(owned.Pty.Ceilings.BriefInlineMaxBytes);
@@ -36,11 +38,11 @@ public class SessionDeliveryProfileTests
     [Test]
     public async Task Herdr_snapshot_plus_runner_advertising_herdr_returns_herdr_set()
     {
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        var session = await SeedSessionAsync(db, SessionBackend.Herdr);
+        var store = new Store();
+        var session = await SeedSessionAsync(store, SessionBackend.Herdr);
         await using var owned = Build(advertiseHerdr: true);
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, session.Id, CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
 
         ceilings.Backend.ShouldBe(DeliveryBackend.HerdrPane);
         ceilings.SingleWriteMaxBytes.ShouldBe(86_400);
@@ -50,11 +52,11 @@ public class SessionDeliveryProfileTests
     [Test]
     public async Task Herdr_snapshot_but_runner_without_herdr_downgrades_to_inbox()
     {
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        var session = await SeedSessionAsync(db, SessionBackend.Herdr);
+        var store = new Store();
+        var session = await SeedSessionAsync(store, SessionBackend.Herdr);
         await using var owned = Build(advertiseHerdr: false);
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, session.Id, CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
 
         ceilings.Backend.ShouldBe(DeliveryBackend.InboxConhost);
         ceilings.SingleWriteMaxBytes.ShouldBe(1_024);
@@ -64,11 +66,11 @@ public class SessionDeliveryProfileTests
     [Test]
     public async Task Herdr_snapshot_with_unreachable_runner_uses_conservative_inbox()
     {
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        var session = await SeedSessionAsync(db, SessionBackend.Herdr);
+        var store = new Store();
+        var session = await SeedSessionAsync(store, SessionBackend.Herdr);
         await using var owned = Build(advertiseHerdr: null);
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, session.Id, CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
 
         ceilings.Backend.ShouldBe(DeliveryBackend.InboxConhost);
         ceilings.Reason.ShouldContain("no answer", Case.Insensitive);
@@ -78,7 +80,7 @@ public class SessionDeliveryProfileTests
     public async Task Phone_home_Grok_never_uses_local_modern_evidence()
     {
         RequireLocalModernConPty();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        var store = new Store();
         var session = new AgentSession
         {
             Id = Guid.NewGuid(),
@@ -96,11 +98,10 @@ public class SessionDeliveryProfileTests
             RunnerStoreId = Guid.NewGuid(),
             RunnerCwd = "/work",
         };
-        db.AgentSessions.Add(session);
-        await db.SaveChangesAsync();
+        store.Sessions.Add(session);
         await using var owned = Build(advertiseHerdr: true, backendOverride: "modern");
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, session.Id, CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
         var remoteSingleWriteMaxBytes = ceilings.SingleWriteMaxBytes;
         remoteSingleWriteMaxBytes.ShouldBe(1_024);
         ceilings.Backend.ShouldBe(DeliveryBackend.InboxConhost);
@@ -112,7 +113,7 @@ public class SessionDeliveryProfileTests
     public async Task Phone_home_Claude_keeps_the_inbox_ceiling_for_its_own_kind()
     {
         RequireLocalModernConPty();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        var store = new Store();
         var session = new AgentSession
         {
             Id = Guid.NewGuid(),
@@ -130,11 +131,10 @@ public class SessionDeliveryProfileTests
             RunnerStoreId = Guid.NewGuid(),
             RunnerCwd = "/work/worktrees/task-903bf8a7",
         };
-        db.AgentSessions.Add(session);
-        await db.SaveChangesAsync();
+        store.Sessions.Add(session);
         await using var owned = Build(advertiseHerdr: true, backendOverride: "modern");
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, session.Id, CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
 
         ceilings.Backend.ShouldBe(DeliveryBackend.InboxConhost);
         ceilings.SingleWriteMaxBytes.ShouldBe(1_024);
@@ -145,12 +145,29 @@ public class SessionDeliveryProfileTests
     [Test]
     public async Task Unknown_session_id_returns_pty_profile_answer()
     {
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        var store = new Store();
         await using var owned = Build(advertiseHerdr: true);
 
-        var ceilings = await owned.Profile.ForSessionAsync(db, Guid.NewGuid(), CancellationToken.None);
+        var ceilings = await owned.Profile.ForSessionAsync(store, Guid.NewGuid(), CancellationToken.None);
 
         ceilings.Backend.ShouldBe(owned.Pty.Ceilings.Backend);
+    }
+
+    [Test]
+    public async Task A_known_session_snapshot_is_read_once_and_an_unknown_one_every_time()
+    {
+        var store = new Store();
+        var session = await SeedSessionAsync(store, SessionBackend.PtyHost);
+        await using var owned = Build(advertiseHerdr: true);
+
+        await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
+        await owned.Profile.ForSessionAsync(store, session.Id, CancellationToken.None);
+        store.Reads.ShouldBe(1, "the backend snapshot is immutable, so it is cached");
+
+        var unknown = Guid.NewGuid();
+        await owned.Profile.ForSessionAsync(store, unknown, CancellationToken.None);
+        await owned.Profile.ForSessionAsync(store, unknown, CancellationToken.None);
+        store.Reads.ShouldBe(3, "a missing row is not cached");
     }
 
     /// <summary>CARD-0681: these cases prove the phone-home ceiling ignores THIS process's modern
@@ -163,7 +180,20 @@ public class SessionDeliveryProfileTests
             throw new SkipTestException("ConPTY only on Windows");
     }
 
-    private static async Task<AgentSession> SeedSessionAsync(AppDbContext db, SessionBackend backend)
+    private sealed class Store : ISessionDeliveryProfileStore
+    {
+        public List<AgentSession> Sessions { get; } = [];
+        public int Reads { get; private set; }
+
+        public Task<SessionDeliverySnapshot?> FindSnapshotAsync(Guid sessionId, CancellationToken ct)
+        {
+            Reads++;
+            return Task.FromResult(Sessions.Where(s => s.Id == sessionId)
+                .Select(s => new SessionDeliverySnapshot(s.SessionBackend, s.RunnerId, s.AgentKind)).FirstOrDefault());
+        }
+    }
+
+    private static Task<AgentSession> SeedSessionAsync(Store store, SessionBackend backend)
     {
         var session = new AgentSession
         {
@@ -179,9 +209,8 @@ public class SessionDeliveryProfileTests
             StartedAt = DateTime.UtcNow,
             LastSeenAt = DateTime.UtcNow,
         };
-        db.AgentSessions.Add(session);
-        await db.SaveChangesAsync();
-        return session;
+        store.Sessions.Add(session);
+        return Task.FromResult(session);
     }
 
     /// <param name="advertiseHerdr">true = lists herdr; false = answers without herdr; null = unreachable.</param>

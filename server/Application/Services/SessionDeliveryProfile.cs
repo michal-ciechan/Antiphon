@@ -2,9 +2,7 @@ using System.Collections.Concurrent;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -55,9 +53,9 @@ public sealed class SessionDeliveryProfile
     /// conservative set (loss-proof: over-spill / over-warn, never over-type).
     /// </summary>
     public async Task<PtyDeliveryCeilings> ForSessionAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionDeliveryProfileStore store, Guid sessionId, CancellationToken ct)
     {
-        var snapshot = await ResolveSnapshotAsync(db, sessionId, ct);
+        var snapshot = await ResolveSnapshotAsync(store, sessionId, ct);
         if (!string.IsNullOrWhiteSpace(snapshot.RunnerId))
         {
             // CARD-0490 / CARD-0649 / CARD-1224. Phone-home never borrows local ModernConPty
@@ -97,15 +95,12 @@ public sealed class SessionDeliveryProfile
     }
 
     private async Task<(SessionBackend Backend, string? RunnerId, AgentKind Kind)> ResolveSnapshotAsync(
-        AppDbContext db, Guid sessionId, CancellationToken ct)
+        ISessionDeliveryProfileStore store, Guid sessionId, CancellationToken ct)
     {
         if (_snapshotCache.TryGetValue(sessionId, out var cached))
             return cached;
 
-        var row = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new { s.SessionBackend, s.RunnerId, s.AgentKind })
-            .FirstOrDefaultAsync(ct);
+        var row = await store.FindSnapshotAsync(sessionId, ct);
 
         if (row is null)
             return (SessionBackend.PtyHost, null, AgentKind.ClaudeCode); // unknown id → today's pty behaviour

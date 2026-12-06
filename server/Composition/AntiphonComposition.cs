@@ -1063,6 +1063,7 @@ internal static class AntiphonComposition
         // (CARD-0037). Must be registered before anything that types into a terminal.
         builder.Services.AddSingleton<PtyDeliveryProfile>();
         // CARD-0161: per-session ceilings (herdr vs pty). Composes PtyDeliveryProfile.
+        builder.Services.AddScoped<ISessionDeliveryProfileStore, SessionDeliveryProfileStore>();
         builder.Services.AddSingleton<SessionDeliveryProfile>();
         builder.Services.AddSingleton<SessionMessageQueueService>();
         builder.Services.AddSingleton<IExpectationPromptSender, SessionQueueExpectationPromptSender>();
