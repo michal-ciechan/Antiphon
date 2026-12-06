@@ -89,6 +89,9 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #118: the run's model-call cache directive (<c>use</c>, <c>refresh</c>, <c>bypass</c>); null is <c>use</c>.</summary>
     public string? ModelCache { get; init; }
+
+    /// <summary>GitHub #157: the credential profile the run's model calls use; null is <c>Default</c>.</summary>
+    public string? CredentialProfile { get; init; }
 }
 
 public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, DateTime? StartedAt);
@@ -193,7 +196,25 @@ public sealed record NodeExecutionDto(
     /// when not recorded.
     /// </summary>
     public string? CostSource { get; init; }
+
+    /// <summary>GitHub #157: the credential profile this execution's model calls used; null is <c>Default</c>.</summary>
+    public string? CredentialProfile { get; init; }
 }
+
+/// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>
+public sealed record ReviewCredentialProfileDto(
+    string Name,
+    bool Configured,
+    IReadOnlyList<string> AllowedRepos,
+    decimal? SpendCapUsd,
+    int? SpendCapDays,
+    bool FallbackToDefault,
+    decimal CostUsd,
+    decimal WindowCostUsd,
+    long InputTokens,
+    long OutputTokens,
+    int Executions,
+    bool CapReached);
 
 /// <summary>
 /// GitHub #117: an approval step's rationale (why no person is needed, in business terms) and the facts it was built from.
@@ -405,7 +426,8 @@ public sealed record CreateReviewRunRequest(
     bool DryRun = false,
     Guid? WorkflowRevisionId = null,
     string? CliProfile = null,
-    string? ModelCache = null);
+    string? ModelCache = null,
+    string? CredentialProfile = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

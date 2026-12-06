@@ -44,7 +44,8 @@ public sealed class ReviewService(
     IReviewExtensionRegistry? extensions = null,
     ILogger<ReviewService>? logger = null,
     IOptions<ReviewTraceViewerSettings>? traceViewer = null,
-    ReviewTriggerSnapshot? triggerSnapshot = null)
+    ReviewTriggerSnapshot? triggerSnapshot = null,
+    IOptions<ReviewCredentialSettings>? credentials = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -143,9 +144,11 @@ public sealed class ReviewService(
     public Task<ReviewRunDetailDto> CreateRunAsync(CreateReviewRunRequest request, string trigger, string? steerPrompt, CancellationToken ct) =>
         CreateRunAsync(request, trigger, steerPrompt, repositoryKey: null, ct);
 
+    /// <param name="triggerSource">GitHub #157: <c>polling</c>, <c>kafka</c>, <c>comment</c> or <c>schedule</c> for a run a trigger
+    /// starts, whose <c>Review:Credentials:Triggers</c> profile applies when the request names none; null for a manual or eval run.</param>
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
         CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
-        CodeHostPullRequest? fresh = null)
+        CodeHostPullRequest? fresh = null, string? triggerSource = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -182,6 +185,9 @@ public sealed class ReviewService(
         }
 
         var repo = request.Repo.Trim();
+        // GitHub #157: the request's credential profile, else the trigger source's, the repo's or the instance's; a profile that
+        // is not configured, or not allowed for this repo, is refused before the run exists.
+        var credentialProfile = SelectCredentialProfile(credentials?.Value, policy.Value, request.CredentialProfile, triggerSource, repo);
         var restricted = !reads.HasInstanceScope(viewer);
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
@@ -242,6 +248,7 @@ public sealed class ReviewService(
             DryRun = dryRun,
             CliProfile = cliProfile,
             ModelCache = modelCache,
+            CredentialProfile = credentialProfile,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -282,6 +289,54 @@ public sealed class ReviewService(
         await PublishAsync(run.Id, ct);
         executor.Wake();
         return await GetRunAsync(run.Id, ct);
+    }
+
+    /// <summary>
+    /// GitHub #157: the credential profile a new run of <paramref name="repo"/> uses (null: <c>Default</c>), most specific first:
+    /// the request, the trigger source, the repo policy, the instance policy. Throws <see cref="ValidationException"/> for a
+    /// profile that is not configured or not allowed for the repo.
+    /// </summary>
+    public static string? SelectCredentialProfile(ReviewCredentialSettings? credentials, ReviewPolicySettings policy, string? requested,
+        string? triggerSource, string repo)
+    {
+        credentials ??= new ReviewCredentialSettings();
+        var effective = policy.ForRepo(repo);
+        var (name, source) = credentials.Select(requested, triggerSource, effective.Policy.CredentialProfile, effective.Source);
+        if (credentials.Problem(name, repo) is { } problem)
+            throw new ValidationException("credentialProfile", source == "run" ? problem : $"{problem} (chosen by {source})");
+        return name;
+    }
+
+    /// <summary>
+    /// GitHub #157: every credential profile (configured ones, <c>Default</c>, and any name still on recorded executions) with its
+    /// repos, cap and the cost of the node executions that ran under it. Instance-wide access only: profiles are admin configuration.
+    /// </summary>
+    public async Task<IReadOnlyList<ReviewCredentialProfileDto>> ListCredentialProfilesAsync(CancellationToken ct)
+    {
+        if (!reads.HasInstanceScope(viewer))
+            throw new ForbiddenException("Credential profiles need instance-wide review access.", "review_instance_scope_required");
+        var options = credentials?.Value ?? new ReviewCredentialSettings();
+        var rows = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => n.CostUsd != 0 || n.InputTokens != 0 || n.OutputTokens != 0)
+            .GroupBy(n => n.CredentialProfile)
+            .Select(g => new { Profile = g.Key, Cost = g.Sum(n => n.CostUsd), Input = g.Sum(n => n.InputTokens), Output = g.Sum(n => n.OutputTokens), Count = g.Count() })
+            .ToListAsync(ct);
+        var names = new List<string> { ReviewCredentialSettings.DefaultProfile };
+        names.AddRange(options.Profiles.Keys.Where(k => !ReviewCredentialScope.IsDefault(k)));
+        names.AddRange(rows.Select(r => r.Profile).OfType<string>().Where(p => !names.Contains(p, StringComparer.OrdinalIgnoreCase)));
+        var result = new List<ReviewCredentialProfileDto>();
+        foreach (var name in names)
+        {
+            var key = ReviewCredentialScope.IsDefault(name) ? null : name;
+            var row = rows.FirstOrDefault(r => string.Equals(r.Profile, key, StringComparison.OrdinalIgnoreCase));
+            var profile = options.Find(key ?? ReviewCredentialSettings.DefaultProfile);
+            var window = profile?.SpendCapUsd is null ? row?.Cost ?? 0m
+                : await ReviewCredentialSpendQuery.SpentAsync(db, key, profile.SpendCapDays, Now(), ct);
+            result.Add(new ReviewCredentialProfileDto(name, profile is not null || key is null, profile?.AllowedRepos ?? [], profile?.SpendCapUsd,
+                profile?.SpendCapDays, profile?.FallbackToDefault ?? false, row?.Cost ?? 0m, window, row?.Input ?? 0, row?.Output ?? 0,
+                row?.Count ?? 0, profile?.SpendCapUsd is { } cap && window >= cap));
+        }
+        return result;
     }
 
     private Task<Guid?> FindOpenRunAsync(string repositoryKey, int prNumber, CancellationToken ct) =>
@@ -2533,6 +2588,7 @@ public sealed class ReviewService(
         ActiveExecutions = activeExecutions,
         DryRun = run.DryRun,
         ModelCache = run.ModelCache,
+        CredentialProfile = run.CredentialProfile,
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         TriggerPolicyReason = run.TriggerPolicyReason,
@@ -2567,6 +2623,7 @@ public sealed class ReviewService(
             ActiveExecutions = summary.ActiveExecutions,
             DryRun = summary.DryRun,
             ModelCache = summary.ModelCache,
+            CredentialProfile = summary.CredentialProfile,
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,
@@ -2604,6 +2661,7 @@ public sealed class ReviewService(
         {
             CacheReason = CacheReason(n),
             CostSource = n.CostSource,
+            CredentialProfile = n.CredentialProfile,
         };
     }
 

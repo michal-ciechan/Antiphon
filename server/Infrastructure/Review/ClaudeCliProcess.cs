@@ -61,6 +61,10 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             throw new ClaudeCliException(ex.Message, ClaudeCliFailureKind.Refused);
         }
 
+        // GitHub #157: a credential profile past its spend cap launches nothing.
+        if (ReviewCredentialScope.Current?.Refusal is { } refusal)
+            throw new ClaudeCliException(refusal, ClaudeCliFailureKind.Refused);
+
         var command = settings.Value.Cli.CommandFor(profile);
         var started = Stopwatch.GetTimestamp();
         ReviewChildProcess.Outcome outcome;
@@ -69,7 +73,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         try
         {
             outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
-                request.Timeout, LaunchEnvironment(adapter, request), ct,
+                request.Timeout, LaunchEnvironment(adapter, request, ReviewCredentialEnvironment.ForCurrent(profile)), ct,
                 native is null ? request.CaptureEventLineAsync : CaptureEventAsync);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
@@ -113,11 +117,17 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
     /// the profile adapter's own (so the nesting markers are always removed). Without request variables this is the
     /// adapter's environment itself, so a launch without trace propagation is unchanged.
     /// </summary>
-    public static IReadOnlyDictionary<string, string?> LaunchEnvironment(ICliProfileAdapter adapter, ClaudeCliRequest request)
+    /// <param name="credential">GitHub #157: the step's credential profile variables (<see cref="ReviewCredentialEnvironment"/>), over
+    /// the request's; empty or null keeps the launch exactly as before. Never logged.</param>
+    public static IReadOnlyDictionary<string, string?> LaunchEnvironment(ICliProfileAdapter adapter, ClaudeCliRequest request,
+        IReadOnlyDictionary<string, string>? credential = null)
     {
-        if (request.LaunchEnvironment is not { Count: > 0 } extra)
+        var extra = request.LaunchEnvironment ?? new Dictionary<string, string?>();
+        if (extra.Count == 0 && credential is not { Count: > 0 })
             return adapter.Environment;
         var merged = new Dictionary<string, string?>(extra, StringComparer.Ordinal);
+        foreach (var (name, value) in credential ?? new Dictionary<string, string>())
+            merged[name] = value;
         foreach (var (name, value) in adapter.Environment)
             merged[name] = value;
         return merged;

@@ -108,7 +108,7 @@ public sealed partial class ReviewPoller
         if (outcome.Result == ReviewTriggerResult.StartRun)
         {
             var run = await WithClaimedServiceAsync(pollingStore, comment.AuthorLogin, service => service.CreateRunAsync(
-                new CreateReviewRunRequest(repo.Host, repo.Repo, pr.Number), "opened", null, id, ct, fresh: fresh), ct);
+                new CreateReviewRunRequest(repo.Host, repo.Repo, pr.Number), "opened", null, id, ct, fresh: fresh, triggerSource: "comment"), ct);
             await RecordDecisionAsync(decisions, repo, id, pr, evaluate, outcome, ct);
             return (reply + " Review started.", run.Id);
         }

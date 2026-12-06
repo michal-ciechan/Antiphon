@@ -40,6 +40,23 @@ public sealed class DelegationReviewAgentRunner(
 
     public const string NoProjectPrefix = "No Antiphon project maps";
 
+    /// <summary>GitHub #157: the key a credential profile's <c>Providers</c> entry uses for delegated reviewers.</summary>
+    public const string CredentialProvider = "delegation";
+
+    /// <summary>GitHub #157: why the current credential profile cannot start a delegated reviewer, or null.</summary>
+    public static string? CredentialProblem()
+    {
+        if (ReviewCredentialScope.Current is not { } scope)
+            return null;
+        if (scope.Refusal is { } refusal)
+            return refusal;
+        var credential = scope.For(CredentialProvider);
+        return credential.ApiKey is not null && string.IsNullOrWhiteSpace(credential.SecretRef)
+            ? $"credential profile '{scope.Profile}' names its key by ApiKeyConfigKey only; a delegated reviewer's launch overlay carries a key "
+                + "by stored key name, so set SecretRef (Review:Credentials:Profiles:<name>:SecretRef, or its Providers:delegation entry)."
+            : null;
+    }
+
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         if (request.Handle is { Length: > 0 } handle)
@@ -52,6 +69,10 @@ public sealed class DelegationReviewAgentRunner(
             return ReviewAgentResult.Pending(expectedTaskId.ToString("D"));
 
         var options = settings.Value;
+        // GitHub #157: a credential profile past its spend cap starts no reviewer; one whose key the overlay cannot carry by name
+        // (no SecretRef) is refused rather than run on the seat's own budget.
+        if (CredentialProblem() is { } credentialProblem)
+            throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} was not started: {credentialProblem}");
         var (project, repoPath) = await ResolveProjectAsync(request, options, ct);
         await tasks.EnsureHeadAsync(repoPath, request.Host, request.PrNumber, request.HeadSha, ct);
         var rendered = FormatBrief(request, options, inlineLimit: null, hasCheckout: true);
@@ -113,6 +134,18 @@ public sealed class DelegationReviewAgentRunner(
             launchEnv ??= new Dictionary<string, string>();
             foreach (var (name, value) in trace)
                 launchEnv[name] = value;
+        }
+
+        // GitHub #157: the step's credential profile, as a {{key:NAME}} placeholder the launch resolves; the value is never stored.
+        if (ReviewCredentialScope.Current is { } credentials)
+        {
+            var credential = credentials.For(CredentialProvider);
+            foreach (var (name, value) in ReviewCredentialEnvironment.For(kind == AgentKind.Codex ? ReviewCliProfiles.CodexName : ReviewCliProfiles.ClaudeCodeName,
+                credential, credentials.HeadersFor(CredentialProvider), placeholder: true))
+            {
+                launchEnv ??= new Dictionary<string, string>();
+                launchEnv[name] = value;
+            }
         }
         return new CreateAgentTaskRequest(
             Goal: brief,

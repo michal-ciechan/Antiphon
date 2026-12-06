@@ -196,8 +196,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // GitHub #152: a Review:Providers price row overrides the CLI's own figure (wrong for a gateway model the CLI does
                 // not know, absent for Codex); the usage records which one it is.
                 var cost = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, answer, options.Cli.PriceMultiplier);
+                // GitHub #157: a credential profile's key makes the call metered, whatever the server's own environment says.
+                var credentialEnvironment = ReviewCredentialEnvironment.ForCurrent(profile);
+                var basis = ClaudeCliCostBasis.Resolve(options.Cli.CostBasis,
+                    name => credentialEnvironment.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name));
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
-                    answer.OutputTokens, cost.CostUsd, ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion,
+                    answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
                     cost.Source), null);
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
                     request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, cost.CostUsd, cost.Source,

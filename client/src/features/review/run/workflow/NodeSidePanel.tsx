@@ -127,6 +127,12 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
             {costSource.label}
           </Text>
         )}
+        {e.credentialProfile && (
+          <Text size="xs" ff="monospace" c="dimmed" title="The credential profile whose key paid for these calls (GitHub #157)"
+            data-testid={`credential-profile-${e.id}`}>
+            {`key ${e.credentialProfile}`}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" c="dimmed">

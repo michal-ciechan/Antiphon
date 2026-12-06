@@ -262,6 +262,12 @@ public sealed class ReviewPolicySettings
     public string CostLayout { get; set; } = "compact";
 
     /// <summary>
+    /// GitHub #157: the credential profile (<c>Review:Credentials:Profiles</c>) this instance's runs use when neither the run
+    /// nor its trigger source names one; null is <c>Default</c> (each provider's own key). A repo entry can set its own.
+    /// </summary>
+    public string? CredentialProfile { get; set; }
+
+    /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty
@@ -307,6 +313,7 @@ public sealed class ReviewPolicySettings
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
+        policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -420,6 +427,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }
+
+    /// <summary>GitHub #157: this repo's credential profile (see the instance <c>CredentialProfile</c>).</summary>
+    public string? CredentialProfile { get; set; }
 }
 
 /// <summary>

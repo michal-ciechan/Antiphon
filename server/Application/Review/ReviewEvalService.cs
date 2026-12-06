@@ -11,7 +11,10 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary><see cref="ModelCache"/> (GitHub #118): every case run's cache directive, <c>use</c> (default), <c>refresh</c> or <c>bypass</c>.</summary>
-public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null);
+/// <param name="CredentialProfile">GitHub #157: the credential profile every case's run uses (<c>Review:Credentials:Profiles</c>);
+/// null leaves each case to its repo or instance policy.</param>
+public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null,
+    string? CredentialProfile = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId);
 
@@ -38,7 +41,8 @@ public sealed class ReviewEvalService(
     IReviewStore store,
     IOptions<ReviewSettings> settings,
     IReviewArtifactStore? artifacts = null,
-    IOptions<ReviewArtifactSettings>? artifactSettings = null)
+    IOptions<ReviewArtifactSettings>? artifactSettings = null,
+    IOptions<ReviewCredentialSettings>? credentials = null)
 {
     private string Root
     {
@@ -76,6 +80,10 @@ public sealed class ReviewEvalService(
         {
             if (ReviewCliProfiles.Problem($"Case '{c.Name}' cliProfile", c.CliProfile) is { } problem)
                 throw new ValidationException("cliProfile", problem);
+            // GitHub #157: the suite's credential profile must be allowed for every case's repo before any run is created.
+            if (!string.IsNullOrWhiteSpace(request.CredentialProfile)
+                && (credentials?.Value ?? new ReviewCredentialSettings()).Problem(request.CredentialProfile, c.Repo) is { } credentialProblem)
+                throw new ValidationException("credentialProfile", $"Case '{c.Name}': {credentialProblem}");
         }
 
         // GitHub #118: refuse an unknown cache directive before any case's run is created.
@@ -104,7 +112,7 @@ public sealed class ReviewEvalService(
         {
             var run = await reviews.CreateRunAsync(
                 new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
-                    CliProfile: c.CliProfile, ModelCache: modelCache),
+                    CliProfile: c.CliProfile, ModelCache: modelCache, CredentialProfile: request.CredentialProfile),
                 ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate);
             started.Add(new(c.Name, run.Id));
         }

@@ -44,6 +44,26 @@ public static class ReviewChainRegistration
                 s.ApplyDefaultChain();
             });
 
+        // GitHub #157: credential profiles name their key by configuration key (or a stored key's name) only; the value
+        // is resolved here and never reaches a log.
+        services.AddOptions<ReviewCredentialSettings>()
+            .Bind(configuration.GetSection(ReviewCredentialSettings.SectionName))
+            .PostConfigure(s =>
+            {
+                foreach (var profile in s.Profiles.Values)
+                {
+                    foreach (var endpoint in profile.Providers.Values.Prepend(profile))
+                    {
+                        if (string.IsNullOrEmpty(endpoint.ApiKey) && !string.IsNullOrWhiteSpace(endpoint.ApiKeyConfigKey))
+                            endpoint.ApiKey = configuration[endpoint.ApiKeyConfigKey];
+                    }
+                }
+            })
+            .Validate(s => s.Problems().Count == 0,
+                "Review:Credentials is not valid: SpendCapUsd 0 or more, SpendCapDays 1 or more, ApiKeyConfigKey or SecretRef (not both), "
+                + "and Triggers keyed by polling, kafka, comment or schedule naming configured profiles.")
+            .ValidateOnStart();
+
         // GitHub #120: a claude-cli provider's CliProfile must be a built-in profile that can run read-only.
         services.AddSingleton<IValidateOptions<ReviewDecisionSettings>, ReviewDecisionCliProfileValidator>();
         services.AddSingleton<IValidateOptions<ReviewCompletionSettings>, ReviewCompletionCliProfileValidator>();

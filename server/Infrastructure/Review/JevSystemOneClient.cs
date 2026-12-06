@@ -32,9 +32,14 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
     {
         if (!settings.Value.Providers.TryGetValue(options.ProviderId, out var provider))
             throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' is not configured.");
-        var endpoint = Endpoint(provider)
+        // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them; past its
+        // spend cap the call is refused before anything is sent.
+        var credential = ReviewCredentialHttp.For(options.ProviderId, provider.ApiKey, provider.BaseUrl);
+        if (credential.Refusal is { } refusal)
+            throw new DecisionProviderException(DecisionFailureKind.Rejected, refusal) { PublicDiagnostic = refusal };
+        var endpoint = Endpoint(provider.Dialect, credential.BaseUrl)
             ?? throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' has no base URL.");
-        var apiKey = provider.ApiKey;
+        var apiKey = credential.ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' has no API key.");
         var model = options.Model ?? provider.Model
@@ -51,6 +56,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         {
             Content = new StringContent(requestBody, Encoding.UTF8, "application/json"),
         };
+        ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
         // With ResponseHeadersRead, the client's timeout only covers the headers. Keep the
@@ -146,10 +152,10 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         _ => "score",
     };
 
-    private static Uri? Endpoint(ReviewDecisionProvider provider)
+    private static Uri? Endpoint(string providerDialect, string? baseUrl)
     {
-        var dialect = provider.Dialect.ToLowerInvariant();
-        var root = provider.BaseUrl?.TrimEnd('/');
+        var dialect = providerDialect.ToLowerInvariant();
+        var root = baseUrl?.TrimEnd('/');
         var path = dialect switch
         {
             JevDialects.TypeSafeNative => (root ?? "https://api.typesafe.ai") + "/v1/systemone",

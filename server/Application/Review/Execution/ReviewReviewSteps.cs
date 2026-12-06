@@ -1112,6 +1112,8 @@ public static class ReviewReviewSteps
         child.Status = status;
         child.Summary = summary;
         child.CompletedAt = walk.Now();
+        // GitHub #157: a reviewer records the credential profile its fan-out step ran under.
+        child.CredentialProfile ??= ReviewCredentialScope.Current?.AttributedProfile;
         if (output is not null)
             child.OutputJson = ReviewWalk.ToJson(output);
     }
@@ -1123,6 +1125,7 @@ public static class ReviewReviewSteps
         child.Provider = usage.Provider;
         child.Model = usage.Model;
         child.Transport = usage.Transport;
+        child.CredentialProfile ??= ReviewCredentialScope.Current?.AttributedProfile;
         child.InputTokens += usage.InputTokens;
         child.OutputTokens += usage.OutputTokens;
         child.CostUsd += usage.CostUsd;

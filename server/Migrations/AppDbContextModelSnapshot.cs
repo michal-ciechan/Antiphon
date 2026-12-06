@@ -8704,6 +8704,10 @@ namespace Antiphon.Server.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
 
+                    b.Property<string>("CredentialProfile")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<long>("InputTokens")
                         .HasColumnType("bigint");
 
@@ -8771,6 +8775,8 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("text[]");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CredentialProfile", "CompletedAt");
 
                     b.HasIndex("RunId", "Iteration");
 
@@ -8899,6 +8905,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<decimal>("CostUsd")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
+
+                    b.Property<string>("CredentialProfile")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<bool>("DryRun")
                         .HasColumnType("boolean");

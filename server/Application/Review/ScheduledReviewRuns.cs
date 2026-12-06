@@ -30,7 +30,7 @@ public sealed class ScheduledReviewRuns(IServiceScopeFactory scopes, AppDbContex
         var run = await service.CreateRunAsync(
             new CreateReviewRunRequest(request.Host, request.Repo, request.PrNumber, request.BaseSha, request.HeadSha,
                 DryRun: request.DryRun, WorkflowRevisionId: request.WorkflowRevisionId),
-            trigger, null, ct);
+            trigger, null, repositoryKey: null, ct, triggerSource: "schedule");
         return run.Id;
     }
 

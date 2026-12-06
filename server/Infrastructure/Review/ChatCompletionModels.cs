@@ -28,9 +28,11 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
         CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false)
     {
-        if (string.IsNullOrWhiteSpace(provider.BaseUrl))
+        // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them.
+        var credential = CompletionHttp.Credential(options.ProviderId, provider);
+        if (string.IsNullOrWhiteSpace(credential.BaseUrl))
             throw CompletionHttp.NotConfigured(options.ProviderId, "has no base URL");
-        if (string.IsNullOrWhiteSpace(provider.ApiKey))
+        if (string.IsNullOrWhiteSpace(credential.ApiKey))
             throw CompletionHttp.NotConfigured(options.ProviderId, "has no API key");
         var model = options.Model ?? provider.Model;
         if (string.IsNullOrWhiteSpace(model))
@@ -48,11 +50,12 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         if (requestLogprobs)
             body["logprobs"] = true;
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, ChatEndpoint(provider.BaseUrl))
+        using var message = new HttpRequestMessage(HttpMethod.Post, ChatEndpoint(credential.BaseUrl))
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", provider.ApiKey);
+        ReviewCredentialHttp.AddHeaders(message, credential.Headers);
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.ApiKey);
 
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
         using (response)
@@ -142,7 +145,9 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
         CompletionOptions options, string instructions, string userMessage, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(provider.ApiKey))
+        // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them.
+        var credential = CompletionHttp.Credential(options.ProviderId, provider);
+        if (string.IsNullOrWhiteSpace(credential.ApiKey))
             throw CompletionHttp.NotConfigured(options.ProviderId, "has no API key");
         var model = options.Model ?? provider.Model;
         if (string.IsNullOrWhiteSpace(model))
@@ -158,14 +163,18 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
         if (!string.IsNullOrWhiteSpace(provider.Effort))
             body["output_config"] = new JsonObject { ["effort"] = provider.Effort.Trim().ToLowerInvariant() };
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, MessagesEndpoint(provider.BaseUrl))
+        using var message = new HttpRequestMessage(HttpMethod.Post, MessagesEndpoint(credential.BaseUrl))
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
+        ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         if (string.Equals(provider.AuthScheme, "bearer", StringComparison.OrdinalIgnoreCase))
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", provider.ApiKey);
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.ApiKey);
         else
-            message.Headers.TryAddWithoutValidation("x-api-key", provider.ApiKey);
+        {
+            message.Headers.Remove("x-api-key");
+            message.Headers.TryAddWithoutValidation("x-api-key", credential.ApiKey);
+        }
         message.Headers.TryAddWithoutValidation("anthropic-version", string.IsNullOrWhiteSpace(provider.ApiVersion) ? DefaultApiVersion : provider.ApiVersion);
 
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
@@ -218,6 +227,18 @@ internal static class CompletionHttp
 
     public static CompletionProviderException NotConfigured(string providerId, string what) =>
         new(DecisionFailureKind.NotConfigured, $"Completion provider '{providerId}' {what}.");
+
+    /// <summary>
+    /// GitHub #157: the provider's credentials under the step's credential profile. A profile past its spend cap refuses the
+    /// call before anything is sent: a rejection, so the chain fails loudly instead of trying the next provider on the same budget.
+    /// </summary>
+    public static ReviewCredentialHttp.Effective Credential(string providerId, ReviewCompletionProvider provider)
+    {
+        var credential = ReviewCredentialHttp.For(providerId, provider.ApiKey, provider.BaseUrl);
+        if (credential.Refusal is { } refusal)
+            throw new CompletionProviderException(DecisionFailureKind.Rejected, refusal) { PublicDiagnostic = refusal };
+        return credential;
+    }
 
     /// <summary>Sends the request and returns the JSON body. Every failure is a <see cref="CompletionProviderException"/>.</summary>
     public static async Task<(JsonObject Root, HttpResponseMessage Response)> SendAsync(HttpClient http, HttpRequestMessage message, CancellationToken ct)

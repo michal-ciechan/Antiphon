@@ -137,6 +137,7 @@ public partial class AppDbContext
             e.Property(r => r.BehindSince).HasColumnName("behind_since");
             e.Property(r => r.CliProfile).HasMaxLength(64);
             e.Property(r => r.ModelCache).HasMaxLength(16);
+            e.Property(r => r.CredentialProfile).HasMaxLength(64);
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(r => r.Iterations).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReviewWorkflowRevision>().WithMany().HasForeignKey(r => r.WorkflowRevisionId).OnDelete(DeleteBehavior.Restrict);
@@ -164,6 +165,7 @@ public partial class AppDbContext
             e.Property(n => n.CostUsd).HasPrecision(18, 6);
             e.Property(n => n.CostBasis).HasMaxLength(32);
             e.Property(n => n.CostSource).HasMaxLength(16);
+            e.Property(n => n.CredentialProfile).HasMaxLength(64);
             e.Property(n => n.CliName).HasMaxLength(64);
             e.Property(n => n.CliVersion).HasMaxLength(100);
             e.Property(n => n.CacheStatus).HasMaxLength(16);
@@ -174,6 +176,8 @@ public partial class AppDbContext
             e.Property(n => n.Outcome).HasMaxLength(100);
             e.Property(n => n.OutputJson).HasColumnType("jsonb");
             e.HasIndex(n => new { n.RunId, n.Iteration });
+            // GitHub #157: a profile's spend in its cap window.
+            e.HasIndex(n => new { n.CredentialProfile, n.CompletedAt });
         });
 
         // GitHub #118: the content-addressed model-call cache; one row per key, pruned by TTL, epoch and size cap.

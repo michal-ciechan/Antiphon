@@ -290,6 +290,17 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getByTestId('cost-source-own').textContent).toBe('CLI figure')
     expect(screen.queryByTestId('cost-source-plain')).toBeNull()
   })
+
+  it('names the credential profile that paid for an execution (GitHub #157), and nothing on Default', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'ab', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', costUsd: 1.2, credentialProfile: 'ab-tests' }),
+      execution({ id: 'default', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', costUsd: 0.3 }),
+    )
+
+    expect(screen.getByTestId('credential-profile-ab').textContent).toBe('key ab-tests')
+    expect(screen.queryByTestId('credential-profile-default')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {

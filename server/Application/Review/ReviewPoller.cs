@@ -311,7 +311,8 @@ public sealed partial class ReviewPoller(
                     else
                     {
                         var run = await WithClaimedServiceAsync(store, PollerActor, service => service.CreateRunAsync(
-                            new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct), ct);
+                            new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct,
+                            triggerSource: "polling"), ct);
                         if (run.Existing)
                             return;
                         runId = run.Id;
@@ -608,7 +609,8 @@ public sealed partial class ReviewPoller(
             if (outcome.Result == ReviewTriggerResult.StartRun)
             {
                 var run = await WithClaimedServiceAsync(store, comment.AuthorLogin, s =>
-                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct, fresh: fresh), ct);
+                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct, fresh: fresh,
+                        triggerSource: "comment"), ct);
                 await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
                 tally.Started++;
                 return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id);

@@ -150,6 +150,8 @@ export interface ReviewRunSummaryDto {
   triggerPolicyReason?: string | null
   /** GitHub #118: the run's model-call cache directive ('use', 'refresh', 'bypass'); absent or null is 'use' */
   modelCache?: ModelCacheDirective | null
+  /** GitHub #157: the credential profile the run's model calls use; absent or null is 'Default' */
+  credentialProfile?: string | null
 }
 
 /** GitHub #118: how a run uses an active model-call cache. */
@@ -263,6 +265,8 @@ export interface NodeExecutionDto {
    * recorded tokens), 'mixed' or 'unpriced' (no figure at all). Absent or null when not recorded.
    */
   costSource?: string | null
+  /** GitHub #157: the credential profile this execution's model calls used; absent or null is 'Default' */
+  credentialProfile?: string | null
   startedAt: string | null
   completedAt: string | null
   summary: string | null
@@ -846,6 +850,8 @@ export interface CreateReviewRunRequest {
   dryRun?: boolean
   /** GitHub #118: how this run uses an active model-call cache */
   modelCache?: ModelCacheDirective
+  /** GitHub #157: a Review:Credentials:Profiles name allowed for the repo; its key pays for the run's model calls */
+  credentialProfile?: string
 }
 
 // ---------------------------------------------------------------- intake from text

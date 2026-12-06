@@ -43,15 +43,29 @@ public sealed class DelegationCompletionModel(
             throw new CompletionProviderException(DecisionFailureKind.Unavailable,
                 $"The request is {goal.Length} characters, over a delegate brief's {DelegationReviewAgentRunner.MaxGoalChars}.");
         var timeout = options.Timeout ?? TimeSpan.FromSeconds(Math.Max(1, provider.TimeoutSeconds));
+        // GitHub #157: the step's credential profile, refused past its cap, else as a {{key:NAME}} launch overlay (never the value).
+        if (DelegationReviewAgentRunner.CredentialProblem() is { } credentialProblem)
+            throw new CompletionProviderException(DecisionFailureKind.Rejected, credentialProblem) { PublicDiagnostic = credentialProblem };
+        var kind = provider.AgentKind ?? AgentKind.ClaudeCode;
+        Dictionary<string, string>? launchEnv = null;
+        if (ReviewCredentialScope.Current is { } credentials)
+        {
+            var credentialEnv = ReviewCredentialEnvironment.For(kind == AgentKind.Codex ? ReviewCliProfiles.CodexName : ReviewCliProfiles.ClaudeCodeName,
+                credentials.For(DelegationReviewAgentRunner.CredentialProvider), credentials.HeadersFor(DelegationReviewAgentRunner.CredentialProvider),
+                placeholder: true);
+            if (credentialEnv.Count > 0)
+                launchEnv = new Dictionary<string, string>(credentialEnv, StringComparer.Ordinal);
+        }
         var create = new CreateAgentTaskRequest(
             Goal: goal,
             Title: $"Review completion ({request.Expect}) on {options.ProviderId}",
             Kind: AgentTaskKind.Worker,
             Role: AgentTaskRole.Custom,
             ModelLevel: provider.ModelLevel ?? AgentModelLevel.Low,
-            AgentKind: provider.AgentKind ?? AgentKind.ClaudeCode,
+            AgentKind: kind,
             Workspace: WorkspaceMode.ReadOnly,
             WorkingDirectory: directory,
+            LaunchEnvOverride: launchEnv,
             ExpectedMinutes: Math.Clamp((int)Math.Ceiling(timeout.TotalMinutes), 1, 1440),
             AutoContinue: false,
             CommitOnSettle: "Never",

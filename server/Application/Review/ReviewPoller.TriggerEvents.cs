@@ -143,7 +143,8 @@ public sealed partial class ReviewPoller
                 else
                 {
                     var run = await WithClaimedServiceAsync(store, PollerActor, s => s.CreateRunAsync(
-                        new CreateReviewRunRequest(repo.Host, repo.Repo, number), "opened", null, route.RepositoryId, ct, fresh: pr), ct);
+                        new CreateReviewRunRequest(repo.Host, repo.Repo, number), "opened", null, route.RepositoryId, ct, fresh: pr,
+                        triggerSource: "kafka"), ct);
                     if (run.Existing)
                         return;
                     runId = run.Id;

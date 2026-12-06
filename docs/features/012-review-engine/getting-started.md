@@ -1009,6 +1009,50 @@ figure). The node panel shows it under the cost. Once any call is not `cli`, the
 The price table covers the one-shot reviewers only; the `claude-cli` decision and completion
 dialects still use the CLI's figure and `PriceMultiplier`.
 
+### Credential profiles (GitHub #157)
+
+Every model call uses each provider's own configured key unless the run has a credential profile, so experiments, eval
+suites, teams and trigger sources can spend on their own key and budget without changing the instance key or restarting.
+Profiles are configuration (only whoever administers the configuration creates them); a run names one, never a key.
+
+```json
+"Review": {
+  "Credentials": {
+    "Profiles": {
+      "ab-tests": {
+        "ApiKeyConfigKey": "Review:Secrets:AbTestsKey",
+        "Headers": { "x-litellm-tags": "ab-tests" },
+        "MetadataHeader": "x-antiphon-metadata",
+        "Providers": { "anthropic-haiku": { "ApiKeyConfigKey": "Review:Secrets:AbTestsAnthropicKey" },
+                       "delegation": { "SecretRef": "anthropic-ab-tests" } },
+        "AllowedRepos": [ "acme/*" ],
+        "SpendCapUsd": 50, "SpendCapDays": 30, "FallbackToDefault": false
+      }
+    },
+    "Triggers": { "comment": "ab-tests" }
+  },
+  "Policy": { "CredentialProfile": null, "Repos": { "acme/experiments": { "CredentialProfile": "ab-tests" } } }
+}
+```
+
+- A profile names its key by configuration key (`ApiKeyConfigKey`) or by a stored API key's name (`SecretRef`, Settings, API
+  keys, global scope), never inline. `BaseUrl` and `Headers` are optional; `Providers` sets them per decision or completion
+  provider id, per CLI provider (`claude-cli`, `codex-cli`) or for delegated reviewers (`delegation`), because a chain that
+  mixes vendors needs one key per vendor. Key values are never logged; logs name the profile only.
+- Selection, most specific first: the run (`POST /api/review-runs` `credentialProfile`, also for dry runs), the eval start
+  (`POST /api/review-evals/runs` `credentialProfile`, applied to every case), the trigger source (`Triggers`: `polling`,
+  `kafka`, `comment`, `schedule`), the repo policy, the instance policy (`Review:Policy:CredentialProfile`), then `Default`
+  (today's keys). A profile that is not configured, or whose `AllowedRepos` leave the run's repo out, is refused at intake.
+- Applied to every model call of the run's steps: decision and completion HTTP providers (key, base URL, headers and the
+  `MetadataHeader` carrying `run_id`, `profile` and `experiment_id`), one-shot CLI reviewers and the `claude-cli` dialects
+  (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`; Codex `OPENAI_API_KEY`, `CODEX_API_KEY`,
+  `OPENAI_BASE_URL`), and delegated reviewers and the `delegation` dialect (a `{{key:NAME}}` launch overlay from `SecretRef`;
+  a profile without one is refused there rather than run on the seat's budget). The model-call cache key never includes
+  the credential, so cached answers are shared across profiles.
+- The run and every node execution record the profile (`credentialProfile`, null is `Default`);
+  `GET /api/review-runs/credential-profiles` shows each profile's cost, its cost in the cap window and whether the cap is reached.
+- Past `SpendCapUsd` (over `SpendCapDays`, or all time) no new model call is made under the profile: the step fails with the
+  reason, or runs on `Default` with a warning when `FallbackToDefault` is true.
 ### 5.3 Jev
 
 Jev ("Jev System One", from TypeSafe) is a typed-decision model. You send it a state and a list of

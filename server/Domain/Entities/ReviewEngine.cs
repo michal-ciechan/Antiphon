@@ -113,6 +113,12 @@ public sealed class ReviewRun
     /// </summary>
     public string? ModelCache { get; set; }
 
+    /// <summary>
+    /// GitHub #157: the credential profile (<c>Review:Credentials:Profiles</c>) the run's model calls use, chosen at intake
+    /// (the request, eval start, trigger source, repo or instance policy). Null: <c>Default</c>, each provider's own key.
+    /// </summary>
+    public string? CredentialProfile { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 
@@ -241,6 +247,12 @@ public sealed class ReviewNodeExecution
     /// Null when not recorded (other transports, a cache hit, older rows).
     /// </summary>
     public string? CostSource { get; set; }
+
+    /// <summary>
+    /// GitHub #157: the credential profile this execution's model calls ran under (after any spend-cap fallback). Null:
+    /// <c>Default</c>, and every row written before GitHub #157.
+    /// </summary>
+    public string? CredentialProfile { get; set; }
 
     /// <summary>GitHub #120: the one-shot CLI profile that ran this execution (<c>claude-code</c>, <c>codex</c>); null otherwise.</summary>
     public string? CliName { get; set; }

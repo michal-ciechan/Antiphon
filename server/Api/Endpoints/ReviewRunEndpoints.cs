@@ -166,6 +166,11 @@ public static class ReviewRunEndpoints
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))
             .AllowRepositoryReview();
 
+        // GitHub #157: the credential profiles, who may use them, their caps and what their calls cost (instance-wide access only).
+        runs.MapGet("/credential-profiles", async (ReviewService service, CancellationToken ct) =>
+                Results.Ok(await service.ListCredentialProfilesAsync(ct)))
+            .AllowRepositoryReview();
+
         runs.MapPost("/", async (CreateReviewRunRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
         {
             // GitHub #113: a BYOA key reaches this route with reviews.dryrun; a run that writes to the code host needs reviews.write.

@@ -333,6 +333,14 @@ public sealed class ReviewWorkflowExecutor(
         NodeResult result;
         walk.Warnings.Clear();
         walk.TemplateRender = null;
+        // GitHub #157: the run's credential profile for this step's model calls (its key, base URL and headers; refused past its
+        // spend cap unless it falls back to Default). The execution records the profile it ran under.
+        var credentials = walk.Services.GetService<ReviewCredentialResolver>() is { } credentialResolver
+            ? await credentialResolver.ForStepAsync(walk.Db, walk.Run, ct)
+            : default;
+        if (credentials.Warning is { } credentialWarning)
+            walk.Warnings.Add(credentialWarning);
+        execution.CredentialProfile = credentials.Scope?.AttributedProfile;
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         // GitHub #136: the execution is the origin stamped on the answers this step stores.
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache, execution.Id, execution.NodeId,
@@ -345,6 +353,7 @@ public sealed class ReviewWorkflowExecutor(
                 walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true,
                 walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
+            using (ReviewCredentialScope.Enter(credentials.Scope))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -354,7 +363,7 @@ public sealed class ReviewWorkflowExecutor(
         }
         catch (Exception ex)
         {
-            if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException))
+            if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException or ReviewCredentialRefusedException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);
             result = NodeResult.Fail(ex is CodeHostException ? $"Code host: {ex.Message}" : ex.Message);
         }
