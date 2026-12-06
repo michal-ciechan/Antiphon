@@ -10,20 +10,19 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Supervision;
+using Antiphon.Server.Migrations;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -41,7 +40,6 @@ public sealed class WorkspaceDiskAlertIntakeTests
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         await using var world = new IntakeWorld(database.ConnectionString, deadline.Token);
-        await CreateUnpublishedLedgerAsync(world);
         switch (scenario)
         {
             case "I-12": await KeepFallbackIdentityAfterRestartAsync(world, database.ConnectionString); break;
@@ -203,7 +201,6 @@ public sealed class WorkspaceDiskAlertIntakeTests
         await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         await using var world = new IntakeWorld(database.ConnectionString, deadline.Token);
-        await CreateUnpublishedLedgerAsync(world);
         switch (transition)
         {
             case "failed-capture-then-healthy-sample":
@@ -218,20 +215,6 @@ public sealed class WorkspaceDiskAlertIntakeTests
             default:
                 throw new ArgumentOutOfRangeException(nameof(transition), transition, null);
         }
-    }
-
-    // The migration is scaffolded after these red witnesses. Build just the ledger
-    // from the mapped model in each disposable database for the pre-fix run.
-    private static async Task CreateUnpublishedLedgerAsync(IntakeWorld world)
-    {
-        await using var db = world.OpenDb();
-        var model = db.GetService<IDesignTimeModel>().Model;
-        var operations = db.GetService<IMigrationsModelDiffer>().GetDifferences(null, model.GetRelationalModel())
-            .Where(operation => operation is CreateTableOperation { Name: "WorkspaceDiskAlertStates" }
-                or CreateIndexOperation { Table: "WorkspaceDiskAlertStates" })
-            .ToArray();
-        foreach (var command in db.GetService<IMigrationsSqlGenerator>().Generate(operations, model))
-            await db.Database.ExecuteSqlRawAsync(command.CommandText, world.Ct);
     }
 
     private static async Task ReplayFailedCaptureAfterRecoveryAsync(IntakeWorld world)
@@ -559,6 +542,19 @@ public sealed class WorkspaceDiskAlertIntakeTests
         var cutoff = world.Time.GetUtcNow().UtcDateTime.AddDays(-30);
         await using (var db = world.OpenDb())
         {
+            var down = new AddWorkspaceDiskAlertStates().DownOperations;
+            down.Count.ShouldBe(2);
+            var guard = down[0].ShouldBeOfType<SqlOperation>();
+            down[1].ShouldBeOfType<DropTableOperation>().Name.ShouldBe("WorkspaceDiskAlertStates");
+            await using (var transaction = await db.Database.BeginTransactionAsync(world.Ct))
+            {
+                var refused = await Should.ThrowAsync<PostgresException>(
+                    () => db.Database.ExecuteSqlRawAsync(guard.Sql, world.Ct));
+                refused.SqlState.ShouldBe("55000");
+                await transaction.RollbackAsync(world.Ct);
+            }
+            (await db.WorkspaceDiskAlertStates.SingleAsync(state => state.PendingAlertId == first.Id, world.Ct))
+                .PendingAlertId.ShouldBe(first.Id);
             (await AlertDigestFlushHostedService.PruneExpiredAsync(db, cutoff, world.Ct)).ShouldBe(1);
             (await db.Alerts.SingleAsync(world.Ct)).Id.ShouldBe(first.Id);
         }
