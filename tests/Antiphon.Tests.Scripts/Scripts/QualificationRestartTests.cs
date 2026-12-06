@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Antiphon.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -21,8 +23,34 @@ namespace Antiphon.Tests.Scripts;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("nightly-history-statics")]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class QualificationRestartTests
 {
+    private const string ReaderClass = "Fixture.ReaderTests";
+    private const string VerdictPath = ".watch-qual-verdicts/9b71223166e443f29ab85bfd8e54b7b0";
+    private static readonly DateTime FirstAttempt = new DateTime(2026, 12, 6, 0, 41, 39, DateTimeKind.Utc).AddMilliseconds(472);
+
+    [Test]
+    public void C2301_Later_nested_failure_overrides_stale_root_pass()
+    {
+        using var world = new World(useFakeGit: true);
+        var run = world.ReaderRun("mixed", world.A);
+        World.ReaderTrx(run, FirstAttempt, "Passed");
+        World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Failed");
+        var impact = world.Impacted();
+
+        var direct = world.Plan(run, world.A, world.B, impact);
+        direct.Code.ShouldBe(0, direct.Err);
+        var replay = world.Plan(direct.SeedPath, world.A, world.B, impact, fromSeed: true);
+        replay.Code.ShouldBe(0, replay.Err);
+
+        foreach (var result in new[] { direct, replay })
+            AssertReaderReruns(result, "failed", "COUNTS failed=1 unrun=0 impacted-passed=0 skipped-passed=0 carried=0");
+        var failure = direct.SeedPayload()["failedTests"]!.AsArray().Single()!;
+        (Field(failure, "suite"), Id(failure), Field(failure, "method"), Field(failure, "outcome"))
+            .ShouldBe(("antiphon", "g-one", "Read", "Failed"));
+    }
+
     [Test]
     public void C6EA_Failed_chunks_come_first_and_are_always_included()
     {
@@ -150,8 +178,32 @@ public sealed class QualificationRestartTests
 
     private static string Id(JsonNode? row) => row!["chunk"]!.GetValue<string>();
 
+    private static string Field(JsonNode? row, string name) => row![name]!.GetValue<string>();
+
+    private static void AssertReaderReruns(PlanResult result, string reason, string counts, string? variant = null)
+    {
+        result.Code.ShouldBe(0, result.Err);
+        result.Restart("run").Select(row => (Field(row, "suite"), Id(row), Field(row, "why")))
+            .ShouldBe([("antiphon", "g-one", reason)], variant ?? result.Out);
+        result.Restart("skip").ShouldBeEmpty();
+        result.Carry()["chunks"]!.AsArray().ShouldBeEmpty();
+        result.AssertCounts(counts);
+    }
+
     private sealed record PlanResult(int Code, string Out, string Err, string Directory)
     {
+        public string SeedPath => Path.Combine(Directory, QualificationRestart.SeedFile);
+
+        public JsonNode SeedPayload() => JsonNode.Parse(Field(JsonNode.Parse(File.ReadAllText(SeedPath)), "payload"))!;
+
+        public void AssertCounts(string counts)
+        {
+            using var lines = new StringReader(Out);
+            lines.ReadLine();
+            lines.ReadLine().ShouldBe(counts);
+            File.ReadAllLines(Path.Combine(Directory, QualificationRestart.SummaryFile))[1].ShouldBe(counts);
+        }
+
         public JsonArray Restart(string list) =>
             JsonNode.Parse(File.ReadAllText(Path.Combine(Directory, QualificationRestart.SelectionFile)))!["restart"]![list]!.AsArray();
 
@@ -162,10 +214,27 @@ public sealed class QualificationRestartTests
     {
         private readonly DateTime now = DateTime.UtcNow;
 
-        public World()
+        private readonly NightlyGit? plannerGit;
+
+        public World(bool useFakeGit = false)
         {
             Root = Path.Combine(Path.GetTempPath(), "qr-" + Guid.NewGuid().ToString("N"));
             Repo = Directory.CreateDirectory(Path.Combine(Root, "repo")).FullName;
+            if (useFakeGit)
+            {
+                A = new string('a', 40);
+                B = new string('b', 40);
+                C = new string('c', 40);
+                D = new string('d', 40);
+                plannerGit = (_, args) => args.ToArray() switch
+                {
+                    ["rev-parse", "--verify", "--quiet", var reference] => new NightlyGitResult(0, reference[..^9]),
+                    ["merge-base", "--is-ancestor", _, _] => new NightlyGitResult(0, ""),
+                    _ => throw new InvalidOperationException("Unexpected fixture Git command: " + string.Join(' ', args)),
+                };
+                return;
+            }
+
             Git("init", "-q", "-b", "main");
             A = Commit("a");
             B = Commit("b");
@@ -186,6 +255,39 @@ public sealed class QualificationRestartTests
 
         public string D { get; }
 
+        public string ReaderRun(string name, string sha)
+        {
+            var dir = StoppedRun(name, sha, ("g-one", ReaderClass, null));
+            var plan = Path.Combine(dir, "groups-planned-antiphon.json");
+            var doc = JsonNode.Parse(File.ReadAllText(plan))!;
+            doc["attempt"] = "2";
+            File.WriteAllText(plan, doc.ToJsonString());
+            return dir;
+        }
+
+        public static string ReaderTrx(string directory, DateTime start, string outcome, string testId = "g-one", string? startText = null)
+        {
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "antiphon-g-one.trx");
+            WriteTrx(path, start, outcome, testId, ReaderClass, "Read", startText);
+            return path;
+        }
+
+        private static void WriteTrx(string path, DateTime start, string outcome, string testId, string testClass, string method,
+            string? startText = null)
+        {
+            XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+            var trx = new XElement(ns + "TestRun",
+                new XElement(ns + "Times", new XAttribute("start", startText ?? Stamp(start)), new XAttribute("finish", Stamp(start.AddMinutes(1)))),
+                new XElement(ns + "ResultSummary", new XAttribute("outcome", outcome == "Failed" ? "Failed" : "Completed"),
+                    new XElement(ns + "Counters", new XAttribute("total", 1), new XAttribute("executed", outcome == "NotExecuted" ? 0 : 1))),
+                new XElement(ns + "TestDefinitions", new XElement(ns + "UnitTest", new XAttribute("id", testId),
+                    new XElement(ns + "TestMethod", new XAttribute("className", testClass), new XAttribute("name", method),
+                        new XAttribute("codeBase", "Fixture.dll")))),
+                new XElement(ns + "Results", new XElement(ns + "UnitTestResult", new XAttribute("testId", testId), new XAttribute("outcome", outcome))));
+            trx.Save(path);
+        }
+
         /// <summary>A stopped run of the antiphon suite pinned at sha: one chunk per row, a TRX when the chunk ran (Outcome).</summary>
         public string StoppedRun(string name, string sha, params (string Chunk, string Class, string? Outcome)[] chunks)
         {
@@ -204,11 +306,7 @@ public sealed class QualificationRestartTests
                 var (chunk, cls, outcome) = chunks[i];
                 if (outcome == null) continue;
                 var start = started.AddMinutes(i);
-                File.WriteAllText(Path.Combine(dir, "antiphon-" + chunk + ".trx"),
-                    "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Times start=\"" + Stamp(start) + "\" finish=\""
-                    + Stamp(start.AddSeconds(60)) + "\" /><ResultSummary outcome=\"Completed\"><Counters total=\"1\" executed=\"1\" /></ResultSummary>"
-                    + "<TestDefinitions><UnitTest id=\"" + chunk + "\"><TestMethod className=\"" + cls + "\" name=\"Run\" /></UnitTest></TestDefinitions>"
-                    + "<Results><UnitTestResult testId=\"" + chunk + "\" outcome=\"" + outcome + "\" /></Results></TestRun>");
+                WriteTrx(Path.Combine(dir, "antiphon-" + chunk + ".trx"), start, outcome, chunk, cls, "Run");
             }
             return dir;
         }
@@ -226,14 +324,15 @@ public sealed class QualificationRestartTests
             return path;
         }
 
-        public PlanResult Plan(string run, string oldSha, string newSha, string impacted, string? carry = null)
+        public PlanResult Plan(string source, string oldSha, string newSha, string impacted, string? carry = null, bool fromSeed = false)
         {
             var directory = Path.Combine(Root, "out-" + Guid.NewGuid().ToString("N"));
-            List<string> args = ["--stopped-run-directory", run, "--old-sha", oldSha, "--new-sha", newSha, "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
+            List<string> args = [fromSeed ? "--seed" : "--stopped-run-directory", source, "--old-sha", oldSha, "--new-sha", newSha,
+                "--repo", Repo, "--impacted", impacted, "--output-directory", directory];
             if (carry != null) args.AddRange(["--carry", carry]);
             var output = new StringWriter();
             var error = new StringWriter();
-            var code = QualificationRestart.Run(args, output, error);
+            var code = QualificationRestart.Run(args, output, error, plannerGit);
             return new PlanResult(code, output.ToString(), error.ToString(), directory);
         }
 
@@ -244,7 +343,7 @@ public sealed class QualificationRestartTests
             catch (UnauthorizedAccessException) { }
         }
 
-        private static string Stamp(DateTime value) => value.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        private static string Stamp(DateTime value) => value.ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
         private string Commit(string name)
         {
