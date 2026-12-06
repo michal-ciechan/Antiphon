@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Data.Seeding;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +31,7 @@ public sealed class PipelineResolutionTests
         board.PipelineDefinitionId = source == "board" ? boardDefinition.Id : null;
         await db.SaveChangesAsync();
 
-        var resolution = await new PipelineResolution(db).ResolveForCardAsync(card, CancellationToken.None);
+        var resolution = await new PipelineResolution(new PipelineResolutionStore(db)).ResolveForCardAsync(card, CancellationToken.None);
         resolution.Source.ShouldBe(source);
         resolution.Definition.Id.ShouldBe(source switch
         {
@@ -46,7 +47,7 @@ public sealed class PipelineResolutionTests
             var changed = await service.AddRevisionAsync(resolution.Definition.Id,
                 new AddPipelineDefinitionRevisionRequest([PipelineDefinitionServiceTests.Code()], "new"),
                 CancellationToken.None);
-            (await new PipelineResolution(db).ResolveForCardAsync(card, CancellationToken.None))
+            (await new PipelineResolution(new PipelineResolutionStore(db)).ResolveForCardAsync(card, CancellationToken.None))
                 .Revision.Id.ShouldBe(changed.ActiveRevisionId!.Value);
         }
     }

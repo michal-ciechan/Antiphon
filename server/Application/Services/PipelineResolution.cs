@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -14,12 +13,16 @@ public sealed record ResolvedPipeline(
             Revision.ContentHash, Source);
 }
 
-public sealed class PipelineResolution(AppDbContext db)
+/// <summary>
+/// Resolves the pipeline definition for a card, board or project: the board's, else the project's default, else the
+/// built-in standard pipeline. CARD-1729 Phase 9: reads through <see cref="IPipelineResolutionStore"/> (the tracked
+/// board with its project, the project default, the untracked definition with its active revision).
+/// </summary>
+public sealed class PipelineResolution(IPipelineResolutionStore store)
 {
     public async Task<ResolvedPipeline> ResolveForCardAsync(Card card, CancellationToken ct)
     {
-        var board = await db.Boards.Include(b => b.Project)
-            .FirstOrDefaultAsync(b => b.Id == card.BoardId, ct)
+        var board = await store.FindBoardWithProjectAsync(card.BoardId, ct)
             ?? throw new NotFoundException(nameof(Board), card.BoardId);
         return await ResolveAsync(board.PipelineDefinitionId,
             board.Project.DefaultPipelineDefinitionId, ct)
@@ -30,8 +33,7 @@ public sealed class PipelineResolution(AppDbContext db)
     {
         var projectId = board.Project.Id != Guid.Empty
             ? board.Project.DefaultPipelineDefinitionId
-            : await db.Projects.Where(p => p.Id == board.ProjectId)
-                .Select(p => p.DefaultPipelineDefinitionId).SingleAsync(ct);
+            : await store.ReadProjectDefaultPipelineIdAsync(board.ProjectId, ct);
         return (await ResolveAsync(board.PipelineDefinitionId, projectId, ct))?.ToDto();
     }
 
@@ -41,8 +43,7 @@ public sealed class PipelineResolution(AppDbContext db)
     private async Task<ResolvedPipeline?> ResolveAsync(Guid? boardId, Guid? projectId, CancellationToken ct)
     {
         var id = boardId ?? projectId ?? PipelineDefinitions.StandardPipelineId;
-        var definition = await db.PipelineDefinitions.AsNoTracking().Include(d => d.ActiveRevision)
-            .FirstOrDefaultAsync(d => d.Id == id, ct);
+        var definition = await store.FindDefinitionAsync(id, ct);
         if (definition is null)
         {
             if (boardId is null && projectId is null) return null;

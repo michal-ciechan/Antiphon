@@ -835,6 +835,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ProjectService>();
         builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();
         builder.Services.AddScoped<PipelineDefinitionService>();
+        builder.Services.AddScoped<IPipelineResolutionStore, PipelineResolutionStore>();
         builder.Services.AddScoped<PipelineResolution>();
         builder.Services.AddSingleton<OrchestratorWorkspaceFactGatherer>();
         builder.Services.AddSingleton<IOrchestratorWorkspaceProbe>(sp => sp.GetRequiredService<OrchestratorWorkspaceFactGatherer>());

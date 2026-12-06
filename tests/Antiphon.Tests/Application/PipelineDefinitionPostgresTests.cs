@@ -106,7 +106,7 @@ public sealed class PipelineDefinitionPostgresTests
         await service.ArchiveAsync(custom.Id, new("old", "tester"), CancellationToken.None);
         (await Should.ThrowAsync<ConflictException>(() => new BoardService(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(), TimeProvider.System)
             .SetPipelineAsync(board.Id, custom.Id, CancellationToken.None))).Code.ShouldBe("pipeline_definition_archived");
-        var resolved = await new PipelineResolution(db).ResolveForCardAsync(card, CancellationToken.None);
+        var resolved = await new PipelineResolution(new PipelineResolutionStore(db)).ResolveForCardAsync(card, CancellationToken.None);
         resolved.Definition.Id.ShouldBe(custom.Id);
         resolved.Source.ShouldBe("board");
         (await service.ListAsync(false, CancellationToken.None)).Select(d => d.Id).ShouldNotContain(custom.Id);

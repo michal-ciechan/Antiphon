@@ -34,7 +34,7 @@ internal sealed class BoardRuntimeStore(
         EntityArchive.EnsureBoardArchiveableAsync(db, board.Id, board.Name, ct);
 
     public Task<PipelineResolutionDto?> ResolvePipelineAsync(Board board, CancellationToken ct) =>
-        (pipelines ?? new PipelineResolution(db)).ForBoardAsync(board, ct);
+        (pipelines ?? new PipelineResolution(new PipelineResolutionStore(db))).ForBoardAsync(board, ct);
 
     public Task<Dictionary<Guid, List<CardBlockerSummaryDto>>> LoadBlockersAsync(IReadOnlyList<Guid> cardIds, CancellationToken ct) =>
         CardBlockerSummaries.LoadAsync(db, cardIds, ct);
