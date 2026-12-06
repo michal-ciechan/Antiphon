@@ -332,18 +332,18 @@
     },
     {
       "path": ".gitignore",
-      "classes": 181,
+      "classes": 182,
       "reason": "cap",
-      "owed": 156,
+      "owed": 157,
       "first": [
+        "LibGit2VsGitInspectionTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests",
         "CheckpointConfinementLedgerTests",
-        "CheckpointLargeStampTests",
-        "CheckpointSelectedOutputTests"
+        "CheckpointLargeStampTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -453,6 +453,7 @@
         "LandingSourceFreshnessTests",
         "LandingSourceOptionalLockTests",
         "LibGit2VsGitDifferentialTests",
+        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorktreeListTests",
         "MatrixChildReceiptTests",
@@ -19448,20 +19449,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
+        "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
         "CheckpointSourceGitBoundsTests",
         "CheckpointSourceStateTests",
         "CheckpointStampSafetyTests",
-        "CheckpointStepDeadlineTests",
-        "CheckpointTempLifecycleTests"
+        "CheckpointStepDeadlineTests"
       ],
       "owedClasses": [
+        "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
         "CheckpointShapeConflictTests",
         "CheckpointSlotExecutorTests",
@@ -22150,6 +22152,7 @@
         "CardTaskFileServiceTests",
         "CheckpointCleanSourceTests",
         "CheckpointFixtureGitEnvironmentTests",
+        "CheckpointHeadSourceInProcessTests",
         "CheckpointOutputConfinementTests",
         "CheckpointSourceStateTests",
         "CheckpointTrackedBaselineTests",
@@ -22158,7 +22161,6 @@
         "GatedCommitServiceTests",
         "GitIgnorePreviewTests",
         "LandGraphEvaluationTests",
-        "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
         "ProjectSetupServiceTests",
         "ReleaseImpactEvaluationTests",
@@ -54435,6 +54437,7 @@
         "CheckpointFixtureGitEnvironmentTests",
         "CheckpointFixtureProcessTests",
         "CheckpointGitEncodingScriptTests",
+        "CheckpointHeadSourceInProcessTests",
         "CheckpointHeldHandleTests",
         "CheckpointLargeStampTests",
         "CheckpointOutputConfinementTests",
@@ -54444,7 +54447,6 @@
         "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
         "CheckpointRecoveryWindowsTests",
-        "CheckpointSelectedOutputTests",
         "TimingJournalTests"
       ]
     },
@@ -54887,6 +54889,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/GitFixtureCleanup.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
+        "CheckpointHeadSourceInProcessTests",
         "CheckpointSourceStateTests",
         "PostgresSnapshotJobTests",
         "RcDirtyOrderCSharpTests",
