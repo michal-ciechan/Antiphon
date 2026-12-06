@@ -829,6 +829,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IHomeTaskStore, HomeTaskStore>();
         builder.Services.AddScoped<HomeTaskService>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<AttentionSummaryCache>());
+        builder.Services.AddScoped<IDiagnosticsBundleStore, DiagnosticsBundleStore>();
         builder.Services.AddScoped<DiagnosticsBundleService>();
         // The read-only projection over the plan files in the repo (mobile-thread spec §D1). A
         // singleton because its 30s catalog cache is the whole point — a phone polling a thread must
