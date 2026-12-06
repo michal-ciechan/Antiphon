@@ -10,7 +10,8 @@ the timer's maximum interval.
 - V-1. A stalled lock open returns exit 4 before the open finishes, with
   zero HTTP requests and no state file written.
 - V-2. A 100-day watch cancels stalled ID and state input reads at its
-  deadline. The same cases must fail on the pre-fix source.
+  deadline. The ID read witnesses the pre-fix loss of cancellation in their
+  shared deadline helper.
 - V-3. Replacing a regular lock pathname with a FIFO at open is refused before
   loading state or reaching HTTP. Validate the acquired handle.
 - R-1. The watch class preserves input validation, state transitions,
@@ -30,8 +31,8 @@ the timer's maximum interval.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2287-red/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/(Stalled_lock_open_times_out_before_state_or_http)\|(Hundred_day_deadline_cancels_a_stalled_input_read)` | V-1, V-2 | Both methods executed, 3 failed, 0 skipped | 3 | 5 | true |
-| CP-2 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c2287-watch/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1, V-2, V-3, R-1 | 23 passed, 0 failed or skipped on Linux | 23 | 5 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2287-red/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/(Stalled_lock_open_times_out_before_state_or_http)\|(Hundred_day_deadline_cancels_a_stalled_input_read)` | V-1, V-2 | Both methods executed, 3 failed, 0 skipped. The state argument failed in fixture setup and has no red credit. | 3 | 5 | true |
+| CP-2 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c2287-watch-final/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1, V-2, V-3, R-1 | 23 passed, 0 failed or skipped on Linux | 23 | 5 | true |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2287-server/` | green | `/*/Antiphon.Tests.Api/DelegateWatchDeliveryTests/*` | R-2 | 4 passed, 0 failed or skipped | 4 | 12 | true |
 | CP-4 | S2 | CP-3 | green | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-3 | 2 passed, 0 failed or skipped | 2 | 2 | true |
 | CP-5 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2287-invariants/` | green | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-4 | 1 passed, 0 failed or skipped | 1 | 4 | true |

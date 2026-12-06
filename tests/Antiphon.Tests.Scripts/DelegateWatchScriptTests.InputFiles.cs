@@ -92,11 +92,15 @@ public sealed partial class DelegateWatchScriptTests
             }
         }
 
-        var run = Task.Run(() => watch.RunWithRead(Stall, _ => Detail(First, "Succeeded"),
-            First, flag, path, "--timeout-minutes", "144000"));
+        string[] args = flag == "--ids-file"
+            ? [First, flag, path, "--timeout-minutes", "144000"]
+            : [First, "--timeout-minutes", "144000"];
+        var run = Task.Run(() => watch.RunWithRead(Stall, _ => Detail(First, "Succeeded"), args));
         try
         {
-            var token = await reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var readOrExit = await Task.WhenAny(reading.Task, run).WaitAsync(TimeSpan.FromSeconds(5));
+            readOrExit.ShouldBeSameAs(reading.Task, watch.Error + string.Join("\n", watch.Lines));
+            var token = await reading.Task;
             token.CanBeCanceled.ShouldBeTrue("a finite 100-day watch must pass cancellation to the read");
             watch.Advance(TimeSpan.FromDays(50));
             token.IsCancellationRequested.ShouldBeFalse("the watch still has 50 days left");
