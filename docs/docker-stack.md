@@ -119,10 +119,30 @@ Keep dispatching through every gate under [Continuous dispatch](#continuous-disp
 
 <a id="shared-build-slot-broker-probe"></a>
 
-The shared `build-slots` broker runs with Docker init as its PID 1 reaper. Before
-running `deploy-temp` at gate 1, the rollout owner must first hold new admissions
-to that broker. Confirm the hold, then run the probe on the host through the
-standing runner container.
+Gate 1's `deploy-temp` can recreate the shared `build-slots` broker when its
+Compose configuration changes. The broker has no admission switch. It rejects
+`MaxConcurrent=0`, and `Enabled=false` grants unlimited acquisitions. The rollout
+owner must coordinate a window with every producer using this broker:
+
+1. Use `scripts/antiphon runner-slots list --runner-id server2` and the same
+   command for `server2-temp` to identify active sessions. Check with their
+   owners, the dispatcher, and anyone running drivers outside a session. Cover
+   both running and queued invocations of `scripts/antiphon build-slot`
+   (`scripts/build-slot.ps1`), checkpoint plans and rows (`scripts/antiphon
+   checkpoints` or `scripts/run-checkpoint.ps1`), and any land verifier using
+   this broker. Check scheduled drivers and their next triggers, including
+   nightly and rc qualification and Windmill jobs that can launch these drivers.
+2. Agree with each producer's owner when new acquisitions will stop and who
+   will release the window. Let held builds finish and release their leases.
+   Let any in-flight acquire finish and its resulting work drain, or have its
+   owner withdraw it and stop its retry loop. Confirm that all producers with
+   access to the shared broker will defer their next acquisition, including
+   later rows of already-running plans and invocations due to start during the
+   window. Keep [task dispatch running](#continuous-dispatch-during-rollout)
+   and have newly dispatched work defer only its build-slot acquisitions.
+3. As the last check before invoking `deploy-temp`, run this probe on the host
+   through the standing runner container. Keep the confirmations in effect
+   through recreation and until the shared broker is healthy.
 
 ```sh
 docker exec antiphon-runner-session-runner-1 curl -fsS --max-time 10 -w '\nHTTP %{http_code}\n' http://build-slots:8080/build-slots
@@ -130,14 +150,18 @@ docker exec antiphon-runner-session-runner-1 curl -fsS --max-time 10 -w '\nHTTP 
 
 Require a successful command, HTTP 200, and a valid JSON object with numeric
 `occupied` equal to `0` and `waiters` equal to `[]`. The runner-local
-`127.0.0.1:8080/build-slots` reports only the standing runner's own state. Defer
-recreation if the hold or an idle reading cannot be confirmed. A failed request,
-empty body, or unparseable response leaves the broker's state unknown. Keep the
-hold in place through recreation. The rollout owner activates this RUNNER-class change.
+`127.0.0.1:8080/build-slots` reports only the standing runner's own state. If any
+producer or the idle reading is unconfirmed, defer `deploy-temp`, leave the
+broker running, and record the skipped recreation and reason in the rollout
+receipt. A failed request, empty body, or unparseable response leaves the
+broker's state unknown. Wait for the next coordinated window to apply
+`init: true`, which takes effect on recreation. The rollout owner activates
+this RUNNER-class change. A broker admission control could be added in a
+separate change.
 
 | Gate | Exact phase / verification command | Stop and rollback |
 |---|---|---|
-| 1. Deploy beside old | Before and after, `ssh mc@server2 'docker inspect -f "{{.Id}} {{.State.StartedAt}}" antiphon-runner-session-runner-1'`; the ID and start time must be identical. Run `scripts/antiphon deploy-server2 --rolling --sha <sha> --phase deploy-temp`. Check both runner statuses. | If temp fails or old changes, stop; leave old accepting and temp for diagnosis. Never touch the standing container to fix temp. |
+| 1. Deploy beside old | Before and after, `ssh mc@server2 'docker inspect -f "{{.Id}} {{.State.StartedAt}}" antiphon-runner-session-runner-1'`; the ID and start time must be identical. Complete the [shared broker window and probe](#shared-build-slot-broker-probe) immediately before running `scripts/antiphon deploy-server2 --rolling --sha <sha> --phase deploy-temp`. Check both runner statuses. | Defer the phase if the shared broker gate is unconfirmed. If temp fails or old changes, stop; leave old accepting and temp for diagnosis. Never touch the standing container to fix temp. |
 | 2. Smoke temp | Run the command block below for `server2-temp`, then dispatch a sanctioned `Plan` canary pinned with `--runner server2-temp`; inspect its task until it starts, runs, and reports. | A version/tool/canary failure blocks handoff. Keep old accepting; do not run `drain-old`. |
 | 3. Mark temp primary | There is **no independent promotion phase today**. Verify `server2-temp` is accepting and the canary succeeded; record the runner-defaults read. The next phase, `drain-old`, atomically writes `server2.draining=true` and `redirectTo=server2-temp`; `DefaultRunnerRoutingPolicy` then redirects automatic placement from a `server2` default to temp. It does not PUT `/api/runner-defaults`. | If the redirect cannot be made with a healthy accepting temp, stop with old accepting. CARD-0935 tracks a separate promotion gate. Explicit pins and already running sessions need separate inspection; do not assume they moved. |
 | 4. Drain old | Run `scripts/antiphon deploy-server2 --rolling --sha <sha> --phase drain-old --wait-idle-minutes 240`; check `server2` status shows `draining=true`, `redirectTo=server2-temp`, and temp still accepts new work. A new unpinned canary should resolve to temp. | If the phase refuses before drain, keep old accepting. If it refuses after drain, stop and report the code. To roll back while old is healthy, `scripts\antiphon.cmd runner-drain clear --runner-id server2 --reason 'rolling rollback'`, then verify it accepts; only then consider draining temp. |
