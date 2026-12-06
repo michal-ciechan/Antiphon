@@ -24,7 +24,7 @@ internal sealed class AbfRawDocument
     public required int HeaderLine { get; init; }
     public required bool Wrapped { get; init; }
     public AbfLines.Header? Header { get; init; }
-    public bool InterruptsDocument { get; init; }
+    public AbfRawDocument? InterruptedDocument { get; init; }
 
     /// <summary>0-based inclusive span (spec 6.2): header line to the line that ends it.</summary>
     public int SpanStart { get; set; }
@@ -41,32 +41,40 @@ internal sealed class AbfRawDocument
 internal static class AbfScanner
 {
     /// <summary>Finds explicit documents and, when requested, the first headerless candidate.</summary>
-    public static List<AbfRawDocument> FindHeaderDocuments(string[] lines, out AbfRawDocument? headerless,
-        bool allowHeaderless = false, bool allowAnswerContinuation = false)
+    public static List<AbfRawDocument> FindHeaderDocuments(IReadOnlyList<string> lines, out AbfRawDocument? headerless,
+        bool allowHeaderless = false, bool allowAnswerContinuation = false, bool verifierAdmission = false)
     {
         var documents = new List<AbfRawDocument>();
         headerless = null;
         var headerlessWrapped = false;
         AbfFence? outsideFence = null;
-        var interruptsDocument = false;
+        AbfRawDocument? interruptedDocument = null;
+        var fieldFenceClosers = new Lazy<int[]>(() => IndexFieldFenceClosers(lines));
         var i = 0;
-        while (i < lines.Length)
+        while (i < lines.Count)
         {
             var line = lines[i];
-            if (AbfLines.TryHeader(line, out var header))
+            if (AbfLines.TryDeclaration(line, verifierAdmission, out var header))
             {
                 var document = new AbfRawDocument
                 {
                     HeaderLine = i + 1,
                     Wrapped = outsideFence is not null,
                     Header = header,
-                    InterruptsDocument = interruptsDocument,
+                    InterruptedDocument = interruptedDocument,
                 };
+                documents.Add(document);
+                // An unreadable explicit declaration rules out verifier admission even if there is a later document.
+                if (header is null)
+                    return documents;
+
                 if (document.Wrapped)
                     document.Diagnostics.Add(new(i + 1, AbfCodes.WrappedDocument, AbfSeverity.Warning));
-                i = ParseBody(lines, i + 1, document, outsideFence,
-                    allowAnswerContinuation && header.Type == "decision-response", out interruptsDocument);
-                documents.Add(document);
+                var decisionResponse = header.Value.Type == "decision-response";
+                i = ParseBody(lines, i + 1, document, outsideFence, fieldFenceClosers,
+                    allowAnswerContinuation && decisionResponse, verifierAdmission && decisionResponse,
+                    out var endsAtDeclaration);
+                interruptedDocument = endsAtDeclaration ? document : null;
                 continue;
             }
 
@@ -101,14 +109,16 @@ internal static class AbfScanner
         {
             var candidate = new AbfRawDocument { HeaderLine = start + 1, Wrapped = false };
             candidate.Diagnostics.Add(new(start + 1, AbfCodes.MissingHeader, AbfSeverity.Warning));
-            next = ParseBody(lines, start, candidate, wrapper, allowAnswerContinuation, out interruptsDocument);
+            next = ParseBody(lines, start, candidate, wrapper, fieldFenceClosers, allowAnswerContinuation,
+                verifierAdmission, out var endsAtDeclaration);
+            interruptedDocument = endsAtDeclaration ? candidate : null;
             return candidate;
         }
     }
 
     /// <summary>Lexes a document body from <paramref name="start"/>. Returns the index where scanning resumes.</summary>
-    private static int ParseBody(string[] lines, int start, AbfRawDocument document, AbfFence? wrapper,
-        bool allowAnswerContinuation, out bool endsAtDeclaration)
+    private static int ParseBody(IReadOnlyList<string> lines, int start, AbfRawDocument document, AbfFence? wrapper,
+        Lazy<int[]> fieldFenceClosers, bool allowAnswerContinuation, bool verifierAdmission, out bool endsAtDeclaration)
     {
         endsAtDeclaration = false;
         document.SpanStart = document.HeaderLine - 1;
@@ -142,7 +152,7 @@ internal static class AbfScanner
             return index;
         }
 
-        for (var i = start; i < lines.Length; i++)
+        for (var i = start; i < lines.Count; i++)
         {
             var line = lines[i];
             var number = i + 1;
@@ -159,13 +169,13 @@ internal static class AbfScanner
 
                 if (AbfLines.TryRecord(line, out var endLine) && endLine.IsEnd)
                     return EndDocument(i, endLine);
-                if (AbfLines.TryUnescape(line, out var unescapedInFence))
+                if (AbfLines.TryUnescape(line, verifierAdmission, out var unescapedInFence))
                 {
                     content.Add(unescapedInFence);
                     continue;
                 }
 
-                if (AbfLines.IsStructuralInField(line))
+                if (AbfLines.IsStructuralInField(line, verifierAdmission))
                     document.Diagnostics.Add(new(number, AbfCodes.UnescapedInFence, AbfSeverity.Warning));
                 content.Add(line);
                 continue;
@@ -174,7 +184,7 @@ internal static class AbfScanner
             if (wrapper is { } wrap && AbfLines.IsFenceClose(line, wrap))
                 return EndOutside(i);
 
-            if (AbfLines.TryUnescape(line, out var unescaped))
+            if (AbfLines.TryUnescape(line, verifierAdmission, out var unescaped))
             {
                 if (fieldName is not null)
                     content.Add(unescaped);
@@ -185,7 +195,7 @@ internal static class AbfScanner
                 continue;
             }
 
-            if (AbfLines.TryHeader(line, out _))
+            if (AbfLines.TryDeclaration(line, verifierAdmission, out _))
             {
                 endsAtDeclaration = true;
                 return EndOutside(i);
@@ -200,9 +210,9 @@ internal static class AbfScanner
                         && AbfNames.Fold(record.WrittenType) == "answer")
                     {
                         var next = i + 1;
-                        while (next < lines.Length && AbfLines.IsBlank(lines[next]))
+                        while (next < lines.Count && AbfLines.IsBlank(lines[next]))
                             next++;
-                        if (next < lines.Length && AbfLines.TryRecord(lines[next], out var answer)
+                        if (next < lines.Count && AbfLines.TryRecord(lines[next], out var answer)
                             && AbfNames.Fold(answer.Type) == "answer" && answer.Id is not null)
                         {
                             CloseField();
@@ -250,10 +260,10 @@ internal static class AbfScanner
 
             if (fieldName is not null)
             {
-                if (AbfLines.TryFenceOpen(line, out var fence))
+                if (AbfLines.TryFenceOpen(line, out _))
                 {
-                    var close = FindFenceClose(lines, i + 1, fence);
-                    if (close < 0)
+                    var close = fieldFenceClosers.Value[i];
+                    if (close == 0)
                         document.Diagnostics.Add(new(number, AbfCodes.UnterminatedFence, AbfSeverity.Warning));
                     else
                         fenceCloseAt = close;
@@ -280,10 +290,10 @@ internal static class AbfScanner
 
         // End of input.
         CloseField();
-        var last = Math.Max(lines.Length, 1);
+        var last = Math.Max(lines.Count, 1);
         document.Diagnostics.Add(new(last, AbfCodes.MissingEnd, AbfSeverity.Warning));
-        document.SpanEnd = lines.Length - 1;
-        return lines.Length;
+        document.SpanEnd = lines.Count - 1;
+        return lines.Count;
 
         void StartField(string name, int line, bool suffix)
         {
@@ -304,18 +314,40 @@ internal static class AbfScanner
         }
     }
 
-    /// <summary>The closing line of a fence, searched up to the next <c>=== end</c> or the end of input (3.6).</summary>
-    private static int FindFenceClose(string[] lines, int from, AbfFence fence)
+    /// <summary>Indexes matching closers for every opener, bounded by the next <c>=== end</c> (3.6).</summary>
+    private static int[] IndexFieldFenceClosers(IReadOnlyList<string> lines)
     {
-        for (var j = from; j < lines.Length; j++)
+        var result = new int[lines.Count];
+        // For each character, slot n stores the nearest bare fence of length at least n + 3.
+        // Updating those slots costs at most the length of that line.
+        var backticks = new List<int>();
+        var tildes = new List<int>();
+        var nextEnd = lines.Count;
+        for (var i = lines.Count - 1; i >= 0; i--)
         {
-            if (AbfLines.IsEnd(lines[j]))
-                return -1;
-            if (AbfLines.IsFenceClose(lines[j], fence))
-                return j;
+            var line = lines[i];
+            if (AbfLines.IsEnd(line))
+            {
+                nextEnd = i;
+                continue;
+            }
+            if (!AbfLines.TryFenceOpen(line, out var fence))
+                continue;
+
+            var nearest = fence.Char == '`' ? backticks : tildes;
+            var slot = fence.Length - 3;
+            if (slot < nearest.Count && nearest[slot] < nextEnd)
+                result[i] = nearest[slot];
+
+            if (!AbfLines.IsFenceClose(line, fence))
+                continue;
+            while (nearest.Count <= slot)
+                nearest.Add(0);
+            for (var length = 0; length <= slot; length++)
+                nearest[length] = i;
         }
 
-        return -1;
+        return result;
     }
 
     /// <summary>Multi-line values drop leading and trailing blank lines and join with LF (3.4).</summary>

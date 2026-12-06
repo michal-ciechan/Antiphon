@@ -40,7 +40,7 @@ internal static class AbfLines
         "^(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>[0-9]+)(?:\\.(?<minor>[0-9]+))?$", Options);
 
     private static readonly Regex HeaderPattern = new(
-        "^[\\s\uFEFF]*@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>-?[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
+        "^@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>-?[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
         Options | RegexOptions.IgnoreCase);
 
     private static readonly Regex RecordPattern = new(
@@ -96,16 +96,33 @@ internal static class AbfLines
 
     public readonly record struct Header(string Syntax, string Type, int? Major, int? Minor);
 
-    public static bool TryHeader(string line, out Header header)
+    /// <summary>Finds a declaration. In verifier admission, a present declaration may have an unreadable header.</summary>
+    public static bool TryDeclaration(string line, bool verifierAdmission, out Header? header)
     {
-        header = default;
-        var match = HeaderPattern.Match(line);
-        if (!match.Success)
+        header = null;
+        var start = 0;
+        if (verifierAdmission)
+        {
+            while (start < line.Length && (char.IsWhiteSpace(line[start]) || line[start] == '\uFEFF'))
+                start++;
+        }
+        const string marker = "@abf";
+        var declaration = line.AsSpan(start);
+        if (!declaration.StartsWith(marker, StringComparison.OrdinalIgnoreCase)
+            || (declaration.Length > marker.Length && !char.IsWhiteSpace(declaration[marker.Length])))
             return false;
 
-        var minor = match.Groups["minor"];
+        var match = HeaderPattern.Match(line[start..]);
+        if (!match.Success)
+            return verifierAdmission;
+
+        var minorGroup = match.Groups["minor"];
+        var major = ParseVersionPart(match.Groups["major"].Value);
+        var minor = minorGroup.Success ? ParseVersionPart(minorGroup.Value) : 0;
+        if (!verifierAdmission && (major is null || minor is null))
+            return false;
         header = new Header(match.Groups["syntax"].Value, match.Groups["type"].Value.ToLowerInvariant(),
-            ParseVersionPart(match.Groups["major"].Value), minor.Success ? ParseVersionPart(minor.Value) : 0);
+            major, minor);
         return true;
     }
 
@@ -161,25 +178,26 @@ internal static class AbfLines
     }
 
     /// <summary>Header, record, end, field heading, legacy heading or field line (the escape set, 3.6).</summary>
-    public static bool IsEscapable(string line) =>
-        TryHeader(line, out _) || TryRecord(line, out _) || TryLegacyHeading(line, out _)
+    private static bool IsEscapable(string line, bool verifierAdmission) =>
+        TryDeclaration(line, verifierAdmission, out _) || TryRecord(line, out _) || TryLegacyHeading(line, out _)
         || TryFieldHeading(line, out _) || TryField(line, out _, out _);
 
     /// <summary>A line that would be structural inside a multi-line field (3.4), other than <c>=== end</c>.</summary>
-    public static bool IsStructuralInField(string line) =>
-        TryHeader(line, out _) || TryRecord(line, out _) || TryLegacyHeading(line, out _) || TryFieldHeading(line, out _);
+    public static bool IsStructuralInField(string line, bool verifierAdmission) =>
+        TryDeclaration(line, verifierAdmission, out _) || TryRecord(line, out _)
+        || TryLegacyHeading(line, out _) || TryFieldHeading(line, out _);
 
     /// <summary>
     /// Backslash stuffing: a line of one or more <c>\</c> followed by a structural line loses exactly
     /// one leading <c>\</c>.
     /// </summary>
-    public static bool TryUnescape(string line, out string unescaped)
+    public static bool TryUnescape(string line, bool verifierAdmission, out string unescaped)
     {
         unescaped = line;
         if (line.Length < 2 || line[0] != '\\')
             return false;
         var stripped = line[1..];
-        if (!IsEscapable(stripped.TrimStart('\\')))
+        if (!IsEscapable(stripped.TrimStart('\\'), verifierAdmission))
             return false;
         unescaped = stripped;
         return true;

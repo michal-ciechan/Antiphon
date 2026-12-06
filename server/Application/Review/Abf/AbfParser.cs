@@ -7,15 +7,14 @@ namespace Antiphon.Server.Application.Review.Abf;
 /// </summary>
 public static class AbfParser
 {
-    public static AbfDocument Parse(string? text, AbfParseOptions options) =>
-        Parse(text, options, rejectUnsupportedContinuation: false);
-
-    private static AbfDocument Parse(string? text, AbfParseOptions options, bool rejectUnsupportedContinuation)
+    public static AbfDocument Parse(string? text, AbfParseOptions options)
     {
         var lines = AbfLines.Prepare(text, options.ReportEnvelope);
+        var verifierAdmission = options.Expect is { Type: "decision-response" };
         var found = AbfScanner.FindHeaderDocuments(lines, out var headerless,
-            allowHeaderless: options.Expect is not null, allowAnswerContinuation: options.AllowAnswerContinuation);
-        var document = Select(found, headerless, options, rejectUnsupportedContinuation);
+            allowHeaderless: options.Expect is not null, allowAnswerContinuation: options.AllowAnswerContinuation,
+            verifierAdmission: verifierAdmission);
+        var document = Select(found, headerless, options, verifierAdmission);
         if (options.Mode == AbfMode.Strict)
             ApplyStrict(document);
         Sort(document.Diagnostics);
@@ -53,12 +52,12 @@ public static class AbfParser
             Expect = new AbfTypeRef("decision-response", 1, 0),
             Request = request,
             AllowAnswerContinuation = mode == AbfMode.Tolerant && allowAnswerContinuation,
-        }, rejectUnsupportedContinuation: true);
+        });
         return new(document, DecisionResponseDocument.From(document, request));
     }
 
     private static AbfDocument Select(List<AbfRawDocument> found, AbfRawDocument? headerless, AbfParseOptions options,
-        bool rejectUnsupportedContinuation)
+        bool verifierAdmission)
     {
         if (options.Expect is not { } expect)
         {
@@ -70,10 +69,22 @@ public static class AbfParser
             return Build(any, consumer, options);
         }
 
-        // An unsupported declaration interrupting an open response invalidates the whole reply.
-        if (rejectUnsupportedContinuation && found.FirstOrDefault(d => d.InterruptsDocument
-            && UnsupportedDeclaration(d.Header!.Value, expect) is not null) is { } interrupted)
-            return Build(interrupted, expect, options);
+        if (verifierAdmission)
+        {
+            if (found.LastOrDefault() is { Header: null } malformed)
+                return Missing(expect, AbfCodes.UnsupportedVersion, malformed.HeaderLine);
+
+            // Neither side of an interrupted response may supply a verdict if its declaration is unsupported.
+            foreach (var incoming in found)
+            {
+                if (incoming.InterruptedDocument is not { } open)
+                    continue;
+                if (open.Header is { } openHeader && UnsupportedDeclaration(openHeader, expect) is not null)
+                    return Build(open, expect, options);
+                if (UnsupportedDeclaration(incoming.Header!.Value, expect) is not null)
+                    return Build(incoming, expect, options);
+            }
+        }
 
         var matching = found.Where(d => d.Header!.Value.Type == expect.Type).ToList();
         if (matching.Count > 0)

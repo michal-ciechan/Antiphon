@@ -637,6 +637,7 @@ public class ReviewVerifyUnitsTests
     [Arguments("", "```text\n@abf 1 decision-response/2.0\n```", "\n")]
     [Arguments("@abf 1 decision-response/1.0\n", "```text\n@abf 1 decision-response/2.0\n```", "\n")]
     [Arguments("Verifier reply follows.\n\uFEFF\t@abf 1 decision-response/01\n", "~~~\n@abf 1 decision-response/-1\n~~~", "\r\n")]
+    [Arguments("", "````text\n```\n~~~~\n  @abf 1 decision-response/ 2.0\n`````", "\n")]
     [Arguments("", "Evidence from the diff.", "\n")]
     public async Task Quoted_declarations_remain_reason_text(string preamble, string reason, string newline)
     {

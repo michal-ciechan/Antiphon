@@ -74,6 +74,53 @@ public class AbfConformanceTests
     }
 
     [Test]
+    public void Unmatched_field_fences_are_scanned_in_bounded_work_before_an_explicit_document()
+    {
+        const int openerCount = 20_000;
+        var lines = new CountingLines([
+            "=== response verify",
+            "=== answer facts_c1",
+            "--- reason",
+            .. Enumerable.Repeat("```text", openerCount),
+            "=== end",
+            "@abf 1 decision-response/2.0",
+            "```",
+            "=== end",
+        ]);
+
+        var documents = AbfScanner.FindHeaderDocuments(lines, out var headerless,
+            allowHeaderless: true, verifierAdmission: true);
+
+        headerless.ShouldNotBeNull().Diagnostics.Count(d => d.Code == AbfCodes.UnterminatedFence).ShouldBe(openerCount);
+        (documents.ShouldHaveSingleItem().Header?.Major).ShouldBe(2);
+    }
+
+    private sealed class CountingLines(string[] lines) : IReadOnlyList<string>
+    {
+        private int reads;
+
+        public int Count => lines.Length;
+
+        public string this[int index]
+        {
+            get
+            {
+                if (++reads > 4 * Count)
+                    throw new InvalidOperationException("The scanner exceeded four line reads per input line.");
+                return lines[index];
+            }
+        }
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            for (var i = 0; i < Count; i++)
+                yield return this[i];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Test]
     [MethodDataSource(nameof(Cases))]
     public async Task Corpus_case_parses_as_expected(string name)
     {
