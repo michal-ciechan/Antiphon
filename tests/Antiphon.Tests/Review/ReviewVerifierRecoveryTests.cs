@@ -22,7 +22,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Review;
 
 [Category("Integration")]
-public sealed class ReviewVerifierRecoveryTests
+public sealed partial class ReviewVerifierRecoveryTests
 {
     private const string Chain = "verifier-recovery";
     private const string Verify = "verify";
@@ -89,7 +89,7 @@ public sealed class ReviewVerifierRecoveryTests
         var clock = new FakeTimeProvider(start);
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var primaryWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fallbackWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fallbackWaiting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var model = new ScriptedCompletions
         {
             Prompted = async (_, options, token) =>
@@ -103,7 +103,7 @@ public sealed class ReviewVerifierRecoveryTests
                 }
 
                 var response = Task.Delay(TimeSpan.FromSeconds(220), clock, token);
-                fallbackWaiting.TrySetResult();
+                fallbackWaiting.TrySetResult(token);
                 await response;
                 return null;
             },
@@ -117,10 +117,10 @@ public sealed class ReviewVerifierRecoveryTests
         {
             await primaryWaiting.Task.WaitAsync(ct);
             clock.Advance(TimeSpan.FromSeconds(90));
-            await fallbackWaiting.Task.WaitAsync(ct);
-            clock.Advance(TimeSpan.FromSeconds(210));
-            if (await Task.WhenAny(pass, Task.Delay(TimeSpan.FromSeconds(1), ct)) != pass)
-                clock.Advance(TimeSpan.FromSeconds(10));
+            var fallbackToken = await fallbackWaiting.Task.WaitAsync(ct);
+            clock.Advance(TimeSpan.FromSeconds(209));
+            if (!fallbackToken.IsCancellationRequested)
+                clock.Advance(TimeSpan.FromSeconds(11));
             (await pass).ShouldBe(1);
         }
         finally
@@ -136,7 +136,7 @@ public sealed class ReviewVerifierRecoveryTests
         var node = completed.Nodes.Single(n => n.NodeId == Verify);
         node.Status.ShouldBe(ReviewNodeStatus.FailedContinued, "the fallback must exhaust before a 300-second lease can expire");
         node.Summary.ShouldNotBeNull().ShouldContain("deadline");
-        node.CompletedAt.ShouldBeLessThan(start.UtcDateTime.AddSeconds(300));
+        node.CompletedAt.ShouldNotBeNull().ShouldBeLessThan(start.UtcDateTime.AddSeconds(300));
         node.Provider.ShouldBeNull();
         completed.CostUsd.ShouldBe(0.0042m);
         NodeDecisionFields.ReadCalls(node).Calls.Select(c => (c.Provider, c.CostUsd))
@@ -185,7 +185,8 @@ public sealed class ReviewVerifierRecoveryTests
     }
 
     private static ServiceProvider CreateServices(string connection, FakeTimeProvider clock, ScriptedCompletions model,
-        IOptions<ReviewCompletionSettings>? settings = null, ICompletionModel? primary = null)
+        IOptions<ReviewCompletionSettings>? settings = null, ICompletionModel? primary = null,
+        Action<IServiceCollection>? configure = null)
     {
         var host = new ScriptedCodeHost();
         host.Open(57, "Fixture change", "fixture-author", new string('a', 40), new string('b', 40), [], "");
@@ -209,6 +210,7 @@ public sealed class ReviewVerifierRecoveryTests
         services.Configure<ReviewCodeHostSettings>(options => options.ApplyDefaults());
         if (primary is not null)
             services.AddSingleton(primary);
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
 

@@ -1,0 +1,193 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Server.Infrastructure.Review;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Review;
+
+public sealed partial class ReviewVerifierRecoveryTests
+{
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task Seat_fallback_reaches_one_durable_recipient_after_enqueue_failure_and_queue_restart(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            await AssertSeatFallbackAsync(schema.ConnectionString, root, ct);
+        }
+        finally
+        {
+            OwnedTempRoot.Release(root);
+        }
+    }
+
+    private static async Task AssertSeatFallbackAsync(string connection, string root, CancellationToken ct)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var model = new ScriptedCompletions { Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(Malformed(options)) };
+        var settings = CompletionSettings("scripted");
+        settings.Value.Providers["fallback"].Dialect = ReviewCompletionDialects.Delegation;
+        settings.Value.Providers["fallback"].WorkingDirectory = root;
+        await using var services = CreateServices(connection, clock, model, settings, configure: collection =>
+        {
+            collection.AddSingleton<DelegationWorkspaceResolver>();
+            collection.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+            collection.AddSingleton(Options.Create(new DelegationSettings { AllowedRoots = [root] }));
+            collection.AddSingleton(Options.Create(new ReviewArtifactSettings { Path = Path.Combine(root, "artifacts") }));
+            collection.AddSingleton<IReviewArtifactStore, FileReviewArtifactStore>();
+            collection.AddSingleton<ILandingGit, LandingGit>();
+            collection.AddSingleton<IRepositoryMutationLease, RepositoryMutationLease>();
+            collection.AddSingleton<StartRefAvailability>();
+            collection.AddScoped<AgentTaskService>();
+            collection.AddSingleton<IReviewTaskGateway, AgentTaskReviewGateway>();
+            collection.AddSingleton<ICompletionModel>(sp => new DelegationCompletionModel(
+                sp.GetRequiredService<IReviewTaskGateway>(), settings,
+                sp.GetRequiredService<ILogger<DelegationCompletionModel>>(), TimeSpan.FromMilliseconds(20)));
+        });
+        var id = await QueueAsync(services, clock, ct);
+        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(services);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        var pass = executor.RunPendingAsync(deadline.Token);
+        try
+        {
+            await using var observer = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+            var task = await WaitForSeatTaskAsync(observer, id, pass, deadline.Token);
+            var running = await ReadAsync(services, id, ct);
+            var verify = running.Nodes.Single(node => node.NodeId == Verify);
+            (task.ReviewerRunId, task.ReviewerNodeId).ShouldBe(((Guid?)id, (Guid?)verify.Id));
+            (task.Status, task.Workspace).ShouldBe((AgentTaskStatus.Queued, WorkspaceMode.ReadOnly));
+            task.Goal.ShouldContain($"request verify-{id:N}-1");
+
+            var fault = new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<SessionQueuedMessage>()
+                .Any(entry => entry.State == EntityState.Added && entry.Entity.ExecutionTaskId == task.Id));
+            var options = new BridgeQueueHarness.HarnessOptions
+            {
+                AlwaysOn = false,
+                ConnectionString = connection,
+                ClaudeDialogObservation = true,
+                Delegation = new DelegationSettings { BriefInlineMaxBytes = 12_000 },
+                ConfigureDbContext = builder => builder.AddInterceptors(fault),
+                PreserveDatabaseOnDispose = true,
+            };
+            var harness = await BridgeQueueHarness.CreateAsync(options);
+            await BridgeQueueHarness.TempRootCleanup.FinishAsync(harness.TempRoot, preserveDatabase: false, async () =>
+            {
+                DispatchBriefEnsureRequest ensure;
+                Guid messageId;
+                await using (harness)
+                {
+                    await harness.MarkWorkingAsync();
+                    var startedAt = await observer.AgentSessions.Where(session => session.Id == harness.SessionId)
+                        .Select(session => session.StartedAt).SingleAsync(ct);
+                    // Supply the seat selection boundary. The producer, durable task, queue and
+                    // transcript confirmation are the production services around the fake TUI.
+                    (await observer.AgentTasks.Where(row => row.Id == task.Id && row.Status == AgentTaskStatus.Queued)
+                        .ExecuteUpdateAsync(set => set.SetProperty(row => row.AgentId, harness.AgentId)
+                            .SetProperty(row => row.AgentSessionId, harness.SessionId)
+                            .SetProperty(row => row.Status, AgentTaskStatus.Dispatched)
+                            .SetProperty(row => row.DispatchedAt, startedAt), ct)).ShouldBe(1);
+                    ensure = new(task.Id, task.Attempt, harness.SessionId, startedAt, startedAt);
+
+                    var exception = await Should.ThrowAsync<InvalidOperationException>(() => harness.Queue.EnsureDispatchBriefAsync(ensure, ct));
+                    exception.Message.ShouldBe("ThrowOnceSaveInterceptor: SavingChangesAsync");
+                    (await observer.SessionQueuedMessages.AnyAsync(row => row.ExecutionTaskId == task.Id, ct)).ShouldBeFalse();
+                    harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+
+                    var queued = await harness.Queue.EnsureDispatchBriefAsync(ensure, ct);
+                    queued.Inserted.ShouldBeTrue();
+                    messageId = queued.MessageId.ShouldNotBeNull();
+                    harness.Adapter.SubmittedBodies.ShouldBeEmpty();
+                    (await observer.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.Id == messageId, ct))
+                        .Status.ShouldBe(QueuedMessageStatus.Pending);
+                }
+
+                await using var recovered = await BridgeQueueHarness.CreateAsync(options with
+                {
+                    AttachSessionId = harness.SessionId, AttachAgentId = harness.AgentId, PreserveDatabaseOnDispose = false,
+                });
+                var existing = await recovered.Queue.EnsureDispatchBriefAsync(ensure, ct);
+                existing.Inserted.ShouldBeFalse();
+                existing.MessageId.ShouldBe(messageId);
+                await recovered.MarkIdleAsync();
+                await recovered.Queue.FlushIfIdleAsync(recovered.SessionId, ct);
+
+                var receipt = await observer.SessionQueuedMessages.AsNoTracking().SingleAsync(row => row.ExecutionTaskId == task.Id, ct);
+                (receipt.Id, receipt.DeliveryVerdict, receipt.DeliveryAttempts).ShouldBe((messageId, DeliveryVerdict.Delivered, 1));
+                var prompt = await observer.TranscriptEntries.AsNoTracking()
+                    .SingleAsync(entry => entry.AgentSessionId == recovered.SessionId && entry.Kind == TranscriptKinds.UserPrompt, ct);
+                TypedBodySpill.TryReadOpeningTaskMarker(prompt.Text).ShouldBe(DelegationReportFormatter.TaskMarker(task.Id));
+                PromptSubmissionMatch.IsCompleteIn(receipt.Body, prompt.Text!).ShouldBeTrue("the recipient received the complete queued brief");
+                (prompt.Text?.Contains(task.Goal.TrimEnd(), StringComparison.Ordinal) == true)
+                    .ShouldBeTrue("the delivered brief contains the original verifier request");
+            });
+
+            var answer = $"""
+                @abf 1 decision-response/1.0
+                === response verify-{id:N}-1
+                === answer facts_c1
+                value: 0.1
+                confidence: 0.8
+                reason: trigger absent
+                === answer worth_c1
+                value: 0.9
+                confidence: 0.8
+                reason: material if true
+                === end
+                """;
+            (await observer.AgentTasks.Where(row => row.Id == task.Id && row.Status == AgentTaskStatus.Dispatched)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, AgentTaskStatus.Succeeded)
+                    .SetProperty(row => row.Result, answer).SetProperty(row => row.CostUsd, 0.003m), ct)).ShouldBe(1);
+
+            (await pass).ShouldBe(1);
+            var finished = await ReadAsync(services, id, ct);
+            var node = finished.Nodes.Single(row => row.Id == verify.Id);
+            node.Status.ShouldBe(ReviewNodeStatus.Succeeded, node.Summary);
+            node.Transport.ShouldBe(ReviewTransport.Seat);
+            ReviewWalk.Output<VerifyOutput>(node).ShouldNotBeNull().Decisions!.Single().Outcome.ShouldBe("dropped");
+            finished.CostUsd.ShouldBe(0.0072m);
+            (await observer.AgentTasks.CountAsync(row => row.ReviewerRunId == id, ct)).ShouldBe(1);
+        }
+        finally
+        {
+            if (!pass.IsCompleted)
+            {
+                await deadline.CancelAsync();
+                try { await pass; }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            }
+        }
+    }
+
+    private static async Task<AgentTask> WaitForSeatTaskAsync(AppDbContext db, Guid runId, Task pass, CancellationToken ct)
+    {
+        while (!pass.IsCompleted)
+        {
+            if (await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(task => task.ReviewerRunId == runId, ct) is { } found)
+                return found;
+            await Task.Delay(TimeSpan.FromMilliseconds(20), ct);
+        }
+
+        await pass;
+        var node = await db.ReviewNodeExecutions.SingleAsync(node => node.RunId == runId && node.NodeId == Verify, ct);
+        throw new InvalidOperationException($"Verify ended before creating a seat task: {node.Summary}");
+    }
+}
