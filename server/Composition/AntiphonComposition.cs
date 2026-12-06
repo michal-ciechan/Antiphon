@@ -625,6 +625,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ITerminalTaskResidueStore, TerminalTaskResidueStore>();
         builder.Services.AddScoped<IStandingSessionOwnershipStore, StandingSessionOwnershipStore>();
         builder.Services.AddScoped<IStandingSpecialistSeatPolicyStore, StandingSpecialistSeatPolicyStore>();
+        builder.Services.AddScoped<IStandingContinuityStore, StandingContinuityStore>();
         builder.Services.AddScoped<ITaskSupervisionNoticeWriterStore, TaskSupervisionNoticeWriterStore>();
         builder.Services.AddScoped<ITaskSupervisionNoticeStore, TaskSupervisionNoticeStore>();
         builder.Services.AddScoped<ITaskDeadlineStore, TaskDeadlineStore>();

@@ -533,7 +533,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
             if (!stoppedCheck && session.RestartFailureKind == RestartFailureKind.ContinuityUnavailable
                 && agent?.PersistentSessionId == sessionId.ToString("D"))
-                await new StandingContinuityState(_db, _timeProvider).HoldAsync(agentId, sessionId,
+                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agentId, sessionId,
                     StandingContinuityReason.NativeSessionMissing, CancellationToken.None);
             await _db.SaveChangesAsync(CancellationToken.None);
             // Commit the failure before releasing ownership or notifying clients.

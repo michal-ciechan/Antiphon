@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.Agents;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,7 +32,7 @@ public class StandingContinuityAttentionTests
                 Source = "runner", Title = "Synthetic infrastructure outage", Detail = "Synthetic metadata",
                 DedupKey = $"synthetic:{alertId:N}", Severity = AlertSeverity.Error, CreatedAt = DateTime.UtcNow });
             await db.SaveChangesAsync();
-            await new StandingContinuityState(db, TimeProvider.System).HoldAsync(f.Agent.Id, f.B.Id, reason, default);
+            await new StandingContinuityState(new StandingContinuityStore(db), new EfUnitOfWork(db), TimeProvider.System).HoldAsync(f.Agent.Id, f.B.Id, reason, default);
             await db.AgentIncidents.Where(i => i.AgentId == f.Agent.Id).ExecuteDeleteAsync();
         }
         await using (var scope = f.Harness.Provider.CreateAsyncScope())
@@ -59,34 +60,5 @@ public class StandingContinuityAttentionTests
         (await verify.Alerts.FindAsync(alertId))!.Title.ShouldBe("Synthetic infrastructure outage");
     }
 
-    [Test]
-    public async Task C561_hold_detail_is_clipped_to_the_evidence_column()
-    {
-        await using var f = new StandingRecoveryFixture(new FakeAgentProtocolAdapter());
-        await f.SeedAsync(held: false);
-        await Should.NotThrowAsync(async () =>
-        {
-            await using var db = f.Db();
-            await new StandingContinuityState(db, TimeProvider.System).HoldAsync(
-                f.Agent.Id, f.B.Id, StandingContinuityReason.RepeatedResumeFailure, new string('d', 2000), default);
-        });
-        await using (var db = f.Db())
-        {
-            var state = (await db.AgentSupervisionStates.FindAsync(f.Agent.Id))!;
-            state.ContinuityEvidence!.Length.ShouldBe(1000);
-            state.ContinuityEvidence.ShouldEndWith("…");
-            state.ContinuityEvidence.ShouldStartWith("Standing conversation");
-            state.ContinuityEvidence.ShouldContain("RepeatedResumeFailure");
-            var held = await db.AgentIncidents.SingleAsync(i =>
-                i.AgentId == f.Agent.Id && i.Kind == AgentIncidentKind.StandingContinuityHeld);
-            held.Message.ShouldBe(state.ContinuityEvidence);
-            var heldAt = state.ContinuityHeldAt;
-            await new StandingContinuityState(db, TimeProvider.System).HoldAsync(
-                f.Agent.Id, f.B.Id, StandingContinuityReason.RepeatedResumeFailure, "short-detail", default);
-            var again = (await db.AgentSupervisionStates.FindAsync(f.Agent.Id))!;
-            again.ContinuityHeldAt.ShouldBe(heldAt);
-            (await db.AgentIncidents.CountAsync(i =>
-                i.AgentId == f.Agent.Id && i.Kind == AgentIncidentKind.StandingContinuityHeld)).ShouldBe(1);
-        }
-    }
+    // C561_hold_detail_is_clipped_to_the_evidence_column runs in StandingContinuityStateUnitTests (CARD-1729 Phase 9).
 }

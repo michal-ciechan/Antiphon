@@ -176,7 +176,7 @@ public partial class StandingRestartEscalationTests
             else if (variant == "clear-only")
             {
                 await using var db = AgentSupervisionTests.CreateContext();
-                new StandingContinuityState(db, h.Clock).Clear((await db.AgentSupervisionStates.FindAsync(agent.Id))!);
+                StandingContinuityState.Clear((await db.AgentSupervisionStates.FindAsync(agent.Id))!);
                 await db.SaveChangesAsync();
             }
             else if (variant == "rejected-human")

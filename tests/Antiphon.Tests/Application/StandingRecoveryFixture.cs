@@ -39,7 +39,7 @@ internal sealed class StandingRecoveryFixture : IAsyncDisposable
         if (legacy) db.AgentIncidents.Add(new AgentIncident { Id = Guid.NewGuid(), AgentId = Agent.Id, SessionId = A.Id,
             Kind = AgentIncidentKind.Recovered, Message = "Historical lifecycle", CreatedAt = now.AddHours(-1), Severity = AlertSeverity.Info });
         await db.SaveChangesAsync();
-        if (held) await new StandingContinuityState(db, TimeProvider.System).HoldAsync(Agent.Id, B.Id, StandingContinuityReason.NativeSessionMissing, default);
+        if (held) await new StandingContinuityState(new StandingContinuityStore(db), new EfUnitOfWork(db), TimeProvider.System).HoldAsync(Agent.Id, B.Id, StandingContinuityReason.NativeSessionMissing, default);
     }
     private AgentSession Session(DateTime now, Guid? owner) => new() { Id = Guid.NewGuid(), StandingAgentId = owner,
         Cwd = Root, AgentKind = AgentKind.ClaudeCode, DefinitionName = "fake", Status = SessionStatus.Stopped,

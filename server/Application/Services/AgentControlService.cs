@@ -958,7 +958,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 agent.Status = AgentStatus.Running;
                 agent.CurrentCardId = null;
                 agent.UpdatedAt = UtcNow();
-                new StandingContinuityState(_db, _timeProvider).Clear(intent);
+                StandingContinuityState.Clear(intent);
                 if (supervisedFresh is not null)
                 {
                     intent.AutomaticFreshConsumed = true;
@@ -1157,7 +1157,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (!agent.IsPoolDelegate && await ownedHistory.AnyAsync(s => supportsNativeResume
                 || s.AgentKind == AgentKind.ClaudeCode || s.AgentKind == AgentKind.Grok, ct))
             {
-                await new StandingContinuityState(_db, _timeProvider).HoldAsync(agent.Id, null,
+                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id, null,
                     StandingContinuityReason.TargetMissing, ct);
                 throw new ConflictException("The current pointer is missing but owned history remains. Select history explicitly.", StandingContinuityState.HeldCode);
             }
@@ -1189,7 +1189,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
         async Task HoldAsync(StandingContinuityReason reason)
         {
-            await new StandingContinuityState(_db, _timeProvider).HoldAsync(agent.Id,
+            await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id,
                 previousId == Guid.Empty ? null : previousId, reason, ct);
             throw new ConflictException("Inspect the existing conversation before retrying or starting fresh.", StandingContinuityState.HeldCode);
         }

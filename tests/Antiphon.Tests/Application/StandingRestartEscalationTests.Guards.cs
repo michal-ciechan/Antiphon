@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -49,7 +50,7 @@ public partial class StandingRestartEscalationTests
             var state = (await db.AgentSupervisionStates.FindAsync(f.Agent.Id))!;
             if (variant is "repeated-hold" or "legacy-hold" or "native-hold")
             {
-                await new StandingContinuityState(db, TimeProvider.System).HoldAsync(agent.Id, f.B.Id,
+                await new StandingContinuityState(new StandingContinuityStore(db), new EfUnitOfWork(db), TimeProvider.System).HoldAsync(agent.Id, f.B.Id,
                     variant == "native-hold" ? StandingContinuityReason.NativeSessionMissing : StandingContinuityReason.RepeatedResumeFailure, default);
                 heldAt = state.ContinuityHeldAt;
             }

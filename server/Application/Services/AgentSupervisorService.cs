@@ -224,7 +224,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             // recovery. The shared generation stamp keeps ordinary observation idempotent.
             if (current?.RestartFailureKind == RestartFailureKind.ContinuityUnavailable)
             {
-                await new StandingContinuityState(_db, _timeProvider).HoldAsync(agent.Id, current.Id,
+                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id, current.Id,
                     StandingContinuityReason.NativeSessionMissing, ct);
                 return await CompleteAsync(false);
             }
@@ -299,7 +299,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             // counts as a failure — this is what grows the ladder for fast crash-loops.
             if (dead?.RestartFailureKind == RestartFailureKind.ContinuityUnavailable)
             {
-                await new StandingContinuityState(_db, _timeProvider).HoldAsync(agent.Id, dead.Id,
+                await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agent.Id, dead.Id,
                     StandingContinuityReason.NativeSessionMissing, ct);
                 return await CompleteAsync(false);
             }
@@ -655,7 +655,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         // Keep the unused allowance, but distinguish refusal from the repeated-resume hold
         // which permits one reservation. Only committed acceptance clears this decision.
-        await new StandingContinuityState(_db, _timeProvider).HoldAsync(agentId, current.Id,
+        await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(agentId, current.Id,
             StandingContinuityReason.AutomaticFreshRefused,
             "Automatic fresh reservation was refused before commit; inspect pending input and work before explicit recovery.", ct);
         var heldState = await _db.AgentSupervisionStates.SingleAsync(s => s.AgentId == agentId, ct);
@@ -843,7 +843,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         var detail =
             $"{state.ContinuityResumeFailures} consecutive supervised resumes ended before healthy uptime; last outcome {lastStatus}/{lastKind}; see the Crash incidents on this agent.";
-        await new StandingContinuityState(_db, _timeProvider).HoldAsync(
+        await new StandingContinuityState(new StandingContinuityStore(_db), new EfUnitOfWork(_db), _timeProvider).HoldAsync(
             agent.Id, sessionId, StandingContinuityReason.RepeatedResumeFailure, detail, ct);
         return true;
     }
