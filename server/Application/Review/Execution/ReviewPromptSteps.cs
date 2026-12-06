@@ -82,7 +82,7 @@ internal static partial class ReviewPromptSteps
             throw new InvalidOperationException("The completion chain admitted a response the prompt schema refuses.");
 
         return NodeResult.Ok(null, $"Prompt answered {values.Count} field(s) via {answered.ServedBy.Provider}",
-            new PromptOutput(values, Attempts(answered.Calls)), NodeUsage.From(answered.Calls, answered.CostUsd));
+            new PromptOutput(values, Attempts(answered.Calls)), NodeUsage.From(answered.Calls));
     }
 
     /// <summary>The authored prompt and schema a Prompt node needs; shared with the validator.</summary>
@@ -156,7 +156,12 @@ internal static partial class ReviewPromptSteps
 
         ReviewTransport? transport = Enum.TryParse<ReviewTransport>(billed.Transport, ignoreCase: true, out var parsed) ? parsed : null;
         var bases = calls.Where(c => c.ResolvedModel is not null).Select(c => c.CostBasis).Distinct(StringComparer.Ordinal).Count();
-        return new NodeUsage(billed.Provider, billed.ResolvedModel, transport, calls.Sum(c => c.InputTokens), calls.Sum(c => c.OutputTokens),
-            calls.Sum(c => c.CostUsd), bases > 1 ? "api-equivalent" : billed.CostBasis);
+        return NodeUsage.From(calls) with
+        {
+            Provider = billed.Provider,
+            Model = billed.ResolvedModel,
+            Transport = transport,
+            CostBasis = bases > 1 ? "api-equivalent" : billed.CostBasis,
+        };
     }
 }

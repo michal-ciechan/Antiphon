@@ -73,16 +73,26 @@ public sealed record NodeResult(NodeResultKind Kind, string? Outcome, string Sum
 public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport? Transport, long InputTokens, long OutputTokens,
     decimal CostUsd, string CostBasis)
 {
-    public static NodeUsage From(IReadOnlyList<DecisionCall> calls, decimal cost)
+    internal ReviewCost Spend => new(CostUsd, CostRejected, CostCapped);
+    internal bool CostRejected { get; init; }
+    internal bool CostCapped { get; init; }
+
+    public static NodeUsage From(IReadOnlyList<DecisionCall> calls) => From(calls, ReviewCost.Sum(calls));
+
+    public static NodeUsage From(IReadOnlyList<DecisionCall> calls, decimal cost) => From(calls, new ReviewCost().Add(cost));
+
+    private static NodeUsage From(IReadOnlyList<DecisionCall> calls, ReviewCost cost)
     {
         var first = calls.FirstOrDefault(c => c.Outcome == "ok");
         ReviewTransport? transport = first is not null && Enum.TryParse<ReviewTransport>(first.Transport, ignoreCase: true, out var parsed)
             ? parsed
             : null;
         return new NodeUsage(first?.Provider, first?.ResolvedModel, transport, calls.Sum(c => c.InputTokens), calls.Sum(c => c.OutputTokens),
-            cost, first?.CostBasis ?? "actual")
+            cost.Amount, first?.CostBasis ?? "actual")
         {
             Calls = calls,
+            CostRejected = cost.Rejected,
+            CostCapped = cost.Capped,
         };
     }
 
@@ -94,27 +104,31 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
     /// </summary>
     public IReadOnlyList<DecisionCall> Calls { get; init; } = [];
 
-    public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
+    public static NodeUsage From(DecisionChainResult result) => From(result.Calls) with
     {
         AnswerTraces = result.AnswerTraces,
     };
 
-    public static NodeUsage? Add(NodeUsage? a, NodeUsage? b) => (a, b) switch
+    public static NodeUsage? Add(NodeUsage? a, NodeUsage? b)
     {
-        (null, _) => b,
-        (_, null) => a,
-        _ => a with
+        if (a is null || b is null)
+            return a ?? b;
+
+        var cost = a.Spend.Add(b.Spend);
+        return a with
         {
             Provider = a.Provider ?? b.Provider,
             Model = a.Model ?? b.Model,
             Transport = a.Transport ?? b.Transport,
             InputTokens = a.InputTokens + b.InputTokens,
             OutputTokens = a.OutputTokens + b.OutputTokens,
-            CostUsd = a.CostUsd + b.CostUsd,
+            CostUsd = cost.Amount,
+            CostRejected = cost.Rejected,
+            CostCapped = cost.Capped,
             AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
             Calls = [.. a.Calls, .. b.Calls],
-        },
-    };
+        };
+    }
 }
 
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>
@@ -224,16 +238,11 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             update = stored;
         }
 
-        if (codexCharge > 0m)
+        if (codexCharge != 0m)
         {
-            if (update.CostUsd > ReviewRunUsage.MaxStoredCostUsd)
-            {
-                update.CostUsd = ReviewRunUsage.MaxStoredCostUsd;
-                RecordCostClamp(update, "Reviewer cost reached the storage limit; the total was capped.");
-            }
-            current.CostUsd = ReviewRunUsage.AddRunCost(current.CostUsd, codexCharge, out var clamped);
-            if (clamped)
-                RecordCostClamp(update, RunCostClamped);
+            var spend = new ReviewCost(current.CostUsd).Add(codexCharge);
+            current.CostUsd = spend.Amount;
+            RecordCostWarnings(update, spend, RunCostClamped);
         }
 
         await ledger.SaveChangesAsync(ct);
@@ -260,14 +269,30 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     }
 
     internal const string RunCostClamped = "Review run cost reached the storage limit; the total was capped.";
+    private const string NodeCostClamped = "Review node cost reached the storage limit; the total was capped.";
+    private const string CostRejected = "Invalid review cost was ignored.";
 
-    private void RecordCostClamp(ReviewNodeExecution node, string warning)
+    internal void SetNodeCost(ReviewNodeExecution node, ReviewCost cost)
     {
-        if (node.Warnings?.Contains(warning) != true)
-        {
-            node.Warnings = [.. node.Warnings ?? [], warning];
-            node.Summary = string.IsNullOrEmpty(node.Summary) ? warning : $"{node.Summary}\n{warning}";
-        }
+        var spend = new ReviewCost().Add(cost);
+        node.CostUsd = spend.Amount;
+        RecordCostWarnings(node, spend, NodeCostClamped);
+    }
+
+    private void RecordCostWarnings(ReviewNodeExecution node, ReviewCost spend, string clampWarning)
+    {
+        if (spend.Rejected)
+            RecordCostWarning(node, CostRejected);
+        if (spend.Capped)
+            RecordCostWarning(node, clampWarning);
+    }
+
+    private void RecordCostWarning(ReviewNodeExecution node, string warning)
+    {
+        if (node.Warnings?.Contains(warning) == true)
+            return;
+        node.Warnings = [.. node.Warnings ?? [], warning];
+        node.Summary = string.IsNullOrEmpty(node.Summary) ? warning : $"{node.Summary}\n{warning}";
         Services.GetRequiredService<ILogger<ReviewWalkLog>>().LogWarning(
             "Review run {RunId} node {NodeId}: {CostWarning}", Run.Id, node.Id, warning);
     }
@@ -295,9 +320,10 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         {
             var cost = Db.Entry(Run).Property(row => row.CostUsd);
             cost.OriginalValue = current.CostUsd;
-            cost.CurrentValue = ReviewRunUsage.AddRunCost(current.CostUsd, billedNode.CostUsd, out var clamped);
-            if (clamped)
-                RecordCostClamp(billedNode, RunCostClamped);
+            var charge = new ReviewCost(billedNode.CostUsd, Capped: billedNode.Warnings?.Contains(NodeCostClamped) == true);
+            var spend = new ReviewCost(current.CostUsd).Add(charge);
+            cost.CurrentValue = spend.Amount;
+            RecordCostWarnings(billedNode, spend, RunCostClamped);
         }
 
         await Db.SaveChangesAsync(ct);

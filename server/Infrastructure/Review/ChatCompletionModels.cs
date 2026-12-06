@@ -67,16 +67,23 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer is empty.");
 
             var usage = new DecisionUsage(CompletionHttp.Long(root["usage"], "prompt_tokens"), CompletionHttp.Long(root["usage"], "completion_tokens"));
-            var cost = response.Headers.TryGetValues(CostHeader, out var values)
-                && decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var header)
-                    ? header
-                    : CompletionHttp.PriceTable(usage, provider);
+            var cost = ResponseCost(response, usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
-            return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
+            return new CompletionResult(text, usage, cost ?? 0m, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
             {
                 TokenConfidence = requestLogprobs ? TokenConfidence(choice) : null,
+                CostRejected = cost is null,
             };
         }
+    }
+
+    private static decimal? ResponseCost(HttpResponseMessage response, DecisionUsage usage, ReviewCompletionProvider provider)
+    {
+        if (!response.Headers.TryGetValues(CostHeader, out var values))
+            return CompletionHttp.PriceTable(usage, provider);
+        return decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var amount)
+            ? amount
+            : null;
     }
 
     private static double? TokenConfidence(JsonObject choice)

@@ -213,7 +213,7 @@ public static class ReviewReviewSteps
                         StartReservedRetry = previous?.RetryReserved == true,
                     };
                     var result = await runner.RunAsync(request, ct);
-                    Usage(child, result.Usage);
+                    Usage(walk, child, result.Usage);
                     completed |= result.Status == ReviewAgentStatus.Completed;
                     var cliHandle = previous?.Handle is { } handle && handle.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal)
                         ? handle : null;
@@ -637,7 +637,7 @@ public static class ReviewReviewSteps
             return Unverified($"No verifier answered: {ex.Message}", selectionUsage);
         }
 
-        var usage = NodeUsage.Add(NodeUsage.From(answered.Calls, answered.CostUsd), selectionUsage);
+        var usage = NodeUsage.Add(NodeUsage.From(answered.Calls), selectionUsage);
         var requestDoc = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = questions };
         var parsed = AbfParser.ParseDecisionResponse(answered.Text, requestDoc, allowAnswerContinuation: true);
         if (parsed.Value is null)
@@ -968,7 +968,7 @@ public static class ReviewReviewSteps
             child.OutputJson = ReviewWalk.ToJson(output);
     }
 
-    private static void Usage(ReviewNodeExecution child, ReviewAgentUsage? usage)
+    private static void Usage(ReviewWalk walk, ReviewNodeExecution child, ReviewAgentUsage? usage)
     {
         if (usage is null)
             return;
@@ -977,7 +977,7 @@ public static class ReviewReviewSteps
         child.Transport = usage.Transport;
         child.InputTokens += usage.InputTokens;
         child.OutputTokens += usage.OutputTokens;
-        child.CostUsd += usage.CostUsd;
+        walk.SetNodeCost(child, new ReviewCost(child.CostUsd).Add(new ReviewCost(usage.CostUsd, usage.CostRejected, usage.CostCapped)));
         child.CostBasis = usage is { Transport: ReviewTransport.OneShot, CliName: ReviewCliProfiles.CodexName }
             ? child.CostUsd > 0m ? ReviewRunUsage.EstimatedBasis
                 : child.CostBasis == CliReviewAgentRunner.UnpricedBasis ? child.CostBasis : usage.CostBasis

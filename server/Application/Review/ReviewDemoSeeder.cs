@@ -46,8 +46,9 @@ public sealed class ReviewDemoSeeder(AppDbContext db, IEventBus events, TimeProv
         {
             foreach (var node in run.Nodes)
             {
-                run.CostUsd = ReviewRunUsage.AddRunCost(run.CostUsd, node.CostUsd, out var clamped);
-                if (clamped)
+                var cost = new ReviewCost(run.CostUsd).Add(node.CostUsd);
+                run.CostUsd = cost.Amount;
+                if (cost.Capped)
                 {
                     node.Warnings = [.. node.Warnings ?? [], ReviewWalk.RunCostClamped];
                     logger.LogWarning("Review run {RunId} node {NodeId}: {CostWarning}", run.Id, node.Id, ReviewWalk.RunCostClamped);

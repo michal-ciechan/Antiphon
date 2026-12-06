@@ -49,7 +49,7 @@ public static class ReviewFixVerifySteps
         };
         var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Db.ReviewFindingEvents.Add(e),
             node.StringParam("chain"), ct);
-        var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;
+        var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls) : null;
         var report = result.Report;
         var summary = report.Describe();
         if (result.Failure is { } failure && report.Verdicts.All(v => v.Verdict is FixVerifyVerdicts.Unverified or FixVerifyVerdicts.Untouched)

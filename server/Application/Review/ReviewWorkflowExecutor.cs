@@ -416,7 +416,7 @@ public sealed class ReviewWorkflowExecutor(
             execution.Transport = usage.Transport;
             execution.InputTokens = usage.InputTokens;
             execution.OutputTokens = usage.OutputTokens;
-            execution.CostUsd = usage.CostUsd;
+            walk.SetNodeCost(execution, usage.Spend);
             execution.CostBasis = usage.CostBasis;
         }
 

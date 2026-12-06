@@ -168,9 +168,9 @@ internal static partial class ReviewVerifyUnits
             }
             catch (DecisionChainException ex)
             {
-                return (null, NodeUsage.Add(usage, NodeUsage.From(ex.Calls, ex.Calls.Sum(call => call.CostUsd))));
+                return (null, NodeUsage.Add(usage, NodeUsage.From(ex.Calls)));
             }
-            usage = NodeUsage.Add(usage, NodeUsage.From(result.Calls, result.CostUsd));
+            usage = NodeUsage.Add(usage, NodeUsage.From(result.Calls));
             foreach (var question in questions)
             {
                 if (!result.Answers.TryGetValue(question.Name, out var answer) || answer.Refused ||

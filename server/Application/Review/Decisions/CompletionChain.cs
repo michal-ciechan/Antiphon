@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,7 +10,8 @@ namespace Antiphon.Server.Application.Review.Decisions;
 /// <summary>The first admitted answer and every call the chain made.</summary>
 public sealed record CompletionChainResult(string Text, IReadOnlyList<DecisionCall> Calls, DecisionServedBy ServedBy)
 {
-    public decimal CostUsd => Calls.Sum(c => c.CostUsd);
+    public decimal CostUsd => Spend.Amount;
+    internal ReviewCost Spend => ReviewCost.Sum(Calls);
 }
 
 /// <summary>
@@ -128,10 +130,12 @@ public sealed class CompletionChain(
             if (!accepted)
                 Cache.ReviewModelCacheScope.Discard(result.Text);
             var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
+            var charge = ReviewCost.Charge(result.CostUsd);
             calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
-                result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency)
+                result.Usage.InputTokens, result.Usage.OutputTokens, charge.Amount, result.CostBasis, latency)
             {
                 StartedAt = startedAt,
+                CostRejected = charge.Rejected || result.CostRejected,
             });
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);

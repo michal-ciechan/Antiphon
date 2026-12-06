@@ -85,6 +85,31 @@ internal sealed record ReviewEscalation(string NodeId, string Question, IReadOnl
     public string AnsweredBy => Model ?? Provider ?? "unknown model";
 }
 
+/// <summary>Spend and its storage adjustments. Retain the evidence when adding an already capped subtotal.</summary>
+internal readonly record struct ReviewCost(decimal Amount, bool Rejected = false, bool Capped = false)
+{
+    internal static ReviewCost Charge(decimal amount) => amount < 0m ? new(0m, Rejected: true) : new(amount);
+
+    internal ReviewCost Add(decimal amount) => Add(new ReviewCost(amount));
+
+    internal ReviewCost Add(ReviewCost charge)
+    {
+        var accepted = Charge(charge.Amount);
+        // Compare against the remaining range before adding, even if the provider reports decimal.MaxValue.
+        var capped = Capped || charge.Capped || accepted.Amount > ReviewRunUsage.MaxStoredCostUsd - Amount;
+        return new(capped ? ReviewRunUsage.MaxStoredCostUsd : Amount + accepted.Amount,
+            Rejected || charge.Rejected || accepted.Rejected, capped);
+    }
+
+    internal static ReviewCost Sum(IReadOnlyList<DecisionCall> calls)
+    {
+        var cost = new ReviewCost();
+        foreach (var call in calls)
+            cost = cost.Add(new ReviewCost(call.CostUsd, call.CostRejected));
+        return cost;
+    }
+}
+
 /// <summary>
 /// GitHub #114: what a run has used so far, from the usage already stored on its node executions (D-20 cost basis). It reads
 /// rows only and never calls a model. A call is an execution that recorded usage and was not served from the model-call cache.
@@ -117,24 +142,6 @@ internal sealed record ReviewRunUsage(
 
     // Review run, node and cache amounts use numeric(18,6).
     internal const decimal MaxStoredCostUsd = 999_999_999_999.999999m;
-
-    // Compare against the remaining range before adding, even if delta is decimal.MaxValue.
-    internal static decimal AddRunCost(decimal total, decimal delta, out bool clamped)
-    {
-        if (delta > MaxStoredCostUsd - total)
-        {
-            clamped = true;
-            return MaxStoredCostUsd;
-        }
-        if (delta < -MaxStoredCostUsd - total)
-        {
-            clamped = true;
-            return -MaxStoredCostUsd;
-        }
-
-        clamped = false;
-        return total + delta;
-    }
 
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";

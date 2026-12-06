@@ -101,7 +101,11 @@ public sealed record ReviewAgentUsage(
     decimal CostUsd,
     string CostBasis,
     string? CliName = null,
-    string? CliVersion = null);
+    string? CliVersion = null)
+{
+    internal bool CostRejected { get; init; }
+    internal bool CostCapped { get; init; }
+}
 
 /// <summary>
 /// GitHub #118: what the model-call cache did for one call: <see cref="Status"/> is <c>hit</c>, <c>miss</c> or

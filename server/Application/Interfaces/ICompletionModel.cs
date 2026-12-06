@@ -33,6 +33,7 @@ public sealed record CompletionOptions(string ProviderId, string? Model = null, 
 public sealed record CompletionResult(string Text, DecisionUsage Usage, decimal CostUsd, string CostBasis, DecisionServedBy ServedBy)
 {
     public double? TokenConfidence { get; init; }
+    internal bool CostRejected { get; init; }
 }
 
 /// <summary>What went wrong with one completion provider; the kind decides fallback as for decisions (design 7.4).</summary>

@@ -70,7 +70,10 @@ public sealed record DecisionResult(
     DecisionUsage Usage,
     decimal CostUsd,
     string CostBasis,
-    DecisionServedBy ServedBy);
+    DecisionServedBy ServedBy)
+{
+    internal bool CostRejected { get; init; }
+}
 
 /// <summary>What went wrong with one provider call; decides fallback versus failing loudly (design 7.4).</summary>
 public enum DecisionFailureKind

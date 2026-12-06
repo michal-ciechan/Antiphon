@@ -48,7 +48,12 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
         var transport = answered is not null && Enum.TryParse<ReviewTransport>(answered.Transport, ignoreCase: true, out var parsed)
             ? parsed
             : ReviewTransport.Http;
+        var spend = answer.Spend;
         return new ReviewAgentUsage(answer.ServedBy.Provider, answer.ServedBy.ResolvedModel, transport,
-            answer.Calls.Sum(c => c.InputTokens), answer.Calls.Sum(c => c.OutputTokens), answer.CostUsd, answered?.CostBasis ?? "actual");
+            answer.Calls.Sum(c => c.InputTokens), answer.Calls.Sum(c => c.OutputTokens), spend.Amount, answered?.CostBasis ?? "actual")
+        {
+            CostRejected = spend.Rejected,
+            CostCapped = spend.Capped,
+        };
     }
 }

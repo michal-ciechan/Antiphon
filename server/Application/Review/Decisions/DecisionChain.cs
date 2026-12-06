@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,8 @@ public sealed record DecisionCall(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     internal string? PublicDiagnostic { get; init; }
+
+    internal bool CostRejected { get; init; }
 
     /// <summary>GitHub #128: when the call began (UTC); null where the runner had no clock.</summary>
     public DateTime? StartedAt { get; init; }
@@ -234,10 +237,12 @@ public sealed class DecisionChain(
                     };
                 }
 
+                var charge = ReviewCost.Charge(result.CostUsd);
                 calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, "ok", asked,
-                    result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started))
+                    result.Usage.InputTokens, result.Usage.OutputTokens, charge.Amount, result.CostBasis, Stopwatch.GetElapsedTime(started))
                 {
                     StartedAt = startedAt,
+                    CostRejected = charge.Rejected || result.CostRejected,
                 });
                 return result;
             }

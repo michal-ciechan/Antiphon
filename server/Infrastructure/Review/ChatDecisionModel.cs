@@ -45,6 +45,9 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
                 ? pair.Value with { Confidence = Math.Min(confidence, cap) }
                 : pair.Value, StringComparer.Ordinal);
 
-        return new DecisionResult(answers, result.Usage, result.CostUsd, result.CostBasis, result.ServedBy);
+        return new DecisionResult(answers, result.Usage, result.CostUsd, result.CostBasis, result.ServedBy)
+        {
+            CostRejected = result.CostRejected,
+        };
     }
 }

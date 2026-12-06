@@ -94,6 +94,9 @@ public sealed record ReviewEvalRunState(
     public IReadOnlyList<Execution.VerifyDecision> VerifyDecisions { get; init; } = [];
     public string? PackMode { get; init; }
     public ReviewEvalPackEvidence? PackEvidence { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CostCapped { get; init; }
 }
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
@@ -321,7 +324,11 @@ public static partial class ReviewEvals
         if (@case.Expect.MaxPosted is { } maxPosted)
             checks.Add(new($"at most {maxPosted} posted", posted.Count <= maxPosted, $"{posted.Count} posted"));
         if (@case.Expect.MaxCostUsd is { } maxCost)
-            checks.Add(new($"cost at most ${maxCost}", run.CostUsd <= maxCost, $"${run.CostUsd:0.####}"));
+        {
+            var passed = run.CostUsd <= maxCost && (!run.CostCapped || maxCost > Execution.ReviewRunUsage.MaxStoredCostUsd);
+            var detail = run.CostCapped ? $">${run.CostUsd:0.######} (recorded total capped)" : $"${run.CostUsd:0.####}";
+            checks.Add(new($"cost at most ${maxCost}", passed, detail));
+        }
 
         var recall = @case.Expect.MustFind.Count == 0 ? (double?)null : (double)found / @case.Expect.MustFind.Count;
         var noise = posted.Count(f => !matched.Contains(f.Key));

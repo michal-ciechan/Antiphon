@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -318,7 +319,8 @@ internal sealed class CachingDecisionModel(IDecisionModel inner, ReviewModelCach
         context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m));
         context.RecordLookup(new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Miss, key, keyed.Manifest));
         // A refused answer is never stored: the next run asks again.
-        if (result.Answers.Count > 0 && result.Answers.Values.All(a => !a.Refused))
+        if (result.Answers.Count > 0 && result.Answers.Values.All(a => !a.Refused) && !result.CostRejected
+            && result.CostUsd is >= 0m and <= ReviewRunUsage.MaxStoredCostUsd)
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.DecisionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
@@ -372,7 +374,8 @@ internal sealed class CachingCompletionModel(ICompletionModel inner, ReviewModel
         var result = await inner.CompleteAsync(request, options, ct);
         context.Record(new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m));
         context.RecordLookup(new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Miss, key, keyed.Manifest));
-        if (!string.IsNullOrWhiteSpace(result.Text))
+        if (!string.IsNullOrWhiteSpace(result.Text) && !result.CostRejected
+            && result.CostUsd is >= 0m and <= ReviewRunUsage.MaxStoredCostUsd)
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.CompletionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,

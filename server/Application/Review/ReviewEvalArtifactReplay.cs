@@ -28,7 +28,13 @@ internal static class ReviewEvalArtifactReplay
         IReadOnlyList<string> selected, IEnumerable<VerifyDecision> decisions, decimal saved, ReviewPackContextMode? packMode = null) =>
         new(run.Id, run.Status, run.Categories, selected,
             findings.Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)).ToList(),
-            run.CostUsd, saved) { VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString() };
+            run.CostUsd, saved)
+        {
+            VerifyDecisions = decisions.ToList(),
+            PackMode = packMode?.ToString(),
+            CostCapped = run.CostUsd == ReviewRunUsage.MaxStoredCostUsd
+                && run.Nodes.Any(node => node.Warnings?.Contains(ReviewWalk.RunCostClamped) == true),
+        };
 
     internal static ReviewPackContextMode? PackMode(IEnumerable<ReviewNodeExecution> executions) =>
         ReviewWalk.Output<PacksOutput>(executions.Where(n => n.ItemKey == null

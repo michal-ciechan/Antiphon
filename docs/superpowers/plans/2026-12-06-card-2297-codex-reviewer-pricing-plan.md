@@ -62,7 +62,7 @@ CP-1 is the closed green Code manifest. The lane is portable server Review (Unit
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2297-review-green/` | portable-review-accounting | `/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)\|(C2297CodexReviewerLedgerTests*)/*` | V-1 through V-12, V-14, V-15 and their R rows | 46 passed, 0 failed/skipped (41 profile results and five ledger results) | 46 | 30 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2297-review-green/` | portable-review-accounting | `/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)\|(C2297CodexReviewerLedgerTests*)/*` | V-1 through V-12, V-14 through V-17, V-19 and their R rows | 52 passed, 0 failed/skipped (41 profile results and 11 ledger results) | 52 | 30 |
 
 totalTimeoutMinutes: 70
 
@@ -79,7 +79,7 @@ scripts/antiphon checkpoints row --name CP-1-base --project tests/Antiphon.Tests
 scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests \
   --output-path bin-c2297-review-green/ \
   --filter '/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)|(C2297CodexReviewerLedgerTests*)/*' \
-  --min-executed 46 --expect ReviewCliProfileTests,C2297CodexReviewerLedgerTests \
+  --min-executed 52 --expect ReviewCliProfileTests,C2297CodexReviewerLedgerTests \
   --slot-wait-minutes 10 --row-timeout 30m --results-root .antiphon/checkpoints/c2297-green \
   --expected-source-sha "$(git rev-parse HEAD)"
 ```
@@ -211,6 +211,7 @@ Round one mapped 21 guards to 21 controls. Round two adds the six controls below
 
 - Shell launches, live providers, production billing, authoritative seeded rates, historical repricing, GitHub changes, CLI restart/recovery and actual Git checkout. The test substitutes preserve the existing argument, parser and handle contracts.
 - A live PR admission run because the slice changes no admission inputs or gates. The eval uses a fixture-supplied later status and the actual scorer reaches its cost comparison.
+- Crash and transient-write recovery of paid direct reviewer calls beyond graceful shutdown is outside this slice. CARD-2309 carries the initial launch before its pending handle is durable and a failed receipt write after a paid completion.
 - The RC lane handles wider platform and guard coverage. The guard receipts below cover the TestDesign request.
 
 ### Existing tests affected
@@ -218,6 +219,8 @@ Round one mapped 21 guards to 21 controls. Round two adds the six controls below
 `ReviewCliProfileTests` retains the direct CLI metadata, parser, profile-selection, Claude/Grok and decision contract checks. The old Codex usage record equality is now an assertion of its existing fields so a new result member can be appended without software changes in TestDesign. The direct no-rate runner case makes the new basis an independent assertion. CARD-1782 names `TestLaneCategoryGuardTests` and `TestFixtureCleanupGuardTests` for source changes. `PlanCheckpointClassSelectionGuardTests` and `HistoricalCheckpointCaseSelectionTests` cover plan/reader routing. No migrations, public DTOs/routes, operation labels, remote script functions or statement budgets change.
 
 `ReviewCliProfileProcessTests.A_codex_profile_runs_its_executable_parses_the_events_and_records_the_version` also consumes the result record. Its parity assertion includes the new raw snapshot so the test keeps checking every result field through `ClaudeCliProcess`. This adjacent check runs with the named Code guards. CP-1 keeps its two original classes.
+
+Empty-table parity preserves the completed answer byte for byte and records zero USD. The new retained Codex attempt header intentionally replaces `Reported cost USD: 0` with `Recorded cost USD: 0` and adds `Cost basis: unpriced`. This is an additive artifact-format change. The trace reader resolves either cost field, and historical headers without a cost basis remain readable.
 
 ### Predecessor evidence
 
@@ -284,6 +287,20 @@ CP-1 preserves its two class operands and now requires 46 results. The separate 
 - PC-24 targets `ReviewReviewSteps.FanOutAsync`. Queue the cache entry before validating and saving the exact receipt. `C2297CodexReviewerLedgerTests.Superseded_unpriced_answer_cannot_fill_the_reviewer_cache` fails at the expected fresh miss.
 - PC-25 targets `CliReviewAgentRunner.CallAsync`. Retain raw adapter USD for Codex attempts. `ReviewExecutionTraceBuilderTests.Retained_Codex_attempts_export_their_own_estimate_and_basis` fails at the two attempt costs. In the basis variant, retain each estimate and omit the basis; the same method fails at the two basis values.
 - PC-26 targets `CliReviewAgentRunner.PriceCodex`. Restore division in decimal before USD-scale rounding. `ReviewCliProfileTests.Configured_codex_receipt_remains_priced_at_the_microdollar_boundary` fails at zero for the below-midpoint case.
-- PC-27 targets `ReviewWalk.SaveIfOpenAsync`. Replace its bounded addition with raw addition. `C2297CodexReviewerLedgerTests.Paid_node_after_a_boundary_reviewer_reaches_the_gate` fails the gate status assertion. In the warning variant, retain the clamp and omit the warning; the same method fails at the persisted flag.
+- PC-27 targets `ReviewWalk.SaveIfOpenAsync`. Replace the run's `ReviewCost.Add` with raw addition. `C2297CodexReviewerLedgerTests.Paid_node_after_a_boundary_reviewer_reaches_the_gate` fails the gate status assertion. In the warning variant, keep the run cap and omit its `RecordCostWarnings` call. The same method fails at the persisted flag.
 
-PC-1 through PC-27 and every named variant are pending for SourceLanding Mutation.
+## Round three review spend repairs
+
+The repair baseline is `554bcb3a65a9f89780a664cb113bc28721abc264` from Review `03167013`. Landing owner remains `a7448fac-e5a8-4a40-b2d4-c07151b0aacc`. Spend adjustments use the existing node warning storage. The run ceiling is inclusive for exact spend, and the run-cap warning records an excess. Live scoring and retained eval state use that warning to reject budgets at or below the ceiling. Older retained state defaults to its recorded total. No migration or OS branch changes.
+
+| Witness | Regression | Expected observable result |
+|---|---|---|
+| V-16 `Invalid_provider_charge_preserves_prior_spend_and_budget_verdict` | R-15 rejects negative and non-finite provider cost headers before adding spend. | The real HTTP completion adapter accepts the response text. Its node records zero, with an invalid-cost warning logged and persisted. The run stays at $0.045761 and fails the $0.045760 cap. |
+| V-17 `Paid_prompt_fallback_caps_the_node_and_preserves_both_calls` | R-16 applies the same storage ceiling to a paid Prompt aggregate. | A paid schema failure and a paid success each retain $500,000,000,000 in the attempt list. The node and run persist $999,999,999,999.999999 with clamp warnings and reach the gate. |
+| V-18 `Ceiling_budget_distinguishes_exact_spend_from_capped_spend_in_live_and_replay` and V-15 | R-17 keeps the overflow flag in live and retained eval scoring. | A ceiling budget passes when spend exactly meets it and fails with a persisted overflow warning. The verdict survives retention and loading. |
+| V-19 `Shutdown_at_receipt_commit_resumes_with_both_charges_once` | R-18 tests graceful shutdown during the receipt transaction's commit. | The shutdown token is canceled at commit. The release read already has $0.016761 on the child and $0.045761 on the run. The resumed walk reaches the gate with the same two totals and two invocations. |
+| V-20 `Empty_rate_table_attempt_reads_like_the_historical_header_with_an_explicit_basis` | R-19 preserves historical trace-reader compatibility. | Both headers parse to zero with identical answers. The fresh retained header reports `unpriced`. |
+
+CP-1 reuses its original filter. The trace and eval classes cover V-13, V-18 and V-20. Use the verified CP-1 output for the separately filtered same-project rows, including CLI process parity and the named guards. Build the server-free fixture guard in its own fresh output. The applicable invariants cover test category ownership, repository-reader ownership, checkpoint class selection, policy contracts, layer boundaries and safe Git fixture cleanup. These are bounded class selections. The CP-1 cold build keeps its 30-minute budget, and the separately filtered rows reuse that build within the same 30-minute per-row ceiling. The server-free build's historical row took 2.13 minutes including slot wait.
+
+PC-1 through PC-27 and every named variant remain pending. PC-28 through PC-33 and their variants are in the [unbound round-three candidate](../mutations/2026-12-06-card-2297-round-three-candidate.md). All are pending for SourceLanding Mutation.
