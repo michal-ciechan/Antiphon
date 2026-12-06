@@ -188,6 +188,55 @@ public sealed class ComposeTestHostInitInvariantTests
     }
 
     [Test]
+    [Arguments("", "missing")]
+    [Arguments("\n    init: false", "false")]
+    [Arguments("\n    init: true", "")]
+    public void Scalar_extends_requires_its_own_init(string init, string observed)
+    {
+        var yaml = """
+            services:
+              template: { command: [dotnet, test], init: true }
+              new-host:
+                extends: template
+            """ + init;
+        var failures = Check(NewStack, yaml);
+        if (observed == "missing")
+            failures.ShouldBe([InheritedInitRequired(NewStack, "new-host")]);
+        else if (observed == "false")
+            failures.ShouldBe([InitRequired(NewStack, "new-host", "false")]);
+        else
+            failures.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments("!override ")]
+    [Arguments("!reset ")]
+    [Arguments("!custom ")]
+    public void Only_untagged_temp_overlay_can_omit_init(string tag)
+    {
+        var yaml = "services:\n  session-runner: " + tag;
+        var failures = Check(TempRunner, yaml + "{ image: example }");
+        if (tag.Length == 0)
+            failures.ShouldBeEmpty();
+        else
+            failures.ShouldBe([InheritedInitRequired(TempRunner, "session-runner")]);
+        Check(TempRunner, yaml + "{ image: example, init: true }").ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Unavailable_cross_file_template_requires_direct_init()
+    {
+        const string yaml = """
+            services:
+              new-host:
+                extends: { file: missing.yml, service: x }
+            """;
+        Check(NewStack, yaml).ShouldBe([InheritedInitRequired(NewStack, "new-host")]);
+        Check(NewStack, yaml + "\n    init: true").ShouldBeEmpty();
+    }
+
+    [Test]
     [Arguments("command: [dotnet, exec, Antiphon.Tests.Invariants.dll]")]
     [Arguments("entrypoint: dotnet exec ./out/Antiphon.Tests.Invariants.dll")]
     public void Registered_test_assembly_requires_init(string launch)
