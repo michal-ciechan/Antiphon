@@ -405,6 +405,40 @@ assign the layer team. Users can write their own rule. Decisions are retained fo
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 | `SyncThreads` (true) | GitHub #64. Each pass also reads the PR threads of open runs that have nothing to refresh: replies, resolved threads and other reviewers' comments. That is one thread read per run per pass. |
 
+#### Repository trigger policy, selectors and budgets
+
+Enrolled repositories and repositories with tracked PRs can supply a `triggers` section in
+`.antiphon/review/policy.yaml` on the default branch. This example requires an opt-in label on PRs targeting `main`.
+
+```yaml
+triggers:
+  start: label
+  optInLabel: antiphon:review
+  includeDrafts: false
+  baseBranches: [main]
+  maxRunsPerDay: 20
+```
+
+The file applies after the database repository rule and before the author's user rule. Enrollment
+and locks remain under Antiphon's control. Default-branch pushes that touch `.antiphon/` refresh
+the file, and reconciliation checks it hourly. The repository rule page and PR explanation show the
+file SHA, its parsed settings and any warnings. When parsing fails, the last valid settings stay
+in effect and the parse error appears beside them.
+
+Organization and team rules can filter repositories using a topic, a custom property, or both.
+When both fields are set, the repository must match both. For example, the selector
+`{ "topic": "service", "customProperty": { "name": "tier", "value": "critical" } }`
+matches service repositories with a critical tier. Organization rules can also set
+`enrollBySelector` to enroll matching repositories automatically. When a repository stops matching,
+Antiphon removes enrollment owned by that selector. The repositories page shows the metadata and
+which enrollments came from a selector.
+
+Set `maxRunsPerDay` on an organization, team or repository rule to cap automatic starts each UTC
+day. Every applicable scope must have capacity. A repository file can set a lower repository
+limit. The rule editor shows today's usage. When a qualifying PR hits a limit, Antiphon records an
+ignored decision and posts one comment on that PR. The author can still request a run with
+`/antiphon review`. Existing runs and new rounds continue.
+
 **`Review:Triggers:Kafka`** (GitHub #100): GitHub webhook events read from a Kafka topic, as an alternative to
 polling. Antiphon needs no public endpoint and holds no webhook secret.
 

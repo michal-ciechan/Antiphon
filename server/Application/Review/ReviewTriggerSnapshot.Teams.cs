@@ -77,7 +77,9 @@ public sealed partial class ReviewTriggerSnapshot
     public async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(Snapshot snapshot, ReviewPollingRepo repo,
         string id, string author, CancellationToken ct)
     {
-        var teams = snapshot.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Team).ToArray();
+        snapshot = await RefreshRepoFileAsync(snapshot, repo, id, ct);
+        var teams = snapshot.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Team
+            && (rule.Settings.Selector is null || rule.Settings.Selector.Matches(snapshot.ById(id)))).ToArray();
         if (teams.Length == 0)
             return Rules(snapshot, repo, id, author);
         var layer = await LayerTeamAsync(snapshot, repo, id, ct);

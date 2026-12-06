@@ -10,6 +10,11 @@ public partial class AppDbContext
         var repos = model.Entity<ReviewTriggerStore.RepositoryRow>().ToTable("review_repository");
         repos.HasKey(r => r.RepositoryId);
         repos.Property(r => r.Host).HasConversion<string>();
+        repos.Property(r => r.Metadata).HasColumnType("jsonb");
+        repos.Property(r => r.RepoFile).HasColumnType("jsonb");
+
+        var budgets = model.Entity<ReviewTriggerStore.BudgetRow>().ToTable("review_trigger_budget");
+        budgets.HasKey(r => new { r.Scope, r.Key, r.Day });
 
         var rules = model.Entity<ReviewTriggerStore.RuleRow>().ToTable("review_trigger_rule");
         rules.HasKey(r => r.Id);
@@ -44,7 +49,7 @@ public partial class AppDbContext
         audit.HasIndex(r => new { r.RepositoryId, r.Pr, r.HeadSha, r.Result, r.AuditKey }).IsUnique();
         audit.Property(r => r.Decision).HasColumnType("jsonb");
 
-        foreach (var entity in new[] { repos.Metadata, rules.Metadata, history.Metadata, decisions.Metadata, overrides.Metadata, audit.Metadata })
+        foreach (var entity in new[] { repos.Metadata, budgets.Metadata, rules.Metadata, history.Metadata, decisions.Metadata, overrides.Metadata, audit.Metadata })
             foreach (var property in entity.GetProperties())
                 property.SetColumnName(property.Name == nameof(ReviewTriggerStore.RepositoryRow.PrEvents7d)
                     ? "pr_events_7d" : System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name));

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
@@ -22,6 +24,7 @@ public enum ReviewTriggerKind
     /// <summary>A branch moved: refresh the open runs whose base it is.</summary>
     BaseMoved,
     TeamMembershipChanged,
+    RepositoryMetadataChanged,
 }
 
 /// <summary>What an event asks for (GitHub #100). Events are hints: every action re-reads the code host.</summary>
@@ -129,6 +132,8 @@ public static class ReviewWebhookEvents
         ["pull_request_review_comment"] = [],
         ["pull_request_review_thread"] = [],
         ["push"] = [],
+        ["repository"] = [],
+        ["custom_property_values"] = [],
     };
 
     /// <summary>The action an event asks for, including deliberate ignores and unrecognised messages.</summary>
@@ -226,6 +231,10 @@ public static class ReviewWebhookEvents
                 var detail = $"{subject}|{changed}|{Str(p, "pull_request", "updated_at")}";
                 return pr is null ? Unknown("no pull request") : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail);
             }
+            case "repository" when evt.Action == "edited":
+            case "custom_property_values":
+                return Act(ReviewTriggerKind.RepositoryMetadataChanged, null, null, "repository selectors refreshed",
+                    Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(p.GetRawText()))));
             case "push":
             {
                 if (evt.Action is not null)
@@ -295,16 +304,38 @@ public static class ReviewWebhookEvents
             Str(evt.Payload, "comment", "author_association") ?? "", body, created.UtcDateTime);
     }
 
-    internal static bool TouchesCodeOwners(JsonElement payload)
+    internal static ReviewRepositoryMetadata Metadata(ReviewWebhookEvent evt)
+    {
+        if (evt.Payload.ValueKind != JsonValueKind.Object)
+            return new(null, null);
+        evt.Payload.TryGetProperty("repository", out var repository);
+        var metadata = ReviewRepositoryMetadataJson.Read(repository);
+        if (evt.EventType != "custom_property_values" || !evt.Payload.TryGetProperty("new_property_values", out var values)
+            || values.ValueKind != JsonValueKind.Array)
+            return metadata;
+        var properties = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var item in values.EnumerateArray())
+            if (Str(item, "property_name") is { } name && item.TryGetProperty("value", out var value))
+                properties[name] = ReviewRepositoryMetadataJson.Values(value);
+        return metadata with { CustomProperties = properties };
+    }
+
+    internal static bool TouchesCodeOwners(JsonElement payload) =>
+        TouchesPath(payload, path => ReviewCodeOwners.Locations.Contains(path));
+
+    internal static bool TouchesAntiphon(JsonElement payload) =>
+        TouchesPath(payload, path => path.StartsWith(".antiphon/", StringComparison.Ordinal));
+
+    private static bool TouchesPath(JsonElement payload, Func<string, bool> matches)
     {
         return (payload.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Array
                 && commits.EnumerateArray().Any(Touches))
             || (payload.TryGetProperty("head_commit", out var head) && Touches(head));
 
-        static bool Touches(JsonElement commit) => commit.ValueKind == JsonValueKind.Object
+        bool Touches(JsonElement commit) => commit.ValueKind == JsonValueKind.Object
             && new[] { "added", "modified", "removed" }.Any(kind => commit.TryGetProperty(kind, out var paths)
                 && paths.ValueKind == JsonValueKind.Array && paths.EnumerateArray().Any(path =>
-                    path.ValueKind == JsonValueKind.String && ReviewCodeOwners.Locations.Contains(path.GetString())));
+                    path.ValueKind == JsonValueKind.String && matches(path.GetString()!)));
     }
 
     internal static string? Str(JsonElement e, params string[] path)

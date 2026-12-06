@@ -28,6 +28,15 @@ public sealed partial class ReviewPoller
         await gate.WaitAsync(ct);
         try
         {
+            if (policy is not null)
+            {
+                var current = await policy.GetAsync(ct);
+                route = route with
+                {
+                    Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
+                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch),
+                };
+            }
             var tally = new Tally(route.Repo.Repo, "event", ledger);
             foreach (var tracked in route.Tracked)
                 await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
@@ -133,12 +142,34 @@ public sealed partial class ReviewPoller
         if (outcome.Result == ReviewTriggerResult.StartRun)
         {
             var store = services.GetRequiredService<IReviewPollingStore>();
-            await using var transaction = await services.GetRequiredService<IUnitOfWork>().BeginAsync(ct, joinExisting: false);
-            var run = await WithClaimedServiceAsync(store, PollerActor, s => s.CreateRunAsync(
-                new CreateReviewRunRequest(repo.Host, repo.Repo, number), "opened", null, route.RepositoryId, ct, fresh: pr), ct);
-            await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, pr.HeadSha, trigger, outcome, ct);
-            await transaction.CommitAsync(ct);
-            await AnnounceAsync(run.Id, repo.Repo, ct);
+            var work = services.GetRequiredService<IUnitOfWork>();
+            Guid? runId = null;
+            await using (var transaction = await work.BeginAsync(ct, joinExisting: false))
+            {
+                if (await decisions.ReserveRunAsync(ReviewTriggerBudgets.For(outcome, route.RepositoryId, repo.Repo),
+                    DateOnly.FromDateTime(Now()), ct) is { } spent)
+                {
+                    if ((await store.LatestRunsAsync(repo.Host, route.RepositoryId, ct)).GetValueOrDefault(number) is
+                        { Status: not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) })
+                        return;
+                    outcome = ReviewTriggerBudgets.Reached(outcome, spent);
+                }
+                else
+                {
+                    var run = await WithClaimedServiceAsync(store, PollerActor, s => s.CreateRunAsync(
+                        new CreateReviewRunRequest(repo.Host, repo.Repo, number), "opened", null, route.RepositoryId, ct, fresh: pr), ct);
+                    if (run.Existing)
+                        return;
+                    runId = run.Id;
+                }
+                await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, pr.HeadSha, trigger, outcome, ct);
+                await transaction.CommitAsync(ct);
+            }
+            if (runId is { } started)
+                await AnnounceAsync(started, repo.Repo, ct);
+            else
+                await PostBudgetNoticeAsync(store, work, router.AuditWrites(binding with
+                    { Target = binding.Target with { Repository = pr.Repository } }), route.RepositoryId, number, pr.HeadSha, outcome, ct);
             return;
         }
 

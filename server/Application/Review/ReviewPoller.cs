@@ -295,16 +295,34 @@ public sealed partial class ReviewPoller(
                     return;
                 }
 
-                Guid runId;
+                Guid? runId = null;
                 await using (var transaction = await work.BeginAsync(ct, joinExisting: false))
                 {
-                    var run = await WithClaimedServiceAsync(store, PollerActor, service => service.CreateRunAsync(
-                        new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct), ct);
-                    runId = run.Id;
+                    if (decisions is not null && await decisions.ReserveRunAsync(ReviewTriggerBudgets.For(outcome, repositoryKey, name),
+                        DateOnly.FromDateTime(Now()), ct) is { } spent)
+                    {
+                        if ((await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(pr.Number) is
+                            { Status: not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) })
+                            return;
+                        outcome = ReviewTriggerBudgets.Reached(outcome, spent);
+                    }
+                    else
+                    {
+                        var run = await WithClaimedServiceAsync(store, PollerActor, service => service.CreateRunAsync(
+                            new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct), ct);
+                        if (run.Existing)
+                            return;
+                        runId = run.Id;
+                    }
                     await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
                     await transaction.CommitAsync(ct);
                 }
-                await AnnounceAsync(runId, name, ct);
+                if (runId is null)
+                {
+                    await PostBudgetNoticeAsync(store, work, binding, repositoryKey, pr.Number, pr.HeadSha, outcome, ct);
+                    return;
+                }
+                await AnnounceAsync(runId.Value, name, ct);
                 tally.Started++;
                 // Creation is the earliest eligibility change. UpdatedAt also covers reopen and filter changes.
                 tally.Observe(pr.Number, ReviewTriggerChange.Open, pr.HeadSha,

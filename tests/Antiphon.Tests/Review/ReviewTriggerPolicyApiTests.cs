@@ -27,6 +27,104 @@ namespace Antiphon.Tests.Review;
 public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Factory factory)
 {
     [Test]
+    public async Task Selectors_manage_only_their_enrollments_and_default_branch_pushes_reload_policy()
+    {
+        using var client = factory.CreateClient();
+        const string owner = "selector-org";
+        const string repo = owner + "/widget";
+        const string explicitRepo = owner + "/explicit";
+        var issuer = new Uri("https://github.example/api/v3/");
+        var id = new CodeHostRepositoryIdentity(issuer, 8341).Key;
+        var manualId = new CodeHostRepositoryIdentity(issuer, 8342).Key;
+        var rulePath = $"/api/review-triggers/rules/org/{owner}";
+        var dispatcher = factory.Services.GetRequiredService<ReviewTriggerDispatcher>();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var originalCapabilities = factory.Host.Capabilities;
+        var originalTemplate = factory.Host.TemplateEvidence;
+        var originalBranch = factory.Host.RepositoryBranch;
+        var originalFailure = factory.Host.ReadFailure;
+        var reads = 0;
+        var head = new string('a', 40);
+        factory.Host.Capabilities = originalCapabilities with { CanReadFiles = true };
+        factory.Host.TemplateEvidence = (target, kind, _) => target.Repo == repo && kind == CodeHostTemplateEvidence.DefaultBranch
+            ? ["main"] : originalTemplate?.Invoke(target, kind, "");
+        factory.Host.RepositoryBranch = (target, branch) => target.Repo == repo && branch == "main"
+            ? new(head, head, 0, 0) : originalBranch!(target, branch);
+        factory.Host.ReadFailure = path =>
+        {
+            if (path == ReviewTriggerRepoFile.Path)
+                Interlocked.Increment(ref reads);
+            return originalFailure?.Invoke(path);
+        };
+        factory.Host.FileContents[(head, ReviewTriggerRepoFile.Path)] = "triggers: { start: command }";
+        try
+        {
+            await store.SetEnrollmentAsync(new(ReviewHost.GitHub, manualId, explicitRepo, owner, true, "ops", DateTimeOffset.UtcNow), default);
+            await Send("repository", "edited", new { repository = Repository(repo, 8341) });
+            var facts = new ReviewTriggerFacts("dana", false, "main", [], "head");
+            using (var explain = await client.PostAsJsonAsync("/api/review-triggers/explain", new { repo, facts }))
+            {
+                explain.EnsureSuccessStatusCode();
+                (await explain.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetString().ShouldBe("Ignore");
+            }
+            reads.ShouldBe(0);
+            (await client.PutAsJsonAsync(rulePath, new { start = "label", enrollBySelector = true,
+                selector = new { topic = "review", customProperty = new { name = "tier", value = "gold" } } })).EnsureSuccessStatusCode();
+
+            using (var explain = await client.PostAsJsonAsync("/api/review-triggers/explain", new { repo, facts }))
+            {
+                explain.EnsureSuccessStatusCode();
+                var decision = await explain.Content.ReadFromJsonAsync<JsonElement>();
+                decision.GetProperty("effective").GetProperty("start").GetString().ShouldBe("Command");
+                decision.GetProperty("contributions").EnumerateArray().Any(rule =>
+                    rule.GetProperty("settings").TryGetProperty("selector", out var selector) && selector.ValueKind == JsonValueKind.Object)
+                    .ShouldBeTrue();
+            }
+            (await store.RepositoriesAsync(default)).Single(row => row.RepositoryId == id).EnrolledBy.ShouldBe("selector:" + owner);
+            var previousReads = reads;
+            head = new string('b', 40);
+            factory.Host.FileContents[(head, ReviewTriggerRepoFile.Path)] = "triggers: [";
+            await Send("push", null, new { @ref = "refs/heads/main", after = head, repository = Repository(repo, 8341),
+                head_commit = new { modified = new[] { ReviewTriggerRepoFile.Path } } });
+            reads.ShouldBeGreaterThan(previousReads);
+            var inherited = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/review-triggers/rules/repo/{Uri.EscapeDataString(id)}/inherited");
+            var file = inherited.GetProperty("repoFile");
+            file.GetProperty("error").GetString().ShouldNotBeNullOrWhiteSpace();
+            file.GetProperty("triggers").GetProperty("start").GetString().ShouldBe("Command");
+
+            foreach (var (name, key) in new[] { (repo, 8341), (explicitRepo, 8342) })
+                await Send("custom_property_values", "updated", new
+                {
+                    repository = new { id = key, full_name = name },
+                    new_property_values = new[] { new { property_name = "tier", value = "silver" } },
+                });
+            var rows = await store.RepositoriesAsync(default);
+            rows.Single(row => row.RepositoryId == id).Enrolled.ShouldBeFalse();
+            rows.Single(row => row.RepositoryId == manualId).EnrolledBy.ShouldBe("ops");
+        }
+        finally
+        {
+            factory.Host.Capabilities = originalCapabilities;
+            factory.Host.TemplateEvidence = originalTemplate;
+            factory.Host.RepositoryBranch = originalBranch;
+            factory.Host.ReadFailure = originalFailure;
+            await client.DeleteAsync(rulePath);
+            await store.SetEnrollmentAsync(new(ReviewHost.GitHub, manualId, explicitRepo, owner, false, "ops", DateTimeOffset.UtcNow), default);
+        }
+
+        static object Repository(string name, int key) => new { id = key, full_name = name, default_branch = "main",
+            topics = new[] { "review" }, custom_properties = new { tier = "gold" } };
+
+        async Task Send(string type, string? action, object payload)
+        {
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), Guid.NewGuid().ToString(), false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+        }
+    }
+
+    [Test]
     public async Task Enrollment_and_rule_drive_polling_and_explain_without_repeated_decisions()
     {
         const string repo = "acme/db-enrolled";

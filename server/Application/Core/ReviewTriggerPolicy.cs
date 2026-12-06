@@ -12,6 +12,9 @@ public enum ReviewTriggerResult { StartRun, NewRound, UpdateRun, Refuse, Ignore 
 
 public sealed record ReviewTriggerRuleSettings
 {
+    public ReviewRepositorySelector? Selector { get; init; }
+    public bool? EnrollBySelector { get; init; }
+    public int? MaxRunsPerDay { get; init; }
     public string? AppliesTo { get; init; }
     public IReadOnlyList<string>? LockedFields { get; init; }
     public string? Reason { get; init; }
@@ -31,13 +34,32 @@ public sealed record ReviewTriggerRuleSettings
     public bool? CommandsOnUnenrolledRepos { get; init; }
 }
 
+public sealed record ReviewCustomPropertySelector(string Name, string Value);
+public sealed record ReviewRepositorySelector(string? Topic = null, ReviewCustomPropertySelector? CustomProperty = null)
+{
+    public bool Matches(ReviewTriggerRepository? repo) => repo is not null
+        && (Topic is not null || CustomProperty is not null)
+        && (Topic is null || repo.Metadata?.Topics?.Contains(Topic, StringComparer.OrdinalIgnoreCase) == true)
+        && (CustomProperty is null || repo.Metadata?.CustomProperties?.GetValueOrDefault(CustomProperty.Name)
+            ?.Contains(CustomProperty.Value, StringComparer.Ordinal) == true);
+}
+
+public sealed record ReviewRepositoryMetadata(IReadOnlyList<string>? Topics,
+    IReadOnlyDictionary<string, string[]>? CustomProperties);
+
+public sealed record ReviewRepoTriggerFile(DateTimeOffset CheckedAt, string HeadSha, string? FileSha,
+    ReviewTriggerRuleSettings? Triggers, string? Error, IReadOnlyList<string> Warnings, string? AppliedFileSha = null);
+
+public sealed record ReviewTriggerBudget(string Scope, string Key, int? Limit, ReviewRuleOrigin Origin);
+
 public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
 public sealed record ReviewTriggerRule(Guid Id, ReviewRuleOrigin Origin, ReviewTriggerRuleSettings Settings,
-    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false, bool IsLayerTeam = false);
+    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false, bool IsLayerTeam = false, int? RunsToday = null);
 
 public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryId, string FullName, string Owner,
     bool Enrolled, string? EnrolledBy = null, DateTimeOffset? EnrolledAt = null, string? LayerTeam = null,
-    DateTimeOffset? LastEventAt = null, int PrEvents7d = 0, string Source = "database", string? LayerTeamSource = null);
+    DateTimeOffset? LastEventAt = null, int PrEvents7d = 0, string Source = "database", string? LayerTeamSource = null,
+    ReviewRepositoryMetadata? Metadata = null, ReviewRepoTriggerFile? RepoFile = null);
 
 public sealed record ReviewTriggerFacts(string AuthorLogin, bool IsDraft, string BaseRef, IReadOnlyList<string> Labels,
     string HeadSha, IReadOnlyList<string>? ChangedPaths = null, string? AuthorAssociation = null);
@@ -47,7 +69,7 @@ public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Rea
     IReadOnlyList<ReviewTriggerRule> Contributions, bool NeedsChangedPaths = false,
     IReadOnlyDictionary<string, ReviewRuleOrigin>? Locks = null, IReadOnlyList<ReviewTriggerConflict>? Conflicts = null,
     IReadOnlyList<ReviewTriggerBlockedField>? Blocked = null, IReadOnlyList<ReviewTriggerOverride>? Overrides = null,
-    bool NeedsSkipReason = false);
+    bool NeedsSkipReason = false, ReviewRepoTriggerFile? RepoFile = null, bool BudgetReached = false);
 
 public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
 public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);

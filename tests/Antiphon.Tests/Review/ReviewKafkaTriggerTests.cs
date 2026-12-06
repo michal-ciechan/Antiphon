@@ -15,6 +15,35 @@ namespace Antiphon.Tests.Review;
 [Category("Unit")]
 public class ReviewKafkaTriggerTests
 {
+    [Test]
+    public void Maps_repository_metadata_changes_and_reads_topic_and_property_values()
+    {
+        var edited = new ReviewWebhookEvent("repository", "edited", JsonSerializer.SerializeToElement(new
+        {
+            repository = new { id = 1001, full_name = "org/repo", topics = new[] { "review" },
+                custom_properties = new { tier = new[] { "gold", "silver" } } },
+        }), null, false);
+        ReviewWebhookEvents.Map(edited, "/antiphon").Kind.ShouldBe(ReviewTriggerKind.RepositoryMetadataChanged);
+        var row = new Antiphon.Server.Application.Core.ReviewTriggerRepository(
+            Antiphon.Server.Domain.Enums.ReviewHost.GitHub, "key", "org/repo", "org", false,
+            Metadata: ReviewWebhookEvents.Metadata(edited));
+        var selector = new Antiphon.Server.Application.Core.ReviewRepositorySelector("Review", new("tier", "gold"));
+        selector.Matches(row).ShouldBeTrue();
+        var refresh = edited with
+        {
+            EventType = "custom_property_values",
+            Action = "updated",
+            Payload = JsonSerializer.SerializeToElement(new
+            {
+                repository = new { id = 1001, full_name = "org/repo" },
+                new_property_values = new[] { new { property_name = "tier", value = "silver" } },
+            }),
+        };
+        ReviewWebhookEvents.Map(refresh, "/antiphon").Kind.ShouldBe(ReviewTriggerKind.RepositoryMetadataChanged);
+        selector.Matches(row with { Metadata = row.Metadata! with
+            { CustomProperties = ReviewWebhookEvents.Metadata(refresh).CustomProperties } }).ShouldBeFalse();
+    }
+
     private static readonly ReviewKafkaEnvelopeSettings Wrapped = new()
     {
         Kind = "Wrapped", EventType = "field:eventType", Payload = "field:payload", DeliveryId = "none", Redacted = "field:isRedacted",

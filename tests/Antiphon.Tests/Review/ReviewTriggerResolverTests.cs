@@ -11,6 +11,39 @@ public sealed class ReviewTriggerResolverTests
     private static readonly ReviewTriggerFacts Bob = new("bob", false, "main", [], "head");
 
     [Test]
+    public void Repo_file_is_between_database_and_user_and_cannot_enroll_or_override_locks()
+    {
+        var repo = Rule(ReviewTriggerScope.Repo, "widgets", new() { Updates = ReviewUpdateMode.Off });
+        var file = repo with { Origin = repo.Origin with { Source = "repo-file" }, Settings = new() { Updates = ReviewUpdateMode.Command } };
+        var user = Rule(ReviewTriggerScope.User, "bob", new() { Updates = ReviewUpdateMode.Auto });
+        Resolve(true, ReviewTrackedState.None, repo, file).Provenance["updates"].Source.ShouldBe("repo-file");
+        Resolve(true, ReviewTrackedState.None, repo, file, user).Effective.Updates.ShouldBe(ReviewUpdateMode.Auto);
+        Resolve(false, ReviewTrackedState.None, repo, file).Result.ShouldBe(ReviewTriggerResult.Ignore);
+        Resolve(false, ReviewTrackedState.None, repo, file).Effective.Updates.ShouldBe(ReviewUpdateMode.Off);
+        Resolve(false, ReviewTrackedState.Open, repo, file).Effective.Updates.ShouldBe(ReviewUpdateMode.Command);
+        Resolve(true, ReviewTrackedState.None, repo with
+            { Settings = repo.Settings with { LockedFields = ["updates"] } }, file).Effective.Updates.ShouldBe(ReviewUpdateMode.Off);
+
+        static ReviewTriggerOutcome Resolve(bool enrolled, ReviewTrackedState tracked, params ReviewTriggerRule[] rules) =>
+            ReviewTriggerResolver.Decide(enrolled, tracked, Bob, ReviewTriggerEvent.Opened, rules);
+    }
+
+    [Test]
+    public void Malformed_yaml_retains_the_applied_blob_and_unknown_fields_warn()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var good = ReviewTriggerRepoFile.Parse("first", "triggers:\n  start: command\n  futureField: true", now, null);
+        good.Warnings.ShouldHaveSingleItem().ShouldContain("futureField");
+        good.AppliedFileSha.ShouldBe(good.FileSha);
+        var invalid = ReviewTriggerRepoFile.Parse("next", "triggers: [", now.AddHours(1), good);
+        invalid.Error.ShouldNotBeNullOrWhiteSpace();
+        invalid.Triggers.ShouldBe(good.Triggers);
+        invalid.FileSha.ShouldNotBe(good.FileSha);
+        invalid.AppliedFileSha.ShouldBe(good.FileSha);
+        ReviewTriggerRepoFile.Parse("removed", null, now.AddHours(2), invalid).Triggers.ShouldBeNull();
+    }
+
+    [Test]
     [Arguments("widget", "bob", "main", true, ReviewTrackedState.None, ReviewTriggerEvent.Opened, ReviewTriggerResult.StartRun, "default")]
     [Arguments("widget", "bob", "main", true, ReviewTrackedState.Open, ReviewTriggerEvent.Synchronize, ReviewTriggerResult.NewRound, "default")]
     [Arguments("widget", "alice", "main", true, ReviewTrackedState.None, ReviewTriggerEvent.Opened, ReviewTriggerResult.StartRun, "default")]

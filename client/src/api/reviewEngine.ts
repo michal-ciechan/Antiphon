@@ -1222,7 +1222,15 @@ export function reviewRunChangedKeys(runId: string | undefined): ReadonlyArray<r
 
 
 export type TriggerRuleScope = 'instance' | 'org' | 'team' | 'repo' | 'user'
+export interface TriggerRepositorySelector {
+  topic?: string | null
+  customProperty?: { name: string; value: string } | null
+}
+
 export interface TriggerRuleSettings {
+  selector?: TriggerRepositorySelector | null
+  enrollBySelector?: boolean | null
+  maxRunsPerDay?: number | null
   appliesTo?: 'authors' | null
   lockedFields?: (keyof TriggerRuleSettings)[] | null
   reason?: string | null
@@ -1253,12 +1261,24 @@ export interface TriggerRuleOrigin {
 export interface TriggerRule {
   origin: TriggerRuleOrigin
   settings: TriggerRuleSettings
+  runsToday?: number | null
   updatedBy?: string | null
   updatedAt?: string | null
   deleted: boolean
 }
 
+export interface TriggerRepoFile {
+  headSha: string
+  fileSha?: string | null
+  appliedFileSha?: string | null
+  triggers?: TriggerRuleSettings | null
+  error?: string | null
+  warnings: string[]
+}
+
 interface TriggerResolution {
+  repoFile?: TriggerRepoFile | null
+  runsToday?: number | null
   effective: TriggerRuleSettings
   provenance: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>>
   locks?: Partial<Record<keyof TriggerRuleSettings, TriggerRuleOrigin>> | null
@@ -1299,6 +1319,7 @@ export interface TriggerRepository {
   enrolledBy?: string | null
   enrolledAt?: string | null
   lastEventAt?: string | null
+  metadata?: { topics?: string[] | null; customProperties?: Record<string, string[]> | null } | null
   prEvents7d: number
   start: TriggerRuleSettings['start']
   updates: TriggerRuleSettings['updates']

@@ -22,9 +22,10 @@ public static class ReviewTriggerResolver
     public static ReviewTriggerOutcome Decide(bool enrolled, ReviewTrackedState tracked, ReviewTriggerFacts facts,
         ReviewTriggerEvent trigger, IEnumerable<ReviewTriggerRule> rules, bool? passesPaths = null, IReadOnlyList<ReviewTriggerOverride>? overrides = null)
     {
-        var ordered = rules.Where(r => !r.Deleted).OrderBy(r => r.Origin.Scope)
+        var ordered = rules.Where(r => !r.Deleted && (enrolled || tracked != ReviewTrackedState.None || r.Origin.Source != "repo-file"))
+            .OrderBy(r => r.Origin.Scope)
             .ThenBy(r => r.IsLayerTeam).ThenBy(r => r.Origin.Key, StringComparer.Ordinal)
-            .ThenBy(r => r.Origin.Source == "database").ToArray();
+            .ThenBy(r => r.Origin.Source switch { "repo-file" => 2, "database" => 1, _ => 0 }).ToArray();
         var locks = new Dictionary<string, ReviewRuleOrigin>();
         var conflicts = new List<ReviewTriggerConflict>();
         var blocked = new List<ReviewTriggerBlockedField>();
@@ -61,7 +62,7 @@ public static class ReviewTriggerResolver
                     && rule.Origin.Scope == ReviewTriggerScope.Team && prior.Key != rule.Origin.Key
                     && !SameValue(candidate, previous))
                     conflicts.Add(new(field, prior.Key, rule.Origin.Key, rule.Origin.Key));
-                if (locked is not null && locked.Scope != rule.Origin.Scope &&
+                if (locked is not null && (locked.Scope != rule.Origin.Scope || rule.Origin.Source == "repo-file") &&
                     (rule.Origin.Scope != ReviewTriggerScope.User || string.IsNullOrWhiteSpace(rule.Settings.Reason)))
                 {
                     blocked.Add(new(field, locked, rule.Origin));
@@ -69,7 +70,7 @@ public static class ReviewTriggerResolver
                 }
                 if (locked?.Scope == rule.Origin.Scope)
                     locks.Remove(field);
-                if (rule.Origin.Scope < ReviewTriggerScope.User && rule.Settings.LockedFields?.Contains(field) == true)
+                if (rule.Origin.Scope < ReviewTriggerScope.User && rule.Origin.Source != "repo-file" && rule.Settings.LockedFields?.Contains(field) == true)
                     locks[field] = rule.Origin;
                 provenance[field] = rule.Origin;
                 return candidate;

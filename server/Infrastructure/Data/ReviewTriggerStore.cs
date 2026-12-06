@@ -18,8 +18,11 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
     };
 
     public async Task<IReadOnlyList<ReviewTriggerRepository>> RepositoriesAsync(CancellationToken ct) =>
-        await db.Set<RepositoryRow>().AsNoTracking().Select(r => new ReviewTriggerRepository(r.Host, r.RepositoryId, r.FullName,
-            r.Owner, r.Enrolled, r.EnrolledBy, r.EnrolledAt, r.LayerTeam, r.LastEventAt, r.PrEvents7d, "database", r.LayerTeam == null ? null : "explicit")).ToListAsync(ct);
+        (await db.Set<RepositoryRow>().AsNoTracking().ToListAsync(ct)).Select(r => new ReviewTriggerRepository(
+            r.Host, r.RepositoryId, r.FullName, r.Owner, r.Enrolled, r.EnrolledBy, r.EnrolledAt, r.LayerTeam,
+            r.LastEventAt, r.PrEvents7d, "database", r.LayerTeam is null ? null : "explicit",
+            r.Metadata is null ? null : JsonSerializer.Deserialize<ReviewRepositoryMetadata>(r.Metadata, Json),
+            r.RepoFile is null ? null : JsonSerializer.Deserialize<ReviewRepoTriggerFile>(r.RepoFile, Json))).ToArray();
 
     public async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(CancellationToken ct) =>
         (await db.Set<RuleRow>().AsNoTracking().Where(r => !r.Deleted).ToListAsync(ct))
@@ -171,6 +174,8 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
             item.Id.ToString("N") + (item.RemovedAt is null ? "" : "-removed")).Order(StringComparer.Ordinal));
         if (decision.Event is ReviewTriggerEvent.Skip or ReviewTriggerEvent.Unskip or ReviewTriggerEvent.Pause or ReviewTriggerEvent.Resume)
             auditKey = decision.Id.ToString("N");
+        if (decision.Outcome.BudgetReached)
+            auditKey = $"daily-budget:{decision.CreatedAt.UtcDateTime:yyyy-MM-dd}";
         var result = decision.Outcome.Result.ToString();
         var inserted = auditKey.Length == 0
             ? await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -198,6 +203,9 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
                 decidingRule = origin is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(origin, Json),
                 details = JsonSerializer.SerializeToElement(decision.Outcome.Provenance, Json),
                 overrides, locks = decision.Outcome.Locks, conflicts = decision.Outcome.Conflicts, blocked = decision.Outcome.Blocked,
+                decision.Outcome.BudgetReached,
+                matchedSelectors = decision.Outcome.Contributions.Where(rule => rule.Settings.Selector is not null)
+                    .Select(rule => rule.Origin),
             }, "repo:" + decision.RepositoryId, decision.Repo, decision.Pr);
             await db.SaveChangesAsync(ct);
         }
@@ -246,6 +254,7 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
     {
         var ordinary = db.Set<DecisionRow>();
         var audit = db.Set<AuditDecisionRow>();
+        await db.Set<BudgetRow>().Where(row => row.Day < DateOnly.FromDateTime(floor.UtcDateTime)).ExecuteDeleteAsync(ct);
         return await ordinary.Where(r => ordinary.Where(d => d.CreatedAt < floor)
             .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct)
             + await audit.Where(r => audit.Where(d => d.CreatedAt < floor)
@@ -274,6 +283,8 @@ public sealed partial class ReviewTriggerStore(AppDbContext db,
         public string? LayerTeam { get; set; }
         public DateTimeOffset? LastEventAt { get; set; }
         public int PrEvents7d { get; set; }
+        public string? Metadata { get; set; }
+        public string? RepoFile { get; set; }
     }
 
     internal sealed class RuleRow

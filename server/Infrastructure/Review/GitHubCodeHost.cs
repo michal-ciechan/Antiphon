@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -178,6 +179,16 @@ public sealed class GitHubCodeHost(
         {
             return false;
         }
+    }
+
+    public async Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
+        CodeHostTarget target, CancellationToken ct)
+    {
+        var issuer = ApiRoot(Host(target));
+        using var doc = Parse(await GetAsync(target, RepoPath(target), JsonMediaType, ct, issuer), "repository metadata");
+        return ReadId(doc.RootElement) is long id
+            ? (new CodeHostRepositoryIdentity(issuer, id), ReviewRepositoryMetadataJson.Read(doc.RootElement))
+            : null;
     }
 
     public async Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct)

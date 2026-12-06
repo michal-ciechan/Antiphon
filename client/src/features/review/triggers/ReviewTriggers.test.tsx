@@ -58,6 +58,62 @@ test('sets and clears fields independently of inherited values', async () => {
   await waitFor(() => expect(writes).toEqual([{ start: 'Label', includeDrafts: false }]))
 })
 
+test('saves an organization selector and budget and shows UTC usage', async () => {
+  const url = `${policy}/rules/org/acme`
+  const writes: unknown[] = []
+  const origin = { scope: 'Org', key: 'acme', source: 'database' }
+  server.use(
+    http.get(url, () => HttpResponse.json({ origin, settings: {}, runsToday: 2 })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({ effective: {}, provenance: {} })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+    http.put(url, async ({ request }) => {
+      const settings = await request.json()
+      writes.push(settings)
+      return HttpResponse.json({ origin, settings })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithProviders(<TriggerRuleEditor scope="org" ruleKey="acme" />)
+  await user.type(await screen.findByLabelText('Repository topic'), 'review')
+  await user.type(screen.getByLabelText('Custom property name'), 'tier')
+  await user.type(screen.getByLabelText('Custom property value'), 'gold')
+  await user.click(screen.getByLabelText('Enroll repositories by selector'))
+  const budget = screen.getByLabelText('Maximum runs per day')
+  expect(budget).toHaveAccessibleDescription('2 automatic runs started today (UTC)')
+  await user.type(budget, '5')
+  await user.click(screen.getByRole('button', { name: 'Save rule' }))
+  await waitFor(() => expect(writes).toEqual([{
+    selector: { topic: 'review', customProperty: { name: 'tier', value: 'gold' } },
+    enrollBySelector: true,
+    maxRunsPerDay: 5,
+  }]))
+})
+
+test('shows selector enrollment, repository metadata and the last valid policy file', async () => {
+  const repo = { repositoryId: 'widget', owner: 'acme', fullName: 'acme/widget', source: 'database',
+    enrolledBy: 'selector:acme', prEvents7d: 0, metadata: { topics: ['review'], customProperties: { tier: ['gold'] } } }
+  const url = `${policy}/rules/repo/widget`
+  server.use(
+    http.get(`${policy}/repos`, () => HttpResponse.json([repo])),
+    http.get(url, () => new HttpResponse(null, { status: 404 })),
+    http.get(`${url}/inherited`, () => HttpResponse.json({
+      effective: {}, provenance: {}, repoFile: {
+        headSha: 'head', fileSha: 'invalid-sha', appliedFileSha: 'valid-sha',
+        triggers: { start: 'Command' }, warnings: [], error: 'Invalid YAML',
+      },
+    })),
+    http.get(`${url}/revisions`, () => HttpResponse.json([])),
+  )
+  renderWithProviders(<><ReviewReposPage /><TriggerRuleEditor scope="repo" ruleKey="widget" /></>)
+  expect(await screen.findByText(/Enrolled by selector \(acme\)/)).toBeVisible()
+  expect(screen.getByText('Topics · review')).toBeVisible()
+  expect(screen.getByText('tier · gold')).toBeVisible()
+  expect(await screen.findByText(/policy.yaml · invalid-sha/)).toBeVisible()
+  expect(screen.getByText('Using last valid file valid-sha')).toBeVisible()
+  expect(screen.getByText('Invalid YAML')).toBeVisible()
+  expect(screen.getByText(/"start": "Command"/)).toBeVisible()
+})
+
 test('configuration rules are read-only', async () => {
   serveRule('configuration')
   renderWithProviders(<TriggerRuleEditor scope="user" ruleKey="alice" />)

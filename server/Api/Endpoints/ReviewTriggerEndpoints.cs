@@ -31,7 +31,7 @@ public static class ReviewTriggerEndpoints
                     ? policy.EffectiveSettings(snapshot, new() { Host = r.Host, Repo = r.FullName }, r.RepositoryId) : null;
                 repos.Add(new { r.Host, r.RepositoryId, r.FullName, r.Owner, r.Enrolled, LayerTeam = layer.Team,
                     LayerTeamSource = layer.Source, r.Source, r.EnrolledBy, r.EnrolledAt, r.LastEventAt, r.PrEvents7d,
-                    Start = effective?.Start, Updates = effective?.Updates });
+                    Start = effective?.Start, Updates = effective?.Updates, r.Metadata });
             }
             return Results.Ok(repos);
         });
@@ -58,6 +58,18 @@ public static class ReviewTriggerEndpoints
                 throw new NotFoundException("Review repository", repositoryId);
             await RequireRepoWriteAsync(repo, policy, reads, viewer, settings.Value, access, ct);
             var change = repo with { Enrolled = enrolled, EnrolledBy = viewer.Login, EnrolledAt = time.GetUtcNow(), Source = "database" };
+            if (enrolled)
+            {
+                var binding = router.Resolve(repo.Host, repo.FullName, null, null, null);
+                if (await binding.Host.GetRepositoryMetadataAsync(binding.Target, ct) is { } details)
+                {
+                    if (details.Identity.Key != repositoryId)
+                        throw new BadRequestException("Repository name and identity do not match.");
+                    change = change with { Metadata = details.Metadata };
+                    if (details.Metadata is { Topics: not null } or { CustomProperties: not null })
+                        await store.ObserveRepositoryAsync(change, ct);
+                }
+            }
             await store.SetEnrollmentAsync(change, ct);
             await policy.ReloadAsync(ct);
             return Results.Ok(change);
@@ -94,7 +106,7 @@ public static class ReviewTriggerEndpoints
         });
 
         group.MapGet("/rules/{scope}/{key}/inherited", async (string scope, string key,
-            ReviewTriggerSnapshot policy, CancellationToken ct) =>
+            ReviewTriggerSnapshot policy, IReviewTriggerStore store, TimeProvider time, CancellationToken ct) =>
         {
             var ruleScope = ParseScope(scope, ref key);
             var snapshot = await policy.GetAsync(ct);
@@ -103,13 +115,21 @@ public static class ReviewTriggerEndpoints
                 await policy.DiscoverConfiguredAsync(ct);
                 var repo = policy.Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == key);
                 if (repo is not null)
-                    await policy.LayerTeamAsync(snapshot, new() { Host = repo.Host, Repo = repo.FullName }, key, ct);
+                {
+                    var target = new ReviewPollingRepo { Host = repo.Host, Repo = repo.FullName };
+                    await policy.LayerTeamAsync(snapshot, target, key, ct);
+                    snapshot = await policy.RefreshRepoFileAsync(snapshot, target, key, ct);
+                }
             }
             var inherited = policy.InheritedSettings(snapshot, ruleScope, key);
-            return Results.Ok(new { inherited.Effective, inherited.Provenance, inherited.Locks });
+            var repoFile = ruleScope == ReviewTriggerScope.Repo ? snapshot.ById(key)?.RepoFile : null;
+            int? runsToday = ReviewTriggerBudgets.HasBudget(ruleScope)
+                ? await store.RunsTodayAsync(ruleScope.ToString(), key, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), ct) : null;
+            return Results.Ok(new { inherited.Effective, inherited.Provenance, inherited.Locks, RepoFile = repoFile, RunsToday = runsToday });
         });
 
-        group.MapGet("/rules/{scope}/{key}", async (string scope, string key, ReviewTriggerSnapshot policy, CancellationToken ct) =>
+        group.MapGet("/rules/{scope}/{key}", async (string scope, string key, ReviewTriggerSnapshot policy,
+            IReviewTriggerStore store, TimeProvider time, CancellationToken ct) =>
         {
             var ruleScope = ParseScope(scope, ref key);
             var snapshot = await policy.GetAsync(ct);
@@ -117,7 +137,12 @@ public static class ReviewTriggerEndpoints
                 await policy.DiscoverConfiguredAsync(ct);
             var rule = snapshot.Rules.SingleOrDefault(r => r.Origin.Scope == ruleScope && r.Origin.Key == key)
                 ?? policy.ConfiguredRule(ruleScope, key);
-            return rule is null ? throw new NotFoundException("Review trigger rule", key) : Results.Ok(rule);
+            if (rule is null)
+                throw new NotFoundException("Review trigger rule", key);
+            return Results.Ok(ReviewTriggerBudgets.HasBudget(ruleScope) ? rule with
+            {
+                RunsToday = await store.RunsTodayAsync(ruleScope.ToString(), key, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), ct),
+            } : rule);
         });
 
         group.MapGet("/rules/{scope}/{key}/revisions", async (string scope, string key, IReviewTriggerStore store, CancellationToken ct) =>
@@ -152,7 +177,7 @@ public static class ReviewTriggerEndpoints
         });
 
         group.MapPost("/explain", async (ExplainRequest request, ReviewTriggerSnapshot policy,
-            CodeHostRouter router, IReviewTriggerStore store, CancellationToken ct) =>
+            CodeHostRouter router, IReviewTriggerStore store, TimeProvider time, CancellationToken ct) =>
         {
             RequireRepositoryName(request.Repo);
             if ((request.Pr is null) == (request.Facts is null) || request.Pr <= 0 || (request.Event is { } requestedEvent && !Enum.IsDefined(requestedEvent)))
@@ -193,7 +218,21 @@ public static class ReviewTriggerEndpoints
                 facts = facts with { ChangedPaths = files.SelectMany(f => f.PreviousPath is { } previous ? [f.Path, previous] : new[] { f.Path }).ToArray() };
                 decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
             }
-            return Results.Ok(decision);
+            snapshot = await policy.GetAsync(ct);
+            var repoFile = enrolled || tracked != ReviewTrackedState.None ? snapshot.ById(id)?.RepoFile : null;
+            if (decision.Result == ReviewTriggerResult.StartRun && trigger is not (ReviewTriggerEvent.Review or ReviewTriggerEvent.Recheck))
+            {
+                var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+                foreach (var budget in ReviewTriggerBudgets.For(decision, id, repo.Repo))
+                {
+                    if (budget.Limit is int limit && await store.RunsTodayAsync(budget.Scope, budget.Key, today, ct) >= limit)
+                    {
+                        decision = ReviewTriggerBudgets.Reached(decision, budget);
+                        break;
+                    }
+                }
+            }
+            return Results.Ok(decision with { RepoFile = repoFile });
         });
     }
 
@@ -221,7 +260,14 @@ public static class ReviewTriggerEndpoints
 
     private static void ValidateSettings(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
     {
-        if ((settings.AppliesTo is not null && (scope != ReviewTriggerScope.Team || settings.AppliesTo != "authors"))
+        if (settings.MaxRunsPerDay < 0 || (settings.MaxRunsPerDay is not null && !ReviewTriggerBudgets.HasBudget(scope))
+            || (settings.EnrollBySelector is not null && scope != ReviewTriggerScope.Org)
+            || (settings.EnrollBySelector == true && settings.Selector is null)
+            || (settings.Selector is { } selector && (scope is not (ReviewTriggerScope.Org or ReviewTriggerScope.Team)
+                || (selector.Topic is null && selector.CustomProperty is null)
+                || (selector.Topic is not null && string.IsNullOrWhiteSpace(selector.Topic))
+                || (selector.CustomProperty is { } property && (string.IsNullOrWhiteSpace(property.Name) || string.IsNullOrWhiteSpace(property.Value)))))
+            || (settings.AppliesTo is not null && (scope != ReviewTriggerScope.Team || settings.AppliesTo != "authors"))
             || (settings.LockedFields is { Count: > 0 } locks && (scope == ReviewTriggerScope.User
                 || locks.Distinct(StringComparer.Ordinal).Count() != locks.Count
                 || locks.Any(field => !SetFields(scope, settings).Contains(field))))

@@ -299,13 +299,20 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         var url = hosts.Hosts.GetValueOrDefault(hostId)?.BaseUrl;
         var issuer = new Uri((string.IsNullOrWhiteSpace(url) ? "https://api.github.com" : url).TrimEnd('/') + "/");
         var id = new CodeHostRepositoryIdentity(issuer, action.RepositoryId.Value).Key;
+        if (evt is { Redacted: false } && action.Kind != ReviewTriggerKind.Unrecognised && action.Repo is { } observedName)
+        {
+            var owner = ReviewWebhookEvents.Str(evt.Payload, "repository", "owner", "login") ?? ReviewTriggerSnapshot.Owner(observedName);
+            current = await snapshot.ObserveMetadataAsync(current, new(ReviewHost.GitHub, id, observedName, owner, false,
+                Metadata: ReviewWebhookEvents.Metadata(evt)), ct);
+        }
         var tracked = current.RelevantRuns(id, action.PrNumber, action.Branch);
         var enrolled = snapshot.IsEventEnrolled(current, id);
         var name = tracked.FirstOrDefault()?.Repo ?? current.ById(id)?.FullName ?? snapshot.ConfiguredName(id) ?? action.Repo;
         var command = action.Kind == ReviewTriggerKind.Command && action.EventType == "issue_comment"
             && snapshot.CommandsOnUnenrolledRepos(current);
 
-        if (enrolled || tracked.Count > 0 || command)
+        if (enrolled || tracked.Count > 0 || command || action.Kind == ReviewTriggerKind.RepositoryMetadataChanged
+            || action.Kind == ReviewTriggerKind.BaseMoved && current.HasTrackedRuns(id))
             return name is null ? null : new(new ReviewPollingRepo { Repo = name }, id, enrolled, tracked);
 
         if (action.Repo is { } seen)
@@ -318,8 +325,14 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
 
     public async Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
     {
+        if (action.Kind == ReviewTriggerKind.RepositoryMetadataChanged)
+            return;
         if (action.EventType == "push" && evt is not null)
+        {
+            if (action.Branch is { } branch && ReviewWebhookEvents.TouchesAntiphon(evt.Payload))
+                await snapshot.RefreshRepoFileAsync(await snapshot.GetAsync(ct), route.Repo, route.RepositoryId, ct, branch);
             await snapshot.RefreshLayerTeamAsync(route, action, evt, ct);
+        }
         await poller.ApplyEventAsync(route, action, evt, ct);
     }
 

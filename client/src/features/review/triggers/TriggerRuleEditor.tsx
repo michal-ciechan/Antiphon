@@ -1,4 +1,5 @@
 import { Alert, Button, Checkbox, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Text, TextInput, Textarea, Title } from '@mantine/core'
+import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { reviewTriggerApi, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
@@ -74,6 +75,7 @@ export function TriggerRuleEditor({ scope, ruleKey }: { scope: TriggerRuleScope;
         <RuleForm key={JSON.stringify([scope, ruleKey, rule.data?.origin.revision, rule.data?.settings])}
           scope={scope} ruleKey={ruleKey} rule={rule.data} inherited={inherited.data} />
       )}
+      {inherited.data?.repoFile && <TriggerRepoFileDetails file={inherited.data.repoFile} />}
       {revisions.error && <Alert color="red">{triggerError(revisions.error)}</Alert>}
       {revisions.data && <RuleRevisions revisions={revisions.data} />}
     </Stack>
@@ -91,6 +93,14 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
   const [locks, setLocks] = useState(() => rule?.settings.lockedFields ?? [])
   const [appliesTo, setAppliesTo] = useState(rule?.settings.appliesTo ?? '')
   const [reason, setReason] = useState(rule?.settings.reason ?? '')
+  const [topic, setTopic] = useState(rule?.settings.selector?.topic ?? '')
+  const [propertyName, setPropertyName] = useState(rule?.settings.selector?.customProperty?.name ?? '')
+  const [propertyValue, setPropertyValue] = useState(rule?.settings.selector?.customProperty?.value ?? '')
+  const [enroll, setEnroll] = useState(rule?.settings.enrollBySelector ?? false)
+  const [budget, setBudget] = useState(String(rule?.settings.maxRunsPerDay ?? ''))
+  const canSelect = scope === 'org' || scope === 'team'
+  const canBudget = canSelect || scope === 'repo'
+  const hasSelector = !!(topic.trim() || (propertyName.trim() && propertyValue.trim()))
   const client = useQueryClient()
   const configured = rule?.origin.source === 'configuration'
   const save = useMutation({
@@ -122,6 +132,7 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     || /^A reason is required to override /i.test(save.error ? triggerError(save.error) : '')
   )
   const saveDisabled = disabled || (reasonRequired && !reason.trim())
+    || (canSelect && (!!propertyName.trim() !== !!propertyValue.trim() || (enroll && !hasSelector)))
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -145,6 +156,16 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
     else delete settings.appliesTo
     if (scope === 'user' && reason.trim()) settings.reason = reason.trim()
     else delete settings.reason
+    if (canSelect) {
+      if (hasSelector) settings.selector = {
+        topic: topic.trim() || undefined,
+        customProperty: propertyName.trim() ? { name: propertyName.trim(), value: propertyValue } : undefined,
+      }
+      else delete settings.selector
+    }
+    if (scope === 'org') settings.enrollBySelector = enroll
+    if (canBudget && budget !== '') settings.maxRunsPerDay = Number(budget)
+    else delete settings.maxRunsPerDay
     save.mutate(settings)
   }
 
@@ -160,6 +181,21 @@ function RuleForm({ scope, ruleKey, rule, inherited }: {
             data={[{ value: '', label: 'Layer team' }, { value: 'authors', label: 'Authors' }]}
             onChange={(event) => setAppliesTo(event.currentTarget.value)} />
         )}
+        {canSelect && (
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <TextInput label="Repository topic" value={topic} disabled={disabled}
+              onChange={(event) => setTopic(event.currentTarget.value)} />
+            <TextInput label="Custom property name" value={propertyName} disabled={disabled}
+              onChange={(event) => setPropertyName(event.currentTarget.value)} />
+            <TextInput label="Custom property value" value={propertyValue} disabled={disabled}
+              onChange={(event) => setPropertyValue(event.currentTarget.value)} />
+            {scope === 'org' && <Checkbox label="Enroll repositories by selector" checked={enroll} disabled={disabled}
+              onChange={(event) => setEnroll(event.currentTarget.checked)} />}
+          </SimpleGrid>
+        )}
+        {canBudget && <TextInput label="Maximum runs per day" type="number" min={0} max={2147483647}
+          description={`${inherited.runsToday ?? rule?.runsToday ?? 0} automatic runs started today (UTC)`}
+          value={budget} disabled={disabled} onChange={(event) => setBudget(event.currentTarget.value)} />}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           {visibleFields.map((field) => {
             const { key, label, type } = field

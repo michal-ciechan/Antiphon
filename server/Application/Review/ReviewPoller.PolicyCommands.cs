@@ -11,6 +11,23 @@ public sealed partial class ReviewPoller
     private static async Task<IReadOnlyList<ReviewTriggerOverride>> ActiveOverridesAsync(IReviewTriggerStore? store, string id,
         int pr, CancellationToken ct) => store is null ? [] : await store.ActiveOverridesAsync(id, pr, ct);
 
+    private async Task PostBudgetNoticeAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding,
+        string repositoryId, int pr, string head, ReviewTriggerOutcome outcome, CancellationToken ct)
+    {
+        if (!binding.Host.Capabilities.CanPostConversation)
+            return;
+        var id = $"daily-review-budget:{pr}";
+        var reply = $"{outcome.Reason}. `{options.Value.Prefix} review` still starts a review.\n\n{ReviewCommand.AnswerTag(id)}";
+        await using (var claim = await work.BeginAsync(ct, joinExisting: false))
+        {
+            if (!await store.TryClaimAsync(repositoryId, id, pr, Now(), ct))
+                return;
+            await store.SetReplyAsync(repositoryId, id, reply, ct);
+            await claim.CommitAsync(ct);
+        }
+        await AcknowledgeAsync(store, work, binding, binding.Target.Repo, repositoryId, id, pr, reply, ct, head);
+    }
+
     private async Task RequestSkipReasonAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding,
         string repositoryId, int pr, string head, ReviewTriggerOutcome outcome, CancellationToken ct)
     {

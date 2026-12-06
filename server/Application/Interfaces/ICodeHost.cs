@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
@@ -30,7 +31,11 @@ public interface ICodeHost
     /// </summary>
     Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct);
 
-    /// <summary>The provider's immutable repository identity, when supported by this host.</summary>
+    /// <summary>The provider's immutable repository identity and selector metadata, when supported.</summary>
+    Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
+        CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<(CodeHostRepositoryIdentity, ReviewRepositoryMetadata)?>(null);
+
     Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult<CodeHostRepositoryIdentity?>(null);
 

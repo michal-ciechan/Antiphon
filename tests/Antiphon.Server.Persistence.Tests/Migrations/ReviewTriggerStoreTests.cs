@@ -18,6 +18,59 @@ namespace Antiphon.Tests.Migrations;
 public sealed class ReviewTriggerStoreTests
 {
     [Test]
+    public async Task Phase_three_migration_preserves_enrollment_and_round_trips_metadata_file_and_budget()
+    {
+        const string previous = "20261206005022_AddReviewTriggerOverrides";
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(previous);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO review_repository (repository_id, host, full_name, owner, enrolled, enrolled_by, pr_events_7d)
+            VALUES ('repo', 'GitHub', 'acme/widget', 'acme', true, 'ada', 0)
+            """);
+        await migrator.MigrateAsync();
+        var store = new ReviewTriggerStore(db, Options.Create(new ReviewKafkaEventSettings()));
+        var repo = (await store.RepositoriesAsync(default)).ShouldHaveSingleItem();
+        repo.EnrolledBy.ShouldBe("ada");
+        await store.SetSelectorEnrollmentAsync(repo with { Enrolled = false, EnrolledBy = null }, default);
+        await store.ObserveRepositoryAsync(repo with
+        {
+            Metadata = new(["review"], new Dictionary<string, string[]> { ["tier"] = ["gold"] }),
+        }, default);
+        var now = DateTimeOffset.UnixEpoch;
+        await store.SaveRepoFileAsync(repo, new(now, "head", "blob", new() { Start = ReviewStartMode.Label }, null, [], "blob"), default);
+        repo = (await store.RepositoriesAsync(default)).ShouldHaveSingleItem();
+        repo.Enrolled.ShouldBeTrue();
+        repo.Metadata!.Topics.ShouldBe(["review"]);
+        repo.Metadata.CustomProperties!["tier"].ShouldBe(["gold"]);
+        repo.RepoFile!.Triggers!.Start.ShouldBe(ReviewStartMode.Label);
+        var budget = new ReviewTriggerBudget("Repo", repo.RepositoryId, 1, new(ReviewTriggerScope.Repo, repo.RepositoryId, "database"));
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            (await store.ReserveRunAsync([budget], day, default)).ShouldBeNull();
+            await tx.CommitAsync();
+        }
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            (await store.ReserveRunAsync([budget], day, default)).ShouldBe(budget);
+            (await store.ReserveRunAsync([budget], day.AddDays(1), default)).ShouldBeNull();
+            await tx.RollbackAsync();
+        }
+        (await store.RunsTodayAsync("Repo", repo.RepositoryId, day, default)).ShouldBe(1);
+        (await store.RunsTodayAsync("Repo", repo.RepositoryId, day.AddDays(1), default)).ShouldBe(0);
+
+        await migrator.MigrateAsync(previous);
+        await migrator.MigrateAsync();
+        repo = (await store.RepositoriesAsync(default)).ShouldHaveSingleItem();
+        repo.EnrolledBy.ShouldBe("ada");
+        repo.Metadata.ShouldBeNull();
+        repo.RepoFile.ShouldBeNull();
+        (await store.RunsTodayAsync("Repo", repo.RepositoryId, day, default)).ShouldBe(0);
+    }
+
+    [Test]
     public async Task Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();

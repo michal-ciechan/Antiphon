@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { reviewTriggerApi, type TriggerExplanation, type TriggerRepository, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
+import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
 import { decidingRule, isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery } from './useTriggerPolicy'
@@ -38,6 +39,15 @@ export function TriggerExplanationDetails({ result }: { result: TriggerExplanati
   return (
     <Stack gap="xs">
       <Text size="sm"><strong>{result.result}</strong> · {result.reason}</Text>
+      {result.repoFile && <TriggerRepoFileDetails file={result.repoFile} />}
+      {result.contributions?.filter((rule) => rule.settings.selector).map(({ origin, settings: { selector } }) => (
+        <Text size="sm" key={`${origin.scope}:${origin.key}`}>
+          Selector matched for {ruleOrigin(origin)} · {[
+            selector?.topic ? `topic ${selector.topic}` : '',
+            selector?.customProperty ? `${selector.customProperty.name} = ${selector.customProperty.value}` : '',
+          ].filter(Boolean).join(' and ')}
+        </Text>
+      ))}
       <Table.ScrollContainer minWidth={500}>
         <Table fz="sm">
           <Table.Thead><Table.Tr>{['Field', 'Value', 'Scope', 'Source', 'Lock'].map((heading) => <Table.Th key={heading}>{heading}</Table.Th>)}</Table.Tr></Table.Thead>
@@ -158,7 +168,9 @@ function RepoRow({ repo, enrolled }: { repo: TriggerRepository; enrolled: boolea
           <Text fw={600}>{repo.fullName}</Text>
           {enrolled ? (
             <>
-              <Text size="sm">{repo.source}{repo.enrolledBy && ` · ${repo.enrolledBy}`}
+              <Text size="sm">{repo.source}{repo.enrolledBy?.startsWith('selector:')
+                ? ` · Enrolled by selector (${repo.enrolledBy.slice('selector:'.length)})`
+                : repo.enrolledBy && ` · ${repo.enrolledBy}`}
                 {repo.enrolledAt && ` · ${triggerDate(repo.enrolledAt)}`}</Text>
               <Text size="sm">Start {repo.start} · Updates {repo.updates}</Text>
             </>
@@ -173,6 +185,10 @@ function RepoRow({ repo, enrolled }: { repo: TriggerRepository; enrolled: boolea
           )}
         </Group>
       </Group>
+      {!!repo.metadata?.topics?.length && <Text size="sm">Topics · {repo.metadata.topics.join(', ')}</Text>}
+      {Object.entries(repo.metadata?.customProperties ?? {}).map(([name, values]) => (
+        <Text size="sm" key={name}>{name} · {values.join(', ')}</Text>
+      ))}
       <LayerTeamEditor repo={repo} />
       {enrollment.error && <Alert mt="xs" color="red">{triggerError(enrollment.error)}</Alert>}
       {expanded && <RepoDetails repo={repo} />}

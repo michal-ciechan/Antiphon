@@ -19,6 +19,83 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewPollingApiTests
 {
     [Test]
+    public async Task Automatic_starts_share_the_daily_budget_and_commands_bypass_it()
+    {
+        const int first = 8471, second = 8472, tomorrow = 8473, nextExcess = 8474;
+        const string repo = "budget-org/widgets";
+        var identity = new CodeHostRepositoryIdentity(DefaultIdentity.Issuer, first);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity!(target);
+        factory.Host.ContainsPullRequest = (target, number) => target.Repo == repo && number is >= first and <= nextExcess;
+        foreach (var number in new[] { first, second, tomorrow, nextExcess })
+            factory.Host.Open(number, "Budget test", "dana", BaseSha, HeadSha, Files, Diff);
+        using var client = factory.CreateClient();
+        var services = factory.Services;
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var clock = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow.Date.AddHours(23).AddMinutes(59)));
+        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
+            clock, NullLogger<ReviewTriggerSnapshot>.Instance);
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
+        var dispatcher = new ReviewTriggerDispatcher(new ReviewTriggerActions(poller, snapshot,
+            services.GetRequiredService<IOptions<ReviewCodeHostSettings>>()), services.GetRequiredService<ReviewTriggerHealth>(),
+            NullLogger<ReviewTriggerDispatcher>.Instance);
+        await using var scope = scopes.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var row = new ReviewTriggerRepository(ReviewHost.GitHub, identity.Key, repo, "budget-org", true, "ops", clock.GetUtcNow());
+        try
+        {
+            await store.SetEnrollmentAsync(row, default);
+            await store.WriteRuleAsync(ReviewTriggerScope.Org, row.Owner, new() { MaxRunsPerDay = 1 }, "ops", clock.GetUtcNow(), default);
+            await SendPr(first);
+            await SendPr(second);
+            await SendPr(second);
+            (await RunsByPrInRepoAsync(client, repo, first, second)).Keys.ShouldBe([first]);
+            var denied = (await store.DecisionsAsync(ReviewRunScope.Instance, identity.Key, second, null, 10, default)).ShouldHaveSingleItem();
+            denied.Result.ShouldBe("Ignore");
+            denied.Reason.ShouldBe("Daily review budget for org budget-org reached");
+            var comments = factory.Host.ConversationReplyTargets.Where(reply => reply.Pr == second).ToArray();
+            comments.ShouldHaveSingleItem().Body.ShouldContain("`/antiphon review` still starts a review");
+
+            await Send("issue_comment", "created", new
+            {
+                repository = new { id = identity.Id, full_name = repo },
+                issue = new { number = second, pull_request = new { } },
+                comment = new { id = 90008472, body = "/antiphon review", user = new { login = "lee" }, author_association = "COLLABORATOR" },
+            });
+            (await RunsByPrInRepoAsync(client, repo, second)).Keys.ShouldBe([second]);
+
+            clock.Advance(TimeSpan.FromMinutes(2));
+            await SendPr(tomorrow);
+            await SendPr(nextExcess);
+            (await RunsByPrInRepoAsync(client, repo, tomorrow, nextExcess)).Keys.ShouldBe([tomorrow]);
+            (await store.RunsTodayAsync("Org", row.Owner, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), default)).ShouldBe(1);
+        }
+        finally
+        {
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.ContainsPullRequest = null;
+            await store.SetEnrollmentAsync(row with { Enrolled = false }, default);
+            await store.WriteRuleAsync(ReviewTriggerScope.Org, row.Owner, null, "ops", clock.GetUtcNow(), default);
+            foreach (var id in (await RunsByPrInRepoAsync(client, repo, first, second, tomorrow)).Values)
+                (await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" })).EnsureSuccessStatusCode();
+        }
+
+        Task SendPr(int number) => Send("pull_request", "opened", new
+        {
+            number, repository = new { id = identity.Id, full_name = repo },
+            pull_request = new { draft = false, labels = Array.Empty<object>(), user = new { login = "dana" },
+                @base = new { @ref = "main" }, head = new { sha = HeadSha } },
+        });
+
+        async Task Send(string type, string action, object payload)
+        {
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(payload), Guid.NewGuid().ToString(), false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+        }
+    }
+
+    [Test]
     public async Task Trigger_events_start_one_run_and_refresh_it_by_repository_id_after_a_rename()
     {
         const int number = 331;

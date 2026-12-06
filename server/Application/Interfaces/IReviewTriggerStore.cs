@@ -15,6 +15,12 @@ public interface IReviewTriggerStore
     Task<IReadOnlyList<ReviewTriggerOverride>> ActiveOverridesAsync(string repositoryId, int pr, CancellationToken ct);
     Task<IReadOnlyList<ReviewTriggerOverride>> ChangePrOverrideAsync(string repositoryId, int pr, string field,
         ReviewTriggerOverride? replacement, string actor, DateTimeOffset now, CancellationToken ct);
+    Task ObserveRepositoryAsync(ReviewTriggerRepository repository, CancellationToken ct);
+    Task SetSelectorEnrollmentAsync(ReviewTriggerRepository repository, CancellationToken ct);
+    Task SaveRepoFileAsync(ReviewTriggerRepository repository, ReviewRepoTriggerFile file, CancellationToken ct);
+    Task<int> RunsTodayAsync(string scope, string key, DateOnly day, CancellationToken ct);
+    // Reserve all matching scopes atomically inside the transaction that creates the run.
+    Task<ReviewTriggerBudget?> ReserveRunAsync(IReadOnlyList<ReviewTriggerBudget> scopes, DateOnly day, CancellationToken ct);
     Task SetEnrollmentAsync(ReviewTriggerRepository repository, CancellationToken ct);
     Task<IReadOnlyList<ReviewTriggerDecisionSummary>> DecisionsAsync(ReviewRunScope scope, string? repositoryId,
         int? pr, Guid? runId, int limit, CancellationToken ct);

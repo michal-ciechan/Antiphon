@@ -612,8 +612,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         return repo;
     }
 
-    private static async Task<Dictionary<int, string>> RunsByPrAsync(HttpClient client, params int[] pullRequests) =>
-        (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(Repo)}")).GetProperty("items").EnumerateArray()
+    private static Task<Dictionary<int, string>> RunsByPrAsync(HttpClient client, params int[] pullRequests) =>
+        RunsByPrInRepoAsync(client, Repo, pullRequests);
+
+    private static async Task<Dictionary<int, string>> RunsByPrInRepoAsync(HttpClient client, string repo, params int[] pullRequests) =>
+        (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}")).GetProperty("items").EnumerateArray()
         .Select(r => (Number: r.GetProperty("subject").GetProperty("prNumber").GetInt32(), Id: r.GetProperty("id").GetString()!))
         .Where(r => pullRequests.Contains(r.Number))
         .ToDictionary(r => r.Number, r => r.Id);

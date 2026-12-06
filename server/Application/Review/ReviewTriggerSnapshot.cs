@@ -84,6 +84,8 @@ public sealed partial class ReviewTriggerSnapshot(
             var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
             var dbRepos = await store.RepositoriesAsync(ct);
             var rules = await store.RulesAsync(ct);
+            if (await ReconcileSelectorsAsync(store, dbRepos, rules, ct))
+                dbRepos = await store.RepositoriesAsync(ct);
             var tracked = await store.TrackedAsync(time.GetUtcNow() - ReviewTriggerCoverage.Retention, ct);
             var next = new Snapshot(dbRepos, rules, tracked);
             Volatile.Write(ref _current, next);
@@ -166,7 +168,9 @@ public sealed partial class ReviewTriggerSnapshot(
         };
         if (FindConfigured(repo, repositoryId) is { } configured)
             rules.Add(ConfigRule(configured, repositoryId));
-        rules.AddRange(snapshot.Rules.Where(r => r.Origin.Scope switch
+        var row = snapshot.ById(repositoryId);
+        rules.AddRange(snapshot.Rules.Where(r => r.Settings.Selector is null || r.Settings.Selector.Matches(row))
+            .Where(r => r.Origin.Scope switch
         {
             ReviewTriggerScope.Instance => true,
             ReviewTriggerScope.Org => r.Origin.Key.Equals(owner, StringComparison.OrdinalIgnoreCase),
@@ -177,11 +181,14 @@ public sealed partial class ReviewTriggerSnapshot(
         }).Select(r => r.Origin.Scope == ReviewTriggerScope.Repo
             ? r with { Origin = r.Origin with { DisplayName = repo.Repo } }
             : r.Origin.Scope == ReviewTriggerScope.Team ? r with { IsLayerTeam = true } : r));
+        if (row?.RepoFile is { Triggers: { } triggers })
+            rules.Add(new(Guid.Empty, new(ReviewTriggerScope.Repo, repositoryId, "repo-file", DisplayName: repo.Repo), triggers));
         return rules;
     }
 
     public ReviewTriggerRuleSettings EffectiveSettings(Snapshot snapshot, ReviewPollingRepo repo, string repositoryId) =>
-        ResolveSettings(Rules(snapshot, repo, repositoryId, "")).Effective;
+        ReviewTriggerResolver.Decide(IsEnrolled(snapshot, repositoryId, repo), ReviewTrackedState.None,
+            new("", false, "", [], ""), ReviewTriggerEvent.Other, Rules(snapshot, repo, repositoryId, "")).Effective;
 
     public ReviewTriggerOutcome InheritedSettings(Snapshot snapshot, ReviewTriggerScope scope, string key)
     {
@@ -218,8 +225,14 @@ public sealed partial class ReviewTriggerSnapshot(
             try
             {
                 var binding = router.Resolve(repo.Host, repo.Repo.Trim(), null, null, null);
-                if (await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct) is { } identity)
-                    Identify(repo, identity.Key);
+                var metadata = await binding.Host.GetRepositoryMetadataAsync(binding.Target, ct);
+                var identity = metadata?.Identity ?? await binding.Host.GetRepositoryIdentityAsync(binding.Target, ct);
+                if (identity is null)
+                    continue;
+                Identify(repo, identity.Key);
+                if (metadata is { } details)
+                    await ObserveMetadataAsync(await GetAsync(ct), new(repo.Host, identity.Key, repo.Repo, Owner(repo.Repo), false,
+                        Metadata: details.Metadata), ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -239,7 +252,8 @@ public sealed partial class ReviewTriggerSnapshot(
 
     private static ReviewTriggerRepository WithConfigurationEnrollment(ReviewTriggerRepository? seen, ReviewPollingRepo repo, string id) =>
         new(repo.Host, id, repo.Repo.Trim(), Owner(repo.Repo), true, LastEventAt: seen?.LastEventAt,
-            PrEvents7d: seen?.PrEvents7d ?? 0, Source: "configuration", LayerTeam: seen?.LayerTeam);
+            PrEvents7d: seen?.PrEvents7d ?? 0, Source: "configuration", LayerTeam: seen?.LayerTeam,
+            Metadata: seen?.Metadata, RepoFile: seen?.RepoFile);
 
     internal static ReviewTriggerRule ConfigRule(ReviewPollingRepo repo, string id) =>
         new(Guid.Empty, new(ReviewTriggerScope.Repo, id, "configuration", DisplayName: repo.Repo), new()
@@ -265,8 +279,17 @@ public sealed partial class ReviewTriggerSnapshot(
                 await DiscoverConfiguredAsync(stoppingToken);
                 var now = time.GetUtcNow();
                 var current = await GetAsync(stoppingToken);
-                foreach (var repo in Repositories(current).Where(r => r.Enrolled))
-                    await LayerTeamAsync(current, new() { Host = repo.Host, Repo = repo.FullName }, repo.RepositoryId, stoppingToken);
+                var enrolled = Repositories(current).Where(r => r.Enrolled).ToArray();
+                foreach (var repo in enrolled)
+                {
+                    var target = new ReviewPollingRepo { Host = repo.Host, Repo = repo.FullName };
+                    await LayerTeamAsync(current, target, repo.RepositoryId, stoppingToken);
+                    current = await RefreshRepoFileAsync(current, target, repo.RepositoryId, stoppingToken);
+                }
+                var enrolledIds = enrolled.Select(repo => repo.RepositoryId).ToHashSet();
+                foreach (var run in current.TrackedRuns.DistinctBy(run => run.RepositoryId))
+                    if (!enrolledIds.Contains(run.RepositoryId))
+                        current = await RefreshRepoFileAsync(current, new() { Repo = run.Repo }, run.RepositoryId, stoppingToken);
                 if (now - _prunedAt >= TimeSpan.FromHours(1))
                 {
                     await using var scope = scopes.CreateAsyncScope();
@@ -286,6 +309,7 @@ public sealed partial class ReviewTriggerSnapshot(
         IReadOnlyList<ReviewTrackedPr> tracked)
     {
         private readonly Dictionary<string, ReviewTriggerRepository> _byId = repositories.ToDictionary(r => r.RepositoryId, StringComparer.Ordinal);
+        private readonly HashSet<string> _trackedIds = tracked.Select(run => run.RepositoryId).ToHashSet(StringComparer.Ordinal);
         private readonly Dictionary<(string RepositoryId, int Pr), ReviewTrackedPr> _trackedPrs =
             tracked.ToDictionary(r => (r.RepositoryId, r.Pr));
         private readonly ILookup<(string RepositoryId, string Branch), ReviewTrackedPr> _trackedBases =
@@ -301,6 +325,8 @@ public sealed partial class ReviewTriggerSnapshot(
 
         public ReviewTriggerRepository? ByName(ReviewHost host, string name) =>
             Repositories.FirstOrDefault(r => r.Host == host && r.FullName.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        internal bool HasTrackedRuns(string id) => _trackedIds.Contains(id);
 
         internal IReadOnlyList<ReviewTrackedPr> RelevantRuns(string id, int? pr, string? branch)
         {
