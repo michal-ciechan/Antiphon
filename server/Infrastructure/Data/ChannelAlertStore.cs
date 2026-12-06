@@ -29,7 +29,7 @@ public sealed class ChannelAlertStore(AppDbContext db) : IChannelAlertStore
         // index so old disk alerts can join a bounded digest without searching alert history.
         var pending = db.WorkspaceDiskAlertStates.AsNoTracking().Where(state => state.PendingAlertId != null);
         var durable = await (from state in pending
-                             where state.Severity == AlertSeverity.Critical
+                             where state.Severity == AlertSeverity.Critical && state.NextAttemptAt != null
                              join alert in critical on state.PendingAlertId equals (Guid?)alert.Id
                              orderby state.NextAttemptAt, alert.Id
                              select alert).Take(16).ToArrayAsync(ct);
@@ -50,7 +50,15 @@ public sealed class ChannelAlertStore(AppDbContext db) : IChannelAlertStore
                 .SetProperty(alert => alert.SuppressedCount, suppressedCount), ct);
     }
 
-    public Task StampRecoveredAsync(Guid[] ids, DateTime routedAt, CancellationToken ct) =>
-        db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt == null)
+    public async Task StampRecoveredAsync(Guid[] ids, DateTime routedAt, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, routedAt), ct);
+        var routed = db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt != null);
+        var pending = db.WorkspaceDiskAlertStates.Where(state => state.Severity == AlertSeverity.Critical
+            && routed.Any(alert => alert.Id == state.PendingAlertId));
+        await WorkspaceDiskAlertStore.ClearPendingAsync(pending, ct);
+        await transaction.CommitAsync(ct);
+    }
 }
