@@ -2,8 +2,6 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -12,11 +10,13 @@ namespace Antiphon.Server.Application.Services;
 /// the agent's session (WhenIdle, so it never interrupts a turn) and registers a reply
 /// correlation with <see cref="ReviewReplyDispatcher"/> — the agent's answering turn lands back
 /// on the thread the same way channel replies land back in Telegram. Many threads can be
-/// in-flight at once; each is matched by its own envelope.
+/// in-flight at once; each is matched by its own envelope. CARD-1729 Phase 9: rows go through
+/// <see cref="IReviewThreadStore"/> (the same tracked and untracked reads) and saves through <see cref="IUnitOfWork"/>.
 /// </summary>
 public sealed class ReviewThreadService
 {
-    private readonly AppDbContext _db;
+    private readonly IReviewThreadStore _store;
+    private readonly IUnitOfWork _work;
     private readonly SessionMessageQueueService _queue;
     private readonly ReviewReplyDispatcher _replies;
     private readonly AgentFilesService _files;
@@ -25,7 +25,8 @@ public sealed class ReviewThreadService
     private readonly ILogger<ReviewThreadService> _logger;
 
     public ReviewThreadService(
-        AppDbContext db,
+        IReviewThreadStore store,
+        IUnitOfWork work,
         SessionMessageQueueService queue,
         ReviewReplyDispatcher replies,
         AgentFilesService files,
@@ -33,7 +34,8 @@ public sealed class ReviewThreadService
         TimeProvider timeProvider,
         ILogger<ReviewThreadService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _queue = queue;
         _replies = replies;
         _files = files;
@@ -44,19 +46,14 @@ public sealed class ReviewThreadService
 
     public async Task<IReadOnlyList<ReviewThreadDto>> GetThreadsAsync(Guid agentId, string? path, CancellationToken ct)
     {
-        var query = _db.ReviewThreads.AsNoTracking()
-            .Include(t => t.Comments)
-            .Where(t => t.AgentId == agentId);
-        if (!string.IsNullOrEmpty(path))
-            query = query.Where(t => t.Path == path);
-        var threads = await query.OrderByDescending(t => t.UpdatedAt).ToListAsync(ct);
+        var threads = await _store.ListThreadsAsync(agentId, path, ct);
         return threads.Select(ToDto).ToList();
     }
 
     public async Task<ReviewThreadDto?> CreateAsync(
         Guid agentId, CreateReviewThreadRequest request, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.ReadAgentAsync(agentId, ct);
         if (agent is null)
             return null;
 
@@ -82,8 +79,8 @@ public sealed class ReviewThreadService
                 },
             ],
         };
-        _db.ReviewThreads.Add(thread);
-        await _db.SaveChangesAsync(ct);
+        _store.AddThread(thread);
+        await _work.SaveAsync(ct);
 
         if (request.Dispatch)
             await DispatchAsync(thread.Id, ct);
@@ -95,8 +92,7 @@ public sealed class ReviewThreadService
     public async Task<ReviewThreadDto?> AddCommentAsync(
         Guid threadId, AddReviewCommentRequest request, CancellationToken ct)
     {
-        var thread = await _db.ReviewThreads.Include(t => t.Comments)
-            .FirstOrDefaultAsync(t => t.Id == threadId, ct);
+        var thread = await _store.FindThreadWithCommentsAsync(threadId, ct);
         if (thread is null)
             return null;
 
@@ -111,7 +107,7 @@ public sealed class ReviewThreadService
         });
         thread.Status = ReviewThreadStatus.Open;
         thread.UpdatedAt = now;
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
 
         if (request.Dispatch)
             await DispatchAsync(threadId, ct);
@@ -122,12 +118,12 @@ public sealed class ReviewThreadService
 
     public async Task<ReviewThreadDto?> ResolveAsync(Guid threadId, CancellationToken ct)
     {
-        var thread = await _db.ReviewThreads.FirstOrDefaultAsync(t => t.Id == threadId, ct);
+        var thread = await _store.FindThreadAsync(threadId, ct);
         if (thread is null)
             return null;
         thread.Status = ReviewThreadStatus.Resolved;
         thread.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         await PublishChangedAsync(threadId, ct);
         return await GetThreadAsync(threadId, ct);
     }
@@ -139,15 +135,13 @@ public sealed class ReviewThreadService
     /// </summary>
     public async Task<bool> DispatchAsync(Guid threadId, CancellationToken ct)
     {
-        var thread = await _db.ReviewThreads.Include(t => t.Comments)
-            .FirstOrDefaultAsync(t => t.Id == threadId, ct);
+        var thread = await _store.FindThreadWithCommentsAsync(threadId, ct);
         if (thread is null)
             return false;
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == thread.AgentId, ct);
+        var agent = await _store.ReadAgentAsync(thread.AgentId, ct);
         if (agent is null || !Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return false;
-        var sessionRunning = await _db.AgentSessions
-            .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct);
+        var sessionRunning = await _store.IsSessionRunningAsync(sessionId, ct);
         if (!sessionRunning)
         {
             _logger.LogWarning("Review thread {ThreadId} not dispatched — agent session not running", threadId);
@@ -162,7 +156,7 @@ public sealed class ReviewThreadService
 
         // Queue admission commits the typed target, AwaitingAgent and an idle action
         // together. No later producer save may overwrite a fast consumed reply.
-        await _db.Entry(thread).ReloadAsync(ct);
+        await _store.ReloadAsync(thread, ct);
         await PublishChangedAsync(threadId, ct);
         return true;
     }
@@ -199,9 +193,7 @@ public sealed class ReviewThreadService
 
     private async Task<ReviewThreadDto?> GetThreadAsync(Guid threadId, CancellationToken ct)
     {
-        var thread = await _db.ReviewThreads.AsNoTracking()
-            .Include(t => t.Comments)
-            .FirstOrDefaultAsync(t => t.Id == threadId, ct);
+        var thread = await _store.ReadThreadAsync(threadId, ct);
         return thread is null ? null : ToDto(thread);
     }
 

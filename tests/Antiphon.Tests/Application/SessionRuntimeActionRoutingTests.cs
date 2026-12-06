@@ -328,7 +328,7 @@ public partial class SessionRuntimeActionRoutingTests
                 s.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 s.AddSingleton<ReviewReplyDispatcher>();
-                s.AddScoped<ReviewThreadService>();
+                s.AddScoped<IReviewThreadStore, ReviewThreadStore>(); s.AddScoped<ReviewThreadService>();
                 s.AddScoped<AgentFilesService>();
             }
         });

@@ -656,6 +656,7 @@ public class ReviewLoopTests
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddSingleton<ReviewReplyDispatcher>();
+        services.AddScoped<IReviewThreadStore, ReviewThreadStore>();
         services.AddScoped<ReviewThreadService>();
         services.AddLogging();
         var provider = services.BuildServiceProvider();

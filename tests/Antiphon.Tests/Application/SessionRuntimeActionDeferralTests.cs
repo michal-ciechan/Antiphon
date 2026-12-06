@@ -38,6 +38,7 @@ public class SessionRuntimeActionDeferralTests
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddSingleton<ReviewReplyDispatcher>();
+                services.AddScoped<IReviewThreadStore, ReviewThreadStore>();
                 services.AddScoped<ReviewThreadService>();
                 services.AddScoped<AgentFilesService>();
             }
@@ -98,6 +99,7 @@ public class SessionRuntimeActionDeferralTests
                 services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddSingleton<ReviewReplyDispatcher>();
+                services.AddScoped<IReviewThreadStore, ReviewThreadStore>();
                 services.AddScoped<ReviewThreadService>();
                 services.AddScoped<AgentFilesService>();
             }
