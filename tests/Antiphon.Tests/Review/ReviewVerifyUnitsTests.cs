@@ -1,5 +1,10 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Cache;
 using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
@@ -11,6 +16,7 @@ using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
 namespace Antiphon.Tests.Review;
@@ -18,6 +24,222 @@ namespace Antiphon.Tests.Review;
 [Category("Unit")]
 public class ReviewVerifyUnitsTests
 {
+    private static readonly Guid VerifierRunId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly DateTimeOffset VerifierStart = new(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+    private const string ResponseHeader = "@abf 1 decision-response/1.0\n=== response verify-11111111111111111111111111111111-1\n";
+    private const string DisprovingFacts = "=== answer facts_c1\nvalue: 0.1\nconfidence: 0.8\nreason: trigger absent at head\n";
+    private const string SupportingWorth = "=== answer worth_c1\nvalue: 0.9\nconfidence: 0.8\nreason: material if true\n";
+    private const string Refusal = "=== answer facts_c1\nrefused: true\nreason: insufficient evidence\n";
+    private const string InvalidFacts = "=== answer FACTS_C1\nvalue: maybe\nconfidence: 0.8\n";
+    private const string TruncatedFacts = ResponseHeader + "=== answer facts_c1\nvalue:";
+    private const string Prose = "I could not produce the requested response.";
+    private const string Readable = ResponseHeader + DisprovingFacts + SupportingWorth + "=== end";
+
+    [Test]
+    [Arguments("empty", "")]
+    [Arguments("whitespace", " \n\t")]
+    [Arguments("bare prose", Prose)]
+    [Arguments("legacy JSON", "{\"verdict\":\"keep\"}")]
+    [Arguments("truncated JSON", "{\"verdict\":")]
+    [Arguments("wrong ABF schema", "@abf 1 review-findings/1.0\n" + DisprovingFacts + "=== end")]
+    [Arguments("wrong ABF major", "@abf 9 decision-response/1.0\n" + DisprovingFacts + "=== end")]
+    [Arguments("wrong response identity", "@abf 1 decision-response/1.0\n=== response other-run\n" + DisprovingFacts + "=== end")]
+    [Arguments("truncated ABF", TruncatedFacts)]
+    [Arguments("unknown verdict literal in a noul field", ResponseHeader + InvalidFacts + "=== end")]
+    [Arguments("unknown question only", ResponseHeader + "=== answer facts_c99\nvalue: 0.1\nconfidence: 0.8\n=== end")]
+    [Arguments("no answers", ResponseHeader + "=== end")]
+    [Arguments("overwritten refusal", ResponseHeader + Refusal + InvalidFacts + "=== end")]
+    public async Task Malformed_verifier_response_falls_back_with_both_calls_accounted(string variant, string malformed)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: ["cheap", "strong"]);
+        var invocations = ScriptVerifier(world, malformed, Readable);
+
+        var result = await RunVerifierWitnessAsync(world);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBeTrue($"{variant}: the strong response should verify C1 after cheap fails validation");
+        result.Kind.ShouldBe(NodeResultKind.Succeeded);
+        result.Degraded.ShouldBeNull();
+        output.Kept.ShouldBeEmpty();
+        output.Dropped.Single().Title.ShouldBe("Release timing");
+        output.Decisions.ShouldNotBeNull().Single().ShouldBe(new("Lease.cs", 2, "Release timing", "dropped"));
+        output.Assessments.ShouldNotBeNull()["C1"].ShouldBe(new(0.1, 0.9, "trigger absent at head", "material if true"));
+        invocations.Select(call => call.Options.ProviderId).ShouldBe(["cheap", "strong"], customMessage: variant);
+        AssertCacheKeyParity(world, invocations[0]);
+        AssertCacheKeyParity(world, invocations[1]);
+        ReviewWalk.ToJson(invocations[0].Request).ShouldBe(ReviewWalk.ToJson(invocations[1].Request));
+        AssertVerifierAccounting(result, "strong", "ok");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Malformed_verifier_chain_exhaustion_reports_failure_and_keeps_spend(bool stop)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: ["cheap", "strong"], stopOnVerifierFailure: stop);
+        var invocations = ScriptVerifier(world, Prose, TruncatedFacts);
+
+        var result = await RunVerifierWitnessAsync(world);
+
+        var reason = (stop ? result.Summary : result.Degraded).ShouldNotBeNull();
+        reason.ShouldStartWith("Verifier failed: no readable decision-response/1.0", customMessage: $"stop={stop}, both payloads are unreadable");
+        reason.ShouldContain("completions-cheap");
+        reason.ShouldContain("cheap=SchemaFailure, strong=SchemaFailure");
+        result.Kind.ShouldBe(stop ? NodeResultKind.Failed : NodeResultKind.Succeeded);
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBeFalse();
+        output.Kept.ShouldBe(["C1"]);
+        output.Dropped.ShouldBeEmpty();
+        (output.Assessments?.Count ?? 0).ShouldBe(0);
+        output.ContextSelections.ShouldBeNull();
+        output.Decisions.ShouldNotBeNull().Single().ShouldBe(new("Lease.cs", 2, "Release timing", "unverified"));
+        invocations.Select(call => call.Options.ProviderId).ShouldBe(["cheap", "strong"]);
+        AssertVerifierAccounting(result, null, "SchemaFailure");
+    }
+
+    [Test]
+    [Arguments("complete", Readable, "dropped")]
+    [Arguments("wrapped and missing end", "Here is the answer:\n```abf\n" + ResponseHeader + DisprovingFacts + SupportingWorth + "```", "dropped")]
+    [Arguments("facts survive truncated tail", ResponseHeader + DisprovingFacts + "=== answer worth_c1\nvalue:", "dropped")]
+    [Arguments("worth only", ResponseHeader + SupportingWorth + "=== end", "unverified")]
+    [Arguments("explicit refusal", ResponseHeader + Refusal + "=== end", "unverified")]
+    [Arguments("effective refusal", ResponseHeader + InvalidFacts + Refusal + "=== end", "unverified")]
+    [Arguments("one finding omitted", Readable, "dropped")]
+    public async Task Readable_verifier_response_preserves_verdict_and_single_call(string variant, string answer, string verdict)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: ["cheap", "strong"]);
+        var invocations = ScriptVerifier(world, answer);
+
+        var result = await RunVerifierWitnessAsync(world, secondFinding: variant == "one finding omitted");
+
+        invocations.Select(call => call.Options.ProviderId).ShouldBe(["cheap"], customMessage: variant);
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Decisions.ShouldNotBeNull()[0].Outcome.ShouldBe(verdict, variant);
+        var usage = result.Usage.ShouldNotBeNull();
+        (usage.Provider, usage.Transport, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUsd, usage.CostBasis)
+            .ShouldBe(("cheap", ReviewTransport.Http, "cheap-resolved", 1200L, 80L, 0.0042m, "actual"));
+        var (trace, omitted) = NodeDecisionFields.ReadCalls(VerifierReceipt(result));
+        omitted.ShouldBe(0);
+        AssertVerifierTrace(trace.Single(), 0, "cheap", "ok");
+        var snapshot = StableVerifierSnapshot(result);
+        Console.WriteLine($"C2298-READABLE {variant}: {Fingerprint(snapshot)} {snapshot}");
+    }
+
+    [Test]
+    [Arguments("cheap")]
+    [Arguments("strong")]
+    public async Task Verifier_completion_request_and_cache_key_match_baseline(string provider)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: [provider]);
+        var invocations = ScriptVerifier(world, Readable, Readable);
+
+        var result = await RunVerifierWitnessAsync(world);
+
+        result.Output.ShouldBeOfType<VerifyOutput>().Verified.ShouldBeTrue();
+        var invocation = invocations.Single();
+        invocation.Options.ProviderId.ShouldBe(provider);
+        AssertCacheKeyParity(world, invocation);
+    }
+
+    private static async Task<NodeResult> RunVerifierWitnessAsync(VerifyWorld world, bool secondFinding = false)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            var walk = world.CreateWalk(secondFinding: secondFinding, runId: VerifierRunId);
+            return await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    private static List<(CompletionOptions Options, CompletionRequest Request)> ScriptVerifier(
+        VerifyWorld world, string cheapAnswer, string? strongAnswer = null)
+    {
+        var invocations = new List<(CompletionOptions Options, CompletionRequest Request)>();
+        world.Model.Prompted = (request, options, _) =>
+        {
+            invocations.Add((options, request));
+            return Task.FromResult<CompletionResult?>(options.ProviderId switch
+            {
+                "cheap" => new(cheapAnswer, new(1200, 80), 0.0042m, "actual", new("cheap", "Http", "cheap-resolved")),
+                "strong" when strongAnswer is not null =>
+                    new(strongAnswer, new(900, 60), 0.003m, "api-equivalent", new("strong", "Seat", "strong-resolved")),
+                _ => throw new InvalidOperationException($"Unexpected verifier provider {options.ProviderId}"),
+            });
+        };
+        return invocations;
+    }
+
+    private static void AssertVerifierAccounting(NodeResult result, string? winner, string strongOutcome)
+    {
+        var usage = result.Usage.ShouldNotBeNull();
+        (usage.InputTokens, usage.OutputTokens, usage.CostUsd).ShouldBe((2100L, 140L, 0.0072m));
+        usage.Provider.ShouldBe(winner);
+        usage.Model.ShouldBe(winner is null ? null : "strong-resolved");
+        usage.Transport.ShouldBe(winner is null ? null : ReviewTransport.Seat);
+        usage.CostBasis.ShouldBe(winner is null ? "actual" : "api-equivalent");
+        var (calls, omitted) = NodeDecisionFields.ReadCalls(VerifierReceipt(result));
+        calls.Count.ShouldBe(2);
+        omitted.ShouldBe(0);
+        AssertVerifierTrace(calls[0], 0, "cheap", "SchemaFailure");
+        AssertVerifierTrace(calls[1], 1, "strong", strongOutcome);
+    }
+
+    private static void AssertVerifierTrace(DecisionCallTrace call, int entry, string provider, string outcome)
+    {
+        (call.Chain, call.Entry, call.Provider, call.Outcome).ShouldBe(("completions-cheap", entry, provider, outcome));
+        (call.Transport, call.Model, call.InputTokens, call.OutputTokens, call.CostUsd, call.CostBasis)
+            .ShouldBe(provider == "cheap"
+                ? ("Http", "cheap-resolved", 1200L, 80L, 0.0042m, "actual")
+                : ("Seat", "strong-resolved", 900L, 60L, 0.003m, "api-equivalent"));
+        call.Questions.ShouldBe(["decision-response/1.0"]);
+        call.QuestionCount.ShouldBe(1);
+        call.StartedAt.ShouldBe(VerifierStart.UtcDateTime);
+        call.StartedAt!.Value.Kind.ShouldBe(DateTimeKind.Utc);
+        call.LatencyMs.ShouldBeGreaterThanOrEqualTo(0);
+    }
+
+    private static ReviewNodeExecution VerifierReceipt(NodeResult result) => new()
+    {
+        Kind = ReviewNodeKind.Completion,
+        OutputJson = NodeDecisionFields.StoredOutput(ReviewNodeKind.Completion, result.Output, result.Usage),
+    };
+
+    private static string StableVerifierSnapshot(NodeResult result)
+    {
+        var output = JsonNode.Parse(VerifierReceipt(result).OutputJson.ShouldNotBeNull()).ShouldNotBeNull();
+        // Start time is fixed by the fixture. The chain uses a real stopwatch for latency.
+        output["decisionCalls"]!.AsArray().Single()!.AsObject().Remove("latencyMs").ShouldBeTrue();
+        var usage = result.Usage.ShouldNotBeNull();
+        return ReviewWalk.ToJson(new
+        {
+            result.Kind, result.Outcome, result.Summary, result.Degraded, Output = output,
+            usage.Provider, usage.Transport, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUsd, usage.CostBasis,
+        });
+    }
+
+    private static void AssertCacheKeyParity(VerifyWorld world, (CompletionOptions Options, CompletionRequest Request) invocation)
+    {
+        var (options, request) = invocation;
+        request.Instructions.ShouldContain("verify-11111111111111111111111111111111-1");
+        request.Expect.ShouldBe("decision-response/1.0");
+        request.Inputs.Select(input => input.Name).ShouldBe(["findings", "diff"]);
+        var provider = world.Completions.Providers[options.ProviderId];
+        var key = ReviewModelCacheKey.Completion("c2298", options.ProviderId, provider, options.Model, null, request);
+        var windowsRequest = request with { Instructions = request.Instructions.ReplaceLineEndings("\r\n") };
+        var windowsKey = ReviewModelCacheKey.Completion("c2298", options.ProviderId, provider, options.Model, null, windowsRequest);
+        var requestBytes = Fingerprint(ReviewWalk.ToJson(request));
+        var windowsBytes = Fingerprint(ReviewWalk.ToJson(windowsRequest));
+        Console.WriteLine($"C2298-KEY {options.ProviderId}: {requestBytes} {windowsBytes} {ReviewModelCacheKey.Hash(key)} {ReviewModelCacheKey.Hash(windowsKey)}");
+        Console.WriteLine($"C2298-REQUEST {options.ProviderId}: {ReviewModelCacheKey.Canonical(key)}");
+    }
+
+    private static string Fingerprint(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
     [Test]
     [Arguments(false, "paragraph", "")]
     [Arguments(true, "function", "release")]
@@ -692,11 +914,13 @@ public class ReviewVerifyUnitsTests
         public ScriptedCodeHost Host { get; } = new();
         public ScriptedPr PullRequest { get; }
         public ReviewIteration? PreviousIteration { get; set; }
+        public ReviewCompletionSettings Completions { get; } = new();
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
             ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs",
-            bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff)
+            bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff,
+            string[]? verifierChain = null, bool stopOnVerifierFailure = false)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
@@ -705,10 +929,16 @@ public class ReviewVerifyUnitsTests
                 "diff --git a/Lease.cs b/Lease.cs\n--- a/Lease.cs\n+++ b/Lease.cs\n@@ -2 +2,2 @@\n  Release();\n+ Unlock();\n");
             var hosts = new ReviewCodeHostSettings();
             hosts.ApplyDefaults();
-            var completions = new ReviewCompletionSettings();
-            completions.Providers["fake"] = new() { Dialect = "scripted" };
+            Completions.Providers["fake"] = new() { Dialect = "scripted" };
             if (configureChain)
-                completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+                Completions.Chains["completions-cheap"] = [new() { Provider = "fake" }];
+            if (verifierChain is not null)
+            {
+                Completions.Providers["cheap"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat, Model = "cheap-requested" };
+                Completions.Providers["strong"] = new() { Dialect = ReviewCompletionDialects.Delegation, Model = "strong-requested" };
+                Completions.Chains["completions-cheap"] = verifierChain.Select(provider =>
+                    new ReviewDecisionChainEntry { Provider = provider, Transport = provider == "cheap" ? "Http" : "Seat" }).ToList();
+            }
             var decisionSettings = new ReviewDecisionSettings
             {
                 StateTemplates = template is null ? new() : new() { ["verify"] = template },
@@ -716,12 +946,16 @@ public class ReviewVerifyUnitsTests
             decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
             decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
 
+            var policy = new ReviewPolicySettings();
+            if (stopOnVerifierFailure)
+                policy.OnFailure["verify"] = "stop";
             var services = new ServiceCollection()
-                .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance))
+                .AddSingleton(new CompletionChain([new VerifierAdapter(Model)], Options.Create(Completions),
+                    NullLogger<CompletionChain>.Instance, time: new FakeTimeProvider(VerifierStart)))
                 .AddSingleton(Options.Create(decisionSettings))
                 .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
                     TimeProvider.System, NullLogger<DecisionChain>.Instance))
-                .AddSingleton(Options.Create(new ReviewPolicySettings()))
+                .AddSingleton(Options.Create(policy))
                 .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
                     NullLogger<ReviewCheckCatalogue>.Instance))
                 .AddSingleton(Options.Create(new ReviewContextSelectionSettings
@@ -748,7 +982,7 @@ public class ReviewVerifyUnitsTests
             return result.Output.ShouldBeOfType<VerifyOutput>();
         }
 
-        public ReviewWalk CreateWalk(FindingCandidate? candidate = null, bool secondFinding = false)
+        public ReviewWalk CreateWalk(FindingCandidate? candidate = null, bool secondFinding = false, Guid? runId = null)
         {
             var workflow = ReviewWorkflowYaml.LoadDefault();
             candidate ??= new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
@@ -766,10 +1000,21 @@ public class ReviewVerifyUnitsTests
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };
+            if (runId is { } id)
+                run.Id = id;
             return new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
                 workflow, TimeProvider.System);
         }
 
         public void Dispose() => _services.Dispose();
+    }
+
+    private sealed class VerifierAdapter(ScriptedCompletions model) : ICompletionModel
+    {
+        public bool Serves(string dialect) => model.Serves(dialect)
+            || dialect is ReviewCompletionDialects.OpenAiChat or ReviewCompletionDialects.Delegation;
+
+        public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
+            model.CompleteAsync(request, options, ct);
     }
 }
