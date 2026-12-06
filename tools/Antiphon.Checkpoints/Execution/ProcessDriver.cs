@@ -63,7 +63,7 @@ public sealed class ProcessDriver : IConfinedDriver
     // Test harness only (internal; reached through InternalsVisibleTo, never set by the tool): adjusts a
     // non-clean child's start info after the production build policy, for example to let a test session's
     // real builds share one warm compiler server. Unset, every child keeps the cold production environment.
-    internal Action<ProcessStartInfo>? TestStartOverride { get; init; }
+    internal Func<ProcessStartInfo, CancellationToken, Task>? TestStartOverride { get; init; }
 
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
@@ -149,7 +149,8 @@ public sealed class ProcessDriver : IConfinedDriver
         if (cleanSdk is null)
         {
             buildEnvironment.Apply(psi);
-            TestStartOverride?.Invoke(psi);
+            if (TestStartOverride is not null)
+                await TestStartOverride(psi, cancellationToken).ConfigureAwait(false);
         }
         if (!string.IsNullOrEmpty(buildEnvironment.Preparation))
             AppendLog(request.LogPath, buildEnvironment.Preparation);

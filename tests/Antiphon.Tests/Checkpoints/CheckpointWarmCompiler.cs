@@ -7,50 +7,59 @@ namespace Antiphon.Tests.Checkpoints;
 
 /// <summary>
 /// Operator decision 2026-12-06 (group-110): a checkpoint test class may let its real <c>dotnet build</c>
-/// children share one warm C# compiler server for the test session. Every build still runs, compiles
-/// its own fixture and writes its own outputs; only the compiler process is reused, on a pipe private
-/// to this test process. Production rows stay cold: <see cref="ProcessDriver"/> applies this only
-/// through its internal test hook, and clean-SDK (detached) rows never take the hook.
-/// Windows only, where the build policy otherwise disables shared compilation and every driver child
-/// runs in a kill-on-close job: a compiler server started by a build inside such a job would die with
-/// it, so this class starts the server once from an unjobbed warm-up build and reuses it. Linux keeps
-/// its stock compiler behaviour. <see cref="Shutdown"/> (the assembly's session hook) stops every
-/// server this class started, by the pid that owns its pipe.
+/// children share one warm C# compiler server. Every build still runs, compiles its own fixture and writes
+/// its own outputs; only the compiler process is reused, on a pipe private to this test process. Production
+/// rows stay cold: <see cref="ProcessDriver"/> applies this only through its internal test hook, and
+/// clean-SDK (detached) rows never take the hook.
+/// Windows only, where the build policy otherwise disables shared compilation and every driver child runs in
+/// a kill-on-close job: a compiler server started by a build inside such a job would die with it, so this
+/// class starts the server from an unjobbed warm-up build, once per test process and again after an idle
+/// exit. Linux keeps its stock compiler behaviour. <see cref="Shutdown"/> (the assembly hook, with a
+/// ProcessExit fallback) kills every server this class started, through the process handle pinned when the
+/// server was identified, so a reused pid is never touched.
 /// </summary>
 internal static class CheckpointWarmCompiler
 {
     /// <summary>Set to 0 to run these classes cold (A/B timing, bisecting a warm-only failure).</summary>
     public const string DisableVariable = "ANTIPHON_TEST_WARM_COMPILER";
 
-    private static readonly object Gate = new();
+    // The longest a warm-up build may take before the session gives up and stays cold.
+    private static readonly TimeSpan WarmUpLimit = TimeSpan.FromSeconds(90);
+
+    // Serialises warm-ups; waiters honour their test's cancellation token.
+    private static readonly SemaphoreSlim WarmUpGate = new(1, 1);
+    private static readonly object ServersLock = new();
     private static readonly List<Process> Servers = [];
     private static string? _pipe;
     private static bool _failed;
 
-    /// <summary>The private pipe, or null before the first warm build (or after a failed warm-up).</summary>
-    public static string? PipeName { get { lock (Gate) return _pipe; } }
+    /// <summary>The private pipe, or null before the first warm build.</summary>
+    public static string? PipeName { get { lock (ServersLock) return _pipe; } }
 
     /// <summary>Servers this session started (alive or not); for the session hook and its witness.</summary>
-    public static int StartedServers { get { lock (Gate) return Servers.Count; } }
+    public static int StartedServers { get { lock (ServersLock) return Servers.Count; } }
 
     /// <summary>A row runtime whose non-clean <c>dotnet build</c> children use the warm compiler.</summary>
     public static CheckpointApp.Runtime ToolRuntime(CheckpointFixtureGitEnvironment git, TextWriter output) =>
         new()
         {
             Output = output,
-            Driver = git.Driver(new ProcessDriver { TestStartOverride = Apply }),
+            Driver = git.Driver(new ProcessDriver { TestStartOverride = ApplyAsync }),
         };
 
+    /// <summary>Synchronous form for fixture builds that take no cancellation token.</summary>
+    public static void Apply(ProcessStartInfo start) => ApplyAsync(start, CancellationToken.None).GetAwaiter().GetResult();
+
     /// <summary>
-    /// Points a <c>dotnet build</c> start at the session's compiler server, starting it first when
-    /// needed. Other verbs and other platforms are left exactly as given. A failed warm-up leaves
-    /// every later build cold rather than failing the test.
+    /// Points a <c>dotnet build</c> start at the session's compiler server, starting it first when needed.
+    /// Other verbs and other platforms are left exactly as given. Any warm-up failure other than the caller's
+    /// cancellation leaves this and every later build cold rather than failing the test.
     /// </summary>
-    public static void Apply(ProcessStartInfo start)
+    public static async Task ApplyAsync(ProcessStartInfo start, CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsWindows() || !IsDotnetBuild(start) || Environment.GetEnvironmentVariable(DisableVariable) == "0")
             return;
-        var pipe = EnsureServer(start);
+        var pipe = await EnsureServerAsync(start, cancellationToken).ConfigureAwait(false);
         if (pipe is null)
             return;
         start.Environment["UseSharedCompilation"] = "true";
@@ -59,15 +68,16 @@ internal static class CheckpointWarmCompiler
 
     public static void Shutdown()
     {
-        lock (Gate)
+        lock (ServersLock)
         {
             foreach (var server in Servers)
             {
                 try
                 {
+                    // The handle was pinned when the server was identified: these act on that process only.
                     if (!server.HasExited)
                     {
-                        server.Kill(entireProcessTree: true);
+                        server.Kill();
                         server.WaitForExit(10_000);
                     }
                 }
@@ -87,41 +97,56 @@ internal static class CheckpointWarmCompiler
             && start.ArgumentList[0].Equals("build", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string? EnsureServer(ProcessStartInfo template)
+    private static async Task<string?> EnsureServerAsync(ProcessStartInfo template, CancellationToken cancellationToken)
     {
-        lock (Gate)
+        await WarmUpGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (_failed)
-                return null;
-            if (_pipe is null)
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => Shutdown();
-            _pipe ??= "antiphon-c723-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N")[..12];
-            if (Servers.Count > 0 && !Servers[^1].HasExited)
-                return _pipe;
+            string pipe;
+            lock (ServersLock)
+            {
+                if (_failed)
+                    return null;
+                if (_pipe is null)
+                {
+                    AppDomain.CurrentDomain.ProcessExit += (_, _) => Shutdown();
+                    _pipe = "antiphon-c723-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N")[..12];
+                }
+                pipe = _pipe;
+                if (Servers.Count > 0 && !Servers[^1].HasExited)
+                    return pipe;
+            }
             try
             {
-                Servers.Add(WarmUp(template, _pipe));
-                return _pipe;
+                var server = await WarmUpAsync(template, pipe, cancellationToken).ConfigureAwait(false);
+                lock (ServersLock)
+                    Servers.Add(server);
+                return pipe;
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or Win32Exception or TimeoutException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 // Cold builds stay correct; the session just loses the saving.
-                _failed = true;
+                lock (ServersLock)
+                    _failed = true;
                 Console.Error.WriteLine("CheckpointWarmCompiler: warm-up failed, builds stay cold: " + ex.Message);
                 return null;
             }
+        }
+        finally
+        {
+            WarmUpGate.Release();
         }
     }
 
     // One real build of a one-file project, outside any job, so the compiler client starts the server
     // detached from every later build's kill-on-close job. The same SDK, environment and package cache
-    // as the fixture builds, so the server matches their compiler.
-    private static Process WarmUp(ProcessStartInfo template, string pipe)
+    // as the fixture builds, so the server matches their compiler. Killed on cancellation or past the limit.
+    private static async Task<Process> WarmUpAsync(ProcessStartInfo template, string pipe, CancellationToken cancellationToken)
     {
         var root = Path.Combine(Path.GetTempPath(), "antiphon-warm-compiler-" + Guid.NewGuid().ToString("N")[..12]);
-        Directory.CreateDirectory(root);
         try
         {
+            Directory.CreateDirectory(root);
             File.WriteAllText(Path.Combine(root, "Warm.csproj"),
                 "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework>"
                 + "<OutputType>Library</OutputType><ImplicitUsings>disable</ImplicitUsings></PropertyGroup></Project>");
@@ -146,26 +171,30 @@ internal static class CheckpointWarmCompiler
                 start.ArgumentList.Add(argument);
             if (template.Environment.TryGetValue("RestoreConfigFile", out var restore) && !string.IsNullOrEmpty(restore))
                 start.ArgumentList.Add("--property:RestoreConfigFile=" + restore);
-            int buildPid;
-            DateTime buildStart;
-            using (var build = Process.Start(start) ?? throw new InvalidOperationException("warm-up build did not start"))
+
+            using var build = Process.Start(start) ?? throw new InvalidOperationException("warm-up build did not start");
+            var buildPid = build.Id;
+            var buildStart = build.StartTime;
+            var stdout = build.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            var stderr = build.StandardError.ReadToEndAsync(CancellationToken.None);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(WarmUpLimit);
+            try
             {
-                buildPid = build.Id;
-                buildStart = build.StartTime;
-                var stdout = build.StandardOutput.ReadToEndAsync();
-                var stderr = build.StandardError.ReadToEndAsync();
-                if (!build.WaitForExit(180_000))
-                {
-                    build.Kill(entireProcessTree: true);
-                    throw new TimeoutException("warm-up build exceeded 180 s");
-                }
-                if (!Task.WaitAll([stdout, stderr], 30_000))
-                    throw new TimeoutException("warm-up build output did not drain");
-                if (build.ExitCode != 0)
-                    throw new InvalidOperationException("warm-up build exited " + build.ExitCode + ": " + stdout.Result + stderr.Result);
+                // Exit and both drains, under one deadline.
+                await Task.WhenAll(build.WaitForExitAsync(limit.Token), stdout, stderr).WaitAsync(limit.Token).ConfigureAwait(false);
             }
-            var pid = ServerProcessId(buildPid, buildStart) ?? throw new InvalidOperationException("warm-up build left no compiler server on " + pipe);
-            return Process.GetProcessById(pid);
+            catch (OperationCanceledException)
+            {
+                try { build.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (Win32Exception) { }
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new TimeoutException("warm-up build exceeded " + WarmUpLimit.TotalSeconds + " s");
+            }
+            if (build.ExitCode != 0)
+                throw new InvalidOperationException("warm-up build exited " + build.ExitCode + ": " + stdout.Result + stderr.Result);
+            return Server(buildPid, buildStart) ?? throw new InvalidOperationException("warm-up build left no compiler server on " + pipe);
         }
         finally
         {
@@ -176,9 +205,10 @@ internal static class CheckpointWarmCompiler
     }
 
     // The compiler client starts the server as a child of the build's MSBuild process, which for this one-project
-    // build is the dotnet process itself. Matched by parent pid and a start time inside the warm-up, never by
+    // build is the dotnet process itself. Matched by parent pid, then pinned: the handle is opened before the start
+    // time is checked on the same object, so a later HasExited or Kill can only reach that process. Never found by
     // connecting to the pipe: a client that connects without a request makes the server shut down.
-    private static int? ServerProcessId(int buildPid, DateTime buildStart)
+    private static Process? Server(int buildPid, DateTime buildStart)
     {
         var snapshot = CreateToolhelp32Snapshot(SnapProcess, 0);
         if (snapshot == new IntPtr(-1))
@@ -191,14 +221,25 @@ internal static class CheckpointWarmCompiler
                 if (entry.ParentProcessId != buildPid
                     || !entry.ExeFile.Equals("VBCSCompiler.exe", StringComparison.OrdinalIgnoreCase))
                     continue;
+                Process? candidate = null;
                 try
                 {
-                    using var candidate = Process.GetProcessById((int)entry.ProcessId);
-                    if (candidate.StartTime >= buildStart)
-                        return (int)entry.ProcessId;
+                    candidate = Process.GetProcessById((int)entry.ProcessId);
+                    _ = candidate.Handle;
+                    if (candidate.StartTime >= buildStart && !candidate.HasExited)
+                    {
+                        var pinned = candidate;
+                        candidate = null;
+                        return pinned;
+                    }
                 }
                 catch (ArgumentException) { }
                 catch (InvalidOperationException) { }
+                catch (Win32Exception) { }
+                finally
+                {
+                    candidate?.Dispose();
+                }
             }
             return null;
         }
@@ -207,6 +248,7 @@ internal static class CheckpointWarmCompiler
             CloseHandle(snapshot);
         }
     }
+
 
     private const uint SnapProcess = 0x00000002;
 

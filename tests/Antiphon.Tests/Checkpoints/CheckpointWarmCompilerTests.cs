@@ -35,10 +35,11 @@ public sealed class CheckpointWarmCompilerTests : CheckpointTestBase
         string? seen = null;
         var driver = new ProcessDriver(factory)
         {
-            TestStartOverride = start =>
+            TestStartOverride = (start, _) =>
             {
                 seen = start.Environment["UseSharedCompilation"];
                 start.Environment["UseSharedCompilation"] = "true";
+                return Task.CompletedTask;
             },
         };
         await driver.RunAsync(new DriverRequest("dotnet", ["--version"], TempDir()), CancellationToken.None);
