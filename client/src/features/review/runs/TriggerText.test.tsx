@@ -13,9 +13,10 @@ describe('TriggerText', () => {
           enabled: true, healthy: false, state: 'unhealthy', lastMessageAt: '2026-12-01T11:58:00Z', lastConsumeAt: '2026-12-01T11:59:59Z',
           lag: 12, lastError: null, decodeFailures: 0, partitionLag: { '0': 12 }, lastCatchUpAt: null, lastCatchUpReason: null,
           handled: { pull_request: 3 }, ignored: {}, failed: {}, pollingIntervalSeconds: 120,
+          unrecognised: 3, fallbackPolls: 1, missed: 2, late: 4,
         }}
       />,
     )
-    expect(screen.getByTestId('review-triggers-state').textContent).toMatch(/^events unhealthy · last .+ · 12 waiting$/)
+    expect(screen.getByTestId('review-triggers-state').textContent).toMatch(/^events unhealthy · last .+ · 12 waiting · 3 unrecognised · 1 fallback polls · 2 missed · 4 late$/)
   })
 })

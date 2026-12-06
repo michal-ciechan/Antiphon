@@ -234,7 +234,9 @@ public sealed record CodeHostPullRequest(
     CodeHostPullRequestState State,
     bool IsDraft,
     CodeHostRepositoryIdentity? Repository = null,
-    IReadOnlyList<string>? Labels = null);
+    IReadOnlyList<string>? Labels = null,
+    DateTime? UpdatedAt = null,
+    DateTime? ClosedAt = null);
 
 public enum CodeHostFileStatus
 {
@@ -283,7 +285,8 @@ public sealed record CodeHostOpenPullRequest(
     string BaseRef,
     string HeadSha,
     IReadOnlyList<string> Labels,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? CreatedAt = null);
 
 /// <summary>
 /// A comment on a PR's conversation. <see cref="AuthorAssociation"/> is GitHub's

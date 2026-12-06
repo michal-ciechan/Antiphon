@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -632,6 +634,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            var messaging = new FakeAntiphonMessagingClient();
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.RemoveAll<IAntiphonMessagingConsumer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(messaging);
+            services.AddSingleton<IAntiphonMessagingConsumer>(messaging);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
             services.RemoveAll<IDecisionModel>();
@@ -651,6 +658,8 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
             });
             services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
+            services.PostConfigure<ReviewTriggerSettings>(s => s.Kafka.Enabled = false);
+            services.PostConfigure<ReviewKafkaEventSettings>(s => s.Enabled = false);
             services.PostConfigure<ReviewPollingSettings>(s =>
             {
                 s.Enabled = false;

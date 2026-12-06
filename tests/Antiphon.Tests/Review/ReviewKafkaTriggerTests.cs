@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -282,6 +284,176 @@ public class ReviewKafkaTriggerTests
         Map(resolved.Replace("09:00:00Z", "11:00:00Z")).DedupeKey.ShouldNotBe(Map(resolved).DedupeKey, "resolve, unresolve, resolve again");
     }
 
+    [Test]
+    public void Used_types_distinguish_known_ignores_from_unknown_actions_and_missing_fields()
+    {
+        Map(Synchronize.Replace("synchronize", "review_requested")).Kind.ShouldBe(ReviewTriggerKind.Ignore);
+        Map(Synchronize.Replace("synchronize", "future_action")).Kind.ShouldBe(ReviewTriggerKind.Unrecognised);
+        Map(Synchronize.Replace("2222222222222222222222222222222222222222", "")).Reason.ShouldBe("no head SHA");
+        Map(Synchronize.Replace("\"number\"","\"other\"")).Reason.ShouldBe("no pull request");
+        Map(ThreadReply.Replace("created", "future_action")).Kind.ShouldBe(ReviewTriggerKind.Unrecognised);
+        Map(Command.Replace("\"body\"", "\"other\"")).Kind.ShouldBe(ReviewTriggerKind.Unrecognised);
+        Map(BasePush.Replace("\"after\"", "\"other\"")).Kind.ShouldBe(ReviewTriggerKind.Unrecognised);
+    }
+
+    [Test]
+    public async Task Unrecognised_deliveries_poll_only_the_allowlisted_repo_once_per_window()
+    {
+        using var fixture = new CoverageFixture();
+        var actions = new FakeActions();
+        var dispatcher = new ReviewTriggerDispatcher(actions, fixture.Health, NullLogger<ReviewTriggerDispatcher>.Instance,
+            fixture.Ledger, fixture.Coverage);
+
+        async Task Send(string delivery, string repo = "example-org/example-repo")
+        {
+            var evt = OpenEvent(delivery) with { Action = "future_action" };
+            var action = ReviewWebhookEvents.Map(evt, "/antiphon") with { Repo = repo };
+            await dispatcher.HandleAsync(action, default, evt);
+        }
+
+        await Send("a");
+        await Send("a");
+        await Send("b");
+        await Send("outside", "outside/repo");
+        actions.Calls.ShouldBe(["fallback example-org/example-repo"]);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(60));
+        await Send("c");
+        actions.Calls.Count.ShouldBe(2);
+        fixture.Store.Notes.Count(n => n.Kind == "unrecognised").ShouldBe(3);
+        fixture.Store.Notes.Where(n => n.Kind == "fallback_poll").ShouldAllBe(n => n.Details.GetProperty("changed").GetBoolean());
+        fixture.Health.ToDto().Unrecognised.ShouldBe(3);
+        fixture.Health.ToDto().FallbackPolls.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task Failed_decode_keeps_the_header_identifiers_and_has_no_fallback_without_a_repo()
+    {
+        using var fixture = new CoverageFixture();
+        var dispatcher = new ReviewTriggerDispatcher(new FakeActions(), fixture.Health, NullLogger<ReviewTriggerDispatcher>.Instance,
+            fixture.Ledger, fixture.Coverage);
+        var (evt, error) = ReviewWebhookEvents.Decode(null, new Dictionary<string, string>
+        {
+            ["X-GitHub-Event"] = "pull_request",
+            ["X-GitHub-Delivery"] = "delivery",
+        }, "bad JSON with private text", new ReviewKafkaEnvelopeSettings(), out var partial);
+        evt.ShouldBeNull();
+        error.ShouldNotBeNull();
+        await dispatcher.DecodeFailedAsync(error, partial, default);
+
+        var note = fixture.Store.Notes.ShouldHaveSingleItem();
+        (note.Kind, note.EventType, note.DeliveryId, note.Reason).ShouldBe(("unrecognised", "pull_request", "delivery", "not JSON"));
+        fixture.Health.ToDto().DecodeFailures.ShouldBe(1);
+        fixture.Health.ToDto().FallbackPolls.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task The_ledger_distinguishes_covered_late_and_missed_changes()
+    {
+        using var fixture = new CoverageFixture();
+        await fixture.OpenAsync("first", 10);
+        fixture.ObserveOpen(10);
+        fixture.ObserveOpen(11);
+        fixture.ObserveOpen(12);
+        fixture.Store.Notes.ShouldBeEmpty();
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(10));
+        await fixture.OpenAsync("late", 11);
+        var late = fixture.Store.Notes.ShouldHaveSingleItem();
+        (late.Kind, late.Pr, late.DeliveryId).ShouldBe(("late", (int?)11, "late"));
+        late.Details.GetProperty("delaySeconds").GetDouble().ShouldBe(10);
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(291));
+        await fixture.Ledger.FlushAsync(default);
+        var missed = fixture.Store.Notes.Last();
+        (missed.Kind, missed.Pr).ShouldBe(("missed", (int?)12));
+        missed.Details.GetProperty("stream").GetProperty("Healthy").GetBoolean().ShouldBeFalse();
+        fixture.Health.ToDto().Missed.ShouldBe(1);
+        fixture.Health.ToDto().Late.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Judgement_requires_enabled_kafka_and_changes_since_consumer_start()
+    {
+        using var beforeStart = new CoverageFixture(start: false);
+        beforeStart.ObserveOpen(10);
+        beforeStart.Health.Started();
+        beforeStart.ObserveOpen(11, beforeStart.Clock.GetUtcNow().UtcDateTime.AddSeconds(-1));
+        beforeStart.ObserveOpen(12, trigger: "event");
+        beforeStart.Clock.Advance(TimeSpan.FromMinutes(6));
+        await beforeStart.Ledger.FlushAsync(default);
+        beforeStart.Store.Notes.ShouldBeEmpty();
+
+        using var disabled = new CoverageFixture(enabled: false);
+        disabled.ObserveOpen(10);
+        disabled.Clock.Advance(TimeSpan.FromMinutes(6));
+        await disabled.Ledger.FlushAsync(default);
+        disabled.Store.Notes.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Payload_shape_contains_bounded_paths_and_kinds_only()
+    {
+        var payload = JsonSerializer.SerializeToElement(new { comment = new { body = "this-is-a-private-body" },
+            commits = new[] { new { title = "privateTitle", files = new[] { "privateFile" } } } });
+        var shape = ReviewTriggerCoverage.Shape(payload);
+        shape["$.comment.body"].ShouldBe("String");
+        shape["$.commits[].files[]"].ShouldBe("String");
+        JsonSerializer.Serialize(shape).ShouldNotContain("private");
+        var wide = JsonSerializer.SerializeToElement(Enumerable.Range(0, 100).ToDictionary(n => $"key{n}", n => n));
+        ReviewTriggerCoverage.Shape(wide).Count.ShouldBe(64);
+    }
+
+    private static ReviewWebhookEvent OpenEvent(string delivery, int pr = 42) => new("pull_request", "opened",
+        JsonSerializer.SerializeToElement(new { number = pr, pull_request = new { head = new { sha = "abc" } },
+            repository = new { full_name = "example-org/example-repo" } }), delivery, false);
+
+    private sealed class CoverageFixture : IDisposable
+    {
+        private readonly ServiceProvider _services;
+        public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero));
+        public FakeCoverageStore Store { get; } = new();
+        public ReviewTriggerHealth Health { get; }
+        public ReviewTriggerCoverage Coverage { get; }
+        public ReviewTriggerLedger Ledger { get; }
+
+        public CoverageFixture(bool enabled = true, bool start = true)
+        {
+            _services = new ServiceCollection().AddSingleton<IReviewTriggerCoverageStore>(Store).BuildServiceProvider();
+            var options = Options.Create(new ReviewTriggerSettings { Kafka = new() { Enabled = enabled } });
+            Health = new(options, Options.Create(new ReviewPollingSettings()), Clock);
+            Coverage = new(_services.GetRequiredService<IServiceScopeFactory>(), Health, Clock, NullLogger<ReviewTriggerCoverage>.Instance);
+            Ledger = new(options, Health, Coverage, Clock);
+            if (start)
+                Health.Started();
+        }
+
+        public Task OpenAsync(string delivery, int pr)
+        {
+            var evt = OpenEvent(delivery, pr);
+            return Ledger.EventAsync("example-org/example-repo", evt, ReviewWebhookEvents.Map(evt, "/antiphon"), default);
+        }
+
+        public void ObserveOpen(int pr, DateTime? changedAt = null, string trigger = "timer") =>
+            Ledger.Observe("example-org/example-repo", trigger, pr, ReviewTriggerChange.Open, "abc", changedAt, null);
+
+        public void Dispose() => _services.Dispose();
+    }
+
+    private sealed class FakeCoverageStore : IReviewTriggerCoverageStore
+    {
+        public List<ReviewTriggerCoverageNote> Notes { get; } = [];
+        public Task AddAsync(ReviewTriggerCoverageNote note, CancellationToken ct)
+        {
+            Notes.Add(note);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<ReviewTriggerCoverageGroup>> ReportAsync(DateTimeOffset since, string? kind, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<int> PruneBatchAsync(DateTimeOffset before, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private static ReviewTriggerHealth Health(bool enabled, TimeProvider? time = null) => new(
         Options.Create(new ReviewTriggerSettings { Kafka = new ReviewKafkaTriggerSettings { Enabled = enabled } }),
         Options.Create(new ReviewPollingSettings()), time ?? TimeProvider.System);
@@ -312,6 +484,12 @@ public class ReviewKafkaTriggerTests
         {
             Calls.Add($"poll {repo.Repo}");
             return Task.CompletedTask;
+        }
+
+        public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct)
+        {
+            Calls.Add($"fallback {repo.Repo}");
+            return Task.FromResult(new ReviewPollingRepoPassDto(repo.Repo, 1, 1, 0, 0, null));
         }
 
         public Task<int> RefreshPullRequestAsync(ReviewPollingRepo repo, int prNumber, CancellationToken ct)

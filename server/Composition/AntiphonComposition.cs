@@ -807,6 +807,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IProjectStore, ProjectStore>();
         builder.Services.AddScoped<IAgentTaskLandRequestStore, AgentTaskLandRequestStore>();
         builder.Services.AddScoped<IReviewPollingStore, ReviewPollingStore>();
+        builder.Services.AddScoped<IReviewTriggerCoverageStore, ReviewTriggerCoverageStore>();
         builder.Services.AddScoped<IProjectRuntimeStore, ProjectRuntimeStore>();
         builder.Services.AddScoped<ProjectService>();
         builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();
@@ -1421,6 +1422,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewPollingState>();
         builder.Services.Configure<ReviewTriggerSettings>(builder.Configuration.GetSection(ReviewTriggerSettings.SectionName));
         builder.Services.AddSingleton<ReviewTriggerHealth>();
+        builder.Services.AddSingleton<ReviewTriggerCoverage>();
+        builder.Services.AddSingleton<ReviewTriggerLedger>();
+        builder.Services.AddHostedService<ReviewTriggerCoverageWorker>();
         builder.Services.AddSingleton<ReviewPoller>();
         builder.Services.AddSingleton<IReviewTriggerActions, ReviewTriggerActions>();
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();

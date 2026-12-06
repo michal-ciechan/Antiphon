@@ -83,6 +83,7 @@ public static class ByoaRouteScopes
         new("GET", "/api/review-me", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-workflows/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-triggers", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-triggers/coverage", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-sources/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-polling", ByoaScopes.ReviewsRead),
 

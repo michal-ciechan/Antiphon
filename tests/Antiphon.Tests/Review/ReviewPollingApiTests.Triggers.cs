@@ -1,7 +1,12 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -64,6 +69,56 @@ public partial class ReviewPollingApiTests
             factory.Host.ContainsPullRequest = null;
             // The class shares one database: close the run so later passes in other tests do not refresh it.
             if (id is not null)
+            {
+                using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+                closed.EnsureSuccessStatusCode();
+            }
+        }
+    }
+
+    [Test]
+    public async Task Timer_starts_runs_and_reports_only_the_PR_with_no_opened_event()
+    {
+        const int uncovered = 332;
+        const int covered = 333;
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is uncovered or covered;
+        factory.Host.Open(uncovered, "Uncovered pull request", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(covered, "Covered pull request", "dana", BaseSha, HeadSha, Files, Diff);
+        using var client = factory.CreateClient();
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var polling = factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddSeconds(-1));
+        var triggers = Options.Create(new ReviewTriggerSettings { Kafka = new() { Enabled = true } });
+        var health = new ReviewTriggerHealth(triggers, polling, clock);
+        var coverage = new ReviewTriggerCoverage(scopes, health, clock, NullLogger<ReviewTriggerCoverage>.Instance);
+        var ledger = new ReviewTriggerLedger(triggers, health, coverage, clock);
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, health, ledger);
+        health.Started();
+        var evt = new ReviewWebhookEvent("pull_request", "opened", JsonSerializer.SerializeToElement(new
+        {
+            number = covered, pull_request = new { head = new { sha = HeadSha } },
+            repository = new { full_name = Repo },
+        }), "timer-covered", false);
+
+        try
+        {
+            await ledger.EventAsync(Repo, evt, ReviewWebhookEvents.Map(evt, polling.Value.Prefix), default);
+            var pass = await poller.PollOnceAsync("timer", default);
+            pass.Repos.ShouldHaveSingleItem().RunsStarted.ShouldBe(2);
+            health.ToDto().Missed.ShouldBe(0);
+            clock.Advance(TimeSpan.FromSeconds(301));
+            await ledger.FlushAsync(default);
+            health.ToDto().Missed.ShouldBe(1);
+
+            using var scope = scopes.CreateScope();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerCoverageStore>();
+            var rows = await store.ReportAsync(clock.GetUtcNow().AddMinutes(-10), "missed", default);
+            rows.ShouldHaveSingleItem().Samples.ShouldHaveSingleItem().Pr.ShouldBe(uncovered);
+        }
+        finally
+        {
+            factory.Host.ContainsPullRequest = null;
+            foreach (var id in (await RunsByPrAsync(client, uncovered, covered)).Values)
             {
                 using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
                 closed.EnsureSuccessStatusCode();

@@ -93,16 +93,30 @@ public sealed class ReviewKafkaTriggerConsumer(
                     continue;
                 }
 
-                var headers = result.Message.Headers?.ToDictionary(h => h.Key, h => Encoding.UTF8.GetString(h.GetValueBytes()), StringComparer.OrdinalIgnoreCase)
-                    ?? [];
-                var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, kafka.Envelope);
+                var timestamp = result.Message.Timestamp.Type == TimestampType.NotAvailable
+                    ? (DateTime?)null : result.Message.Timestamp.UtcDateTime;
+                health.Consumed(timestamp, Lag(consumer));
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (result.Message.Headers is { } sourceHeaders)
+                {
+                    foreach (var header in sourceHeaders)
+                    {
+                        if (header.GetValueBytes() is { } bytes)
+                            headers[header.Key] = Encoding.UTF8.GetString(bytes);
+                    }
+                }
+                var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, kafka.Envelope, out var partial);
                 if (evt is null)
-                    health.DecodeFailed(error ?? "unknown");
+                {
+                    await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);
+                }
                 else
-                    await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct);
+                {
+                    await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
+                        evt with { ProducedAt = timestamp });
+                }
 
                 consumer.Commit(result);
-                health.Consumed(result.Message.Timestamp.UtcDateTime, Lag(consumer));
             }
         }
         finally
