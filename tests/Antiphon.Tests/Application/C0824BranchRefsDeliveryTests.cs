@@ -213,7 +213,7 @@ public sealed class C0824BranchRefsDeliveryTests
             var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(Join.Schema.ConnectionString))
                 .AddInterceptors(Fault).Options;
             await using var db = new AppDbContext(options);
-            return await new PublishedBranchDeletionService(db, Git, new FreeLease(), Runners, Monitor,
+            return await new PublishedBranchDeletionService(new PublishedBranchDeletionStore(db), new PublishedBranchDeletionDependentsStore(db), new EfUnitOfWork(db), Git, new FreeLease(), Runners, Monitor,
                 new FakeTimeProvider(Start), NullLogger<PublishedBranchDeletionService>.Instance).RunAsync(ct);
         }
 

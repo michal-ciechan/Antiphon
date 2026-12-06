@@ -2,9 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -31,16 +29,17 @@ public sealed record PublishedBranchDeletionRunResult(bool Enabled, bool DryRun,
 /// The flag is re-read before every row, so switching it off stops an in-flight run. DryRun recomputes and rechecks
 /// only: no runner call, no push and no row write. The desktop <c>refs/heads/&lt;b&gt;</c> and the
 /// <c>refs/antiphon/land/**</c> pins are never touched.
+/// <para>CARD-1729 Phase 9: the tracked landings, the runner read and the staged event go through
+/// <see cref="IPublishedBranchDeletionStore"/>, the dependents through <see cref="IPublishedBranchDeletionDependentsStore"/>,
+/// and each save (a fresh concurrency token first) through <see cref="IUnitOfWork"/>.</para>
 /// </summary>
-public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit git, IRepositoryMutationLease leases,
+public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore store,
+    IPublishedBranchDeletionDependentsStore dependents, IUnitOfWork work, ILandingGit git, IRepositoryMutationLease leases,
     IRunnerBranchRefs runners, IOptionsMonitor<LandingSettings> settings, TimeProvider clock,
     ILogger<PublishedBranchDeletionService> logger)
 {
     public const string ReasonDeleted = "deleted";
     public const string ReasonAlreadyAbsent = "already_absent";
-
-    private static readonly LandBranchDeletionState[] Pending =
-        [LandBranchDeletionState.None, LandBranchDeletionState.Deferred, LandBranchDeletionState.Deleting];
 
     public async Task<PublishedBranchDeletionRunResult> RunAsync(CancellationToken ct)
     {
@@ -51,12 +50,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
         if (current.SourceBranchDeletionAfterUtc is not { } cutoffOffset)
             return new(true, current.SourceBranchDeletionDryRun, 0, 0, "no_cutoff", []);
         var cutoff = cutoffOffset.UtcDateTime;
-        var candidates = await db.AgentTaskLandings
-            .Where(o => o.Active && o.RemoteConfirmedAt != null && o.RemoteConfirmedAt > cutoff
-                && Pending.Contains(o.BranchDeletionState)
-                && (o.Publication == LandPublicationOutcome.Landed || o.Publication == LandPublicationOutcome.AlreadyPresent))
-            .OrderBy(o => o.RemoteConfirmedAt).ThenBy(o => o.Id)
-            .ToListAsync(ct);
+        var candidates = await store.ListCandidatesAsync(cutoff, ct);
 
         var rows = new List<PublishedBranchDeletionRow>();
         var attempts = 0;
@@ -79,7 +73,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
                     ? LandBranchDeletionState.Kept : LandBranchDeletionState.Deferred, decision.Reason, null, dryRun, ct));
                 continue;
             }
-            var dependent = await PublishedBranchDeletionDependents.FindAsync(new PublishedBranchDeletionDependentsStore(db), op, ct);
+            var dependent = await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct);
             if (dependent is not null)
             {
                 rows.Add(await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open",
@@ -149,7 +143,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
 
         // Review 370083f1 A-2: the dependents and the card rule are read again under the lease, immediately before the
         // intent, because the runner step can take minutes. Deleting runner refs that are still published loses nothing.
-        if (await PublishedBranchDeletionDependents.FindAsync(new PublishedBranchDeletionDependentsStore(db), op, ct) is { } late)
+        if (await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct) is { } late)
             return await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open", $"{late.Term}: {late.TaskId}", false, ct);
 
         // D-1: the intent is durable before the push, so a restart can tell its own delete from a stranger's.
@@ -195,7 +189,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
         if (changed)
         {
             op.BranchDeletionAt = Now();
-            db.AgentTaskEvents.Add(new AgentTaskEvent
+            store.AddEvent(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = op.TaskId, Type = AgentTaskEventType.LandingBranchDeletion,
                 Detail = Clip($"{state} {reason}: {op.SourceFullRef}" + (detail is null ? "" : " (" + detail + ")")),
@@ -212,7 +206,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
     private async Task SaveAsync(AgentTaskLanding op, CancellationToken ct)
     {
         op.ConcurrencyToken = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
     /// <summary>
@@ -222,9 +216,7 @@ public sealed class PublishedBranchDeletionService(AppDbContext db, ILandingGit 
     private async Task<IReadOnlyList<string>> RunnersAsync(AgentTaskLanding op, CancellationToken ct)
     {
         var names = PublishedBranchDeletionDependents.BranchNames(op.SourceFullRef);
-        var ids = await db.AgentTasks.AsNoTracking()
-            .Where(t => (t.Id == op.TaskId || t.WorktreeBranch != null && names.Contains(t.WorktreeBranch)) && t.RunnerId != null)
-            .Select(t => t.RunnerId!).Distinct().ToListAsync(ct);
+        var ids = await store.ListRunnerIdsAsync(op.TaskId, names, ct);
         return [.. ids.Where(id => !string.IsNullOrWhiteSpace(id) && id != PhoneHomeProtocol.LocalRunnerId)
             .Order(StringComparer.Ordinal)];
     }

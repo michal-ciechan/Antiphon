@@ -114,7 +114,7 @@ public sealed class C0824PublishedBranchDeletionTests
         var git = new RecordingLandingGit();
         var runner = new RecordingRunnerBranchRefs();
         async Task<PublishedBranchDeletionRunResult> Run(LandingSettings settings) =>
-            await new PublishedBranchDeletionService(null!, git, new FreeLease(), runner, new MutableMonitor(settings),
+            await new PublishedBranchDeletionService(null!, null!, null!, git, new FreeLease(), runner, new MutableMonitor(settings),
                 new FakeTimeProvider(Start), NullLogger<PublishedBranchDeletionService>.Instance).RunAsync(ct);
         var off = await Run(new LandingSettings());
         off.Enabled.ShouldBeFalse("ships-off");
@@ -516,7 +516,7 @@ public sealed class C0824PublishedBranchDeletionTests
         async Task<PublishedBranchDeletionRunResult> Run()
         {
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            return await new PublishedBranchDeletionService(db, git, new FreeLease(), new RecordingRunnerBranchRefs(),
+            return await new PublishedBranchDeletionService(new PublishedBranchDeletionStore(db), new PublishedBranchDeletionDependentsStore(db), new EfUnitOfWork(db), git, new FreeLease(), new RecordingRunnerBranchRefs(),
                 monitor, new FakeTimeProvider(Start), NullLogger<PublishedBranchDeletionService>.Instance).RunAsync(ct);
         }
 
@@ -855,7 +855,7 @@ public sealed class C0824PublishedBranchDeletionTests
         public async Task<PublishedBranchDeletionRunResult> RunAsync(CancellationToken ct)
         {
             await using var db = Db();
-            return await new PublishedBranchDeletionService(db, Git, Lease, Runner, Monitor, new FakeTimeProvider(Start),
+            return await new PublishedBranchDeletionService(new PublishedBranchDeletionStore(db), new PublishedBranchDeletionDependentsStore(db), new EfUnitOfWork(db), Git, Lease, Runner, Monitor, new FakeTimeProvider(Start),
                 NullLogger<PublishedBranchDeletionService>.Instance).RunAsync(ct);
         }
 
@@ -1064,6 +1064,8 @@ public sealed class C0824PublishedBranchDeletionTests
             {
                 services.AddSingleton<IOptionsMonitor<LandingSettings>>(settings);
                 services.AddSingleton<IRunnerBranchRefs>(runner);
+                services.AddScoped<IPublishedBranchDeletionStore, PublishedBranchDeletionStore>();
+                services.AddScoped<IPublishedBranchDeletionDependentsStore, PublishedBranchDeletionDependentsStore>();
                 services.AddScoped<PublishedBranchDeletionService>();
             };
             await h.InitializeAsync();
