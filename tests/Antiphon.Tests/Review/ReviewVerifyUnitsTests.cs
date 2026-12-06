@@ -211,6 +211,61 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    [Arguments(1, "v1", false)]
+    [Arguments(2, null, false)]
+    [Arguments(2, null, true)]
+    [Arguments(2, "v2", false)]
+    public async Task Verify_ledger_keeps_scorer_first_and_attributes_only_the_answering_verifier(
+        int verifierCount, string? answeringVerifier, bool stopOnFailure)
+    {
+        var decisions = new ScriptedDecisions().Yes("unit_0", 0.95).Yes("unit_1", 0.1).Yes("unit_2", 0.5);
+        string[] chain = verifierCount == 1 ? ["v1"] : ["v1", "v2"];
+        // In the strict case the scorer is paid, but the context budget leaves no room for a selection.
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, stopOnFailure ? 1 : 100, decisions: decisions,
+            scorers: [new() { Kind = ReviewContextScorerKind.DecisionModel }], chain: chain);
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n}";
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(options.ProviderId == answeringVerifier
+            ? null
+            : new("unparseable answer", new DecisionUsage(10, 10), options.ProviderId == "v1" ? 0.0001m : 0.0002m,
+                "actual", new DecisionServedBy(options.ProviderId, "Http", "rejected-model")));
+        var walk = world.CreateWalk();
+        var node = walk.Workflow.Node("verify")!;
+        if (stopOnFailure)
+            node = node with { Params = new Dictionary<string, object?>(node.Params) { ["onFailure"] = "stop" } };
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, node, new(), CancellationToken.None);
+
+        result.Kind.ShouldBe(stopOnFailure ? NodeResultKind.Failed : NodeResultKind.Succeeded);
+        var scoringRequest = decisions.Requests.ShouldHaveSingleItem();
+        scoringRequest.Questions.Count.ShouldBe(3);
+        world.Model.Requests.Count.ShouldBe(verifierCount);
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.CostUsd.ShouldBe(answeringVerifier switch { "v1" => 0.0013m, "v2" => 0.0014m, _ => 0.0006m });
+        var expectedCalls = new List<(string Chain, string Provider, string Outcome, decimal CostUsd)>
+        {
+            ("context-relevance", "fake", "ok", 0.0003m),
+        };
+        foreach (var verifier in chain)
+            expectedCalls.Add(verifier == answeringVerifier
+                ? ("completions-cheap", verifier, "ok", 0.001m)
+                : ("completions-cheap", verifier, "SchemaFailure", verifier == "v1" ? 0.0001m : 0.0002m));
+
+        var execution = new ReviewNodeExecution
+        {
+            Kind = node.Kind,
+            OutputJson = NodeDecisionFields.StoredOutput(node.Kind, result.Output, usage),
+        };
+        var (storedCalls, omitted) = NodeDecisionFields.ReadCalls(execution);
+        usage.ShouldSatisfyAllConditions(
+            u => (u.Provider, u.Model, u.Transport).ShouldBe(answeringVerifier is null
+                ? (null, null, (ReviewTransport?)null)
+                : (answeringVerifier, ScriptedCompletions.Model, ReviewTransport.Http)),
+            u => u.Calls.Select(call => (call.Chain, call.Provider, call.Outcome, call.CostUsd)).ShouldBe(expectedCalls),
+            _ => storedCalls.Select(call => (call.Chain, call.Provider, call.Outcome, call.CostUsd)).ShouldBe(expectedCalls),
+            _ => omitted.ShouldBe(0));
+    }
+
+    [Test]
     public async Task Oversized_anchor_is_windowed_around_the_finding_line()
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 25);
