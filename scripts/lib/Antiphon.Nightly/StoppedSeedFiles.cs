@@ -341,17 +341,14 @@ namespace Antiphon.Nightly
                 if (summaryPrefix != null && !summaryPrefix.Torn)
                     foreach (var field in new[] { "startedAt", "completedAt" }) Later(ref observed, StoppedSeed.Utc(PsValue.Prop(summaryPrefix.Document, field)));
                 var inRunPlans = 0;
+                var runOwners = new List<string>();
                 foreach (var name in Directory.EnumerateFiles(_root))
                 {
                     var file = Path.GetFileName(name);
                     if (IsPlanFile(file) || string.Equals(file, "groups-planned.json", StringComparison.Ordinal)) inRunPlans++;
-                    if (!OwnerFile.IsMatch(file)) continue;
-                    var owner = NightlyJson.ParseText(ReadInput(name, false), 1024, true) ?? throw new NightlyRefusal("seed-owner-schema");
-                    Claim(owner, "runId", ref SourceRunId);
-                    Claim(owner, "candidateId", ref SourceCandidateId);
-                    Claim(owner, "sha", ref SourceSha);
-                    Later(ref observed, StoppedSeed.Utc(PsValue.Prop(owner, "startedAt")));
+                    if (OwnerFile.IsMatch(file)) runOwners.Add(name);
                 }
+                var ownersRead = false;
                 if (!string.IsNullOrWhiteSpace(declaredTiming))
                 {
                     if (!string.IsNullOrEmpty(timingRoot) && !string.Equals(HistoryLinkCache.FullPath(timingRoot), HistoryLinkCache.FullPath(declaredTiming), StringComparison.Ordinal))
@@ -362,6 +359,13 @@ namespace Antiphon.Nightly
                 else if (inRunPlans == 0)
                 {
                     var found = FindTimingSibling(_root, SourceRunId, _force);
+                    // An absent or torn header may leave an owner file as the only way to locate the timing plan.
+                    if (found == null && string.IsNullOrEmpty(SourceRunId) && runOwners.Count > 0)
+                    {
+                        foreach (var ownerPath in runOwners) ReadOwner(ownerPath, ref observed);
+                        ownersRead = true;
+                        found = FindTimingSibling(_root, SourceRunId, _force);
+                    }
                     if (found != null) _timing = ResolveTimingRoot(_root, found, SourceRunId, _force);
                 }
                 if (_timing != null && string.IsNullOrEmpty(SourceRunId))
@@ -382,6 +386,11 @@ namespace Antiphon.Nightly
                 if (plans.Count == 0)
                     foreach (var file in files) if (string.Equals(file.DirectoryName, planRoot, StringComparison.Ordinal) && string.Equals(file.Name, "groups-planned.json", StringComparison.Ordinal)) plans.Add(file);
                 if (plans.Count == 0) throw new NightlyRefusal("seed-plan-missing");
+
+                if (!ownersRead)
+                    foreach (var file in files)
+                        if (string.Equals(file.DirectoryName, _root, StringComparison.Ordinal) && OwnerFile.IsMatch(file.Name))
+                            ReadOwner(file.FullName, ref observed);
 
                 var documents = new List<object>();
                 var plannedKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -764,7 +773,15 @@ namespace Antiphon.Nightly
                 throw new NightlyRefusal("seed-input-outside-source");
             }
 
-            // A summary value fills an identity the caller left empty, and refuses one that differs.
+            private void ReadOwner(string path, ref DateTimeOffset observed)
+            {
+                var owner = NightlyJson.ParseText(ReadInput(path, false), 1024, true) ?? throw new NightlyRefusal("seed-owner-schema");
+                Claim(owner, "runId", ref SourceRunId);
+                Claim(owner, "candidateId", ref SourceCandidateId);
+                Claim(owner, "sha", ref SourceSha);
+                Later(ref observed, StoppedSeed.Utc(PsValue.Prop(owner, "startedAt")));
+            }
+
             private void AdoptSummaryIdentity(object summary)
             {
                 Adopt(summary, "runId", ref SourceRunId, "seed-summary-run-mismatch");
@@ -772,6 +789,7 @@ namespace Antiphon.Nightly
                 Adopt(summary, "candidateId", ref SourceCandidateId, "seed-summary-candidate-mismatch");
             }
 
+            // A summary value fills an identity the caller left empty, and refuses one that differs.
             private static void Adopt(object summary, string field, ref string current, string mismatch)
             {
                 var value = PsValue.Prop(summary, field);
