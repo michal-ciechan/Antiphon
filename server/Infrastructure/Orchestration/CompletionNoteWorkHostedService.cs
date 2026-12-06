@@ -125,8 +125,13 @@ public sealed class CompletionNoteWorkHostedService(
             // its independent recovery pass. Preserve the failure for the next sweep afterward.
             await using var supervisionScope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             var supervisionDb = supervisionScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await new TaskSupervisionNoticeService(new TaskSupervisionNoticeStore(supervisionDb), new EfUnitOfWork(supervisionDb),
-                new LateFailedReportDiscovery(supervisionDb), supervisionScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>(), clock).RecoverAsync(taskId, ct, busySessions);
+            var supervisionNotices = new TaskSupervisionNoticeStore(supervisionDb);
+            var supervisionWork = new EfUnitOfWork(supervisionDb);
+            // CARD-1729 Phase 9: late report discovery shares the recovery's notice store and unit of work.
+            var lateReports = new LateFailedReportForwarder(new LateFailedReportStore(supervisionDb), supervisionNotices,
+                new TaskReportTurnStore(supervisionDb), supervisionWork);
+            await new TaskSupervisionNoticeService(supervisionNotices, supervisionWork,
+                lateReports, supervisionScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>(), clock).RecoverAsync(taskId, ct, busySessions);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
