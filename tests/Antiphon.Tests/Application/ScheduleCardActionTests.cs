@@ -117,7 +117,10 @@ public class ScheduleCardActionTests
 
         var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
         fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused);
-        fire.Detail!.ShouldStartWith("concurrency_limit:");
+        var shortId = openTaskId.ToString("N")[..8];
+        fire.Detail.ShouldBe($"concurrency_limit: 1 task already in flight (limit 1): {shortId}"
+            + " Plan Queued. Re-send with ignoreConcurrencyLimit=true only when axis=absolute and no listed "
+            + "occupant is in the stage you are dispatching; a same-stage collision defers.");
         fire.CreatedTaskId.ShouldBeNull();
         (await world.TasksAsync()).ShouldHaveSingleItem().Id.ShouldBe(openTaskId);
         var afterRefusal = await world.ReloadScheduleAsync(schedule.Id);
@@ -149,11 +152,11 @@ public class ScheduleCardActionTests
         var scheduledTask = request.Delegate! with
         {
             Role = AgentTaskRole.Code,
-            AgentKind = AgentKind.Codex,
-            Model = ModelAlias.Gpt62Sol,
+            AgentKind = AgentKind.ClaudeCode,
+            ModelLevel = AgentModelLevel.High,
             Workspace = WorkspaceMode.Shared,
         };
-        await world.SeedModelHoldAsync(AgentKind.Codex, ModelAlias.Gpt62Sol);
+        await world.SeedModelHoldAsync(AgentKind.ClaudeCode, "opus");
         var schedule = await world.SeedLegacyDelegateAsync(request with { Delegate = scheduledTask },
             scheduledTask with { IgnoreModelDisabled = true });
 
@@ -164,6 +167,160 @@ public class ScheduleCardActionTests
         fire.Detail!.ShouldStartWith("model_disabled:");
         fire.CreatedTaskId.ShouldBeNull();
         (await world.TasksAsync()).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task round_two_disables_a_legacy_delegate_before_its_next_due_sweep()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
+        };
+        var schedule = await world.SeedLegacyDelegateAsync(request, request.Delegate! with { IgnoreConcurrencyLimit = true });
+
+        var disabled = await world.Schedules.PatchAsync(schedule.Id,
+            new PatchScheduleRequest(schedule.ConcurrencyToken, Enabled: false), CancellationToken.None);
+
+        disabled.Enabled.ShouldBeFalse();
+        disabled.SpendAcceptedAt.ShouldBe(schedule.SpendAcceptedAt);
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
+        (await world.FiresAsync(schedule.Id)).ShouldBeEmpty();
+        (await world.TasksAsync()).ShouldBeEmpty();
+
+        var refused = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(schedule.Id,
+            new PatchScheduleRequest(disabled.ConcurrencyToken, Enabled: true, AcceptSpend: true), CancellationToken.None));
+        refused.Errors.Keys.ShouldContain("delegate.ignoreConcurrencyLimit");
+        (await world.ReloadScheduleAsync(schedule.Id)).Enabled.ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("followUpOnTask")]
+    [Arguments("role")]
+    public async Task round_two_refuses_a_legacy_delegate_that_could_bypass_the_absolute_cap(string field)
+    {
+        await using var world = await World.CreateAsync(realDelegates: true, maxOpenTasks: 1);
+        var request = DelegateSchedule(acceptSpend: true);
+        var worker = request.Delegate! with { Role = AgentTaskRole.Code, Workspace = WorkspaceMode.Shared };
+        var occupied = await world.CreateManualTaskAsync(worker with { Goal = "Occupy the absolute cap" });
+        var stored = field == "followUpOnTask"
+            ? worker with { FollowUpOnTask = (await world.SeedLiveFollowUpSourceAsync()).ToString("D") }
+            : worker with { Role = AgentTaskRole.Check };
+        var originalTaskIds = (await world.TasksAsync()).Select(task => task.Id).ToHashSet();
+        originalTaskIds.ShouldContain(occupied);
+        var schedule = await world.SeedLegacyDelegateAsync(request with { Delegate = worker }, stored);
+
+        await world.FireNowAndRunAsync(schedule.Id);
+
+        (await world.TasksAsync()).Select(task => task.Id).ToHashSet().SetEquals(originalTaskIds).ShouldBeTrue();
+        var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused, fire.Detail);
+        fire.CreatedTaskId.ShouldBeNull();
+        fire.Detail!.ShouldStartWith($"scheduled_delegate_request_invalid: delegate.{field}");
+    }
+
+    [Test]
+    public async Task round_two_refuses_a_legacy_explicit_alias_forbidden_by_the_stage_pin()
+    {
+        await using var world = await World.CreateAsync(realDelegates: true);
+        var request = DelegateSchedule(acceptSpend: true) with
+        {
+            Delegate = new CreateAgentTaskRequest("Plan on the permitted tier", Role: AgentTaskRole.Plan,
+                AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.High,
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        };
+        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
+            Provenance: RoutingPinProvenance.Human, ForbiddenAliases: ["fable"], Reason: "Plan may use opus, never fable"));
+        var schedule = await world.SeedLegacyDelegateAsync(request, request.Delegate! with { Model = "fable" });
+
+        await world.FireNowAndRunAsync(schedule.Id);
+
+        (await world.TasksAsync()).ShouldBeEmpty();
+        var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused, fire.Detail);
+        fire.CreatedTaskId.ShouldBeNull();
+        fire.Detail!.ShouldStartWith("scheduled_delegate_request_invalid: delegate.model");
+    }
+
+    [Test]
+    public async Task round_two_refuses_an_exhausted_chain_and_retries_at_the_next_occurrence()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock);
+        var request = DelegateSchedule(acceptSpend: true, skipIfPreviousOpen: true) with
+        {
+            EveryMinutes = 60,
+            AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
+            Delegate = new CreateAgentTaskRequest("Plan once a model is available", Role: AgentTaskRole.Plan,
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        };
+        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
+            Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required,
+            Candidates: [new(AgentKind.ClaudeCode, AgentModelLevel.Frontier), new(AgentKind.ClaudeCode, AgentModelLevel.High)],
+            Reason: "Plan on fable, then opus"));
+        await world.SeedModelHoldAsync(AgentKind.ClaudeCode, "fable", clock.GetUtcNow().UtcDateTime.AddMinutes(90));
+        await world.SeedModelHoldAsync(AgentKind.ClaudeCode, "opus");
+        var schedule = await world.Schedules.CreateAsync(request, CancellationToken.None);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
+
+        (await world.TasksAsync()).ShouldBeEmpty();
+        var refused = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        refused.Outcome.ShouldBe(ScheduleFireOutcome.Refused, refused.Detail);
+        refused.CreatedTaskId.ShouldBeNull();
+        refused.Detail!.ShouldStartWith("routing_exhausted:");
+        (await world.ReloadScheduleAsync(schedule.Id)).NextFireAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddHours(1));
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
+
+        var fires = await world.FiresAsync(schedule.Id);
+        fires.Count.ShouldBe(2);
+        fires[1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fires[1].Detail);
+        fires[1].CreatedTaskId.ShouldBe((await world.TasksAsync()).ShouldHaveSingleItem().Id);
+    }
+
+    [Test]
+    [Arguments("role", AgentTaskRole.Check)]
+    [Arguments("role", AgentTaskRole.Distill)]
+    [Arguments("role", AgentTaskRole.Diagnose)]
+    [Arguments("role", (AgentTaskRole)999)]
+    [Arguments("kind", AgentTaskRole.Code)]
+    [Arguments("followUpOnTask", AgentTaskRole.Code)]
+    [Arguments("model", AgentTaskRole.Code)]
+    [Arguments("agent", AgentTaskRole.Code)]
+    [Arguments("agentId", AgentTaskRole.Code)]
+    public async Task round_two_rejects_non_plain_workers_on_create_and_patch(string field, AgentTaskRole role)
+    {
+        await using var world = await World.CreateAsync();
+        var request = DelegateSchedule(acceptSpend: true);
+        var task = request.Delegate!;
+        var invalid = field switch
+        {
+            "role" => task with { Role = role },
+            "kind" => task with { Kind = AgentTaskKind.Orchestrator },
+            "followUpOnTask" => task with { FollowUpOnTask = Guid.NewGuid().ToString("D") },
+            "model" => task with { Model = "fable" },
+            "agent" => task with { Agent = "standing" },
+            "agentId" => task with { AgentId = Guid.NewGuid() },
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var created = await world.Schedules.CreateAsync(request, CancellationToken.None);
+
+        var patchRefusal = await Should.ThrowAsync<ValidationException>(() => world.Schedules.PatchAsync(created.Id,
+            new PatchScheduleRequest(created.ConcurrencyToken, Enabled: false, Delegate: invalid, AcceptSpend: true),
+            CancellationToken.None));
+        patchRefusal.StatusCode.ShouldBe(422);
+        patchRefusal.Errors.Keys.ShouldContain($"delegate.{field}");
+        (await world.ReloadScheduleAsync(created.Id)).ConcurrencyToken.ShouldBe(created.ConcurrencyToken);
+
+        var createRefusal = await Should.ThrowAsync<ValidationException>(() =>
+            world.Schedules.CreateAsync(request with { Delegate = invalid }, CancellationToken.None));
+        createRefusal.StatusCode.ShouldBe(422);
+        createRefusal.Errors.Keys.ShouldContain($"delegate.{field}");
     }
 
     [Test]
@@ -752,12 +909,18 @@ public class ScheduleCardActionTests
                 services.AddScoped<DelegationOpenGate>();
                 services.AddScoped<IModelAvailabilityStore, ModelAvailabilityStore>();
                 services.AddScoped<ModelAvailability>();
+                services.AddScoped<IRoutingPinStore, RoutingPinStore>();
+                services.AddScoped<RoutingPinService>();
+                services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
+                services.AddScoped<ComplexityRoutingService>();
                 services.AddScoped(sp => new AgentTaskService(
                     sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
                     sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
                     sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
                     NullLogger<AgentTaskService>.Instance,
                     modelAvailability: sp.GetRequiredService<ModelAvailability>(),
+                    routingPins: sp.GetRequiredService<RoutingPinService>(),
+                    complexityRouting: sp.GetRequiredService<ComplexityRoutingService>(),
                     openGate: sp.GetRequiredService<DelegationOpenGate>(),
                     dispatchConcurrency: sp.GetRequiredService<DispatchConcurrencySettingsService>()));
                 services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();
@@ -817,7 +980,20 @@ public class ScheduleCardActionTests
             return task.Id;
         }
 
-        public async Task SeedModelHoldAsync(AgentKind kind, string modelAlias)
+        public async Task<Guid> SeedLiveFollowUpSourceAsync()
+        {
+            var agentId = await SeedAgentAsync(keepSix: false);
+            var prior = await SeedTaskAsync(null, AgentTaskStatus.Succeeded, Now, agentId);
+            return prior.Id;
+        }
+
+        public async Task SeedRoutingPinAsync(PutRoutingPinRequest request)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<RoutingPinService>().UpsertAsync(request, null, CancellationToken.None);
+        }
+
+        public async Task SeedModelHoldAsync(AgentKind kind, string modelAlias, DateTime? disabledUntil = null)
         {
             await using var scope = _provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -827,7 +1003,8 @@ public class ScheduleCardActionTests
                 Kind = kind,
                 ModelAlias = modelAlias,
                 Source = ModelAvailabilitySource.Manual,
-                HitAt = Now,
+                HitAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime,
+                DisabledUntil = disabledUntil,
                 Reason = "Scheduled delegate hold witness",
             });
             await db.SaveChangesAsync();
@@ -946,7 +1123,7 @@ public class ScheduleCardActionTests
             return card;
         }
 
-        public async Task<AgentTask> SeedTaskAsync(Guid cardId, AgentTaskStatus status, DateTime? dispatchedAt)
+        public async Task<AgentTask> SeedTaskAsync(Guid? cardId, AgentTaskStatus status, DateTime? dispatchedAt, Guid? agentId = null)
         {
             await using var scope = _provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -961,6 +1138,7 @@ public class ScheduleCardActionTests
                 Kind = AgentTaskKind.Worker,
                 Role = AgentTaskRole.Code,
                 CardId = cardId,
+                AgentId = agentId,
                 ModelLevel = AgentModelLevel.High,
                 WorkingDirectory = _tempRoot,
                 Status = status,
