@@ -1,8 +1,7 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Domain.Enums;
 
@@ -25,23 +24,18 @@ public sealed record ExpectationWatchdogStatus(
     bool HasMore);
 
 public sealed record ExpectationStatusLane(string RunnerId, int Target, int Running, int Queued, int Blocked);
-public sealed record ExpectationStatusEpisode(Guid Id, string SubjectKey, string Kind,
-    DateTime FirstObservedAt, DateTime LastObservedAt, DateTime? ResolvedAt, string Evidence);
-public sealed record ExpectationStatusNudge(Guid Id, int Ordinal, DateTime CreatedAt,
-    string AttemptState, DateTime? AttemptStartedAt, DateTime? AnswerDueAt,
-    DateTime? ReceiptAt, long? ReceiptSequence, DateTime? AnsweredAt, long? AnsweredSequence,
-    string OperatorState, int OperatorAttemptCount, DateTime? OperatorNextAttemptAt,
-    DateTime? OperatorPublishedAt, Guid AuditCommentId);
 
-/// <summary>Board-scoped, sanitized operational history; no transcript or channel address.</summary>
-public sealed class ExpectationWatchdogStatusService(AppDbContext db,
+/// <summary>
+/// Board-scoped, sanitized operational history; no transcript or channel address. CARD-1729 Phase 9: the reads go
+/// through <see cref="IExpectationWatchdogStatusStore"/>.
+/// </summary>
+public sealed class ExpectationWatchdogStatusService(IExpectationWatchdogStatusStore store,
     ExpectationObservationAdapter observation, IOptions<ExpectationWatchdogSettings> options,
     TimeProvider time)
 {
     public async Task<ExpectationWatchdogStatus> GetAsync(Guid boardId, int skip, int take, CancellationToken ct)
     {
-        var board = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
-            .Select(b => b.Id).SingleOrDefaultAsync(ct);
+        var board = await store.FindBoardIdAsync(boardId, ct);
         if (board == Guid.Empty)
             throw new NotFoundException("Board", boardId);
         var settings = options.Value;
@@ -50,33 +44,14 @@ public sealed class ExpectationWatchdogStatusService(AppDbContext db,
             return new ExpectationWatchdogStatus(boardId, false, null, null, null, [], null, null,
                 [], [], [], skip, take, false);
 
-        var digest = await ExpectationConfigIdentity.ResolveAsync(db, directive, settings.Timing, ct);
+        var digest = await store.ResolveConfigDigestAsync(directive, settings.Timing, ct);
         var faults = ExpectationDirectiveReferences.Evaluate(directive,
             await observation.ReferencesAsync(directive, ct));
-        var state = await db.ExpectationWatchStates.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.DirectiveId == directive.Id, ct);
-        var episodes = await db.ExpectationEpisodes.AsNoTracking()
-            .Where(e => e.DirectiveId == directive.Id)
-            .OrderByDescending(e => e.FirstObservedAt).ThenByDescending(e => e.Id)
-            .Skip(skip).Take(take + 1)
-            .Select(e => new ExpectationStatusEpisode(e.Id, e.SubjectKey, e.Kind.ToString(),
-                e.FirstObservedAt, e.LastObservedAt, e.ResolvedAt, e.Evidence))
-            .ToListAsync(ct);
-        var nudges = await db.ExpectationNudges.AsNoTracking()
-            .Where(n => n.DirectiveId == directive.Id)
-            .OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id)
-            .Skip(skip).Take(take)
-            .Select(n => new ExpectationStatusNudge(n.Id, n.Ordinal, n.CreatedAt,
-                n.AttemptState.ToString(), n.AttemptStartedAt, n.AnswerDueAt,
-                n.ReceiptAt, n.ReceiptSequence, n.AnsweredAt, n.AnsweredSequence,
-                n.OperatorOutboxState.ToString(), n.OperatorAttemptCount, n.OperatorNextAttemptAt,
-                n.OperatorPublishedAt, n.AuditCommentId))
-            .ToListAsync(ct);
-        var cardIds = await db.Cards.AsNoTracking().Where(c => c.BoardId == boardId)
-            .Select(c => c.Id).ToListAsync(ct);
-        var tasks = await db.AgentTasks.AsNoTracking().Where(t => t.CardId != null
-                && cardIds.Contains(t.CardId.Value))
-            .Select(t => new { t.RunnerId, t.Status }).ToListAsync(ct);
+        var state = await store.FindWatchStateAsync(directive.Id, ct);
+        var episodes = await store.ListEpisodesAsync(directive.Id, skip, take, ct);
+        var nudges = await store.ListNudgesAsync(directive.Id, skip, take, ct);
+        var cardIds = await store.ListBoardCardIdsAsync(boardId, ct);
+        var tasks = await store.ListCardTasksAsync(cardIds, ct);
         var lanes = directive.Targets.Select(target =>
         {
             var key = ExpectationSubjects.RunnerKey(target.RunnerId);

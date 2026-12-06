@@ -141,7 +141,7 @@ public sealed class ExpectationStatusTests
                 services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
             var adapter = new ExpectationObservationAdapter(db, directory, null!, null!, null!,
                 Options.Create(new SubscriptionQuotaGateSettings()), TimeProvider.System);
-            var status = new ExpectationWatchdogStatusService(db, adapter,
+            var status = new ExpectationWatchdogStatusService(new Antiphon.Server.Infrastructure.Data.ExpectationWatchdogStatusStore(db), adapter,
                 Options.Create(new ExpectationWatchdogSettings { Enabled = true, Directives = [World.Directive] }),
                 new FakeTimeProvider(new DateTimeOffset(World.Now, TimeSpan.Zero)));
             return await status.GetAsync(board, skip, take, CancellationToken.None);
