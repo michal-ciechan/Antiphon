@@ -81,6 +81,29 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
 
     /// <summary>GitHub #136: the keyed lookup behind <see cref="Cache"/>, with its key manifest; null when the answer was not keyed.</summary>
     public ReviewModelCacheLookup? CacheLookup { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the per-call cap that stopped the reviewer (<c>Review:Reviewers:Limits</c>); <see cref="Text"/> is then its partial
+    /// output (possibly empty), from which the step keeps the valid findings. Null for a reviewer that finished.
+    /// </summary>
+    public ReviewCallCap? Cap { get; init; }
+}
+
+/// <summary>
+/// GitHub #164: why a reviewer call was stopped and what it had used. <see cref="Limit"/> is the cap's key (<c>MaxTurns</c>,
+/// <c>MaxInputTokens</c>, <c>MaxCostUsd</c>, <c>MaxMinutes</c>); <see cref="Reason"/> says it with its value (<c>MaxTurns 100
+/// reached</c>). The totals are the call's at the stop: turns (null when not counted), input tokens, cost and wall time.
+/// </summary>
+public sealed record ReviewCallCap(string Limit, string Reason)
+{
+    public int? Turns { get; init; }
+    public long InputTokens { get; init; }
+    public decimal CostUsd { get; init; }
+    public double Minutes { get; init; }
+
+    /// <summary><c>MaxTurns 100 reached (101 turns, 2,100,000 input tokens, $1.20, 8.8 min)</c>.</summary>
+    public string Describe() => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{Reason} ({(Turns is { } turns ? $"{turns} turns, " : "")}{InputTokens:N0} input tokens, ${CostUsd:0.00##}, {Minutes:0.#} min)");
 }
 
 /// <summary>

@@ -48,6 +48,121 @@ public sealed class ReviewReviewerSettings
     public static bool IsKnownPrefixWarmup(string? value) => string.IsNullOrWhiteSpace(value)
         || value.Trim().Equals(PrefixWarmupAuto, StringComparison.OrdinalIgnoreCase)
         || value.Trim().Equals(PrefixWarmupOff, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #164: <c>Review:Reviewers:Limits</c>, the per-call caps on one reviewer call (turns, input tokens, cost, minutes), with
+    /// overrides per tier, model, completion chain and reviewer group. A call that reaches a cap is stopped cleanly: the findings it
+    /// already produced are kept and its node is marked <c>capped</c>.
+    /// </summary>
+    public ReviewReviewerLimitSettings Limits { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #164: caps on one reviewer call. A null value inherits the less specific level's; 0 turns that cap off.
+/// <see cref="MaxTurns"/> is agent turns (model responses; tool calls for Codex), <see cref="MaxInputTokens"/> all input tokens
+/// the call sent (fresh, cache read and cache write, summed over its turns), <see cref="MaxCostUsd"/> the call's cost (the CLI's
+/// own budget flag where it has one, else the running total priced from <c>Review:Providers</c>), <see cref="MaxMinutes"/> its
+/// wall time.
+/// </summary>
+public class ReviewCallLimitSettings
+{
+    public int? MaxTurns { get; set; }
+    public long? MaxInputTokens { get; set; }
+    public decimal? MaxCostUsd { get; set; }
+    public double? MaxMinutes { get; set; }
+}
+
+/// <summary>
+/// GitHub #164: the instance caps (<c>Review:Reviewers:Limits:MaxTurns</c> and so on) and their overrides, most specific first:
+/// <see cref="Groups"/> (reviewer group key, such as <c>security@deep</c>, or its name before <c>@</c>), <see cref="Chains"/>
+/// (completion chain name, for a chain-routed group), <see cref="Models"/> (the model the call runs on), <see cref="Tiers"/>
+/// (<c>cheap</c>, <c>standard</c>, <c>deep</c>), then the instance values. The defaults are ceilings that a normal call never
+/// reaches, about 3x the p95 of the calls measured (Opus reviewers took 8 to 32 turns and a few minutes): 100 turns and 30 minutes,
+/// with no token or cost cap.
+/// </summary>
+public sealed class ReviewReviewerLimitSettings : ReviewCallLimitSettings
+{
+    public const int DefaultMaxTurns = 100;
+    public const double DefaultMaxMinutes = 30;
+
+    public ReviewReviewerLimitSettings()
+    {
+        MaxTurns = DefaultMaxTurns;
+        MaxMinutes = DefaultMaxMinutes;
+    }
+
+    public Dictionary<string, ReviewCallLimitSettings> Tiers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, ReviewCallLimitSettings> Models { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, ReviewCallLimitSettings> Chains { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, ReviewCallLimitSettings> Groups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The caps for one call: each value from the most specific level that sets it; 0 or less is no cap.</summary>
+    public ReviewCallLimits For(string? tier, string? model, string? chain, string? group)
+    {
+        var levels = new List<ReviewCallLimitSettings>();
+        if (!string.IsNullOrWhiteSpace(group))
+        {
+            var key = group.Trim();
+            if (Groups.TryGetValue(key, out var exact))
+                levels.Add(exact);
+            else if (key.IndexOf('@') is > 0 and var at && Groups.TryGetValue(key[..at], out var named))
+                levels.Add(named);
+        }
+
+        Add(Chains, chain);
+        Add(Models, model);
+        Add(Tiers, tier);
+        levels.Add(this);
+        return new ReviewCallLimits(
+            Positive(levels.Select(l => l.MaxTurns).FirstOrDefault(v => v is not null)),
+            Positive(levels.Select(l => l.MaxInputTokens).FirstOrDefault(v => v is not null)),
+            levels.Select(l => l.MaxCostUsd).FirstOrDefault(v => v is not null) is > 0m and var cost ? cost : null,
+            levels.Select(l => l.MaxMinutes).FirstOrDefault(v => v is not null) is > 0d and var minutes ? minutes : null);
+
+        void Add(Dictionary<string, ReviewCallLimitSettings> rows, string? key)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && rows.TryGetValue(key.Trim(), out var row))
+                levels.Add(row);
+        }
+    }
+
+    private static T? Positive<T>(T? value) where T : struct, IComparable<T> =>
+        value is { } v && v.CompareTo(default) > 0 ? v : null;
+
+    /// <summary>Each negative cap, named by its key.</summary>
+    internal IEnumerable<string> Problems(string section)
+    {
+        foreach (var (where, row) in new[] { ($"{section}:Limits", (ReviewCallLimitSettings)this) }
+                     .Concat(Tiers.Select(r => ($"{section}:Limits:Tiers:{r.Key}", r.Value)))
+                     .Concat(Models.Select(r => ($"{section}:Limits:Models:{r.Key}", r.Value)))
+                     .Concat(Chains.Select(r => ($"{section}:Limits:Chains:{r.Key}", r.Value)))
+                     .Concat(Groups.Select(r => ($"{section}:Limits:Groups:{r.Key}", r.Value))))
+        {
+            if (row.MaxTurns < 0 || row.MaxInputTokens < 0 || row.MaxCostUsd < 0 || row.MaxMinutes < 0)
+                yield return $"{where}: a cap must not be negative; 0 turns it off.";
+        }
+    }
+}
+
+/// <summary>GitHub #164: the caps one reviewer call runs under; null is no cap.</summary>
+public sealed record ReviewCallLimits(int? MaxTurns, long? MaxInputTokens, decimal? MaxCostUsd, double? MaxMinutes)
+{
+    public const string Turns = "MaxTurns";
+    public const string InputTokens = "MaxInputTokens";
+    public const string CostUsd = "MaxCostUsd";
+    public const string Minutes = "MaxMinutes";
+
+    public static readonly ReviewCallLimits None = new(null, null, null, null);
+
+    /// <summary><c>MaxTurns 100 reached</c>: the cap <paramref name="limit"/> and its value.</summary>
+    public string Reached(string limit) => limit switch
+    {
+        Turns => FormattableString.Invariant($"{Turns} {MaxTurns} reached"),
+        InputTokens => FormattableString.Invariant($"{InputTokens} {MaxInputTokens:N0} reached"),
+        CostUsd => FormattableString.Invariant($"{CostUsd} ${MaxCostUsd:0.####} reached"),
+        Minutes => FormattableString.Invariant($"{Minutes} {MaxMinutes:0.#} reached"),
+        _ => $"{limit} reached",
+    };
 }
 
 /// <summary>One model choice: exactly one of <see cref="Tier"/>, <see cref="Chain"/> or <see cref="Profile"/>.</summary>
@@ -88,6 +203,9 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
                 $"'{ReviewReviewerSettings.PrefixWarmupAuto}' (the default) or '{ReviewReviewerSettings.PrefixWarmupOff}'.");
         if (options.PrefixWarmupMaxWaitSeconds < 0)
             problems.Add($"{ReviewReviewerSettings.SectionName}:PrefixWarmupMaxWaitSeconds must not be negative.");
+        // GitHub #164: no negative per-call cap.
+        if (options.Limits is { } limits)
+            problems.AddRange(limits.Problems(ReviewReviewerSettings.SectionName));
         if (agents.Tiers is { } tiers && tiers.Any(string.IsNullOrWhiteSpace))
             problems.Add($"{ReviewAgentSettings.SectionName}:Tiers has a blank entry; list tier names, least capable first.");
         // GitHub #153: a chain fallback names a configured tier.

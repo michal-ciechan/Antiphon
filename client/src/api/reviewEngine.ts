@@ -231,6 +231,16 @@ export interface DryRunBulkPublishDto {
   truncated: boolean
 }
 
+/** GitHub #164: the per-call cap that stopped a reviewer call and the call's totals at the stop. */
+export interface ReviewCallCapDto {
+  limit: string
+  reason: string
+  turns?: number | null
+  inputTokens: number
+  costUsd: number
+  minutes: number
+}
+
 export interface NodeExecutionDto {
   reviewerTaskId?: string | null
   id: string
@@ -279,6 +289,11 @@ export interface NodeExecutionDto {
    * never a key; absent or null when none was recorded
    */
   credentialFingerprint?: string | null
+  /**
+   * GitHub #164: a reviewer stopped at a per-call cap (outcome 'capped'): the cap's key ('MaxTurns', 'MaxInputTokens',
+   * 'MaxCostUsd', 'MaxMinutes'), its reason ('MaxTurns 100 reached') and the call's totals at the stop. Absent or null otherwise.
+   */
+  cap?: ReviewCallCapDto | null
   startedAt: string | null
   completedAt: string | null
   summary: string | null

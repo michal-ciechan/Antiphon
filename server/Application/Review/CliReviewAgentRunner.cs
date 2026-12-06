@@ -168,8 +168,41 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 return ReviewAgentResult.Pending(handle);
             if (run.Error is { } error)
                 throw new ReviewAgentRunnerException(error);
-            return ReviewAgentResult.Completed(run.Text!, run.Usage);
+            // GitHub #164: a capped call completes with its partial text and the cap.
+            return ReviewAgentResult.Completed(run.Text ?? "", run.Usage) with { Cap = run.Cap };
         }
+    }
+
+    /// <summary>
+    /// GitHub #164: <c>Review:Reviewers:Limits</c> for one reviewer call, by its tier, model, chain and group (the defaults when the
+    /// section is not registered).
+    /// </summary>
+    internal ReviewCallLimits LimitsFor(ReviewAgentRequest request, string model) =>
+        (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, model, request.Chain, request.GroupKey);
+
+    /// <summary>
+    /// GitHub #164: stops the call at the first cap its running totals reach: input tokens, cost priced from the price table, and
+    /// (for a profile whose CLI has no turn flag) turns. Claude Code enforces its own <c>--max-turns</c> and <c>--max-budget-usd</c>.
+    /// Called under the run's lock after each stream event.
+    /// </summary>
+    private void CheckCaps(Run run, ReviewCliProfile profile)
+    {
+        if (run.Caps is not { } caps || run.CapStop is not { } stop || run.CapLimit is not null)
+            return;
+        string? limit = null;
+        if (caps.MaxTurns is { } turns && profile.Name != ReviewCliProfiles.ClaudeCodeName && run.LiveUsage.Turns > turns)
+            limit = ReviewCallLimits.Turns;
+        else if (caps.MaxInputTokens is { } input && run.LiveUsage.InputTokens > input)
+            limit = ReviewCallLimits.InputTokens;
+        else if (caps.MaxCostUsd is { } budget && _review?.Value.Providers is { Count: > 0 } providers
+                 && ReviewModelPricing.Price(providers, profile, run.Model, run.LiveUsage.Snapshot(run.Model), _settings.Value.Cli.PriceMultiplier)
+                     is { Source: ReviewModelPricing.PriceTable or ReviewModelPricing.Mixed, CostUsd: var cost } && cost > budget)
+            limit = ReviewCallLimits.CostUsd;
+        if (limit is null)
+            return;
+        run.CapLimit = limit;
+        // Not inline: the kill must not run on the thread that is reading the stream.
+        _ = stop.CancelAsync();
     }
 
     private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, Run run, Warmup? follow, CancellationToken stopping)
@@ -206,8 +239,39 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
                 var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
-                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
-                    packStart!.Value, profile, run, stopping);
+                // GitHub #164: the per-call caps. The CLI's own flags where it has them, else the running totals of the stream
+                // (CheckCaps) and a wall-clock timer stop the call through ClaudeCliRequest.Stop, as cleanly as the timeout does.
+                var caps = LimitsFor(request, model);
+                using var capStop = new CancellationTokenSource();
+                lock (run)
+                {
+                    run.Caps = caps;
+                    run.CapStop = capStop;
+                }
+
+                if (caps.MaxMinutes is { } maxMinutes && TimeSpan.FromMinutes(maxMinutes) < timeout)
+                    capStop.CancelAfter(TimeSpan.FromMinutes(maxMinutes));
+                var callStarted = Stopwatch.GetTimestamp();
+                ClaudeCliResult answer;
+                string? capLimit = null;
+                try
+                {
+                    answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested)
+                    {
+                        LaunchEnvironment = environment, MaxTurns = caps.MaxTurns, MaxBudgetUsd = caps.MaxCostUsd, Stop = capStop.Token,
+                    }, packStart!.Value, profile, run, stopping);
+                    capLimit = answer.CapReason;
+                }
+                catch (ClaudeCliException ex) when (ex.Kind == ClaudeCliFailureKind.Capped)
+                {
+                    // Stopped on the stream's totals or the timer: what the stream reported is the call's usage.
+                    lock (run)
+                    {
+                        capLimit = run.CapLimit ?? ReviewCallLimits.Minutes;
+                        answer = run.LiveUsage.Snapshot(model) with { CliName = profile.Name };
+                    }
+                }
+
                 // GitHub #152: a Review:Providers price row overrides the CLI's own figure (wrong for a gateway model the CLI does
                 // not know, absent for Codex); the usage records which one it is.
                 var cost = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, answer, options.Cli.PriceMultiplier);
@@ -216,6 +280,24 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 var basis = ClaudeCliCostBasis.Resolve(options.Cli.CostBasis,
                     name => credentialEnvironment.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name));
                 var promptCache = PromptCache(answer);
+                if (capLimit is not null)
+                {
+                    int turns;
+                    lock (run)
+                        turns = run.LiveUsage.Turns;
+                    var cap = new ReviewCallCap(capLimit, caps.Reached(capLimit))
+                    {
+                        Turns = answer.Turns ?? (turns > 0 ? (int?)turns : null),
+                        InputTokens = answer.InputTokens,
+                        CostUsd = cost.CostUsd,
+                        Minutes = Math.Round(Stopwatch.GetElapsedTime(callStarted).TotalMinutes, 2),
+                    };
+                    lock (run)
+                        run.Cap = cap;
+                    _logger.LogWarning("Review run {RunId} reviewer {Group}: {Cli} {Model} was capped: {Cap}; its partial output is kept",
+                        request.RunId, request.GroupKey, profile.Label, answer.Model, cap.Describe());
+                }
+
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
                     cost.Source)
@@ -408,6 +490,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 {
                     run.LiveUsage.Capture(line);
                     output = run.LiveUsage.HasOutput;
+                    // GitHub #164: a running total past its cap stops the call.
+                    CheckCaps(run, profile);
                 }
 
                 // GitHub #162: the provider has the prompt, so its prefix is cached: the other reviewers may start.
@@ -445,6 +529,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         ClaudeCliResult? answer = null;
         string? error = null;
         var timedOut = false;
+        var capped = false;
         try
         {
             answer = await _cli.RunAsync(call with
@@ -468,13 +553,16 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             error = ex.Message;
             timedOut = ex.TimedOut;
+            capped = ex.Kind == ClaudeCliFailureKind.Capped;
             throw;
         }
         finally
         {
             await snapshotStop.CancelAsync();
             await snapshots;
-            var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
+            // GitHub #164: a call stopped at a per-call cap (by the CLI or by us) is "capped".
+            var status = answer?.CapReason is not null || capped ? "capped"
+                : answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
             if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
             if (native is not null)
                 await native.FinishAsync(status, CancellationToken.None);
@@ -549,7 +637,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         lock (run)
         {
-            if (error is null && string.IsNullOrWhiteSpace(text))
+            // GitHub #164: a capped call may have written nothing; it still completes (with no findings).
+            if (error is null && string.IsNullOrWhiteSpace(text) && run.Cap is null)
                 error = "The reviewer answered nothing.";
             run.Text = text;
             run.Usage = usage;
@@ -623,5 +712,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public ReviewAgentUsage? Usage { get; set; }
         public string? Error { get; set; }
         public DateTimeOffset? FinishedAt { get; set; }
+
+        /// <summary>GitHub #164: the call's caps, the stop they trip, the cap that tripped it, and the cap record of a capped call.</summary>
+        public ReviewCallLimits? Caps { get; set; }
+        public CancellationTokenSource? CapStop { get; set; }
+        public string? CapLimit { get; set; }
+        public ReviewCallCap? Cap { get; set; }
     }
 }

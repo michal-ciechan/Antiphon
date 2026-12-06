@@ -225,6 +225,12 @@ public sealed class ReviewNodeExecution
     /// <summary>A retired reviewer is stored as Skipped with this outcome for older servers.</summary>
     public const string SupersededOutcome = "superseded";
 
+    /// <summary>
+    /// GitHub #164: a reviewer stopped at a per-call cap (<c>Review:Reviewers:Limits</c>). It is Succeeded with the findings its partial
+    /// output held; the cap and the call's totals are in its output (<c>cap</c>) and its warning.
+    /// </summary>
+    public const string CappedOutcome = "capped";
+
     public Guid Id { get; set; }
     public Guid RunId { get; set; }
     public string NodeId { get; set; } = "";

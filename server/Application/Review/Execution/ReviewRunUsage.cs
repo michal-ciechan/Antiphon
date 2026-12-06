@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -130,6 +131,12 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public ReviewPromptCacheUsage? PromptCache { get; init; }
 
+    /// <summary>
+    /// GitHub #164: the reviewer calls stopped at a per-call cap, in execution order: the group and its cap with the call's totals
+    /// (null when the output did not keep them). Empty when none was, so the footer is unchanged.
+    /// </summary>
+    public IReadOnlyList<(string Group, ReviewCallCap? Cap)> Capped { get; init; } = [];
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -155,8 +162,17 @@ internal sealed record ReviewRunUsage(
             CostSources = used.Where(n => n.CacheStatus != CacheHit && n.CostSource is not null)
                 .GroupBy(n => n.CostSource!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
             PromptCache = PromptCacheOf(used),
+            Capped = run.Nodes.Where(n => n.Outcome == ReviewNodeExecution.CappedOutcome).OrderBy(n => n.Sequence)
+                .Select(n => (n.ItemKey ?? n.NodeId, ReviewService.CapOf(n))).ToList(),
         };
     }
+
+    /// <summary>GitHub #164: <c>1 capped call: security MaxTurns 100 reached (101 turns, 2,100,000 input tokens, $1.20, 8.8 min)</c>.</summary>
+    internal string? CappedText() =>
+        Capped.Count == 0
+            ? null
+            : $"{Count(Capped.Count)} capped {(Capped.Count == 1 ? "call" : "calls")}: "
+              + string.Join("; ", Capped.Select(c => $"{ReviewSummaryRenderer.Literal(c.Group)} {c.Cap?.Describe() ?? "capped"}"));
 
     /// <summary>GitHub #162: see <see cref="PromptCache"/>.</summary>
     private static ReviewPromptCacheUsage? PromptCacheOf(IReadOnlyList<ReviewNodeExecution> used)
@@ -318,6 +334,9 @@ internal sealed record ReviewRunUsage(
         // GitHub #162: the prompt cache's part in the input tokens, once any call recorded it, so a cache regression shows.
         if (PromptCache is { } promptCache)
             text.Append(" · prompt cache: ").Append(PromptCacheText(promptCache));
+        // GitHub #164: the reviewer calls a per-call cap stopped, with the cap and their totals.
+        if (CappedText() is { } capped)
+            text.Append(" · ").Append(capped);
         if (Escalations.Count > 0)
         {
             text.Append(" · ").Append(EscalationCount(Escalations.Count));

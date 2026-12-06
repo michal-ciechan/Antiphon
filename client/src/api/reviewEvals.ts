@@ -26,6 +26,8 @@ export interface ReviewGroupRecordDto {
   costUsd: number
   status: string
   chainFallback?: string | null
+  /** GitHub #164: the cap that stopped the group's reviewer, with its totals; absent or null when it finished */
+  capped?: string | null
 }
 
 export interface ReviewEvalCaseScoreDto {
@@ -45,6 +47,8 @@ export interface ReviewEvalCaseScoreDto {
   placement?: ReviewEvalPlacementDto | null
   /** GitHub #156: sampled answers whose samples disagreed ("categorise reversal_after_months: 3, 4, 4 → 4 (max)"); absent when none */
   flips?: string[] | null
+  /** GitHub #164: reviewer calls stopped at a per-call cap ("security: MaxTurns 100 reached (101 turns, ...)"); absent when none */
+  capped?: string[] | null
 }
 
 /** GitHub #155: stated placements, how many the run got right, and how many of the matched findings the facts score placed. */
@@ -96,6 +100,8 @@ export interface ReviewEvalScoreDto {
   placementAccuracy?: number | null
   /** GitHub #156: sampled answers whose samples disagreed, across the cases */
   flips?: number
+  /** GitHub #164: reviewer calls stopped at a per-call cap, across the cases */
+  cappedCalls?: number
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */

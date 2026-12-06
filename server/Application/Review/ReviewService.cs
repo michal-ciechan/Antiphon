@@ -2777,7 +2777,23 @@ public sealed class ReviewService(
             UncachedInputTokens = n.UncachedInputTokens,
             CredentialProfile = n.CredentialProfile,
             CredentialFingerprint = n.CredentialFingerprint,
+            Cap = CapOf(n),
         };
+    }
+
+    /// <summary>GitHub #164: a capped reviewer's cap and totals, from its stored output; null for any other execution.</summary>
+    public static ReviewCallCap? CapOf(ReviewNodeExecution n)
+    {
+        if (n.Outcome != ReviewNodeExecution.CappedOutcome || n.OutputJson is null)
+            return null;
+        try
+        {
+            return ReviewWalk.Output<ReviewerOutput>(n)?.Cap;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>GitHub #136: the reason the step kept, else a fixed one for a bypass; null when the cache was not in play.</summary>

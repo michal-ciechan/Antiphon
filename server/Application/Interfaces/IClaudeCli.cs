@@ -50,6 +50,21 @@ public sealed record ClaudeCliRequest(string Prompt, string Model, IReadOnlyList
     /// </summary>
     public IReadOnlyDictionary<string, string?>? LaunchEnvironment { get; init; }
     public Func<Guid, string, Task>? CaptureNativeEventLineAsync { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the CLI's own turn cap (Claude Code <c>--max-turns</c>); null sends no flag. A profile without such a flag
+    /// ignores it (the caller stops the call on its stream instead).
+    /// </summary>
+    public int? MaxTurns { get; init; }
+
+    /// <summary>GitHub #164: the CLI's own spend cap (Claude Code <c>--max-budget-usd</c>); null sends no flag.</summary>
+    public decimal? MaxBudgetUsd { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the caller's per-call cap. Cancelling it kills the process tree the way the timeout does, and the call ends with
+    /// <see cref="ClaudeCliFailureKind.Capped"/> (its output so far still goes to <see cref="CaptureOutput"/>).
+    /// </summary>
+    public CancellationToken Stop { get; init; }
 }
 
 public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stderr);
@@ -75,6 +90,16 @@ public sealed record ClaudeCliResult(string Text, string Model, long InputTokens
     /// with; null when it ran on the server's own environment or sign-in. Never the key.
     /// </summary>
     public string? CredentialFingerprint { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the cap (<c>MaxTurns</c> or <c>MaxCostUsd</c>) at which the CLI itself ended the call (Claude Code's
+    /// <c>error_max_turns</c> or <c>error_max_budget_usd</c> result); <see cref="Text"/> is then what the model wrote before the cap,
+    /// possibly empty. Null for a call that finished.
+    /// </summary>
+    public string? CapReason { get; init; }
+
+    /// <summary>GitHub #164: the turns the CLI reported (<c>num_turns</c>) for a capped call; null when not reported.</summary>
+    public int? Turns { get; init; }
 }
 
 /// <summary>
@@ -94,6 +119,9 @@ public enum ClaudeCliFailureKind
 
     /// <summary>GitHub #120: the CLI profile is unknown or cannot keep the call read-only; nothing was launched.</summary>
     Refused,
+
+    /// <summary>GitHub #164: the caller's per-call cap (<see cref="ClaudeCliRequest.Stop"/>) stopped the call; its tree was killed.</summary>
+    Capped,
 }
 
 /// <summary>A <c>claude -p</c> call failed. Its message is suitable for the review node summary.</summary>

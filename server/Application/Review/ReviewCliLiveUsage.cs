@@ -1,15 +1,32 @@
+using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>Accumulates usage reported by one reviewer process. The runner owns synchronization.</summary>
 internal sealed class ReviewCliLiveUsage
 {
-    private readonly Dictionary<string, (long Input, long Output)> _messages = new(StringComparer.Ordinal);
+    /// <summary>GitHub #164: the partial text kept for a capped call, at most this many characters (the latest ones).</summary>
+    private const int MaxText = 1_000_000;
+
+    private readonly Dictionary<string, Tokens> _messages = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _turns = new(StringComparer.Ordinal);
+    private readonly StringBuilder _text = new();
+    private Tokens _total;
 
     public string? Model { get; private set; }
-    public long InputTokens { get; private set; }
-    public long OutputTokens { get; private set; }
+    public long InputTokens => _total.Input;
+    public long OutputTokens => _total.Output;
+
+    /// <summary>
+    /// GitHub #164: the agent turns so far: Claude Code's assistant messages (one per model response), Codex's tool calls (its items
+    /// other than messages and reasoning).
+    /// </summary>
+    public int Turns { get; private set; }
+
+    /// <summary>GitHub #164: every text block the model wrote so far, in order (Claude Code assistant text, Codex agent messages).</summary>
+    public string Text => _text.ToString();
 
     /// <summary>
     /// GitHub #162: the process has produced its first output event: any event but the start-up ones (Claude Code's
@@ -32,24 +49,45 @@ internal sealed class ReviewCliLiveUsage
                 case "assistant":
                     var message = Property(entry, "message");
                     Model = String(message, "model") ?? Model;
-                    if (String(message, "id") is { } id && Property(message, "usage") is { ValueKind: JsonValueKind.Object } usage)
+                    if (String(message, "id") is { } id)
                     {
-                        var previous = _messages.GetValueOrDefault(id);
-                        var current = Read(usage);
-                        var input = Math.Max(previous.Input, current.Input);
-                        var output = Math.Max(previous.Output, current.Output);
-                        _messages[id] = (input, output);
-                        InputTokens += input - previous.Input;
-                        OutputTokens += output - previous.Output;
+                        if (_turns.Add(id))
+                            Turns++;
+                        if (Property(message, "usage") is { ValueKind: JsonValueKind.Object } usage)
+                        {
+                            var previous = _messages.GetValueOrDefault(id);
+                            var current = Tokens.Max(previous, Read(usage));
+                            _messages[id] = current;
+                            _total = _total.Add(current).Subtract(previous);
+                        }
                     }
+
+                    if (Property(message, "content") is { ValueKind: JsonValueKind.Array } content)
+                    {
+                        foreach (var block in content.EnumerateArray())
+                        {
+                            if (String(block, "type") == "text" && String(block, "text") is { Length: > 0 } text)
+                                AppendText(text);
+                        }
+                    }
+
+                    break;
+                case "item.started" when Property(entry, "item") is { ValueKind: JsonValueKind.Object } item
+                                         && String(item, "type") is not (null or "agent_message" or "reasoning"):
+                    Turns++;
+                    break;
+                case "item.completed" when Property(entry, "item") is { ValueKind: JsonValueKind.Object } item
+                                           && String(item, "type") == "agent_message" && String(item, "text") is { Length: > 0 } said:
+                    AppendText(said);
                     break;
                 case "turn.completed":
-                    var turn = Read(Property(entry, "usage"));
-                    InputTokens += turn.Input;
-                    OutputTokens += turn.Output;
+                    // Codex: cached_input_tokens are part of input_tokens.
+                    var turn = Property(entry, "usage");
+                    var cached = Number(turn, "cached_input_tokens");
+                    _total = _total.Add(new Tokens(Math.Max(0, Number(turn, "input_tokens") - cached), 0, cached, Number(turn, "output_tokens")));
                     break;
                 case "result" when Property(entry, "usage") is { ValueKind: JsonValueKind.Object } total:
-                    (InputTokens, OutputTokens) = Read(total);
+                    _total = Read(total);
                     break;
             }
         }
@@ -59,8 +97,28 @@ internal sealed class ReviewCliLiveUsage
         }
     }
 
-    private static (long Input, long Output) Read(JsonElement usage) =>
-        (Number(usage, "input_tokens") + Number(usage, "cache_creation_input_tokens") + Number(usage, "cache_read_input_tokens"),
+    /// <summary>
+    /// GitHub #164: the usage so far as a CLI result, for pricing a running call or recording a stopped one: the partial text, the
+    /// model, the tokens and their split (fresh, cache read, cache write); the CLI's own cost is not known mid-call, so it is 0.
+    /// </summary>
+    public ClaudeCliResult Snapshot(string? requestedModel)
+    {
+        var model = Model ?? (string.IsNullOrWhiteSpace(requestedModel) ? "unknown" : requestedModel);
+        return new ClaudeCliResult(Text, model, InputTokens, OutputTokens, 0m)
+        {
+            Models = [new ClaudeCliModelUsage(model, _total.Fresh, _total.Output, _total.CacheRead, _total.CacheWrite)],
+        };
+    }
+
+    private void AppendText(string text)
+    {
+        _text.Append(_text.Length == 0 ? "" : "\n\n").Append(text);
+        if (_text.Length > MaxText)
+            _text.Remove(0, _text.Length - MaxText);
+    }
+
+    private static Tokens Read(JsonElement usage) =>
+        new(Number(usage, "input_tokens"), Number(usage, "cache_creation_input_tokens"), Number(usage, "cache_read_input_tokens"),
             Number(usage, "output_tokens"));
 
     private static JsonElement Property(JsonElement entry, string key) =>
@@ -71,4 +129,19 @@ internal sealed class ReviewCliLiveUsage
 
     private static long Number(JsonElement entry, string key) =>
         Property(entry, key) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var count) ? count : 0;
+
+    /// <summary>Fresh input, cache write, cache read and output tokens; <see cref="Input"/> is all three input kinds.</summary>
+    private readonly record struct Tokens(long Fresh, long CacheWrite, long CacheRead, long Output)
+    {
+        public long Input => Fresh + CacheWrite + CacheRead;
+
+        public Tokens Add(Tokens other) =>
+            new(Fresh + other.Fresh, CacheWrite + other.CacheWrite, CacheRead + other.CacheRead, Output + other.Output);
+
+        public Tokens Subtract(Tokens other) =>
+            new(Fresh - other.Fresh, CacheWrite - other.CacheWrite, CacheRead - other.CacheRead, Output - other.Output);
+
+        public static Tokens Max(Tokens a, Tokens b) =>
+            new(Math.Max(a.Fresh, b.Fresh), Math.Max(a.CacheWrite, b.CacheWrite), Math.Max(a.CacheRead, b.CacheRead), Math.Max(a.Output, b.Output));
+    }
 }

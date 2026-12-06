@@ -45,6 +45,12 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           flipped: {f}
         </Text>
       ))}
+      {/* GitHub #164: reviewer calls stopped at a per-call cap */}
+      {score.capped?.map((c) => (
+        <Text key={`c:${c}`} size="xs" c="orange" data-testid="eval-case-capped">
+          capped: {c}
+        </Text>
+      ))}
       {diff?.regressions.map((r) => (
         <Text key={`r:${r}`} size="xs" c="red">
           regressed: {r}
@@ -66,6 +72,7 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
               {g.key} · {g.usedModel ?? g.resolvedModel ?? '—'} · {fmtCost(g.costUsd)}
               {g.routedFrom && g.routedFrom.length > 0 ? ` · routed from ${g.routedFrom.join('+')}` : ''}
               {g.chainFallback ? ` · fell back to ${g.chainFallback}` : ''}
+              {g.capped ? ` · capped: ${g.capped}` : ''}
             </Text>
           ))}
         </Stack>
@@ -140,6 +147,7 @@ export function ReviewEvalPage() {
                 ? ` · placement ${pct(data.placementAccuracy ?? null)} (${data.placement.correct}/${data.placement.expected}, ${data.placement.byFacts} by facts)`
                 : ''}
               {data.flips ? ` · ${data.flips} score ${data.flips === 1 ? 'flip' : 'flips'}` : ''}
+              {data.cappedCalls ? ` · ${data.cappedCalls} capped ${data.cappedCalls === 1 ? 'call' : 'calls'}` : ''}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (
