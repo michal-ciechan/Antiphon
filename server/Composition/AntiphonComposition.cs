@@ -526,6 +526,7 @@ internal static class AntiphonComposition
         builder.Services.AddTransient<IDirectWorkspaceSlotClient>(sp => sp.GetRequiredService<SessionRunnerHttpClient>());
         builder.Services.AddSingleton<RunnerAlarmState>();
         builder.Services.AddSingleton<AlarmWakeQueue>();
+        builder.Services.AddScoped<IOrchestratorInstructionsStore, OrchestratorInstructionsStore>();
         builder.Services.AddSingleton<OrchestratorInstructionsService>();
         builder.Services.AddSingleton<IOrchestratorInstructionsSignals>(sp =>
             sp.GetRequiredService<OrchestratorInstructionsService>());

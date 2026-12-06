@@ -3,30 +3,6 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>One standing agent as the recipient selector sees it. No entity, no database.</summary>
-public sealed record OrchestratorInstructionsAgent(
-    Guid Id,
-    bool CarriesOrchestratorBundle,
-    bool IsPoolDelegate,
-    bool IsSpecialist,
-    Guid? PersistentSessionId,
-    PolicyRefreshMode? PolicyRefreshMode);
-
-/// <summary>One session row. <paramref name="InstructionsVersion"/> null means the column was never stamped.</summary>
-public sealed record OrchestratorInstructionsSession(
-    Guid Id,
-    Guid? AgentId,
-    SessionStatus Status,
-    SessionBackend Backend,
-    Guid? CardId,
-    string? InstructionsVersion);
-
-/// <summary>One task row that may name a session.</summary>
-public sealed record OrchestratorInstructionsTask(
-    AgentTaskKind Kind,
-    AgentTaskStatus Status,
-    Guid? SessionId);
-
 /// <summary>
 /// Standing orchestrators plus orchestrator task sessions. Workers, specialists, Herdr panes,
 /// card sessions, and sessions already at the new version are out. <see cref="PolicyRefreshMode"/>

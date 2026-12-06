@@ -2,11 +2,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,10 +22,12 @@ public sealed record OrchestratorInstructionsPublication(
 /// <summary>
 /// CARD-0822. One coalesced reconcile writes the instructions file and the fleet row.
 /// Notices are queued from <see cref="QueueNoticesAsync"/> after a successful write.
+/// CARD-1729 Phase 9: each pass resolves an <see cref="IOrchestratorInstructionsStore"/> and <see cref="IUnitOfWork"/>
+/// from the scope it already opened for the context, and saves at the same points.
 /// </summary>
 public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsSignals
 {
-    internal const string NoteHeader = "[orchestrator-instructions]";
+    internal const string NoteHeader = IOrchestratorInstructionsStore.NoteHeader;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -87,9 +88,8 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
     public async Task<OrchestratorInstructionsPublication?> ReadAsync(CancellationToken ct = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
-        var row = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
-            .OrchestratorInstructionsStates.AsNoTracking()
-            .SingleOrDefaultAsync(state => state.Id == OrchestratorInstructionsState.FleetId, ct)
+        var row = await scope.ServiceProvider.GetRequiredService<IOrchestratorInstructionsStore>()
+            .ReadStateAsync(ct)
             .ConfigureAwait(false);
         return row is null ? null : Publish(row);
     }
@@ -129,9 +129,9 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         if (!settings.OrchestratorInstructions.Enabled)
             return null;
 
-        var db = provider.GetRequiredService<AppDbContext>();
-        var row = await db.OrchestratorInstructionsStates
-            .SingleOrDefaultAsync(state => state.Id == OrchestratorInstructionsState.FleetId, ct)
+        var store = provider.GetRequiredService<IOrchestratorInstructionsStore>();
+        var work = provider.GetRequiredService<IUnitOfWork>();
+        var row = await store.FindStateAsync(ct)
             .ConfigureAwait(false);
         var clippedReason = Clip(reason.Trim(), 200);
 
@@ -149,7 +149,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         catch (OrchestratorInstructionsRefusedException ex)
         {
             var failedAt = provider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-            await RecordWriteFailureAsync(db, row, clippedReason, ex, failedAt, ct).ConfigureAwait(false);
+            await RecordWriteFailureAsync(store, work, row, clippedReason, ex, failedAt, ct).ConfigureAwait(false);
             return row?.Version;
         }
 
@@ -168,7 +168,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var failedAt = provider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-            await RecordWriteFailureAsync(db, row, clippedReason, ex, failedAt, ct).ConfigureAwait(false);
+            await RecordWriteFailureAsync(store, work, row, clippedReason, ex, failedAt, ct).ConfigureAwait(false);
             return row?.Version;
         }
 
@@ -180,7 +180,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         if (row is null)
         {
             row = new OrchestratorInstructionsState { Id = OrchestratorInstructionsState.FleetId };
-            db.OrchestratorInstructionsStates.Add(row);
+            store.AddState(row);
         }
 
         row.Revision = revision;
@@ -193,7 +193,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         row.LastReason = clippedReason;
         row.LastWriteError = null;
         var delta = previous is null ? "" : OrchestratorInstructionsDelta.Format(previous, snapshot);
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             Kind = AgentIncidentKind.OrchestratorInstructionsRegenerated,
@@ -201,7 +201,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
             CreatedAt = now,
             Message = Clip(string.IsNullOrEmpty(delta) ? clippedReason : clippedReason + ". " + delta, AgentIncident.MessageMaxLength),
         });
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await work.SaveAsync(ct).ConfigureAwait(false);
 
         var url = settings.ApiBaseUrl.TrimEnd('/') + "/api/orchestrator-instructions";
         await QueueNoticesAsync(provider, previous, snapshot, oldVersion, version, path, url, ct)
@@ -219,11 +219,12 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         string url,
         CancellationToken ct)
     {
-        var db = services.GetRequiredService<AppDbContext>();
+        var store = services.GetRequiredService<IOrchestratorInstructionsStore>();
+        var work = services.GetRequiredService<IUnitOfWork>();
         var settings = services.GetRequiredService<IOptions<DelegationSettings>>().Value;
         var queue = services.GetRequiredService<SessionMessageQueueService>();
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-        var population = await LoadPopulationAsync(db, ct).ConfigureAwait(false);
+        var population = await LoadPopulationAsync(store, ct).ConfigureAwait(false);
         var chosen = OrchestratorInstructionsRecipients.Select(
             population.Agents,
             population.Sessions,
@@ -234,16 +235,12 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
             return;
 
         var delta = OrchestratorInstructionsDelta.Format(before, after);
-        var rows = await db.AgentSessions.Where(session => chosen.Contains(session.Id)).ToListAsync(ct)
+        var rows = await store.ListTrackedSessionsAsync(chosen, ct)
             .ConfigureAwait(false);
         foreach (var session in rows)
         {
             var columnVersion = session.OrchestratorInstructionsVersion;
-            var pending = await db.SessionQueuedMessages
-                .Where(message => message.AgentSessionId == session.Id
-                    && message.Status == QueuedMessageStatus.Pending
-                    && message.NoteHeader == NoteHeader)
-                .ToListAsync(ct)
+            var pending = await store.ListPendingNoticesAsync(session.Id, ct)
                 .ConfigureAwait(false);
             string? since = null;
             if (pending.Count > 0)
@@ -266,7 +263,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
                 newVersion: since is null ? version : null,
                 changedMoreThanOnceSince: since);
             session.OrchestratorInstructionsVersion = version;
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await work.SaveAsync(ct).ConfigureAwait(false);
 
             await queue.EnqueueAsync(
                 session.Id,
@@ -278,12 +275,9 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
                 deliverIfIdle: true).ConfigureAwait(false);
 
             var sessionText = session.Id.ToString("D");
-            var agentId = session.StandingAgentId ?? await db.Agents.AsNoTracking()
-                .Where(agent => agent.PersistentSessionId == sessionText)
-                .Select(agent => (Guid?)agent.Id)
-                .FirstOrDefaultAsync(ct)
+            var agentId = session.StandingAgentId ?? await store.FindAgentIdBySessionTextAsync(sessionText, ct)
                 .ConfigureAwait(false);
-            db.AgentIncidents.Add(new AgentIncident
+            store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agentId,
@@ -293,7 +287,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
                 CreatedAt = now,
                 Message = Clip("orchestrator instructions " + version + " notified", AgentIncident.MessageMaxLength),
             });
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await work.SaveAsync(ct).ConfigureAwait(false);
         }
     }
 
@@ -304,7 +298,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         if (!settings.OrchestratorInstructions.Enabled)
             return null;
 
-        var population = await LoadPopulationAsync(services.GetRequiredService<AppDbContext>(), ct);
+        var population = await LoadPopulationAsync(services.GetRequiredService<IOrchestratorInstructionsStore>(), ct);
         var chosen = OrchestratorInstructionsRecipients.Select(
             population.Agents,
             population.Sessions,
@@ -324,24 +318,12 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
     internal static async Task<(
         List<OrchestratorInstructionsAgent> Agents,
         List<OrchestratorInstructionsSession> Sessions,
-        List<OrchestratorInstructionsTask> Tasks)> LoadPopulationAsync(AppDbContext db, CancellationToken ct)
+        List<OrchestratorInstructionsTask> Tasks)> LoadPopulationAsync(IOrchestratorInstructionsStore store, CancellationToken ct)
     {
-        var bundleIds = await db.AgentBundleAttachments.AsNoTracking()
-            .Where(attachment => attachment.BundleKey == InstructionBundles.Orchestrator)
-            .Select(attachment => attachment.AgentId)
-            .ToListAsync(ct)
+        var bundleIds = await store.ListOrchestratorBundleAgentIdsAsync(ct)
             .ConfigureAwait(false);
         var bundles = bundleIds.ToHashSet();
-        var agentRows = await db.Agents.AsNoTracking()
-            .Select(agent => new
-            {
-                agent.Id,
-                agent.IsPoolDelegate,
-                agent.StandingSpecialistRole,
-                agent.PersistentSessionId,
-                agent.PolicyRefreshMode,
-            })
-            .ToListAsync(ct)
+        var agentRows = await store.ListAgentsAsync(ct)
             .ConfigureAwait(false);
         var agents = agentRows.Select(agent => new OrchestratorInstructionsAgent(
             agent.Id,
@@ -351,10 +333,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
             Guid.TryParse(agent.PersistentSessionId, out var sessionId) ? sessionId : null,
             agent.PolicyRefreshMode)).ToList();
 
-        var tasks = await db.AgentTasks.AsNoTracking()
-            .Where(task => task.Status == AgentTaskStatus.Dispatched || task.Status == AgentTaskStatus.Working)
-            .Select(task => new OrchestratorInstructionsTask(task.Kind, task.Status, task.AgentSessionId))
-            .ToListAsync(ct)
+        var tasks = await store.ListActiveTasksAsync(ct)
             .ConfigureAwait(false);
 
         var sessionIds = agents.Select(agent => agent.PersistentSessionId).OfType<Guid>()
@@ -363,16 +342,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
             .ToArray();
         var sessions = sessionIds.Length == 0
             ? []
-            : await db.AgentSessions.AsNoTracking()
-                .Where(session => sessionIds.Contains(session.Id))
-                .Select(session => new OrchestratorInstructionsSession(
-                    session.Id,
-                    session.StandingAgentId,
-                    session.Status,
-                    session.SessionBackend,
-                    session.CardId,
-                    session.OrchestratorInstructionsVersion))
-                .ToListAsync(ct)
+            : await store.ListSessionsAsync(sessionIds, ct)
                 .ConfigureAwait(false);
         return (agents, sessions, tasks);
     }
@@ -394,7 +364,8 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
     }
 
     private async Task RecordWriteFailureAsync(
-        AppDbContext db,
+        IOrchestratorInstructionsStore store,
+        IUnitOfWork work,
         OrchestratorInstructionsState? row,
         string reason,
         Exception ex,
@@ -403,7 +374,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
     {
         if (row is not null)
             row.LastWriteError = Clip(ex.Message, 2000);
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             Kind = AgentIncidentKind.OrchestratorInstructionsWriteFailed,
@@ -411,7 +382,7 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
             CreatedAt = now,
             Message = Clip(reason + ". " + ex.GetType().Name, AgentIncident.MessageMaxLength),
         });
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await work.SaveAsync(ct).ConfigureAwait(false);
     }
 
     internal static string FileText(string version, long revision, string body) =>

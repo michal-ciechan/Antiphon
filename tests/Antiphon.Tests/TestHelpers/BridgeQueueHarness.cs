@@ -269,6 +269,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        // CARD-1729 Phase 9: the runtime's compaction note reads the instructions population through this store.
+        services.TryAddScoped<IOrchestratorInstructionsStore, OrchestratorInstructionsStore>();
         services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
