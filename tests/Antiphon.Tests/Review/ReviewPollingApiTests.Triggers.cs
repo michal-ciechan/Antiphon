@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading.Channels;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -8,6 +9,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -170,10 +172,11 @@ public partial class ReviewPollingApiTests
         var services = factory.Services;
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new PollingDebounceClock(DateTimeOffset.UtcNow);
         using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
             clock, NullLogger<ReviewTriggerSnapshot>.Instance);
-        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock, NullLogger<ReviewPoller>.Instance, policy: snapshot);
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock,
+            services.GetRequiredService<ILogger<ReviewPoller>>(), policy: snapshot);
         var health = services.GetRequiredService<ReviewTriggerHealth>();
         var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
         var dispatcher = new ReviewTriggerDispatcher(actions, health, NullLogger<ReviewTriggerDispatcher>.Instance);
@@ -193,11 +196,14 @@ public partial class ReviewPollingApiTests
             Iteration(run, 1).GetProperty("trigger").GetString().ShouldBe("opened");
 
             // 2. The author pushes; the event names the repository by a new full name but the same id.
+            using var timerWatch = new CancellationTokenSource(StepTimeout);
             factory.Decisions.Yes("still_present_f1", 0.9);
             var intermediate = new string('d', 40);
             pr.Push(intermediate, FixFiles, FixDiff);
             (await dispatcher.HandleAsync(Synchronize("acme/widgets-renamed", DefaultIdentity.Id, number, intermediate, $"card-2213-{number}-sync-2"),
                 CancellationToken.None)).ShouldBeTrue("tracked by repository id");
+            (await clock.Timers.Reader.ReadAsync(timerWatch.Token))
+                .ShouldBe(TimeSpan.FromSeconds(Math.Min(firstDelay, 7 * 24 * 60 * 60)));
             clock.Advance(TimeSpan.FromSeconds(replacementAfter));
             if (firstDelay != replacementDelay)
             {
@@ -206,6 +212,7 @@ public partial class ReviewPollingApiTests
             }
             pr.Push(FixedHeadSha, FixFiles, FixDiff);
             (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, FixedHeadSha, $"card-2213-{number}-sync-3"), default)).ShouldBeTrue();
+            (await clock.Timers.Reader.ReadAsync(timerWatch.Token)).ShouldBe(TimeSpan.FromSeconds(replacementDelay));
             clock.Advance(TimeSpan.FromSeconds(replacementDelay - 1));
             var before = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
             before.GetProperty("iterations").GetArrayLength().ShouldBe(1);
@@ -241,8 +248,22 @@ public partial class ReviewPollingApiTests
         Task WriteDebounceRuleAsync(int seconds) => store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, new()
         {
             Updates = ReviewUpdateMode.Command,
+            // The shortest debounce across all changed files wins, including those outside src/.
+            UpdateDebounceSeconds = seconds,
             Paths = [new() { Match = ["src/**"], Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = seconds }],
         }, "ops", clock.GetUtcNow(), default);
+    }
+
+    private sealed class PollingDebounceClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        public Channel<TimeSpan> Timers { get; } = Channel.CreateUnbounded<TimeSpan>();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Timers.Writer.TryWrite(dueTime);
+            return timer;
+        }
     }
 
     [Test]
