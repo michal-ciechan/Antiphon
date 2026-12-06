@@ -1258,6 +1258,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IGitWorkspace>(sp => sp.GetRequiredService<GitWorkspaceService>());
         builder.Services.AddSingleton<GatedCommitService>();
         builder.Services.AddSingleton<IAgentReportStore, Antiphon.Server.Infrastructure.Files.AgentReportStore>();
+        builder.Services.AddScoped<IDeliverableBundleStore, DeliverableBundleStore>();
         builder.Services.AddSingleton<DeliverableBundleService>();
     }
 
