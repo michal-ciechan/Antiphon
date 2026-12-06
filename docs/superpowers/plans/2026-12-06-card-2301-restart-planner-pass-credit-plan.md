@@ -190,6 +190,8 @@ Inventory totals are 31 guards and 31 unique controls with 0 missing mappings an
 
 The methods and red oracles above remain the control selectors. The exporter code in `StoppedSeedFiles.cs` provides the following production anchors, and `QualificationRestart.Classify` provides the carry anchors. Review checks the compiling control edits and the red oracles against the committed source. SourceLanding Mutation owns execution.
 
+The R-3 finish-only failure fixture keeps the case in failed-first history while direct restart and seed replay both classify it as unrun. Exported failure rows can carry `historyOnly: true` when their interval cannot establish the latest restart result. Older seed failures retain their existing failed classification.
+
 | Controls | Production anchor and fixture |
 |---|---|
 | PC-1 through PC-5, PC-7, PC-9 through PC-12, PC-29 | `IsCandidatePath`, `ChunkRow`, `ValidInterval`, `ExplicitUtc`, `TimingMatches`, `ReadTrxObservation` and `ReadInput`. `bound-overlap` projects the later nested pass for PC-4. `reversed-time` projects the only result for PC-29. `linked-trx` replaces a published nonce-directory result with a real link on Linux and reaches `HistoryLinkCache.Evaluate` for PC-12. |

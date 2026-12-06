@@ -615,18 +615,26 @@ namespace Antiphon.Nightly
                             || (ranToEnd && (row.Outcome == "NotExecuted" || row.Outcome == "Skipped")))
                         && reasons.Count == 0;
 
-                    if (closed && ordered && !reasons.Any(reason => reason.StartsWith("trx-", StringComparison.Ordinal)))
+                    var restartOrdered = ordered && timings.All(timing => TimingMatches(timing, latest, candidates))
+                        && !reasons.Any(reason => reason.StartsWith("timing-", StringComparison.Ordinal));
+                    // A single closed legacy report can contribute a known failure to stopped history even
+                    // without a complete interval. Restart owes an unrun chunk when it cannot establish order.
+                    if (closed && (ordered || candidates.Count == 1)
+                        && !reasons.Any(reason => reason.StartsWith("trx-", StringComparison.Ordinal)))
                     {
                         foreach (var row in latest.Rows.Where(row => Array.IndexOf(FailedOutcomes, row.Outcome) >= 0))
-                            chunkFailed.Add(new OrderedDictionary
+                        {
+                            var failure = new OrderedDictionary
                             {
                                 { "suite", suite }, { "chunk", chunk }, { "className", NightlyClassNames.Bare(row.ClassName) },
                                 { "method", row.MethodName }, { "outcome", row.Outcome },
-                            });
+                            };
+                            if (!restartOrdered) failure["historyOnly"] = true;
+                            chunkFailed.Add(failure);
+                        }
                     }
-                    if (ordered && completed && (latest.Outcome == "Completed" || latest.Outcome == "Passed")
+                    if (restartOrdered && completed && (latest.Outcome == "Completed" || latest.Outcome == "Passed")
                         && latest.Rows.All(row => row.Outcome == "Passed")
-                        && timings.All(timing => TimingMatches(timing, latest, candidates))
                         && CoversEarlierFailures(latest, candidates)
                         && ProjectionMatches(projections, latest, run, attempt, suite, chunk)
                         && ExactRoster(latest, ids, planned, run, attempt, suite, chunk))

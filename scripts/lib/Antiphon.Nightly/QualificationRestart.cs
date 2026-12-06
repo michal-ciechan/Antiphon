@@ -113,10 +113,11 @@ namespace Antiphon.Nightly
             }
         }
 
-        // A legacy seed still contributes failures. Pass and inheritance require an explicit exporter decision.
+        // A legacy seed still contributes failures. Fresh exports can retain an incomplete observation for history.
         private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
+                .Where(t => !PsValue.IsTrue(PsValue.Prop(t, "historyOnly")))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
             var impacted = new HashSet<string>(impact.Entries.Select(e => RcImpactSelection.SimpleName(e.Class)), StringComparer.Ordinal);
             bool Hit(Row row) => impact.Whole || row.Classes.Length == 0 || row.Classes.Any(c => impacted.Contains(RcImpactSelection.SimpleName(c)));
