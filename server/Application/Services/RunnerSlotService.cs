@@ -4,16 +4,16 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-0653: list the seats a phone-home runner remembers, and force-release one or the orphans.
 /// Release kills the process tree, drops the runner's durable manifest, and stamps the desktop
-/// session so reconciliation does not treat it as still live.
+/// session so reconciliation does not treat it as still live. CARD-1729 Phase 9: the persistence is
+/// <see cref="IRunnerSlotStore"/>, and transactions and saves go through the caller's <see cref="IUnitOfWork"/> on the
+/// same scope.
 /// </summary>
 public static partial class RunnerSlotService
 {
@@ -32,11 +32,11 @@ public static partial class RunnerSlotService
         !pooledWarm && (!desktopLive || !openTask);
 
     public static async Task<RunnerSlotsDto> ListAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, CancellationToken ct)
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, string runnerId, CancellationToken ct)
     {
         var sessions = await directory.Resolve(runnerId).ListAsync(ct);
         var ids = sessions.Select(s => s.SessionId).ToArray();
-        var desktop = await LoadDesktopAsync(db, ids, ct);
+        var desktop = await LoadDesktopAsync(store, ids, ct);
         var now = DateTime.UtcNow;
         var slots = sessions.Select(session =>
         {
@@ -65,22 +65,21 @@ public static partial class RunnerSlotService
     }
 
     public static async Task<RunnerSlotReleaseDto> ReleaseAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, Guid sessionId, string? reason,
-        CancellationToken ct, ICollection<Guid>? intents = null)
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
+        string? reason, CancellationToken ct, ICollection<Guid>? intents = null)
     {
         var text = RequireReason(reason);
-        await ReleaseOneAsync(directory, db, runnerId, sessionId, text, automatic: false, intents, ct);
+        await ReleaseOneAsync(directory, store, work, runnerId, sessionId, text, automatic: false, intents, ct);
         return new RunnerSlotReleaseDto(1, [sessionId]);
     }
 
     internal static Task ReleaseForGhostSweepAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, Guid sessionId, string reason,
-        CancellationToken ct) =>
-        ReleaseOneAsync(directory, db, runnerId, sessionId, reason, automatic: true, intents: null, ct);
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
+        string reason, CancellationToken ct) =>
+        ReleaseOneAsync(directory, store, work, runnerId, sessionId, reason, automatic: true, intents: null, ct);
 
     public static async Task<RunnerSlotReleaseDto> ReleaseOrphansAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, string? reason, CancellationToken ct,
-        ICollection<Guid>? intents = null, TerminalRunnerSeatReleaseService? terminalSeats = null)
+        string runnerId, string? reason, CancellationToken ct, TerminalRunnerSeatReleaseService? terminalSeats = null)
     {
         RequireReason(reason);
         // An orphan label is selection, never force authority. A missing/disabled coordinator
@@ -104,21 +103,11 @@ public static partial class RunnerSlotService
     /// the exact sealed binding and retains its original runner-side host and namespace fences.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> ReconcilePendingReleasesAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, CancellationToken ct,
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, CancellationToken ct,
         TimeProvider? clock = null, bool localCustodyOnly = false)
     {
         clock ??= TimeProvider.System;
-        var query = PendingIntents(db);
-        if (localCustodyOnly)
-        {
-            const string local = PendingCustodyReleasePrefix + PhoneHomeProtocol.LocalRunnerId + ":";
-            query = query.Where(incident => incident.FailureReason!.StartsWith(local)
-                && !incident.FailureReason.Substring(local.Length).Contains(":"));
-        }
-        var pending = await query
-            .OrderBy(incident => incident.CreatedAt)
-            .Select(incident => new { incident.Id, incident.SessionId, incident.FailureReason, incident.Message })
-            .ToListAsync(ct);
+        var pending = await store.ListPendingAsync(localCustodyOnly, ct);
         var finished = new List<Guid>();
         foreach (var intent in pending)
         {
@@ -126,13 +115,13 @@ public static partial class RunnerSlotService
             {
                 if (intent.SessionId is not Guid sessionId)
                 {
-                    await MarkAsync(db, intent.Id, FailedPrefix + "the intent names no session", ct);
+                    await store.MarkPendingAsync(intent.Id, FailedPrefix + "the intent names no session", ct);
                     continue;
                 }
 
                 if (TryParseKillGeneration(intent.FailureReason!, out var killRunnerId, out var generation))
                 {
-                    if (await KillGenerationAsync(directory, db, intent.Id, killRunnerId, sessionId, generation, intent.Message, ct))
+                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, intent.Message, ct))
                         finished.Add(sessionId);
                     continue;
                 }
@@ -141,7 +130,7 @@ public static partial class RunnerSlotService
                 {
                     if (CustodyReleaseRetry.Parse(intent.FailureReason) is { } retry
                         && retry.NotBefore <= clock.GetUtcNow().UtcDateTime
-                        && await RetryCustodyReleaseAsync(directory, db, intent.Id, sessionId, clock, ct))
+                        && await RetryCustodyReleaseAsync(directory, store, work, intent.Id, sessionId, clock, ct))
                         finished.Add(sessionId);
                     continue;
                 }
@@ -153,21 +142,21 @@ public static partial class RunnerSlotService
                     continue;
                 if (fromOrphanSweep)
                 {
-                    var current = await LoadDesktopAsync(db, [sessionId], ct);
+                    var current = await LoadDesktopAsync(store, [sessionId], ct);
                     var row = current[sessionId];
                     if (!IsOrphan(row.Live, row.OpenTaskId is not null, row.PooledWarm))
                     {
-                        await MarkAsync(db, intent.Id, FailedPrefix + "the seat was claimed after the orphan sweep", ct);
+                        await store.MarkPendingAsync(intent.Id, FailedPrefix + "the seat was claimed after the orphan sweep", ct);
                         continue;
                     }
                 }
 
-                if (await FinishAsync(db, runnerId, sessionId, intent.Message, ct))
+                if (await FinishAsync(store, work, runnerId, sessionId, intent.Message, ct))
                     finished.Add(sessionId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                db.ChangeTracker.Clear();
+                work.Discard();
             }
         }
 
@@ -179,15 +168,11 @@ public static partial class RunnerSlotService
     /// refused or claimed, <c>closed</c> after an operator closes it, or <c>pending</c>.
     /// </summary>
     public static async Task<IReadOnlyList<RunnerSlotIntentOutcomeDto>> IntentOutcomesAsync(
-        AppDbContext db, IReadOnlyCollection<Guid> intentIds, CancellationToken ct)
+        IRunnerSlotStore store, IReadOnlyCollection<Guid> intentIds, CancellationToken ct)
     {
         if (intentIds.Count == 0)
             return [];
-        var rows = await db.AgentIncidents.AsNoTracking()
-            .Where(incident => intentIds.Contains(incident.Id))
-            .OrderBy(incident => incident.CreatedAt)
-            .Select(incident => new { incident.Id, incident.SessionId, incident.FailureReason })
-            .ToListAsync(ct);
+        var rows = await store.ListIntentStatesAsync(intentIds, ct);
         return rows.Select(row => new RunnerSlotIntentOutcomeDto(
             row.Id,
             row.SessionId ?? Guid.Empty,
@@ -200,40 +185,24 @@ public static partial class RunnerSlotService
     }
 
     public static async Task<RunnerSlotIntentHistoryDto> GetIntentAsync(
-        AppDbContext db, Guid intentId, CancellationToken ct) =>
-        await db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Id == intentId && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent)
-            .Select(i => new RunnerSlotIntentHistoryDto(i.Id, i.SessionId, i.Message, i.FailureReason, i.CreatedAt))
-            .SingleOrDefaultAsync(ct)
+        IRunnerSlotStore store, Guid intentId, CancellationToken ct) =>
+        await store.FindIntentAsync(intentId, ct)
         ?? throw new NotFoundException("Runner slot release intent", intentId);
 
-    internal static IQueryable<AgentIncident> PendingIntents(AppDbContext db) =>
-        db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
-                && i.FailureReason != null && i.FailureReason.StartsWith(PendingPrefix));
-
     internal static async Task<RunnerSlotPendingIntentsPageDto> ListPendingIntentsAsync(
-        AppDbContext db, string? runnerId, Guid? sessionId, Guid? after, int limit, CancellationToken ct)
+        IRunnerSlotStore store, string? runnerId, Guid? sessionId, Guid? after, int limit, CancellationToken ct)
     {
-        var query = PendingIntents(db);
+        RunnerSlotPendingRunnerFilter? runner = null;
         if (runnerId is { Length: > 0 })
         {
-            var direct = PendingPrefix + runnerId;
-            var orphan = PendingPrefix + OrphanMarker + runnerId;
-            var kill = PendingKillGenerationPrefix + runnerId + ":";
             var custodyRunner = RunnerRequestIntent.CanonicalRunnerId(runnerId) ?? PhoneHomeProtocol.LocalRunnerId;
-            var custody = PendingCustodyReleasePrefix + custodyRunner + ":";
-            query = query.Where(i => i.FailureReason == direct || i.FailureReason == orphan
-                || (i.FailureReason!.StartsWith(kill) && !i.FailureReason.Substring(kill.Length).Contains(":"))
-                || (i.FailureReason.StartsWith(custody) && !i.FailureReason.Substring(custody.Length).Contains(":")));
+            runner = new RunnerSlotPendingRunnerFilter(
+                PendingPrefix + runnerId,
+                PendingPrefix + OrphanMarker + runnerId,
+                PendingKillGenerationPrefix + runnerId + ":",
+                PendingCustodyReleasePrefix + custodyRunner + ":");
         }
-        if (sessionId is Guid session)
-            query = query.Where(i => i.SessionId == session);
-        if (after is Guid cursor)
-            query = query.Where(i => i.Id.CompareTo(cursor) > 0);
-        var intents = await query.OrderBy(i => i.Id).Take(limit + 1)
-            .Select(i => new RunnerSlotIntentHistoryDto(i.Id, i.SessionId, i.Message, i.FailureReason, i.CreatedAt))
-            .ToListAsync(ct);
+        var intents = await store.ListPendingPageAsync(runner, sessionId, after, limit + 1, ct);
         if (intents.Count <= limit)
             return new(intents, null);
         intents.RemoveAt(limit);
@@ -241,9 +210,9 @@ public static partial class RunnerSlotService
     }
 
     public static async Task<RunnerSlotIntentHistoryDto> CloseIntentAsync(
-        AppDbContext db, Guid intentId, string requester, string evidence, TimeProvider clock, CancellationToken ct)
+        IRunnerSlotStore store, Guid intentId, string requester, string evidence, TimeProvider clock, CancellationToken ct)
     {
-        var intent = await GetIntentAsync(db, intentId, ct);
+        var intent = await GetIntentAsync(store, intentId, ct);
         if (intent.FailureReason?.StartsWith(PendingPrefix, StringComparison.Ordinal) == true)
         {
             var custody = CustodyReleaseRetry.Parse(intent.FailureReason);
@@ -252,7 +221,7 @@ public static partial class RunnerSlotService
             var originalState = $" (was {intent.FailureReason})";
             if (outcome.Length + originalState.Length <= AgentIncident.FailureReasonMaxLength)
                 outcome += originalState;
-            if (await MarkAsync(db, intentId, outcome, ct) == 1)
+            if (await store.MarkPendingAsync(intentId, outcome, ct) == 1)
                 return intent with { FailureReason = outcome };
         }
 
@@ -266,14 +235,14 @@ public static partial class RunnerSlotService
     /// under another generation is a replacement and is never killed.
     /// </summary>
     public static async Task<Guid> RecordDeferredKillAsync(
-        AppDbContext db, string runnerId, Guid sessionId, DateTime acceptedGeneration, string reason,
+        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, DateTime acceptedGeneration, string reason,
         CancellationToken ct)
     {
         var message = string.IsNullOrWhiteSpace(reason) ? "deferred kill after a failed remote launch" : reason.Trim();
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
         var reasonKey = PendingKillGenerationPrefix + runnerId + ":" + acceptedGeneration.Ticks;
-        return await RecordPendingOnceAsync(db, NewIntent(sessionId, message, reasonKey), ct);
+        return await RecordPendingOnceAsync(store, work, NewIntent(sessionId, message, reasonKey), ct);
     }
 
     private static bool TryParseKillGeneration(string failureReason, out string runnerId, out DateTime generation)
@@ -299,14 +268,14 @@ public static partial class RunnerSlotService
     /// finishes the intent with an audit naming the outcome; a generation mismatch fails it.
     /// </summary>
     private static async Task<bool> KillGenerationAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, Guid intentId, string runnerId, Guid sessionId,
-        DateTime generation, string? reason, CancellationToken ct)
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, Guid intentId, string runnerId,
+        Guid sessionId, DateTime generation, string? reason, CancellationToken ct)
     {
         var runner = directory.Resolve(runnerId);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         // The scan may have read this intent before an operator closed it. Lock and reread
         // before dispatch, and hold the lock through the bounded runner call and terminal write.
-        var current = await LockIntentAsync(db, intentId, ct);
+        var current = await store.LockIntentAsync(intentId, ct);
         if (current is null || current.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
             || current.FailureReason?.StartsWith(PendingPrefix, StringComparison.Ordinal) != true)
             return false;
@@ -314,18 +283,18 @@ public static partial class RunnerSlotService
         var result = await runner.KillGenerationAsync(sessionId, generation, ct);
         if (result.Outcome == KillGenerationOutcomes.Mismatch)
         {
-            await MarkAsync(db, intentId,
+            await store.MarkPendingAsync(intentId,
                 FailedPrefix + $"runner holds session {sessionId:D} under another generation; nothing killed", ct);
             await transaction.CommitAsync(ct);
             return false;
         }
 
-        await MarkAsync(db, intentId, ReconciledMarker, ct);
+        await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
         var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
             + $"{result.Outcome} ({reason})";
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             SessionId = sessionId,
@@ -334,20 +303,20 @@ public static partial class RunnerSlotService
             Message = message,
             CreatedAt = DateTime.UtcNow,
         });
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
     }
 
-    private const string PendingPrefix = "pending:";
+    private const string PendingPrefix = RunnerSlotIntentMarkers.Pending;
 
     /// <summary>The <c>FailureReason</c> prefix of an intent the reconcile still owes.</summary>
     internal const string PendingIntentPrefix = PendingPrefix;
-    internal const string PendingKillGenerationPrefix = PendingPrefix + "kill-generation:";
-    private const string OrphanMarker = "orphan:";
-    private const string FailedPrefix = "failed:";
-    private const string ClosedPrefix = "closed:";
-    private const string ReconciledMarker = "reconciled";
+    internal const string PendingKillGenerationPrefix = RunnerSlotIntentMarkers.KillGeneration;
+    private const string OrphanMarker = RunnerSlotIntentMarkers.Orphan;
+    private const string FailedPrefix = RunnerSlotIntentMarkers.Failed;
+    private const string ClosedPrefix = RunnerSlotIntentMarkers.Closed;
+    private const string ReconciledMarker = RunnerSlotIntentMarkers.Reconciled;
 
     private static (string RunnerId, bool FromOrphanSweep) ParsePending(string failureReason)
     {
@@ -358,8 +327,8 @@ public static partial class RunnerSlotService
     }
 
     private static async Task ReleaseOneAsync(
-        ISessionRunnerDirectory directory, AppDbContext db, string runnerId, Guid sessionId, string reason,
-        bool automatic, ICollection<Guid>? intents, CancellationToken ct)
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
+        string reason, bool automatic, ICollection<Guid>? intents, CancellationToken ct)
     {
         // If the automatic sweep cannot resolve the runner, no command could have been sent.
         // Leave any earlier lost-response obligation alone and let the next sweep retry.
@@ -368,12 +337,12 @@ public static partial class RunnerSlotService
         Guid intentId;
         if (automatic)
         {
-            intentId = await RecordPendingOnceAsync(db, intent, ct);
+            intentId = await RecordPendingOnceAsync(store, work, intent, ct);
         }
         else
         {
-            db.AgentIncidents.Add(intent);
-            await db.SaveChangesAsync(ct);
+            store.AddIncident(intent);
+            await work.SaveAsync(ct);
             intentId = intent.Id;
         }
         intents?.Add(intentId);
@@ -389,11 +358,11 @@ public static partial class RunnerSlotService
             if (detail.Length > AgentIncident.FailureReasonMaxLength)
                 detail = detail[..AgentIncident.FailureReasonMaxLength];
             if (intentId == intent.Id)
-                await MarkAsync(db, intentId, detail, CancellationToken.None);
+                await store.MarkPendingAsync(intentId, detail, CancellationToken.None);
             throw;
         }
 
-        await FinishAsync(db, runnerId, sessionId, reason, ct);
+        await FinishAsync(store, work, runnerId, sessionId, reason, ct);
     }
 
     /// <summary>
@@ -402,61 +371,34 @@ public static partial class RunnerSlotService
     /// failed audit save leaves the intents pending.
     /// </summary>
     private static async Task<bool> FinishAsync(
-        AppDbContext db, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, string reason, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var direct = PendingPrefix + runnerId;
         var swept = PendingPrefix + OrphanMarker + runnerId;
-        var claimed = await db.AgentIncidents
-            .Where(incident => incident.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
-                && incident.SessionId == sessionId
-                && (incident.FailureReason == direct || incident.FailureReason == swept))
-            .ExecuteUpdateAsync(set => set.SetProperty(incident => incident.FailureReason, ReconciledMarker), ct);
+        var claimed = await store.ClaimPendingAsync(sessionId, direct, swept, ct);
         if (claimed == 0)
             return false;
-        await AuditAsync(db, runnerId, sessionId, reason, ct);
-        await db.SaveChangesAsync(ct);
+        await AuditAsync(store, runnerId, sessionId, reason, ct);
+        await work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
     }
 
-    private static Task<int> MarkAsync(AppDbContext db, Guid intentId, string failureReason, CancellationToken ct) =>
-        db.AgentIncidents
-            .Where(incident => incident.Id == intentId && incident.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
-                && incident.FailureReason != null
-                && incident.FailureReason.StartsWith(PendingPrefix))
-            .ExecuteUpdateAsync(set => set.SetProperty(incident => incident.FailureReason, failureReason), ct);
-
-    private static Task<AgentIncident?> LockIntentAsync(AppDbContext db, Guid intentId, CancellationToken ct) =>
-        db.AgentIncidents
-            .FromSqlInterpolated($"SELECT * FROM \"AgentIncidents\" WHERE \"Id\" = {intentId} FOR UPDATE SKIP LOCKED")
-            .AsNoTracking()
-            .SingleOrDefaultAsync(ct);
-
-    private static async Task<Guid> RecordPendingOnceAsync(AppDbContext db, AgentIncident intent, CancellationToken ct,
-        string? custodyIdentity = null)
+    private static async Task<Guid> RecordPendingOnceAsync(IRunnerSlotStore store, IUnitOfWork work, AgentIncident intent,
+        CancellationToken ct, string? custodyIdentity = null)
     {
         // Serialize producers of this obligation across sweeps and server instances. Keep the
         // original creation time for attention, and release the lock before any runner call.
-        await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
+        // A caller's open transaction is joined (its commit is the caller's), as before.
+        await using var transaction = await work.BeginAsync(ct);
         var lockKey = $"runner-slot-release:{intent.SessionId:D}:{custodyIdentity ?? intent.FailureReason}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
-        var candidates = db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent && i.SessionId == intent.SessionId);
-        var matches = custodyIdentity is null
-            ? candidates.Where(i => i.FailureReason == intent.FailureReason)
-            : candidates.Where(i => i.FailureReason != null
-                && (i.FailureReason.StartsWith(PendingPrefix + custodyIdentity)
-                    || i.FailureReason.StartsWith(ReconciledMarker + ":" + custodyIdentity)
-                    || i.FailureReason.StartsWith(ClosedPrefix + custodyIdentity)));
-        var existing = await matches
-            .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
+        await store.LockObligationAsync(lockKey, ct);
+        var existing = await store.FindObligationAsync(intent.SessionId, intent.FailureReason, custodyIdentity, ct);
         if (existing is null)
-            db.AgentIncidents.Add(intent);
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+            store.AddIncident(intent);
+        await work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         return existing ?? intent.Id;
     }
 
@@ -480,10 +422,10 @@ public static partial class RunnerSlotService
     }
 
     private static async Task AuditAsync(
-        AppDbContext db, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var session = await db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindSessionAsync(sessionId, ct);
         if (session is not null
             && session.Status is SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping)
@@ -496,14 +438,11 @@ public static partial class RunnerSlotService
         }
 
         var key = sessionId.ToString("D");
-        var agentId = await db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId == key)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
+        var agentId = await store.FindPointerAgentIdAsync(key, ct);
         var message = $"Runner '{runnerId}' slot {sessionId:D} force-released: {reason}";
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = agentId,
@@ -516,9 +455,9 @@ public static partial class RunnerSlotService
     }
 
     private static async Task<Dictionary<Guid, DesktopRow>> LoadDesktopAsync(
-        AppDbContext db, Guid[] ids, CancellationToken ct)
+        IRunnerSlotStore store, Guid[] ids, CancellationToken ct)
     {
-        var joined = await SeatDesktopJoin.LoadAsync(db, ids, ct);
+        var joined = await store.LoadDesktopAsync(ids, ct);
         var rows = new Dictionary<Guid, DesktopRow>(ids.Length);
         foreach (var id in ids)
         {

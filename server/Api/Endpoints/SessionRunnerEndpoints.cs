@@ -302,7 +302,7 @@ public static class SessionRunnerEndpoints
             PhoneHomeRunnerDirectory directory,
             [FromServices] AppDbContext db,
             CancellationToken ct) =>
-            Results.Ok(await RunnerSlotService.ListAsync(directory, db, runnerId, ct)))
+            Results.Ok(await RunnerSlotService.ListAsync(directory, new RunnerSlotStore(db), runnerId, ct)))
             .WithTags("SessionRunners");
 
         const string releaseIntentsPath = "/api/session-runners/slots/release-intents";
@@ -313,7 +313,8 @@ public static class SessionRunnerEndpoints
             OperatorCredential.Require(http, settings.Value, "Listing pending release intents requires the operator token.");
             if (limit is < 1 or > 200)
                 throw new ValidationException("limit", "Give a page limit between 1 and 200.");
-            return Results.Ok(await RunnerSlotService.ListPendingIntentsAsync(db, runnerId, sessionId, after, limit ?? 100, ct));
+            return Results.Ok(await RunnerSlotService.ListPendingIntentsAsync(
+                new RunnerSlotStore(db), runnerId, sessionId, after, limit ?? 100, ct));
         }).WithTags("SessionRunners");
 
         const string releaseIntentPath = releaseIntentsPath + "/{intentId:guid}";
@@ -322,7 +323,7 @@ public static class SessionRunnerEndpoints
             [FromServices] AppDbContext db, CancellationToken ct) =>
         {
             OperatorCredential.Require(http, settings.Value, "Reading release intent history requires the operator token.");
-            return Results.Ok(await RunnerSlotService.GetIntentAsync(db, intentId, ct));
+            return Results.Ok(await RunnerSlotService.GetIntentAsync(new RunnerSlotStore(db), intentId, ct));
         }).WithTags("SessionRunners");
 
         app.MapPost(releaseIntentPath + "/close", async (
@@ -340,7 +341,7 @@ public static class SessionRunnerEndpoints
             if (evidence.Length is < 1 or > 2000 || evidence.Contains('\0')
                 || evidence.Contains(presented, StringComparison.OrdinalIgnoreCase))
                 throw new ValidationException("evidence", "Give 1 to 2000 characters of closure evidence that holds no credential.");
-            return Results.Ok(await RunnerSlotService.CloseIntentAsync(db, intentId, requester, evidence, clock, ct));
+            return Results.Ok(await RunnerSlotService.CloseIntentAsync(new RunnerSlotStore(db), intentId, requester, evidence, clock, ct));
         }).WithTags("SessionRunners");
 
         app.MapPost("/api/session-runners/{runnerId}/slots/{sessionId:guid}/release", async (
@@ -354,9 +355,11 @@ public static class SessionRunnerEndpoints
             CancellationToken ct) =>
         {
             RequireOperator(http, settings.Value);
+            var store = new RunnerSlotStore(db);
+            var work = new EfUnitOfWork(db);
             return await ReleaseOrReconcileAsync(
-                intents => RunnerSlotService.ReleaseAsync(directory, db, runnerId, sessionId, body.Reason, ct, intents),
-                directory, db, ct);
+                intents => RunnerSlotService.ReleaseAsync(directory, store, work, runnerId, sessionId, body.Reason, ct, intents),
+                directory, store, work, ct);
         }).WithTags("SessionRunners");
 
         app.MapPost("/api/session-runners/{runnerId}/slots/release-orphans", async (
@@ -371,9 +374,9 @@ public static class SessionRunnerEndpoints
         {
             RequireOperator(http, settings.Value);
             return await ReleaseOrReconcileAsync(
-                intents => RunnerSlotService.ReleaseOrphansAsync(directory, db, runnerId, body.Reason, ct, intents,
+                _ => RunnerSlotService.ReleaseOrphansAsync(runnerId, body.Reason, ct,
                     services.GetService<TerminalRunnerSeatReleaseService>()),
-                directory, db, ct);
+                directory, new RunnerSlotStore(db), new EfUnitOfWork(db), ct);
         }).WithTags("SessionRunners");
 
         app.MapGet("/api/session-runners/{runnerId}/provider-auth/{provider}", async (
@@ -609,7 +612,8 @@ public static class SessionRunnerEndpoints
     private static async Task<IResult> ReleaseOrReconcileAsync(
         Func<ICollection<Guid>, Task<RunnerSlotReleaseDto>> release,
         PhoneHomeRunnerDirectory directory,
-        AppDbContext db,
+        IRunnerSlotStore store,
+        IUnitOfWork work,
         CancellationToken ct)
     {
         var intents = new List<Guid>();
@@ -623,9 +627,9 @@ public static class SessionRunnerEndpoints
             failed = ex;
         }
 
-        db.ChangeTracker.Clear();
-        await RunnerSlotService.ReconcilePendingReleasesAsync(directory, db, ct);
-        var outcomes = await RunnerSlotService.IntentOutcomesAsync(db, intents, ct);
+        work.Discard();
+        await RunnerSlotService.ReconcilePendingReleasesAsync(directory, store, work, ct);
+        var outcomes = await RunnerSlotService.IntentOutcomesAsync(store, intents, ct);
         if (outcomes.Count == 0 || outcomes.Count != intents.Count
             || outcomes.Any(outcome => outcome.Outcome != "released"))
             ExceptionDispatchInfo.Capture(failed!).Throw();

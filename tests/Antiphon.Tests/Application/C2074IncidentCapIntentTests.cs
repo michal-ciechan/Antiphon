@@ -40,7 +40,7 @@ public sealed class C2074IncidentCapIntentTests
         {
             // The real deferred-kill producer (CARD-0679 D-7), then aged below every noise row.
             kill = await RunnerSlotService.RecordDeferredKillAsync(
-                db, "server2", sessionId, now.AddHours(-4), "deferred kill after a failed remote launch", ct);
+                new RunnerSlotStore(db), new EfUnitOfWork(db), "server2", sessionId, now.AddHours(-4), "deferred kill after a failed remote launch", ct);
             await db.AgentIncidents.Where(i => i.Id == kill)
                 .ExecuteUpdateAsync(set => set.SetProperty(i => i.CreatedAt, now.AddHours(-3)), ct);
             direct = Intent(db, sessionId, "pending:server2", now.AddMinutes(-170));
@@ -127,7 +127,7 @@ public sealed class C2074IncidentCapIntentTests
 
         // The runner is offline. Repeated failed lookups leave one intent and its attention item.
         for (var pass = 0; pass < 2; pass++)
-            (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, db, ct)).ShouldBeEmpty();
+            (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), ct)).ShouldBeEmpty();
         (await db.AgentIncidents.CountAsync(ct)).ShouldBe(1);
         (await PruneAsync(schema.ConnectionString, new SupervisionSettings(), ct)).ShouldBe(0);
         var stuck = (await attention.GetAsync(ct)).Items.Single(i => i.Kind == AttentionKind.SessionStopStuck);
@@ -154,7 +154,7 @@ public sealed class C2074IncidentCapIntentTests
             return null;
         };
         await using var reconcileDb = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var reconcile = RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, reconcileDb, ct);
+        var reconcile = RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(reconcileDb), new EfUnitOfWork(reconcileDb), ct);
         try
         {
             // Both rows are in the running pass's snapshot. Hold its first kill until the API closes the second.
@@ -188,7 +188,7 @@ public sealed class C2074IncidentCapIntentTests
         terminal.ShouldContain(body.Evidence);
 
         (await reconcile).ShouldBe([controlSessionId]);
-        (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, db, ct)).ShouldBeEmpty();
+        (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), ct)).ShouldBeEmpty();
         peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1, "only the open control intent was retried");
         (await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == id, ct)).FailureReason.ShouldBe(terminal);
         (await PruneAsync(schema.ConnectionString, new SupervisionSettings(), ct)).ShouldBe(2);

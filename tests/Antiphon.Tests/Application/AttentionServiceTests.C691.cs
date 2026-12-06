@@ -355,7 +355,7 @@ public partial class AttentionServiceTests
         await using var w = await CensusWorld.CreateAsync(remote: true);
         w.Session.Status = SessionStatus.Failed;
         w.Directory.Unknown = true;
-        var intentId = await RunnerSlotService.RecordDeferredKillAsync(w.Db, "server2", w.Session.Id,
+        var intentId = await RunnerSlotService.RecordDeferredKillAsync(new RunnerSlotStore(w.Db), new EfUnitOfWork(w.Db), "server2", w.Session.Id,
             w.Session.StartedAt, "kill after transport loss", CancellationToken.None);
         var intent = await w.Db.AgentIncidents.SingleAsync(i => i.Id == intentId);
         intent.CreatedAt = w.Now.AddMinutes(-6);

@@ -905,7 +905,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             await RunnerSlotService.RecordDeferredKillAsync(
-                _db, runnerId, session.Id, acceptedGeneration,
+                new RunnerSlotStore(_db), new EfUnitOfWork(_db), runnerId, session.Id, acceptedGeneration,
                 $"failed launch after transport loss: {lost.Message}", CancellationToken.None);
         }
         catch (Exception recordEx)
@@ -972,7 +972,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             try
             {
                 await RunnerSlotService.RecordDeferredKillAsync(
-                    _db, session.RunnerId!, session.Id, generation,
+                    new RunnerSlotStore(_db), new EfUnitOfWork(_db), session.RunnerId!, session.Id, generation,
                     $"failed launch clean-up: {ex.Message}", CancellationToken.None);
             }
             catch (Exception recordEx)
@@ -2082,7 +2082,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (!string.IsNullOrWhiteSpace(session.RunnerId))
             {
                 await RunnerSlotService.RecordDeferredKillAsync(
-                    db, session.RunnerId, session.Id, SessionGeneration.Normalize(session.StartedAt),
+                    new RunnerSlotStore(db), new EfUnitOfWork(db), session.RunnerId, session.Id, SessionGeneration.Normalize(session.StartedAt),
                     $"settlement/operator kill after transport loss: {ex.Message}", CancellationToken.None);
             }
         }

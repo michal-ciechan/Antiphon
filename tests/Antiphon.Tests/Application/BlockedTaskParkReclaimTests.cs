@@ -1685,7 +1685,7 @@ public sealed partial class BlockedTaskParkReclaimTests
         app.MapGet("/api/session-runners/{runnerId}/slots", async (string runnerId, CancellationToken ct) =>
         {
             await using var db = f.Db();
-            return await RunnerSlotService.ListAsync(directory, db, runnerId, ct);
+            return await RunnerSlotService.ListAsync(directory, new RunnerSlotStore(db), runnerId, ct);
         });
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };

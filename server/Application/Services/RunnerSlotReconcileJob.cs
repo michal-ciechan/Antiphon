@@ -33,7 +33,7 @@ public sealed class RunnerSlotReconcileJob
     [AutomaticRetry(Attempts = 0)]
     public async Task<int> ExecuteAsync(CancellationToken cancellationToken)
     {
-        var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(_directory, _db, cancellationToken);
+        var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(_directory, new RunnerSlotStore(_db), new EfUnitOfWork(_db), cancellationToken);
         if (finished.Count > 0)
             _logger.LogInformation(
                 "Runner slot reconcile audited {Count} pending release(s): {SessionIds}",
@@ -53,6 +53,6 @@ public sealed class RunnerSlotReconcileJob
 
     [AutomaticRetry(Attempts = 0)]
     public async Task<int> ExecuteLocalCustodyAsync(CancellationToken cancellationToken) =>
-        (await RunnerSlotService.ReconcilePendingReleasesAsync(_directory, _db, cancellationToken,
+        (await RunnerSlotService.ReconcilePendingReleasesAsync(_directory, new RunnerSlotStore(_db), new EfUnitOfWork(_db), cancellationToken,
             localCustodyOnly: true)).Count;
 }

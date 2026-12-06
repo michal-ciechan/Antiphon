@@ -125,7 +125,7 @@ public sealed class VerificationCleanupPostgresTests
             clock.Advance(TimeSpan.FromMinutes(2));
             (await ReconcileAsync())
                 .ShouldBe([binding.Generation.SessionId], "reconciliation must finish the withheld release after the host exits");
-            (await RunnerSlotService.IntentOutcomesAsync(db, [intent.Id], default)).ShouldHaveSingleItem()
+            (await RunnerSlotService.IntentOutcomesAsync(new RunnerSlotStore(db), [intent.Id], default)).ShouldHaveSingleItem()
                 .Outcome.ShouldBe("released");
             clock.Advance(TimeSpan.FromMinutes(2));
             (await ReconcileAsync()).ShouldBeEmpty();
@@ -177,7 +177,7 @@ public sealed class VerificationCleanupPostgresTests
         async Task<IReadOnlyList<Guid>> ReconcileAsync()
         {
             await using var pass = world.Host.CreateContext();
-            return await RunnerSlotService.ReconcilePendingReleasesAsync(runner.Directory, pass, default, clock);
+            return await RunnerSlotService.ReconcilePendingReleasesAsync(runner.Directory, new RunnerSlotStore(pass), new EfUnitOfWork(pass), default, clock);
         }
 
         Task<List<AgentIncident>> IntentsAsync() => db.AgentIncidents.AsNoTracking()

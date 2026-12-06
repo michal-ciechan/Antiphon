@@ -146,10 +146,10 @@ public class RunnerSlotEndpointTests
         await using (var db = new AppDbContext(OptionsWith(schema.ConnectionString, new FailAuditSave())))
         {
             await Should.ThrowAsync<IOException>(() => RunnerSlotService.ReleaseAsync(
-                host.Directory, db, host.AllowedRunnerId, sessionId, "stuck after settlement", CancellationToken.None));
+                host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), host.AllowedRunnerId, sessionId, "stuck after settlement", CancellationToken.None));
             db.ChangeTracker.Clear();
             // The in-request reconcile fails the same way; the intent must survive it.
-            (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, db, CancellationToken.None))
+            (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), CancellationToken.None))
                 .ShouldBeEmpty();
         }
 
@@ -195,7 +195,7 @@ public class RunnerSlotEndpointTests
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
             await Should.ThrowAsync<ConflictException>(() => RunnerSlotService.ReleaseAsync(
-                host.Directory, db, host.AllowedRunnerId, refusedId, "refused", CancellationToken.None));
+                host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), host.AllowedRunnerId, refusedId, "refused", CancellationToken.None));
         }
 
         peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(1);
@@ -276,7 +276,7 @@ public class RunnerSlotEndpointTests
         await using (var scheduled = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
             var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(
-                host.Directory, scheduled, CancellationToken.None);
+                host.Directory, new RunnerSlotStore(scheduled), new EfUnitOfWork(scheduled), CancellationToken.None);
             finished.ShouldBe([goneId]);
         }
 
@@ -350,7 +350,7 @@ public class RunnerSlotEndpointTests
         await using (var db = new AppDbContext(OptionsWith(schema.ConnectionString, new FailAuditSave())))
         {
             await Should.ThrowAsync<IOException>(() => RunnerSlotService.ReleaseAsync(
-                host.Directory, db, host.AllowedRunnerId, sessionId, "stuck after settlement", CancellationToken.None));
+                host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), host.AllowedRunnerId, sessionId, "stuck after settlement", CancellationToken.None));
         }
 
         await using (var gap = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
@@ -362,7 +362,7 @@ public class RunnerSlotEndpointTests
         peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(1);
         await using var reconcile = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(
-            host.Directory, reconcile, CancellationToken.None);
+            host.Directory, new RunnerSlotStore(reconcile), new EfUnitOfWork(reconcile), CancellationToken.None);
         finished.ShouldBe([sessionId]);
         peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(1);
 
@@ -463,7 +463,7 @@ public class RunnerSlotEndpointTests
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
             var finished = await RunnerSlotService.ReconcilePendingReleasesAsync(
-                host.Directory, db, CancellationToken.None);
+                host.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db), CancellationToken.None);
             finished.ShouldBe([succeededId]);
         }
 

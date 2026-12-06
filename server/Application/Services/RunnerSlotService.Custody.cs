@@ -3,20 +3,18 @@ using System.Globalization;
 using System.Text.Json;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 public static partial class RunnerSlotService
 {
     internal const string CustodyHostStillPresent = "custody_host_still_present";
-    private const string CustodyReleaseMarker = "custody-release:";
-    private const string PendingCustodyReleasePrefix = PendingPrefix + CustodyReleaseMarker;
+    private const string CustodyReleaseMarker = RunnerSlotIntentMarkers.CustodyRelease;
+    private const string PendingCustodyReleasePrefix = RunnerSlotIntentMarkers.PendingCustodyRelease;
     private static readonly TimeSpan CustodyReleaseRetryInterval = TimeSpan.FromMinutes(2);
 
-    internal static Task<Guid> RecordCustodyReleaseAsync(AppDbContext db, string? runnerId,
+    internal static Task<Guid> RecordCustodyReleaseAsync(IRunnerSlotStore store, IUnitOfWork work, string? runnerId,
         VerificationExecutionBinding binding, DateTime now, CancellationToken ct)
     {
         var runner = RunnerRequestIntent.CanonicalRunnerId(runnerId) ?? PhoneHomeProtocol.LocalRunnerId;
@@ -28,21 +26,20 @@ public static partial class RunnerSlotService
         var intent = NewIntent(generation.SessionId, message, retry.Marker);
         intent.CreatedAt = now;
         // The identity stays in the terminal marker so a late copy of a refusal cannot reopen it.
-        return RecordPendingOnceAsync(db, intent, ct, retry.Identity);
+        return RecordPendingOnceAsync(store, work, intent, ct, retry.Identity);
     }
 
-    private static async Task<bool> RetryCustodyReleaseAsync(ISessionRunnerDirectory directory, AppDbContext db,
-        Guid intentId, Guid sessionId, TimeProvider clock, CancellationToken ct)
+    private static async Task<bool> RetryCustodyReleaseAsync(ISessionRunnerDirectory directory, IRunnerSlotStore store,
+        IUnitOfWork work, Guid intentId, Guid sessionId, TimeProvider clock, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var current = await LockIntentAsync(db, intentId, ct);
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        var current = await store.LockIntentAsync(intentId, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         if (current is null || current.Kind != AgentIncidentKind.RunnerSlotReleaseIntent || current.SessionId != sessionId
             || CustodyReleaseRetry.Parse(current.FailureReason) is not { } retry || retry.NotBefore > now)
             return false;
 
-        var execution = await db.VerificationExecutions.AsNoTracking().SingleOrDefaultAsync(e =>
-            e.Id == retry.ExecutionId && e.SessionId == sessionId && e.AcceptedStartedAt == retry.Generation, ct);
+        var execution = await store.FindExecutionAsync(retry.ExecutionId, sessionId, retry.Generation, ct);
         var binding = execution is null ? null : JsonSerializer.Deserialize<VerificationExecutionBinding>(execution.BindingJson);
         var finished = false;
         if (execution is not null && binding is { Backend: VerificationCustodyBackends.LinuxCgroup, CustodyContractVersion: 1 }
@@ -67,7 +64,7 @@ public static partial class RunnerSlotService
         var marker = finished
             ? ReconciledMarker + ":" + retry.Identity + retry.ExecutionId.ToString("D")
             : (retry with { NotBefore = now + CustodyReleaseRetryInterval }).Marker;
-        await MarkAsync(db, intentId, marker, ct);
+        await store.MarkPendingAsync(intentId, marker, ct);
         await transaction.CommitAsync(ct);
         return finished;
     }
@@ -113,8 +110,9 @@ public static partial class RunnerSlotService
     }
 }
 
-internal sealed class VerificationCustodyReleaseRecorder(AppDbContext db) : IVerificationCustodyReleaseRecorder
+/// <summary>CARD-1729 Phase 9: records through the scope's <see cref="IRunnerSlotStore"/> and <see cref="IUnitOfWork"/>.</summary>
+internal sealed class VerificationCustodyReleaseRecorder(IRunnerSlotStore store, IUnitOfWork work) : IVerificationCustodyReleaseRecorder
 {
     public Task RecordAsync(string? runnerId, VerificationExecutionBinding binding, DateTime now, CancellationToken ct) =>
-        RunnerSlotService.RecordCustodyReleaseAsync(db, runnerId, binding, now, ct);
+        RunnerSlotService.RecordCustodyReleaseAsync(store, work, runnerId, binding, now, ct);
 }

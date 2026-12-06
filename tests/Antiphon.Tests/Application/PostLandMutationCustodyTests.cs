@@ -813,6 +813,7 @@ internal sealed class PostLandMutationWorld : IAsyncDisposable
                 services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
                 services.AddScoped<IRowLocks, EfRowLocks>();
                 services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
+                services.AddScoped<IRunnerSlotStore, RunnerSlotStore>();
                 services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
                 services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 services.AddScoped<VerificationCleanupService>();

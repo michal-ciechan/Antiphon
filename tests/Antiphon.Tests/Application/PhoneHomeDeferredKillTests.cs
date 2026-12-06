@@ -56,7 +56,7 @@ public class PhoneHomeDeferredKillTests
         {
             await using var db = new AppDbContext(options);
             return await RunnerSlotService.RecordDeferredKillAsync(
-                db, runnerId, sessionId, startedAt, "runner did not confirm the stop", CancellationToken.None);
+                new RunnerSlotStore(db), new EfUnitOfWork(db), runnerId, sessionId, startedAt, "runner did not confirm the stop", CancellationToken.None);
         }
     }
 
@@ -178,7 +178,7 @@ public class PhoneHomeDeferredKillTests
             : null;
 
         await using (var scheduled = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-            await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, scheduled, CancellationToken.None);
+            await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(scheduled), new EfUnitOfWork(scheduled), CancellationToken.None);
 
         var kills = peer.Incoming
             .Where(f => f.Kind == PhoneHomeFrameKind.Request && f.Operation == PhoneHomeOperation.KillGeneration)
@@ -202,7 +202,7 @@ public class PhoneHomeDeferredKillTests
 
         // A second pass finds nothing pending and sends nothing more.
         await using (var again = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-            await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, again, CancellationToken.None);
+            await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(again), new EfUnitOfWork(again), CancellationToken.None);
         peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(2);
     }
 

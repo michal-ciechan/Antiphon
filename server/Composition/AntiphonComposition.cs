@@ -669,6 +669,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<VerificationExecutionService>();
         builder.Services.AddScoped<IVerificationExecutionStore, VerificationExecutionStore>();
         builder.Services.AddScoped<IVerificationCleanupStore, VerificationCleanupStore>();
+        builder.Services.AddScoped<IRunnerSlotStore, RunnerSlotStore>();
         builder.Services.AddScoped<IVerificationCustodyReleaseRecorder, VerificationCustodyReleaseRecorder>();
         builder.Services.AddScoped<VerificationCleanupService>();
         builder.Services.AddScoped<AgentTaskPipelineStatusService>();

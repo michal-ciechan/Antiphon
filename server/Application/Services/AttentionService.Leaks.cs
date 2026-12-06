@@ -164,7 +164,7 @@ public sealed partial class AttentionService
         var cutoff = now.AddMinutes(-5);
         // A pre-fix outage can leave many pending rows for one session. Keep the feed bounded
         // per session, with the complete inventory available through the operator route.
-        var pending = await RunnerSlotService.PendingIntents(_db)
+        var pending = await Infrastructure.Data.RunnerSlotStore.PendingIntents(_db)
             .Where(i => i.SessionId != null && i.CreatedAt < cutoff)
             .GroupBy(i => i.SessionId!.Value)
             .Select(g => new
