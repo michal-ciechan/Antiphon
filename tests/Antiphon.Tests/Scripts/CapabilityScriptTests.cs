@@ -440,37 +440,50 @@ public sealed class CapabilityScriptTests
     [Test]
     [Arguments("active")]
     [Arguments("future")]
+    [Arguments("future-without-date")]
+    [Arguments("future-post-with-get-date")]
+    [Arguments("future-get-with-post-date")]
     [Arguments("past")]
     [Arguments("before-creation")]
-    public void Revoke_requires_a_plausible_revocation_timestamp(string state)
+    [Arguments("previously-revoked-now-active")]
+    public async Task Revoke_requires_a_plausible_revocation_timestamp(string state)
     {
         using var fixture = new AdminCliFixture();
-        var grant = Metadata("script-cap", fixture.Root);
-        var response = JsonNode.Parse(grant)!.AsObject();
-        response["createdAt"] = "2026-09-02T00:00:00Z";
-        response["revokedAt"] = state switch
+        var serverNow = new DateTimeOffset(2026, 9, 3, 0, 0, 0, TimeSpan.Zero);
+        var grant = JsonNode.Parse(Metadata("script-cap", fixture.Root))!.AsObject();
+        grant["createdAt"] = serverNow.AddDays(-1);
+        var active = grant.ToJsonString();
+        var revoked = Receipt(serverNow);
+        var future = Receipt(new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero));
+        var beyondTolerance = Receipt(serverNow.AddMinutes(5).AddSeconds(1));
+        var (post, persisted, postDate, getDate) = state switch
         {
-            "future" => "9999-12-31T00:00:00Z",
-            "past" => "0001-01-01T00:00:00Z",
-            "before-creation" => "2026-09-01T00:00:00Z",
-            _ => null,
+            "active" => (active, revoked, (DateTimeOffset?)serverNow, (DateTimeOffset?)serverNow),
+            "future" => (future, future, serverNow, serverNow),
+            "future-without-date" => (future, future, null, null),
+            "future-post-with-get-date" => (beyondTolerance, revoked, null, serverNow),
+            "future-get-with-post-date" => (revoked, beyondTolerance, serverNow, null),
+            "past" => (Receipt(DateTimeOffset.MinValue), revoked, serverNow, serverNow),
+            "before-creation" => (Receipt(serverNow.AddDays(-2)), revoked, serverNow, serverNow),
+            "previously-revoked-now-active" => (revoked, active, serverNow, serverNow),
+            _ => throw new ArgumentOutOfRangeException(nameof(state)),
         };
-        var receipt = response.ToJsonString();
-        var posted = false;
-        var http = new RecordingOperatorHttp(call =>
-        {
-            if (call.Method == "POST")
-            {
-                posted = true;
-                return new(200, receipt);
-            }
-            return new(200, posted && state is ("past" or "before-creation") ? receipt : grant);
-        });
-        var run = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
+        var initial = state == "previously-revoked-now-active" ? revoked : active;
+        using var origin = LoopbackHttpStub.Start((Collection, "[" + initial + "]"),
+            ($"/{Id}/revoke", new LoopbackHttpStub.Response(200, post) { Date = postDate }),
+            ($"/{Id}", new LoopbackHttpStub.Response(200, persisted) { Date = getDate }));
+        var run = await fixture.RunAsync(origin, "revoke", "--name", "script-cap");
 
         fixture.AssertSafeOutput(run);
         AssertRevokeUnconfirmed(run);
-        http.Calls.Select(call => call.Method).ShouldBe(["GET", "POST", "GET"]);
+        AssertRevokeRequests(origin, fixture);
+
+        string Receipt(DateTimeOffset revokedAt)
+        {
+            var response = grant.DeepClone().AsObject();
+            response["revokedAt"] = revokedAt;
+            return response.ToJsonString();
+        }
     }
 
     [Test]
@@ -532,8 +545,9 @@ public sealed class CapabilityScriptTests
 
     [Test]
     [Arguments(-10, false)]
+    [Arguments(-10, true)]
     [Arguments(10, true)]
-    public void Revoke_confirmation_uses_persisted_state_with_clock_skew(int clientMinutesAhead, bool persistedRevocation)
+    public async Task Revoke_confirmation_uses_persisted_state_with_clock_skew(int clientMinutesAhead, bool persistedRevocation)
     {
         using var fixture = new AdminCliFixture();
         const string name = "script-cap";
@@ -542,19 +556,12 @@ public sealed class CapabilityScriptTests
         var active = JsonNode.Parse(Metadata(name, fixture.Root))!.AsObject();
         active["createdAt"] = serverNow.AddDays(-2);
         var receipt = active.DeepClone().AsObject();
-        receipt["revokedAt"] = persistedRevocation ? serverNow : serverNow.AddMinutes(-10);
-        var posted = false;
-        var http = new RecordingOperatorHttp(call =>
-        {
-            if (call.Method == "POST")
-            {
-                posted = true;
-                return new(200, receipt.ToJsonString());
-            }
-            return new(200, (posted && persistedRevocation ? receipt : active).ToJsonString());
-        });
+        receipt["revokedAt"] = serverNow;
+        using var origin = LoopbackHttpStub.Start((Collection, "[" + active.ToJsonString() + "]"),
+            ($"/{Id}/revoke", new LoopbackHttpStub.Response(200, receipt.ToJsonString()) { Date = serverNow }),
+            ($"/{Id}", new LoopbackHttpStub.Response(200, (persistedRevocation ? receipt : active).ToJsonString()) { Date = serverNow }));
 
-        var result = Run(http, fixture.Store, fixture.OperatorPath, null, "revoke", "--id", Id);
+        var result = await fixture.RunAsync(origin, "revoke", "--name", name);
 
         fixture.AssertSafeOutput(result);
         result.Exit.ShouldBe(persistedRevocation ? 0 : 1, "the persisted grant state decides confirmation despite clock skew");
@@ -567,10 +574,7 @@ public sealed class CapabilityScriptTests
         {
             AssertRevokeUnconfirmed(result);
         }
-        http.Calls.Select(call => (call.Method, call.Path)).ShouldBe([
-            ("GET", Collection + "/" + Id), ("POST", Collection + "/" + Id + "/revoke"), ("GET", Collection + "/" + Id),
-        ]);
-        http.Calls[2].Headers.ShouldBeEmpty();
+        AssertRevokeRequests(origin, fixture);
     }
 
     [Test]
@@ -881,6 +885,15 @@ public sealed class CapabilityScriptTests
         result.Exit.ShouldBe(1, "the CLI must refuse to confirm an unproven revocation");
         result.Output.ShouldBeEmpty();
         result.Error.Trim().ShouldBe("Could not confirm the revoke. The grant may still be active. Check the grant with capability list before retrying.");
+    }
+
+    private static void AssertRevokeRequests(LoopbackHttpStub origin, AdminCliFixture fixture)
+    {
+        var requests = origin.RequestHeaders;
+        requests.Count.ShouldBe(3);
+        AssertRequest(requests[0], "GET " + Collection, null);
+        AssertRequest(requests[1], $"POST {Collection}/{Id}/revoke", fixture.OperatorToken);
+        AssertRequest(requests[2], $"GET {Collection}/{Id}", null);
     }
 
     private static string ActiveGrant(string name, string root) => "[" + Metadata(name, root) + "]";
