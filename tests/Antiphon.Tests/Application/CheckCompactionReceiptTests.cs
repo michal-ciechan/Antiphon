@@ -746,7 +746,7 @@ public class CheckCompactionReceiptTests
     {
         await using var db = NewDb(connectionString);
         await new CheckCompactionContinuationService(
-            db, TimeProvider.System, Options.Create(new DelegationSettings()),
+            new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), TimeProvider.System, Options.Create(new DelegationSettings()),
             new CheckCompactionContinuationGate(),
             NullLogger<CheckCompactionContinuationService>.Instance).SweepAsync(CancellationToken.None);
     }

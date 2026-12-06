@@ -70,7 +70,7 @@ public class CheckCompactionRecoveryFlowTests
 
             var runner = new FakeSessionRunnerClient();
             await new CheckCompactionContinuationService(
-                db, new FixedClock(now), Options.Create(new DelegationSettings()),
+                new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new FixedClock(now), Options.Create(new DelegationSettings()),
                 new CheckCompactionContinuationGate(),
                 NullLogger<CheckCompactionContinuationService>.Instance,
                 runner).SweepAsync(CancellationToken.None);

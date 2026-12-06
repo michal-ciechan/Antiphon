@@ -146,7 +146,7 @@ public class CheckCompactionCrashTests
         builder.AddInterceptors(new ThrowOnAwaitingCheck());
         await using var dbFault = new AppDbContext(builder.Options);
         var service = new CheckCompactionContinuationService(
-            dbFault, TimeProvider.System,
+            new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(dbFault), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(dbFault), TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings()),
             new CheckCompactionContinuationGate(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<CheckCompactionContinuationService>.Instance);
@@ -312,7 +312,7 @@ public class CheckCompactionCrashTests
         var creates = new List<Guid>();
         var resume = new LaunchAfterCommitResume(seat.SessionId, seat.Accepted, schema.ConnectionString, creates);
         var service = new CheckCompactionContinuationService(
-            dbFault, TimeProvider.System,
+            new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(dbFault), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(dbFault), TimeProvider.System,
             Microsoft.Extensions.Options.Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings()),
             new CheckCompactionContinuationGate(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<CheckCompactionContinuationService>.Instance,

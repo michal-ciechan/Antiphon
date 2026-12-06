@@ -362,7 +362,7 @@ public class CheckCompactionAutomaticRestartTests
     {
         var clock = new FixedClock(now);
         return new CheckCompactionContinuationService(
-            db, clock, Options.Create(new DelegationSettings()),
+            new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), clock, Options.Create(new DelegationSettings()),
             new CheckCompactionContinuationGate(),
             NullLogger<CheckCompactionContinuationService>.Instance,
             runner, resume,

@@ -675,7 +675,7 @@ public sealed partial class TaskSupervisionReceiptTests
                 }
                 else
                 {
-                    var service = new CheckCompactionContinuationService(db, h.Clock, Options.Create(new DelegationSettings()),
+                    var service = new CheckCompactionContinuationService(new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), h.Clock, Options.Create(new DelegationSettings()),
                         new CheckCompactionContinuationGate(), NullLogger<CheckCompactionContinuationService>.Instance);
                     await InvokeAsync(service, "FailOccupantAsync", task,
                         AgentTaskFailureCode.CompactionRecoveryRetiredGeneration, "writer witness", CancellationToken.None);

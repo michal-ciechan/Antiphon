@@ -909,6 +909,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<CheckCompactionContinuationGate>();
         builder.Services.AddScoped<CheckCompactionBoundary>();
         builder.Services.AddScoped<ICompactionContinuationResume>(sp => sp.GetRequiredService<AgentControlService>());
+        builder.Services.AddScoped<ICheckCompactionContinuationStore, CheckCompactionContinuationStore>();
         builder.Services.AddScoped<CheckCompactionContinuationService>();
         builder.Services.AddScoped<ILegacyCheckNotePublicationStore, LegacyCheckNotePublicationStore>();
         builder.Services.AddScoped<LegacyCheckNotePublicationService>();

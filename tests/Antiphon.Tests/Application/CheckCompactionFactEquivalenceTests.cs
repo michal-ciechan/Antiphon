@@ -19,8 +19,11 @@ public class CheckCompactionFactEquivalenceTests
     public async Task Fact_load_does_not_token_scan_every_check_id()
     {
         var root = RepoRoot();
+        // CARD-1729 Phase 9: the fact-load queries moved into the service's store; the witness reads both.
         var service = await File.ReadAllTextAsync(Path.Combine(
-            root, "server", "Application", "Services", "CheckCompactionContinuationService.cs"));
+            root, "server", "Application", "Services", "CheckCompactionContinuationService.cs"))
+            + await File.ReadAllTextAsync(Path.Combine(
+                root, "server", "Infrastructure", "Data", "CheckCompactionContinuationStore.cs"));
         var facts = await File.ReadAllTextAsync(Path.Combine(
             root, "server", "Application", "Services", "CompactionTranscriptFacts.cs"));
         var source = service + facts;

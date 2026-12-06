@@ -174,7 +174,7 @@ public partial class CheckNoteDeliveryHandoffTests
 
     private static CheckCompactionContinuationService CompactionService(
         AppDbContext db, FakeSessionRunnerClient runner, ICompactionContinuationResume resume) =>
-        new(db, TimeProvider.System,
+        new(new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), TimeProvider.System,
             Options.Create(new DelegationSettings { CheckInterpreterEnabled = true }),
             new CheckCompactionContinuationGate(),
             NullLogger<CheckCompactionContinuationService>.Instance,

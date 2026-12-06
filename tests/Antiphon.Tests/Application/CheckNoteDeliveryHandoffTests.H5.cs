@@ -419,7 +419,7 @@ public partial class CheckNoteDeliveryHandoffTests
             await mutate(publication, db);
         await db.SaveChangesAsync();
         var service = new CheckCompactionContinuationService(
-            db, TimeProvider.System, Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings()),
+            new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), TimeProvider.System, Options.Create(new Antiphon.Server.Application.Settings.DelegationSettings()),
             new CheckCompactionContinuationGate(), NullLogger<CheckCompactionContinuationService>.Instance);
         await service.SweepAsync(CancellationToken.None);
         var episode = await db.CheckCompactionRecoveries.SingleAsync(r => r.Id == episodeId);
