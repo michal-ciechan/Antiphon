@@ -126,6 +126,16 @@ public sealed class ReviewRun
     /// </summary>
     public string? StartedBy { get; set; }
 
+    /// <summary>GitHub #160: SHA-256 of the effective review policy this run was created under (see <see cref="EffectivePolicy"/>).</summary>
+    public string? PolicyHash { get; set; }
+
+    /// <summary>
+    /// GitHub #160: the effective review policy resolved at intake (jsonb): the merged tree, every value with its source layer
+    /// (default, instance, org, team, graph, repo, run), the layers and revisions considered, and warnings. A run whose stamp
+    /// applied a layer above the instance reads this policy for its whole life; null for runs before GitHub #160.
+    /// </summary>
+    public string? EffectivePolicy { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 

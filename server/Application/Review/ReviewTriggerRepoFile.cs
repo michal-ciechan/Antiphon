@@ -6,8 +6,15 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
+using JsonObjectNode = System.Text.Json.Nodes.JsonObject;
 
 namespace Antiphon.Server.Application.Review;
+
+/// <summary>GitHub #160: the policy sections of <c>.antiphon/review/policy.yaml</c>; <see cref="Problem"/> when unreadable.</summary>
+public sealed record ReviewPolicyRepoFile(JsonObjectNode? Policy, IReadOnlyList<ReviewPolicyRepoPath> Paths, string? Problem);
+
+/// <summary>GitHub #160: a <c>policyPaths</c> entry: its layer applies when a changed file matches one of <see cref="Match"/>.</summary>
+public sealed record ReviewPolicyRepoPath(IReadOnlyList<string> Match, JsonObjectNode Policy);
 
 internal static class ReviewTriggerRepoFile
 {
@@ -78,6 +85,51 @@ internal static class ReviewTriggerRepoFile
         catch (Exception ex) when (ex is YamlException or FormatException)
         {
             return new(now, head, sha, prior?.Triggers, ex.Message, warnings, prior?.AppliedFileSha);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #160: the policy sections of the same file. <c>policy:</c> is a policy layer in the shape of
+    /// <c>Review:Policy</c> (camelCase keys, as the API takes them); <c>policyPaths:</c> lists
+    /// <c>{ match: [globs], policy: {...} }</c> entries, each applied after <c>policy:</c> when a changed file matches one
+    /// of its globs. A file that cannot be read as such gives <see cref="ReviewPolicyRepoFile.Problem"/> and no layer.
+    /// </summary>
+    public static ReviewPolicyRepoFile ParsePolicy(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return new(null, [], null);
+        try
+        {
+            var docs = SafeYaml.Load(content, maxDepth: 32, maxNodes: 10_000).Documents;
+            if (docs.Count == 0 || docs.Count == 1 && docs[0].RootNode is YamlScalarNode { Value: null or "" })
+                return new(null, [], null);
+            if (docs.Count != 1 || docs[0].RootNode is not YamlMappingNode root)
+                throw new FormatException("The policy must be one YAML mapping.");
+            JsonObjectNode? policy = null;
+            if (root.Children.TryGetValue(new YamlScalarNode("policy"), out var section))
+                policy = ReviewPolicyLayering.FromYaml(section) as JsonObjectNode ?? throw new FormatException("The policy section must be a YAML mapping.");
+            var paths = new List<ReviewPolicyRepoPath>();
+            if (root.Children.TryGetValue(new YamlScalarNode("policyPaths"), out var entries))
+            {
+                if (entries is not YamlSequenceNode sequence)
+                    throw new FormatException("policyPaths must be a list of { match, policy } entries.");
+                foreach (var entry in sequence.Children)
+                {
+                    if (entry is not YamlMappingNode mapping
+                        || !mapping.Children.TryGetValue(new YamlScalarNode("match"), out var match)
+                        || !mapping.Children.TryGetValue(new YamlScalarNode("policy"), out var entryPolicy)
+                        || mapping.Children.Count != 2)
+                        throw new FormatException("Each policyPaths entry needs exactly match (globs) and policy (a mapping).");
+                    string[] globs = match is YamlScalarNode single ? [Scalar(single)] : List(match);
+                    paths.Add(new(globs, ReviewPolicyLayering.FromYaml(entryPolicy) as JsonObjectNode
+                        ?? throw new FormatException("A policyPaths policy must be a YAML mapping.")));
+                }
+            }
+            return new(policy, paths, null);
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            return new(null, [], ex.Message);
         }
     }
 

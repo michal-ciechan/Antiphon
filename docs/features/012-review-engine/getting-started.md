@@ -1723,6 +1723,67 @@ values:
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or
   `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
 
+### Policy layers: team, workflow graph, repo file and run (GitHub #160)
+
+The review policy is also data in layers, merged in this order (later wins, per key): built-in
+defaults, the instance settings above (with their `Repos` entry), an **org** layer (the repo owner),
+a **team** layer (the repo's layer team, as for trigger rules), **graph** layers (the workflow name,
+then the workflow revision id), the **repo file** `.antiphon/review/policy.yaml` read at the base SHA
+(its `policy:` section, then each `policyPaths:` entry whose globs match a changed file), and the
+run's own `policyOverrides` (`POST /api/review-runs`, dry runs and eval starts). Org, team and graph
+layers live in the database with revisions (`/api/review-policy/layers`); each write is the next
+revision with who, when and why, and the next run uses it without a restart. Instance settings stay
+restart-bound.
+
+Every layer has the shape of `Review:Policy` in camelCase JSON (YAML in the repo file):
+
+```yaml
+# .antiphon/review/policy.yaml (the triggers: section is read as before)
+policy:
+  post:
+    - round: 1            # merges into round 1 only; rounds 2 and 3 keep their bars
+      minConfidence: 0.6
+  approval:
+    blockAtLeast: major
+policyPaths:
+  - match: ["services/payments/**"]
+    policy:
+      humanRequiredCategories: { $merge: [payments] }
+```
+
+- **Merge by key.** Objects merge per property. `post` rows merge by `round`, `simpleChange` rules by
+  `id`, `shippedSources` by `sourceRepo` (and any list whose rows all carry `id`); other lists
+  replace. A list says otherwise with `{ $replace: [...] }`, `{ $merge: [...] }` (a union for plain
+  lists) or `{ $mode: replace, items: [...] }`; a keyed row with `$delete: true` is dropped. The
+  instance layer keeps the binder's behaviour (a configured `Post` replaces the default rounds) unless
+  `Review:Policy:MergeLists` is true, which merges it by round too.
+- **Stamped on the run.** Intake stamps the effective policy, its SHA-256 and every value's source
+  layer on the run; `GET /api/review-runs/{id}/policy` and the run page's Policy tab show them, and
+  `POST /api/review-policy/preview` shows them for a repo, team and graph before running. A run with
+  any layer above the instance reads its stamp for its whole life; a run without one reads the
+  instance policy exactly as before. `credentialProfile` is not layered (GitHub #157 chooses it), and a
+  layer can make a run a dry run (`dryRun`, `shadowUntil`) but never a dry run live.
+- **Guard rails.** `Review:Policy:Guards` bounds every layer above the instance. Each entry has a
+  `Path` (`post[*].minConfidence`, `approval`, `humanRequiredCategories`) and `Locked`, `Min`, `Max`,
+  `RaiseOnly` (a larger number, false to true, or only items added) or `LowerOnly`. An API write or
+  run override outside a guard is a 400 naming the path and guard; a stored layer or repo file that
+  breaks one is left out of the run with a warning on its policy. Lowering an approval or human gate
+  (fewer human-required categories or size buckets, a higher threshold, an approval bar, simple-change
+  rules, gates off) in run overrides or a team member's team layer needs a review policy
+  administrator (instance-wide access, on `Review:WorkflowEditors` when set).
+
+```json
+"Review": {
+  "Policy": {
+    "Guards": [
+      { "Path": "post[*].minConfidence", "Min": 0.4 },
+      { "Path": "humanRequiredCategories", "RaiseOnly": true },
+      { "Path": "approval", "Locked": true }
+    ]
+  }
+}
+```
+
 ### Publishing dry runs (GitHub #145)
 
 A dry run (`dryRun: true`, or `Review:Policy:DryRun` for a repo) holds every write it would have made

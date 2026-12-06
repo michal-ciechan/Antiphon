@@ -8830,6 +8830,84 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewPackLedgerEntries", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPolicyLayer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PolicyJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Scope", "Key")
+                        .IsUnique();
+
+                    b.ToTable("ReviewPolicyLayers", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPolicyLayerRevision", b =>
+                {
+                    b.Property<Guid>("LayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PolicyJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("LayerId", "Revision");
+
+                    b.ToTable("ReviewPolicyLayerRevisions", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPollingCommandClaim", b =>
                 {
                     b.Property<string>("RepositoryKey")
@@ -8921,6 +8999,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("EffectivePolicy")
+                        .HasColumnType("jsonb");
+
                     b.Property<int?>("GitHubPrNumber")
                         .HasColumnType("integer");
 
@@ -8936,6 +9017,10 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<Guid?>("PendingWorkflowRevisionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PolicyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<int>("Round")
                         .HasColumnType("integer");
@@ -14183,6 +14268,15 @@ namespace Antiphon.Server.Migrations
                     b.HasOne("Antiphon.Server.Domain.Entities.ReviewRun", null)
                         .WithMany()
                         .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPolicyLayerRevision", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.ReviewPolicyLayer", null)
+                        .WithMany()
+                        .HasForeignKey("LayerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

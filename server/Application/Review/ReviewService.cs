@@ -47,9 +47,23 @@ public sealed class ReviewService(
     ReviewTriggerSnapshot? triggerSnapshot = null,
     IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
     ReviewCredentialKeys? credentialKeys = null,
-    IReviewStoredCredentialStore? storedCredentials = null)
+    IReviewStoredCredentialStore? storedCredentials = null,
+    ReviewPolicyResolver? policyResolver = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
+
+    private readonly Dictionary<Guid, ReviewPolicySettings?> _runPolicies = [];
+
+    /// <summary>
+    /// GitHub #160: the policy a run reads: its stamped layered policy when a layer above the instance applied at intake, else
+    /// the instance policy (exactly as before).
+    /// </summary>
+    private ReviewPolicySettings PolicyFor(ReviewRun run)
+    {
+        if (!_runPolicies.TryGetValue(run.Id, out var layered))
+            _runPolicies[run.Id] = layered = ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy);
+        return layered ?? policy.Value;
+    }
 
     // CARD-1729 Phase 9: scoped reads go through the review store over this service's context, so a
     // tracked read and the SaveChanges after it share one unit of work.
@@ -233,6 +247,27 @@ public sealed class ReviewService(
             OpenedByLogin = local ? viewer.Login : pr.AuthorLogin,
             CreatedAt = now,
         };
+        // GitHub #160: the layered review policy (org, team, workflow graph, the repo file at the base SHA, run overrides) resolved
+        // now and stamped on the run. A refused override stops intake here: 400, or 403 for a gate lowered without permission.
+        ReviewResolvedPolicy? resolvedPolicy = null;
+        if (policyResolver is not null)
+        {
+            resolvedPolicy = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, pr.Repository?.Key,
+                request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
+                workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer)), ct);
+            // A layer can make the run dry (never live when the request or the instance made it dry); a dry run is never the PR's open run.
+            if (!dryRun && resolvedPolicy.Layered && ReviewPolicyLayering.ToSettings(resolvedPolicy.Policy).IsDryRunAt(now))
+            {
+                dryRun = true;
+                openKey = null;
+                openNumber = null;
+            }
+        }
+        else if (request.PolicyOverrides is { Count: > 0 })
+        {
+            throw new BadRequestException("Policy overrides are not available on this server.", "review_policy_rejected");
+        }
+
         var run = new ReviewRun
         {
             Id = Guid.NewGuid(),
@@ -256,6 +291,8 @@ public sealed class ReviewService(
             ModelCache = modelCache,
             CredentialProfile = credentialProfile,
             StartedBy = startedBy,
+            PolicyHash = resolvedPolicy?.Hash,
+            EffectivePolicy = resolvedPolicy is null ? null : ReviewPolicyLayering.StampOf(resolvedPolicy),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -484,7 +521,7 @@ public sealed class ReviewService(
                 triggerSnapshot?.TrackingChanged();
                 ReportSync();
                 onChange?.Invoke(pr);
-                if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
+                if (!run.DryRun && PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FinishComment)
                     await FinishCommentAsync(run, finished, ct);
             }
             await PublishAsync(id, ct);
@@ -1183,7 +1220,7 @@ public sealed class ReviewService(
             }
             catch (CodeHostException ex)
             {
-                if (policy.Value.ForRepo(run.Subject.Repo).Policy.StatusesRequired)
+                if (PolicyFor(run).ForRepo(run.Subject.Repo).Policy.StatusesRequired)
                     throw CodeHostRouter.ToHttp(ex);
                 logger?.LogInformation("Review run {RunId}: the recorded {Context} status was not posted on promotion: {Reason}", id, status.Context, ex.Message);
             }
@@ -1547,7 +1584,7 @@ public sealed class ReviewService(
     private async Task<FixVerifyReport?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
         CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
     {
-        var settings = policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify;
+        var settings = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify;
         var extension = extensions is null || string.IsNullOrWhiteSpace(settings.Extension) ? null : settings.Extension;
         if (!settings.Enabled || (decisions is null && extension is null) || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
             return null;
@@ -1618,7 +1655,7 @@ public sealed class ReviewService(
         {
             report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), ReadAsync, now,
                 e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest,
-                trustAuthor: policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
+                trustAuthor: PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
         }
         catch (CodeHostException ex)
         {
@@ -1648,14 +1685,14 @@ public sealed class ReviewService(
         // GitHub #66: a verdict on each open thread another reviewer opened.
         if (threadVerdicts)
         {
-            var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, finalHead, policy.Value.ForRepo(run.Subject.Repo).Policy, decisions, ReadAsync,
+            var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, finalHead, PolicyFor(run).ForRepo(run.Subject.Repo).Policy, decisions, ReadAsync,
                 now, e => db.ReviewFindingEvents.Add(e), ct);
             report = report with { Verdicts = report.Verdicts.Concat(verdicts).ToList() };
         }
 
         // GitHub #65: a model still_present check of what the anchor rule kept open, on the change since the last review; findings
         // the fix check judged (GitHub #115) are not asked again.
-        var repoPolicy = policy.Value.ForRepo(run.Subject.Repo).Policy;
+        var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
         if (repoPolicy.FinishModelCheck && report.HeadMoved && decisions is not null && binding is not null)
             report = await FinishModelCheckAsync(report, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), binding, repoPolicy, now, ct);
 
@@ -1733,7 +1770,7 @@ public sealed class ReviewService(
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
-            policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
+            PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
     }
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";

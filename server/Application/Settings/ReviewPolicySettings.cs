@@ -275,12 +275,35 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// GitHub #160: bounds the instance puts on every layer above it (org, team, graph, repo file, run overrides). Each guard
+    /// names a policy path in the layered JSON form (camelCase, <c>post[*].minConfidence</c>, <c>approval.blockMinConfidence</c>,
+    /// <c>humanRequiredCategories</c>); a layer that breaks one is refused (an API write or run override: 400) or left out
+    /// (a stored layer or the repo file, with a warning on the run's policy).
+    /// </summary>
+    public List<ReviewPolicyGuard> Guards { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #160: when true, a configured list with a natural key (<c>Post</c> rows by round, <c>SimpleChange</c> by id,
+    /// <c>ShippedSources</c> by source repo) merges into the defaults by that key, so setting <c>Post:0</c> for round 1 keeps
+    /// rounds 2 and 3. False (the default) keeps the configuration binder's behaviour: a configured list replaces the default.
+    /// Layers above the instance always merge by key.
+    /// </summary>
+    public bool MergeLists { get; set; }
+
+    /// <summary>
+    /// GitHub #160: set on a policy resolved from layers (stamped on a run): the source <see cref="ForRepo"/> reports, since
+    /// the repo entry is already applied.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LayeredSource { get; set; }
+
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
     public ReviewEffectivePolicy ForRepo(string repo)
     {
         var key = MatchRepo(repo);
         if (key is null)
-            return new(this, "instance");
+            return new(this, LayeredSource ?? "instance");
 
         var entry = Repos[key];
         var policy = (ReviewPolicySettings)MemberwiseClone();
@@ -704,6 +727,37 @@ public sealed class ReviewApprovalSettings
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
 public sealed record ReviewEffectivePolicy(ReviewPolicySettings Policy, string Source);
+
+/// <summary>
+/// GitHub #160: one <c>Review:Policy:Guards</c> entry. <see cref="Path"/> is a policy path in the layered JSON form; <c>*</c>
+/// matches one property and <c>[*]</c> one keyed row (<c>post[*].minConfidence</c>), and a guard on an object covers every
+/// value under it. Layers above the instance must keep to it.
+/// </summary>
+public sealed class ReviewPolicyGuard
+{
+    public string Path { get; set; } = "";
+
+    /// <summary>No layer above the instance may change the value.</summary>
+    public bool Locked { get; set; }
+
+    /// <summary>A number may not be set below this.</summary>
+    public double? Min { get; set; }
+
+    /// <summary>A number may not be set above this.</summary>
+    public double? Max { get; set; }
+
+    /// <summary>
+    /// A layer may only raise the value above the instance value: a larger number, false to true, or a list with items added
+    /// and none removed (for example <c>humanRequiredCategories</c>).
+    /// </summary>
+    public bool RaiseOnly { get; set; }
+
+    /// <summary>
+    /// A layer may only lower the value below the instance value: a smaller number, true to false, or a list with items
+    /// removed and none added (for example <c>humanRequiredExternalContractAtLeast</c>, where lower asks a person sooner).
+    /// </summary>
+    public bool LowerOnly { get; set; }
+}
 
 /// <summary>One row of <c>rounds.post</c>: the bar from <see cref="Round"/> on, until the next row.</summary>
 public sealed class ReviewRoundBarSettings

@@ -463,6 +463,7 @@ try
     app.MapReviewRunEndpoints();
     app.MapReviewCredentialEndpoints();
     app.MapReviewTriggerEndpoints();
+    app.MapReviewPolicyEndpoints();
     app.MapReviewWorkflowEditorEndpoints();
     app.MapReviewAuthEndpoints();
     app.MapByoaEndpoints();

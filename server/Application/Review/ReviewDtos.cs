@@ -441,6 +441,8 @@ public sealed record ReviewKpisDto(
     IReadOnlyList<ModelUsageDto> ModelUsage);
 
 /// <summary>Manual intake (<c>POST /api/review-runs</c>).</summary>
+/// <param name="PolicyOverrides">GitHub #160: the run's own policy layer, in the shape of <c>Review:Policy</c> (camelCase), merged by
+/// key over every other layer, for example <c>{ "post": [{ "round": 1, "minConfidence": 0.4 }] }</c>.</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -452,7 +454,8 @@ public sealed record CreateReviewRunRequest(
     Guid? WorkflowRevisionId = null,
     string? CliProfile = null,
     string? ModelCache = null,
-    string? CredentialProfile = null);
+    string? CredentialProfile = null,
+    System.Text.Json.Nodes.JsonObject? PolicyOverrides = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

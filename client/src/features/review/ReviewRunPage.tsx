@@ -1,7 +1,7 @@
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbTimeline } from 'react-icons/tb'
+import { TbAdjustments, TbArrowLeft, TbGitPullRequest, TbHierarchy3, TbListTree, TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useByoaPageContext } from '../byoa/byoaContext'
@@ -17,6 +17,7 @@ import { RequestRoundModal } from './run/RequestRoundModal'
 import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
+import { PolicyTab } from './run/PolicyTab'
 import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
@@ -24,7 +25,7 @@ import { useNow } from './useNow'
 import { personLabel } from './reviewFormat'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
-const TABS = ['findings', 'workflow', 'timeline', 'trace'] as const
+const TABS = ['findings', 'workflow', 'timeline', 'trace', 'policy'] as const
 type Tab = (typeof TABS)[number]
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
@@ -62,7 +63,7 @@ function RunSkeleton() {
 }
 
 /**
- * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace tabs (?tab=). `?finding=<key>`
+ * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace / Policy tabs (?tab=). `?finding=<key>`
  * opens the Findings tab on that finding (the link in each inline comment and thread reply, GH-59). The
  * viewer is `GET /api/review-me`; what they may decide comes from each gate's `viewerCanDecide`.
  */
@@ -169,6 +170,9 @@ export function ReviewRunPage() {
           <Tabs.Tab value="trace" leftSection={<TbListTree size={14} />}>
             Trace
           </Tabs.Tab>
+          <Tabs.Tab value="policy" leftSection={<TbAdjustments size={14} />}>
+            Policy
+          </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="findings" pt="sm">
           {findings.error && !findings.data ? (
@@ -203,6 +207,10 @@ export function ReviewRunPage() {
         <Tabs.Panel value="trace" pt="sm">
           {/* GitHub #124: fetched only while visible; a sessions trace can be large */}
           {tab === 'trace' && <TraceTab run={r} />}
+        </Tabs.Panel>
+        <Tabs.Panel value="policy" pt="sm">
+          {/* GitHub #160: the effective review policy, each value with its source layer */}
+          {tab === 'policy' && <PolicyTab runId={r.id} />}
         </Tabs.Panel>
       </Tabs>
       <style>{PULSE_CSS}</style>

@@ -36,9 +36,34 @@ public partial class AppDbContext
 
     public DbSet<ReviewStoredCredentialEvent> ReviewStoredCredentialEvents => Set<ReviewStoredCredentialEvent>();
 
+    /// <summary>GitHub #160: review policy layers (org, team, graph) and their revisions.</summary>
+    public DbSet<ReviewPolicyLayer> ReviewPolicyLayers => Set<ReviewPolicyLayer>();
+
+    public DbSet<ReviewPolicyLayerRevision> ReviewPolicyLayerRevisions => Set<ReviewPolicyLayerRevision>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
+        model.Entity<ReviewPolicyLayer>(e =>
+        {
+            e.ToTable("ReviewPolicyLayers");
+            e.HasKey(l => l.Id);
+            e.Property(l => l.Scope).HasMaxLength(16);
+            e.Property(l => l.Key).HasMaxLength(200);
+            e.Property(l => l.PolicyJson).HasColumnType("jsonb");
+            e.Property(l => l.UpdatedBy).HasMaxLength(200);
+            e.Property(l => l.Reason).HasMaxLength(1000);
+            e.HasIndex(l => new { l.Scope, l.Key }).IsUnique();
+        });
+        model.Entity<ReviewPolicyLayerRevision>(e =>
+        {
+            e.ToTable("ReviewPolicyLayerRevisions");
+            e.HasKey(r => new { r.LayerId, r.Revision });
+            e.Property(r => r.PolicyJson).HasColumnType("jsonb");
+            e.Property(r => r.UpdatedBy).HasMaxLength(200);
+            e.Property(r => r.Reason).HasMaxLength(1000);
+            e.HasOne<ReviewPolicyLayer>().WithMany().HasForeignKey(r => r.LayerId).OnDelete(DeleteBehavior.Cascade);
+        });
         model.Entity<ReviewStoredCredential>(e =>
         {
             e.ToTable("ReviewStoredCredentials");
@@ -175,6 +200,8 @@ public partial class AppDbContext
             e.Property(r => r.ModelCache).HasMaxLength(16);
             e.Property(r => r.CredentialProfile).HasMaxLength(64);
             e.Property(r => r.StartedBy).HasMaxLength(200);
+            e.Property(r => r.PolicyHash).HasMaxLength(64);
+            e.Property(r => r.EffectivePolicy).HasColumnType("jsonb");
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(r => r.Iterations).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReviewWorkflowRevision>().WithMany().HasForeignKey(r => r.WorkflowRevisionId).OnDelete(DeleteBehavior.Restrict);

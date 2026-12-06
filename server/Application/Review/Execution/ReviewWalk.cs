@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
@@ -197,7 +198,14 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         return true;
     }
     public WorkflowDefinition Workflow { get; } = workflow;
-    public ReviewPolicySettings Policy => Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+    /// <summary>
+    /// The review policy this run reads. GitHub #160: a run whose stamp applied a layer above the instance (org, team, graph,
+    /// repo file, run overrides) reads its stamped policy for its whole life; any other run reads the instance policy as before.
+    /// </summary>
+    public ReviewPolicySettings Policy => (_layeredPolicy ??= new(ReviewPolicyLayering.LayeredPolicyOf(Run.EffectivePolicy))).Value
+        ?? Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+
+    private StrongBox<ReviewPolicySettings?>? _layeredPolicy;
 
     public DateTime Now() => time.GetUtcNow().UtcDateTime;
 

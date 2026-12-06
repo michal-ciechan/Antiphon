@@ -13,8 +13,10 @@ namespace Antiphon.Server.Application.Review;
 /// <summary><see cref="ModelCache"/> (GitHub #118): every case run's cache directive, <c>use</c> (default), <c>refresh</c> or <c>bypass</c>.</summary>
 /// <param name="CredentialProfile">GitHub #157: the credential profile every case's run uses (<c>Review:Credentials:Profiles</c>);
 /// null leaves each case to its repo or instance policy.</param>
+/// <param name="PolicyOverrides">GitHub #160: a policy layer every case's run gets as its run overrides (an A/B policy profile);
+/// checked against every case's repo before any run is created.</param>
 public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null,
-    string? CredentialProfile = null);
+    string? CredentialProfile = null, System.Text.Json.Nodes.JsonObject? PolicyOverrides = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId);
 
@@ -42,7 +44,8 @@ public sealed class ReviewEvalService(
     IOptions<ReviewSettings> settings,
     IReviewArtifactStore? artifacts = null,
     IOptions<ReviewArtifactSettings>? artifactSettings = null,
-    IOptionsMonitor<ReviewCredentialSettings>? credentials = null)
+    IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
+    IOptions<ReviewPolicySettings>? policy = null)
 {
     private string Root
     {
@@ -84,6 +87,11 @@ public sealed class ReviewEvalService(
             if (!string.IsNullOrWhiteSpace(request.CredentialProfile)
                 && (credentials?.CurrentValue ?? new ReviewCredentialSettings()).Problem(request.CredentialProfile, c.Repo) is { } credentialProblem)
                 throw new ValidationException("credentialProfile", $"Case '{c.Name}': {credentialProblem}");
+            // GitHub #160: the policy overrides must hold for every case's repo (schema, instance guards, gates) before any run is created.
+            if (request.PolicyOverrides is { Count: > 0 } overrides)
+                ReviewPolicyLayering.Resolve(policy?.Value ?? new ReviewPolicySettings(), c.Repo,
+                    [new ReviewPolicyLayerInput(ReviewPolicyLayering.RunLayer, "overrides", overrides, Strict: true,
+                        MayLowerGates: ReviewPolicyService.IsPolicyAdmin(reads, viewer), Detail: $"Case '{c.Name}' run overrides")]);
             // GitHub #159: a stored credential must be active, allowed for every case's repo and usable by whoever starts the eval.
             if (ReviewCredentialSettings.IsStored(request.CredentialProfile))
             {
@@ -124,7 +132,8 @@ public sealed class ReviewEvalService(
         {
             var run = await reviews.CreateRunAsync(
                 new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
-                    CliProfile: c.CliProfile, ModelCache: modelCache, CredentialProfile: request.CredentialProfile),
+                    CliProfile: c.CliProfile, ModelCache: modelCache, CredentialProfile: request.CredentialProfile,
+                    PolicyOverrides: request.PolicyOverrides?.DeepClone().AsObject()),
                 ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate);
             started.Add(new(c.Name, run.Id));
         }

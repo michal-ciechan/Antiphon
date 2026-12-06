@@ -1427,6 +1427,12 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewStoredCredentialStore>(sp =>
             sp.GetService<AppDbContext>() is { } credentialDb ? new ReviewStoredCredentialStore(credentialDb) : null!);
         builder.Services.AddScoped<ReviewStoredCredentialService>();
+        // GitHub #160: review policy layers (org, team, graph) in the database, the resolver every new run stamps its effective
+        // policy with, and the layers API. A host without a database resolves no store and stamps the instance and file layers only.
+        builder.Services.AddScoped<IReviewPolicyStore>(sp =>
+            sp.GetService<AppDbContext>() is { } policyDb ? new ReviewPolicyStore(policyDb) : null!);
+        builder.Services.AddScoped<ReviewPolicyResolver>();
+        builder.Services.AddScoped<ReviewPolicyService>();
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>
