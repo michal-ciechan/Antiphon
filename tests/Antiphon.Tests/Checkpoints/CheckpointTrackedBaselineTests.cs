@@ -472,7 +472,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTestBase
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "checkpoint-tool");
         var output = new StringWriter();
-        var runtime = _git.ToolRuntime(output);
+        var runtime = CheckpointWarmCompiler.ToolRuntime(_git, output);
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
             "row", "--repo-root", root, "--slots", "off", "--strict-source",
