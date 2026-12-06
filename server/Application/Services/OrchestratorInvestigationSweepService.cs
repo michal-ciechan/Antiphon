@@ -1,10 +1,9 @@
 using System.Collections.Concurrent;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -18,6 +17,10 @@ namespace Antiphon.Server.Application.Services;
 ///
 /// Singleton: the per-session watermark has to survive the hosted service's per-tick scope.
 /// Durable idempotence is the incident row keyed by <c>(session, runStartSeq)</c>.
+///
+/// CARD-1729 Phase 9: each pass resolves <see cref="IOrchestratorInvestigationSweepStore"/>,
+/// <see cref="ISessionOwnerLookupStore"/> and <see cref="IUnitOfWork"/> from the scope it used for the context
+/// (the same untracked reads, the tracked run incident, one save per new or updated incident).
 /// </summary>
 public sealed class OrchestratorInvestigationSweepService
 {
@@ -51,16 +54,18 @@ public sealed class OrchestratorInvestigationSweepService
             return 0;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IOrchestratorInvestigationSweepStore>();
+        var owners = scope.ServiceProvider.GetRequiredService<ISessionOwnerLookupStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
-        var sessionIds = await LoadCandidateSessionIdsAsync(db, ct);
+        var sessionIds = await LoadCandidateSessionIdsAsync(store, ct);
         var raised = 0;
         foreach (var sessionId in sessionIds)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                raised += await SweepSessionAsync(db, sessionId, ct);
+                raised += await SweepSessionAsync(store, owners, work, sessionId, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -74,29 +79,19 @@ public sealed class OrchestratorInvestigationSweepService
     }
 
     internal async Task<int> SweepSessionAsync(
-        AppDbContext db,
+        IOrchestratorInvestigationSweepStore store,
+        ISessionOwnerLookupStore owners,
+        IUnitOfWork work,
         Guid sessionId,
         CancellationToken ct)
     {
         var watermark = _watermarks.GetOrAdd(sessionId, 0);
-        var entries = await db.TranscriptEntries.AsNoTracking()
-            .Where(e => e.AgentSessionId == sessionId && e.Sequence > watermark)
-            .OrderBy(e => e.Sequence)
-            .Select(e => new EntryRow(
-                e.Sequence, e.Kind, e.Timestamp, e.ToolName, e.ToolInput, e.ToolUseId, e.Text))
-            .ToListAsync(ct);
+        var entries = await store.ListEntriesAfterAsync(sessionId, watermark, ct);
 
         // A run that started just below the watermark still needs the preceding source reads.
         if (watermark > 0 && entries.Count > 0)
         {
-            var lookback = await db.TranscriptEntries.AsNoTracking()
-                .Where(e => e.AgentSessionId == sessionId
-                    && e.Sequence <= watermark
-                    && e.Sequence > watermark - 256)
-                .OrderBy(e => e.Sequence)
-                .Select(e => new EntryRow(
-                    e.Sequence, e.Kind, e.Timestamp, e.ToolName, e.ToolInput, e.ToolUseId, e.Text))
-                .ToListAsync(ct);
+            var lookback = await store.ListLookbackEntriesAsync(sessionId, watermark, ct);
             entries = lookback.Concat(entries).ToList();
         }
         else if (watermark == 0 && entries.Count == 0)
@@ -104,21 +99,10 @@ public sealed class OrchestratorInvestigationSweepService
             return 0;
         }
 
-        var dispatches = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.ParentSessionId == sessionId)
-            .Select(t => new { t.CreatedAt, t.DispatchedAt })
-            .ToListAsync(ct);
+        var dispatchTimes = await store.ListDispatchTimesAsync(sessionId, ct);
+        var reports = await store.ListSentReportsAsync(sessionId, ct);
 
-        var reports = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check)
-                && m.Status == QueuedMessageStatus.Sent
-                && m.SentAt != null)
-            .Select(m => new { m.Body, m.SentAt })
-            .ToListAsync(ct);
-
-        var events = ClassifyEntries(entries, dispatches.Select(d => d.DispatchedAt ?? d.CreatedAt).ToList(),
-            reports.Select(r => (r.Body, r.SentAt!.Value)).ToList());
+        var events = ClassifyEntries(entries, dispatchTimes, reports);
         var runs = OrchestratorInvestigationDetector.FindRuns(events);
         if (runs.Count == 0)
         {
@@ -127,10 +111,7 @@ public sealed class OrchestratorInvestigationSweepService
             return 0;
         }
 
-        var existing = await db.AgentIncidents.AsNoTracking()
-            .Where(i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.OrchestratorInvestigation)
-            .Select(i => i.FailureReason)
-            .ToListAsync(ct);
+        var existing = await store.ListInvestigationReasonsAsync(sessionId, ct);
         var known = new HashSet<long>();
         foreach (var reason in existing)
         {
@@ -138,18 +119,18 @@ public sealed class OrchestratorInvestigationSweepService
                 known.Add(seq);
         }
 
-        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), sessionId, ct);
+        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(owners, sessionId, ct);
         var raised = 0;
         foreach (var run in runs)
         {
             if (known.Contains(run.StartSequence))
             {
-                await MaybeUpdateMessageAsync(db, sessionId, run, ct);
+                await MaybeUpdateMessageAsync(store, work, sessionId, run, ct);
                 continue;
             }
 
             var message = OrchestratorInvestigationDetector.FormatMessage(run);
-            db.AgentIncidents.Add(new AgentIncident
+            store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = owner,
@@ -160,7 +141,7 @@ public sealed class OrchestratorInvestigationSweepService
                 FailureReason = OrchestratorInvestigationDetector.RunStartKey(run.StartSequence),
                 CreatedAt = _time.GetUtcNow().UtcDateTime,
             });
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             known.Add(run.StartSequence);
             raised++;
             _logger.LogInformation(
@@ -174,7 +155,7 @@ public sealed class OrchestratorInvestigationSweepService
     }
 
     internal static List<OrchestratorInvestigationDetector.ClassifiedEvent> ClassifyEntries(
-        IReadOnlyList<EntryRow> entries,
+        IReadOnlyList<OrchestratorInvestigationEntry> entries,
         IReadOnlyList<DateTime> dispatchTimes,
         IReadOnlyList<(string Body, DateTime SentAt)> reports)
     {
@@ -288,69 +269,35 @@ public sealed class OrchestratorInvestigationSweepService
     }
 
     private static async Task MaybeUpdateMessageAsync(
-        AppDbContext db, Guid sessionId, OrchestratorInvestigationDetector.InvestigationRun run, CancellationToken ct)
+        IOrchestratorInvestigationSweepStore store, IUnitOfWork work, Guid sessionId,
+        OrchestratorInvestigationDetector.InvestigationRun run, CancellationToken ct)
     {
         var key = OrchestratorInvestigationDetector.RunStartKey(run.StartSequence);
-        var row = await db.AgentIncidents
-            .Where(i => i.SessionId == sessionId
-                && i.Kind == AgentIncidentKind.OrchestratorInvestigation
-                && i.FailureReason == key)
-            .FirstOrDefaultAsync(ct);
+        var row = await store.FindRunIncidentAsync(sessionId, key, ct);
         if (row is null)
             return;
         var next = OrchestratorInvestigationDetector.FormatMessage(run);
         if (string.Equals(row.Message, next, StringComparison.Ordinal))
             return;
         row.Message = ColumnText.Clip(next, AgentIncident.MessageMaxLength);
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
-    private async Task<List<Guid>> LoadCandidateSessionIdsAsync(AppDbContext db, CancellationToken ct)
+    private async Task<List<Guid>> LoadCandidateSessionIdsAsync(IOrchestratorInvestigationSweepStore store, CancellationToken ct)
     {
         var cutoff = _time.GetUtcNow().UtcDateTime - BehaviourLookback;
 
-        var byBehaviour = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.ParentSessionId != null && t.CreatedAt >= cutoff)
-            .Select(t => t.ParentSessionId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var bundleAgentIds = await db.AgentBundleAttachments.AsNoTracking()
-            .Where(a => a.BundleKey == InstructionBundles.Orchestrator)
-            .Select(a => a.AgentId)
-            .ToListAsync(ct);
+        var byBehaviour = await store.ListDispatchingSessionIdsAsync(cutoff, ct);
 
         var byBundle = new List<Guid>();
-        if (bundleAgentIds.Count > 0)
+        foreach (var text in await store.ListOrchestratorBundleSessionTextsAsync(ct))
         {
-            var sessionTexts = await db.Agents.AsNoTracking()
-                .Where(a => bundleAgentIds.Contains(a.Id) && a.PersistentSessionId != null)
-                .Select(a => a.PersistentSessionId!)
-                .ToListAsync(ct);
-            foreach (var text in sessionTexts)
-            {
-                if (Guid.TryParse(text, out var id))
-                    byBundle.Add(id);
-            }
+            if (Guid.TryParse(text, out var id))
+                byBundle.Add(id);
         }
 
-        var byKind = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.Kind == AgentTaskKind.Orchestrator
-                && t.AgentSessionId != null
-                && t.CreatedAt >= cutoff)
-            .Select(t => t.AgentSessionId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
+        var byKind = await store.ListOrchestratorTaskSessionIdsAsync(cutoff, ct);
 
         return byBehaviour.Concat(byBundle).Concat(byKind).Distinct().ToList();
     }
-
-    internal readonly record struct EntryRow(
-        long Sequence,
-        string Kind,
-        DateTime? Timestamp,
-        string? ToolName,
-        string? ToolInput,
-        string? ToolUseId,
-        string? Text);
 }

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -28,7 +29,7 @@ public class OrchestratorInvestigationSweepTests
         await scenario.SeedColdRunAsync();
 
         var sweep = CreateSweep();
-        var raised = await sweep.SweepSessionAsync(CreateContext(), scenario.SessionId, CancellationToken.None);
+        var raised = await SweepSessionAsync(sweep, scenario.SessionId);
         raised.ShouldBe(1);
 
         var rows = await scenario.IncidentsAsync();
@@ -49,10 +50,10 @@ public class OrchestratorInvestigationSweepTests
         await scenario.SeedColdRunAsync();
 
         var first = CreateSweep();
-        (await first.SweepSessionAsync(CreateContext(), scenario.SessionId, CancellationToken.None))
+        (await SweepSessionAsync(first, scenario.SessionId))
             .ShouldBe(1);
         var second = CreateSweep();
-        (await second.SweepSessionAsync(CreateContext(), scenario.SessionId, CancellationToken.None))
+        (await SweepSessionAsync(second, scenario.SessionId))
             .ShouldBe(0, "a fresh sweep instance must not re-raise the same run");
 
         (await scenario.IncidentsAsync()).Count.ShouldBe(1);
@@ -65,7 +66,7 @@ public class OrchestratorInvestigationSweepTests
         await scenario.SeedColdRunAsync(claimAgent: false);
 
         var sweep = CreateSweep();
-        (await sweep.SweepSessionAsync(CreateContext(), scenario.SessionId, CancellationToken.None))
+        (await SweepSessionAsync(sweep, scenario.SessionId))
             .ShouldBe(1);
 
         var row = (await scenario.IncidentsAsync()).ShouldHaveSingleItem();
@@ -91,6 +92,9 @@ public class OrchestratorInvestigationSweepTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString));
+        services.AddScoped<IOrchestratorInvestigationSweepStore, OrchestratorInvestigationSweepStore>();
+        services.AddScoped<ISessionOwnerLookupStore, SessionOwnerLookupStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         var provider = services.BuildServiceProvider();
         return new OrchestratorInvestigationSweepService(
             provider.GetRequiredService<IServiceScopeFactory>(),
@@ -100,6 +104,13 @@ public class OrchestratorInvestigationSweepTests
     }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
+
+    private static async Task<int> SweepSessionAsync(OrchestratorInvestigationSweepService sweep, Guid sessionId)
+    {
+        await using var db = CreateContext();
+        return await sweep.SweepSessionAsync(new OrchestratorInvestigationSweepStore(db), new SessionOwnerLookupStore(db),
+            new EfUnitOfWork(db), sessionId, CancellationToken.None);
+    }
 
     private sealed class Scenario : IAsyncDisposable
     {
