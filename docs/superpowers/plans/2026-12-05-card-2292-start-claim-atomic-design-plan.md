@@ -121,29 +121,59 @@ The launch gate and screen monitor serialize the live object's epoch, input revi
 | Explicit operator release for current binding (S1b) | Validate the current due hold and preserve the seal. Terminal CAS and audit settle the exact active row. | Use a fresh guarded composer observation. Release sends zero bytes and wakes ordinary admission after commit. | Record operator disposition and retained uncertainty. |
 | Release for stale binding (S1b) | Refuse with no change to the current arm. An exact replay of a committed release returns that historical result only. | Zero writes, no new audit or queue wake. | No inheritance of an old deadline or operator authority. |
 
-#### S1a interleavings for TestDesign
+#### S1a interleavings bound by TestDesign
 
-Keep the 11 CP-2R argument identities. Drive the changed receipt and rejection paths through the runner fence with the production Claude tailer on owned temporary JSONL. The seam can control readiness and handoff for cases whose subject is the write gate. The exact class/method selection stays narrow.
+CP-2R selects one argument per row of the existing `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` method. It retains all 11 existing argument IDs. The receipt cases use complete, owned temporary JSONL through the production Claude tailer and real runner fence. The fake child captures backend handoff and the fixture renders controlled output. The readiness and read-count cases use the existing tailer double. Fake time drives every settle assertion.
 
-| CP-2R argument | Treatment | Ordered event and oracle |
+| CP-2R argument | Unchanged product result | Ordered event and fixed-source oracle |
 |---|---|---|
-| `no-handoff` | Keep | Fence revokes immutable delayed body and untagged stale writes even on the same frame. Only fresh ordinary input writes. |
-| `busy-writer` | Keep | Writer inside the gate returns Busy. No revocation or release until it leaves and evidence qualifies. |
-| `operator-erase` | Keep | Body written, original empty frame still Held after 500 ms. Later positively observed draft, exact Ctrl+U and new settled output permit Clear. Keep zero latent Enter. |
-| `unrelated-input` | Keep | Unaccounted input breaks custody despite the next empty composer. |
-| `enter-receipt` | Change | Pre-floor native pair and the unchanged original frame leave Held. A post-floor native pair, including empty stdout, followed by newly settled output gives Clear. |
-| `enter-floor-unready` | Change | Behind/Unknown refuses Enter with zero bytes and unchanged revision. Retry after readiness, then replace readiness binding and show a new valid pair on it still cannot qualify. |
-| `later-page-receipt` | Change | Fill at least one wire page with unrelated records. Classify the later native pair using the raw watermark and get Clear after fresh settle samples. |
-| `oversized-row-before-receipt` | Change, primary red | Append valid unrelated row above 4 MiB, then an ordinary UUID-bearing user prompt quoting the leading tag. Wire page still refuses and two empty observations 500 ms apart must leave Held. Append the linked native pair and observe the new settle interval, then Clear with one arm body and one Enter total. |
-| `enter-uses-sequence-metadata` | Change | Exact draft and Ready floor admit Enter with one native observation, the existing scalar sequence read and zero full snapshots, pages or catch-up. Receipt uses the native row positions. |
-| `replacement`, `readoption` | Keep both | Delayed requests and proof cannot follow a new runtime epoch or adopted unknown input history even with reused generation/sequence/revision values. |
-| `receiptless-enter` | Add | Empty immediate completion and dialog dismissal with no native pair stay Held across repeated empty frames. |
-| `legacy-or-unknown-receipt` | Add | Legacy linked user pair with caveat, 2.1.280, missing version, unknown newer version and conflicting observed launch version each leave Held. |
-| `unlinked-or-invalid-receipt` | Add | Orphaned stdout, missing parent, wrong parent, missing/invalid UUID, contradictory command fields and a standalone echo leave Held on isolated steps. |
-| `replayed-or-prefloor-receipt` | Add | A replay of a pre-floor pair and a command-before-floor/stdout-after-floor pair give no proof. Duplicate IDs never advance the credited positions. |
-| `unready-native-receipt` | Add | A syntactically valid pair followed by a partial or malformed row cannot supply a Ready observation. A truly partial suffix can complete on the same file, then require fresh settle samples. |
+| `no-handoff` | Keep | Revoke delayed and untagged stale writes on the same output frame. Zero backend bytes until a fresh guarded ordinary write. |
+| `busy-writer` | Keep | Writer holds the real launch gate. The fence returns Busy, with no early revoke or release. |
+| `operator-erase` | Keep | The original empty frame still holds at 500 ms. A later observed draft, exact Ctrl+U and settled empty output allow Clear. |
+| `unrelated-input` | Keep | An unaccounted write breaks custody after the draft even on fresh empty output. |
+| `enter-receipt` | Red, missing receipt credit | An authentic pair before Enter stays Held. Append a new linked 2.1.327 pair with empty stdout and require a fresh settle interval before Clear. |
+| `enter-floor-unready` | Pass, regression guard | Behind and Unknown each refuse Enter without bytes or revision advance. Retry once after Ready and observe exactly one separate Enter. |
+| `later-page-receipt` | Red, missing receipt credit | Fill one full public wire page with unrelated user rows. Ingest the linked native pair after that page, then require post-Enter output, settling and Clear. |
+| `oversized-row-before-receipt` | Red, false Clear | Ingest an unrelated user row larger than 4 MiB, then an ordinary UUID-bearing user prompt that quotes the leading command tag. The public page refuses. At 500 ms and beyond, require Held with `arm-consumption-unproven`. Once fixed, append the native pair and require a fresh settle interval before Clear. |
+| `oversized-row-native-pair` | Red, missing receipt credit | Ingest the valid oversized unrelated row and then the linked native pair. Confirm the wire page refuses without entries and the system rows add no public events. Require post-Enter output, `composer-settling` at 499 ms, and Clear at 500 ms. |
+| `enter-uses-sequence-metadata` | Pass, regression guard | Enter reads one bound native observation and one normalized scalar sequence, with zero full snapshots or pages. |
+| `replacement` | Keep | Reuse frame, generation and revision after replacing the runtime. Old epoch refuses and writes zero bytes. |
+| `readoption` | Keep | Re-adoption adds unknown input history. Matching frame and generation cannot confer old custody. |
+| `receiptless-enter` | Pass, pre-fix conservative | Silent immediate completion or dismissal supplies no rows. Fresh empty frames keep Held. |
+| `command-only` | Pass, pre-fix conservative | The command echo alone stays Held. |
+| `stdout-only` | Pass, pre-fix conservative | Stdout with a parent UUID but no ingested command stays Held. |
+| `missing-parent` | Pass, pre-fix conservative | Command then stdout without `parentUuid` stays Held. |
+| `wrong-parent` | Pass, pre-fix conservative | Command then stdout naming a different parent stays Held. |
+| `invalid-uuid` | Pass, pre-fix conservative | Linked stdout with a malformed own UUID stays Held. |
+| `identical-uuids` | Pass, pre-fix conservative | Command and stdout sharing a UUID stay Held. |
+| `wrong-command-run` | Pass, pre-fix conservative | Stdout `commandRun.command` names a different command. Stay Held. |
+| `missing-command-run` | Pass, pre-fix conservative | The stdout wrapper has no `commandRun` field. Stay Held. |
+| `wrong-subtype` | Pass, pre-fix conservative | The stdout `system` row has a different subtype. Stay Held. |
+| `contradictory-command-name` | Pass, pre-fix conservative | The command wrapper and its `commandRun.command` disagree. Stay Held. |
+| `nonempty-command-args` | Pass, pre-fix conservative | The command wrapper carries an argument. Stay Held. |
+| `nonempty-stdout-args` | Pass, pre-fix conservative | Stdout `commandRun.args` is nonempty. Stay Held. |
+| `incomplete-command-wrapper` | Pass, pre-fix conservative | A command row with only the leading tag stays Held. |
+| `incomplete-stdout-wrapper` | Pass, pre-fix conservative | An unterminated stdout wrapper stays Held. |
+| `ambiguous-type` | Pass, pre-fix conservative | Stdout has two top-level type keys, with `system` last. Stay Held. |
+| `reversed-pair` | Pass, pre-fix conservative | Stdout precedes the command UUID it names. Stay Held. |
+| `prefloor-pair` | Pass, pre-fix conservative | A complete pair on the ready file predates Enter. Stay Held. |
+| `pair-crosses-floor` | Pass, pre-fix conservative | The command predates Enter and the linked stdout follows. Stay Held. |
+| `replayed-prefloor-pair` | Pass, pre-fix conservative | Replay both pre-floor UUIDs after Enter. Stay Held. |
+| `reused-stdout-uuid` | Pass, pre-fix conservative | A fresh command receives stdout with a previously seen UUID. Stay Held. |
+| `legacy-user-wrapper` | Red, false Clear | A 2.1.228 meta caveat and linked user wrappers arrive after Enter and must stay Held. |
+| `older-native-version` | Pass, pre-fix conservative | An otherwise valid native pair stamped 2.1.280 stays Held. |
+| `unknown-native-version` | Pass, pre-fix conservative | An otherwise valid pair stamped with a newer unknown version stays Held. |
+| `missing-native-version` | Pass, pre-fix conservative | An otherwise valid pair with no version stays Held. |
+| `mixed-native-versions` | Pass, pre-fix conservative | The command is 2.1.327 and stdout is older. Stay Held. |
+| `other-transcript-binding` | Pass, regression guard | Switch to a second ready file under the same session/generation/arm and append the genuine pair there. The old arm stays Held with `input-history-unknown`. |
+| `partial-suffix` | Red, missing receipt credit after recovery | Append a genuine pair and a partial row. Observe Unknown and Held. Finish the row on the same file, observe Ready, then require a fresh settle interval and Clear. |
+| `malformed-suffix` | Pass, pre-fix conservative | Append a genuine pair and a malformed complete row. Require Unknown/`parse_failed` and Held. |
+| `command-candidate-overflow` | Pass, pre-fix conservative | After Enter, ingest 65 distinct unmatched commands, then a genuine pair. The unresolved-candidate ceiling is 64. Overflow disables proof for the binding. |
+| `receipt-identity-overflow` | Pass, pre-fix conservative | After Enter, ingest 129 pairs with distinct UUIDs, then a genuine pair. The UUID ceiling is 256 per binding. Completed candidates can retire without dropping UUID history. |
 
-The five added arguments yield a planned 16 cases in one exact method. Use isolated fixture states for shape variants in an argument. S1b later drives just before/at deadline, no ordinary queue demand, duplicate observation, late proof racing release, exact release then retry, stale binding, authentication/eligibility refusal and a lost audit commit. S1c retains V-29's delayed body and V-03's post-Enter recipient, with the explicit-release path proving zero arm replay and one complete original ordinary receipt. These later cases enter executable manifests in their own stages.
+Both native rows use the reconstructed 2.1.327 top-level schema and freshly assigned fixture UUIDs. The larger user row can still be refused by public paging. Unrelated rows and normalized events confer no receipt authority. The 64 unresolved candidates and 256 seen UUIDs limits cover the reconstructed two-row receipt with room for unrelated native `/remote-control` activity. The CLI sample establishes the two-UUID shape. The caps are a fail-closed engineering budget rather than measured session volume. Exhaustion leaves custody held and separately observable as diagnostics.
+
+S1b's operator release and V-29's server consumer stay pending for their own TestDesign and executable manifests.
 
 ### Standing launch and prompt claim
 
@@ -177,7 +207,7 @@ Cardless input continues to use the existing uncertainty path. Composer proof or
 
 ## Verification design
 
-The server matrix below preserves the earlier TestDesign and supplies cases for S1c and S2. The current dispatch commissions separate TestDesign for S1a. Keep the future server rows pending until their test owners and cases exist.
+The server matrix below preserves the earlier TestDesign and supplies pending cases for S1c and S2. S1a's bound runner cases are in the interleaving table above.
 
 One parameterized `StandingStartClaimInterleavingTests.Exercises_interleavings` test drives each case in its own argument. Call real Start, Refresh, worker/reconciliation and queue entry points with PostgreSQL and independently scoped contexts. The runner/terminal harness records launch, kill, body, Enter, observation and transcript receipt. Reuse gated target lookup, save/commit and pre-submit/result seams to order contenders. Assert `pending` serialization and actual conflict codes through production problem mapping. Enable cases by slice and explicitly join the actors on each path.
 
@@ -233,7 +263,7 @@ One parameterized `StandingStartClaimInterleavingTests.Exercises_interleavings` 
 
 ### Proves it works now
 
-`StandingStartClaimInterleavingTests.Exercises_interleavings` has one argument per S1 row. Add only `[Arguments("V-29")]` to the existing six. CP-2 selects all seven arguments. The recipient and relational oracles below refer to the fixed source.
+`StandingStartClaimInterleavingTests.Exercises_interleavings` has one argument per S1 row. In S1c, add `[Arguments("V-29")]` to the existing six. The pending CP-2 selects all seven arguments after its own TestDesign. The recipient and relational oracles below refer to the fixed source.
 
 | ID | Recipe and variant | Layer, reachability and oracle |
 |---|---|---|
@@ -337,7 +367,136 @@ A single red run with six different cases cannot estimate a stable p95. The orig
 
 - Historical TestDesign estimates were 27 min for ordinary V/R and 483 min for the 23 deferred controls, for 510 min combined. Combining the six arguments saved an estimated 51.7 min across both rows at the measured build duration. The direct red observation cost 6.24 min. The current dispatch owes only the narrow Code closures, with no controls in Code or Review.
 
-The current runner row covers the additive receipt capability and direct custody witness. The affected-class table names companion integration and contract coverage for rc.
+The current runner row covers native receipt attribution and direct custody. The affected-class table names companion transport capability and contract coverage for rc.
+
+### S1a inspection and delivery boundary
+
+| Bodies read | Boundary and evidence |
+|---|---|
+| `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` and its `Fixture`, `Tailer` and `Child` | Real runner request, fence and render seams with controlled backend bytes. The fake tailer controls Behind/Unknown and counts observations in the two Enter handoff cases. V-S1a-3 and R-S1a-3. |
+| `TranscriptTailer.ProcessPending`, `EmitLine`, `ObserveNativeArmTranscript`, `ObserveReadiness`, Claude normalization and `TranscriptEntries.Page` | Owned JSONL reaches production ingestion and public paging. V-S1a-1–V-S1a-2 and R-S1a-1–R-S1a-2. |
+| `RecordAutomaticArmWrite`, `HasObservedArmEnter`, `ReadBoundArmTranscript` and `ObserveConditionalInputFence` | Generation, runtime, arm and Enter-floor custody, with fake-time settlement through the real runner decision. All S1a cases. |
+| `SessionRunnerContracts.TryReadLocalCommandName` | The parked receipt matcher takes normalized user text. Other local-command settlement semantics stay outside CP-2R. R-S1a-1. |
+
+S1a changes runner-side receipt interpretation. It adds no asynchronous queue producer or recovery route. The observation begins at the CLI-shaped JSONL append, persists in the owned transcript, and culminates when the production runner qualifies both row UUIDs on the same binding above the Enter floor. The fixture substitutes a child, reconstructed native transcript records and controlled terminal output for the live provider. Backend writes or acknowledgements alone cannot prove consumption. Busy-write custody uses the real launch gate. S1c owns the producer-to-recipient queue exercise, including busy, already eligible and interrupted outcomes, and the complete ordinary `UserPrompt` receipt in V-03 and V-29.
+
+### S1a proof and regression coverage
+
+| ID | Layer and exact selection | Decisive fixed-source assertion |
+|---|---|---|
+| V-S1a-1 | Production tailer and runner, CP-2R `enter-receipt`, `later-page-receipt` and `oversized-row-native-pair` | A Ready native pair after Enter qualifies through ingestion independently of public paging. Fresh empty output starts `composer-settling`. At 499 ms it still settles and at 500 ms it clears. Require one body and one separate Enter. |
+| V-S1a-2 | Production tailer and runner, CP-2R `partial-suffix` | The binding stays Held with a pair and an unfinished row. Finish the row on the same file and require fresh settlement before Clear. |
+| V-S1a-3 | Runner gates, CP-2R custody and bounded Enter arguments | Stale and unrelated writes cannot inherit the arm. Behind/Unknown refuses before backend handoff. One Ready floor admits one Enter using bounded metadata. |
+| R-S1a-1 | Production tailer and runner, CP-2R `oversized-row-before-receipt` and `legacy-user-wrapper` | Fresh empty frames at 500 ms and beyond stay Held with `arm-consumption-unproven`. A subsequent qualified pair in the quoted-tag case starts a fresh settle interval. |
+| R-S1a-2 | Production tailer and runner, CP-2R negative receipt arguments | Missing, malformed, duplicated, misbound, pre-floor, version-ineligible and overflow evidence leave the exact decision Held. |
+| R-S1a-3 | CP-2R unchanged custody, `enter-floor-unready` and `enter-uses-sequence-metadata` | Preserve the stale-empty-frame refusal at 500 ms. Refused Enter sends no bytes and preserves the revision. Written Enter reads one native observation and one scalar sequence, with zero snapshots and pages. |
+
+### S1a guard inventory
+
+| Guard | S1a safety-critical invariant | Positive control |
+|---|---|---|
+| G-25 | Exact native type. Ordinary or legacy user wrappers carry no receipt authority. | PC-25 |
+| G-26 | Exact `local_command` subtype on both rows. | PC-26 |
+| G-27 | Command-tag alternative requires a complete wrapper. | PC-27 |
+| G-28 | The command's own attribution fields must agree. | PC-28 |
+| G-29 | The command wrapper requires empty arguments. | PC-29 |
+| G-30 | Stdout requires a complete stdout wrapper. | PC-30 |
+| G-31 | Stdout must supply top-level `commandRun`. | PC-31 |
+| G-32 | Stdout `commandRun.command` must identify remote-control. | PC-32 |
+| G-33 | Stdout `commandRun.args` must be empty. | PC-33 |
+| G-34 | Command needs linked stdout. | PC-34 |
+| G-35 | Stdout needs an ingested command under its exact parent UUID. | PC-35 |
+| G-36 | Both UUID fields must be valid identities. | PC-36 |
+| G-37 | Command and stdout require distinct UUIDs. | PC-37 |
+| G-38 | Ambiguous duplicate attribution keys invalidate the row. | PC-38 |
+| G-39 | The command must precede stdout at ingestion. | PC-39 |
+| G-40 | Both raw ordinals must be above the stored Enter floor. | PC-40 |
+| G-41 | Post-floor duplicates confer no new proof. | PC-41 |
+| G-42 | Both row versions must qualify and agree. | PC-42 |
+| G-43 | A known launch-version conflict keeps custody held. | PC-43 |
+| G-44 | Receipt belongs to the original live transcript binding and arm. | PC-44 |
+| G-45 | Ready floor is required at final Enter handoff. | PC-45 |
+| G-46 | Consumed evidence requires fresh Ready after Enter. | PC-46 |
+| G-47 | Consumption must be followed by later terminal output. | PC-47 |
+| G-48 | A qualifying pair starts a fresh 500 ms settle interval. | PC-48 |
+| G-49 | Enter uses bounded scalar and native metadata. | PC-49 |
+| G-50 | Candidate overflow must fail closed. | PC-50 |
+| G-51 | Seen-UUID overflow must fail closed. | PC-51 |
+| G-52 | Oversized public rows cannot hide an attributable pair. | PC-52 |
+
+### S1a positive controls
+
+Use the exact method `ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` and the argument named in each row. Bind the compiling payloads after Code. PC-43 awaits the launch-version seam and has no executable case on the base. Code runs V/R and Review judges the recipes before landing. Method-scoped break/red/restore/green belongs to a separately commissioned Mutation stage. Testing policy v2 excludes mutations from this dispatch.
+
+| PC | Compiling change to bind | Exact argument and red assertion |
+|---|---|---|
+| PC-25 | Restore the normalized tag credit for ordinary user records. | `oversized-row-before-receipt`. 500 ms outcome is `clear` instead of `held`. |
+| PC-26 | Skip subtype validation for stdout. | `wrong-subtype`. 500 ms outcome is `clear`. |
+| PC-27 | Credit a command row with only the leading tag. | `incomplete-command-wrapper`. 500 ms outcome is `clear`. |
+| PC-28 | Allow a command's tag to override a contradictory `commandRun.command`. | `contradictory-command-name`. 500 ms outcome is `clear`. |
+| PC-29 | Disregard nonempty command-wrapper arguments. | `nonempty-command-args`. 500 ms outcome is `clear`. |
+| PC-30 | Allow an opening stdout tag without its closing tag. | `incomplete-stdout-wrapper`. 500 ms outcome is `clear`. |
+| PC-31 | Infer a missing stdout `commandRun` from its command parent. | `missing-command-run`. 500 ms outcome is `clear`. |
+| PC-32 | Accept stdout with the wrong command name. | `wrong-command-run`. 500 ms outcome is `clear`. |
+| PC-33 | Ignore stdout command arguments. | `nonempty-stdout-args`. 500 ms outcome is `clear`. |
+| PC-34 | Publish proof on the command echo alone. | `command-only`. 500 ms outcome is `clear`. |
+| PC-35 | Credit orphaned stdout or resolve its parent to the latest candidate regardless of `parentUuid`. | `wrong-parent`. 500 ms outcome is `clear`. |
+| PC-36 | Treat arbitrary nonempty strings as UUIDs. | `invalid-uuid`. 500 ms outcome is `clear`. |
+| PC-37 | Accept the same UUID in both roles. | `identical-uuids`. 500 ms outcome is `clear`. |
+| PC-38 | Resolve repeated native type keys using the last value. | `ambiguous-type`. 500 ms outcome is `clear`. |
+| PC-39 | Retain orphaned stdout and use it as proof when the command arrives later. | `reversed-pair`. 500 ms outcome is `clear`. |
+| PC-40 | Apply the floor only to stdout. | `pair-crosses-floor`. 500 ms outcome is `clear`. |
+| PC-41 | Accept reused stdout UUIDs when the parent is a fresh command. | `reused-stdout-uuid`. 500 ms outcome is `clear`. |
+| PC-42 | Admit a version-mismatched pair when its command row is allowlisted. | `mixed-native-versions`. 500 ms outcome is `clear`. |
+| PC-43 | Ignore a known launch version that differs from the qualified raw row versions. Bind to a launch-version source if Code exposes one. | `launch-version-conflict (unbound)`. The same real tailored pair and 500 ms Held assertion with a pinned conflicting launch version. |
+| PC-44 | Treat a replacement tailer with the same session as the original and discard the old readiness identity for qualification. | `other-transcript-binding`. The original arm issues `clear` on the replacement binding. |
+| PC-45 | Allow Enter after Behind or Unknown by supplying a floor from that observation. | `enter-floor-unready`. The Enter decision is written instead of `ObservationUnknown`, or bytes/revision advance. |
+| PC-46 | Allow qualification despite a partial suffix with a known pair. | `partial-suffix`. The 500 ms assertion before completing the suffix sees `clear`. |
+| PC-47 | Drop the post-Enter output-sequence comparison. | `oversized-row-native-pair`. The pre-render read starts settling or clears instead of `arm-consumption-unproven`. |
+| PC-48 | Ignore elapsed settle time once a matching second sample exists. | `oversized-row-native-pair`. The 499 ms probe clears instead of `composer-settling`. |
+| PC-49 | Read a full transcript to establish the Enter floor. | `enter-uses-sequence-metadata`. `SnapshotCount.ShouldBe(snapshots)` fails. |
+| PC-50 | Evict an unresolved candidate and credit a new pair beyond the cap. | `command-candidate-overflow`. 500 ms outcome is `clear`. |
+| PC-51 | Drop the oldest seen UUIDs and resume receipt credit on the same binding. | `receipt-identity-overflow`. 500 ms outcome is `clear`. |
+| PC-52 | Discover proof by scanning one public wire page rather than ingestion metadata. | `oversized-row-native-pair`. The first fresh frame stays `arm-consumption-unproven` instead of `composer-settling`. |
+
+S1a guards 28, mapped 28, missing 0, duplicate PC maps 0. The earlier inventory preserves 24 distinct maps. PC-43's case is unbound. Inherited custody controls retain their existing mappings.
+
+### S1a red evidence
+
+Run `c2292-s1a-red-49ed28cf6d` on server2 (Debian 12, 24 CPUs, build slot cap 6) used committed `49ed28cf6df9c9a2648df762fce835c28bf8ca5c`. The `src/` and `server/` trees match base `1f3fca6cfce64409426ad4590db5bb8d8662c289`. The host-gated build completed with zero errors. The exact CP-2R method run on the native build output exited 2 with 43 executed, 37 passed, six assertion failures and zero skipped, errors or timeouts.
+
+| Baseline red arguments | Decisive assertion | TRX duration |
+|---|---|---:|
+| `oversized-row-before-receipt` | `second.Outcome should be "held" but was "clear"` at 500 ms, after wire paging refused the oversized row. | 2.930 s |
+| `legacy-user-wrapper` | `second.Outcome should be "held" but was "clear"` at 500 ms. | 1.206 s |
+| `oversized-row-native-pair` | `first.Reason should be "composer-settling" but was "arm-consumption-unproven"` after the linked pair and fresh empty output. | 2.838 s |
+| `enter-receipt`, `later-page-receipt`, `partial-suffix` | The same reason mismatch with a new post-floor pair, a pair after a full public page and a pair after partial-file readiness recovers, respectively. | 0.560 s, 1.227 s, 1.363 s |
+
+The remaining 37 cases passed, including both bounded Enter and stale-frame custody oracles. Their baseline outcomes and variant recipes are in the S1a interleaving table.
+
+```sh
+scripts/antiphon build-slot --label c2292-s1a-red-build -- \
+  dotnet build tests/Antiphon.SessionRunner.Tests -p:UseAppHost=false -p:RunAnalyzers=false
+scripts/antiphon build-slot --label c2292-s1a-red-run -- \
+  dotnet run --project tests/Antiphon.SessionRunner.Tests --no-build -p:UseAppHost=false -p:RunAnalyzers=false -- \
+  --treenode-filter '/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/C2292_ConditionalInputFenceRefusesEarlierWrite' \
+  --report-trx --report-trx-filename red.trx --results-directory "$PWD/.antiphon/c2292-s1a/test-design-red"
+```
+
+Build wall was 70 s (MSBuild 68.69 s), test invocation 9 s and test host 4.963 s, with zero admission wait for each. The TRX interval was 4.855 s and individual durations ranged from 0.029 to 2.930 s, with a 1.684 s nearest-rank p95 across mixed cases. About 4 s of invocation wall remains outside the test host. Discovery, fixture I/O waits and teardown lack separate phase measurements. This runner assembly emitted no phase journal. Host load read after the run was 27.68/18.41/21.60. Use the fixed-source run and comparable rc timings for calibration per CARD-1404.
+
+The ignored `.antiphon/c2292-s1a/test-design-red/` root holds the TRX, logs, timing boundaries and owner-generated Linux class cost and duration roster. `refresh-nightly-class-costs` measured 43 outcomes and 39.5 summed test seconds, and `export-expected-duration-roster` reproduced that row. The red TRX covers one method of a larger class. Use the measured checkpoint budget here and keep the partial Linux sample in evidence. A separate canonical export matched all 774 tracked rows byte for byte.
+
+### S1a cost
+
+- Measured TestDesign CP-2R baseline floor is 1.32 min for one 70 s build and one 9 s exact-method invocation. The 39.5 s sum of case durations overlaps inside the 4.963 s test-host wall.
+- Estimated Code V/R floor is 3 min for one isolated CP-2R build and the exact-method run. The derived total checkpoint budget is 30 min, with a 15 min importer row deadline. The estimate uses the new 79 s direct sample and the historical 82 s checkpoint.
+- Mutation costs 0 min in this dispatch. If commissioned separately, 28 new cycles have a provisional floor of 73.7 min using two 79 s build-and-run samples per control for red and restored green. Binding and additional setup are excluded from that floor.
+- Observed plus planned CP-2R total is 4.32 min before ancillary repository guards. Sharing one build and invocation across 43 cases saves an estimated 55.3 min compared with rebuilding and invoking each argument separately at the measured rate.
+
+### S1a Code handoff
+
+At `TranscriptTailer.cs` near `EmitLine` (base line 729), qualify raw native pairs during ingestion and publish bounded observation metadata through `ITranscriptTailer.cs`. At `SessionRunnerContracts.cs` near line 696, remove the normalized text matcher's authority over arm receipts while preserving its separate settlement semantics. In `SessionRunnerRuntime.ConditionalInputFence.cs` near lines 195–205, compare both raw ordinals with the Enter floor on the same Ready binding and preserve revision, output and settlement checks. Keep the Enter floor at the final guarded write and adapt the scalar-only test double to the internal observation shape. Add the attributable receipt capability through `SessionRunnerContracts.cs`, `SessionRunnerRuntime.cs` and `PhoneHomeRuntimeAdapter.cs`. Bind the launch-version conflict case if Code exposes the version source. Close CP-2R on fixed Code. S1b and V-29 remain pending.
 
 ### Checkpoints
 
@@ -345,9 +504,9 @@ The S1a row uses the portable runner lane. The 2026-12-06 `GET /api/runner-defau
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-2R | S1a | `tests/Antiphon.SessionRunner.Tests -> bin-c2292-arm-fence/` | portable-runner-fence | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/C2292_ConditionalInputFenceRefusesEarlierWrite` | G-8, G-24 and native attribution | 16 passed, 0 skipped | 16 | 6 | true |
+| CP-2R | S1a | `tests/Antiphon.SessionRunner.Tests -> bin-c2292-arm-fence/` | portable-runner-fence | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/C2292_ConditionalInputFenceRefusesEarlierWrite` | V-S1a-1–V-S1a-3, R-S1a-1–R-S1a-3 | 43 passed, 0 skipped | 43 | 3 | true |
 
-S1a TestDesign binds one red witness at the quoted-tag Held assertion in the oversized-row case. On the pre-fix source the second empty poll is false Clear. Keep the red assertion before appending the new positive pair. Commit before executing red, then commit before executing green, with a fresh ignored results root for each run. Verify the native-pair Clear on the fixed source using the same selected method. Earlier one-, nine- and eleven-case receipts belong to their own SHAs.
+The committed baseline run above establishes the quoted-tag decision red and all other baseline outcomes. Code runs the exact CP-2R selection once on the committed fix. Earlier one-, nine- and eleven-case receipts remain bound to their own SHAs.
 
 ```sh
 scripts/antiphon checkpoints run \
@@ -407,18 +566,18 @@ Card-bound prompts/task briefs, Notify semantics, operator-directed continuity r
 
 ## Performance budget
 
-Apply [performance standards](../../testing-and-build.md#performance-standards). This revision ran no product builds or tests. Historical server S1 TestDesign measured a 5m10s build and 64 s test invocation on the six-case red source. The runner's parked Review receipt `CP-2R-20261206-013013-aab9` on `cab9e728bd18c1df9895dc2fc86ac7b811d25a2e` (Debian 12, 24 cores, load unknown) measured 82 s outer wall, 4.93 s test-host wall, 2.58 s startup, 1.96 s test-body wall and 0.40 s teardown. The eleven TRX durations range from 0.08 s to 1.96 s, with a nearest-rank p95 of 1.96 s across heterogeneous cases. That is a one-run observation of the old roster. Comparable per-case and row p95 for the enlarged roster remains unmeasured. Historical server rebuilds of 115–231 seconds warm and 491 seconds colder remain sizing inputs for S2. See [development loop measurements](../../investigations/2026-11-30-dev-loop-speed.md).
+Apply [performance standards](../../testing-and-build.md#performance-standards). The S1a TestDesign measurement is recorded above. Historical server S1 TestDesign measured a 5m10s build and 64 s test invocation on the six-case red source. The runner's parked Review receipt `CP-2R-20261206-013013-aab9` on `cab9e728bd18c1df9895dc2fc86ac7b811d25a2e` (Debian 12, 24 cores, load unknown) measured 82 s outer wall, 4.93 s test-host wall, 2.58 s startup, 1.96 s test-body wall and 0.40 s teardown. The eleven TRX durations range from 0.08 s to 1.96 s, with a nearest-rank p95 of 1.96 s across heterogeneous cases. That is a one-run observation of the old roster. The new runner sample is provisional. The larger roster still needs a comparable fixed-source measurement. Historical server rebuilds of 115–231 seconds warm and 491 seconds colder remain sizing inputs for S2. See [development loop measurements](../../investigations/2026-11-30-dev-loop-speed.md).
 
 | Lane | Provisional phase budget | Provisional wall and execution budget |
 |---|---|---|
-| S1a runner in-process | Build 2–5 min. Discovery/bootstrap under 30 s and teardown under 10 s provisional. Temporary JSONL preparation and parsing are the only extra fixture I/O. Budget 0.3 s for simple cases and 2–3 s for the oversized file case. Composer settlement uses a fake clock. | CP-2R plans 6 min wall with a 12 min provisional admission-excluded build/run envelope. Target about 10 s test-host execution initially from the 4.93 s observation. Keep the current 5 s cancellable case bound and 10 s outer TUnit cleanup bound through the first comparable run. |
+| S1a runner in-process | One measured 70 s build and 9 s invocation, with zero slot wait. The 43 cases share the test host. Per-case TRX p95 is 1.684 s across this heterogeneous sample. Temporary JSONL preparation and ingestion are the added fixture I/O. No child spawns. | CP-2R budgets 3 min, about twice the 79 s direct run and the earlier 82 s checkpoint. The observed host wall was 4.963 s. Preserve the 5 s cancellable case bound and 10 s TUnit cleanup bound through fixed-source calibration. |
 | S1b deadline and release | Runner uses the CP-2R phase budgets. On the server, build 2–5 min and use one shared DB and at most one in-process HTTP app. Case body and barriers 1–4 s, per-case clone/seed 1–4 s and teardown 1–2 s provisional. Advance fake time past the threshold without sleeping. | CP-2O plans 6 + 7 min wall as two project rows. Target about 10 s runner-host execution and 2m10s server-host execution from the older samples. Admission-excluded build/run envelopes 12 and 14 min provisional. |
 | S1c server integration | Use the pinned 310.45 s build and 64.19 s invocation, including shared fixture phases. Seven disposable clones. V-29 adds in-process barrier and receipt work with zero child spawns. | CP-2 plans 7 min wall, around 2m10s test-host execution and a 14 min provisional admission-excluded build/run envelope. Keep the existing 30 s case deadline through calibration. |
 | S2 server integration | Warm-slot build 2–5 min, shared container/readiness/schema 15–90 s. Per-case clone/seed 1–4 s, test body 1–4 s, teardown 1–2 s. Use cancellation for DB, runner-fake and transcript waits. | About 7 min red and 8 min green, pending S2 measurements. Initial execution bounds about 16 min per row and 15 s per additional case. |
 | Persistence | Build 2–5 min, predecessor replay/template 1–3 min once, then clone/test/teardown about 30 s. Migration timing is part of the subject. | About 8 min wall and 16 min initial row limit. |
 | Client | Existing typecheck/lint and one Vitest file about 2–4 min with provisioned dependencies. Record install separately when necessary. | About 4 min wall and 8 min initial execution limit. Preserve the existing suite test timeout. |
 
-The S1a red and green runs each plan 6 min wall, each on its own committed source. The S1b green group plans 13 min and the S1c green group 7 min. The importer row deadlines for 6 and 7 minute rows are 18 and 21 min. These tool defaults include build/run allowances beyond the near-2× execution targets. Use a finite slot admission limit separately and record queue exit 4 as unexecuted. The historical CP-1 row and its 36 min total are preserved. S2 estimates remain 27 min across both commits (7 min red, 20 min green). If any selection, batch or run is expected or observed beyond 30 minutes, hand off Debug with filter, timing, SHA, host load and run identity.
+S1a TestDesign measured the red at 79 s. The fixed-source CP-2R row plans 3 min and the manifest total derives to 30 min. The S1b green group plans 13 min and the S1c green group 7 min. The importer row deadlines for the 3, 6 and 7 minute rows are 15, 18 and 21 min. These tool defaults include build/run allowances beyond the near-2× execution targets. Use a finite slot admission limit separately and record queue exit 4 as unexecuted. The historical CP-1 row and its 36 min total are preserved. S2 estimates remain 27 min across both commits (7 min red, 20 min green). If any selection, batch or run is expected or observed beyond 30 minutes, hand off Debug with filter, timing, SHA, host load and run identity.
 
 Use one `TestDbFixture` PostgreSQL process and migrated template per server run, disposable per-case clones and independent scopes. Migrations share predecessor/template setup. If the matrix needs HTTP, use one in-process host with isolated test requests. Use named barriers and a fake clock for the 500 ms evidence interval. Spawn no provider CLI, shell or PTY per parameter. Bound, release and join all barriers on failure. Use the existing two-second linked guarded-read budget for each fence call, cancellation through both transports and immediate busy under the runner gate. Record DB CAS, screen/runner command and any native tailer access separately. Gate lock hold time includes the bounded runner call, never a sleep across samples. Keep the runner, server integration, persistence and browserless client categories with their owning project graph.
 
@@ -426,7 +585,7 @@ Retain slot wait, compile, discovery, run wall, per-case durations and phase JSO
 
 ## Risks and decisions for the orchestrator
 
-Start with S1a TestDesign. Pin the false-Clear red assertion, the native pair past 4 MiB, the unchanged-frame refusal and bounded Enter metadata. Set the classifier's candidate/UUID limits using representative native rows and retain the fail-closed overflow case in the directly changed method. V-29 belongs to S1c.
+S1a Code takes the bound witnesses and the 64 pending-candidate and 256 seen-UUID budgets into the ingestion implementation. V-29 belongs to S1c.
 
 - **Deadline (D-12).** Ten minutes is the planning default. The provider's interactive receipt frequency and latency are unmeasured. A separate headed capture before live S1c use can measure idle arm, active-bridge dismissal and a quoted-tag prompt against the deployed CLI, preserving only sanitized native field shapes and ordering.
 - **Operator affordance (D-13).** Existing Attention details plus the operator-token API are the default. Decide whether a dedicated button belongs in the Attention drawer before S1b activation.
