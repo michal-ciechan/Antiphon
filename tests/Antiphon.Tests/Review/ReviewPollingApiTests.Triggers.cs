@@ -297,7 +297,7 @@ public partial class ReviewPollingApiTests
 
     private async Task WithDebouncedRunAsync(int number,
         Func<HttpClient, string, ReviewPoller, ReviewTriggerActions, ReviewTriggerDispatcher, PollingDebounceClock,
-            ScriptedPr, CancellationToken, Task> exercise)
+            ScriptedPr, CancellationToken, Task> exercise, ReviewTriggerRuleSettings? rule = null, bool atGate = false)
     {
         using var client = factory.CreateClient();
         var services = factory.Services;
@@ -321,18 +321,19 @@ public partial class ReviewPollingApiTests
         factory.Decisions.Categorise(externalContract: 0.2);
         factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
             .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
-        factory.Reviewer.Script(number, 1, MixedGroup,
-            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
-                "The release runs while the save's flush is still pending."));
+        if (!atGate)
+            factory.Reviewer.Script(number, 1, MixedGroup,
+                new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                    "The release runs while the save's flush is still pending."));
         string? id = null;
         try
         {
             await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
-                new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 10 }, "ops", clock.GetUtcNow(), default);
+                rule ?? new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 10 }, "ops", clock.GetUtcNow(), default);
             snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
             (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, $"initial-{number}"), default)).ShouldBeTrue();
             id = (await RunsByPrAsync(client, number))[number];
-            await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
+            await WaitForAsync(client, id, atGate ? "AtGate" : "AwaitingFixes", iterations: 1);
             using var deadline = new CancellationTokenSource(StepTimeout);
             await exercise(client, id, poller, actions, dispatcher, clock, pr, deadline.Token);
         }

@@ -364,10 +364,11 @@ public sealed partial class ReviewPoller
                 fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
     }
 
-    internal bool HasRefreshWorker(Guid id)
+    internal bool HasRefreshWorker(Guid id, string? firingHead = null)
     {
         lock (_debounceGate)
-            return _refreshWorkers.ContainsKey(id);
+            return _refreshWorkers.TryGetValue(id, out var worker)
+                && (firingHead is null || SameHead(worker.FiringHead, firingHead));
     }
 
     // Event             | Idle                 | Waiting                     | Firing (claimed request)

@@ -12,6 +12,8 @@ Redesign Review round 2 starts at `e7576ec3188d3f02381d16307c47c16f1a824d4e`. A 
 
 Redesign Review round 3 starts at `a64d3a61906811e416f47995b939a1dae25b4ed3`. The rule for polls reaching debounce admission is that any pending request reflects the latest observed head. Closed admission during a Kafka fallback poll also stops consumption before the commit, after the repository pass records its per-PR error. CARD-2307 owns the first-offset restart case.
 
+The fire-time validation slice starts at `041a6b45f62d8e17bf0e21acbcdb76fe4255f3bc` after Review `f060837c`. A delayed refresh may use only the head it captured, after matching it against the authoritative PR read inside the repository gate. Drop a mismatch and let the replacement's admission control its deadline. Retry a failed validation read once after the existing one-second backoff, then leave reconciliation to admit it again. An admission during backoff takes precedence. The same check closes CARD-2306 by keeping a claimed webhook from refreshing a replacement early. The server needs a restart on activation.
+
 ## Poll interleavings
 
 | Worker state | B overdue | B within debounce | Poll sees A again |
@@ -35,6 +37,10 @@ A third distinct head C replaces unclaimed B using C's due time. The integration
 | V-6 | A single poll hands an overdue replacement to the existing worker during a pending or firing refresh. An overdue poll that returns to firing A drops pending B. The witnesses verify the settled run's head, iteration count and ordered persisted heads as well as the worker's intake reads. |
 | V-7 | Three failed registrations each receive 50 rapid replacements in fake time. Attempts and warnings stay bounded by the real retry interval, and only the final replacement runs at its deadline. |
 | V-8 | The Kafka message handler commits an admitted enqueue. After StopAsync, both direct rejection and rejection during an enrolled repo's missing-head fallback poll exit before commit with the canceled owning token. An ordinary poll still reports the per-PR error. |
+| V-9 | After polling queues B and the PR returns to the persisted A, the same-head poll fast path leaves the original head, gate and iteration intact through B's deadline. |
+| V-10 | The dispatcher admits B under the repository gate while the claimed callback for A is waiting. The original head and iteration count hold until B's 11-second deadline, when exactly one B iteration is persisted. |
+| V-11 | The poll and webhook callbacks never write during a failed validation read. One retry waits at least a second, uses the current head if the read recovers, and releases the worker if the read fails again. |
+| V-12 | Matching heads fire once. The A → B → A → B sequence through polling retains one deadline and writes one B iteration. |
 | R-1 | The hosted-pump census rejects unsafe owning-token exits and accounts for every fingerprinted allowance. |
 | R-2 | The named fixture, lane and plan-selection guards pass. The plan-selection class includes the C2082 namespace witness. |
 | R-3 | The backend contract snapshots remain valid. |
@@ -45,6 +51,8 @@ The direct classes use a fake clock and shared PostgreSQL web fixtures. The guar
 Use standalone checkpoint rows with fresh isolated build outputs in each slice. Reuse only the same slice's verified output for CP-4, CP-5, CP-6 and CP-8. For CP-6, set `platformOptions__resultDirectory` to an absolute path in the task's ignored evidence root for the nested test discovery. CP-6's first run passed six tests but the nested discovery created an unsealed TestResults directory in the compiled output, so the checkpoint rejected its provenance. On Linux, set `Review__Auth__KeyRingPath` to an owner-only test scratch folder for the web fixture. The existing authenticated-cookie case needs a key ring and the default Linux configuration has no platform-protected key.
 
 Round 3 uses CP-15 before the fixes and replays the final selections CP-2 through CP-8, CP-12 and CP-14 on the fixed source. CP-8 builds the integration project for that replay. CP-2, CP-5, CP-6, CP-12 and CP-14 reuse that verified build, with CP-3 and CP-7 building their own projects and CP-4 reusing CP-3. The provisional budgets are 11 minutes for CP-15 and 23 minutes across the final selections, excluding slot wait. The earlier red rows retain their historical source and outcomes.
+
+The fire-time slice uses CP-16 against the witness commit and the existing Final rows against the fix. CP-8 includes seven new cases (31 expected). The direct debounce paths, repository gate and retry use the same production code on every supported OS. No shared impact requires a full assembly. The budgets remain 11 minutes for the witness build and 23 minutes across the Final selections, excluding slot wait.
 
 ### Checkpoints
 
@@ -65,3 +73,4 @@ Round 3 uses CP-15 before the fixes and replays the final selections CP-2 throug
 | CP-13 | S5 | `tests/Antiphon.Tests -> bin-ee1d6af6-red-head2/` | corrected-overdue-head-witness | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/Polling_an_overdue_head_during_another_debounce_refreshes_each_required_round_once` | V-6 | both replacement cases fail the intake order assertion and the same-head case passes | 3 | 9 |
 | CP-14 | S6 | CP-2 | dispatch-statement-budgets | `/*/Antiphon.Tests.Application/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-4 | all 14 statement-budget cases pass | 14 | 3 |
 | CP-15 | S7 | `tests/Antiphon.Tests -> bin-c7119600a-red3/` | round-three-witnesses | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/(Polling_an_overdue_head_during_another_debounce_refreshes_each_required_round_once*)\|(Kafka_leaves_the_offset_uncommitted_when_the_poller_has_stopped*)` | V-6, V-8 | superseded head produces an extra iteration and a rejected Kafka fallback commits | 6 | 11 |
+| CP-16 | fire-time witnesses | `tests/Antiphon.Tests -> bin-bc7139f0-red/` | fire-time-validation | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/Fire_time_*` | V-9, V-10, V-11, V-12 | stale refreshes and missing retries fail their state assertions | 7 | 11 |
