@@ -301,6 +301,7 @@ public sealed class CapabilityScriptTests
     [Test]
     public void error_paths_never_contain_the_token()
     {
+        const string lockFile = ".capability-err-cap.dpapi.lock";
         var canary = NewCanary();
         using var fixture = new AdminCliFixture();
         using var store = new CapabilityTempDir("cap-store");
@@ -313,7 +314,7 @@ public sealed class CapabilityScriptTests
         fixture.AssertSafeOutput(run, canary);
         run.All.ShouldNotContain("AllowedRoots");
         run.Error.Trim().ShouldBe("Capability issue failed (HTTP 422).");
-        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe(new[] { StoreLockFile });
+        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe(new[] { lockFile });
 
         var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", "err-cap", root.Path)) { Location = Collection + "/" + Id });
         var missing = Run(tokenless, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing to seal"), args);
@@ -330,7 +331,7 @@ public sealed class CapabilityScriptTests
         (attempt.Method == "POST" && attempt.Headers.Count == 1
             && attempt.Headers.TryGetValue(OperatorApi.OperatorTokenHeader, out var value) && value == fixture.OperatorToken)
             .ShouldBeTrue("the failing transport must receive the operator credential once");
-        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe(new[] { StoreLockFile });
+        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe(new[] { lockFile });
     }
 
     /// <summary>

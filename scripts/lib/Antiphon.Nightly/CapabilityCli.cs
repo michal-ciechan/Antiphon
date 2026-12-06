@@ -214,7 +214,7 @@ namespace Antiphon.Nightly
                     host.Out.WriteLine("Rotated capability '" + target.Name + "' stored at " + path);
                     return 0;
                 }
-                default:
+                case "revoke":
                 {
                     var target = ResolveTarget(options, host, http);
                     if (target == null) return 1;
@@ -236,6 +236,8 @@ namespace Antiphon.Nightly
                     host.Out.WriteLine("Revoked capability '" + target.Name + "'");
                     return 0;
                 }
+                default:
+                    throw new NightlyUsageException(CapabilityCliOptions.Usage);
             }
         }
 
