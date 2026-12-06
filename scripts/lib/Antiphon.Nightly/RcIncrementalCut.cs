@@ -307,7 +307,7 @@ namespace Antiphon.Nightly
                 {
                     // A sealed ledger is published evidence for this attempt. A contradiction opens
                     // work for a fresh attempt, before the launcher can replace its fixed TRX path.
-                    if (File.Exists(ledgerPath)) return Refuse(answer, "incremental-ledger-closed:" + id);
+                    if (chunk.Suite.Length > 0 && File.Exists(ledgerPath)) return Refuse(answer, "incremental-ledger-closed:" + id);
                     row = launch(chunk) ?? throw new NightlyRefusal("incremental-launch-no-row:" + id);
                     if (chunk.RequiresFreshInvariantExecution)
                     {
