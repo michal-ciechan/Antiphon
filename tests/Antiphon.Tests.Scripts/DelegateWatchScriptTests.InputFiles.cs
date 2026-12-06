@@ -32,6 +32,54 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     [Test]
+    [Arguments("LINUX", "X64", 0x20000)]
+    [Arguments("LINUX", "Arm64", 0x8000)]
+    [Arguments("OSX", "X64", 0x100)]
+    [Arguments("OSX", "Arm64", 0x100)]
+    public void Selects_the_posix_lock_no_follow_flag_by_abi(string os, string architecture, int expectedFlag)
+    {
+        DelegateWatch.PosixLockNoFollowFlag(OSPlatform.Create(os), architecture).ShouldBe((int?)expectedFlag);
+    }
+
+    [Test]
+    [Arguments("LINUX", "Ppc64le")]
+    [Arguments("LINUX", "S390x")]
+    [Arguments("LINUX", "RiscV64")]
+    [Arguments("LINUX", "Mips64")]
+    [Arguments("LINUX", "Unknown")]
+    [Arguments("LINUX", "Arm")]
+    [Arguments("LINUX", "X86")]
+    [Arguments("OSX", "Unknown")]
+    [Arguments("FREEBSD", "X64")]
+    public void Refuses_an_unlisted_posix_lock_abi(string os, string architecture)
+    {
+        DelegateWatch.PosixLockNoFollowFlag(OSPlatform.Create(os), architecture).ShouldBeNull();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Refuses_an_unlisted_lock_architecture_before_creating_files_or_polling(bool timed)
+    {
+        using var watch = new Watch();
+        const string architecture = "Ppc64le";
+        var lockPath = watch.StatePath + ".lock";
+        File.Exists(lockPath).ShouldBeFalse();
+        File.Exists(watch.StatePath).ShouldBeFalse();
+        var args = timed ? new[] { First, "--timeout-minutes", "1" } : new[] { First };
+
+        var exit = watch.RunWithLockOpen((path, token) => DelegateWatch.OpenPosixLock(path, OSPlatform.Linux, architecture, token),
+            _ => Detail(First, "Succeeded"), args);
+
+        exit.ShouldBe(5);
+        watch.Lines.ShouldHaveSingleItem().ShouldContain(architecture);
+        watch.Requests.ShouldBeEmpty();
+        watch.Delays.ShouldBeEmpty();
+        File.Exists(lockPath).ShouldBeFalse();
+        File.Exists(watch.StatePath).ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public void Refuses_a_lock_symlink_without_touching_its_target(bool targetExists)

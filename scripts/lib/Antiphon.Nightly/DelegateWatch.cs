@@ -219,7 +219,8 @@ namespace Antiphon.Nightly
             if (OperatingSystem.IsWindows()) return OpenWindowsLock(path);
             var mac = OperatingSystem.IsMacOS();
             if (!mac && !OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-            return OpenPosixLock(path, mac, token);
+            return OpenPosixLock(path, mac ? OSPlatform.OSX : OSPlatform.Linux,
+                RuntimeInformation.ProcessArchitecture.ToString(), token);
         }
 
         private static SafeFileHandle OpenWindowsLock(string path)
@@ -253,14 +254,22 @@ namespace Antiphon.Nightly
             }
         }
 
-        private static SafeFileHandle OpenPosixLock(string path, bool mac, CancellationToken token)
+        internal static int? PosixLockNoFollowFlag(OSPlatform platform, string architecture)
+        {
+            if (platform == OSPlatform.OSX) return 0x100;
+            if (platform != OSPlatform.Linux) return null;
+            return architecture is nameof(Architecture.Arm) or nameof(Architecture.Arm64) ? 0x8000 : 0x20000;
+        }
+
+        internal static SafeFileHandle OpenPosixLock(string path, OSPlatform platform, string architecture, CancellationToken token)
         {
             const int readWrite = 2;
             const int alreadyExists = 17;
             const int exclusiveNonBlocking = 2 | 4; // LOCK_EX | LOCK_NB
-            const int macLockFlags = 0x4 | 0x100 | 0x20000 | 0x01000000; // O_NONBLOCK | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC
-            var linuxNoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm or Architecture.Arm64 ? 0x8000 : 0x20000;
-            var flags = readWrite | (mac ? macLockFlags : LinuxNonBlockingCloseOnExec | linuxNoFollow | 0x100); // Linux O_NOCTTY = 0x100
+            const int macLockFlags = 0x4 | 0x20000 | 0x01000000; // O_NONBLOCK | O_NOCTTY | O_CLOEXEC
+            var mac = platform == OSPlatform.OSX;
+            var noFollow = PosixLockNoFollowFlag(platform, architecture) ?? throw new PlatformNotSupportedException();
+            var flags = readWrite | noFollow | (mac ? macLockFlags : LinuxNonBlockingCloseOnExec | 0x100); // Linux O_NOCTTY = 0x100
             var wouldBlock = mac ? 35 : 11;
             var symlinkLoop = mac ? 62 : 40; // ELOOP
             var handle = OpenExistingPosixLock(path, flags, symlinkLoop);
