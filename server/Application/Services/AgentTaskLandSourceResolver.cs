@@ -257,7 +257,7 @@ public sealed class AgentTaskLandSourceResolver(
             return await RefuseAsync(task, request, baseline, "adopt_source_landing", null, null, expected, ct);
         try
         {
-            await LandApproval.LoadRecoveryEvidenceAsync(db, request.ReviewEvidenceId.Value, expected, source, ct,
+            await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), request.ReviewEvidenceId.Value, expected, source, ct,
                 request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
                     ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);
         }
@@ -609,7 +609,7 @@ public sealed class AgentTaskLandSourceResolver(
         }
         try
         {
-            await LandApproval.LoadRecoveryEvidenceAsync(db, request.ReviewEvidenceId!.Value,
+            await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), request.ReviewEvidenceId!.Value,
                 request.ExpectedSourceSha!, source, ct,
                 request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
                     ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);
