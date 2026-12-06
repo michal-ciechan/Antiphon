@@ -82,8 +82,9 @@ public sealed class HostIoWaitAttentionState(IOptions<HostLoadHistorySettings> s
                 return;
             }
 
-            if (_previous is not { } prior || !IsFresh(prior.At, now)
-                || point.At - prior.At > MaximumSpacing
+            // A fresh page can fill the interval after a previously accepted point has aged.
+            // Check continuity in sample time so the page boundary cannot invent a gap.
+            if (_previous is not { } prior || point.At - prior.At > MaximumSpacing
                 || point.Stream != prior.Stream || point.Sequence != prior.Sequence + 1)
                 _streakCount = 0;
             _previous = point;
