@@ -353,6 +353,99 @@ public sealed class QualificationRestartTests
         }
     }
 
+    [Test]
+    [Arguments("foreign-seed", "refused")]
+    [Arguments("partial-restore", "failed")]
+    [Arguments("two-timing-copies", "failed")]
+    [Arguments("ambiguous-summary", "unrun,unrun")]
+    [Arguments("torn-foreign-summary", "refused")]
+    public void C2301_Round_three_reconciles_all_restart_evidence(string scenario, string expected)
+    {
+        using var world = new World();
+        const string target = "g-target";
+        const string cls = "Fx.TargetTests";
+        const string runId = "abcdef21";
+        const string timeout =
+            """{"suite":"antiphon","chunk":"g-target","lastPhase":"timeout","lastPhaseUtc":"2026-12-06T06:01:00Z"}""";
+        var run = world.StoppedRun(runId, world.A, (target, cls, "Passed"));
+        var primary = Path.Combine(run, "antiphon-g-target.timing.json");
+        var summary = Path.Combine(run, "summary.json");
+        var impact = world.Impacted();
+
+        string Decision(string? seed = null)
+        {
+            var plan = world.Plan(run, world.A, world.B, impact, compiled: true, seed: seed);
+            if (plan.Code != 0)
+            {
+                plan.Code.ShouldBe(1, plan.Err);
+                plan.Err.ShouldContain("run-mismatch");
+                (Directory.Exists(plan.Directory) && Directory.EnumerateFileSystemEntries(plan.Directory).Any()).ShouldBeFalse();
+                return "refused";
+            }
+            var selection = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
+            var executions = RcImpactSelection.SelectChunks(selection, "tests/Antiphon.Tests",
+                [NightlyChunkWorld.Chunk(target, cls)], new HashSet<string>(), "antiphon").Length;
+            var decision = plan.Restart("run").SingleOrDefault(row => Id(row) == target)?["why"]?.GetValue<string>() ?? "skip";
+            executions.ShouldBe(decision == "skip" ? 0 : 1, plan.Out);
+            return decision == "skip" ? $"skip (Impact selected {executions})" : decision;
+        }
+
+        string result;
+        switch (scenario)
+        {
+            case "foreign-seed":
+            case "two-timing-copies":
+                var sibling = Directory.CreateDirectory(Path.Combine(world.Root, "runs", "timing-" + runId)).FullName;
+                File.Move(Path.Combine(run, "groups-planned-antiphon.json"), Path.Combine(sibling, "groups-planned-antiphon.json"));
+                var namedRun = Path.Combine(world.Root, "runs", "logs-" + runId);
+                Directory.Move(run, namedRun);
+                run = namedRun;
+                File.WriteAllText(Path.Combine(sibling, Path.GetFileName(primary)), timeout);
+                if (scenario == "two-timing-copies")
+                {
+                    File.WriteAllText(Path.Combine(run, Path.GetFileName(primary)),
+                        """{"suite":"antiphon","chunk":"g-target","lastPhase":"running","lastPhaseUtc":"2026-12-06T06:00:00Z"}""");
+                    result = Decision();
+                }
+                else
+                {
+                    Decision().ShouldBe("failed");
+                    var foreign = world.StoppedRun("babecafe", world.A, (target, cls, "Passed"));
+                    Directory.Move(foreign, Path.Combine(world.Root, "runs", "timing-babecafe"));
+                    File.Delete(Path.Combine(run, "owner.json"));
+                    var seed = Path.Combine(world.Root, "foreign.json");
+                    StoppedSeedFiles.Export(Path.Combine(world.Root, "runs", "timing-babecafe"), seed, "", "", "", "");
+                    result = Decision(seed);
+                }
+                break;
+            case "partial-restore":
+                File.WriteAllText(primary, timeout);
+                var prior = Path.Combine(world.Root, "prior.json");
+                StoppedSeedFiles.Export(run, prior, "", "", "", "");
+                var replay = world.Plan(null, world.A, world.B, impact, compiled: true, seed: prior);
+                replay.Code.ShouldBe(0, replay.Err);
+                replay.Restart("run").Single()!["why"]!.GetValue<string>().ShouldBe("failed");
+                File.Delete(primary);
+                result = Decision(prior);
+                break;
+            case "ambiguous-summary":
+                const string header = """{"startedAt":"2026-12-06T05:00:00Z",""";
+                const string body = """
+                    "runId":"abcdef21","suites":[{"id":"antiphon","chunk":"g-target","result":"FAIL"}],"completedAt":"2026-12-06T06:02:00Z",
+                    """;
+                File.WriteAllText(summary, header + header[1..] + body + "\"note\":\"ok\"}");
+                var duplicate = Decision();
+                File.WriteAllBytes(summary, [.. System.Text.Encoding.UTF8.GetBytes(header + body + "\"note\":\""), 0xff, (byte)'"', (byte)'}']);
+                result = duplicate + "," + Decision();
+                break;
+            default:
+                File.WriteAllText(summary, """{"startedAt":"2026-12-06T05:00:00Z","suites":[],"runId":"babecafe","trail":""");
+                result = Decision();
+                break;
+        }
+        result.ShouldBe(expected);
+    }
+
     // g-fail failed, g-hit and g-cold passed, g-never never started.
     private static readonly (string Chunk, string Class, string? Outcome)[] Standard =
     [
