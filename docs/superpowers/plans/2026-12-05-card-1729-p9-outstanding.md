@@ -232,14 +232,14 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/TaskSupervisionNoticeWriter.cs` | open |
 | `server/Application/Services/TaskWorkspaceContext.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/TerminalTaskResidue.cs` | open |
-| `server/Application/Services/TrackerBidirectionalSyncService.cs` | claimed: bottom z01 |
-| `server/Application/Services/TrackerCardStatePushService.cs` | claimed: bottom z01 |
-| `server/Application/Services/TrackerTokenResolver.cs` | claimed: bottom z01 |
-| `server/Application/Services/TranscriptBindingIncidentService.cs` | claimed: bottom z01 |
-| `server/Application/Services/WatchdogService.cs` | claimed: bottom z01 |
-| `server/Application/Services/WorkflowEngine.cs` | claimed: bottom z01 |
-| `server/Application/Services/WorkflowTemplateService.cs` | claimed: bottom z01 |
-| `server/Application/Services/WorkspaceUseAdmission.cs` | claimed: bottom z01 |
-| `server/Application/Services/WorktreeHealthService.cs` | claimed: bottom z01 |
+| `server/Application/Services/TrackerBidirectionalSyncService.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/TrackerCardStatePushService.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/TrackerTokenResolver.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/TranscriptBindingIncidentService.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/WatchdogService.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/WorkflowEngine.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/WorkflowTemplateService.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/WorkspaceUseAdmission.cs` | done: ef2014d510 (bottom z01) |
+| `server/Application/Services/WorktreeHealthService.cs` | done: ef2014d510 (bottom z01) |
 | `server/Application/Services/WorktreeRemovalEvidence.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/WorktreeResidueSweepService.cs` | claimed: bottom z01 |
+| `server/Application/Services/WorktreeResidueSweepService.cs` | done: ef2014d510 (bottom z01) |
