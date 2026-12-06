@@ -17,7 +17,7 @@ public sealed partial class ReviewPoller
     private readonly Dictionary<Guid, RefreshWorker> _refreshWorkers = [];
     private readonly CancellationTokenSource _refreshLifetime = new();
 
-    internal enum RefreshAdmission { Accepted, Closed }
+    internal enum RefreshAdmission { Accepted, Closed, RunInline }
 
     internal sealed class RefreshAdmissionClosedException(CancellationToken token)
         : OperationCanceledException("Review debounce admission is closed.", token);
@@ -27,6 +27,7 @@ public sealed partial class ReviewPoller
     private sealed class RefreshWorker
     {
         public PendingRefresh? Pending { get; set; }
+        public string? FiringHead { get; set; }
         public TaskCompletionSource Wake { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -320,41 +321,37 @@ public sealed partial class ReviewPoller
         var seconds = outcome.Effective.UpdateDebounceSeconds ?? 0;
         if (!afterDebounce && round && evt == ReviewTriggerEvent.Synchronize && seconds > 0)
         {
-            if (!fromEvent && pr.UpdatedAt is { } updated && updated.AddSeconds(seconds) <= Now())
+            var overdue = !fromEvent && pr.UpdatedAt is { } updated && updated.AddSeconds(seconds) <= Now();
+            var queued = QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
             {
-                if (HasDebouncedRefresh(id))
-                    return Task.CompletedTask;
-            }
-            else
-            {
-                if (!fromEvent)
-                    ObserveChange(tally, number, pr);
-                var queued = QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
+                var repository = pr.Repository;
+                if (repository is null)
+                    return;
+                var gate = state.GateForIdentity(repository.Key);
+                await gate.WaitAsync(token);
+                try
                 {
-                    var repository = pr.Repository;
-                    if (repository is null)
-                        return;
-                    var gate = state.GateForIdentity(repository.Key);
-                    await gate.WaitAsync(token);
-                    try
+                    await using var scope = scopes.CreateAsyncScope();
+                    var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+                    var overrides = await decisions.ActiveOverridesAsync(repository.Key, number, token);
+                    var startRound = overrides.Count == 0;
+                    await WithServiceAsync(PollerActor, async delayed =>
                     {
-                        await using var scope = scopes.CreateAsyncScope();
-                        var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
-                        var overrides = await decisions.ActiveOverridesAsync(repository.Key, number, token);
-                        var startRound = overrides.Count == 0;
-                        await WithServiceAsync(PollerActor, async delayed =>
-                        {
-                            await Refresh(delayed, token, startRound);
-                            return true;
-                        });
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-                });
-                if (queued.Admission == RefreshAdmission.Closed)
-                    throw new RefreshAdmissionClosedException(_refreshLifetime.Token);
+                        await Refresh(delayed, token, startRound);
+                        return true;
+                    });
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }, overdue);
+            if (queued.Admission == RefreshAdmission.Closed)
+                throw new RefreshAdmissionClosedException(_refreshLifetime.Token);
+            if (queued.Admission == RefreshAdmission.Accepted)
+            {
+                if (!fromEvent && !overdue)
+                    ObserveChange(tally, number, pr);
                 return Task.CompletedTask;
             }
         }
@@ -367,7 +364,7 @@ public sealed partial class ReviewPoller
                 fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
     }
 
-    internal bool HasDebouncedRefresh(Guid id)
+    internal bool HasRefreshWorker(Guid id)
     {
         lock (_debounceGate)
             return _refreshWorkers.ContainsKey(id);
@@ -380,13 +377,14 @@ public sealed partial class ReviewPoller
     // Registration fails| No registration      | Log, wait for retry or wake | No registration
     // Stop or dispose   | Close admission      | Cancel and release owner    | Cancel and discard queued work on exit
     // Closed admission  | Reject               | Reject                      | Reject
-    // Same-head retry   | Start owner          | Keep pending deadline       | Queue if no pending request for that head
+    // Timed same head   | Start owner          | Keep pending deadline       | Queue if no pending request for that head
+    // Overdue poll      | Refresh inline       | Keep same head or replace   | Keep same head or queue overdue replacement
     //
     // Admission and claiming a due request share the gate. Claiming clears Pending while
     // retaining the owner through the callback, so admission during a refresh queues the
     // next request without starting a competing worker.
     internal (RefreshAdmission Admission, Task? Worker) QueueRefresh(
-        Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
+        Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh, bool overdue = false)
     {
         RefreshWorker worker;
         lock (_debounceGate)
@@ -395,11 +393,14 @@ public sealed partial class ReviewPoller
                 return (RefreshAdmission.Closed, null);
 
             var existing = _refreshWorkers.GetValueOrDefault(id);
-            if (!fromEvent && existing?.Pending is { } previous && SameHead(previous.Head, head))
+            if (overdue && existing is null)
+                return (RefreshAdmission.RunInline, null);
+            if (!fromEvent && (existing?.Pending is { } previous && SameHead(previous.Head, head)
+                || overdue && SameHead(existing?.FiringHead, head)))
                 return (RefreshAdmission.Accepted, null);
 
             worker = existing ?? new RefreshWorker();
-            worker.Pending = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
+            worker.Pending = new(time.GetUtcNow().AddSeconds(overdue ? 0 : seconds), head, refresh);
             worker.Wake.TrySetResult();
             if (existing is not null)
                 return (RefreshAdmission.Accepted, null);
@@ -425,8 +426,12 @@ public sealed partial class ReviewPoller
 
                 pending = current;
                 remaining = pending.Due - time.GetUtcNow();
+                worker.FiringHead = null;
                 if (remaining <= TimeSpan.Zero)
+                {
                     worker.Pending = null;
+                    worker.FiringHead = pending.Head;
+                }
 
                 if (worker.Wake.Task.IsCompleted)
                     worker.Wake = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -132,7 +132,7 @@ public sealed class ReviewPollerDebounceTests
         refreshed.ShouldBe([("new-head", deadline)]);
         clock.TimerAttempts.ShouldBe(2);
         clock.TimerFires.ShouldBe(1);
-        poller.HasDebouncedRefresh(run).ShouldBeFalse();
+        poller.HasRefreshWorker(run).ShouldBeFalse();
 
         Task Refresh(string head)
         {
@@ -263,7 +263,7 @@ public sealed class ReviewPollerDebounceTests
         var refreshed = 0;
         var worker = poller.QueueRefresh(run, "old-head", 10, fromEvent: true, Refresh).Worker.ShouldNotBeNull();
         poller.QueueRefresh(run, "new-head", 20, fromEvent: true, Refresh).Worker.ShouldBeNull();
-        poller.HasDebouncedRefresh(run).ShouldBeTrue();
+        poller.HasRefreshWorker(run).ShouldBeTrue();
 
         if (stop)
             await poller.StopAsync(default).WaitAsync(SignalTimeout);
@@ -274,7 +274,7 @@ public sealed class ReviewPollerDebounceTests
 
         refreshed.ShouldBe(0);
         clock.TimerFires.ShouldBe(0);
-        poller.HasDebouncedRefresh(run).ShouldBeFalse();
+        poller.HasRefreshWorker(run).ShouldBeFalse();
         var rejected = poller.QueueRefresh(run, "after-shutdown", 10, fromEvent: true, Refresh);
         rejected.Admission.ShouldBe(ReviewPoller.RefreshAdmission.Closed);
         rejected.Worker.ShouldBeNull();
@@ -322,7 +322,7 @@ public sealed class ReviewPollerDebounceTests
 
         refreshed.ShouldBe(1);
         clock.TimerAttempts.ShouldBe(1);
-        poller.HasDebouncedRefresh(run).ShouldBeFalse();
+        poller.HasRefreshWorker(run).ShouldBeFalse();
     }
 
     [Test]
@@ -337,7 +337,7 @@ public sealed class ReviewPollerDebounceTests
 
         clock.Advance(TimeSpan.FromSeconds(10));
         await worker.WaitAsync(SignalTimeout);
-        poller.HasDebouncedRefresh(run).ShouldBeFalse();
+        poller.HasRefreshWorker(run).ShouldBeFalse();
 
         var retry = poller.QueueRefresh(run, "new-head", 10, fromEvent: false, _ =>
         {
