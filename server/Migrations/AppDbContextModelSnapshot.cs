@@ -8066,8 +8066,8 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("Part")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<byte[]>("Body")
                         .IsRequired()

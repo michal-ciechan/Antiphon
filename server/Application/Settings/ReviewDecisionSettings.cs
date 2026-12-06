@@ -223,6 +223,13 @@ public sealed class ReviewDecisionProvider
     /// <summary>The proxy retries for us (<c>retry: proxy-managed</c>): no backoff retry on 429/529.</summary>
     public bool ProxyManagedRetry { get; set; }
 
+    /// <summary>
+    /// GitHub #171: also send the call's ids in the request body's <c>metadata</c> (LiteLLM logs it and strips it). Every HTTP
+    /// call already sends the <c>x-litellm-call-id</c> header. Unset: on for <c>openai-chat</c> (except api.openai.com, which
+    /// refuses metadata without stored completions), off for Jev, whose System One body has no such field.
+    /// </summary>
+    public bool? ProxyMetadata { get; set; }
+
     /// <summary>Price table when the response carries no cost header. TypeSafe: $0.042 per million input tokens.</summary>
     public decimal InputPricePerMillionUsd { get; set; } = 0.042m;
 
@@ -404,6 +411,13 @@ public sealed class ReviewCompletionProvider
 
     /// <summary><c>anthropic-messages</c>: <c>output_config.effort</c> (low, medium, high, xhigh, max); absent sends none.</summary>
     public string? Effort { get; set; }
+
+    /// <summary>
+    /// GitHub #171: also send the call's ids in the request body's <c>metadata</c> (LiteLLM logs it and strips it). Every HTTP
+    /// call already sends the <c>x-litellm-call-id</c> header. Unset: on for <c>openai-chat</c> (except api.openai.com, which
+    /// refuses metadata without stored completions), off for <c>anthropic-messages</c> (its metadata takes a user id only).
+    /// </summary>
+    public bool? ProxyMetadata { get; set; }
 
     /// <summary>The price table when the response carries no cost header (USD per million tokens).</summary>
     public decimal InputPricePerMillionUsd { get; set; }

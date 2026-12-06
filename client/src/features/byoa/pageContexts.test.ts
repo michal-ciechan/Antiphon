@@ -92,6 +92,8 @@ describe('workflowNodeSelection model-call cache', () => {
       '/api/review-runs/run-1/executions/exec-1/output',
       '/api/review-runs/run-1/executions/exec-1/transcripts',
       '/api/review-runs/run-1/executions/exec-1/artifacts',
+      // GitHub #171: the execution's model-call records.
+      '/api/review-runs/run-1/executions/exec-1/calls',
       '/api/review-runs/run-1/executions/exec-1/trace?content=true',
     ])
     expect((selection.apiRoutes ?? []).every((r) => r.method === 'GET' && r.scope === 'reviews.read')).toBe(true)

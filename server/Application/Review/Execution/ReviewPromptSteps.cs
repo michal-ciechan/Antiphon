@@ -31,6 +31,21 @@ public sealed record PromptAttempt(string Provider, string Outcome, string? Mode
 
     /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactParts"/>; null for older rows.</summary>
     public IReadOnlyList<string>? ArtifactParts { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CallId"/>; null for older rows.</summary>
+    public Guid? CallId { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.ProviderCallId"/>; null for older rows.</summary>
+    public string? ProviderCallId { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CacheReadTokens"/>; null for older rows.</summary>
+    public long? CacheReadTokens { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CacheWriteTokens"/>; null for older rows.</summary>
+    public long? CacheWriteTokens { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.ThinkingTokens"/>; null for older rows.</summary>
+    public long? ThinkingTokens { get; init; }
 }
 
 /// <summary>
@@ -165,6 +180,11 @@ internal static partial class ReviewPromptSteps
             ErrorReason = c.ErrorReason,
             ArtifactAttempt = c.ArtifactAttempt,
             ArtifactParts = c.ArtifactParts,
+            CallId = c.CallId,
+            ProviderCallId = c.ProviderCallId,
+            CacheReadTokens = c.CacheReadTokens,
+            CacheWriteTokens = c.CacheWriteTokens,
+            ThinkingTokens = c.ThinkingTokens,
         }).ToArray();
 
     /// <summary>The spend of a failed chain, attributed to the last provider that answered, or null when none did.</summary>

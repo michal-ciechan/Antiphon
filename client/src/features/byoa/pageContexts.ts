@@ -223,6 +223,14 @@ export function executionRoutes(runId: string, latest: NodeExecutionDto): ByoaAp
     },
     { method: 'GET', path: `${base}/transcripts`, description: 'the retained transcripts by part and attempt (then /transcripts/{part}?attempt=N&offset=0)', scope: 'reviews.read' },
     { method: 'GET', path: `${base}/artifacts`, description: 'the raw parts: pack, model-call input and output per attempt (then /artifacts/{part}?attempt=N)', scope: 'reviews.read' },
+    // GitHub #171: one record per model call, and each call's exact request and raw response.
+    {
+      method: 'GET',
+      path: `${base}/calls`,
+      description:
+        "the model-call records, one per call: call id (the span's antiphon.call.id and the proxy's x-litellm-call-id), usage split, cost, provider call id, outcome and HTTP status, with each call's requestUrl and responseUrl (then /calls/{callId})",
+      scope: 'reviews.read',
+    },
     { method: 'GET', path: `${base}/trace?content=true`, description: "this execution's attempts and transcripts as a trace (format, attempt, part, content)", scope: 'reviews.read' },
   ]
   // GitHub #136: why the latest execution hit or missed the model-call cache.

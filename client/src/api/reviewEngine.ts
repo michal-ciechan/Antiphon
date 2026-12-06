@@ -335,7 +335,15 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript' | 'transcript-native' | `transcript-range-${string}`
+/** GitHub #171: `call-{callId}` is a model call's record; `-request` and `-response` its exact request and raw response. */
+export type ExecutionArtifactPart =
+  | 'pack'
+  | 'input'
+  | 'output'
+  | 'transcript'
+  | 'transcript-native'
+  | `transcript-range-${string}`
+  | `call-${string}`
 
 export interface RetainedReviewTranscriptDto {
   part: ExecutionArtifactPart
@@ -436,6 +444,14 @@ export interface DecisionCallTrace {
   /** GitHub #169: the execution's artifact attempt that kept this call's request and response. */
   artifactAttempt?: number | null
   artifactParts?: string[] | null
+  /** GitHub #171: the id Antiphon gave the call (its record parts, and the `x-litellm-call-id` sent to the proxy). */
+  callId?: string | null
+  /** GitHub #171: the provider's or proxy's own id for the call. */
+  providerCallId?: string | null
+  /** GitHub #171: the cached shares of the input and the thinking share of the output. */
+  cacheReadTokens?: number | null
+  cacheWriteTokens?: number | null
+  thinkingTokens?: number | null
 }
 
 export interface DecisionAnswerTrace {

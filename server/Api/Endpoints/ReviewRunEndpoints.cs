@@ -356,6 +356,21 @@ public static class ReviewRunEndpoints
             }).AllowRepositoryReview();
         }
 
+        // GitHub #171: an execution's model-call records (one per call), and one by the call id its trace span carries.
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/calls", async (Guid id, Guid executionId, HttpContext http,
+            ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ListCallsAsync(id, executionId, ct));
+        }).AllowRepositoryReview();
+
+        runs.MapGet("/{id:guid}/executions/{executionId:guid}/calls/{callId:guid}", async (Guid id, Guid executionId, Guid callId,
+            HttpContext http, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await artifacts.ReadCallAsync(id, executionId, callId, ct));
+        }).AllowRepositoryReview();
+
         runs.MapGet("/{id:guid}/executions/{executionId:guid}/transcripts", async (Guid id, Guid executionId,
             Guid? taskId, HttpContext http, ReviewExecutionArtifactReadService artifacts, CancellationToken ct) =>
         {

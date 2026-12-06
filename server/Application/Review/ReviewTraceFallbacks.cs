@@ -118,9 +118,33 @@ public static partial class ReviewTraceMapper
         string[] kept = parts is { Count: > 0 } ? parts.ToArray() : [ReviewExecutionArtifactReadService.Input, ReviewExecutionArtifactReadService.Output];
         yield return new("antiphon.artifact.execution_id", executionId.ToString());
         yield return new("antiphon.artifact.attempt", (long)attempt);
+        yield return new("antiphon.attempt", (long)attempt);
         yield return new("antiphon.artifact.parts", kept);
-        foreach (var part in kept)
+        // GitHub #171: a call's record parts have their own stable keys (CallRecordLink), not one per call id.
+        foreach (var part in kept.Where(part => !ReviewArtifactParts.IsCall(part)))
             yield return new($"antiphon.artifact.{part.Replace('-', '_')}_url", ArtifactUrl(runId, executionId, part, attempt));
+    }
+
+    /// <summary>
+    /// GitHub #171: a call span's record: <c>antiphon.call.id</c> always; with a kept record, <c>antiphon.artifact.part</c> (the
+    /// record part) and the routes of the record (<c>antiphon.call.record_url</c>), the request (<c>antiphon.call.request_url</c>)
+    /// and the response (<c>antiphon.call.response_url</c>).
+    /// </summary>
+    private static IEnumerable<KeyValuePair<string, object>> CallRecordLink(Guid runId, Guid executionId, Guid callId, int? attempt,
+        IReadOnlyList<string>? parts)
+    {
+        yield return new("antiphon.call.id", callId.ToString("D"));
+        if (attempt is not { } kept || parts is null)
+            yield break;
+        var record = ReviewArtifactParts.CallRecord(callId);
+        if (!parts.Contains(record))
+            yield break;
+        yield return new("antiphon.artifact.part", record);
+        yield return new("antiphon.call.record_url", $"/api/review-runs/{runId:D}/executions/{executionId:D}/calls/{callId:D}");
+        if (parts.Contains(ReviewArtifactParts.CallRequest(callId)))
+            yield return new("antiphon.call.request_url", ArtifactUrl(runId, executionId, ReviewArtifactParts.CallRequest(callId), kept));
+        if (parts.Contains(ReviewArtifactParts.CallResponse(callId)))
+            yield return new("antiphon.call.response_url", ArtifactUrl(runId, executionId, ReviewArtifactParts.CallResponse(callId), kept));
     }
 
     /// <summary>The paged artifact route (<c>GET /api/review-runs/{run}/executions/{execution}/artifacts/{part}?attempt=N</c>).</summary>

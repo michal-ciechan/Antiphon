@@ -105,6 +105,8 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
             var spans = trace.Spans.ToList();
             if (sessions && artifacts is not null)
                 spans.AddRange(await OneShotTranscriptsAsync(run, trace, now, providers, options, ct));
+            if (content && artifacts is not null)
+                spans = await CallContentAsync(run, spans, options, ct);
             trace = trace with { Spans = TranscriptTraceFinisher.FinishRunTrace(spans, options) };
         }
         // GitHub #166: each transcript turn's estimated cost, and where each model-cache hit's answer was made.
@@ -140,6 +142,74 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
             added.AddRange(own.Where(span => span.SpanId != nodeSpan));
         }
         return added;
+    }
+
+    /// <summary>GitHub #171: at most this many model-call spans get their request and response as content in one export.</summary>
+    public const int MaxCallContentSpans = 500;
+
+    /// <summary>
+    /// GitHub #171: with content on, each model-call span's <c>input.value</c> and <c>output.value</c> from the call's stored
+    /// record (its <c>call-{id}-request</c> and <c>-response</c> parts; a call kept before records existed falls back to its
+    /// attempt's <c>input</c> and <c>output</c>), redacted again and capped like transcript content. Read through the same
+    /// artifact rules as the artifact routes (nothing while pull request text is excluded).
+    /// </summary>
+    private async Task<List<ReviewTraceSpan>> CallContentAsync(ReviewRun run, List<ReviewTraceSpan> spans, TranscriptTraceOptions options,
+        CancellationToken ct)
+    {
+        var nodes = run.Nodes.ToDictionary(node => node.Id);
+        var read = 0;
+        for (var index = 0; index < spans.Count && read < MaxCallContentSpans; index++)
+        {
+            var span = spans[index];
+            if (!TryCallLink(span, out var executionId, out var attempt, out var callId) || !nodes.TryGetValue(executionId, out var node))
+                continue;
+            read++;
+            var execution = new ReviewExecutionRef(node.Id, run.Id, node.Iteration, node.Kind, node.ItemKey, node.Transport, node.OutputJson,
+                ReviewArtifactLocation.For(run, node));
+            var (request, response) = await artifacts!.ReadCallContentAsync(execution, attempt, callId, ct);
+            if (request is null && response is null)
+                continue;
+            var draft = TraceSpanDraft.From(span);
+            CallContent(draft, TranscriptTraceKeys.InputValue, TranscriptTraceKeys.InputMimeType, request, options);
+            CallContent(draft, TranscriptTraceKeys.OutputValue, TranscriptTraceKeys.OutputMimeType, response, options);
+            spans[index] = draft.ToSpan();
+        }
+        return spans;
+    }
+
+    private static void CallContent(TraceSpanDraft span, string key, string mimeKey, string? text, TranscriptTraceOptions options)
+    {
+        var json = text?.TrimStart() is { Length: > 0 } trimmed && (trimmed[0] == '{' || trimmed[0] == '[');
+        if (TranscriptContent.Prepare(options, text, json) is not { } value)
+            return;
+        span.Set(key, value.Text);
+        span.Set(mimeKey, json ? "application/json" : "text/plain");
+        if (value.Truncated)
+            span.Set(TranscriptTraceKeys.ContentTruncated, true);
+    }
+
+    /// <summary>A model-call span's execution, artifact attempt and (GitHub #171) call id; false for any other span.</summary>
+    private static bool TryCallLink(ReviewTraceSpan span, out Guid executionId, out int attempt, out Guid? callId)
+    {
+        executionId = Guid.Empty;
+        attempt = 0;
+        callId = null;
+        string? execution = null, call = null;
+        long? number = null;
+        foreach (var (key, value) in span.Attributes)
+        {
+            switch (key)
+            {
+                case "antiphon.artifact.execution_id": execution = value as string; break;
+                case "antiphon.artifact.attempt": number = value as long?; break;
+                case "antiphon.call.id": call = value as string; break;
+            }
+        }
+        if (!Guid.TryParse(execution, out executionId) || number is not (> 0 and <= int.MaxValue))
+            return false;
+        attempt = (int)number.Value;
+        callId = Guid.TryParse(call, out var parsed) ? parsed : null;
+        return true;
     }
 }
 
@@ -486,6 +556,20 @@ public static partial class ReviewTraceMapper
             // GitHub #169: the execution's artifact attempt that kept this call's request and response (or error body).
             if (call.ArtifactAttempt is { } artifactAttempt)
                 callAttributes.AddRange(ArtifactLink(runId, node.Id, artifactAttempt, call.ArtifactParts));
+            // GitHub #171: the call's own id (its record parts, and the proxy's x-litellm-call-id), the provider's id and the token split.
+            if (call.CallId is { } callId)
+                callAttributes.AddRange(CallRecordLink(runId, node.Id, callId, call.ArtifactAttempt, call.ArtifactParts));
+            if (call.ProviderCallId is { } providerCallId)
+            {
+                callAttributes.Add(new("antiphon.call.provider_call_id", providerCallId));
+                callAttributes.Add(new("gen_ai.response.id", providerCallId));
+            }
+            if (call.CacheReadTokens is { } cacheRead)
+                callAttributes.Add(new("gen_ai.usage.cache_read.input_tokens", cacheRead));
+            if (call.CacheWriteTokens is { } cacheWrite)
+                callAttributes.Add(new("gen_ai.usage.cache_creation.input_tokens", cacheWrite));
+            if (call.ThinkingTokens is { } thinking)
+                callAttributes.Add(new("antiphon.usage.thinking_tokens", thinking));
             if (call.Chain is not null)
             {
                 callAttributes.Add(new("antiphon.call.chain", call.Chain));
@@ -544,6 +628,11 @@ public static partial class ReviewTraceMapper
         public string? ErrorReason { get; init; }
         public int? ArtifactAttempt { get; init; }
         public IReadOnlyList<string>? ArtifactParts { get; init; }
+        public Guid? CallId { get; init; }
+        public string? ProviderCallId { get; init; }
+        public long? CacheReadTokens { get; init; }
+        public long? CacheWriteTokens { get; init; }
+        public long? ThinkingTokens { get; init; }
     }
 
     private static (IReadOnlyList<TraceCall> Calls, int Omitted) StoredCalls(ReviewNodeExecution node)
@@ -556,6 +645,11 @@ public static partial class ReviewTraceMapper
                 ErrorReason = a.ErrorReason,
                 ArtifactAttempt = a.ArtifactAttempt,
                 ArtifactParts = a.ArtifactParts,
+                CallId = a.CallId,
+                ProviderCallId = a.ProviderCallId,
+                CacheReadTokens = a.CacheReadTokens,
+                CacheWriteTokens = a.CacheWriteTokens,
+                ThinkingTokens = a.ThinkingTokens,
             }).ToList(), 0);
 
         var (calls, omitted) = NodeDecisionFields.ReadCalls(node);
@@ -567,6 +661,11 @@ public static partial class ReviewTraceMapper
             ErrorReason = c.ErrorReason,
             ArtifactAttempt = c.ArtifactAttempt,
             ArtifactParts = c.ArtifactParts,
+            CallId = c.CallId,
+            ProviderCallId = c.ProviderCallId,
+            CacheReadTokens = c.CacheReadTokens,
+            CacheWriteTokens = c.CacheWriteTokens,
+            ThinkingTokens = c.ThinkingTokens,
         }).ToList(), calls.Count > 0 ? omitted : 0);
     }
 

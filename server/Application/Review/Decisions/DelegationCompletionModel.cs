@@ -91,6 +91,9 @@ public sealed class DelegationCompletionModel(
         {
             throw new CompletionProviderException(DecisionFailureKind.Unavailable, $"No delegate task could be created: {ex.Message}");
         }
+        // GitHub #171: the delegate task is this call's provider-side id.
+        if (ReviewModelCallCapture.Current is { } called)
+            called.ProviderCallId = taskId.ToString("D");
 
         try
         {

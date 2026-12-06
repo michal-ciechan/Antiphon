@@ -45,7 +45,12 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         var model = options.Model ?? provider.Model
             ?? throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' names no model.");
 
-        var requestBody = BuildBody(request, model).ToJsonString();
+        var wire = BuildBody(request, model);
+        // GitHub #171: System One's body has no metadata field, so the call's ids go in it only when the provider asks
+        // (a proxy that logs and strips it); the x-litellm-call-id header always carries the call id.
+        if (provider.ProxyMetadata == true)
+            CompletionHttp.AddProxyMetadata(wire, send: true);
+        var requestBody = wire.ToJsonString();
         var capture = ReviewModelCallCapture.Current;
         if (capture is not null)
         {
@@ -58,6 +63,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         };
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        CompletionHttp.AddCallIdHeader(message);
 
         // With ResponseHeadersRead, the client's timeout only covers the headers. Keep the
         // same deadline for content reads while passing the caller's cancellation through.
@@ -69,6 +75,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (capture is not null)
                 capture.HttpStatus = (int)response.StatusCode;
+            CompletionHttp.ReadCallIdHeader(response);
             if (!response.IsSuccessStatusCode)
             {
                 var status = (int)response.StatusCode;
@@ -104,6 +111,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                 throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
             }
 
+            CompletionHttp.ReadResponseId(root);
             if (root["answers"] is not JsonObject answers)
                 throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response has no 'answers' object.");
 
@@ -374,23 +382,8 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
 
     private static string BoundErrorText(string text) => text.Length <= MaxErrorTextLength ? text : text[..MaxErrorTextLength];
 
-    private static DecisionUsage ParseUsage(JsonObject? usage)
-    {
-        static long Read(JsonObject? node, params string[] names)
-        {
-            foreach (var name in names)
-            {
-                if (node?[name] is JsonValue value && value.TryGetValue<long>(out var n))
-                    return n;
-            }
-
-            return 0;
-        }
-
-        return new DecisionUsage(
-            Read(usage, "input_tokens", "prompt_tokens"),
-            Read(usage, "output_tokens", "completion_tokens"));
-    }
+    /// <summary>GitHub #171: the input and output tokens, with any cached and reasoning shares the proxy reports.</summary>
+    private static DecisionUsage ParseUsage(JsonObject? usage) => CompletionHttp.OpenAiUsage(usage);
 
     /// <summary>The proxy's cost header when present (LiteLLM), else the provider's price table (design 7.3).</summary>
     private static decimal ParseCost(HttpResponseMessage response, DecisionUsage usage, ReviewDecisionProvider provider)

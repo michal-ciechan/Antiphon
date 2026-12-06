@@ -1221,6 +1221,13 @@ the proxy's `x-litellm-response-cost` header when there is one, otherwise from t
 `InputPricePerMillionUsd` (default $0.042). Jev's response field names are not final, so the client
 reads them leniently.
 
+Every HTTP model call (Jev, `openai-chat`, `anthropic-messages`) sends its own call id as the
+`x-litellm-call-id` header, so the proxy's request and spend logs name the same call as the run's
+trace span (`antiphon.call.id`) and its stored record (`GET /api/review-runs/{id}/executions/{executionId}/calls`,
+GitHub #171). `openai-chat` also sends `metadata` with the call, run and execution ids (not to
+api.openai.com); set a provider's `"ProxyMetadata": true` to send it on Jev or `anthropic-messages`
+too (only through a proxy that strips it), or `false` to stop it.
+
 ## 6. Deploying
 
 ### 6.1 One machine, standalone (the quickest way to try it)

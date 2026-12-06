@@ -37,7 +37,7 @@ public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewComp
             throw new CompletionProviderException(ClaudeCliScratch.FailureKind(ex.Kind), ex.Message) { PublicDiagnostic = ex.Message };
         }
 
-        return new CompletionResult(result.Text, new DecisionUsage(result.InputTokens, result.OutputTokens),
+        return new CompletionResult(result.Text, ClaudeCliScratch.Usage(result),
             Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, provider.PriceMultiplier),
             Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis),
             new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model));
@@ -84,7 +84,7 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
 
         var servedBy = new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model);
         var answers = ParseAnswers(request, result.Text, servedBy);
-        return new DecisionResult(answers, new DecisionUsage(result.InputTokens, result.OutputTokens),
+        return new DecisionResult(answers, ClaudeCliScratch.Usage(result),
             Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, provider.PriceMultiplier),
             Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis), servedBy);
     }
@@ -300,6 +300,16 @@ internal static class ClaudeCliScratch
 {
     /// <summary>The <see cref="DecisionServedBy.Transport"/> of every one-shot call.</summary>
     public const string Transport = ReviewDecisionChainEntry.OneShotTransport;
+
+    /// <summary>
+    /// GitHub #171: the call's tokens with the cache split kept: all input (fresh, cache reads and cache writes) as before, and
+    /// the cached shares from the CLI's per-model usage when it reports one.
+    /// </summary>
+    public static DecisionUsage Usage(ClaudeCliResult result) => new(result.InputTokens, result.OutputTokens)
+    {
+        CacheReadTokens = result.Models?.Sum(m => m.CacheReadTokens) ?? 0,
+        CacheWriteTokens = result.Models?.Sum(m => m.CacheWriteTokens) ?? 0,
+    };
 
     public static DecisionFailureKind FailureKind(ClaudeCliFailureKind kind) => kind switch
     {

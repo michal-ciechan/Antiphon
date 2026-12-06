@@ -154,7 +154,8 @@ public partial class AppDbContext
         {
             e.ToTable("ReviewArtifactBlobs");
             e.HasKey(row => new { row.RunId, row.ExecutionId, row.Iteration, row.Attempt, row.Part });
-            e.Property(row => row.Part).HasMaxLength(16);
+            // GitHub #171: 64 fits a model call's record parts (call-{32 hex}-response) and transcript ranges.
+            e.Property(row => row.Part).HasMaxLength(64);
             e.Property(row => row.Body).HasColumnType("bytea");
             e.HasIndex(row => row.LastWrittenAt);
         });
