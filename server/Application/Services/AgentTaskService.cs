@@ -3379,7 +3379,7 @@ public sealed class AgentTaskService
         if (trimmed is not null)
             task.FailureReason = trimmed;
         AddEvent(task.Id, AgentTaskEventType.Canceled, null, trimmed is null ? "Canceled." : "Canceled: " + trimmed, now);
-        await MergeHelperOutcome.RecordUnresolvedAsync(_db, task, now, ct);
+        await MergeHelperOutcome.RecordUnresolvedAsync(new MergeHelperOutcomeStore(_db), task, now, ct);
         await _db.SaveChangesAsync(ct);
         return task;
     }
