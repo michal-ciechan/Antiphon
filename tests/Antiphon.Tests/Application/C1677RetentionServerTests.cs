@@ -57,6 +57,7 @@ public sealed class C1677RetentionServerTests
             {
                 services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(monitor);
                 services.AddSingleton<RunnerWorktreeRetentionTicks>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerWorktreeRetentionStore, Antiphon.Server.Infrastructure.Data.RunnerWorktreeRetentionStore>();
                 services.AddScoped<RunnerWorktreeRetentionService>();
                 configure?.Invoke(services);
             });

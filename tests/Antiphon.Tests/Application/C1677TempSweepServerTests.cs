@@ -60,6 +60,7 @@ public sealed class C1677TempSweepServerTests
                 {
                     services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(new Monitor(settings));
                     services.AddSingleton<RunnerWorktreeRetentionTicks>();
+                    services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerWorktreeRetentionStore, Antiphon.Server.Infrastructure.Data.RunnerWorktreeRetentionStore>();
                     services.AddScoped<RunnerWorktreeRetentionService>();
                 });
             settings.Runners = [rig.RunnerId];
@@ -325,6 +326,7 @@ public sealed class C1677TempSweepServerTests
                 services.AddSingleton<ISessionRunnerDirectory>(world.Rig.Host.Directory);
                 services.AddSingleton(ticks);
                 services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(new Monitor(world.Settings));
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerWorktreeRetentionStore, Antiphon.Server.Infrastructure.Data.RunnerWorktreeRetentionStore>();
                 services.AddScoped<RunnerWorktreeRetentionService>();
             },
             mapEndpoints: app => app.Use(async (context, next) =>

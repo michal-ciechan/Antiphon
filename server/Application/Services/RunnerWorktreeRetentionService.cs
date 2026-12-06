@@ -6,12 +6,9 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -29,7 +26,8 @@ namespace Antiphon.Server.Application.Services;
 /// changed or the runner's reason changed; never-sent tasks go first (oldest first), then the least recently
 /// sent. So kept trees cannot starve newer removable ones, and successive dry-run ticks census the whole
 /// population. A tick stops starting requests past <c>MaxTickMinutes</c>, or when Enabled (or Execute) is
-/// switched off while it runs.
+/// switched off while it runs. CARD-1729 Phase 9: its persistence and tick lock are <see cref="IRunnerWorktreeRetentionStore"/>,
+/// and its saves go through <see cref="IUnitOfWork"/>, both resolved on the service's own scope.
 /// </summary>
 public sealed class RunnerWorktreeRetentionService
 {
@@ -43,12 +41,9 @@ public sealed class RunnerWorktreeRetentionService
     private static readonly Regex LeafPattern = new(@"^task-[0-9a-f]{8}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex OwnerPrefix = new(@"^task-(?<id>[0-9a-f]{8})(?:\z|[^0-9a-f])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly AgentTaskStatus[] Terminal = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
-    private static readonly AgentTaskStatus[] Open =
-        [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
-    private static readonly SessionStatus[] LiveSession =
-        [SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
-    private readonly AppDbContext _db;
+    private readonly IRunnerWorktreeRetentionStore _store;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ISessionRunnerDirectory _runners;
     private readonly IOptionsMonitor<RunnerWorktreeRetentionSettings> _settings;
     private readonly TimeProvider _clock;
@@ -56,11 +51,12 @@ public sealed class RunnerWorktreeRetentionService
     private readonly RunnerWorktreeRetentionTicks _ticks;
     private readonly WorkspaceDiskPressure? _diskPressure;
 
-    public RunnerWorktreeRetentionService(AppDbContext db, ISessionRunnerDirectory runners,
+    public RunnerWorktreeRetentionService(IRunnerWorktreeRetentionStore store, IUnitOfWork unitOfWork, ISessionRunnerDirectory runners,
         IOptionsMonitor<RunnerWorktreeRetentionSettings> settings, TimeProvider clock,
         ILogger<RunnerWorktreeRetentionService> logger, RunnerWorktreeRetentionTicks ticks, WorkspaceDiskPressure? diskPressure = null)
     {
-        _db = db;
+        _store = store;
+        _unitOfWork = unitOfWork;
         _runners = runners;
         _settings = settings;
         _clock = clock;
@@ -157,14 +153,7 @@ public sealed class RunnerWorktreeRetentionService
     }
 
     // CARD-1804 (A-1). One key per database: every server process on it shares the tick (a cloned test database has its own).
-    private const string TickLockKey = "antiphon.runner-worktree-retention.tick";
-    private const string TickLockPredicate = $"""
-        held.locktype = 'advisory' AND held.granted AND held.mode = 'ExclusiveLock'
-        AND held.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-        AND held.objsubid = 1
-        AND held.classid = ((hashtextextended('{TickLockKey}', 0) >> 32) & 4294967295)::oid
-        AND held.objid = (hashtextextended('{TickLockKey}', 0) & 4294967295)::oid
-        """;
+    private const string TickLockKey = RunnerWorktreeRetentionTickLock.Key;
     private bool _lockHeld;
 
     /// <summary>
@@ -175,18 +164,7 @@ public sealed class RunnerWorktreeRetentionService
     /// </summary>
     internal async Task<bool> TryLockAcrossProcessesAsync()
     {
-        await _db.Database.OpenConnectionAsync(CancellationToken.None);
-        try
-        {
-            await using var command = _db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = $"SELECT pg_try_advisory_lock(hashtextextended('{TickLockKey}', 0))";
-            _lockHeld = await command.ExecuteScalarAsync(CancellationToken.None) is true;
-        }
-        finally
-        {
-            if (!_lockHeld)
-                await _db.Database.CloseConnectionAsync();
-        }
+        _lockHeld = await _store.TryLockTickAsync();
         return _lockHeld;
     }
 
@@ -199,9 +177,7 @@ public sealed class RunnerWorktreeRetentionService
         Exception? releaseFailure = null;
         try
         {
-            await using var command = _db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = $"SELECT pg_advisory_unlock(hashtextextended('{TickLockKey}', 0))";
-            await command.ExecuteScalarAsync(CancellationToken.None);
+            await _store.UnlockTickAsync();
         }
         catch (Exception ex)
         {
@@ -218,7 +194,7 @@ public sealed class RunnerWorktreeRetentionService
 
         try
         {
-            await _db.Database.CloseConnectionAsync();
+            await _store.CloseTickConnectionAsync();
         }
         catch (Exception ex)
         {
@@ -230,56 +206,21 @@ public sealed class RunnerWorktreeRetentionService
 
     /// <summary>
     /// CARD-1812 (R-1). The unlock failed and this session may still hold the tick lock. Terminate that backend so the
-    /// lock ends now, and clear its pool so the handle is not reused dirty. <see cref="NpgsqlConnection.ClearPool"/> also
-    /// drops idle siblings of this database; a failed unlock is rare, and a stuck tick lock blocks every retention tick.
+    /// lock ends now, and clear its pool so the handle is not reused dirty. Clearing the pool also drops idle siblings of
+    /// this database; a failed unlock is rare, and a stuck tick lock blocks every retention tick. The store terminates the
+    /// backend (its own 57P01 answer is the break working, CARD-1815 A-2) and reports what failed.
     /// </summary>
     private async Task DiscardLockedConnectionAsync()
     {
-        if (_db.Database.GetDbConnection() is not NpgsqlConnection npgsql)
-            return;
-        try
-        {
-            if (npgsql.State == System.Data.ConnectionState.Open)
-            {
-                await using var kill = npgsql.CreateCommand();
-                kill.CommandText = "SELECT pg_terminate_backend(pg_backend_pid())";
-                await kill.ExecuteScalarAsync(CancellationToken.None);
-            }
-        }
-        catch (Exception ex) when (IsAdminShutdown(ex))
-        {
-            // CARD-1815 (A-2). pg_terminate_backend(pg_backend_pid()) succeeds by killing this backend, and PostgreSQL
-            // reports that kill as FATAL 57P01. The exception is the break working, not a failed break.
-        }
-        catch (Exception ex)
-        {
+        var (breakFailure, clearFailure) = await _store.BreakTickConnectionAsync();
+        if (breakFailure is not null)
             _logger.LogWarning(
                 "Runner worktree retention tick lock break failed tick={TickId}: {Reason}",
-                TickLockKey, ex.Message);
-        }
-
-        try
-        {
-            NpgsqlConnection.ClearPool(npgsql);
-        }
-        catch (Exception ex)
-        {
+                TickLockKey, breakFailure);
+        if (clearFailure is not null)
             _logger.LogWarning(
                 "Runner worktree retention tick lock pool clear failed tick={TickId}: {Reason}",
-                TickLockKey, ex.Message);
-        }
-    }
-
-    /// <summary>CARD-1815 (A-2). True when <paramref name="exception"/> is PostgreSQL admin shutdown (SQLSTATE 57P01).</summary>
-    private static bool IsAdminShutdown(Exception exception)
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.AdminShutdown })
-                return true;
-        }
-
-        return false;
+                TickLockKey, clearFailure);
     }
 
     /// <summary>
@@ -294,13 +235,7 @@ public sealed class RunnerWorktreeRetentionService
             return false;
         try
         {
-            await using var command = _db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = $"""
-                SELECT EXISTS (
-                    SELECT 1 FROM pg_locks AS held
-                    WHERE {TickLockPredicate} AND held.pid = pg_backend_pid())
-                """;
-            return await command.ExecuteScalarAsync(CancellationToken.None) is true;
+            return await _store.TickLockHeldAsync();
         }
         catch (Exception ex)
         {
@@ -317,14 +252,7 @@ public sealed class RunnerWorktreeRetentionService
             return null;
         try
         {
-            await using var command = _db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = $"""
-                SELECT held.pid, activity.backend_start
-                FROM pg_locks AS held JOIN pg_stat_activity AS activity ON activity.pid = held.pid
-                WHERE {TickLockPredicate} AND held.pid = pg_backend_pid()
-                """;
-            await using var rows = await command.ExecuteReaderAsync(ct);
-            return await rows.ReadAsync(ct) && !rows.IsDBNull(1) ? new(rows.GetInt32(0), rows.GetDateTime(1)) : null;
+            return await _store.ReadTickLockOwnerAsync(ct) is { } owner ? new(owner.ProcessId, owner.BackendStartedAt) : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -333,27 +261,10 @@ public sealed class RunnerWorktreeRetentionService
         }
     }
 
-    private async Task<bool> TempBatchLockStillHeldAsync(RunnerWorktreeRetentionTicks.TickLockOwner owner, CancellationToken ct)
-    {
-        // The request has its own DbContext. Check the original backend and its generation without
-        // sharing a connection with the in-flight tick or granting authority to a replacement tick.
-        await _db.Database.OpenConnectionAsync(ct);
-        try
-        {
-            await using var command = new NpgsqlCommand($"""
-                SELECT EXISTS (
-                    SELECT 1 FROM pg_locks AS held JOIN pg_stat_activity AS activity ON activity.pid = held.pid
-                    WHERE {TickLockPredicate} AND held.pid = @pid AND activity.backend_start = @started)
-                """, (NpgsqlConnection)_db.Database.GetDbConnection());
-            command.Parameters.AddWithValue("pid", owner.ProcessId);
-            command.Parameters.AddWithValue("started", owner.BackendStartedAt);
-            return await command.ExecuteScalarAsync(ct) is true;
-        }
-        finally
-        {
-            await _db.Database.CloseConnectionAsync();
-        }
-    }
+    // The request has its own scope and store. The store checks the original backend and its generation without
+    // sharing a connection with the in-flight tick or granting authority to a replacement tick.
+    private Task<bool> TempBatchLockStillHeldAsync(RunnerWorktreeRetentionTicks.TickLockOwner owner, CancellationToken ct) =>
+        _store.TickLockHeldByAsync(owner.ProcessId, owner.BackendStartedAt, ct);
 
     /// <summary>
     /// CARD-1804 (A-2). The execute route saves its run before it answers 202, so the run id it hands out always names a
@@ -365,14 +276,14 @@ public sealed class RunnerWorktreeRetentionService
     internal async Task<Guid> StartExecuteRunAsync(string runnerId, RunnerWorktreeRetentionSettings settings, CancellationToken ct)
     {
         var run = NewRun(Guid.NewGuid(), runnerId, settings, execute: true);
-        _db.WorktreeResidueRuns.Add(run);
+        _store.AddRun(run);
         try
         {
-            await _db.SaveChangesAsync(CancellationToken.None);
+            await _unitOfWork.SaveAsync(CancellationToken.None);
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {
-            _db.ChangeTracker.Clear();
+            _unitOfWork.Discard();
             await FinishUnfinishedRunAsync(run.Id, runnerId, "tick_cancelled");
             throw new OperationCanceledException(ct);
         }
@@ -401,13 +312,13 @@ public sealed class RunnerWorktreeRetentionService
     internal async Task FinishUnfinishedRunAsync(Guid runId, string runnerId, string? reason)
     {
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var run = await _db.WorktreeResidueRuns.SingleOrDefaultAsync(r => r.Id == runId, bound.Token);
+        var run = await _store.FindRunAsync(runId, bound.Token);
         if (run is null || run.FinishedAt is not null)
             return;
         reason ??= _settings.CurrentValue.Enabled ? "runner_not_listed" : "tick_stopped_disabled";
         Row(run, LaneMirror, WorktreeResidueCandidateOutcome.Deferred, reason, null, null, null, runnerId);
         run.FinishedAt = Now();
-        await _db.SaveChangesAsync(bound.Token);
+        await _unitOfWork.SaveAsync(bound.Token);
         _logger.LogWarning("Runner worktree retention {RunnerId} run {RunId} finished without its tick: {Reason}", runnerId, runId, reason);
     }
 
@@ -441,11 +352,11 @@ public sealed class RunnerWorktreeRetentionService
         var now = Now();
         var tempSwept = false;
         // CARD-1804 (A-2): the execute route saved its run before answering; any other tick creates its own here.
-        var run = runId is { } existing ? await _db.WorktreeResidueRuns.SingleOrDefaultAsync(r => r.Id == existing, ct) : null;
+        var run = runId is { } existing ? await _store.FindRunAsync(existing, ct) : null;
         if (run is null)
         {
             run = NewRun(runId ?? Guid.NewGuid(), runnerId, settings, execute);
-            _db.WorktreeResidueRuns.Add(run);
+            _store.AddRun(run);
             if (_diskPressure?.Read(runnerId)?.Emergency == true && settings.TempSweep.Enabled
                 && await EligibleClientAsync(runnerId, ct) is { } emergencyClient)
             {
@@ -455,7 +366,7 @@ public sealed class RunnerWorktreeRetentionService
                 tempSwept = true;
             }
             // CARD-1796 (A-2): the run is readable while it runs (no FinishedAt yet).
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
         }
 
         try
@@ -482,7 +393,7 @@ public sealed class RunnerWorktreeRetentionService
             using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             Row(run, LaneMirror, WorktreeResidueCandidateOutcome.Deferred, reason, null, null, null, runnerId);
             run.FinishedAt = Now();
-            await _db.SaveChangesAsync(bound.Token);
+            await _unitOfWork.SaveAsync(bound.Token);
             return;
         }
         catch (Exception ex)
@@ -490,7 +401,7 @@ public sealed class RunnerWorktreeRetentionService
             _logger.LogWarning("Runner worktree retention {RunnerId} run {RunId} could not save its evaluated rows: {Reason}", runnerId, run.Id, ex.Message);
         }
 
-        _db.ChangeTracker.Clear();
+        _unitOfWork.Discard();
         try
         {
             await FinishUnfinishedRunAsync(run.Id, runnerId, reason);
@@ -510,7 +421,7 @@ public sealed class RunnerWorktreeRetentionService
         {
             Row(run, LaneMirror, WorktreeResidueCandidateOutcome.Held, "runner_not_eligible", null, null, null, runnerId);
             run.FinishedAt = Now();
-            await _db.SaveChangesAsync(ct);
+            await _unitOfWork.SaveAsync(ct);
             _logger.LogInformation("Runner worktree retention skipped runner {RunnerId}: runner_not_eligible", runnerId);
             return new TickResult(runnerId, 0, run.Id, MinTerminalHours: settings.MinTerminalHours);
         }
@@ -529,10 +440,7 @@ public sealed class RunnerWorktreeRetentionService
             _logger.LogWarning("Runner worktree retention inventory of {RunnerId} failed: {Reason}", runnerId, ex.Message);
         }
 
-        var population = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.RunnerId == runnerId && t.RemoteWorktreePath != null)
-            .OrderBy(t => t.CompletedAt).ThenBy(t => t.Id)
-            .ToListAsync(ct);
+        var population = await _store.ListMirrorPopulationAsync(runnerId, ct);
         var cursors = await LoadCursorsAsync(population.Select(t => CursorKey(t.Id)).ToList(), ct);
         var eligible = new List<AgentTask>();
         foreach (var task in population)
@@ -600,7 +508,7 @@ public sealed class RunnerWorktreeRetentionService
                 break;
             }
             // I-8: re-read the row right before the send; any changed server fact skips it.
-            var fresh = await _db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == candidate.Id, ct);
+            var fresh = await _store.FindTaskAsync(candidate.Id, ct);
             var recheck = fresh is null ? "task_absent" : await ClassifyAsync(fresh, runnerId, settings, ct);
             if (recheck is not null || fresh!.RemoteWorktreePath != candidate.RemoteWorktreePath)
             {
@@ -660,7 +568,7 @@ public sealed class RunnerWorktreeRetentionService
         if (!emergencyFirst && !tempSwept)
             await SweepTempAsync(run, client, runnerId, preview: writeAll, tickStarted, ct);
         run.FinishedAt = Now();
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         _logger.LogInformation(
             "Runner worktree retention {RunnerId} examined {Examined} eligible {Eligible} backedOff {BackedOff} sent {Sent} absentSent {AbsentSent} queued {Queued} minTerminalHours {MinTerminalHours}{Stopped}",
             runnerId, population.Count, eligible.Count, backedOff, sent, absentSent, queued, settings.MinTerminalHours,
@@ -678,7 +586,7 @@ public sealed class RunnerWorktreeRetentionService
     private async Task SweepTempAsync(WorktreeResidueRun run, IPhoneHomeRunnerClient client, string runnerId, bool preview,
         DateTime tickStarted, CancellationToken ct, bool saveRows = true)
     {
-        Task SaveRowsAsync() => saveRows ? _db.SaveChangesAsync(ct) : Task.CompletedTask;
+        Task SaveRowsAsync() => saveRows ? _unitOfWork.SaveAsync(ct) : Task.CompletedTask;
         var temp = _settings.CurrentValue.TempSweep;
         if (!temp.Enabled)
             return;
@@ -709,8 +617,7 @@ public sealed class RunnerWorktreeRetentionService
         var generations = new Dictionary<Guid, Guid>();
         if (policy.EvidenceEnabled)
         {
-            var owners = await EligibleEvidenceOwners(runnerId, policy.MinAgeHours)
-                .OrderBy(task => task.Id).Select(task => new { task.Id, task.ConcurrencyToken }).Take(100_001).ToListAsync(ct);
+            var owners = await _store.ListEvidenceOwnersAsync(runnerId, EvidenceCutoff(policy.MinAgeHours), ct);
             if (owners.Count > 100_000)
             {
                 Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "owner_census_limit", null, null, null, runnerId);
@@ -824,8 +731,7 @@ public sealed class RunnerWorktreeRetentionService
         var ownerCurrent = true;
         if (request.Owner is { } owner)
         {
-            var current = await EligibleEvidenceOwners(runnerId, batch.Policy.MinAgeHours).Where(task => task.Id == owner)
-                .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
+            var current = await _store.FindEvidenceOwnerTokenAsync(runnerId, EvidenceCutoff(batch.Policy.MinAgeHours), owner, ct);
             ownerCurrent = batch.Policy.EvidenceEnabled && current.HasValue && current == request.Generation;
         }
 
@@ -843,22 +749,19 @@ public sealed class RunnerWorktreeRetentionService
             return false;
 
         var scope = "runner-retention:" + runnerId;
-        var run = await _db.WorktreeResidueRuns.SingleOrDefaultAsync(item => item.Id == disposition.RunId, ct);
+        var run = await _store.FindRunAsync(disposition.RunId, ct);
         if (run is null)
         {
             if (!_settings.CurrentValue.Runners.Contains(runnerId, StringComparer.Ordinal))
                 return false;
             run = NewRun(disposition.RunId, runnerId, _settings.CurrentValue, execute: true);
             run.FinishedAt = Now();
-            _db.WorktreeResidueRuns.Add(run);
+            _store.AddRun(run);
         }
         else if (run.Scope != scope)
             return false;
 
-        var receipt = await _db.WorktreeResidueRunCandidates
-            .Where(row => row.RunId == run.Id && row.OperationId == disposition.BatchId && row.Lane == LaneTemp
-                && row.RunnerId == runnerId && row.Path == disposition.Path)
-            .OrderBy(row => row.EvaluatedAt).FirstOrDefaultAsync(ct);
+        var receipt = await _store.FindReceiptAsync(run.Id, disposition.BatchId, LaneTemp, runnerId, disposition.Path, ct);
         if (receipt?.EndpointIdentity is { } stored)
             return stored == disposition.Identity && receipt.TargetId == disposition.Id;
 
@@ -875,7 +778,7 @@ public sealed class RunnerWorktreeRetentionService
         receipt.TargetId = disposition.Id;
         receipt.EndpointIdentity = disposition.Identity;
         receipt.DirectoryRemoved = removed ? true : null;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         return true;
     }
 
@@ -887,24 +790,12 @@ public sealed class RunnerWorktreeRetentionService
         var settings = _settings.CurrentValue;
         var eligible = settings.Enabled && settings.TempSweep.Enabled && settings.TempSweep.EvidenceEnabled
             && settings.Runners.Contains(runnerId, StringComparer.Ordinal)
-            && await EligibleEvidenceOwners(runnerId, settings.TempSweep.MinAgeHours).AnyAsync(task => task.Id == taskId, ct);
+            && await _store.IsEvidenceOwnerAsync(runnerId, EvidenceCutoff(settings.TempSweep.MinAgeHours), taskId, ct);
         return new(taskId, runnerId, eligible);
     }
 
-    private IQueryable<AgentTask> EligibleEvidenceOwners(string runnerId, int minAgeHours)
-    {
-        var cutoff = Now().AddHours(-minAgeHours);
-        return _db.AgentTasks.AsNoTracking().Where(task => task.RunnerId == runnerId
-            && Terminal.Contains(task.Status) && task.CompletedAt <= cutoff
-            && (task.RemoteWorkspaceSlotId == null || task.RemoteWorkspaceSlotReleasedAt != null)
-            && (task.Result != null || task.ResultFilePath == null)
-            && task.LandRequestedAt == null && task.LandStartedAt == null
-            && !_db.AgentTaskLandRequests.Any(land => land.TaskId == task.Id && land.IsPending)
-            && !_db.AgentTaskSyncDebts.Where(SyncDebtRetentionPolicy.Unpaid).Any(debt => debt.TaskId == task.Id)
-            && !_db.AgentSessions.Any(session => LiveSession.Contains(session.Status)
-                && (session.Id == task.AgentSessionId || _db.AgentTaskEvents.Any(evt =>
-                    evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id))));
-    }
+    /// <summary>An evidence owner finished at or before this instant (the store's owner filter is the CARD-1677 S2 one).</summary>
+    private DateTime EvidenceCutoff(int minAgeHours) => Now().AddHours(-minAgeHours);
 
     /// <summary>
     /// Review A-2/A-3: re-read before every request, so the kill switch and the tick budget act between requests. The
@@ -966,22 +857,16 @@ public sealed class RunnerWorktreeRetentionService
         if (task.Role == AgentTaskRole.Mutation)
             return "mutation_excluded";
         if (task.LandRequestedAt is not null || task.LandStartedAt is not null
-            || await _db.AgentTaskLandRequests.AsNoTracking().AnyAsync(r => r.TaskId == task.Id && r.IsPending, ct))
+            || await _store.HasPendingLandRequestAsync(task.Id, ct))
             return "land_pending";
-        if (await _db.AgentTaskSyncDebts.AsNoTracking().Where(SyncDebtRetentionPolicy.Unpaid)
-                .AnyAsync(d => d.TaskId == task.Id, ct))
+        if (await _store.HasUnpaidSyncDebtAsync(task.Id, ct))
             return "sync_debt";
-        if (await _db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id != task.Id && Open.Contains(t.Status)
-                && (t.RemoteWorktreePath == path || t.WorktreePath == path), ct))
+        if (await _store.IsPathSharedAsync(task.Id, path, ct))
             return "path_shared";
-        var sessionIds = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == task.Id && e.AgentSessionId != null)
-            .Select(e => e.AgentSessionId!.Value)
-            .ToListAsync(ct);
+        var sessionIds = await _store.ListEventSessionIdsAsync(task.Id, ct);
         if (task.AgentSessionId is { } bound)
             sessionIds.Add(bound);
-        if (sessionIds.Count > 0
-            && await _db.AgentSessions.AsNoTracking().AnyAsync(s => sessionIds.Contains(s.Id) && LiveSession.Contains(s.Status), ct))
+        if (sessionIds.Count > 0 && await _store.AnyLiveSessionAsync(sessionIds, ct))
             return "live_session";
         // D-9: the database Result is the durable report; a missing one whose file lives in the mirror holds it.
         if (task.Result is null && task.ResultFilePath is { } file
@@ -1032,11 +917,11 @@ public sealed class RunnerWorktreeRetentionService
 
         if (cleared)
         {
-            var tracked = await _db.AgentTasks.SingleAsync(t => t.Id == task.Id, ct);
+            var tracked = await _store.GetTaskForUpdateAsync(task.Id, ct);
             if (tracked.RemoteWorktreePath == request.Path)
             {
                 tracked.RemoteWorktreePath = null;
-                _db.AgentTaskEvents.Add(new AgentTaskEvent
+                _store.AddTaskEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Warning, At = now,
                     Detail = $"{EventPrefix}: runner '{runnerId}' {reason} the finished task's mirror {request.Path} "
@@ -1052,7 +937,7 @@ public sealed class RunnerWorktreeRetentionService
         row.DirectoryRemoved = cleared ? true : null;
         row.RegistrationRemoved = cleared ? true : null;
         row.OperationId = request.RequestId;
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
         _logger.LogInformation(
             "Runner worktree retention {RunnerId} task {TaskId} path {Path} mode {Mode}: {Outcome} {Reason} {Detail}{Failure}",
             runnerId, task.Id, request.Path, request.Mode, outcome, reason, response?.Detail ?? "", failure is null ? "" : " failure=" + failure);
@@ -1087,11 +972,7 @@ public sealed class RunnerWorktreeRetentionService
                 continue;
             }
             var prefix = match.Groups["id"].Value;
-            var owners = await _db.AgentTasks.AsNoTracking()
-                .Where(t => t.Id.ToString().StartsWith(prefix))
-                .Select(t => new { t.Id, t.Status })
-                .Take(2)
-                .ToListAsync(ct);
+            var owners = await _store.ListTasksByIdPrefixAsync(prefix, ct);
             if (owners.Count > 1)
             {
                 Row(run, LaneInventory, WorktreeResidueCandidateOutcome.Held, "identity_ambiguous", null, path, null, runnerId);
@@ -1099,11 +980,11 @@ public sealed class RunnerWorktreeRetentionService
             }
             // An exact task-<id8> of a task without a mirror row, or a suffixed name (task-cffa0c4b-uA): report with the owner hint.
             var row = Row(run, LaneInventory, WorktreeResidueCandidateOutcome.Held, "identity_unknown",
-                owners.SingleOrDefault()?.Id, path, null, runnerId);
+                owners.Count == 1 ? owners[0].Id : null, path, null, runnerId);
             row.Branch = owners.Count == 1 ? $"owner_hint:task-{prefix}:{owners[0].Status}" : $"owner_hint:task-{prefix}:none";
         }
 
-        await _db.SaveChangesAsync(ct);
+        await _unitOfWork.SaveAsync(ct);
     }
 
     private void HeldRow(WorktreeResidueRun run, Dictionary<string, WorktreeResidueCandidateCursor> cursors,
@@ -1129,7 +1010,7 @@ public sealed class RunnerWorktreeRetentionService
         if (outcome == WorktreeResidueCandidateOutcome.Removed) run.Removed++;
         if (outcome == WorktreeResidueCandidateOutcome.Refused) run.Refused++;
         if (outcome == WorktreeResidueCandidateOutcome.Deferred) run.Deferred++;
-        _db.WorktreeResidueRunCandidates.Add(row);
+        _store.AddCandidate(row);
         return row;
     }
 
@@ -1144,7 +1025,7 @@ public sealed class RunnerWorktreeRetentionService
         if (!cursors.TryGetValue(key, out var cursor))
         {
             cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = now };
-            _db.WorktreeResidueCandidateCursors.Add(cursor);
+            _store.AddCursor(cursor);
             cursors[key] = cursor;
         }
         var outcomeKey = LaneMirror + "|" + nameof(WorktreeResidueCandidateOutcome.Held) + "|" + reason;
@@ -1159,7 +1040,7 @@ public sealed class RunnerWorktreeRetentionService
         var cursors = new Dictionary<string, WorktreeResidueCandidateCursor>(StringComparer.Ordinal);
         if (keys.Count == 0)
             return cursors;
-        foreach (var cursor in await _db.WorktreeResidueCandidateCursors.Where(c => keys.Contains(c.CandidateKey)).ToListAsync(ct))
+        foreach (var cursor in await _store.ListCursorsAsync(keys, ct))
             cursors[cursor.CandidateKey] = cursor;
         return cursors;
     }
@@ -1184,7 +1065,7 @@ public sealed class RunnerWorktreeRetentionService
         if (!cursors.TryGetValue(key, out var cursor))
         {
             cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = now };
-            _db.WorktreeResidueCandidateCursors.Add(cursor);
+            _store.AddCursor(cursor);
             cursors[key] = cursor;
         }
 
