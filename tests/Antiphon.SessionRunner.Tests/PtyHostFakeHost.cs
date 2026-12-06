@@ -1,44 +1,281 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json;
 using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
+using Antiphon.TestSupport;
+using Shouldly;
+using static Antiphon.TestSupport.FixturePublicationProtocol;
 
 namespace Antiphon.SessionRunner.Tests;
 
-/// <summary>
-/// CARD-1653: a fake pty-host source the launcher accepts and a peer squatting a session's pipe.
-/// Shared by the S1 fresh-launch identity class and the S2 socket directory class.
-/// </summary>
-internal static class PtyHostFakeHost
+/// <summary>Owns the fixture generation admitted by the real fake-host intermediary.</summary>
+[SupportedOSPlatform("linux")]
+internal sealed class PtyHostFakeHost : IAsyncDisposable
 {
-    /// <summary>
-    /// The launcher needs the host executable and its deps file. The executable is a shell
-    /// intermediary that starts a copied sleep whose name contains <c>PtyHost</c> (so the runner's
-    /// teardown name check accepts it), records and prints its pid, and exits 0. The shadow copy
-    /// keeps only the host's deps closure, so the deps file names the sleep copy as an asset.
-    /// </summary>
-    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    public static string WriteFakeHostSource(string root)
+    internal enum Cut { None, BeforeAdmission, BeforeCommit, BeforeStdout }
+
+    private const string NativeHost = "fakePtyHost.exe";
+    private readonly FixtureHolderConnection _holder = new();
+    private readonly string _controlName = "antiphon-fake-launch-" + Guid.NewGuid().ToString("N");
+    private readonly NamedPipeServerStream _control;
+    private readonly CancellationTokenSource _dispose = new();
+    private readonly TaskCompletionSource<OwnedFixtureProcess> _admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _atCut = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<string> _decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Cut _cut;
+    private readonly Task _drive;
+    private Process? _directLauncher;
+    private int _launcherStarts;
+    private bool _expectDisconnect;
+
+    public string Marker { get; }
+    public int LauncherStarts => Volatile.Read(ref _launcherStarts);
+    public bool Admitted => _admitted.Task.IsCompletedSuccessfully;
+    public LeafObservation? Child { get; private set; }
+    public bool? ExitedOnUnexpectedDisconnect { get; private set; }
+
+    public PtyHostFakeHost(string markerRoot, Cut cut = Cut.None)
     {
-        var source = Path.Combine(root, "fake-host-src");
+        Marker = new ChildWrittenPath(markerRoot).WriterPath;
+        _cut = cut;
+        _control = new NamedPipeServerStream(_controlName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        _drive = DriveAsync();
+    }
+
+    public string WriteFakeHostSource(string sourceRoot)
+    {
+        var source = Path.Combine(sourceRoot, "fake-host-src");
         Directory.CreateDirectory(source);
-        var sleep = File.Exists("/usr/bin/sleep") ? "/usr/bin/sleep" : "/bin/sleep";
-        var host = Path.Combine(source, "fakePtyHost.exe");
-        File.Copy(sleep, host);
+        var staged = Path.Combine(AppContext.BaseDirectory, "fake-ptyhost-native");
+        foreach (var asset in Directory.EnumerateFiles(staged))
+        {
+            var name = Path.GetFileName(asset);
+            if (name.EndsWith(".dll", StringComparison.Ordinal)
+                || name.EndsWith(".deps.json", StringComparison.Ordinal)
+                || name.EndsWith(".runtimeconfig.json", StringComparison.Ordinal))
+                File.Copy(asset, Path.Combine(source, name));
+        }
+
+        var host = Path.Combine(source, NativeHost);
+        File.Copy(Path.Combine(staged, "Antiphon.CustodyTestChild"), host);
         var script = Path.Combine(source, PtyHostLauncher.HostExeName);
-        File.WriteAllText(script,
-            "#!/bin/sh\n"
-            + "\"$(dirname \"$0\")/fakePtyHost.exe\" 60 </dev/null >/dev/null 2>&1 &\n"
-            + $"echo $! > '{Path.Combine(root, "fake-host.pid")}'\n"
-            + "echo $!\n"
-            + "exit 0\n");
-        File.WriteAllText(Path.Combine(source, "Antiphon.PtyHost.deps.json"), """{ "c1653": ["fakePtyHost.exe"] }""");
-        const UnixFileMode executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
-        File.SetUnixFileMode(script, executable);
-        File.SetUnixFileMode(host, executable);
+        var args = new[] { Command, Marker, _controlName, _holder.PipeName, _holder.Nonce }.Select(ShellQuote);
+        File.WriteAllText(script, "#!/bin/sh\n"
+            + $"exec \"$(dirname \"$0\")/{NativeHost}\" {string.Join(' ', args)}\n");
+        File.WriteAllText(Path.Combine(source, "Antiphon.PtyHost.deps.json"),
+            JsonSerializer.Serialize(Directory.EnumerateFiles(source).Select(Path.GetFileName)));
+        File.SetUnixFileMode(script, File.GetUnixFileMode(host));
         return source;
+    }
+
+    public Task AtCutAsync(CancellationToken ct) => _atCut.Task.WaitAsync(ct);
+
+    public Process StartLauncher(string source) =>
+        _directLauncher = Process.Start(new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        }) ?? throw new IOException("The fake host intermediary did not start.");
+
+    public void Release(string command) => _decision.SetResult(command);
+
+    public Task FinishAsync(CancellationToken ct) => _drive.WaitAsync(ct);
+
+    public void AssertUnspawned()
+    {
+        LauncherStarts.ShouldBe(0);
+        Admitted.ShouldBeFalse("a rejected socket directory never admits a fake host");
+        File.Exists(Marker).ShouldBeFalse("a rejected socket directory never publishes a host");
+    }
+
+    public async Task ObserveRefusalExitAsync()
+    {
+        using var deadline = new CancellationTokenSource(LaunchBudget);
+        var holder = await _admitted.Task.WaitAsync(deadline.Token);
+        File.Exists(Marker).ShouldBeTrue("the fake host source ran");
+        try { await holder.WaitForExitAsync(deadline.Token); }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        holder.HasExited.ShouldBeTrue($"a refused fresh launch tears down the host it spawned ({holder.Identity}, {holder.Backend})");
+    }
+
+    public async Task AssertRepeatedCleanupAsync()
+    {
+        using var deadline = new CancellationTokenSource(LaunchBudget);
+        var original = await _admitted.Task.WaitAsync(deadline.Token);
+        // A controlled replacement marker, with the S1 PID guard active for both cleanup calls.
+        var replacement = original.Identity.Pid == int.MaxValue ? int.MaxValue - 1 : int.MaxValue;
+        await File.WriteAllTextAsync(Marker, replacement.ToString(CultureInfo.InvariantCulture) + "\n", deadline.Token);
+        await FixtureProcessIdentity.ForbidPidLookupsAsync(async () =>
+        {
+            (await _holder.StopAsync()).ShouldBe(original.Identity);
+            (await _holder.StopAsync()).ShouldBe(original.Identity);
+        });
+    }
+
+    private async Task DriveAsync()
+    {
+        await _control.WaitForConnectionAsync(_dispose.Token);
+        Interlocked.Increment(ref _launcherStarts);
+        using var reader = new StreamReader(_control, Encoding.UTF8, leaveOpen: true);
+        using var launch = CancellationTokenSource.CreateLinkedTokenSource(_dispose.Token);
+        launch.CancelAfter(LaunchBudget);
+        using var admission = CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
+        var ct = launch.Token;
+        Task<OwnedFixtureProcess>? accepting = null;
+        try
+        {
+            var started = JsonSerializer.Deserialize<Started>(await ReceiveAsync(reader, ct))
+                ?? throw new IOException("The fake launcher did not identify its direct child.");
+            accepting = _holder.AcceptAsync(async (hello, token) =>
+            {
+                if (hello.Identity != started.Child)
+                    throw new IOException("The launcher and holder disagree on the child's birth identity.");
+                Child = new LeafObservation(started);
+                if (_cut == Cut.BeforeAdmission)
+                {
+                    _atCut.SetResult();
+                    await FixtureHolderProtocol.SendAsync(_control, await _decision.Task.WaitAsync(token), token);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+            }, admission.Token);
+
+            var next = ReceiveAsync(reader, ct);
+            if (await Task.WhenAny(accepting, next) == next)
+                throw new IOException($"Publication reported {await next} before holder admission.");
+            _admitted.SetResult(await accepting);
+            await FixtureHolderProtocol.SendAsync(_control, FixtureHolderProtocol.Admit, ct);
+
+            Require(await next, Prepared);
+            await ReplyAtCutAsync(Cut.BeforeCommit, Commit, ct);
+            Require(await ReceiveAsync(reader, ct), Committed);
+            await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct);
+            Require(await ReceiveAsync(reader, ct), Published);
+        }
+        catch (PublicationEnded end)
+        {
+            if (end.Disconnected && !_expectDisconnect)
+                ExitedOnUnexpectedDisconnect = Child?.HasExited;
+
+            await ReleaseHolderAsync(admission, accepting);
+            if (!end.Disconnected)
+                await FixtureHolderProtocol.SendAsync(_control, Stopped, ct);
+        }
+        catch
+        {
+            await ReleaseHolderAsync(admission, accepting);
+            throw;
+        }
+        finally
+        {
+            await _control.DisposeAsync();
+        }
+    }
+
+    private async Task ReleaseHolderAsync(CancellationTokenSource admission, Task<OwnedFixtureProcess>? accepting)
+    {
+        admission.Cancel();
+        try
+        {
+            if (accepting is not null)
+                await accepting;
+        }
+        catch (OperationCanceledException) when (admission.IsCancellationRequested) { }
+        finally
+        {
+            await _holder.DisposeAsync();
+        }
+    }
+
+    private async Task ReplyAtCutAsync(Cut phase, string normal, CancellationToken ct)
+    {
+        var reply = normal;
+        if (_cut == phase)
+        {
+            _atCut.SetResult();
+            reply = await _decision.Task.WaitAsync(ct);
+        }
+        _expectDisconnect = reply == Disconnect;
+        await FixtureHolderProtocol.SendAsync(_control, reply, ct);
+    }
+
+    private static async Task<string> ReceiveAsync(StreamReader reader, CancellationToken ct) =>
+        (await reader.ReadLineAsync(ct)) switch
+        {
+            null => throw new PublicationEnded(disconnected: true),
+            FixtureHolderProtocol.Stop => throw new PublicationEnded(disconnected: false),
+            var message => message,
+        };
+
+    private static void Require(string actual, string expected)
+    {
+        if (actual != expected)
+            throw new IOException($"Expected fake host publication phase {expected}, received {actual}.");
+    }
+
+    private static string ShellQuote(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";
+
+    public async ValueTask DisposeAsync()
+    {
+        _dispose.Cancel();
+        try { await _drive; }
+        catch (OperationCanceledException) when (_dispose.IsCancellationRequested) { }
+        finally
+        {
+            try { await _holder.DisposeAsync(); }
+            finally
+            {
+                Child?.Dispose();
+                await _control.DisposeAsync();
+                _dispose.Dispose();
+                using var launcher = _directLauncher;
+                using var deadline = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
+                if (launcher is not null)
+                    await launcher.WaitForExitAsync(deadline.Token);
+            }
+        }
+    }
+
+    private sealed class PublicationEnded(bool disconnected) : IOException
+    {
+        public bool Disconnected { get; } = disconnected;
+    }
+
+    // Keep the original procfs descriptor after the owner disposes its termination handle.
+    // The direct parent must have reaped the generation. A zombie alone only proves exit.
+    internal sealed class LeafObservation(Started launch) : IDisposable
+    {
+        private readonly FixtureProcessHandles.LinuxProcStat _stat = new(launch.Child.Pid);
+        private readonly byte[] _buffer = new byte[4096];
+
+        public Started Launch => launch;
+        public bool Reaped => ReadState() is null;
+        public bool HasExited => ReadState() is null or 'Z' or 'X';
+
+        private char? ReadState()
+        {
+            const int noSuchProcess = 3;
+            var (count, error) = _stat.Read(_buffer);
+            if (count < 0)
+            {
+                if (error == noSuchProcess) return null;
+                throw new Win32Exception(error, $"Could not inspect original fake host {launch.Child}.");
+            }
+
+            var snapshot = Encoding.ASCII.GetString(_buffer, 0, count);
+            if (!LinuxProcessIdentity.TryParseStartTicks(snapshot, out var start) || start != launch.Child.StartTime)
+                throw new IOException($"Unexpected generation in the pinned stat for {launch.Child}.");
+            return snapshot[snapshot.LastIndexOf(')') + 2];
+        }
+
+        public void Dispose() => _stat.Dispose();
     }
 
     /// <summary>

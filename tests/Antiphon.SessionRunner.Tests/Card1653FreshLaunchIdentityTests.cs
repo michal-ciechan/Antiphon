@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
-using Antiphon.PtyHost.Client;
+using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -9,6 +9,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.TestSupport.FixturePublicationProtocol;
 
 namespace Antiphon.SessionRunner.Tests;
 
@@ -22,111 +23,228 @@ namespace Antiphon.SessionRunner.Tests;
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]
 [Timeout(10_000)]
-[NativeLinuxOnly("CARD-1653 fake pty-host is a /bin/sh script and a copied sleep; requires Linux")]
+[NativeLinuxOnly("CARD-1653 fake pty-host uses a native Linux apphost and exact-path rename")]
 public class Card1653FreshLaunchIdentityTests
 {
     private const string MismatchToken = "pty_host_identity_mismatch";
 
     [Test]
     public Task Pid_publication_write_failure_releases_the_child() =>
-        RunPublicationAsync(PidDestination.MissingParent, (marker, result) =>
+        InFixtureRootAsync(async root =>
         {
-            result.ChildExited.ShouldBeTrue(
-                $"PID publication failed with its parent absent but the owned child survived ({result})");
-            result.ExitCode.ShouldNotBe(0);
-            result.Stdout.ShouldBeEmpty();
-            File.Exists(marker).ShouldBeFalse();
+            var markerRoot = Path.Combine(root, "publication");
+            Directory.CreateDirectory(markerRoot);
+            await using var fixture = new PtyHostFakeHost(markerRoot);
+            var runnableSource = Path.Combine(root, "source");
+            Directory.Move(fixture.WriteFakeHostSource(markerRoot), runnableSource);
+            Directory.Delete(markerRoot);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var launcher = fixture.StartLauncher(runnableSource);
+            var result = await ReadResultAsync(launcher, fixture, deadline.Token);
+
+            AssertFailedAndJoined(result);
+            File.Exists(fixture.Marker).ShouldBeFalse();
+            Directory.Exists(markerRoot).ShouldBeFalse();
         });
 
     [Test]
     public Task Pid_publication_fails_for_an_empty_directory() =>
-        RunPublicationAsync(PidDestination.EmptyDirectory, (marker, result) =>
+        InFixtureRootAsync(async root =>
         {
-            (result.ExitCode != 0 && result.Stdout.Length == 0 && result.ChildExited).ShouldBeTrue(
-                $"an empty PID directory requires nonzero exit, no PID on stdout, and owned child exit ({result})");
-            Directory.Exists(marker).ShouldBeTrue();
-            Directory.EnumerateFileSystemEntries(marker).ShouldBeEmpty();
+            var markerRoot = Path.Combine(root, "publication");
+            await using var fixture = new PtyHostFakeHost(markerRoot);
+            Directory.CreateDirectory(fixture.Marker);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+            var result = await ReadResultAsync(launcher, fixture, deadline.Token);
+
+            AssertFailedAndJoined(result);
+            Directory.Exists(fixture.Marker).ShouldBeTrue();
+            Directory.EnumerateFileSystemEntries(fixture.Marker).ShouldBeEmpty();
+            Directory.EnumerateFileSystemEntries(markerRoot).ShouldBe([fixture.Marker]);
         });
 
     [Test]
     public Task Pid_publication_reports_the_live_child_at_the_exact_path() =>
-        RunPublicationAsync(PidDestination.Available, async (marker, result) =>
-        {
-            result.ExitCode.ShouldBe(0, result.ToString());
-            var pidLine = result.Identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
-            result.Stdout.ShouldBe(pidLine);
-            (await LiveFixtureText.ReadWithRetryAsync(marker)).ShouldBe(pidLine);
-            Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(marker)!).ShouldBe([marker]);
-            result.ChildExited.ShouldBeFalse("successful publication leaves the admitted child running");
-        });
-
-    private enum PidDestination { MissingParent, EmptyDirectory, Available }
-
-    private sealed record Publication(int ExitCode, string Stdout, string Stderr,
-        FixtureProcessIdentity Identity, bool ChildExited)
-    {
-        public override string ToString() =>
-            $"exit={ExitCode}, stdout={Stdout.Trim()}, childAlive={!ChildExited}, stderr={Stderr.Trim()}";
-    }
-
-    [SupportedOSPlatform("linux")]
-    private static Task RunPublicationAsync(PidDestination destination, Action<string, Publication> assert) =>
-        RunPublicationAsync(destination, (marker, result) =>
-        {
-            assert(marker, result);
-            return Task.CompletedTask;
-        });
-
-    [SupportedOSPlatform("linux")]
-    private static async Task RunPublicationAsync(PidDestination destination, Func<string, Publication, Task> assert)
-    {
-        var root = ShortSocketRoot.Create("c1653p");
-        try
+        InFixtureRootAsync(async root =>
         {
             var markerRoot = Path.Combine(root, "publication");
-            var source = PtyHostFakeHost.WriteFakeHostSource(markerRoot);
-            // Keep the real intermediary runnable even when its embedded destination loses its parent.
-            var runnableSource = Path.Combine(root, "source");
-            Directory.Move(source, runnableSource);
-            var marker = Path.Combine(markerRoot, "fake-host.pid");
-            if (destination == PidDestination.MissingParent) Directory.Delete(markerRoot);
-            if (destination == PidDestination.EmptyDirectory) Directory.CreateDirectory(marker);
+            Directory.CreateDirectory(markerRoot);
+            await using var fixture = new PtyHostFakeHost(markerRoot, PtyHostFakeHost.Cut.BeforeCommit);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+            var ct = deadline.Token;
 
-            await using var owner = new FixtureHolderConnection();
-            // Replace the sleep asset for observation. The predecessor's intermediary and PID write run verbatim.
-            var leaf = Path.Combine(runnableSource, "fakePtyHost.exe");
-            var permissions = File.GetUnixFileMode(leaf);
-            File.WriteAllText(leaf, """
-                #!/bin/sh
-                exec "$C1653_DOTNET" "$C1653_HOLDER" owned-fixture-holder "$C1653_PIPE" "$C1653_NONCE"
-                """ + "\n");
-            File.SetUnixFileMode(leaf, permissions);
-            var holderDll = Path.Combine(AppContext.BaseDirectory, "custody-child", "Antiphon.CustodyTestChild.dll");
-            File.Exists(holderDll).ShouldBeTrue("the build staged the cooperating child");
-            var start = new ProcessStartInfo(Path.Combine(runnableSource, PtyHostLauncher.HostExeName))
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            start.Environment["C1653_DOTNET"] = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
-            start.Environment["C1653_HOLDER"] = holderDll;
-            start.Environment["C1653_PIPE"] = owner.PipeName;
-            start.Environment["C1653_NONCE"] = owner.Nonce;
-            using var launcher = Process.Start(start) ?? throw new IOException("The fake host intermediary did not start.");
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var stdout = launcher.StandardOutput.ReadToEndAsync(deadline.Token);
-            var stderr = launcher.StandardError.ReadToEndAsync(deadline.Token);
-            var child = await owner.AcceptAsync(deadline.Token);
-            await launcher.WaitForExitAsync(deadline.Token);
-            await assert(marker, new Publication(launcher.ExitCode, await stdout, await stderr,
-                child.Identity, child.HasExited));
-        }
-        finally
+            await fixture.AtCutAsync(ct);
+            await AssertClosedSiblingsAsync(markerRoot, fixture.Marker, [fixture.Child!.Launch.Child], ct);
+            fixture.Release(Commit);
+            var result = await ReadResultAsync(launcher, fixture, ct);
+            await AssertPublishedAsync(fixture.Marker, result, ct);
+            Directory.EnumerateFileSystemEntries(markerRoot).ShouldBe([fixture.Marker]);
+        });
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public Task Pid_publication_preserves_an_existing_destination(bool symlink) =>
+        InFixtureRootAsync(async root =>
         {
-            ShortSocketRoot.Delete(root);
-        }
+            const string sentinel = "existing marker contents\n";
+            var markerRoot = Path.Combine(root, "publication");
+            Directory.CreateDirectory(markerRoot);
+            await using var fixture = new PtyHostFakeHost(markerRoot, PtyHostFakeHost.Cut.BeforeCommit);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+            var ct = deadline.Token;
+
+            await fixture.AtCutAsync(ct);
+            var target = symlink ? Path.Combine(root, "sentinel") : fixture.Marker;
+            await File.WriteAllTextAsync(target, sentinel, ct);
+            if (symlink)
+                File.CreateSymbolicLink(fixture.Marker, target);
+            fixture.Release(Commit);
+            var result = await ReadResultAsync(launcher, fixture, ct);
+
+            new FileInfo(fixture.Marker).LinkTarget.ShouldBe(symlink ? target : null);
+            (await LiveFixtureText.ReadWithRetryAsync(fixture.Marker, cancellationToken: ct)).ShouldBe(sentinel);
+            AssertFailedAndJoined(result);
+            Directory.EnumerateFileSystemEntries(markerRoot).ShouldBe([fixture.Marker]);
+        });
+
+    [Test]
+    public Task Only_one_launcher_publishes_to_the_same_path() =>
+        InFixtureRootAsync(async root =>
+        {
+            var markerRoot = Path.Combine(root, "publication");
+            Directory.CreateDirectory(markerRoot);
+            await using var first = new PtyHostFakeHost(markerRoot, PtyHostFakeHost.Cut.BeforeCommit);
+            await using var second = new PtyHostFakeHost(markerRoot, PtyHostFakeHost.Cut.BeforeCommit);
+            var firstSource = first.WriteFakeHostSource(Path.Combine(root, "first"));
+            var secondSource = second.WriteFakeHostSource(Path.Combine(root, "second"));
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var firstLauncher = first.StartLauncher(firstSource);
+            var secondLauncher = second.StartLauncher(secondSource);
+            var ct = deadline.Token;
+
+            await Task.WhenAll(first.AtCutAsync(ct), second.AtCutAsync(ct));
+            await AssertClosedSiblingsAsync(markerRoot, first.Marker, [first.Child!.Launch.Child, second.Child!.Launch.Child], ct);
+            first.Release(Commit);
+            second.Release(Commit);
+            var results = await Task.WhenAll(ReadResultAsync(firstLauncher, first, ct), ReadResultAsync(secondLauncher, second, ct));
+
+            var winners = results.Where(result => result.ExitCode == 0).ToArray();
+            winners.Length.ShouldBe(1, "exactly one fake launcher published the shared marker");
+            await AssertPublishedAsync(first.Marker, winners[0], ct);
+            AssertFailedAndJoined(results.Single(result => result.ExitCode != 0));
+            Directory.EnumerateFileSystemEntries(markerRoot).ShouldBe([first.Marker]);
+        });
+
+    [Test]
+    [Arguments("cancel")]
+    [Arguments("disconnect")]
+    [Arguments("stdout-failure")]
+    public Task Abandoned_pid_publication_releases_the_child(string failure) =>
+        InFixtureRootAsync(async root =>
+        {
+            var (cut, command) = failure switch
+            {
+                "cancel" => (PtyHostFakeHost.Cut.BeforeAdmission, Cancel),
+                "disconnect" => (PtyHostFakeHost.Cut.BeforeCommit, Disconnect),
+                "stdout-failure" => (PtyHostFakeHost.Cut.BeforeStdout, CloseStdout),
+                _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+            };
+            var markerRoot = Path.Combine(root, "publication");
+            Directory.CreateDirectory(markerRoot);
+            await using var fixture = new PtyHostFakeHost(markerRoot, cut);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+            var ct = deadline.Token;
+
+            await fixture.AtCutAsync(ct);
+            var child = fixture.Child!;
+            child.HasExited.ShouldBeFalse("the original child is live at the abandonment cut");
+            fixture.Admitted.ShouldBe(failure != "cancel");
+            if (failure == "stdout-failure")
+                (await LiveFixtureText.ReadWithRetryAsync(fixture.Marker, cancellationToken: ct))
+                    .ShouldBe(PidLine(child.Launch.Child));
+            else
+                File.Exists(fixture.Marker).ShouldBeFalse();
+
+            fixture.Release(command);
+            var result = await ReadResultAsync(launcher, fixture, ct);
+            AssertFailedAndJoined(result);
+            if (failure == "stdout-failure")
+            {
+                result.Stderr.ShouldContain("Could not write the fake host PID to stdout.");
+                (await LiveFixtureText.ReadWithRetryAsync(fixture.Marker, cancellationToken: ct))
+                    .ShouldBe(PidLine(child.Launch.Child));
+                Directory.EnumerateFileSystemEntries(markerRoot).ShouldBe([fixture.Marker]);
+            }
+            else
+            {
+                Directory.EnumerateFileSystemEntries(markerRoot).ShouldBeEmpty();
+                if (failure == "cancel")
+                    result.Joined!.ExitCode.ShouldBe(0, "closing the pending connection released the child before its startup cap");
+            }
+        });
+
+    private static async Task InFixtureRootAsync(Func<string, Task> run)
+    {
+        var root = ShortSocketRoot.Create("c1653p");
+        try { await run(root); }
+        finally { ShortSocketRoot.Delete(root); }
     }
+
+    private sealed record Publication(int ExitCode, string Stdout, string Stderr, Started ActualLaunch,
+        Joined? Joined, bool ChildExited, bool ChildReaped);
+
+    [SupportedOSPlatform("linux")]
+    private static async Task<Publication> ReadResultAsync(Process launcher, PtyHostFakeHost fixture, CancellationToken ct)
+    {
+        var stdout = launcher.StandardOutput.ReadToEndAsync(ct);
+        var stderr = launcher.StandardError.ReadToEndAsync(ct);
+        await Task.WhenAll(stdout, stderr, launcher.WaitForExitAsync(ct));
+        await fixture.FinishAsync(ct);
+        var error = await stderr;
+        var line = error.Split('\n').SingleOrDefault(line => line.StartsWith(JoinedPrefix, StringComparison.Ordinal));
+        var receipt = line is null ? null : JsonSerializer.Deserialize<Joined>(line[JoinedPrefix.Length..]);
+        var child = fixture.Child ?? throw new InvalidOperationException("The direct child never reached its held-generation cut.");
+        child.Launch.LauncherPid.ShouldBe(launcher.Id, "the native publisher is the original direct parent");
+        return new Publication(launcher.ExitCode, await stdout, error, child.Launch,
+            receipt, fixture.ExitedOnUnexpectedDisconnect ?? child.HasExited, child.Reaped);
+    }
+
+    private static void AssertFailedAndJoined(Publication result)
+    {
+        result.ExitCode.ShouldNotBe(0, result.Stderr);
+        result.Stdout.ShouldBeEmpty("only a successful exact publication can print a PID");
+        result.ChildExited.ShouldBeTrue($"the original child must exit before fixture fallback ({result.Stderr})");
+        result.Joined.ShouldNotBeNull("the direct parent must report its actual child wait");
+        result.Joined!.Launch.ShouldBe(result.ActualLaunch);
+        result.ChildReaped.ShouldBeTrue("the retained observer must see the original generation reaped");
+    }
+
+    private static async Task AssertPublishedAsync(string marker, Publication result, CancellationToken ct)
+    {
+        result.ExitCode.ShouldBe(0, result.Stderr);
+        var pidLine = PidLine(result.ActualLaunch.Child);
+        result.Stdout.ShouldBe(pidLine);
+        (await LiveFixtureText.ReadWithRetryAsync(marker, cancellationToken: ct)).ShouldBe(pidLine);
+        result.ChildExited.ShouldBeFalse("successful publication leaves the admitted child running");
+    }
+
+    private static async Task AssertClosedSiblingsAsync(string markerRoot, string marker,
+        FixtureProcessIdentity[] children, CancellationToken ct)
+    {
+        File.Exists(marker).ShouldBeFalse("the PID marker became visible before commit");
+        var siblings = Directory.GetFiles(markerRoot);
+        siblings.Length.ShouldBe(children.Length);
+        var snapshots = await Task.WhenAll(siblings.Select(path => LiveFixtureText.ReadWithRetryAsync(path, cancellationToken: ct)));
+        snapshots.Order().ShouldBe(children.Select(PidLine).Order());
+    }
+
+    private static string PidLine(FixtureProcessIdentity identity) =>
+        identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
 
     [Test]
     [Arguments("other-session")]
@@ -145,10 +263,11 @@ public class Card1653FreshLaunchIdentityTests
             "running-status" => (sessionId, (Guid?)Guid.NewGuid(), PtyHostStatus.Running),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+        await using var fixture = new PtyHostFakeHost(root);
         var settings = new SessionRunnerSettings
         {
             SessionLogPath = root,
-            PtyHostSourceDir = PtyHostFakeHost.WriteFakeHostSource(root),
+            PtyHostSourceDir = fixture.WriteFakeHostSource(root),
             PtyHostConnectTimeoutSec = 5,
             PtyHostLingerHours = 0.02,
         };
@@ -156,7 +275,6 @@ public class Card1653FreshLaunchIdentityTests
         await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(sessionId,
             new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", ackSession, ackStatus, [], ackInstance));
         var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
-        var pidFile = Path.Combine(root, "fake-host.pid");
         try
         {
             var ex = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(new RunnerLaunchRequest(sessionId,
@@ -178,19 +296,11 @@ public class Card1653FreshLaunchIdentityTests
                     "the refusal names the session only, never the identity the peer claimed");
             }
 
-            File.Exists(pidFile).ShouldBeTrue("the fake host source ran");
-            var hostPid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim());
-            var probe = new SystemProcessLivenessProbe();
-            var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (probe.IsAlive(hostPid, DateTime.UtcNow) && DateTime.UtcNow < deadline)
-                await Task.Delay(50);
-            probe.IsAlive(hostPid, DateTime.UtcNow).ShouldBeFalse("a refused fresh launch tears down the host it spawned");
+            await fixture.ObserveRefusalExitAsync();
+            await fixture.AssertRepeatedCleanupAsync();
         }
         finally
         {
-            if (File.Exists(pidFile)
-                && int.TryParse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim(), out var pid))
-                try { using var host = System.Diagnostics.Process.GetProcessById(pid); host.Kill(); } catch { }
             await runtime.DisposeAsync();
         }
     }

@@ -8,5 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj" />
     <Compile Include="../Shared/FixtureHolderProtocol.cs" Link="FixtureHolderProtocol.cs" />
+    <Compile Include="../Shared/FixturePublicationProtocol.cs" Link="FixturePublicationProtocol.cs" />
+    <Compile Include="../Shared/ChildWrittenPath.cs" Link="ChildWrittenPath.cs" />
   </ItemGroup>
 </Project>

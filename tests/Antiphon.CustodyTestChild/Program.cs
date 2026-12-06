@@ -30,6 +30,10 @@ if (args.Length >= 1 && args[0] == CodexVersionChild.Command)
 if (args is [FixtureHolderProtocol.Command, var pipeName, var nonce])
     return await OwnedFixtureHolderChild.RunAsync(pipeName, nonce);
 
+if (OperatingSystem.IsLinux()
+    && args is [FixturePublicationProtocol.Command, var destination, var controlPipe, var holderPipe, var holderNonce])
+    return await FakePtyHostPublisher.RunAsync(destination, controlPipe, holderPipe, holderNonce);
+
 // Owned, unpaid native peer. Named events keep ancestry/exit cuts deterministic.
 if (!OperatingSystem.IsWindows() || args.Length != 3) return 2;
 var role = args[0];

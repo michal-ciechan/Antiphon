@@ -41,6 +41,8 @@
     <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
     <Compile Include="..\Shared\FixtureHolderProtocol.cs" Link="TestSupport\FixtureHolderProtocol.cs" />
+    <Compile Include="..\Shared\FixturePublicationProtocol.cs" Link="TestSupport\FixturePublicationProtocol.cs" />
+    <Compile Include="..\Shared\ChildWrittenPath.cs" Link="TestSupport\ChildWrittenPath.cs" />
     <Compile Include="..\Shared\FixtureProcessHandles.cs" Link="TestSupport\FixtureProcessHandles.cs" />
     <Compile Include="..\Shared\OwnedFixtureProcess.cs" Link="TestSupport\OwnedFixtureProcess.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
@@ -68,6 +70,16 @@
       <CustodyChildOutput Include="$(_CustodyChildOutputDir)*" />
     </ItemGroup>
     <Copy SourceFiles="@(CustodyChildOutput)" DestinationFolder="$(OutDir)custody-child/" />
+  </Target>
+
+  <Target Name="CopyFakePtyHostAppHost" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <PropertyGroup>
+      <_FakePtyHostNativeDir>$(TargetDir)fake-ptyhost-native/</_FakePtyHostNativeDir>
+    </PropertyGroup>
+    <!-- The fixture needs a native name even under the checkpoint's UseAppHost=false.
+         As for the real host below, restore the RID graph in a separate MSBuild process. -->
+    <Exec Condition="'$(UseArtifactsOutput)' == 'true'" Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildThisFileDirectory)../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj&quot; -nologo -tl:off -v:minimal -m:1 -p:Configuration=$(Configuration) -p:TargetFramework=$(TargetFramework) -p:UseAppHost=true -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false -p:UseArtifactsOutput=true &quot;-p:ArtifactsPath=$(ArtifactsPath)&quot; &quot;-p:OutDir=$(_FakePtyHostNativeDir)&quot;" />
+    <Exec Condition="'$(UseArtifactsOutput)' != 'true'" Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildThisFileDirectory)../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj&quot; -nologo -tl:off -v:minimal -m:1 -p:Configuration=$(Configuration) -p:TargetFramework=$(TargetFramework) -p:UseAppHost=true -p:RuntimeIdentifier=linux-x64 -p:SelfContained=false &quot;-p:OutDir=$(_FakePtyHostNativeDir)&quot;" />
   </Target>
 
   <ItemGroup>

@@ -118,7 +118,10 @@ internal sealed class FixtureHolderConnection : IAsyncDisposable
         _owner = new FixtureProcessOwner(Nonce, pid => FixtureProcessHandles.Open(pid, RequestPeerStopAsync));
     }
 
-    public async Task<OwnedFixtureProcess> AcceptAsync(CancellationToken ct)
+    public Task<OwnedFixtureProcess> AcceptAsync(CancellationToken ct) => AcceptAsync(null, ct);
+
+    public async Task<OwnedFixtureProcess> AcceptAsync(
+        Func<FixtureHolderProtocol.Hello, CancellationToken, Task>? beforeBind, CancellationToken ct)
     {
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(ct);
         admission.CancelAfter(FixtureHolderProtocol.AdmissionBudget);
@@ -127,6 +130,8 @@ internal sealed class FixtureHolderConnection : IAsyncDisposable
         using var reader = new StreamReader(_pipe, Encoding.UTF8, leaveOpen: true);
         var line = await reader.ReadLineAsync(token);
         var hello = line is null ? null : JsonSerializer.Deserialize<FixtureHolderProtocol.Hello>(line);
+        if (hello is not null && beforeBind is not null)
+            await beforeBind(hello, token);
         var holder = hello is null ? null : await _owner.BindAsync(hello, async (challenge, exchangeToken) =>
         {
             await FixtureHolderProtocol.SendAsync(_pipe, challenge, exchangeToken);
@@ -135,7 +140,7 @@ internal sealed class FixtureHolderConnection : IAsyncDisposable
         }, token);
         await FixtureHolderProtocol.SendAsync(_pipe,
             holder is null ? FixtureHolderProtocol.Abort : FixtureHolderProtocol.Admit, token);
-        return holder ?? throw new InvalidOperationException("The Git hook holder failed fixture admission.");
+        return holder ?? throw new InvalidOperationException("The holder failed fixture admission.");
     }
 
     public Task<FixtureProcessIdentity?> StopAsync() => _owner.StopAsync();
