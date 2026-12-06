@@ -65,7 +65,8 @@ internal static class CompiledCheckoutCases
                 }
                 assemblyPath = Path.Combine(host, Path.GetFileName(assemblyPath));
             }
-            var discovery = LiveLaneDiscovery.Run(root, Path.GetFileNameWithoutExtension(assemblyPath), assemblyPath, scratch);
+            var discovery = LiveLaneDiscovery.Run(root, Path.GetFileNameWithoutExtension(assemblyPath), assemblyPath, scratch,
+                new ScratchDiscoveryLauncher(LiveLaneDiscovery.DefaultLauncher(), Path.Combine(scratch, "results")));
             discovery.Ok.ShouldBeTrue(discovery.Error);
             return discovery.Nodes;
         }
@@ -73,6 +74,17 @@ internal static class CompiledCheckoutCases
         {
             OwnedTempRoot.Release(scratch);
         }
+    }
+
+    // Test platform creates its default TestResults beside the DLL even during discovery.
+    private sealed class ScratchDiscoveryLauncher(INightlyLauncher inner, string results) : INightlyLauncher
+    {
+        public NightlyLaunchResult Run(NightlyLaunch launch) =>
+            inner.Run(launch with { Arguments = [.. launch.Arguments, "--results-directory", results] });
+
+        public bool WaitCleanup(NightlyLaunchResult result) => inner.WaitCleanup(result);
+
+        public int NativeActiveCount => inner.NativeActiveCount;
     }
 }
 

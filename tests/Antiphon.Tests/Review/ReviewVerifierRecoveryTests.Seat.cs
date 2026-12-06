@@ -134,9 +134,19 @@ public sealed partial class ReviewVerifierRecoveryTests
                 (receipt.Id, receipt.DeliveryVerdict, receipt.DeliveryAttempts).ShouldBe((messageId, DeliveryVerdict.Delivered, 1));
                 var prompt = await observer.TranscriptEntries.AsNoTracking()
                     .SingleAsync(entry => entry.AgentSessionId == recovered.SessionId && entry.Kind == TranscriptKinds.UserPrompt, ct);
-                TypedBodySpill.TryReadOpeningTaskMarker(prompt.Text).ShouldBe(DelegationReportFormatter.TaskMarker(task.Id));
+                var marker = DelegationReportFormatter.TaskMarker(task.Id);
+                TypedBodySpill.TryReadOpeningTaskMarker(prompt.Text).ShouldBe(marker);
                 PromptSubmissionMatch.IsCompleteIn(receipt.Body, prompt.Text!).ShouldBeTrue("the recipient received the complete queued brief");
                 var deliveredBrief = prompt.Text!;
+                var inboxStem = receipt.Id.ToString("D");
+                if (DispatchBriefEvidence.TryReadPointerLocation(deliveredBrief, marker, out var location)
+                    && location == TypedBodySpill.InboxRelativePath(inboxStem))
+                {
+                    var recipientDirectory = await observer.AgentSessions.Where(session => session.Id == recovered.SessionId)
+                        .Select(session => session.Cwd).SingleAsync(ct);
+                    deliveredBrief = await File.ReadAllTextAsync(TypedBodySpill.InboxAbsolutePath(recipientDirectory, inboxStem), ct);
+                }
+
                 if (DispatchBriefEvidence.AbsoluteSpillPath(deliveredBrief) is { } spill)
                 {
                     var expected = Path.Combine(root, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
