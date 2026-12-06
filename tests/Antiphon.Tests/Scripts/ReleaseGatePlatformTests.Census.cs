@@ -255,7 +255,7 @@ public sealed partial class ReleaseGatePlatformTests
 
         // Every use of the token outside a canonical marker line, a comment line and an exempt file's reference forms fails
         // closed, even where C# would ignore it. CARD-1707 and CARD-1711: the census carries the block-comment and string
-        // state across lines, lexes interpolation holes and reads every C# line end; a line whose state it lost fails closed.
+        // state across lines, lexes interpolation holes and reads every C# line end.
         foreach (var (name, path, text, expected) in FailClosed)
         {
             r = Census("fail-closed-" + name, With(Files, path, text));
@@ -440,9 +440,9 @@ public sealed partial class ReleaseGatePlatformTests
         ("verbatim-interpolation-hole-quote", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int V = $@\"{D[\"k\"]}\n/* c\".Length\n        * 2; [NLO(\"y\")] public void M() { }\n}\n",
             ["marker-noncanonical:{Z}:7"]),
-        ("interpolation-hole-unlexable", Z,
+        ("interpolation-hole-verbatim-literal", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int V = $@\"{D[@\"k\"]}\n/* c\".Length\n        * 2; [NLO(\"y\")] public void M() { }\n    [NLO(\"x\")]\n    public void N() { }\n}\n",
-            ["marker-noncanonical:{Z}:7", "marker-noncanonical:{Z}:8"]),
+            ["marker-noncanonical:{Z}:7", "marker-without-row:antiphon|ZetaTests|N"]),
         ("raw-interpolation-hole-close", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int R = $\"\"\"{G(\"\"\"\n/* c\n\"\"\")}\"\"\".Length\n        * 2; [NLO(\"y\")] public void M() { }\n}\n",
             ["marker-noncanonical:{Z}:8"]),

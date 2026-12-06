@@ -48,29 +48,32 @@ public sealed class LinuxOnlyCensusLexerTests
     }
 
     [Test]
-    [Arguments("var value = \"truncated", 2, "string")]
-    [Arguments("var value = @\"truncated", 2, "verbatim string")]
-    [Arguments("var value = \"\"\"\ntruncated", 2, "raw string")]
-    [Arguments("var value = '\\", 2, "character literal")]
-    [Arguments("var value = $\"{F(\n\"truncated", 3, "string")]
-    [Arguments("var value = 1; /* truncated", 2, "block comment")]
-    [Arguments("var value = $$\"unrecognised\";", 2, "string delimiter")]
-    public void Reports_where_lexing_failed(string precedingCode, int line, string construct)
+    [Arguments("var value = \"truncated", 2, "string", false)]
+    [Arguments("var value = @\"truncated", 4, "verbatim string", true)]
+    [Arguments("var value = \"\"\"\ntruncated", 2, "raw string", false)]
+    [Arguments("var value = '\\", 2, "character literal", false)]
+    [Arguments("var value = $\"{F(\n\"truncated", 3, "string", false)]
+    [Arguments("var value = 1; /* truncated", 2, "block comment", false)]
+    [Arguments("var value = $$\"unrecognised\";", 2, "string delimiter", false)]
+    public void Reports_where_lexing_failed(string code, int line, string construct, bool markerBefore)
     {
-        var census = Read(precedingCode);
+        var census = Read(code, markerBefore);
 
+        var failure = $"lexer-failure:{Source}:{line}:{construct}";
+        string[] expectedProblems = markerBefore ? [failure] : [failure, "row-without-marker:" + MarkerKey];
+        string[] expectedMarkers = markerBefore ? [MarkerKey] : [];
         census.Ok.ShouldBeFalse();
-        census.Problems.Where(problem => !problem.StartsWith("row-without-marker:", StringComparison.Ordinal))
-            .ShouldBe([$"lexer-failure:{Source}:{line}:{construct}"]);
-        census.MarkerKeys.ShouldBeEmpty();
+        census.Problems.ShouldBe(expectedProblems);
+        census.MarkerKeys.ShouldBe(expectedMarkers);
     }
 
-    private static LinuxOnlyCensusResult Read(string precedingCode)
+    private static LinuxOnlyCensusResult Read(string code, bool markerBefore = false)
     {
         using var fixture = NightlyFixture.Create("c2300-lexer");
         Directory.CreateDirectory(fixture.PathOf("tests"));
-        File.WriteAllText(fixture.PathOf(Source), "// lexer fixture\n" + precedingCode
-            + "\n[" + LinuxOnlyCensus.Name + "(\"fixture\")]\npublic sealed class MarkedTests { }\n");
+        var markedClass = "[" + LinuxOnlyCensus.Name + "(\"fixture\")]\npublic sealed class MarkedTests { }\n";
+        var body = markerBefore ? markedClass + code : code + "\n" + markedClass;
+        File.WriteAllText(fixture.PathOf(Source), "// lexer fixture\n" + body);
         return LinuxOnlyCensus.Run(fixture.Root, Policy, catalog: null);
     }
 }
