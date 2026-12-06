@@ -652,6 +652,7 @@ public class StaleWorkingTranscriptWatchdogTests
             services.AddHttpClient(ResilienceClientNames.RunnerRead).ConfigurePrimaryHttpMessageHandler(() => handler)
                 .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Insert(0, new BudgetObserver(handler)));
             services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString).AddInterceptors(fault, commit));
+            services.AddScoped<IStaleWorkingTranscriptStore, StaleWorkingTranscriptStore>();
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton(Options.Create(new SessionStateSettings()));
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>(); services.AddSingleton<SessionStateStore>();

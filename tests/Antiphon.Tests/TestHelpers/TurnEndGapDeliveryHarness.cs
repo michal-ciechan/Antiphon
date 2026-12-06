@@ -120,6 +120,7 @@ internal sealed class TurnEndGapDeliveryHarness : IAsyncDisposable
         services.AddSingleton<ISessionRunnerClient>(new SessionRunnerHttpClient(
             _http, new Factory(_handler), settings, time: Clock));
         services.AddSingleton(Options.Create(new StaleWorkingTranscriptSettings()));
+        services.TryAddScoped<IStaleWorkingTranscriptStore, StaleWorkingTranscriptStore>();
         services.AddSingleton<StaleWorkingTranscriptRecovery>();
         services.AddSingleton<SpecialistFailureQueue>();
         Flushes = new RecordingFlushes();

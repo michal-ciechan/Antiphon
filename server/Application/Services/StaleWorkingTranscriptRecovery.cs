@@ -1,9 +1,8 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -47,6 +46,9 @@ public sealed class StaleWorkingTranscriptRecovery(
         public bool LocalRunning => Status == SessionStatus.Running && StartedAt != default
             && (string.IsNullOrWhiteSpace(RunnerId) || RunnerId == PhoneHomeProtocol.LocalRunnerId)
             && RunnerStoreId is null && RunnerCwd is null;
+
+        public static Owner From(StaleWorkingOwnerRow row) =>
+            new(row.Id, row.StartedAt, row.Status, row.RunnerId, row.RunnerStoreId, row.RunnerCwd);
     }
 
     public async Task TickAsync(CancellationToken ct)
@@ -87,14 +89,9 @@ public sealed class StaleWorkingTranscriptRecovery(
     private async Task DiscoverAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var query = db.AgentSessions.AsNoTracking().Where(s => s.Status == SessionStatus.Running && s.StartedAt != default
-            && (s.RunnerId == null || s.RunnerId.Trim() == "" || s.RunnerId == PhoneHomeProtocol.LocalRunnerId)
-            && s.RunnerStoreId == null && s.RunnerCwd == null);
-        if (_discoveryCursor is Guid after) query = query.Where(s => s.Id.CompareTo(after) > 0);
-        var rows = await query.OrderBy(s => s.Id).Take(_settings.PageSize).TagWith("stale-working.discovery")
-            .Select(s => new Owner(s.Id, s.StartedAt, s.Status, s.RunnerId, s.RunnerStoreId, s.RunnerCwd)).ToListAsync(ct);
-        var working = await TranscriptWorkingStateQuery.ReadAsync(db, rows.Select(s => s.Id).ToArray(), ct);
+        var store = scope.ServiceProvider.GetRequiredService<IStaleWorkingTranscriptStore>();
+        var rows = (await store.ListLocalRunningPageAsync(_discoveryCursor, _settings.PageSize, ct)).Select(Owner.From).ToList();
+        var working = await store.ReadWorkingAsync(rows.Select(s => s.Id).ToArray(), ct);
         lock (_gate)
         {
             _discoveryCursor = rows.Count < _settings.PageSize ? null : rows[^1].Id;
@@ -112,11 +109,9 @@ public sealed class StaleWorkingTranscriptRecovery(
                 .Order().Take(_settings.PageSize).ToArray();
         if (ids.Length == 0) { _reconcileCursor = null; return; }
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var rows = await db.AgentSessions.AsNoTracking().Where(s => ids.Contains(s.Id)).Take(_settings.PageSize)
-            .TagWith("stale-working.reconcile")
-            .Select(s => new Owner(s.Id, s.StartedAt, s.Status, s.RunnerId, s.RunnerStoreId, s.RunnerCwd)).ToListAsync(ct);
-        var working = await TranscriptWorkingStateQuery.ReadAsync(db, rows.Select(s => s.Id).ToArray(), ct);
+        var store = scope.ServiceProvider.GetRequiredService<IStaleWorkingTranscriptStore>();
+        var rows = (await store.ListOwnersAsync(ids, _settings.PageSize, ct)).Select(Owner.From).ToList();
+        var working = await store.ReadWorkingAsync(rows.Select(s => s.Id).ToArray(), ct);
         var owners = rows.ToDictionary(s => s.Id);
         lock (_gate)
         {

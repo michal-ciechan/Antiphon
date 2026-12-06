@@ -1051,6 +1051,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ProviderWaitWarningWriter>();
         builder.Services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         builder.Services.AddSingleton<SessionRuntimeActionCoordinator>();
+        builder.Services.AddScoped<IStaleWorkingTranscriptStore, StaleWorkingTranscriptStore>();
         builder.Services.AddSingleton<StaleWorkingTranscriptRecovery>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.StaleWorkingTranscriptHostedService>();
         // Which delivery ceilings are in force, from the pseudoconsole actually serving the ptys
