@@ -1506,7 +1506,12 @@ repo wins:
   - Bundle sources are settings (`Review:Layers:Org`, `Teams` with a `default` path template, `Facets`), not `Org` and
     `Team` entities; each is a repo, a folder, and a pinned `Sha` or a floating `Ref` resolved at intake. The team is
     the repo's layer team as policy layers (#160) and trigger rules (#100) find it.
-  - Facets are a layer now: a selection hook between the team and the repo that selects none until #175.
+  - Facets are a layer now, between the team and the repo. #175: a facet applies when the PR's production files (the
+    `Review:Files` production and config classes) match the globs or languages its `layer.yaml` declares (a facet named
+    after a known language selects it); several apply in `facetOrder`; a chosen facet applies from every bundle holding
+    it (facets source, org, team). The team is the run's choice, else `Review:Layers:RepoTeams` (per path for a
+    monorepo), else the layer team. Runs and eval variants force or exclude facets and choose the team
+    (`layerSelection`); the stamp records the team's reason and every facet decision with file counts.
   - Each bundle has one layout (`layer.yaml`, `policy.yaml`, `workflow.yaml` overlay, `models.yaml`, `checks/`,
     `checks.patch.yaml`, `prompts/`, `facets/<name>/`, `sources.lock`). `sources.lock` is per bundle, not repo-only: it
     records the parents' commits and the merges, and Antiphon writes it in the re-merge proposal. There is no

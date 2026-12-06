@@ -63,4 +63,67 @@ public partial class ReviewEndToEndApiTests
             factory.Host.Capabilities = capabilities;
         }
     }
+
+    private const string FacetBundleSha = "5555555555555555555555555555555555555555";
+
+    /// <summary>
+    /// GitHub #175: a PR touching only C# (and its tests) gets the csharp facet and not the k8s facet; the run's stamp and intake
+    /// step show both decisions with their file counts, and the facet's reviewer prompt reaches every pack. A layer selection that
+    /// names no org/team is refused before the run exists.
+    /// </summary>
+    [Test]
+    public async Task A_csharp_pr_gets_the_csharp_facet_not_the_k8s_facet_and_the_run_shows_both_decisions()
+    {
+        const int number = 175;
+        factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.FileContents[(FacetBundleSha, "facets/csharp/layer.yaml")] = "name: csharp\nselectors: { languages: [csharp] }\n";
+        factory.Host.FileContents[(FacetBundleSha, "facets/csharp/prompts/reviewer.md")] = "C# facet rule: never async void.";
+        factory.Host.FileContents[(FacetBundleSha, "facets/k8s/layer.yaml")] = "name: k8s\nselectors: { globs: [\"**/kustomization.yaml\"] }\n";
+        factory.Host.FileContents[(FacetBundleSha, "facets/k8s/prompts/reviewer.md")] = "K8s facet rule.";
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.1);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var capabilities = factory.Host.Capabilities;
+        using var client = factory.CreateClient();
+        try
+        {
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            settings.Layers = new ReviewLayerSettings
+            {
+                Facets = new ReviewBundleSourceSettings { Repo = "acme/review-config", Path = "facets/{facet}", Sha = FacetBundleSha },
+            };
+
+            using var refused = await client.PostAsJsonAsync("/api/review-runs",
+                new { host = "GitHub", repo = "acme/widgets", prNumber = number, layerSelection = new { facets = new[] { "../k8s" } } });
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync());
+
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            var run = await WaitForAsync(client, id, "AwaitingFixes");
+
+            var stamp = run.GetProperty("configBundles");
+            var facet = stamp.GetProperty("facets").EnumerateArray().ShouldHaveSingleItem();
+            (facet.GetProperty("name").GetString(), facet.GetProperty("files").GetInt32(), facet.GetProperty("of").GetInt32()).ShouldBe(("csharp", 1, 1));
+            var skipped = stamp.GetProperty("skippedFacets").EnumerateArray().ShouldHaveSingleItem();
+            (skipped.GetProperty("name").GetString(), skipped.GetProperty("selected").GetBoolean()).ShouldBe(("k8s", false));
+            skipped.GetProperty("reason").GetString().ShouldBe("0 of 1 production files match globs **/kustomization.yaml");
+            var bundle = stamp.GetProperty("bundles").EnumerateArray().ShouldHaveSingleItem();
+            (bundle.GetProperty("kind").GetString(), bundle.GetProperty("path").GetString(), bundle.GetProperty("sha").GetString())
+                .ShouldBe(("facet", "facets/csharp", FacetBundleSha));
+            Node(run, 1, "intake").GetProperty("summary").GetString()!
+                .ShouldContain("Layers: facet csharp (1 of 1 production files match languages csharp); not k8s (0 of 1 production files match");
+
+            var packs = factory.Reviewer.Requests.Where(r => r.RunId.ToString() == id).Select(r => r.Pack).ToList();
+            packs.ShouldNotBeEmpty();
+            packs.ShouldAllBe(p => p.Contains("C# facet rule: never async void.") && !p.Contains("K8s facet rule."));
+        }
+        finally
+        {
+            settings.Layers = new ReviewLayerSettings();
+            factory.Host.Capabilities = capabilities;
+        }
+    }
 }

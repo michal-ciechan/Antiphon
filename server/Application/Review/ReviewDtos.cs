@@ -493,6 +493,8 @@ public sealed record ReviewKpisDto(
 /// <summary>Manual intake (<c>POST /api/review-runs</c>).</summary>
 /// <param name="PolicyOverrides">GitHub #160: the run's own policy layer, in the shape of <c>Review:Policy</c> (camelCase), merged by
 /// key over every other layer, for example <c>{ "post": [{ "round": 1, "minConfidence": 0.4 }] }</c>.</param>
+/// <param name="LayerSelection">GitHub #175: the run's layer choices over what Antiphon picks: <c>team</c> (<c>org/team</c>),
+/// <c>facets</c> to apply and <c>excludeFacets</c> to leave out. Choosing the team or excluding a facet needs policy admin rights.</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -505,7 +507,8 @@ public sealed record CreateReviewRunRequest(
     string? CliProfile = null,
     string? ModelCache = null,
     string? CredentialProfile = null,
-    System.Text.Json.Nodes.JsonObject? PolicyOverrides = null);
+    System.Text.Json.Nodes.JsonObject? PolicyOverrides = null,
+    Layers.ReviewLayerSelection? LayerSelection = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

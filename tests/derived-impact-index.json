@@ -982,9 +982,9 @@
     },
     {
       "path": "README.md",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1085,6 +1085,7 @@
         "ReviewExtensionTests",
         "ReviewFileClassifierTests",
         "ReviewIntakeGitTests",
+        "ReviewLayerSelectionTests",
         "ReviewPollingPathMatchTests",
         "ReviewShippedChangesTests",
         "ReviewSourceWatcherTests",
@@ -3249,10 +3250,11 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "ReviewCheckLayersTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewOutboxSchemaTests",
         "ReviewSourceWatcherTests",
@@ -3262,6 +3264,7 @@
         "ReviewRunIntakeApiTests"
       ],
       "owedClasses": [
+        "ReviewCheckLayersTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewOutboxSchemaTests",
@@ -8835,10 +8838,11 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "ReviewDelegationRunnerApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
@@ -8848,6 +8852,7 @@
         "ReviewWorkflowScopedSaveApiTests"
       ],
       "owedClasses": [
+        "ReviewDelegationRunnerApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
@@ -8859,9 +8864,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 63,
+      "classes": 64,
       "reason": "cap",
-      "owed": 38,
+      "owed": 39,
       "first": [
         "ReviewLayerBundleTests",
         "ReviewLiveGitHubTests",
@@ -8870,7 +8875,7 @@
         "ReviewCallCapTests",
         "ReviewCategorisationTests",
         "ReviewDelegationRunnerApiTests",
-        "ReviewModelRoutingTests"
+        "ReviewLayerSelectionTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -8891,6 +8896,7 @@
         "ReviewEvalsTests",
         "ReviewIntakeGitTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewLiveGitHubTests",
         "ReviewModelCacheApiTests",
         "ReviewModelRoutingTests",
@@ -18869,15 +18875,17 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "ReviewIntakeResolverTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowScopedSaveApiTests"
       ],
       "owedClasses": [
+        "ReviewIntakeResolverTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewWorkflowScopedSaveApiTests"
@@ -19696,9 +19704,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 714,
+      "classes": 715,
       "reason": "cap",
-      "owed": 689,
+      "owed": 690,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -20225,6 +20233,7 @@
         "ReviewIntakeResolverTests",
         "ReviewKafkaTriggerTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewLoopTests",
         "ReviewMirrorCheckoutTests",
         "ReviewModelCacheTests",
@@ -26578,7 +26587,6 @@
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewBaseMovedScopeTests",
-        "ReviewCheckLayersTests",
         "ReviewCodeHostAuditTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewContextPlanTests",
@@ -26589,6 +26597,7 @@
         "ReviewFixVerifierTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewLiveGitHubTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPackDiffTests",
@@ -27058,6 +27067,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewFacetSelector.cs",
+      "classes": [
+        "ReviewLayerSelectionTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewIntakeGit.cs",
       "classes": [
         "ReviewIntakeResolverTests"
@@ -27516,6 +27531,7 @@
         "ReviewContextPlanTests",
         "ReviewEvalVariantTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewSourceConversionTests",
         "ReviewVerifyUnitsTests"
       ]
@@ -27582,6 +27598,7 @@
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewPackDiffTests",
         "ReviewPolicyLayeringTests",
         "ReviewPromptNodeTests",
@@ -27849,7 +27866,8 @@
     {
       "path": "server/Application/Review/Layers/ReviewBundle.cs",
       "classes": [
-        "ReviewLayerBundleTests"
+        "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests"
       ]
     },
     {
@@ -27861,7 +27879,8 @@
     {
       "path": "server/Application/Review/Layers/ReviewChecksPatch.cs",
       "classes": [
-        "ReviewLayerBundleTests"
+        "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests"
       ]
     },
     {
@@ -27873,7 +27892,14 @@
     {
       "path": "server/Application/Review/Layers/ReviewLayerResolver.cs",
       "classes": [
-        "ReviewLayerBundleTests"
+        "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/Layers/ReviewLayerSelection.cs",
+      "classes": [
+        "ReviewLayerSelectionTests"
       ]
     },
     {
@@ -28079,7 +28105,8 @@
         "ApiReviewAgentRunnerTests",
         "ReviewContextPlanTests",
         "ReviewEvalVariantTests",
-        "ReviewLayerBundleTests"
+        "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests"
       ]
     },
     {
@@ -28396,7 +28423,8 @@
         "ApiReviewAgentRunnerTests",
         "ReviewContextPlanTests",
         "ReviewEvalVariantTests",
-        "ReviewLayerBundleTests"
+        "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests"
       ]
     },
     {
@@ -35835,12 +35863,12 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
-        "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewFileConventionsTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewLiveGitHubTests",
         "ReviewPolicyLayeringTests",
         "ReviewPollingApiTests",
@@ -35942,7 +35970,8 @@
       "path": "server/Application/Settings/ReviewLayerSettings.cs",
       "classes": [
         "ReviewEndToEndApiTests",
-        "ReviewLayerBundleTests"
+        "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests"
       ]
     },
     {
@@ -52638,8 +52667,8 @@
         "ReviewEndToEndApiTests",
         "ReviewFileConventionsTests",
         "ReviewFixVerifierTests",
-        "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerSelectionTests",
         "ReviewLiveGitHubTests",
         "ReviewPackComparisonTests",
         "ReviewPollingApiTests",

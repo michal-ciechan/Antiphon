@@ -7,8 +7,9 @@ namespace Antiphon.Server.Application.Settings;
 /// of a shared prompts repo) at a pinned commit or a floating ref, holding <c>layer.yaml</c>, <c>policy.yaml</c>,
 /// <c>workflow.yaml</c> (an overlay), <c>models.yaml</c>, <c>checks/</c>, <c>checks.patch.yaml</c>, <c>prompts/</c>, optional
 /// <c>facets/&lt;name&gt;/</c> and <c>sources.lock</c>. Layers, lowest first: system defaults, the org/instance layer (today's instance
-/// settings and files, then <see cref="Org"/>), the repo's layer team (<see cref="Teams"/>), the language/framework facets the
-/// facet selector picks (none by default), the repo's own <c>.antiphon/review/</c> at the base SHA, then run and eval overrides.
+/// settings and files, then <see cref="Org"/>), the run's team (<see cref="Teams"/>; chosen by the run, <see cref="RepoTeams"/>, else
+/// the repo's layer team), the language/framework facets whose selectors match the PR's production files (GitHub #175), the
+/// repo's own <c>.antiphon/review/</c> at the base SHA, then run and eval overrides.
 /// Nothing is configured by default, and then every run reads its configuration exactly as before.
 /// </summary>
 public sealed class ReviewLayerSettings
@@ -30,8 +31,26 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public Dictionary<string, ReviewBundleSourceSettings> Teams { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Facet bundles: one source whose path holds <c>{facet}</c>, for example <c>facets/{facet}</c>. Selection is GitHub #175.</summary>
+    /// <summary>
+    /// Facet bundles: one source whose path holds <c>{facet}</c>, for example <c>facets/{facet}</c>; each folder there is a facet.
+    /// GitHub #175: a facet applies to a run when the PR's production files match the globs or languages its <c>layer.yaml</c>
+    /// <c>selectors</c> declare (a facet named after a known language, such as <c>csharp</c>, selects that language when it
+    /// declares none); a run or eval variant can force or exclude facets.
+    /// </summary>
     public ReviewBundleSourceSettings? Facets { get; set; }
+
+    /// <summary>
+    /// GitHub #175: the order facets apply in when several do (later wins), unless an org or team bundle's <c>layer.yaml</c>
+    /// declares its own <c>facetOrder</c>. Facets not listed come after the listed ones, by name.
+    /// </summary>
+    public List<string> FacetOrder { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #175: the explicit repo-to-team map, over the repo's layer team (GitHub #100, #160: stored, else the CODEOWNERS
+    /// catch-all owner). The most specific entry for the repo wins (<c>owner/name</c>, then <c>owner/*</c>, then <c>*</c>; the
+    /// last of equal breadth). An entry's <c>Paths</c> give a monorepo a team per path: the team owning most changed files wins.
+    /// </summary>
+    public List<ReviewLayerRepoTeamSettings> RepoTeams { get; set; } = [];
 
     /// <summary>
     /// Also read the repo's own bundle files that only layering uses (<c>.antiphon/review/workflow.yaml</c>, <c>models.yaml</c>,
@@ -61,6 +80,31 @@ public sealed class ReviewLayerSettings
             Check($"{SectionName}:Facets", facets, "{facet}");
         if (MergeMinConfidence is < 0 or > 1)
             problems.Add($"{SectionName}:MergeMinConfidence is {MergeMinConfidence}; use a value from 0 to 1.");
+        for (var i = 0; i < FacetOrder.Count; i++)
+        {
+            if (!IsFacetName(FacetOrder[i]))
+                problems.Add($"{SectionName}:FacetOrder:{i} ('{FacetOrder[i]}') is not a facet name (letters, digits, '-', '_' or '.').");
+        }
+
+        for (var i = 0; i < RepoTeams.Count; i++)
+        {
+            var entry = RepoTeams[i];
+            var key = $"{SectionName}:RepoTeams:{i}";
+            if (entry.Repos.All(string.IsNullOrWhiteSpace))
+                problems.Add($"{key} needs at least one entry in Repos (owner/name, owner/* or *).");
+            if (string.IsNullOrWhiteSpace(entry.Team) && entry.Paths.Count == 0)
+                problems.Add($"{key} needs a Team or Paths.");
+            if (entry.Team is { Length: > 0 } team && !IsTeam(team))
+                problems.Add($"{key}:Team '{team}' is not org/team.");
+            foreach (var (glob, pathTeam) in entry.Paths)
+            {
+                if (string.IsNullOrWhiteSpace(glob) || glob.Contains('\\') || glob.TrimStart().StartsWith('/'))
+                    problems.Add($"{key}:Paths '{glob}' is not a repo-relative glob with '/' separators.");
+                if (!IsTeam(pathTeam))
+                    problems.Add($"{key}:Paths:{glob} team '{pathTeam}' is not org/team.");
+            }
+        }
+
         return problems;
 
         void Check(string key, ReviewBundleSourceSettings source, string? template)
@@ -73,6 +117,34 @@ public sealed class ReviewLayerSettings
                 problems.Add($"{key}:Path '{source.Path}' needs '{template}' to name each bundle's folder.");
         }
     }
+
+    /// <summary>GitHub #175: a facet's name: 1 to 64 letters, digits, <c>-</c>, <c>_</c> or <c>.</c> (a folder name under the facets source).</summary>
+    public static bool IsFacetName(string? name) =>
+        name is { Length: > 0 and <= 64 } && name.Trim() == name && name != "." && name != ".."
+        && name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.');
+
+    /// <summary>An <c>org/team</c> slug (an optional leading <c>@</c>), as team policy layers and trigger rules name teams.</summary>
+    public static bool IsTeam(string? team) =>
+        team?.Trim().TrimStart('@').Split('/') is [{ Length: > 0 } org, { Length: > 0 } slug]
+        && (org + slug).All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
+}
+
+/// <summary>
+/// GitHub #175: one entry of the explicit repo-to-team map (<c>Review:Layers:RepoTeams</c>): the repos it covers (<c>owner/name</c>,
+/// <c>owner/*</c> or <c>*</c>, case-insensitive, as <c>Review:RepoReviewerInstructions</c> entries list them, so an entry moves over
+/// as it is), the team for the whole repo, and per-path teams for a monorepo (glob to <c>org/team</c>; the most specific
+/// matching glob, the longest, owns a path; a path no glob matches belongs to <see cref="Team"/>).
+/// </summary>
+public sealed class ReviewLayerRepoTeamSettings
+{
+    public List<string> Repos { get; set; } = [];
+
+    public string? Team { get; set; }
+
+    public Dictionary<string, string> Paths { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>How specifically the entry matches <paramref name="repo"/>: -1 not at all, 0 <c>*</c>, 1 <c>owner/*</c>, 2 the repo itself.</summary>
+    public int Specificity(string repo) => ReviewRepoInstructionsSettings.MatchSpecificity(Repos, repo);
 }
 
 /// <summary>GitHub #174: where one bundle lives: a repo and folder on a code host, at a pinned commit or a floating ref.</summary>

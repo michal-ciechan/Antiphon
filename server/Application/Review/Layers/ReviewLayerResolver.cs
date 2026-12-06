@@ -77,11 +77,16 @@ public sealed record ReviewResolvedLayers(IReadOnlyList<ReviewBundle> Bundles, R
 
 /// <summary>
 /// GitHub #174: resolves the layer stack of one run: system defaults and the org/instance layer (today's instance settings and
-/// files, then <c>Review:Layers:Org</c>), the repo's layer team (the team policy layers and trigger rules use: GitHub #100, #160)
-/// from <c>Review:Layers:Teams</c>, the facets <see cref="IReviewFacetSelector"/> picks (none by default; selection is GitHub #175),
-/// the repo's <c>.antiphon/review/</c> at the base SHA, then the run's and eval variant's candidates. Bundles are read through the
-/// code host's file reads at a pinned commit, or at the commit a floating ref resolves to now (GitHub #67's source machinery), and
-/// the run is stamped with exactly what was read, so its later steps read the same commits.
+/// files, then <c>Review:Layers:Org</c>), the run's team from <c>Review:Layers:Teams</c>, the facets <see cref="IReviewFacetSelector"/>
+/// picks, the repo's <c>.antiphon/review/</c> at the base SHA, then the run's and eval variant's candidates. Bundles are read through
+/// the code host's file reads at a pinned commit, or at the commit a floating ref resolves to now (GitHub #67's source machinery),
+/// and the run is stamped with exactly what was read, so its later steps read the same commits.
+/// GitHub #175: the team is the one the run (or its eval variant) chooses, else the explicit map <c>Review:Layers:RepoTeams</c>
+/// (per path for a monorepo), else the repo's layer team (the team policy layers and trigger rules use: GitHub #100, #160). The
+/// facets are every folder of the facets source (<c>Review:Layers:Facets</c>) and every org or team bundle's <c>facets/&lt;name&gt;/</c>,
+/// each with the selectors its <c>layer.yaml</c> declares; the selector picks those the PR's production files match, plus the ones
+/// the run forces and minus the ones it excludes, in the declared <c>facetOrder</c>. A chosen facet applies from every bundle that
+/// holds it, lowest first (the facets source, then the org's, then the team's). The stamp says why for the team and every facet.
 /// </summary>
 public sealed class ReviewLayerResolver(
     IOptions<ReviewSettings> settings,
@@ -90,9 +95,16 @@ public sealed class ReviewLayerResolver(
     IReviewFacetSelector? facetSelector = null,
     ILogger<ReviewLayerResolver>? logger = null)
 {
-    /// <summary>What a resolution reads: the run's repo, base, changed paths, an explicit team (else the repo's layer team) and eval candidates.</summary>
+    /// <summary>
+    /// What a resolution reads: the run's repo, base, changed paths, an explicit team (else the run's choice, the repo-to-team map
+    /// or the repo's layer team) and eval candidates; GitHub #175: the run's and the eval variant's layer selection.
+    /// </summary>
     public sealed record Context(ReviewHost Host, string Repo, string? RepositoryKey, int? PrNumber, string? BaseRef, string? HeadRef, string? BaseSha,
-        IReadOnlyList<string> ChangedPaths, string? Team = null, IReadOnlyList<ReviewBundleOverride>? Overrides = null);
+        IReadOnlyList<string> ChangedPaths, string? Team = null, IReadOnlyList<ReviewBundleOverride>? Overrides = null,
+        ReviewLayerSelection? Selection = null, ReviewLayerSelection? VariantSelection = null);
+
+    /// <summary>At most this many facets are read from the facets source's folder.</summary>
+    public const int MaxFacets = 50;
 
     public async Task<ReviewResolvedLayers> ResolveAsync(Context context, CancellationToken ct)
     {
@@ -103,20 +115,28 @@ public sealed class ReviewLayerResolver(
 
         var problems = new List<string>();
         var bundles = new List<ReviewBundle>();
+        var (chosenTeam, chosenBy, force, exclude) = ReviewLayerSelection.Merge(context.Selection, context.VariantSelection);
 
         // Org: above the instance's own settings and files.
         var orgCandidate = overrides.FirstOrDefault(o => o.Kind == ReviewLayerKinds.Org);
         if ((orgCandidate is null ? layers.Org : orgCandidate.Over(layers.Org)) is { } org)
             await AddAsync(ReviewLayerKinds.Org, ReviewLayerKinds.Org, org, ReviewBundleLayout.Root(org.Path), orgCandidate is not null, "the org layer");
 
-        // Team: the repo's layer team.
+        // Team: an explicit or chosen team, else the repo-to-team map (per path for a monorepo), else the repo's layer team.
         string? team = null;
+        string? teamReason = null;
         var teamCandidate = overrides.FirstOrDefault(o => o.Kind == ReviewLayerKinds.Team);
         if (layers.Teams.Count > 0 || teamCandidate is not null)
         {
-            team = context.Team is { } given ? ReviewTriggerSnapshot.NormalizeTeam(given) : await LayerTeamAsync(context, problems, ct);
+            (team, teamReason) = context.Team is { } given ? (ReviewTriggerSnapshot.NormalizeTeam(given), "given")
+                : chosenTeam is { } chosen ? (ReviewTriggerSnapshot.NormalizeTeam(chosen), chosenBy)
+                : ReviewLayerTeams.Mapped(layers, context.Repo, context.ChangedPaths) is { } mapped ? (mapped.Team, mapped.Reason)
+                : await LayerTeamAsync(context, problems, ct);
             if (team is null)
+            {
+                teamReason = null;
                 problems.Add("The repo has no layer team; no team bundle applies.");
+            }
             else
             {
                 if (teamCandidate?.Name is { Length: > 0 } wanted && !SameTeam(wanted, team))
@@ -124,28 +144,66 @@ public sealed class ReviewLayerResolver(
                 var source = TeamSource(layers, team);
                 if ((teamCandidate is null ? source : teamCandidate.Over(source)) is { } teamSource)
                     await AddAsync(ReviewLayerKinds.Team, team, teamSource, Template(teamSource.Path, team: team), teamCandidate is not null,
-                        context.Team is null ? $"the repo's layer team {team}" : $"team {team}");
+                        context.Team is null ? $"team {team} ({teamReason})" : $"team {team}");
                 else
                     problems.Add($"Team {team} has no bundle (no Review:Layers:Teams entry for it and no '{ReviewLayerSettings.DefaultTeam}').");
             }
         }
 
-        // Facets: none unless a selector picks them (GitHub #175) or an eval candidate names one.
-        var available = bundles.SelectMany(b => b.FacetNames).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        var choices = (facetSelector?.Select(new ReviewFacetSelectionContext(context.Repo, context.ChangedPaths, available)) ?? []).ToList();
-        foreach (var candidate in overrides.Where(o => o.Kind == ReviewLayerKinds.Facet && !choices.Any(c => c.Name == o.Name!.Trim())))
-            choices.Add(new ReviewFacetChoice(candidate.Name!.Trim(), "eval candidate"));
-        foreach (var choice in choices)
+        // Facets (GitHub #175): every facet the facets source holds and every org/team bundle's facets/<name>/, with their selectors.
+        var holders = new SortedDictionary<string, List<FacetHolder>>(StringComparer.Ordinal);
+        if (layers.Facets is { } facetsSource)
         {
+            foreach (var holder in await SharedFacetsAsync(facetsSource))
+                Hold(holder);
+        }
+
+        foreach (var parent in bundles.Where(b => b.Kind is ReviewLayerKinds.Org or ReviewLayerKinds.Team))
+        {
+            foreach (var name in parent.FacetNames)
+                Hold(new FacetHolder(name, parent.Host, parent.Repo, (parent.Root.Length == 0 ? "" : parent.Root + "/") + ReviewBundleLayout.FacetsFolder + name,
+                    parent.Sha, parent.Pinned, parent.Ref, parent.Label, parent.FacetLayers.GetValueOrDefault(name), Shared: false));
+        }
+
+        // An eval variant's facet candidate is applied whatever the diff holds.
+        foreach (var candidate in overrides.Where(o => o.Kind == ReviewLayerKinds.Facet))
+        {
+            exclude.Remove(candidate.Name!.Trim());
+            force[candidate.Name!.Trim()] = "an eval candidate";
+        }
+
+        var selectors = new Dictionary<string, ReviewFacetSelectors>(StringComparer.Ordinal);
+        foreach (var (name, list) in holders)
+        {
+            foreach (var holder in list)
+            {
+                if (ReviewBundleLayerFile.Parse(holder.LayerYaml, $"facet {name} of {holder.Of}", problems).Selectors is { IsEmpty: false } declared)
+                    selectors[name] = declared;
+            }
+        }
+
+        var order = bundles.Select(b => b.Layer().FacetOrder).LastOrDefault(o => o.Count > 0) ?? layers.FacetOrder;
+        var decisions = (facetSelector ?? new ReviewFacetSelector()).Select(new ReviewFacetSelectionContext(context.Repo, context.ChangedPaths, holders.Keys.ToList())
+        {
+            Selectors = selectors, Order = order, Force = force, Exclude = exclude,
+        }).ToList();
+        foreach (var (name, by) in force.Where(f => !decisions.Any(d => d.Name == f.Key)))
+            decisions.Add(new ReviewFacetChoice(name, $"forced by {by}"));
+        foreach (var choice in decisions.Where(d => d.Selected))
+        {
+            var before = bundles.Count;
             var candidate = overrides.FirstOrDefault(o => o.Kind == ReviewLayerKinds.Facet && o.Name!.Trim() == choice.Name);
-            if ((candidate is null ? layers.Facets : candidate.Over(layers.Facets)) is { } facetSource)
-                await AddAsync(ReviewLayerKinds.Facet, choice.Name, facetSource, Template(facetSource.Path, facet: choice.Name), candidate is not null,
+            var held = holders.GetValueOrDefault(choice.Name) ?? [];
+            if (candidate?.Over(layers.Facets) is { } candidateSource)
+                await AddAsync(ReviewLayerKinds.Facet, choice.Name, candidateSource, Template(candidateSource.Path, facet: choice.Name), true,
                     $"facet {choice.Name}: {choice.Reason}");
-            else if (bundles.LastOrDefault(b => b.FacetNames.Contains(choice.Name)) is { } parent)
-                await ReadAsync(ReviewLayerKinds.Facet, choice.Name, parent.Host, parent.Repo,
-                    (parent.Root.Length == 0 ? "" : parent.Root + "/") + ReviewBundleLayout.FacetsFolder + choice.Name, parent.Sha, parent.Pinned, parent.Ref,
-                    false, $"facet {choice.Name} of {parent.Label}: {choice.Reason}");
-            else
+            else if (held.FirstOrDefault(h => h.Shared) is { } shared)
+                await ReadAsync(ReviewLayerKinds.Facet, choice.Name, shared.Host, shared.Repo, shared.Root, shared.Sha, shared.Pinned, shared.Ref, false,
+                    $"facet {choice.Name}: {choice.Reason}");
+            foreach (var nested in held.Where(h => !h.Shared))
+                await ReadAsync(ReviewLayerKinds.Facet, choice.Name, nested.Host, nested.Repo, nested.Root, nested.Sha, nested.Pinned, nested.Ref, false,
+                    $"facet {choice.Name} of {nested.Of}: {choice.Reason}");
+            if (bundles.Count == before)
                 problems.Add($"Facet {choice.Name} was chosen but no bundle holds it.");
         }
 
@@ -173,7 +231,68 @@ public sealed class ReviewLayerResolver(
 
         if (problems.Count > 0)
             logger?.LogInformation("Review layers for {Repo}: {Problems}", context.Repo, string.Join("; ", problems));
-        return new ReviewResolvedLayers(bundles, ReviewConfigBundleStamp.Of(bundles, team, choices, problems));
+        return new ReviewResolvedLayers(bundles, ReviewConfigBundleStamp.Of(bundles, team, decisions, problems, teamReason));
+
+        void Hold(FacetHolder holder)
+        {
+            if (!holders.TryGetValue(holder.Name, out var list))
+                holders[holder.Name] = list = [];
+            list.Add(holder);
+        }
+
+        // The facets source: resolved once, its folder above {facet} listed, and each facet's layer.yaml read.
+        async Task<IReadOnlyList<FacetHolder>> SharedFacetsAsync(ReviewBundleSourceSettings source)
+        {
+            var template = ReviewBundleLayout.Root(source.Path);
+            var at = template.IndexOf("{facet}", StringComparison.Ordinal);
+            if (at < 0 || (at > 0 && template[at - 1] != '/') || (at + 7 < template.Length && template[at + 7] != '/'))
+            {
+                problems.Add($"{ReviewLayerSettings.SectionName}:Facets:Path '{source.Path}' needs '{{facet}}' as a whole folder name; no shared facet was read.");
+                return [];
+            }
+
+            var resolved = await ReviewSources.ResolveAsync(router, new ReviewSourceSettings
+            {
+                Name = "layer:facet/*", Host = source.Host, Repo = source.Repo, Path = template, Sha = source.Sha, Ref = source.Ref,
+                Mode = ReviewLayerWatch.LayerMode,
+            }, problems, ct);
+            if (resolved is null)
+                return [];
+            var folder = template[..at].TrimEnd('/');
+            var prefix = folder.Length == 0 ? "" : folder + "/";
+            try
+            {
+                var names = (await resolved.Binding.Host.ListFilesAsync(resolved.Binding.Target, resolved.Sha, folder, ct))
+                    .Where(p => p.StartsWith(prefix, StringComparison.Ordinal))
+                    .Select(p => p[prefix.Length..])
+                    .Where(rest => rest.IndexOf('/') > 0)
+                    .Select(rest => rest[..rest.IndexOf('/')])
+                    .Where(ReviewLayerSettings.IsFacetName)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                if (names.Count > MaxFacets)
+                {
+                    problems.Add($"the facets source holds {names.Count} facets; the first {MaxFacets} by name were read.");
+                    names = names.Take(MaxFacets).ToList();
+                }
+
+                var found = new List<FacetHolder>();
+                foreach (var name in names)
+                {
+                    var root = Template(source.Path, facet: name);
+                    var layerFile = await ReviewBundleReader.ReadNamedAsync(resolved.Binding.Host, resolved.Binding.Target, resolved.Sha, root,
+                        [ReviewBundleLayout.LayerFile], ct);
+                    found.Add(new FacetHolder(name, source.Host, source.Repo.Trim(), root, resolved.Sha, resolved.Pinned, source.Ref,
+                        $"the facets source {source.Repo.Trim()}:{template}", layerFile.GetValueOrDefault(ReviewBundleLayout.LayerFile), Shared: true));
+                }
+
+                return found;
+            }
+            catch (CodeHostException ex)
+            {
+                problems.Add($"the facets source {source.Repo}:{folder}@{ReviewBundle.Short(resolved.Sha)} could not be listed ({ex.Message}); no shared facet applies.");
+                return [];
+            }
+        }
 
         async Task AddAsync(string kind, string name, ReviewBundleSourceSettings source, string root, bool candidate, string why)
         {
@@ -198,7 +317,13 @@ public sealed class ReviewLayerResolver(
                 var (files, facets) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, sha, root, label ?? $"{kind} {name}", problems, ct);
                 if (files.Count == 0 && facets.Count == 0)
                     problems.Add($"{kind} {name}: {repo}:{(root.Length == 0 ? "." : root)}@{ReviewBundle.Short(sha)} holds no bundle files.");
-                bundles.Add(new ReviewBundle(kind, name, host, repo, root, sha, pinned, reference, files, facets) { Candidate = candidate, Selected = why });
+                // GitHub #175: an org or team bundle's nested facets' layer.yaml, for their selectors (a facet's own facets are not read).
+                var facetLayers = kind == ReviewLayerKinds.Facet || facets.Count == 0 ? new Dictionary<string, string>()
+                    : (await ReviewBundleReader.ReadNamedAsync(binding.Host, binding.Target, sha, root,
+                        facets.Select(f => ReviewBundleLayout.FacetsFolder + f + "/" + ReviewBundleLayout.LayerFile), ct))
+                    .ToDictionary(f => f.Key[ReviewBundleLayout.FacetsFolder.Length..^(ReviewBundleLayout.LayerFile.Length + 1)], f => f.Value, StringComparer.Ordinal);
+                bundles.Add(new ReviewBundle(kind, name, host, repo, root, sha, pinned, reference, files, facets)
+                    { Candidate = candidate, Selected = why, FacetLayers = facetLayers });
             }
             catch (CodeHostException ex)
             {
@@ -279,26 +404,37 @@ public sealed class ReviewLayerResolver(
         return normalized is not null ? normalized == team : team.EndsWith("/" + wanted.Trim().ToLowerInvariant(), StringComparison.Ordinal);
     }
 
-    private async Task<string?> LayerTeamAsync(Context context, List<string> problems, CancellationToken ct)
+    /// <summary>The repo's layer team (GitHub #100, #160) and where it comes from: stored for the repo, else the CODEOWNERS catch-all owner.</summary>
+    private async Task<(string? Team, string? Reason)> LayerTeamAsync(Context context, List<string> problems, CancellationToken ct)
     {
         if (triggers is null)
-            return null;
+            return (null, null);
         try
         {
             var snapshot = await triggers.GetAsync(ct);
             var layer = await triggers.LayerTeamAsync(snapshot, new ReviewPollingRepo { Host = context.Host, Repo = context.Repo },
                 context.RepositoryKey ?? "", ct);
-            return layer.Team is { } team ? ReviewTriggerSnapshot.NormalizeTeam(team) : null;
+            return layer.Team is { } team && ReviewTriggerSnapshot.NormalizeTeam(team) is { } normalized
+                ? (normalized, layer.Source == "explicit" ? "the repo's stored layer team"
+                    : layer.Source is { Length: > 0 } location ? $"the repo's layer team: the catch-all owner in {location}" : "the repo's layer team")
+                : (null, null);
         }
         catch (CodeHostException ex)
         {
             problems.Add($"The layer team could not be read ({ex.Message}); no team bundle applies.");
-            return null;
+            return (null, null);
         }
     }
+
+    /// <summary>GitHub #175: one bundle folder that holds a facet: the facets source's folder for it, or an org/team bundle's <c>facets/&lt;name&gt;/</c>.</summary>
+    private sealed record FacetHolder(string Name, ReviewHost Host, string Repo, string Root, string Sha, bool Pinned, string? Ref, string Of,
+        string? LayerYaml, bool Shared);
 }
 
-/// <summary>GitHub #174: the default facet selector: no facet applies until GitHub #175 adds the selection rules.</summary>
+/// <summary>
+/// GitHub #174: a facet selector that selects nothing on its own (only what a run or eval variant forces). The default is
+/// <see cref="ReviewFacetSelector"/> (GitHub #175); this one turns automatic facet selection off where a host wants that.
+/// </summary>
 public sealed class NoReviewFacetSelector : IReviewFacetSelector
 {
     public IReadOnlyList<ReviewFacetChoice> Select(ReviewFacetSelectionContext context) => [];

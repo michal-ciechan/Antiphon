@@ -68,12 +68,19 @@ public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, st
 
 /// <summary>
 /// GitHub #174: a bundle's <c>layer.yaml</c>: its name, the layer it overrides (<c>parent</c>), its selectors (globs and languages,
-/// read by facet selection in GitHub #175), whether it declares guards (enforced by GitHub #179), and its parent pins.
+/// read by facet selection in GitHub #175), whether it declares guards (enforced by GitHub #179), and its parent pins. GitHub #175:
+/// an org or team bundle's <c>facetOrder</c>, the order its facets apply in.
 /// </summary>
 public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOnlyList<string> Globs, IReadOnlyList<string> Languages,
     IReadOnlyDictionary<string, ReviewBundlePin> Pins, bool HasGuards)
 {
     public static readonly ReviewBundleLayerFile Empty = new(null, null, [], [], new Dictionary<string, ReviewBundlePin>(), false);
+
+    /// <summary>GitHub #175: the facets in the order they apply when several do; empty when the file declares none.</summary>
+    public IReadOnlyList<string> FacetOrder { get; init; } = [];
+
+    /// <summary>GitHub #175: the selectors a facet declares (empty for none).</summary>
+    public ReviewFacetSelectors Selectors => new(Globs, Languages);
 
     public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
     {
@@ -86,7 +93,10 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
             var selectors = ReviewBundleYaml.Child(root, "selectors") as YamlMappingNode;
             return new ReviewBundleLayerFile(ReviewBundleYaml.Scalar(root, "name"), ReviewBundleYaml.Scalar(root, "parent"),
                 selectors is null ? [] : ReviewBundleYaml.List(selectors, "globs"), selectors is null ? [] : ReviewBundleYaml.List(selectors, "languages"),
-                ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "pins")), ReviewBundleYaml.Child(root, "guards") is not null);
+                ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "pins")), ReviewBundleYaml.Child(root, "guards") is not null)
+            {
+                FacetOrder = ReviewBundleYaml.List(root, "facetOrder"),
+            };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {
@@ -160,6 +170,12 @@ public sealed record ReviewBundle(
 
     /// <summary>Why this bundle applies to the run (the repo's layer team, a facet choice, the org layer).</summary>
     public string? Selected { get; init; }
+
+    /// <summary>
+    /// GitHub #175: the <c>layer.yaml</c> of each nested facet (<c>facets/&lt;name&gt;/layer.yaml</c>), read at intake so facet
+    /// selection sees the facets' selectors; not part of <see cref="Files"/> or the hash (a chosen facet is read as its own bundle).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> FacetLayers { get; init; } = new Dictionary<string, string>();
 
     /// <summary><c>team acme/payments@0123456789ab</c>; the repo layer is <c>repo@sha12</c>.</summary>
     public string Label => Kind == ReviewLayerKinds.Repo ? $"repo@{Short(Sha)}" : $"{Kind} {Name}@{Short(Sha)}";
@@ -288,7 +304,8 @@ public sealed record ReviewConfigBundleEntry(
 /// <summary>
 /// GitHub #174: the resolved bundle set stamped on a run (<c>ReviewRuns.ConfigBundles</c>): every bundle read, in layer order, the
 /// team and facets chosen and why, what was left out, and one hash over the bundles' hashes. The run reads its bundles at these
-/// commits for its whole life.
+/// commits for its whole life. GitHub #175: why the team is the run's (<see cref="TeamReason"/>), and the facets considered that
+/// do not apply (<see cref="SkippedFacets"/>), each with its file counts, so the run shows both decisions.
 /// </summary>
 public sealed record ReviewConfigBundleStamp(
     IReadOnlyList<ReviewConfigBundleEntry> Bundles,
@@ -300,13 +317,39 @@ public sealed record ReviewConfigBundleStamp(
     /// <summary>What happened to the layers' workflow overlays at intake (applied, conflicted, or not used under a saved revision).</summary>
     public IReadOnlyList<string> Workflow { get; init; } = [];
 
+    /// <summary>GitHub #175: how the team was chosen (the run, a path or repo entry of <c>Review:Layers:RepoTeams</c>, the layer team).</summary>
+    public string? TeamReason { get; init; }
+
+    /// <summary>GitHub #175: the facets considered for the run that do not apply, and why (no matching file, excluded by the run).</summary>
+    public IReadOnlyList<ReviewFacetChoice> SkippedFacets { get; init; } = [];
+
+    /// <summary>The stamp of <paramref name="bundles"/>; <paramref name="facets"/> holds every facet decision, selected or not.</summary>
     public static ReviewConfigBundleStamp Of(IReadOnlyList<ReviewBundle> bundles, string? team, IReadOnlyList<ReviewFacetChoice> facets,
-        IReadOnlyList<string> problems)
+        IReadOnlyList<string> problems, string? teamReason = null)
     {
         var entries = bundles.Select(b => b.Entry()).ToList();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Join("\n", entries.Select(e => $"{e.Kind}|{e.Name}|{e.Repo}|{e.Path}|{e.Sha}|{e.Hash}")))));
-        return new ReviewConfigBundleStamp(entries, team, facets, problems, hash);
+        return new ReviewConfigBundleStamp(entries, team, facets.Where(f => f.Selected).ToList(), problems, hash)
+        {
+            TeamReason = teamReason,
+            SkippedFacets = facets.Where(f => !f.Selected).ToList(),
+        };
+    }
+
+    /// <summary>
+    /// GitHub #175: one line for the intake step: the team and why, each facet that applies and each that does not, and why;
+    /// for example <c>Layers: team acme/payments (Review:Layers:RepoTeams acme/widgets); facet csharp (3 of 3 production files
+    /// match languages csharp); not k8s (0 of 3 production files match globs **/kustomization.yaml).</c>
+    /// </summary>
+    public string Explain()
+    {
+        var parts = new List<string>();
+        if (Team is { } team)
+            parts.Add(TeamReason is { } why ? $"team {team} ({why})" : $"team {team}");
+        parts.AddRange(Facets.Select(f => $"facet {f.Name} ({f.Reason})"));
+        parts.AddRange(SkippedFacets.Select(f => $"not {f.Name} ({f.Reason})"));
+        return parts.Count == 0 ? "" : $"Layers: {string.Join("; ", parts)}.";
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);

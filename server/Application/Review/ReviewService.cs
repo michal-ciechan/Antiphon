@@ -215,6 +215,15 @@ public sealed class ReviewService(
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
             throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
+        // GitHub #175: the run's own layer choices. Another team, or a facet left out, can narrow what the run reviews, so it is a
+        // policy admin's choice; forcing a facet only adds to it.
+        if (request.LayerSelection is { IsEmpty: false } layerSelection)
+        {
+            if (layerSelection.Problem() is { } selectionProblem)
+                throw new ValidationException("layerSelection", selectionProblem);
+            if (layerSelection.NarrowsReview && !ReviewPolicyService.IsPolicyAdmin(reads, viewer))
+                throw new ForbiddenException("Choosing the team or excluding facets for a run needs policy admin rights.", "review_layer_selection_forbidden");
+        }
 
         var snapshot = await ReadIntakeAsync(
             () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
@@ -237,7 +246,7 @@ public sealed class ReviewService(
         var layers = layerResolver is null ? Layers.ReviewResolvedLayers.None
             : await layerResolver.ResolveAsync(new Layers.ReviewLayerResolver.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber,
                 request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
-                Overrides: evalLabel?.Overrides?.Bundles), ct);
+                Overrides: evalLabel?.Overrides?.Bundles, Selection: request.LayerSelection, VariantSelection: evalLabel?.Overrides?.LayerSelection), ct);
         var workflowNotes = new List<string>();
         if (request.WorkflowRevisionId is not null && layers.WorkflowOverlays.Count > 0)
             workflowNotes.Add($"The layers' workflow overlays ({string.Join(", ", layers.WorkflowOverlays.Select(o => o.Layer))}) were not applied: "
@@ -268,7 +277,8 @@ public sealed class ReviewService(
             resolvedPolicy = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, pr.Repository?.Key,
                 request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
                 workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
-                Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+                // GitHub #175: the stored team policy layer is the same team the run's team bundle came from.
+                Team: layers.Stamp?.Team, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
             // A layer can make the run dry (never live when the request or the instance made it dry); a dry run is never the PR's open run.
             if (!dryRun && resolvedPolicy.Layered && ReviewPolicyLayering.ToSettings(resolvedPolicy.Policy).IsDryRunAt(now))
             {
@@ -318,6 +328,9 @@ public sealed class ReviewService(
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
         ReviewIntake.Apply(subject, iteration, intakeNode, snapshot, now);
+        // GitHub #175: the intake step says which team and facets the run's layers use, and which facets do not apply, and why.
+        if (layers.Stamp?.Explain() is { Length: > 0 } layersExplained)
+            intakeNode.Summary = $"{intakeNode.Summary} {layersExplained}";
         run.BaseTipSha = pr.BaseSha;
         if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
         {

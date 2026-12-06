@@ -2301,10 +2301,10 @@ that apply to a run, layers them, and stamps exactly what it read on the run. No
 every run is configured exactly as before.
 
 **Layers, lowest first.** System defaults; the org/instance layer (today's instance settings and files, then the
-`Org` bundle); the repo's **layer team** (the team policy layers and trigger rules use: the repo's catch-all code owner
-unless set) from `Teams`; language/framework **facets** (none are selected yet: the selection rules are GitHub #175); the
-repo's own `.antiphon/review/` at the base SHA (D-8: never the head's), with its `policyPaths`; then the run's own and an
-eval variant's overrides.
+`Org` bundle); the run's **team** from `Teams` (see "Teams and facets per run" below: the run's choice, the repo-to-team
+map, else the repo's layer team, the team policy layers and trigger rules use); language/framework **facets** whose
+selectors match the PR's production files (GitHub #175); the repo's own `.antiphon/review/` at the base SHA (D-8: never
+the head's), with its `policyPaths`; then the run's own and an eval variant's overrides.
 
 **One layout for every bundle:**
 
@@ -2345,6 +2345,60 @@ reads, so the code host must be able to read files.
 under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
 repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
 
+**Teams and facets per run (GitHub #175).** A team owns one bundle (its own repo, or a folder of the shared repo through
+the `default` template) and Antiphon picks the team for each run, first match wins:
+
+1. the run's own choice (`POST /api/review-runs` `"layerSelection": { "team": "acme/payments" }`, or an eval variant's
+   `layerSelection.team`; the request's wins over the variant's);
+2. the explicit repo-to-team map `Review:Layers:RepoTeams`: the most specific entry for the repo (`owner/name`, then
+   `owner/*`, then `*`; the last of equal breadth). An entry's `Paths` give a monorepo a team per path: each changed file
+   belongs to the longest glob it matches (else to the entry's `Team`), and the team owning most changed files wins;
+3. the repo's layer team (GitHub #100, #160): stored for the repo, else the owner of the CODEOWNERS catch-all `*` rule.
+
+The stored team policy layer (#160) of the run is the same team. Facets are every folder of the `Facets` source (one
+folder per facet, `{facet}` a whole folder name) and every org or team bundle's `facets/<name>/`. A facet declares what
+it applies to in its `layer.yaml`; a facet that declares nothing and is named after a known language (`csharp`,
+`typescript`, `javascript`, `python`, `go`, `java`, `kotlin`, `rust`, `ruby`, `php`, `swift`, `cpp`, `sql`, `shell`,
+`powershell`, `terraform`, `docker`, `k8s`, `helm`, `fsharp`) selects that language. A language matches its source files
+and its project files (`csharp`: `*.cs` and `*.csproj`, `*.sln`, `Directory.Build.props`; `go`: `*.go` and `go.mod`;
+`javascript`: `*.js` and `package.json`; `k8s`: kustomization files).
+
+```yaml
+# facets/k8s/layer.yaml
+name: k8s
+selectors:
+  globs: ["**/kustomization.yaml", "**/kustomization.yml"]
+  languages: []            # e.g. [csharp]; C# and cs are read as csharp, kubernetes as k8s
+```
+
+A facet applies when at least one of the PR's **production files** matches: the files `Review:Files` classes as
+production or config (code and its project, build and deploy files; not tests, docs, snapshots or generated files), or
+every changed file but generated ones when no production file changed. Several apply in the declared `facetOrder`: an
+org or team bundle's `layer.yaml` `facetOrder: [csharp, k8s]` (the team's over the org's), else
+`Review:Layers:FacetOrder`, then by name; later wins. A chosen facet applies from every bundle that holds it, lowest
+first: the facets source's folder, then the org's `facets/<name>/`, then the team's. The run (or eval variant) can force
+facets (`"layerSelection": { "facets": ["k8s"] }`) or leave them out (`"excludeFacets": ["csharp"]`). Choosing the team
+or excluding a facet on a run request needs policy admin rights (it can narrow the review); forcing a facet does not.
+
+```json
+"Review": {
+  "Layers": {
+    "Teams":  { "default": { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" } },
+    "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
+    "FacetOrder": [ "csharp", "k8s" ],
+    "RepoTeams": [
+      { "Repos": [ "acme/widgets", "acme/billing" ], "Team": "acme/payments" },
+      { "Repos": [ "acme/mono" ], "Team": "acme/platform", "Paths": { "services/payments/**": "acme/payments" } }
+    ]
+  }
+}
+```
+
+**Moving `Review:RepoReviewerInstructions` into team bundles.** Today's instance files and settings stay the org level
+unchanged. An entry's text moves to the team bundle's `prompts/reviewer.md`, and its `Repos` list moves as it is into a
+`RepoTeams` entry for that team (both list `owner/name`, `owner/*` or `*`); then delete the entry. The team's prompt
+reaches that team's repos only, after the instance's layers.
+
 **How each kind resolves:**
 
 - **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
@@ -2378,7 +2432,10 @@ repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
 
 **On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,
 pinned or the floating ref, content hash, file count, why it applies, whether it is an eval candidate), the team and
-facets chosen, what was left out, the overlays' outcome, and one hash over them all. The run's later steps read its
+why (`teamReason`), the facets chosen (`facets`) and the facets considered that do not apply (`skippedFacets`), each with
+its reason and file counts (`files` of `of` production files matched), what was left out, the overlays' outcome, and one
+hash over them all. The intake step's summary says the same in one line (`Layers: team acme/payments (...); facet csharp
+(3 of 3 production files match languages csharp); not k8s (0 of 3 production files match globs ...)`). The run's later steps read its
 bundles again at the stamped commits (the repo bundle at the iteration's base SHA), so a run is reproducible. Checks
 from a bundle show their layer in the select summary (`1 from org org@<sha12>`).
 
@@ -2398,9 +2455,10 @@ not open the PR against the bundle repo yet: take the proposed files from the dr
 **Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
 `"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
 candidate to that team and names a facet). Run the suite with that variant and with one without it, and compare the two
-as any variants. The case runs' stamps mark the candidate bundle.
+as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
+`excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** facet selection (GitHub #175), anchored prompt patches and `*.tpl` templates from bundles (#176),
+**Not built yet:** anchored prompt patches and `*.tpl` templates from bundles (#176),
 per-item lock hashes and drift states (#177), the effective configuration view (#178), guards for checks, workflow,
 models and prompts and guards declared by lower layers (#179), tiers and reviewer counts in `models.yaml`, and the PR
 against the bundle repo.

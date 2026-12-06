@@ -54,9 +54,12 @@ public sealed record ReviewRunOverrides
     /// </summary>
     public IReadOnlyList<Layers.ReviewBundleOverride>? Bundles { get; init; }
 
+    /// <summary>GitHub #175: the team and facets this run's layers use, over what Antiphon picks (the run request's own win over these).</summary>
+    public Layers.ReviewLayerSelection? LayerSelection { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 };
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 } && LayerSelection is not { IsEmpty: false };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 
