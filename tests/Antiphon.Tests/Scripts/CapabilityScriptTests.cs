@@ -602,7 +602,7 @@ public sealed class CapabilityScriptTests
         {
             issueCommitted.TrySetResult();
             if (!releaseIssue.Wait(TimeSpan.FromSeconds(5)))
-                throw new TimeoutException("test must release the issue response");
+                throw new System.TimeoutException("test must release the issue response");
             return new(201, Issued(issued, name, fixture.Root)) { Location = Collection + "/" + Id };
         });
         var issuePublishedBeforeRotate = false;
