@@ -502,7 +502,7 @@ public class GrokDelegateEndToEndTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var probe = new DelegateCheckProbe(
-                    db,
+                    new DelegateCheckProbeStore(db),
                     scope.ServiceProvider.GetRequiredService<GitWorkspaceService>(),
                     TimeProvider.System,
                     Options.Create(new SupervisionSettings()),

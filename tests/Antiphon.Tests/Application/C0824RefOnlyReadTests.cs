@@ -33,7 +33,7 @@ public sealed class C0824RefOnlyReadTests
         var git = new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance,
             settings: Options.Create(new GitSettings { TimeoutSeconds = 10 }));
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var probe = new DelegateCheckProbe(db, git, clock, Options.Create(new SupervisionSettings()));
+        var probe = new DelegateCheckProbe(new DelegateCheckProbeStore(db), git, clock, Options.Create(new SupervisionSettings()));
         var baseline = TaskProgressJson.TryReadBaseline(f.Task.ProgressBaselineJson)!;
         await w.RunAsync(w.Desktop, "remote", "remove", "origin");
         async Task<string> RefsAsync() => await w.RunAsync(w.Desktop, "for-each-ref", "--format=%(refname) %(objectname)");

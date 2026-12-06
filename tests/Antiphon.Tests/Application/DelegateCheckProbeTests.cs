@@ -62,7 +62,7 @@ public class DelegateCheckProbeTests
             new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions())
                 .AddInterceptors(new RefuseToSaveInterceptor(), fault).Options);
         var probe = new DelegateCheckProbe(
-            readOnly, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            new DelegateCheckProbeStore(readOnly), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             new FakeTimeProvider(FrozenNow.AddMinutes(4)),
             Options.Create(new SupervisionSettings()));
 
@@ -173,7 +173,7 @@ public class DelegateCheckProbeTests
         db.TranscriptEntries.Add(stub);
         await db.SaveChangesAsync();
         await using var probeDb = CreateContext();
-        var probe = new DelegateCheckProbe(probeDb, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+        var probe = new DelegateCheckProbe(new DelegateCheckProbeStore(probeDb), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             new FakeTimeProvider(FrozenNow), Options.Create(new SupervisionSettings()));
 
         (await DigestAsync()).ShouldContain("50.0% (configured ceiling 200000 tokens");
@@ -993,7 +993,7 @@ public class DelegateCheckProbeTests
                 .Options);
 
         var probe = new DelegateCheckProbe(
-            refusing, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), TimeProvider.System,
+            new DelegateCheckProbeStore(refusing), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), TimeProvider.System,
             Options.Create(new SupervisionSettings()));
 
         var facts = await probe.GatherAsync(seed.Task, CancellationToken.None);
@@ -1035,7 +1035,7 @@ public class DelegateCheckProbeTests
     private static FakeTimeProvider FrozenClock() => new(FrozenNow);
 
     private static DelegateCheckProbe Probe(TimeProvider? time = null, SupervisionSettings? supervision = null) =>
-        new(CreateContext(), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+        new(new DelegateCheckProbeStore(CreateContext()), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             time ?? TimeProvider.System, Options.Create(supervision ?? new SupervisionSettings()));
 
     private sealed record Seeded(AgentTask Task, Guid SessionId);

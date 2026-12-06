@@ -114,6 +114,7 @@ internal sealed class PermissionWaitFixture : IAsyncDisposable
                     services.AddSingleton<AgentTaskReplyService>();
                     services.AddScoped<AgentFilesService>();
                     services.AddScoped<AgentTaskDispatcher>();
+                    services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
                     services.AddScoped<DelegateCheckProbe>();
                     services.AddScoped<AttentionService>();
                 },

@@ -1235,6 +1235,7 @@ public class AgentTaskCheckInterpreterTests
             });
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<AgentTaskCheckQueue>();
+            services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
             services.AddScoped<DelegateCheckProbe>();
             // No AgentControlService: the provisioner's start is best-effort and optional, and this
             // harness never launches anything.

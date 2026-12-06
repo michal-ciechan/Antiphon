@@ -786,6 +786,7 @@ internal static class AntiphonComposition
         // Scheduled check-ins on a running delegate (CARD-0047). The probe is read-only by
         // construction — see its constructor; the queue is the hand-off that keeps the dispatcher's
         // 5 s tick from ever waiting on a check.
+        builder.Services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
         builder.Services.AddScoped<DelegateCheckProbe>();
         builder.Services.AddSingleton<AgentTaskCheckQueue>();
         builder.Services.AddScoped<AgentTaskCheckService>();
