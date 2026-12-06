@@ -568,9 +568,12 @@ public sealed class C0747QueueRowExpiryTests
             },
         });
 
-    internal static LandNoteExpirySweepService NewSweep(BridgeQueueHarness h) =>
-        new(new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)),
+    internal static LandNoteExpirySweepService NewSweep(BridgeQueueHarness h)
+    {
+        var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
+        return new(new LandNoteExpirySweepStore(db), new AgedQueueRowExpiryRunner(db),
             h.Provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+    }
 
     /// <summary>Starts the real hosted loop, waits for its first completed pass, and stops it.</summary>
     internal static async Task RunHostedPassAsync(BridgeQueueHarness h, ScanCounter scans, TimeSpan? budget = null)

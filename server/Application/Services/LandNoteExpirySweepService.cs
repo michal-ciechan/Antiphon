@@ -1,7 +1,5 @@
 using Antiphon.Server.Application.Exceptions;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -15,11 +13,14 @@ namespace Antiphon.Server.Application.Services;
 /// Running it twice is safe: a settled note is no longer open.
 /// Debug 3b0adade: it then applies <see cref="AgedQueueRowExpiry"/> with the same cutoff, so a never-typed
 /// Pending Delegation or Check row of a terminal task that no open land note owns is canceled too.
+/// <para>CARD-1729 Phase 9: the page read goes through <see cref="ILandNoteExpirySweepStore"/> and the aged queue-row
+/// pass through <see cref="IAgedQueueRowExpiryRunner"/>, which still runs it on the sweep's own context.</para>
 /// </summary>
-public sealed class LandNoteExpirySweepService(AppDbContext db, IServiceScopeFactory scopes, TimeProvider clock)
+public sealed class LandNoteExpirySweepService(ILandNoteExpirySweepStore store, IAgedQueueRowExpiryRunner queueRows,
+    IServiceScopeFactory scopes, TimeProvider clock)
 {
     public const int MinimumDays = 7;
-    private const int PageSize = 256;
+    private const int PageSize = ILandNoteExpirySweepStore.PageSize;
 
     public async Task<LandNoteExpirySweepDto> SweepAsync(bool apply, int? olderThanDays, CancellationToken ct)
     {
@@ -36,11 +37,7 @@ public sealed class LandNoteExpirySweepService(AppDbContext db, IServiceScopeFac
         Guid? cursor = null;
         while (true)
         {
-            var query = db.AgentTaskLandNotifications.AsNoTracking()
-                .Where(n => (n.State == LandNotificationState.AwaitingReceipt || n.State == LandNotificationState.DestinationUnavailable)
-                    && n.CreatedAt <= cutoff);
-            if (cursor is Guid after) query = query.Where(n => n.Id.CompareTo(after) > 0);
-            var ids = await query.OrderBy(n => n.Id).Select(n => n.Id).Take(PageSize).ToListAsync(ct);
+            var ids = await store.ListOpenAgedNoteIdsAsync(cutoff, cursor, ct);
             foreach (var id in ids)
             {
                 scanned++;
@@ -67,9 +64,8 @@ public sealed class LandNoteExpirySweepService(AppDbContext db, IServiceScopeFac
         }
         // Rows with no open land note: the notes above settle their own rows first, so nothing is counted twice.
         await using var queueScope = scopes.CreateAsyncScope();
-        var queueRows = await new AgedQueueRowExpiry(db, queueScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>())
-            .ExpireAsync(cutoff, apply, lockWait: null, ct);
-        return new LandNoteExpirySweepDto(apply, days, cutoff, scanned, outcomes, settledByKind, settledByState, failures, queueRows);
+        var queued = await queueRows.ExpireAsync(queueScope.ServiceProvider, cutoff, apply, lockWait: null, ct);
+        return new LandNoteExpirySweepDto(apply, days, cutoff, scanned, outcomes, settledByKind, settledByState, failures, queued);
     }
 
     private static void Increment(Dictionary<string, int> counts, string key) =>
@@ -87,3 +83,13 @@ public sealed record LandNoteExpirySweepDto(bool Apply, int OlderThanDays, DateT
     IReadOnlyDictionary<string, int> EligibleByState, int Failures, AgedQueueRowExpiryDto QueueRows);
 
 public sealed record LandNoteExpirySweepRequest(bool? Apply, int? OlderThanDays);
+
+/// <summary>
+/// CARD-1729 Phase 9: runs <see cref="AgedQueueRowExpiry"/> for the operator sweep on the sweep's own context, with
+/// the queue resolved from <paramref name="queueServices"/> (the sweep's queue scope), until that class has its own port.
+/// </summary>
+public interface IAgedQueueRowExpiryRunner
+{
+    Task<AgedQueueRowExpiryDto> ExpireAsync(IServiceProvider queueServices, DateTime cutoff, bool apply, TimeSpan? lockWait,
+        CancellationToken ct);
+}
