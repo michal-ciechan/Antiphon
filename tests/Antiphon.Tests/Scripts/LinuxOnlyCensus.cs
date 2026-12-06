@@ -4,6 +4,7 @@ using Antiphon.Nightly;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -57,14 +58,8 @@ internal static class LinuxOnlyCensus
     private static readonly Regex Word = new(@"\b" + Token + @"\b");
     private static readonly Regex References = new(@"\btypeof\(\s*" + Qualified + @"\s*\)|\bnew\s+" + Qualified + @"\s*\(|\bclass\s+" + Token + @"\b|\bpublic\s+"
         + Token + @"\s*\(|""[^""\\()\[\],/*]*\b" + Token + @"\b[^""\\()\[\],/*]*""");
-    private static readonly Regex Marker = new(@"^\s*\[" + Name + @"\((?:""(?:[^""\\]|\\.)*""|[^)""])*\)\]");
-    private static readonly Regex ClosedThenToken = new(@"\*/.*\b" + Token + @"\b");
-    private static readonly Regex LeadingAttributes = new(@"^\s*(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*");
-    private static readonly Regex ClassDeclaration = new(@"^(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*(?:class|record|struct)\s+(\w+)");
-    private static readonly Regex MethodDeclaration = new(@"^(?:(?:public|internal|private|protected|static|async|override|virtual|new)\s+)+[\w<>\[\],.? ]+?\s(\w+)\s*(?:<[^>]*>)?\s*\(");
-    private static readonly Regex OwnerDeclaration = new(@"^(\s*)(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*(?:class|record|struct)\s+(\w+)");
     private static readonly Regex Owner = new("^CARD-[0-9]{4}$");
-    private static readonly Regex Indent = new(@"^\s*");
+    private const int MaxConditionalSymbols = 8;
 
     /// <summary>
     /// The census of root's tests tree against the policy's rc rows. catalog: the selection catalog (the -AsHashtable
@@ -124,80 +119,8 @@ internal static class LinuxOnlyCensus
             if (!text.Contains(Name, StringComparison.Ordinal)) continue;
             var rel = Path.GetFullPath(file).Substring(rootPrefix).Replace('\\', '/');
             if (fixtureProjects.Any(p => rel.StartsWith(p, StringComparison.Ordinal))) continue;
-            // Roslyn supplies physical lines and the active code's comment and literal boundaries. DisabledTextTrivia
-            // stays opaque to the parser. The policy still inventories canonical marker lines across all branches.
-            var tree = CSharpSyntaxTree.ParseText(text);
-            var syntax = tree.GetRoot();
-            var sourceLines = tree.GetText().Lines;
-            var lines = sourceLines.Select(line => line.ToString()).ToArray();
-            var scannableLines = lines.Length;
-            var error = tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
-                .MinBy(d => d.Location.SourceSpan.Start);
-            if (error is not null)
-            {
-                var position = error.Location.SourceSpan.Start;
-                // Roslyn can place an unterminated raw string error at EOF. Point at the literal's opening line.
-                if (error.Id == "CS8997" && position > 0)
-                {
-                    var token = syntax.FindToken(position - 1, findInsideTrivia: true);
-                    if (token.Kind() is SyntaxKind.MultiLineRawStringLiteralToken or SyntaxKind.SingleLineRawStringLiteralToken)
-                        position = token.SpanStart;
-                }
-                scannableLines = sourceLines.IndexOf(position);
-                problems.Add($"lexer-failure:{rel}:{scannableLines + 1}:{error.Id}");
-            }
-
-            var exempt = exemptFiles.Contains(rel, StringComparer.Ordinal);
-            var hits = new List<int>();
-            for (var i = 0; i < scannableLines; i++)
-            {
-                var line = lines[i];
-                if (!Word.IsMatch(line)) continue;
-                var trimmed = line.TrimStart();
-                var lineStart = sourceLines[i].Start;
-                var firstText = lineStart + line.Length - trimmed.Length;
-                var trivia = syntax.FindTrivia(firstText);
-                var scan = line;
-                if (IsInsideMultilineLiteral(syntax, lineStart, firstText))
-                {
-                    if (exempt) scan = References.Replace(line, "");
-                }
-                else if (trivia.Kind() is SyntaxKind.MultiLineCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
-                {
-                    var commentStart = trivia.FullSpan.Start;
-                    var commentLineStart = sourceLines.GetLineFromPosition(commentStart).Start;
-                    var afterComment = trivia.FullSpan.End - lineStart;
-                    if (afterComment >= line.Length || !Word.IsMatch(line, afterComment))
-                    {
-                        var opensAtStart = text.AsSpan(commentLineStart, commentStart - commentLineStart).Trim().IsEmpty;
-                        if (!opensAtStart || !(trimmed.StartsWith('*') || trimmed.StartsWith("/*", StringComparison.Ordinal)))
-                            problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
-                        continue;
-                    }
-                    if (exempt) scan = References.Replace(line, "");
-                }
-                else if (trivia.Kind() is SyntaxKind.SingleLineCommentTrivia or SyntaxKind.SingleLineDocumentationCommentTrivia)
-                {
-                    continue;
-                }
-                else if (trivia.IsKind(SyntaxKind.DisabledTextTrivia) && (trimmed.StartsWith("//", StringComparison.Ordinal)
-                    || (trimmed.StartsWith("/*", StringComparison.Ordinal) && !ClosedThenToken.IsMatch(trimmed))))
-                {
-                    continue;
-                }
-                else if (trimmed.StartsWith("[" + Name + "(", StringComparison.Ordinal))
-                {
-                    hits.Add(i);
-                    scan = Marker.Replace(line, "");
-                    if (scan == line) scan = trimmed.Substring(("[" + Name).Length);
-                }
-                else if (exempt)
-                {
-                    scan = References.Replace(line, "");
-                }
-                if (Word.IsMatch(scan)) problems.Add("marker-noncanonical:" + rel + ":" + (i + 1));
-            }
-            if (hits.Count == 0) continue;
+            var hits = ReadMarkers(text, rel, exemptFiles.Contains(rel, StringComparer.Ordinal), problems);
+            if (hits.Length == 0) continue;
             var suitePath = KnownSuite("checkpoints") && rel.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.Ordinal)
                 ? "tests/Antiphon.Tests.Checkpoints/" + rel["tests/Antiphon.Tests/Checkpoints/".Length..]
                 : rel;
@@ -208,60 +131,22 @@ internal static class LinuxOnlyCensus
                 continue;
             }
             markerFiles.Add(rel);
-            foreach (var i in hits)
+            foreach (var (_, type, method) in hits)
             {
-                var indent = Indent.Match(lines[i]).Length;
-                var decl = Marker.Replace(lines[i], "");
-                var j = i;
-                while (true)
+                var id = suites[0] + "|" + type;
+                if (method == null)
                 {
-                    decl = LeadingAttributes.Replace(decl, "");
-                    if (decl.Length > 0 && !decl.StartsWith("//", StringComparison.Ordinal)) break;
-                    j++;
-                    if (j >= lines.Length)
-                    {
-                        decl = "";
-                        break;
-                    }
-                    decl = lines[j];
+                    if (classSeen.Add(id)) classMarkers.Add(id);
+                    continue;
                 }
-                var cls = ClassDeclaration.Match(decl);
-                var method = MethodDeclaration.Match(decl);
-                if (cls.Success)
+
+                var at = methodMarkers.FindIndex(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+                if (at < 0)
                 {
-                    var key = suites[0] + "|" + cls.Groups[1].Value;
-                    if (classSeen.Add(key)) classMarkers.Add(key);
+                    methodMarkers.Add((id, new SortedSet<string>(StringComparer.Ordinal)));
+                    at = methodMarkers.Count - 1;
                 }
-                else if (method.Success)
-                {
-                    string? owner = null;
-                    for (var k = i - 1; k >= 0; k--)
-                    {
-                        var c = OwnerDeclaration.Match(lines[k]);
-                        if (c.Success && c.Groups[1].Length < indent)
-                        {
-                            owner = c.Groups[2].Value;
-                            break;
-                        }
-                    }
-                    if (owner == null)
-                    {
-                        problems.Add("marker-unparsed:" + rel + ":" + (i + 1));
-                        continue;
-                    }
-                    var id = suites[0] + "|" + owner;
-                    var at = methodMarkers.FindIndex(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
-                    if (at < 0)
-                    {
-                        methodMarkers.Add((id, new SortedSet<string>(StringComparer.Ordinal)));
-                        at = methodMarkers.Count - 1;
-                    }
-                    methodMarkers[at].Methods.Add(method.Groups[1].Value);
-                }
-                else
-                {
-                    problems.Add("marker-unparsed:" + rel + ":" + (i + 1));
-                }
+                methodMarkers[at].Methods.Add(method);
             }
         }
 
@@ -314,6 +199,163 @@ internal static class LinuxOnlyCensus
             }
         }
         return new LinuxOnlyCensusResult(problems.Count == 0, problems.ToArray(), rowKeys.ToArray(), markerKeys.ToArray(), markerFiles.ToArray());
+    }
+
+    private static (int Position, string Type, string? Method)[] ReadMarkers(
+        string text, string path, bool exempt, List<string> problems)
+    {
+        var source = SourceText.From(text);
+        var symbols = new List<string>();
+        var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
+        var hits = new HashSet<(int Position, string Type, string? Method)>();
+        var issues = new SortedSet<(int Line, string Code)>();
+        var commonErrors = new List<(int Position, string Id)>();
+
+        // Every build's symbols project onto one of these assignments. Include mixed assignments for nested and
+        // mutually exclusive conditions. When a parse exposes a new directive, extend the masks with its symbol.
+        for (var mask = 0; mask < (1 << symbols.Count); mask++)
+        {
+            var options = CSharpParseOptions.Default.WithPreprocessorSymbols(
+                symbols.Where((_, index) => (mask & (1 << index)) != 0));
+            var syntax = CSharpSyntaxTree.ParseText(source, options).GetRoot();
+            var dormantConditions = new List<TextChange>();
+            foreach (var trivia in syntax.DescendantTrivia(descendIntoChildren: node => node.ContainsDirectives))
+            {
+                if (trivia.GetStructure() is not ConditionalDirectiveTriviaSyntax directive) continue;
+                var condition = directive.Condition;
+                foreach (var name in condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+                {
+                    var symbol = name.Identifier.ValueText;
+                    if (!seenSymbols.Add(symbol)) continue;
+                    if (symbols.Count == MaxConditionalSymbols)
+                    {
+                        problems.Add($"lexer-failure:{path}:{source.Lines.IndexOf(name.SpanStart) + 1}:conditional-symbol-cap");
+                        return [];
+                    }
+                    symbols.Add(symbol);
+                }
+
+                // The policy also inventories explicitly dormant #if false markers. Activate the literal with
+                // a same-width edit so Roslyn can parse that code and all locations still refer to the real file.
+                if (condition.IsKind(SyntaxKind.FalseLiteralExpression))
+                    dormantConditions.Add(new TextChange(condition.Span, "true".PadRight(condition.Span.Length)));
+            }
+
+            // Diagnostic                 Census failure                    Marker scan
+            // #error / #warning          Ignored                           Entire parse
+            // Syntax error in some sets  Ignored                           Up to each parse's first error
+            // Syntax error in every set  First shared (same ID and offset) Up to each parse's first error
+            // Literal-false probe error  Ignored                           Up to the probe's first error
+            var errors = SyntaxErrors(syntax);
+            if (mask == 0)
+                commonErrors.AddRange(errors);
+            else if (commonErrors.Count > 0)
+            {
+                var reported = errors.ToHashSet();
+                commonErrors.RemoveAll(error => !reported.Contains(error));
+            }
+            ScanMarkerLines(syntax, source.Lines, errors, exempt, hits, issues);
+
+            if (dormantConditions.Count > 0)
+            {
+                var probe = CSharpSyntaxTree.ParseText(source.WithChanges(dormantConditions), options).GetRoot();
+                ScanMarkerLines(probe, source.Lines, SyntaxErrors(probe), exempt, hits, issues, original: syntax);
+            }
+        }
+
+        if (commonErrors.Count > 0)
+        {
+            var (position, id) = commonErrors[0];
+            problems.Add($"lexer-failure:{path}:{source.Lines.IndexOf(position) + 1}:{id}");
+        }
+        problems.AddRange(issues.Select(issue => $"{issue.Code}:{path}:{issue.Line}"));
+        return hits.OrderBy(hit => hit.Position).ThenBy(hit => hit.Type, StringComparer.Ordinal)
+            .ThenBy(hit => hit.Method, StringComparer.Ordinal).ToArray();
+    }
+
+    private static (int Position, string Id)[] SyntaxErrors(SyntaxNode syntax) =>
+        syntax.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error && d.Id is not ("CS1029" or "CS1030"))
+            .Select(d =>
+            {
+                var position = d.Location.SourceSpan.Start;
+                // Roslyn can report an unterminated raw string at EOF. Point at the literal's opening line.
+                if (d.Id == "CS8997" && position > 0)
+                {
+                    var token = syntax.FindToken(position - 1, findInsideTrivia: true);
+                    if (token.Kind() is SyntaxKind.MultiLineRawStringLiteralToken or SyntaxKind.SingleLineRawStringLiteralToken)
+                        position = token.SpanStart;
+                }
+                return (Position: position, d.Id);
+            })
+            .OrderBy(error => error.Position)
+            .ToArray();
+
+    private static void ScanMarkerLines(SyntaxNode syntax, TextLineCollection lines,
+        (int Position, string Id)[] errors, bool exempt, HashSet<(int Position, string Type, string? Method)> hits,
+        SortedSet<(int Line, string Code)> issues, SyntaxNode? original = null)
+    {
+        var limit = errors.Length == 0 ? lines.Count : lines.IndexOf(errors[0].Position);
+        for (var i = 0; i < limit; i++)
+        {
+            var line = lines[i].ToString();
+            if (!Word.IsMatch(line)) continue;
+            var trimmed = line.TrimStart();
+            var lineStart = lines[i].Start;
+            var firstText = lineStart + line.Length - trimmed.Length;
+            if (original != null && !original.FindTrivia(firstText).IsKind(SyntaxKind.DisabledTextTrivia)) continue;
+
+            var trivia = syntax.FindTrivia(firstText);
+            if (trivia.Kind() is SyntaxKind.DisabledTextTrivia or SyntaxKind.SingleLineCommentTrivia
+                or SyntaxKind.SingleLineDocumentationCommentTrivia) continue;
+
+            // Keep the canonical spelling check separate from recognition. Only a parsed attribute list can
+            // contribute a marker, even if a literal or comment contains a line with the canonical spelling.
+            var scan = line;
+            if (IsInsideMultilineLiteral(syntax, lineStart, firstText))
+            {
+                if (exempt) scan = References.Replace(line, "");
+            }
+            else if (trivia.Kind() is SyntaxKind.MultiLineCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
+            {
+                var commentStart = trivia.FullSpan.Start;
+                var commentLine = lines.GetLineFromPosition(commentStart);
+                var afterComment = trivia.FullSpan.End - lineStart;
+                if (afterComment >= line.Length || !Word.IsMatch(line, afterComment))
+                {
+                    var opensAtStart = commentLine.ToString().AsSpan(0, commentStart - commentLine.Start).Trim().IsEmpty;
+                    if (!opensAtStart || !(trimmed.StartsWith('*') || trimmed.StartsWith("/*", StringComparison.Ordinal)))
+                        issues.Add((i + 1, "marker-noncanonical"));
+                    continue;
+                }
+                if (exempt) scan = References.Replace(line, "");
+            }
+            else if (trimmed.StartsWith("[" + Name + "(", StringComparison.Ordinal)
+                && syntax.FindToken(firstText).Parent is AttributeListSyntax list
+                && list.SpanStart == firstText && list.Span.End <= lines[i].End && !list.CloseBracketToken.IsMissing
+                && list.Attributes is [{ Name: IdentifierNameSyntax name, ArgumentList.CloseParenToken.IsMissing: false }]
+                && name.Identifier.Text == Name)
+            {
+                scan = line[(list.Span.End - lineStart)..];
+                switch (list.Parent)
+                {
+                    case TypeDeclarationSyntax type when type is not InterfaceDeclarationSyntax:
+                        hits.Add((firstText, type.Identifier.ValueText, null));
+                        break;
+                    case MethodDeclarationSyntax { Parent: TypeDeclarationSyntax owner } method:
+                        hits.Add((firstText, owner.Identifier.ValueText, method.Identifier.ValueText));
+                        break;
+                    default:
+                        issues.Add((i + 1, "marker-unparsed"));
+                        break;
+                }
+            }
+            else if (exempt)
+            {
+                scan = References.Replace(line, "");
+            }
+            if (Word.IsMatch(scan)) issues.Add((i + 1, "marker-noncanonical"));
+        }
     }
 
     // Interpolation holes belong to the surrounding string for the line-based marker policy.

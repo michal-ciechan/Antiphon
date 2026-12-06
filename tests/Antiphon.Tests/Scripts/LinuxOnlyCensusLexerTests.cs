@@ -118,6 +118,102 @@ public sealed class LinuxOnlyCensusLexerTests
     }
 
     [Test]
+    [Arguments("var value = \"[NLO(\\\"fake\\\")]\";")]
+    [Arguments("var value = @\"\n[NLO(\"\"fake\"\")] public sealed class MarkedTests { }\n\";")]
+    [Arguments("var value = \"\"\"\n[NLO(\"fake\")] public sealed class MarkedTests { }\n\"\"\";")]
+    [Arguments("var value = $$\"\"\"\n{{42}}\n[NLO(\"fake\")] public sealed class MarkedTests { }\n\"\"\";")]
+    public void Literals_in_active_and_inactive_code_cannot_satisfy_a_row(string literal)
+    {
+        var census = ReadSource(literal + "\n#if WINDOWS\n" + literal + "\n#endif\n"
+            + "// [NLO(\"comment\")] public sealed class MarkedTests { }\n"
+            + "public sealed class MarkedTests { }");
+
+        census.Problems.ShouldContain("row-without-marker:" + MarkerKey);
+        census.Problems.ShouldNotContain(problem => problem.StartsWith("lexer-failure:", StringComparison.Ordinal));
+        census.MarkerKeys.ShouldBeEmpty();
+        census.MarkerFiles.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Inventories_elif_else_and_nested_mixed_symbol_branches()
+    {
+        var census = ReadSource("""
+            #if A
+            [NLO("first")] public sealed class FirstTests { }
+            #elif B
+            #if !C && D
+            [NLO("nested")] public sealed class NestedTests { }
+            #else
+            [NLO("second")] public sealed class SecondTests { }
+            #endif
+            #else
+            [NLO("fixture")] public sealed class MarkedTests { }
+            #endif
+            """);
+
+        census.MarkerKeys.ShouldBe(["fixture|FirstTests|", "fixture|NestedTests|", "fixture|SecondTests|", MarkerKey]);
+        census.Problems.ShouldBe([
+            "marker-without-row:fixture|FirstTests|",
+            "marker-without-row:fixture|NestedTests|",
+            "marker-without-row:fixture|SecondTests|"]);
+    }
+
+    [Test]
+    public void Branch_local_errors_leave_a_marker_visible_in_a_clean_configuration()
+    {
+        var census = ReadSource("""
+            #if WINDOWS
+            var value = "unfinished
+            #endif
+            #error Intentionally rejected build
+            #warning Intentionally reported build warning
+            [NLO("fixture")] public sealed class MarkedTests { }
+            """);
+
+        census.Problems.ShouldBeEmpty();
+        census.MarkerKeys.ShouldBe([MarkerKey]);
+    }
+
+    [Test]
+    public void Reports_only_the_first_shared_syntax_error()
+    {
+        var census = Read("""
+            class Broken
+            {
+                string First = ;
+                string Second = ;
+            }
+            """);
+
+        census.Problems.ShouldBe(["lexer-failure:" + Source + ":4:CS1525", "row-without-marker:" + MarkerKey]);
+        census.MarkerKeys.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Reports_the_open_interpolation_on_its_physical_line(bool bom)
+    {
+        const string source = "[NLO(\"fixture\")] public sealed class MarkedTests { }\n"
+            + "class Broken { string Value() => $\"{123";
+        var census = ReadSource(bom ? source.ReplaceLineEndings("\r\n") : source, bom);
+
+        census.Problems.ShouldBe(["lexer-failure:" + Source + ":2:CS8076"]);
+        census.MarkerKeys.ShouldBe([MarkerKey]);
+    }
+
+    [Test]
+    public void More_than_eight_conditional_symbols_fail_closed()
+    {
+        var condition = string.Join(" || ", Enumerable.Range(1, 9).Select(index => "S" + index));
+        var census = ReadSource("#if " + condition + "\n#endif\n"
+            + "[NLO(\"fixture\")] public sealed class MarkedTests { }");
+
+        census.Problems.ShouldBe(["lexer-failure:" + Source + ":1:conditional-symbol-cap", "row-without-marker:" + MarkerKey]);
+        census.MarkerKeys.ShouldBeEmpty();
+    }
+
+    [Test]
     public void Finds_markers_in_disabled_and_active_branches()
     {
         var census = ReadSource("""
