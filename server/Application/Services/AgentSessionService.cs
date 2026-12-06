@@ -925,7 +925,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (agent.PersistentSessionId != expected.Id.ToString("D") || current?.StartedAt != acceptedGeneration
             || current.Status is not (SessionStatus.Starting or SessionStatus.Running)
             || current.TerminationSource == SessionTerminationSource.OperatorRequest
-            || (check && await StandingSpecialistSeatPolicy.StartRefusalAsync(_db, agent, _delegationSettings, true, ct) is not null))
+            || (check && await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), agent, _delegationSettings, true, ct) is not null))
             throw new ConflictException("The standing launch is no longer authorized for this generation.", "specialist_start_intent_revoked");
     }
 

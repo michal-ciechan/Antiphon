@@ -11,7 +11,7 @@ internal sealed class SpecialistRequestPersistence(AppDbContext db)
     : EfSpecialistRequestStore(db), ISpecialistRequestStore
 {
     public Task<string?> StartRefusalAsync(Agent seat, DelegationSettings settings, CancellationToken ct, bool requireCapability = true) =>
-        StandingSpecialistSeatPolicy.StartRefusalAsync(Context, seat, settings, true, ct, requireCapability: requireCapability);
+        StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(Context), seat, settings, true, ct, requireCapability: requireCapability);
 
     public Task<bool> IsWorkingAsync(Guid sessionId, CancellationToken ct,
         [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>

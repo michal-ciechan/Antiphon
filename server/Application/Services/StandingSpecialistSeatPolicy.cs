@@ -1,9 +1,8 @@
 ﻿using System.Linq.Expressions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -44,22 +43,21 @@ public static class StandingSpecialistSeatPolicy
         || string.Equals(agent.Slug, CheckInterpreterProvisioner.Slug(settings), StringComparison.OrdinalIgnoreCase);
 
     public static async Task<string?> StartRefusalAsync(
-        AppDbContext db, Agent seat, DelegationSettings settings, bool automatic, CancellationToken ct,
+        IStandingSpecialistSeatPolicyStore store, Agent seat, DelegationSettings settings, bool automatic, CancellationToken ct,
         bool requireCapability = true)
     {
         if (!IsCheck(seat, settings)) return null;
         if (!settings.Enabled || !settings.CheckEnabled || !settings.CheckInterpreterEnabled)
             return "Check interpretation is disabled.";
         var ownerId = seat.StandingSpecialistOwnerId ?? seat.Id;
-        var owner = ownerId == seat.Id ? seat : await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == ownerId, ct);
+        var owner = ownerId == seat.Id ? seat : await store.FindAgentAsync(ownerId, ct);
         if (owner is null || !owner.AlwaysOn || owner.IsPoolDelegate)
             return "The logical Check owner no longer authorizes this seat.";
-        var states = await db.AgentSupervisionStates.AsNoTracking()
-            .Where(s => s.AgentId == ownerId || s.AgentId == seat.Id).ToListAsync(ct);
+        var states = await store.ListSupervisionStatesAsync(ownerId, seat.Id, ct);
         if (states.Any(s => (automatic || s.AgentId != seat.Id)
             && (s.Suspended || s.LivenessLatchedAt != null || s.HerdrFailureHeldAt != null)))
             return "The Check owner or physical seat requires human continuation.";
-        var routing = await db.StandingSpecialistRoutings.AsNoTracking().SingleOrDefaultAsync(r => r.AgentId == ownerId, ct);
+        var routing = await store.FindRoutingAsync(ownerId, ct);
         if (routing is { Enabled: false }) return "Specialist routing is disabled.";
         if (ownerId != seat.Id)
         {
@@ -67,8 +65,7 @@ public static class StandingSpecialistSeatPolicy
             var pair = new RoutingCandidate(seat.Kind, seat.ModelLevel);
             if (!RoutingCandidate.Parse(routing.CandidatesJson).Skip(1).Contains(pair))
                 return "This alternate is no longer declared.";
-            var candidate = await db.StandingSpecialistCandidateStates.AsNoTracking()
-                .SingleOrDefaultAsync(c => c.AgentId == ownerId && c.PhysicalAgentId == seat.Id && c.Enabled, ct);
+            var candidate = await store.FindEnabledCandidateAsync(ownerId, seat.Id, ct);
             if (candidate is null) return "This physical seat has no active candidate relation.";
             if (requireCapability && (string.IsNullOrWhiteSpace(candidate.CapabilityFingerprint) || candidate.MaxInputUtf8Bytes is not > 0))
                 return "The alternate has no certified CLI/input/tool capability; standing start is deferred.";

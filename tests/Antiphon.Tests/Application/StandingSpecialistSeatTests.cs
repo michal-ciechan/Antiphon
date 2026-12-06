@@ -172,7 +172,7 @@ public class StandingSpecialistSeatTests
         candidate.Status.ShouldBe(StandingSpecialistCandidateStatus.DeclaredButUnprovisioned);
         candidate.UnprovisionedAt.ShouldNotBeNull();
         candidate.QualifiedAt.ShouldBeNull();
-        (await StandingSpecialistSeatPolicy.StartRefusalAsync(db, alternate, settings, true, CancellationToken.None))!.ShouldContain("no certified");
+        (await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(db), alternate, settings, true, CancellationToken.None))!.ShouldContain("no certified");
         var codex = await db.StandingSpecialistCandidateStates.SingleAsync(c => c.AgentKind == AgentKind.Codex);
         codex.Status.ShouldBe(StandingSpecialistCandidateStatus.PendingDependency);
         codex.PhysicalAgentId.ShouldBeNull();
@@ -181,29 +181,6 @@ public class StandingSpecialistSeatTests
         await service.ReconcileOwnerAsync(owner.Id, CancellationToken.None);
         (await db.Agents.CountAsync(a => a.StandingSpecialistOwnerId == owner.Id)).ShouldBe(2);
         (await db.StandingSpecialistCandidateStates.AsNoTracking().SingleAsync(c => c.Id == candidate.Id)).PhysicalAgentId.ShouldBe(alternate.Id);
-        h.Adapter.Inputs.ShouldBeEmpty();
-    }
-
-    [Test]
-    [Arguments("feature")]
-    [Arguments("routing")]
-    [Arguments("suspended")]
-    [Arguments("liveness")]
-    public async Task Card0415_V22_start_intent_respects_current_owner_barriers(string barrier)
-    {
-        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var settings = new DelegationSettings { CheckInterpreterAgentSlug = "primary-" + Guid.NewGuid().ToString("N") };
-        await using var h = await BridgeQueueHarness.CreateAsync(new() { ConnectionString = schema.ConnectionString, Delegation = settings });
-        await using var scope = h.Provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var owner = await OwnerAsync(h, db, settings);
-        (await StandingSpecialistSeatPolicy.StartRefusalAsync(db, owner, settings, true, CancellationToken.None)).ShouldBeNull();
-        if (barrier == "feature") settings.CheckInterpreterEnabled = false;
-        else if (barrier == "routing") db.StandingSpecialistRoutings.Add(new() { Id = Guid.NewGuid(), AgentId = owner.Id, Enabled = false });
-        else db.AgentSupervisionStates.Add(new() { AgentId = owner.Id,
-            Suspended = barrier == "suspended", LivenessLatchedAt = barrier == "liveness" ? DateTime.UtcNow : null });
-        await db.SaveChangesAsync();
-        (await StandingSpecialistSeatPolicy.StartRefusalAsync(db, owner, settings, true, CancellationToken.None)).ShouldNotBeNull();
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 

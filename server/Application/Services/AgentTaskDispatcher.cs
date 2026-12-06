@@ -9401,7 +9401,7 @@ public sealed partial class AgentTaskDispatcher
         if (claimed.SpecialistModelAlias is { } expectedAlias)
         {
             if (claimed.SpecialistInputPolicyJson is not null
-                && await StandingSpecialistSeatPolicy.StartRefusalAsync(_db, standing, _settings, true, ct) is { } refusal)
+                && await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), standing, _settings, true, ct) is { } refusal)
                 throw new SpecialistIdentityMismatchException(refusal);
             var currentAlias = DispatchModelAlias.Resolve(standing.Kind, standing.ModelLevel, standing.ModelId);
             if (standing.Kind != claimed.AgentKind || standing.ModelLevel != claimed.ModelLevel

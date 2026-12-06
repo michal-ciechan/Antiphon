@@ -11,7 +11,7 @@ internal sealed class StandingSpecialistSeatRuntime(AppDbContext db, AgentSessio
     : IStandingSpecialistSeatRuntime
 {
     public Task<string?> StartRefusalAsync(Agent seat, DelegationSettings settings, CancellationToken ct) =>
-        StandingSpecialistSeatPolicy.StartRefusalAsync(db, seat, settings, automatic: true, ct);
+        StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(db), seat, settings, automatic: true, ct);
 
     public async Task<bool> CatchUpAndIsWorkingAsync(Guid sessionId, CancellationToken ct)
     {

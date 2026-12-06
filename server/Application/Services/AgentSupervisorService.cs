@@ -129,7 +129,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
     private async Task<bool> SuperviseAsync(Agent agent, CancellationToken ct)
     {
-        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(_db, agent, _delegation, automatic: true, ct) is not null)
+        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), agent, _delegation, automatic: true, ct) is not null)
             return false;
         // Keep the scheduling decision and evidence consumption under the same agent lock.
         // Commit before Start: composition and runner RPCs never run under this transaction.

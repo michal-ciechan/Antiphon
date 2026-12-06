@@ -208,7 +208,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             || agent.StandingSpecialistRole is not null || StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings)))
             throw new ConflictException("This agent is not eligible for automatic fresh recovery.", "standing_automatic_fresh_ineligible");
 
-        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(_db, agent, _delegationSettings, automatic || request.CapacityRecovery, ct) is { } specialistRefusal)
+        if (await StandingSpecialistSeatPolicy.StartRefusalAsync(new StandingSpecialistSeatPolicyStore(_db), agent, _delegationSettings, automatic || request.CapacityRecovery, ct) is { } specialistRefusal)
             throw new ConflictException(specialistRefusal, "specialist_start_refused");
         if (StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings)
             && (request.RemoteControl == true || !string.IsNullOrWhiteSpace(request.Prompt)))
