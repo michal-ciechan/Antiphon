@@ -1,6 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
@@ -85,9 +85,10 @@ internal sealed record StandingBootWatchObservation(
     /// EXISTS and the prompt rows). A task-owned session stops before any prompt work: no open task
     /// owner is ever admitted, so its prompt fields stay unknown.
     /// </summary>
+    /// <param name="bootReplies">The boot predicate's reads (CARD-1729 Phase 9: the caller's context).</param>
     /// <param name="watchedSequence">The armed watch's prompt sequence (<c>BootPromptSequence</c>).</param>
     internal static async Task<StandingBootWatchObservation> ReadAsync(
-        AppDbContext db, AgentSession session, IReadOnlyList<StandingBootOwner> owners,
+        IBootReplyStore bootReplies, AgentSession session, IReadOnlyList<StandingBootOwner> owners,
         StandingBootTaskOwner taskOwner, long? watchedSequence,
         int bootWaitMinutes, int modelWaitMinutes, DateTime now, CancellationToken ct)
     {
@@ -96,10 +97,10 @@ internal sealed record StandingBootWatchObservation(
             return observation;
 
         var clock = BootReplyWatch.LaunchClock(session);
-        if (await BootReplyWatch.HasModelReplySinceAsync(new BootReplyStore(db), session.Id, clock, ct))
+        if (await BootReplyWatch.HasModelReplySinceAsync(bootReplies, session.Id, clock, ct))
             return observation with { ReplyObserved = true };
 
-        var turn = await BootReplyWatch.LoadPromptTurnAsync(new BootReplyStore(db), session.Id, clock, ct);
+        var turn = await BootReplyWatch.LoadPromptTurnAsync(bootReplies, session.Id, clock, ct);
         return observation with
         {
             ReplyObserved = false,

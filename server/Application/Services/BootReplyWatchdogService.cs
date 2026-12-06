@@ -255,7 +255,7 @@ public sealed class BootReplyWatchdogService
     {
         var modelWait = _delegation.ModelWaitDeadlineMinutes;
         var observation = await StandingBootWatchObservation.ReadAsync(
-            db, session, owners, taskOwner, session.BootPromptSequence, deadlineMinutes, modelWait, now, ct);
+            new BootReplyStore(db), session, owners, taskOwner, session.BootPromptSequence, deadlineMinutes, modelWait, now, ct);
         var decision = StandingBootWatchPolicy.Decide(observation);
         if (decision.Stage == StandingBootWatchPolicy.Stage.None || decision.Facts is not { } facts
             || observation.OwnerAgentId is not Guid agentId)
