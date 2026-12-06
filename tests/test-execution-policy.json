@@ -1137,6 +1137,7 @@
           "class": "C2126EvidenceRetentionTests",
           "methods": [
             "Adjacent_evidence_parent_is_outside_scope",
+            "Debug_evidence_sweep_removes_only_the_old_registered_unheld_task",
             "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
             "Evidence_retention_checks_each_safety_boundary",
             "Expired_process_scan_keeps_the_registered_candidate",

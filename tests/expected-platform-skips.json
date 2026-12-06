@@ -264,6 +264,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Debug_evidence_sweep_removes_only_the_old_registered_unheld_task",
+      "reasonPrefix": "CARD-2269 uses native no-follow inventory, a fixture symlink and independent flock handles"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Evidence_retention_checks_each_safety_boundary",
       "reasonPrefix": "CARD-2126 uses native Linux no-follow deletion in private fixtures"
     },

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C1677TempSweepTests;
@@ -13,6 +14,178 @@ namespace Antiphon.SessionRunner.Tests;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class C2126EvidenceRetentionTests
 {
+    [Test]
+    [Timeout(10_000)]
+    [NativeLinuxOnly("CARD-2269 uses native no-follow inventory, a fixture symlink and independent flock handles")]
+    public async Task Debug_evidence_sweep_removes_only_the_old_registered_unheld_task(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var root = Directory.CreateDirectory(Path.Combine(scratch.Root, "debug-evidence")).FullName;
+        var leases = Directory.CreateDirectory(Path.Combine(scratch.Root, ".antiphon-debug-evidence-locks"),
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        var old = TimeSpan.FromDays(10);
+        const string content = "fixture evidence";
+        const string family = "debug-task-evidence";
+        const string marker = ".antiphon-debug-evidence-owner";
+        string Leaf(Guid id) => "task-" + id.ToString("N")[..8];
+        string CreateEntry(string parent, string leaf, TimeSpan age, Guid? id = null)
+        {
+            var path = Directory.CreateDirectory(Path.Combine(parent, leaf)).FullName;
+            File.WriteAllText(Path.Combine(path, "report.log"), content);
+            if (id is { } owner)
+            {
+                var identity = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path).Identity;
+                // Wire recipe for the absent producer. Bind to the managed producer when it lands.
+                File.WriteAllText(Path.Combine(path, marker), JsonSerializer.Serialize(new
+                {
+                    version = 1, taskId = owner, identity,
+                }, PhoneHomeFraming.Json));
+                new FileStream(Path.Combine(leases, leaf), new FileStreamOptions
+                {
+                    Access = FileAccess.Write, Mode = FileMode.OpenOrCreate,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                }).Dispose();
+            }
+            scratch.Age(path, age);
+            return path;
+        }
+
+        var eligible = Guid.Parse("22690001-0000-4000-8000-000000000001");
+        var held = Guid.Parse("22690002-0000-4000-8000-000000000002");
+        var young = Guid.Parse("22690003-0000-4000-8000-000000000003");
+        var legacy = Guid.Parse("22690004-0000-4000-8000-000000000004");
+        var linked = Guid.Parse("22690005-0000-4000-8000-000000000005");
+        var unresolved = Guid.Parse("22690006-0000-4000-8000-000000000006");
+        var eligiblePath = CreateEntry(root, Leaf(eligible), old, eligible);
+        var heldPath = CreateEntry(root, Leaf(held), old, held);
+        var youngPath = CreateEntry(root, Leaf(young), TimeSpan.FromDays(2), young);
+        var legacyPath = CreateEntry(root, Leaf(legacy), old);
+        var unknownPath = CreateEntry(root, "task-unrecoverable", old);
+        var unresolvedPath = CreateEntry(root, Leaf(unresolved), old, unresolved);
+        var adjacent = Directory.CreateDirectory(Path.Combine(scratch.Root, "debug-evidence-extra")).FullName;
+        var adjacentPath = CreateEntry(adjacent, Leaf(eligible), old, eligible);
+        var linkTarget = CreateEntry(scratch.Root, "link-target", old, linked);
+        var linkPath = Path.Combine(root, Leaf(linked));
+        Directory.CreateSymbolicLink(linkPath, linkTarget);
+        var fixtureBytes = new FileInfo(Path.Combine(eligiblePath, marker)).Length
+            + new FileInfo(Path.Combine(eligiblePath, "report.log")).Length;
+        var owners = new[] { eligible, held, young, legacy, linked };
+        var grants = owners.ToDictionary(id => id, _ => Guid.NewGuid());
+        var runId = Guid.NewGuid();
+        PhoneHomeTempSweepRequest DebugRequest(bool execute)
+        {
+            // Master ignores the additive member. Deserialize through the production wire reader.
+            var evidence = JsonSerializer.SerializeToElement(new
+            {
+                owners = Array.Empty<Guid>(), receiptAgeHours = 168, exemptions = Array.Empty<string>(),
+                debug = new { ageDays = 3, owners },
+            }, PhoneHomeFraming.Json).Deserialize<EvidenceRetentionRequest>(PhoneHomeFraming.Json)!;
+            return Request(execute) with
+            {
+                Evidence = evidence,
+                Execution = execute ? new(runId, grants) : null,
+            };
+        }
+
+        var journalRoot = Path.Combine(scratch.Root, "dispositions");
+        var receipts = new List<TempSweepDisposition>();
+        var journal = new RunnerTempSweepDispositionJournal(journalRoot, (receipt, _) =>
+        {
+            receipts.Add(receipt);
+            return Task.CompletedTask;
+        });
+        var lateHold = false;
+        var checks = 0;
+        var leasePath = Path.Combine(leases, Leaf(eligible));
+        var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
+            TempSweepNative.LstatUid, TempSweepNative.EffectiveUid(), scratch.Clock, new TempSweepLimits(), _ => false,
+            Path.Combine(scratch.Root, "worktrees-retiring"))
+        {
+            OwnerIsTerminal = (id, _) => Task.FromResult(id != held && owners.Contains(id)),
+            CheckExecutionAsync = (check, _) =>
+            {
+                if (check.Owner != eligible)
+                    return Task.FromResult(new TempSweepAuthorityStatus(true, check.Owner != held));
+                checks++;
+                // An independently opened handle contends on the exact control inode during authority.
+                using var writer = OpenFixtureLease(leasePath);
+                var acquired = Flock(writer, 1 | 4);
+                var error = Marshal.GetLastPInvokeError();
+                acquired.ShouldBe(-1, "the sweep must already own the exclusive lease at final authority");
+                error.ShouldBe(11);
+                return Task.FromResult(new TempSweepAuthorityStatus(true, !lateHold));
+            },
+            Dispositions = journal,
+        };
+
+        var preview = await sweep.SweepAsync(DebugRequest(execute: false), ct);
+        var planned = preview.Candidates.Where(row => row.Verdict == TempSweepCodes.WouldRemove).ToArray();
+        planned.Length.ShouldBe(1, "the old registered Debug directory must be discovered by the dry-run allowlist");
+        var candidate = planned[0];
+        (candidate.Root, candidate.Name, candidate.Family).ShouldBe((root, Leaf(eligible), family));
+        candidate.NewestWriteUtc.ShouldBe(Now.UtcDateTime - old);
+        candidate.Bytes.ShouldBe(fixtureBytes);
+        foreach (var name in new[] { Leaf(held), Leaf(young), Leaf(legacy), Leaf(linked), Leaf(unresolved), "task-unrecoverable" })
+        {
+            var row = Single(preview, name);
+            (row.Root, row.Verdict).ShouldBe((root, TempSweepCodes.Kept));
+            row.Reason.ShouldNotBeNullOrWhiteSpace();
+        }
+        File.ReadAllText(Path.Combine(eligiblePath, "report.log")).ShouldBe(content);
+
+        var execute = DebugRequest(execute: true);
+        using (var writer = OpenFixtureLease(leasePath))
+        {
+            Flock(writer, 1 | 4).ShouldBe(0);
+            var busy = await sweep.SweepAsync(execute, ct);
+            Single(busy, Leaf(eligible)).Verdict.ShouldBe(TempSweepCodes.Kept);
+            busy.Removed.ShouldBe(0);
+            File.ReadAllText(Path.Combine(eligiblePath, "report.log")).ShouldBe(content);
+        }
+
+        lateHold = true;
+        var revoked = await sweep.SweepAsync(execute with { RequestId = Guid.NewGuid() }, ct);
+        checks.ShouldBeGreaterThan(0, "the final authority for the matching owner was consulted");
+        Single(revoked, Leaf(eligible)).Verdict.ShouldBe(TempSweepCodes.Kept);
+        revoked.Removed.ShouldBe(0);
+        File.ReadAllText(Path.Combine(eligiblePath, "report.log")).ShouldBe(content);
+        File.Exists(Path.Combine(eligiblePath, marker)).ShouldBeTrue();
+
+        lateHold = false;
+        var batchId = Guid.NewGuid();
+        var removed = await sweep.SweepAsync(execute with { RequestId = batchId }, ct);
+        var deletion = removed.Candidates.Where(row => row.Verdict == TempSweepCodes.Removed).ShouldHaveSingleItem();
+        (deletion.Root, deletion.Name, deletion.Bytes).ShouldBe((root, Leaf(eligible), fixtureBytes));
+        (removed.Removed, removed.RemovedBytes).ShouldBe((1, fixtureBytes));
+        Directory.Exists(eligiblePath).ShouldBeFalse();
+        foreach (var path in new[] { heldPath, youngPath, legacyPath, adjacentPath, linkTarget, unresolvedPath, unknownPath })
+            File.ReadAllText(Path.Combine(path, "report.log")).ShouldBe(content);
+        new DirectoryInfo(linkPath).LinkTarget.ShouldBe(linkTarget);
+        File.Exists(leasePath).ShouldBeTrue();
+        await journal.ReconcileAsync(ct);
+        await journal.ReconcileAsync(ct);
+        var receipt = receipts.Where(record => record.Outcome == TempSweepCodes.Removed).ShouldHaveSingleItem();
+        (receipt.RunId, receipt.BatchId, receipt.Path, receipt.Family, receipt.Bytes)
+            .ShouldBe((runId, batchId, eligiblePath, family, fixtureBytes));
+        receipt.Id.ShouldNotBe(Guid.Empty);
+    }
+
+    private static SafeFileHandle OpenFixtureLease(string path)
+    {
+        // O_RDWR | O_NOFOLLOW | O_CLOEXEC. Each open creates a separate Linux open-file description.
+        var handle = new SafeFileHandle((IntPtr)OpenLease(path, 2 | 0x20000 | 0x80000), ownsHandle: true);
+        if (!handle.IsInvalid)
+            return handle;
+        handle.Dispose();
+        throw new IOException("Cannot open the fixture custody lease.");
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenLease(string path, int flags);
+
+    [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
+    private static extern int Flock(SafeFileHandle handle, int operation);
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
