@@ -201,8 +201,8 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/RunnerWorktreeRetentionService.cs` | open |
 | `server/Application/Services/ScheduledDelegates.cs` | open |
 | `server/Application/Services/SessionContextUsage.cs` | open |
-| `server/Application/Services/SessionDeliveryProfile.cs` | open |
-| `server/Application/Services/SessionHealthService.cs` | open |
+| `server/Application/Services/SessionDeliveryProfile.cs` | claimed: bottom z03 |
+| `server/Application/Services/SessionHealthService.cs` | claimed: bottom z03 |
 | `server/Application/Services/SessionMessageQueueService.Abandon.cs` | open |
 | `server/Application/Services/SessionMessageQueueService.CheckPublication.cs` | open |
 | `server/Application/Services/SessionMessageQueueService.CodexPointers.cs` | open |
@@ -212,15 +212,15 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/SessionMessageQueueService.Expectations.cs` | open |
 | `server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs` | open |
 | `server/Application/Services/SessionMessageQueueService.Supervision.cs` | open |
-| `server/Application/Services/SessionOwnerLookup.cs` | open |
-| `server/Application/Services/SessionRunnerCatalogue.cs` | open |
+| `server/Application/Services/SessionOwnerLookup.cs` | claimed: bottom z03 |
+| `server/Application/Services/SessionRunnerCatalogue.cs` | claimed: bottom z03 |
 | `server/Application/Services/SessionStateDeletion.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/SessionTranscriptTraceService.cs` | open |
-| `server/Application/Services/SlashCommandCatalogService.cs` | open |
-| `server/Application/Services/StaleWorkingTranscriptRecovery.cs` | open |
-| `server/Application/Services/StandingBootAttentionProjection.cs` | open |
-| `server/Application/Services/StandingBootWatchObservation.cs` | open |
-| `server/Application/Services/StandingContinuityState.cs` | open |
+| `server/Application/Services/SessionTranscriptTraceService.cs` | claimed: bottom z03 |
+| `server/Application/Services/SlashCommandCatalogService.cs` | claimed: bottom z03 |
+| `server/Application/Services/StaleWorkingTranscriptRecovery.cs` | claimed: bottom z03 |
+| `server/Application/Services/StandingBootAttentionProjection.cs` | claimed: bottom z03 |
+| `server/Application/Services/StandingBootWatchObservation.cs` | claimed: bottom z03 |
+| `server/Application/Services/StandingContinuityState.cs` | claimed: bottom z03 |
 | `server/Application/Services/StandingSessionOwnership.cs` | done: 3043430049 (bottom z02) |
 | `server/Application/Services/StandingSpecialistSeatPolicy.cs` | done: 3043430049 (bottom z02) |
 | `server/Application/Services/SubscriptionUsageMonitorService.cs` | done: 3043430049 (bottom z02) |
