@@ -189,7 +189,7 @@ public partial class ReviewPollingApiTests
                 await service.RefreshAsync(Guid.Parse(id), null, token, fresh: captured);
             });
             pr.ChangedFileReadHeads.Value = null;
-            var completion = worker.ShouldNotBeNull();
+            var completion = worker.Worker.ShouldNotBeNull();
 
             (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(10));
             try
@@ -250,9 +250,9 @@ public partial class ReviewPollingApiTests
             {
                 await consumer.HandleMessageAsync(rejected, new ReviewKafkaEnvelopeSettings(), null, () => committed++, ct);
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            catch (ReviewPoller.RefreshAdmissionClosedException ex)
             {
-                stopped = true;
+                stopped = ex.CancellationToken.IsCancellationRequested;
             }
             committed.ShouldBe(1, "a rejected enqueue must leave its Kafka offset uncommitted");
             stopped.ShouldBeTrue("the rejection must leave the consume loop");

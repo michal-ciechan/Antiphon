@@ -38,7 +38,7 @@ public sealed class ReviewPollerDebounceTests
         {
             refreshed++;
             return Task.CompletedTask;
-        }).ShouldNotBeNull();
+        }).Worker.ShouldNotBeNull();
 
         clock.LastTimer.ShouldBe(TimeSpan.FromDays(7));
         clock.Advance(TimeSpan.FromDays(7));
@@ -77,12 +77,12 @@ public sealed class ReviewPollerDebounceTests
         {
             refreshed++;
             return Task.CompletedTask;
-        }).ShouldNotBeNull();
+        }).Worker.ShouldNotBeNull();
         poller.QueueRefresh(run, "NEW-HEAD", 10, fromEvent: false, _ =>
         {
             duplicateRefreshes++;
             return Task.CompletedTask;
-        }).ShouldBeNull("same-head reconciliation keeps the accepted request and its worker");
+        }).Worker.ShouldBeNull("same-head reconciliation keeps the accepted request and its worker");
 
         var retry = await registered.Task.WaitAsync(SignalTimeout);
         retry.Delay.ShouldBe(TimeSpan.FromSeconds(7));
@@ -116,11 +116,11 @@ public sealed class ReviewPollerDebounceTests
         };
 
         var worker = poller.QueueRefresh(run, "old-head", firstDelay, fromEvent: true,
-            _ => Refresh("old-head")).ShouldNotBeNull();
+            _ => Refresh("old-head")).Worker.ShouldNotBeNull();
         clock.TimerAttempts.ShouldBe(1);
         clock.Advance(TimeSpan.FromSeconds(replacementAfter));
         var deadline = clock.GetUtcNow().AddSeconds(replacementDelay);
-        poller.QueueRefresh(run, "new-head", replacementDelay, fromEvent: true, _ => Refresh("new-head")).ShouldBeNull();
+        poller.QueueRefresh(run, "new-head", replacementDelay, fromEvent: true, _ => Refresh("new-head")).Worker.ShouldBeNull();
         (await replacementTimer.Task.WaitAsync(SignalTimeout)).ShouldBe(TimeSpan.FromSeconds(replacementDelay));
 
         clock.Advance(TimeSpan.FromSeconds(replacementDelay - 1));
@@ -165,7 +165,7 @@ public sealed class ReviewPollerDebounceTests
 
             deadline = clock.GetUtcNow().AddSeconds(replacementSeconds);
             replacementWorkers.Add(poller.QueueRefresh(run, "new-head", replacementSeconds, fromEvent: true,
-                _ => Refresh(replacement)));
+                _ => Refresh(replacement)).Worker);
             // Registration fails after some of the replacement's debounce has already elapsed.
             clock.Advance(TimeSpan.FromSeconds(3));
             clock.FailNextTimer = true;
@@ -177,7 +177,7 @@ public sealed class ReviewPollerDebounceTests
         };
 
         var worker = poller.QueueRefresh(run, "old-head", 8 * 24 * 60 * 60, fromEvent: true,
-            _ => Refresh(0)).ShouldNotBeNull();
+            _ => Refresh(0)).Worker.ShouldNotBeNull();
         if (firstFailedAttempt == 2)
             clock.Advance(TimeSpan.FromDays(7));
 
@@ -230,7 +230,7 @@ public sealed class ReviewPollerDebounceTests
         };
         clock.TimerRegistered = delay => recovered.TrySetResult(delay);
 
-        var worker = poller.QueueRefresh(run, "initial-head", 10, fromEvent: true, _ => Refresh(0)).ShouldNotBeNull();
+        var worker = poller.QueueRefresh(run, "initial-head", 10, fromEvent: true, _ => Refresh(0)).Worker.ShouldNotBeNull();
         (await recovered.Task.WaitAsync(SignalTimeout)).ShouldBe(TimeSpan.FromSeconds(10));
         attempts.Count.ShouldBe(4);
         for (var i = 1; i < attempts.Count; i++)
@@ -261,8 +261,8 @@ public sealed class ReviewPollerDebounceTests
         using var poller = CreatePoller(clock);
         var run = Guid.NewGuid();
         var refreshed = 0;
-        var worker = poller.QueueRefresh(run, "old-head", 10, fromEvent: true, Refresh).ShouldNotBeNull();
-        poller.QueueRefresh(run, "new-head", 20, fromEvent: true, Refresh).ShouldBeNull();
+        var worker = poller.QueueRefresh(run, "old-head", 10, fromEvent: true, Refresh).Worker.ShouldNotBeNull();
+        poller.QueueRefresh(run, "new-head", 20, fromEvent: true, Refresh).Worker.ShouldBeNull();
         poller.HasDebouncedRefresh(run).ShouldBeTrue();
 
         if (stop)
@@ -275,7 +275,9 @@ public sealed class ReviewPollerDebounceTests
         refreshed.ShouldBe(0);
         clock.TimerFires.ShouldBe(0);
         poller.HasDebouncedRefresh(run).ShouldBeFalse();
-        poller.QueueRefresh(run, "after-shutdown", 10, fromEvent: true, Refresh).ShouldBeNull();
+        var rejected = poller.QueueRefresh(run, "after-shutdown", 10, fromEvent: true, Refresh);
+        rejected.Admission.ShouldBe(ReviewPoller.RefreshAdmission.Closed);
+        rejected.Worker.ShouldBeNull();
 
         Task Refresh(CancellationToken _)
         {
@@ -300,10 +302,10 @@ public sealed class ReviewPollerDebounceTests
                 Interlocked.Increment(ref refreshed);
                 return Task.CompletedTask;
             });
-            admission.TrySetResult(replacement);
+            admission.TrySetResult(replacement.Worker);
             await finish.Task.WaitAsync(token);
             throw new InvalidOperationException("Test refresh failed after admitting the replacement.");
-        }).ShouldNotBeNull();
+        }).Worker.ShouldNotBeNull();
 
         clock.Advance(TimeSpan.FromSeconds(10));
         try
@@ -331,7 +333,7 @@ public sealed class ReviewPollerDebounceTests
         var run = Guid.NewGuid();
         var refreshed = 0;
         var worker = poller.QueueRefresh(run, "new-head", 10, fromEvent: true, _ =>
-            throw new InvalidOperationException("Test refresh failed.")).ShouldNotBeNull();
+            throw new InvalidOperationException("Test refresh failed.")).Worker.ShouldNotBeNull();
 
         clock.Advance(TimeSpan.FromSeconds(10));
         await worker.WaitAsync(SignalTimeout);
@@ -341,7 +343,7 @@ public sealed class ReviewPollerDebounceTests
         {
             refreshed++;
             return Task.CompletedTask;
-        }).ShouldNotBeNull();
+        }).Worker.ShouldNotBeNull();
         clock.Advance(TimeSpan.FromSeconds(10));
         await retry.WaitAsync(SignalTimeout);
 

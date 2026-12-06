@@ -43,6 +43,11 @@ public sealed class ReviewKafkaTriggerConsumer(
             {
                 await ConsumeAsync(kafka, stoppingToken);
             }
+            catch (ReviewPoller.RefreshAdmissionClosedException)
+            {
+                // The poller has stopped accepting work. Kafka can redeliver the uncommitted message after restart.
+                break;
+            }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;

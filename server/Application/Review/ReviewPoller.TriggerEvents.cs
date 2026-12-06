@@ -17,6 +17,11 @@ public sealed partial class ReviewPoller
     private readonly Dictionary<Guid, RefreshWorker> _refreshWorkers = [];
     private readonly CancellationTokenSource _refreshLifetime = new();
 
+    internal enum RefreshAdmission { Accepted, Closed }
+
+    internal sealed class RefreshAdmissionClosedException(CancellationToken token)
+        : OperationCanceledException("Review debounce admission is closed.", token);
+
     private sealed record PendingRefresh(DateTimeOffset Due, string Head, Func<CancellationToken, Task> Refresh);
 
     private sealed class RefreshWorker
@@ -199,7 +204,7 @@ public sealed partial class ReviewPoller
                 return false;
 
             await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
-            _ = QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
+            var queued = QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
             {
                 var gate = state.GateForIdentity(route.RepositoryId);
                 await gate.WaitAsync(token);
@@ -212,6 +217,8 @@ public sealed partial class ReviewPoller
                     gate.Release();
                 }
             });
+            if (queued.Admission == RefreshAdmission.Closed)
+                throw new RefreshAdmissionClosedException(_refreshLifetime.Token);
             return true;
         }
     }
@@ -322,7 +329,7 @@ public sealed partial class ReviewPoller
             {
                 if (!fromEvent)
                     ObserveChange(tally, number, pr);
-                _ = QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
+                var queued = QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
                 {
                     var repository = pr.Repository;
                     if (repository is null)
@@ -346,6 +353,8 @@ public sealed partial class ReviewPoller
                         gate.Release();
                     }
                 });
+                if (queued.Admission == RefreshAdmission.Closed)
+                    throw new RefreshAdmissionClosedException(_refreshLifetime.Token);
                 return Task.CompletedTask;
             }
         }
@@ -370,31 +379,33 @@ public sealed partial class ReviewPoller
     // Timer expires     | No active timer      | Re-read due, claim if ready | No active timer
     // Registration fails| No registration      | Log, wait for retry or wake | No registration
     // Stop or dispose   | Close admission      | Cancel and release owner    | Cancel and discard queued work on exit
+    // Closed admission  | Reject               | Reject                      | Reject
     // Same-head retry   | Start owner          | Keep pending deadline       | Queue if no pending request for that head
     //
     // Admission and claiming a due request share the gate. Claiming clears Pending while
     // retaining the owner through the callback, so admission during a refresh queues the
     // next request without starting a competing worker.
-    internal Task? QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
+    internal (RefreshAdmission Admission, Task? Worker) QueueRefresh(
+        Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
     {
         RefreshWorker worker;
         lock (_debounceGate)
         {
             if (_refreshLifetime.IsCancellationRequested)
-                return null;
+                return (RefreshAdmission.Closed, null);
 
             var existing = _refreshWorkers.GetValueOrDefault(id);
             if (!fromEvent && existing?.Pending is { } previous && SameHead(previous.Head, head))
-                return null;
+                return (RefreshAdmission.Accepted, null);
 
             worker = existing ?? new RefreshWorker();
             worker.Pending = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
             worker.Wake.TrySetResult();
             if (existing is not null)
-                return null;
+                return (RefreshAdmission.Accepted, null);
             _refreshWorkers.Add(id, worker);
         }
-        return RunPendingRefreshAsync(id, worker, _refreshLifetime.Token);
+        return (RefreshAdmission.Accepted, RunPendingRefreshAsync(id, worker, _refreshLifetime.Token));
     }
 
     private async Task RunPendingRefreshAsync(Guid id, RefreshWorker worker, CancellationToken ct)

@@ -230,6 +230,11 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             health.Count(action, true);
             return true;
         }
+        catch (ReviewPoller.RefreshAdmissionClosedException)
+        {
+            _seen.TryRemove(action.DedupeKey, out _);
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The polling fallback reconciles; a failed hint is counted, not retried here.
