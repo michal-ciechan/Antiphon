@@ -1,4 +1,5 @@
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Agents.Pty;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -14,10 +15,36 @@ public class ClaudeDialogInputGuardTests
     private static readonly string ArmDraft = Clear.Replace("❯ ", "❯ " + RemoteControl, StringComparison.Ordinal);
 
     [Test, Timeout(10_000)]
-    public async Task C2292_ConditionalInputFenceRefusesEarlierWrite()
+    [Arguments("no-handoff")]
+    [Arguments("busy-writer")]
+    [Arguments("operator-erase")]
+    [Arguments("unrelated-input")]
+    [Arguments("enter-receipt")]
+    [Arguments("enter-floor-unready")]
+    [Arguments("later-page-receipt")]
+    [Arguments("replacement")]
+    [Arguments("readoption")]
+    public async Task C2292_ConditionalInputFenceRefusesEarlierWrite(string transition)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var ct = deadline.Token;
+        switch (transition)
+        {
+            case "no-handoff": await AssertNoHandoffAsync(ct); break;
+            case "busy-writer": await AssertBusyFenceAsync(ct); break;
+            case "operator-erase": await AssertOperatorInputAsync(ComposerInputProbe.KillLine, ct); break;
+            case "unrelated-input": await AssertOperatorInputAsync("unrelated", ct); break;
+            case "enter-receipt": await AssertArmEnterAsync(transition, ct); break;
+            case "enter-floor-unready": await AssertArmEnterAsync(transition, ct); break;
+            case "later-page-receipt": await AssertArmEnterAsync(transition, ct); break;
+            case "replacement": await AssertReplacementRefusesOldCustodyAsync(adopted: false, ct); break;
+            case "readoption": await AssertReplacementRefusesOldCustodyAsync(adopted: true, ct); break;
+            default: throw new ArgumentOutOfRangeException(nameof(transition), transition, null);
+        }
+    }
+
+    private static async Task AssertNoHandoffAsync(CancellationToken ct)
+    {
         await using var f = new Fixture();
         f.Session.AttachTailerForTest(new Tailer(f.Id));
         var (fence, delayed) = await CreateArmAsync(f, ct);
@@ -60,10 +87,6 @@ public class ClaudeDialogInputGuardTests
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome
             .ShouldNotBe(ConditionalInputFenceOutcomes.Clear, "later input invalidates the clear proof");
 
-        await AssertBusyFenceAsync(ct);
-        await AssertBufferedArmAsync(submit: false, ct);
-        await AssertBufferedArmAsync(submit: true, ct);
-        await AssertReplacementRefusesOldCustodyAsync(ct);
     }
 
     private static async Task<(RunnerConditionalInputFenceRequest Fence, RunnerConditionalInputRequest Body)>
@@ -113,42 +136,70 @@ public class ClaudeDialogInputGuardTests
         f.Child.Inputs.ShouldBeEmpty();
     }
 
-    private static async Task AssertBufferedArmAsync(bool submit, CancellationToken ct)
+    private static async Task AssertOperatorInputAsync(string input, CancellationToken ct)
+    {
+        await using var f = new Fixture();
+        f.Session.AttachTailerForTest(new Tailer(f.Id));
+        var (fence, body) = await CreateArmAsync(f, ct);
+        (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        var held = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        held.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        held.Reason.ShouldBe("arm-consumption-unproven");
+        f.Session.RenderDialogScreenForTest(ArmDraft);
+        var observed = await f.Runtime.GetSnapshotAsync(f.Id, ct);
+        await f.Runtime.SendInputAsync(f.Id, input, ct);
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        f.Session.RenderDialogScreenForTest(Clear);
+        f.Child.Inputs.ShouldBe([RemoteControl, input]);
+        if (input != ComposerInputProbe.KillLine)
+        {
+            (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("input-history-unknown");
+            f.Clock.Now += TimeSpan.FromMilliseconds(500);
+            (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("input-history-unknown");
+            return;
+        }
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("composer-settling");
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        var clear = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        clear.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
+        clear.FenceInputRevision.ShouldBe(observed.Dialog!.InputRevision);
+        clear.InputRevision.ShouldBe(observed.Dialog.InputRevision + 1);
+    }
+
+    private static async Task AssertArmEnterAsync(string transition, CancellationToken ct)
     {
         await using var f = new Fixture();
         var tailer = new Tailer(f.Id);
         f.Session.AttachTailerForTest(tailer);
         var (fence, body) = await CreateArmAsync(f, ct);
         (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-        if (submit)
+        tailer.AppendPrompt("<command-name>/remote-control</command-name>");
+        f.Session.RenderDialogScreenForTest(ArmDraft);
+        var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
+        if (transition == "enter-floor-unready")
         {
-            tailer.AppendPrompt("<command-name>/remote-control</command-name>");
-            f.Session.RenderDialogScreenForTest(ArmDraft);
-            var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
-            (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-            f.Session.RenderDialogScreenForTest(Clear);
-            tailer.AppendPrompt(RemoteControl);
+            tailer.SetReadiness("Behind");
+            (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome
+                .ShouldBe(ConditionalInputOutcomes.ObservationUnknown, "Enter needs a current bound floor");
+            f.Child.Inputs.ShouldBe([RemoteControl]);
+            (await f.Runtime.GetSnapshotAsync(f.Id, ct)).Dialog!.InputRevision.ShouldBe(enter.ExpectedInputRevision!.Value);
+            tailer.SetReadiness("Ready");
         }
-        var held = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
-        held.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
-        held.Reason.ShouldBe("arm-consumption-unproven");
+        (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        f.Session.RenderDialogScreenForTest(Clear);
+        tailer.AppendPrompt(RemoteControl, transition == "later-page-receipt" ? TranscriptPage.MaxRows : 1);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
         f.Clock.Now += TimeSpan.FromMilliseconds(500);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
-        if (submit)
-            tailer.AppendPrompt("<command-name>/remote-control</command-name>");
-        else
-        {
-            f.Session.RenderDialogScreenForTest(ArmDraft);
-            await f.Runtime.GetSnapshotAsync(f.Id, ct);
-            f.Session.RenderDialogScreenForTest(Clear);
-        }
+        tailer.AppendPrompt("<command-name>/remote-control</command-name>");
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("composer-settling");
         f.Clock.Now += TimeSpan.FromMilliseconds(500);
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
-        f.Child.Inputs.ShouldBe(submit ? [RemoteControl, "\r"] : [RemoteControl]);
+        f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
     }
 
-    private static async Task AssertReplacementRefusesOldCustodyAsync(CancellationToken ct)
+    private static async Task AssertReplacementRefusesOldCustodyAsync(bool adopted, CancellationToken ct)
     {
         await using var f = new Fixture();
         f.Session.AttachTailerForTest(new Tailer(f.Id));
@@ -156,7 +207,7 @@ public class ClaudeDialogInputGuardTests
         var replacementChild = new Child();
         var replacement = new SessionRunnerRuntime.RunnerSession(f.Id,
             f.Settings, new SessionRunnerEventHub(), NullLogger.Instance);
-        replacement.BindDialogChildForTest(replacementChild, f.Generation, Clear);
+        replacement.BindDialogChildForTest(replacementChild, f.Generation, Clear, adopted);
         replacement.AttachTailerForTest(new Tailer(f.Id));
         f.Runtime.ReplaceTrackedSessionForTest(f.Session, replacement);
         await f.Session.DisposeAsync();
@@ -166,7 +217,22 @@ public class ClaudeDialogInputGuardTests
         (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Stale);
         (await f.Runtime.SendConditionalInputAsync(f.Id, body with { RequireClaudeDialogClear = false }, ct))
             .Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
+        var untagged = body with { AutomaticArm = null, RequireClaudeDialogClear = false };
+        (await f.Runtime.SendConditionalInputAsync(f.Id, untagged, ct)).Outcome
+            .ShouldBe(ConditionalInputOutcomes.StaleObservation, "explicit epoch survives replacement even for untagged input");
         replacementChild.Inputs.ShouldBeEmpty();
+        if (adopted)
+        {
+            var freshArm = body with { ExpectedRuntimeEpoch = current.Dialog.RuntimeEpoch };
+            (await f.Runtime.SendConditionalInputAsync(f.Id, freshArm, ct)).Outcome
+                .ShouldBe(ConditionalInputOutcomes.ObservationUnknown);
+            replacementChild.Inputs.ShouldBeEmpty();
+        }
+        var legacy = untagged with { Input = "legacy", ExpectedRuntimeEpoch = null, ExpectedInputRevision = null };
+        (await f.Runtime.SendConditionalInputAsync(f.Id, legacy, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        (await f.Runtime.SendConditionalInputAsync(f.Id, untagged with
+        { ExpectedRuntimeEpoch = current.Dialog.RuntimeEpoch }, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
+        replacementChild.Inputs.ShouldBe(["legacy"]);
     }
 
     [Test]
@@ -542,12 +608,15 @@ public class ClaudeDialogInputGuardTests
         public string? UnboundReason => null;
         public void Prompt(string text) =>
             _snapshot = _snapshot with { Entries = [CreatePrompt(1, text)], LastSequence = 1 };
-        public void AppendPrompt(string text)
+        public void SetReadiness(string status) =>
+            _snapshot = _snapshot with { Readiness = _snapshot.Readiness! with { Status = status } };
+        public void AppendPrompt(string text, int count = 1)
         {
             var sequence = _snapshot.LastSequence + 1;
             _snapshot = _snapshot with
             {
-                Entries = [.. _snapshot.Entries, CreatePrompt(sequence, text)], LastSequence = sequence
+                Entries = [.. _snapshot.Entries, .. Enumerable.Range(0, count).Select(offset => CreatePrompt(sequence + offset, text))],
+                LastSequence = _snapshot.LastSequence + count
             };
         }
         private RunnerTranscriptEvent CreatePrompt(long sequence, string text) =>

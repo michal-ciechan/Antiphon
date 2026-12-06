@@ -76,6 +76,21 @@ For all three paths require known input history and two settled, readable empty 
 
 An old runner, absent or changed process epoch, legacy stamped row without a V1 binding, unsupported backend, lost reply or unreadable evidence leaves the stamped arm Pending and active. Keep ordinary rows intact and unattempted. Ambiguous body/Enter results enter the same recovery path and cannot close the slot on the transport outcome alone. Record one Warning `RemoteControlArmUnconfirmed` incident per arm ID and generation via the existing incident recorder and its alert delivery. Project the durable hold reason through existing queue withhold fields and `PendingNotesAged` Attention when its configured threshold elapses. Operators see the affected session, arm ID and reason. For unsupported evidence name the needed runner feature and the normal Stop/resume path if the original binding cannot prove safety. Continue on ordinary flush wakes and include typed active stamped arms of either origin in the existing `QueueAttention` stranded-watchdog candidate queries. Reuse their round of DB reads and defer when the queue lock is busy. This lets a previously held arm progress after new proof arrives on a quiet session with the watchdog enabled. If the watchdog is disabled, an explicit queue flush or another existing wake can bring new evidence. Release only on a valid clear result or authoritative generation end, with no automatic timeout, replay, kill or seat release.
 
+#### S1Runner input custody transitions
+
+The launch gate and screen monitor serialize the live object's epoch, input revision, draft observation and transcript evidence. A tracked arm carries the latest revision accounted for by its tag, fence or a qualifying clear input. Any other input advances the session revision and leaves the arm's accounted revision behind.
+
+| Transition | Epoch and revision | Last observed draft owner | Transcript floor and cursor |
+|---|---|---|---|
+| Conditional admission | Both custody fields must match when either is supplied or when a guard, tag or fence requires them. With both fields absent, an unguarded untagged write on an unfenced session keeps legacy admission. Backend handoff uses checked revision arithmetic. | Preserve the current observation until a write changes custody. | Preserve existing evidence. |
+| Arm body, then rendered draft | Record the body revision and prior output sequence at handoff. Observe the exact draft on later output under the same accounted revision and native binding. | None becomes arm on positive observation. | No Enter floor or cursor. |
+| Operator clear | Attribute an untagged raw Ctrl+U only while the same observed arm draft is still present on the accounted revision and bound transcript. Record the erase revision and prior output sequence, and discard any earlier settle sample. Require later readable empty output before starting the settle interval. Any unrelated input leaves the arm held. | Arm becomes operator during the erase. Readable empty output supplies the clear sample. | No Enter floor or cursor. |
+| Enter handoff | Require the tagged body revision, exact observed draft and a valid native floor immediately before backend I/O. An unready floor refuses Enter and leaves the body revision available for retry or operator clear. | Arm remains the last positively observed owner until consumption qualifies. | Pin the floor and initialize the cursor to it. Read one bounded page per attempt under the same binding. Advance only through validated rows and retain a matched native command as evidence for later settle samples. |
+| Fence and repeated reads | Advance once and account for the fence revision. Return the original fence revision plus the current accounted revision after the consumption and settle checks. | Preserve the arm or operator evidence across reads. | Retain the floor and cursor across reads. A binding change holds. |
+| Replacement or re-adoption | A replacement starts with a fresh epoch. Re-adoption has unknown input history. Old supplied custody refuses even when generation, output sequence and revision are reused. | None on the replacement. | No inherited floor, cursor or receipt. |
+
+`ClaudeDialogInputGuardTests.C2292_ConditionalInputFenceRefusesEarlierWrite` exercises no handoff, a busy writer, operator erase, unrelated input, native receipt, unavailable Enter floor, later-page receipt, replacement and re-adoption. The seam exercises the shared runner path for all supported PTY hosts and changes no OS-specific backend selection or startup branch.
+
 ### Standing launch and prompt claim
 
 Add `StandingSessionLaunchClaims` with UUID `Id`, `AgentId`, nullable `SourceSessionId`/`SourceStartedAt`, `SessionId`/`AcceptedStartedAt`, `Intent` and `Phase`. Enforce unique `(SessionId, AcceptedStartedAt)` and a partial unique index on `AgentId` restricted to Reserved, StoppingSource, Starting and CleaningUp. BootComplete, Withdrawn and closed failure stop owning admission while their input state remains independently recoverable. Store the agent configuration revision, runner/target IDs, both old/new bundle and file stamps, a non-secret recipe projection and whether ephemeral overrides were supplied. Store nullable stable `PromptId` (unique when present), full normalized `PromptBody`, `InputState` and nullable `ConfirmedTranscriptSequence`. Allocate a second deterministic queue ID for a policy note. Use `timestamptz` with `SessionGeneration` normalization. Tie claim lifetime to the session and existing retention. Keep the accepted body until its debt is resolved. Once materialized, the queue row owns attempt evidence and the claim owns acceptance, correlation and final disposition.
@@ -270,34 +285,31 @@ S1 now changes the runner wire contract. The direct runner and server witnesses 
 
 ### Checkpoints
 
-Lanes are portable runner in-process and portable server integration with fixture PostgreSQL, plus portable persistence and browserless client checks in S2. The live `GET /api/runner-defaults` and `GET /api/session-runners` readback confirmed revision 2 and eligible Linux and Windows placement. Re-read before dispatch and use default placement without `--runner` or `--platform`. Use this one closed table grouped by slice. CP-1 records the six-case TestDesign red scope. CP-2R and CP-2 are the Code green rows for S1. S2 red additionally runs the seven landed S1 arguments from the same method. Require the named red assertions and verify the fresh TRX argument IDs and counts.
+The executable runner row is portable and in-process. The earlier live `GET /api/runner-defaults` and `GET /api/session-runners` readback confirmed revision 2 and eligible Linux and Windows placement. Re-read before dispatch and use default placement without `--runner` or `--platform`. Verify the selected method, argument IDs and counts in fresh TRX.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1Red | `tests/Antiphon.Tests -> bin-c2292-arm-red/` | portable-arm-red | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` | V-01–V-06 red | 6 executed, 6 expected assertion failures, 0 skipped | 6 | 13 | true |
-| CP-2R | S1Runner | `tests/Antiphon.SessionRunner.Tests -> bin-c2292-arm-fence/` | portable-runner-fence | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/C2292_ConditionalInputFenceRefusesEarlierWrite` | G-8 runner gate and G-24 | 1 passed, 0 skipped | 1 | 6 | true |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2292-arm/` | portable-arm-green | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` | V-01–V-06 and V-29, R-S1-1–R-S1-4 | 7 passed, 0 skipped | 7 | 7 | true |
-| CP-3 | S2Red | `tests/Antiphon.Tests -> bin-c2292-claim-red/` | portable-claim-red | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` | V-11 | 8 executed, 7 passed, 1 expected assertion failure | 8 | 7 | true |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2292-claim/` | portable-claim-green | `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/*` | V-01–V-29 | 29 passed, 0 skipped | 29 | 8 | true |
-| CP-5 | S2 | `tests/Antiphon.Migrations.Tests -> bin-c2292-migration/` | portable-claim-migration | `/*/Antiphon.Migrations.Tests/StandingStartClaimMigrationTests/*` | R-1 | 1 passed, 0 skipped | 1 | 8 | true |
-| CP-6 | S2 | n/a | portable-policy-client | `scripts/antiphon test-client AgentBundleAttachments.test.tsx` | R-2 | typecheck/lint and 11 tests passed in one file | n/a | 4 | true |
+| CP-2R | S1Runner | `tests/Antiphon.SessionRunner.Tests -> bin-c2292-arm-fence/` | portable-runner-fence | `/*/Antiphon.SessionRunner.Tests/ClaudeDialogInputGuardTests/C2292_ConditionalInputFenceRefusesEarlierWrite` | G-8 runner gate and G-24 | 9 passed, 0 skipped | 9 | 6 | true |
 
-Each TUnit row has one isolated build and one exact method or class. Source inspection found no suffix collisions for the S1 classes or selected methods. CP-1's six IDs belong to the historical red source, so running its method at a later tip changes the roster. If a union becomes necessary, use `(NameA*)|(NameB*)` and escape each pipe as `\|` in the Markdown table. Confirm the roster in the fresh TRX. CP-6 is a command row with its own slot grant, the canonical isolated worktree client typecheck/lint and one exact Vitest file. The file has ten pinned cases. Add one case that sees a stopped pending badge, invokes Refresh now and displays the pending response. S2 TestDesign should confirm the client dependencies and cold cost on the chosen lane.
-
-Run each committed group through the checkpoint tool in head mode with its own results root. Use `--after S1Runner` for CP-2R on the runner slice and `--after S1` for CP-2 on the server slice.
+Run CP-2R through the checkpoint tool in head mode with its own results root. Retain the original one-case CP-2R receipt at its reviewed source.
 
 ```sh
 scripts/antiphon checkpoints run \
   --plan docs/superpowers/plans/2026-12-05-card-2292-start-claim-atomic-design-plan.md \
   --after S1Runner --expected-source-sha "$(git rev-parse HEAD)" \
-  --results-root .antiphon/c2292-cp-2r
-scripts/antiphon checkpoints run \
-  --plan docs/superpowers/plans/2026-12-05-card-2292-start-claim-atomic-design-plan.md \
-  --after S1 --expected-source-sha "$(git rev-parse HEAD)" \
-  --results-root .antiphon/c2292-cp-2
+  --results-root .antiphon/c2292-round2/green
 ```
 
 Wait for the terminal receipts and retain unedited CHECKPOINT lines. Require the named assertion failure in red evidence. Keep test discovery, fixture and compile errors distinct from a behavioral red. Code uses the listed narrow selections.
+
+### Historical and pending checkpoints
+
+- CP-1 is the historical V-01–V-06 red at `ad896fd2bd7dce18648417f7c7ef55a638a5d5d5`, with six expected assertion failures in `StandingStartClaimInterleavingTests.Exercises_interleavings`. The six cases remain available on the original Code branch at `1925278a12be8a80e3a27b6a132b81c3a9e952b2`.
+- CP-2 returns with the S1 server cases. Run `/*/Antiphon.Tests.Application/StandingStartClaimInterleavingTests/Exercises_interleavings` from `tests/Antiphon.Tests` in `bin-c2292-arm/`, after S1, min 7, budget 7 min. Expect seven green arguments for V-01–V-06, V-29 and R-S1-1–R-S1-4.
+- CP-3 returns with S2 TestDesign. Use the CP-2 method filter in `bin-c2292-claim-red/`, after S2Red, min 8, budget 7 min. Expect the seven S1 arguments green and V-11 at its named assertion.
+- CP-4 returns with the S2 cases. Run the `StandingStartClaimInterleavingTests` class in `bin-c2292-claim/`, after S2, min 29, budget 8 min. Expect V-01–V-29 green.
+- CP-5 returns with the S2 migration witness. Run `/*/Antiphon.Migrations.Tests/StandingStartClaimMigrationTests/*` from `tests/Antiphon.Migrations.Tests` in `bin-c2292-migration/`, after S2, min 1, budget 8 min. Expect the R-1 downgrade and preservation witness green.
+- CP-6 returns with the S2 pending-response case. Use `scripts/antiphon test-client AgentBundleAttachments.test.tsx`, after S2, budget 4 min. Expect typecheck, lint and 11 passing cases including the stopped pending badge, Refresh now and pending response.
 
 ## Slices, compatibility, and activation
 
