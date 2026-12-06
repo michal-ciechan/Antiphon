@@ -119,6 +119,9 @@ public sealed record ReviewEvalRunState(
     public IReadOnlyList<Execution.VerifyDecision> VerifyDecisions { get; init; } = [];
     public string? PackMode { get; init; }
     public ReviewEvalPackEvidence? PackEvidence { get; init; }
+
+    /// <summary>GitHub #156: the sampled decision answers whose samples disagreed (<c>categorise reversal_after_months: 3, 4 → 4 (max)</c>).</summary>
+    public IReadOnlyList<string> ScoreFlips { get; init; } = [];
 }
 
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
@@ -146,6 +149,12 @@ public sealed record ReviewEvalCaseScore(
 
     /// <summary>GitHub #155: the case's placement decisions scored against its expectations; null when it states none.</summary>
     public ReviewEvalPlacement? Placement { get; init; }
+
+    /// <summary>
+    /// GitHub #156: gate-driving answers whose samples disagreed in this run (a flip the aggregate settled); null when none did
+    /// or nothing was sampled.
+    /// </summary>
+    public IReadOnlyList<string>? Flips { get; init; }
 }
 
 public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
@@ -180,6 +189,9 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #155: the share of stated placements the run got right; null when no case states one.</summary>
     public double? PlacementAccuracy => Placement is { Expected: > 0 } p ? Math.Round((double)p.Correct / p.Expected, 4) : null;
+
+    /// <summary>GitHub #156: sampled answers whose samples disagreed, across the cases (each case lists its own in <c>flips</c>).</summary>
+    public int Flips { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -391,6 +403,7 @@ public static partial class ReviewEvals
         {
             SavedUsd = run.SavedUsd, PackMode = run.PackMode,
             Placement = placementExpected == 0 ? null : new(placementExpected, placementCorrect, placementByFacts),
+            Flips = run.ScoreFlips.Count == 0 ? null : run.ScoreFlips,
         };
     }
 
@@ -421,6 +434,7 @@ public static partial class ReviewEvals
             SavedUsd = cases.Sum(c => c.SavedUsd),
             Placement = placements.Count == 0 ? null
                 : new(placements.Sum(p => p.Expected), placements.Sum(p => p.Correct), placements.Sum(p => p.ByFacts)),
+            Flips = cases.Sum(c => c.Flips?.Count ?? 0),
         };
     }
 

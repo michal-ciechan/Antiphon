@@ -288,12 +288,19 @@ public sealed class ReviewEvalService(
         var runIds = tagged.Select(t => t.RunId).ToList();
         var runs = await db.ReviewRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         var findings = (await db.ReviewFindings.AsNoTracking().Where(f => runIds.Contains(f.RunId)).ToListAsync(ct)).ToLookup(f => f.RunId);
-        var selects = (await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.Decision && n.OutputJson != null && n.Status == ReviewNodeStatus.Succeeded)
-                .ToListAsync(ct))
+        var decisions = await db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.Decision && n.OutputJson != null && n.Status == ReviewNodeStatus.Succeeded)
+            .ToListAsync(ct);
+        var selects = decisions
             .Where(n => n.NodeId == "select")
             .GroupBy(n => n.RunId)
             .ToDictionary(g => g.Key, g => ReviewWalk.Output<SelectOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Selected ?? []);
+
+        // GitHub #156: the sampled answers whose samples disagreed, from every decision execution's answer traces.
+        var flips = decisions
+            .GroupBy(n => n.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
+                .SelectMany(n => ReviewCategoriseSampling.Flips(n.NodeId, NodeDecisionFields.Read(n)?.Answers)).ToList());
 
         // GitHub #118: what each run's cache hits saved (the spent cost is the run's own CostUsd).
         var saved = await db.ReviewNodeExecutions.AsNoTracking()
@@ -331,6 +338,7 @@ public sealed class ReviewEvalService(
                 {
                     VerifyDecisions = ReviewEvalArtifactReplay.Decisions(rows.Where(n => verifyIds.Contains(n.NodeId))),
                     PackMode = ReviewEvalArtifactReplay.PackMode(rows.Where(n => packIds.Contains(n.NodeId)))?.ToString(),
+                    ScoreFlips = flips.GetValueOrDefault(runId) ?? [],
                 };
             }
 

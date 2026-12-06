@@ -94,6 +94,29 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(answers.getByText('cheap → strong · Confidence 55% · Threshold 70%')).toBeTruthy()
   })
 
+  it('shows every sample of a multi-sample answer, the aggregate and the flip (GitHub #156)', () => {
+    const { container } = renderPanel(execution({
+      summary: null,
+      decision: {
+        changeKind: null, scores: null, categories: null, selectedChecks: null,
+        answers: [{
+          question: 'reversal_after_months', value: 'Hard', confidence: 0.7, provider: 'jev', model: 'jev-1', refused: false,
+          threshold: 0.6, escalated: false, escalations: [],
+          sampling: {
+            aggregate: 'max', aggregateValue: '4', flipped: true, spread: 1, varianceThreshold: null, highVariance: false,
+            samples: [
+              { sample: 0, value: 'Moderate', score: 3, refused: false, provider: 'jev' },
+              { sample: 1, value: 'Hard', score: 4, refused: false, provider: 'jev' },
+              { sample: 2, value: null, score: null, refused: true, provider: 'jev' },
+            ],
+          },
+        }],
+      },
+    }))
+
+    expect(container.querySelector('[data-field="samples"]')?.textContent).toBe('Samples (max): 3 · 4 · refused → 4 · flipped')
+  })
+
   it('shows why a completion step fell back to the next chain entry (GitHub #151)', () => {
     renderPanel(execution({
       summary: null,

@@ -22,7 +22,12 @@ public static class ReviewChainRegistration
                     if (string.IsNullOrEmpty(provider.ApiKey) && !string.IsNullOrWhiteSpace(provider.ApiKeyConfigKey))
                         provider.ApiKey = configuration[provider.ApiKeyConfigKey];
                 }
-            });
+            })
+            // GitHub #156: per-question categorise sampling (Samples 1-9, Aggregate max or majority, VarianceThreshold >= 0).
+            .Validate(s => s.Categorise.SamplingProblems().Count == 0,
+                "Review:Decisions:Categorise:Questions sampling settings are not valid: Samples must be 1 to 9, Aggregate max or majority, "
+                + "VarianceThreshold 0 or more, and SampleProviders must name providers.")
+            .ValidateOnStart();
 
         services.AddOptions<ReviewCompletionSettings>()
             .Bind(configuration.GetSection(ReviewCompletionSettings.SectionName))

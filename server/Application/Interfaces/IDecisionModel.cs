@@ -34,7 +34,15 @@ public sealed record DecisionQuestion(string Name, DecisionQuestionKind Kind, st
 }
 
 /// <summary>One shared state and named questions (Jev System One shape).</summary>
-public sealed record DecisionRequest(string State, IReadOnlyList<DecisionQuestion> Questions);
+public sealed record DecisionRequest(string State, IReadOnlyList<DecisionQuestion> Questions)
+{
+    /// <summary>
+    /// GitHub #156: which sample of a multi-sample question this request is: 0 for the normal (first) call, k for the k-th
+    /// extra sample. It is never sent to a model; it enters the model-call cache key when above 0, so each sample is its own
+    /// cache entry (a replay repeats the same samples) and an extra sample is never served the first sample's answer.
+    /// </summary>
+    public int Sample { get; init; }
+}
 
 /// <summary>The chain entry being tried: its provider id, the model to ask for, and its time budget.</summary>
 public sealed record DecisionOptions(string ProviderId, string? Model = null, TimeSpan? Timeout = null)

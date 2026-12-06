@@ -116,7 +116,9 @@ interface NodeDecisionDto {
   scores: { reach: number; externalContract: number; data: number; rollbackAtRelease: number; reversalAfterMonths: number; exposure: number } | null /* categorise, 1-5 each */
   categories: string[] | null /* categorise */
   selectedChecks: { id: string; title: string | null }[] | null /* select: the candidates marked selected */
-  answers?: DecisionAnswerTrace[] | null /* GitHub #104: per-question confidence, threshold, provider, model and escalations */
+  answers?: DecisionAnswerTrace[] | null /* GitHub #104: per-question confidence, threshold, provider, model and escalations;
+    GitHub #156: a sampled question's `sampling` { aggregate: 'max' | 'majority'; samples: { sample; value; score; confidence;
+    probabilities; refused; provider; model }[]; aggregateValue; flipped; spread; varianceThreshold; highVariance } */
   calls?: { chain: string; entry: number; provider: string; transport: string; model?: string | null; outcome: string
     questions: string[] /* at most 16 */; questionCount: number; inputTokens: number; outputTokens: number
     costUsd: number; costBasis: string; latencyMs: number; startedAt?: string | null }[] | null

@@ -139,8 +139,13 @@ public static class ReviewIntakeSteps
             return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
         }, ct);
         var chain = ReviewWorkflowSteps.ChainName(node);
-        var decided = await walk.Services.GetRequiredService<DecisionChain>()
-            .DecideAsync(chain, new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings)), ct);
+        var chains = walk.Services.GetRequiredService<DecisionChain>();
+        var request = new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings));
+        var first = await chains.DecideAsync(chain, request, ct);
+        // GitHub #156: questions configured for several samples are asked again and aggregated conservatively; none by default.
+        var sampled = await ReviewCategoriseSampling.SampleAsync(chains, chain, request, first, settings,
+            walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.EffectiveHumanRequiredCategories, ct);
+        var decided = sampled.Result;
         var usage = NodeUsage.From(decided);
         var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered, settings);
         if (outcome is null)
@@ -154,8 +159,9 @@ public static class ReviewIntakeSteps
         run.BlastReversalAfterMonths = Raise(run.BlastReversalAfterMonths, outcome.ReversalAfterMonths);
         run.BlastExposure = Raise(run.BlastExposure, outcome.Exposure);
         run.Categories = run.Categories.Union(outcome.Categories, StringComparer.Ordinal).ToList();
-        var others = decided.Calls.Where(c => c.Outcome == "ok" && c.Provider != usage.Provider).Select(c => c.Provider).Distinct().ToList();
+        var others = first.Calls.Where(c => c.Outcome == "ok" && c.Provider != usage.Provider).Select(c => c.Provider).Distinct().ToList();
         var summary = ReviewCategorisation.Describe(outcome) + (others.Count > 0 ? $"; escalated to {string.Join(", ", others)}" : "")
+            + string.Concat(sampled.Notes.Select(note => $"\n{note}"))
             + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"Categorised: {outcome.ChangeKind}", ct);
         return NodeResult.Ok(outcome.ChangeKind, summary, outcome, usage);

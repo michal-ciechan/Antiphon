@@ -48,7 +48,32 @@ public sealed record DecisionEscalation(string FromProvider, string ToProvider, 
 public sealed record DecisionAnswerTrace(
     string Question, string? Value, double? Confidence, IReadOnlyDictionary<string, double>? Probabilities,
     bool Refused, string? Provider, string? Model, double? Threshold, bool Escalated,
-    IReadOnlyList<DecisionEscalation> Escalations);
+    IReadOnlyList<DecisionEscalation> Escalations)
+{
+    /// <summary>GitHub #156: every sample of a multi-sample question and how they were aggregated; null for a single answer.</summary>
+    public DecisionSampling? Sampling { get; init; }
+}
+
+/// <summary>
+/// GitHub #156: one sample of a multi-sample question: its index (0 is the chain's own answer), the answer, the 1-5 score it
+/// reads as (null for a choice or a refusal), and who answered.
+/// </summary>
+public sealed record DecisionSampleTrace(int Sample, string? Value, int? Score, double? Confidence, IReadOnlyDictionary<string, double>? Probabilities,
+    bool Refused, string? Provider, string? Model);
+
+/// <summary>
+/// GitHub #156: how a multi-sample question was decided: the aggregate (<c>max</c> or <c>majority</c>), the samples, the value
+/// the aggregate picked, whether the samples disagreed (a flip), their spread, the configured variance threshold, and whether
+/// the spread passed it (the answer then went to the chain's next entry).
+/// </summary>
+public sealed record DecisionSampling(string Aggregate, IReadOnlyList<DecisionSampleTrace> Samples, string? AggregateValue, bool Flipped,
+    double Spread, double? VarianceThreshold, bool HighVariance)
+{
+    /// <summary><c>3, 4, 4 → 4 (max)</c>: each answered sample, then the aggregate.</summary>
+    public string Describe() =>
+        string.Join(", ", Samples.Select(s => s.Refused ? "refused" : s.Score?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? s.Value ?? "none"))
+        + $" → {AggregateValue ?? "none"} ({Aggregate})";
+}
 
 /// <summary>
 /// GitHub #128: one chain call as a Decision or Completion execution stores it in <c>decisionCalls</c>: the same metadata a
@@ -109,11 +134,52 @@ public sealed class DecisionChain(
     // GitHub #118: with a model-call cache registered, each model is served through it (a pass-through when it is off).
     private readonly IReadOnlyList<IDecisionModel> _models = cache is null ? models.ToList() : models.Select(m => cache.Wrap(m)).ToList();
 
-    public async Task<DecisionChainResult> DecideAsync(string chain, DecisionRequest request, CancellationToken ct)
+    public Task<DecisionChainResult> DecideAsync(string chain, DecisionRequest request, CancellationToken ct) =>
+        DecideAsync(chain, request, fromEntry: 0, ct);
+
+    /// <summary>
+    /// GitHub #156: the chain from entry <paramref name="fromEntry"/> on, with the same confidence gating, for a question whose
+    /// earlier answer is low confidence for another reason (its samples disagree). Past the last entry nothing is asked and the
+    /// result is empty.
+    /// </summary>
+    public Task<DecisionChainResult> DecideAsync(string chain, DecisionRequest request, int fromEntry, CancellationToken ct)
     {
         var options = settings.Value;
         if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)
             throw new DecisionChainException($"Decision chain '{chain}' is not configured.", [], DecisionFailureKind.NotConfigured);
+        return RunAsync(chain, entries, Math.Max(0, fromEntry), request, ct);
+    }
+
+    /// <summary>
+    /// GitHub #156: one sample of <paramref name="request"/> on one provider, recorded under <paramref name="chain"/>: the chain's
+    /// entry for that provider when it has one, else a direct entry with the transport its dialect implies.
+    /// </summary>
+    public Task<DecisionChainResult> DecideOnAsync(string chain, string providerId, DecisionRequest request, CancellationToken ct)
+    {
+        var options = settings.Value;
+        var entry = options.Chains.GetValueOrDefault(chain)?.FirstOrDefault(e => string.Equals(e.Provider, providerId, StringComparison.OrdinalIgnoreCase))
+            ?? new ReviewDecisionChainEntry { Provider = providerId, Transport = TransportOf(options.Providers.GetValueOrDefault(providerId)?.Dialect) };
+        return RunAsync(chain, [entry], 0, request, ct);
+    }
+
+    /// <summary>GitHub #156: the index of <paramref name="providerId"/>'s first entry in <paramref name="chain"/>, or -1.</summary>
+    public int EntryOf(string chain, string? providerId) =>
+        providerId is null ? -1
+            : settings.Value.Chains.GetValueOrDefault(chain)?.FindIndex(e => string.Equals(e.Provider, providerId, StringComparison.OrdinalIgnoreCase)) ?? -1;
+
+    private static string TransportOf(string? dialect) => dialect?.Trim().ToLowerInvariant() switch
+    {
+        ReviewDecisionSettings.ClaudeCliDialect => ReviewDecisionChainEntry.OneShotTransport,
+        ReviewDecisionSettings.SeatDialect => "Seat",
+        _ => "Http",
+    };
+
+    private async Task<DecisionChainResult> RunAsync(string chain, IReadOnlyList<ReviewDecisionChainEntry> entries, int fromEntry,
+        DecisionRequest request, CancellationToken ct)
+    {
+        var options = settings.Value;
+        if (fromEntry >= entries.Count)
+            return new DecisionChainResult(new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal), []);
 
         var calls = new List<DecisionCall>();
         var accepted = new Dictionary<string, (DecisionAnswer Answer, double? Threshold, int Entry)>(StringComparer.Ordinal);
@@ -122,7 +188,7 @@ public sealed class DecisionChain(
         var escalations = new Dictionary<string, List<DecisionEscalation>>(StringComparer.Ordinal);
         var remaining = request.Questions.ToList();
 
-        for (var index = 0; index < entries.Count && remaining.Count > 0; index++)
+        for (var index = fromEntry; index < entries.Count && remaining.Count > 0; index++)
         {
             var entry = entries[index];
             var asked = remaining.Select(q => q.Name).ToList();

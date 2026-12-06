@@ -8687,18 +8687,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 54,
+      "classes": 55,
       "reason": "cap",
-      "owed": 29,
+      "owed": 30,
       "first": [
+        "ReviewDelegationRunnerApiTests",
         "ReviewModelRoutingTests",
         "ReviewReviewerInstructionsTests",
         "ReviewRoutedGroupingTests",
         "ReviewSourceWatcherTests",
         "ReviewTraceSessionSpansTests",
         "ReviewWorkflowOverlayTests",
-        "ByoaBearerAndHistoryTests",
-        "ClaudeCliLiveTests"
+        "ByoaBearerAndHistoryTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -8711,6 +8711,7 @@
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewCostSummaryTests",
+        "ReviewDelegationRunnerApiTests",
         "ReviewEvalsTests",
         "ReviewIntakeGitTests",
         "ReviewModelCacheApiTests",
@@ -18816,9 +18817,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 680,
+      "classes": 681,
       "reason": "cap",
-      "owed": 655,
+      "owed": 656,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -19302,6 +19303,7 @@
         "RequiredSingleCandidateRefusalTests",
         "RetrySchedulerUnitTests",
         "ReviewArtifactPrunerTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCheckLayersTests",
         "ReviewCheckParserTests",
         "ReviewCliFailureWorkflowTests",
@@ -25560,6 +25562,7 @@
         "CompletionModelTests",
         "DecisionChainTests",
         "ReviewCategorisationTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutorApiTests",
@@ -26193,6 +26196,7 @@
     {
       "path": "server/Application/Review/Cache/ReviewModelCacheKey.cs",
       "classes": [
+        "ReviewCategoriseSamplingTests",
         "ReviewModelCacheApiTests",
         "ReviewModelCacheManifestTests",
         "ReviewModelCacheTests"
@@ -26201,6 +26205,7 @@
     {
       "path": "server/Application/Review/Cache/ReviewModelCacheManifest.cs",
       "classes": [
+        "ReviewCategoriseSamplingTests",
         "ReviewModelCacheApiTests",
         "ReviewModelCacheManifestTests"
       ]
@@ -26343,6 +26348,7 @@
         "CompletionModelTests",
         "DecisionChainTests",
         "NodeDecisionCallsTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCostSummaryTests",
         "ReviewFixVerifierTests",
@@ -26570,12 +26576,19 @@
       "path": "server/Application/Review/ReviewCategorisation.cs",
       "classes": [
         "ReviewCategorisationTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewDiffWindowTests",
         "ReviewEndToEndApiTests",
         "ReviewPromptInputTests",
         "ReviewPublishSummaryTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowValidatorTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewCategoriseSampling.cs",
+      "classes": [
+        "ReviewCategoriseSamplingTests"
       ]
     },
     {
@@ -26674,6 +26687,7 @@
       "path": "server/Application/Review/ReviewEvals.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewEvalImportTests",
         "ReviewEvalsTests",
@@ -34151,9 +34165,9 @@
         "DataProtectionKeyRingStatusTests",
         "DecisionChainTests",
         "ReviewCategorisationTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCliProfileTests",
-        "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewFixVerifierTests",
         "ReviewIdentityMapperTests",

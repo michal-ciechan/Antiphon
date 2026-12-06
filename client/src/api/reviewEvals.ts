@@ -43,6 +43,8 @@ export interface ReviewEvalCaseScoreDto {
   groups?: ReviewGroupRecordDto[] | null
   /** GitHub #155: placement decisions against the case's `placement` expectations; absent when it states none */
   placement?: ReviewEvalPlacementDto | null
+  /** GitHub #156: sampled answers whose samples disagreed ("categorise reversal_after_months: 3, 4, 4 → 4 (max)"); absent when none */
+  flips?: string[] | null
 }
 
 /** GitHub #155: stated placements, how many the run got right, and how many of the matched findings the facts score placed. */
@@ -92,6 +94,8 @@ export interface ReviewEvalScoreDto {
   placement?: ReviewEvalPlacementDto | null
   /** GitHub #155: the share of stated placements the eval got right */
   placementAccuracy?: number | null
+  /** GitHub #156: sampled answers whose samples disagreed, across the cases */
+  flips?: number
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */

@@ -257,6 +257,15 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
                 {answer.probabilities && (
                   <div>{Object.entries(answer.probabilities).map(([label, p]) => `${label} ${formatProbability(p)}`).join(' · ')}</div>
                 )}
+                {answer.sampling && (
+                  <div data-field="samples">
+                    Samples ({answer.sampling.aggregate}):{' '}
+                    {answer.sampling.samples.map((s) => (s.refused ? 'refused' : s.score ?? s.value ?? '—')).join(' · ')}
+                    {' → '}{answer.sampling.aggregateValue ?? '—'}
+                    {answer.sampling.flipped ? ' · flipped' : ''}
+                    {answer.sampling.highVariance ? ` · spread ${answer.sampling.spread} > ${answer.sampling.varianceThreshold ?? 0}` : ''}
+                  </div>
+                )}
                 {answer.escalated && <div>Escalated</div>}
                 {answer.escalations.map((step, stepIndex) => (
                   <div key={stepIndex} data-field="escalation">

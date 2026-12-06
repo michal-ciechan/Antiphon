@@ -59,6 +59,9 @@ public static class ReviewModelCacheKey
             material["cli"] = Cli(provider.CliProfile, cliVersion, tools: []);
         if (provider.UseTokenLogprobs && provider.Dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase))
             material["logprobs"] = true;
+        // GitHub #156: an extra sample of a question is its own entry; the first call (sample 0) keeps the key it always had.
+        if (request.Sample > 0)
+            material["sample"] = request.Sample;
         material["request"] = new JsonObject
         {
             ["state"] = request.State,

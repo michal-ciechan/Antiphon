@@ -408,6 +408,31 @@ export interface DecisionAnswerTrace {
     /** GitHub #151: why the earlier entry's answer was not used; absent for a confidence escalation. */
     reason?: string | null
   }[]
+  /** GitHub #156: every sample of a multi-sample question and how they were aggregated; absent for a single answer. */
+  sampling?: DecisionSamplingDto | null
+}
+
+/** GitHub #156: one sample (0 is the chain's own answer) and the 1-5 score it reads as (absent for a choice). */
+export interface DecisionSampleDto {
+  sample: number
+  value?: string | null
+  score?: number | null
+  confidence?: number | null
+  probabilities?: Record<string, number> | null
+  refused: boolean
+  provider?: string | null
+  model?: string | null
+}
+
+/** GitHub #156: the aggregate, the samples, whether they disagreed (a flip), their spread and the variance threshold. */
+export interface DecisionSamplingDto {
+  aggregate: string
+  samples: DecisionSampleDto[]
+  aggregateValue?: string | null
+  flipped: boolean
+  spread: number
+  varianceThreshold?: number | null
+  highVariance: boolean
 }
 
 /** One completion-chain call a Prompt execution made: which entry, its outcome code and its spend. */

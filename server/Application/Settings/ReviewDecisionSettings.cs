@@ -83,10 +83,28 @@ public sealed class ReviewCategoriseSettings
     public string? ScoreReading { get; set; }
 
     public double? TailProbability { get; set; }
+
+    /// <summary>
+    /// GitHub #156: why the per-question sampling settings cannot work, each naming its key under
+    /// <c>Review:Decisions:Categorise:Questions</c>; empty when they can.
+    /// </summary>
+    public IReadOnlyList<string> SamplingProblems() =>
+        Questions.SelectMany(pair => pair.Value?.SamplingProblems($"{ReviewDecisionSettings.SectionName}:Categorise:Questions:{pair.Key}") ?? []).ToList();
 }
 
 public sealed class ReviewCategoriseQuestionSettings
 {
+    /// <summary>GitHub #156: the most samples one question may take (the chain's own answer included).</summary>
+    public const int MaxSamples = 9;
+
+    /// <summary>GitHub #156: the highest sample wins (the most conservative reading).</summary>
+    public const string MaxAggregate = "max";
+
+    /// <summary>GitHub #156: the most common sample wins; a tie goes to the stricter answer.</summary>
+    public const string MajorityAggregate = "majority";
+
+    public static readonly IReadOnlyList<string> Aggregates = [MaxAggregate, MajorityAggregate];
+
     public string? Instructions { get; set; }
 
     public Dictionary<string, string> LevelDescriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -94,6 +112,51 @@ public sealed class ReviewCategoriseQuestionSettings
     public string? ScoreReading { get; set; }
 
     public double? TailProbability { get; set; }
+
+    /// <summary>
+    /// GitHub #156: how many answers decide this question. Absent or 1 (the default): the chain's one answer, as before.
+    /// N &gt; 1: the chain's answer and N-1 more samples of the same question, aggregated by <see cref="Aggregate"/>.
+    /// With <see cref="SampleProviders"/> and no count, one sample per listed provider after the chain's own.
+    /// </summary>
+    public int? Samples { get; set; }
+
+    /// <summary>
+    /// GitHub #156: decision providers (<c>Review:Decisions:Providers</c> ids) that answer the samples after the first, in turn,
+    /// so the samples come from several models. Empty (the default): each extra sample asks the node's chain again.
+    /// </summary>
+    public List<string> SampleProviders { get; set; } = [];
+
+    /// <summary>GitHub #156: <c>max</c> (the default) or <c>majority</c> (ties to the stricter answer).</summary>
+    public string? Aggregate { get; set; }
+
+    /// <summary>
+    /// GitHub #156: when the samples spread by more than this, the answer is low confidence and goes to the next entry of the
+    /// node's chain (the fallback model). The spread is the levels between the highest and the lowest sample on the 1-5 scale
+    /// (a yes/no question read on the same scale); for a choice, the distinct answers less one. Absent: no escalation.
+    /// </summary>
+    public double? VarianceThreshold { get; set; }
+
+    /// <summary>GitHub #156: the samples this question takes (1 when it is not sampled).</summary>
+    [JsonIgnore]
+    public int SampleCount => Samples ?? (SampleProviders is { Count: > 0 } providers ? 1 + providers.Count : 1);
+
+    /// <summary>GitHub #156: <see cref="Aggregate"/>, or <c>max</c> when unset.</summary>
+    [JsonIgnore]
+    public string AggregateOrDefault => string.IsNullOrWhiteSpace(Aggregate) ? MaxAggregate : Aggregate.Trim();
+
+    internal IEnumerable<string> SamplingProblems(string key)
+    {
+        if (Samples is { } samples && samples is < 1 or > MaxSamples)
+            yield return $"{key}:Samples is {samples}; it must be 1 to {MaxSamples}.";
+        if (Aggregate is { } aggregate && !Aggregates.Contains(aggregate.Trim(), StringComparer.Ordinal))
+            yield return $"{key}:Aggregate '{aggregate}' is not one of {string.Join(", ", Aggregates)}.";
+        if (VarianceThreshold is { } threshold && (double.IsNaN(threshold) || threshold < 0))
+            yield return $"{key}:VarianceThreshold is {threshold}; it must be 0 or more.";
+        if (SampleProviders is null || SampleProviders.Any(string.IsNullOrWhiteSpace))
+            yield return $"{key}:SampleProviders names an empty provider.";
+        else if (Samples is null && SampleProviders.Count + 1 > MaxSamples)
+            yield return $"{key}:SampleProviders lists {SampleProviders.Count} providers; at most {MaxSamples - 1}.";
+    }
 }
 
 public static class JevDialects

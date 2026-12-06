@@ -39,6 +39,12 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
             ✗ {c.expectation}
           </Text>
         ))}
+      {/* GitHub #156: sampled answers whose samples disagreed in this run */}
+      {score.flips?.map((f) => (
+        <Text key={`f:${f}`} size="xs" c="orange" data-testid="eval-case-flip">
+          flipped: {f}
+        </Text>
+      ))}
       {diff?.regressions.map((r) => (
         <Text key={`r:${r}`} size="xs" c="red">
           regressed: {r}
@@ -133,6 +139,7 @@ export function ReviewEvalPage() {
               {data.placement
                 ? ` · placement ${pct(data.placementAccuracy ?? null)} (${data.placement.correct}/${data.placement.expected}, ${data.placement.byFacts} by facts)`
                 : ''}
+              {data.flips ? ` · ${data.flips} score ${data.flips === 1 ? 'flip' : 'flips'}` : ''}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (

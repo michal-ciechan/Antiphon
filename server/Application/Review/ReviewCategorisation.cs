@@ -93,7 +93,8 @@ public static class ReviewCategorisation
         if (repo.Questions is null || repo.SectionOrder is null || repo.SectionOrder.Any(string.IsNullOrWhiteSpace)
             || repo.Questions.Any(pair => pair.Value?.LevelDescriptions is null)
             || !ValidScorePolicy(repo.ScoreReading, repo.TailProbability)
-            || repo.Questions.Values.Any(question => !ValidScorePolicy(question.ScoreReading, question.TailProbability)))
+            || repo.Questions.Values.Any(question => !ValidScorePolicy(question.ScoreReading, question.TailProbability))
+            || repo.SamplingProblems().Count > 0)
             throw new FormatException("The categorise review policy contains invalid settings.");
 
         var questions = new Dictionary<string, ReviewCategoriseQuestionSettings>(instance.Questions, StringComparer.OrdinalIgnoreCase);
@@ -109,6 +110,11 @@ public static class ReviewCategorisation
                 LevelDescriptions = descriptions,
                 ScoreReading = question.ScoreReading ?? inherited.ScoreReading,
                 TailProbability = question.TailProbability ?? inherited.TailProbability,
+                // GitHub #156: a repo may sample a question (or change how); unset fields keep the instance's.
+                Samples = question.Samples ?? inherited.Samples,
+                SampleProviders = question.SampleProviders.Count > 0 ? question.SampleProviders : inherited.SampleProviders,
+                Aggregate = question.Aggregate ?? inherited.Aggregate,
+                VarianceThreshold = question.VarianceThreshold ?? inherited.VarianceThreshold,
             };
         }
 
@@ -191,42 +197,8 @@ public static class ReviewCategorisation
     {
         var missing = new List<string>();
         string? Choice(string name) => Answer(name) is { Value: { } value } ? value : Missing(name);
-        int Probability(string name) => Answer(name)?.Probabilities is { } p && p.TryGetValue("yes", out var yes)
-            ? 1 + (int)Math.Round(Math.Clamp(yes, 0, 1) * 4, MidpointRounding.AwayFromZero)
-            : MissingScore(name);
-        int Level(string name)
-        {
-            var question = Questions.Single(q => q.Name == name);
-            var answer = Answer(name);
-            var policy = settings?.Questions.GetValueOrDefault(name);
-            var reading = policy?.ScoreReading ?? settings?.ScoreReading;
-            if (answer?.Probabilities is { Count: > 0 } probabilities && reading is "mode" or "tail")
-            {
-                var mass = question.Options.Select(option => probabilities.GetValueOrDefault(option.Value)).ToArray();
-                var total = mass.Sum();
-                if (total > 0)
-                {
-                    // Resolve mode ties toward the higher risk level.
-                    if (reading == "mode")
-                        return Array.LastIndexOf(mass, mass.Max()) + 1;
-
-                    // Pick the highest level whose upper-tail mass meets the configured probability.
-                    var requiredMass = (policy?.TailProbability ?? settings?.TailProbability ?? 0.5) * total;
-                    var tail = 0.0;
-                    for (var level = mass.Length; level > 1; level--)
-                    {
-                        tail += mass[level - 1];
-                        if (tail >= requiredMass)
-                            return level;
-                    }
-
-                    return 1;
-                }
-            }
-
-            var index = answer?.Value is { } value ? question.Options.ToList().FindIndex(o => o.Value == value) : -1;
-            return index >= 0 ? index + 1 : MissingScore(name);
-        }
+        int Probability(string name) => NoulScore(Answer(name)) ?? MissingScore(name);
+        int Level(string name) => LevelOf(name, Answer(name), settings) ?? MissingScore(name);
 
         DecisionAnswer? Answer(string name) => answers.TryGetValue(name, out var a) && !a.Refused ? a : null;
         string? Missing(string name)
@@ -256,6 +228,49 @@ public static class ReviewCategorisation
         if (YesProbability(answers["persistent_data"]) >= CategoryThreshold)
             categories.Add("persistent-data");
         return outcome with { Categories = categories };
+    }
+
+    /// <summary>A yes/no answer on the 1-5 scale (<c>1 + round(4p)</c>), or null without a probability of yes.</summary>
+    public static int? NoulScore(DecisionAnswer? answer) => answer?.Probabilities is { } p && p.TryGetValue("yes", out var yes)
+        ? 1 + (int)Math.Round(Math.Clamp(yes, 0, 1) * 4, MidpointRounding.AwayFromZero)
+        : null;
+
+    /// <summary>
+    /// A score question's level (1-5) read as configured (<c>round-mean</c> by the answer's label, <c>mode</c> or <c>tail</c>
+    /// from its probabilities), or null for no answer.
+    /// </summary>
+    public static int? LevelOf(string name, DecisionAnswer? answer, ReviewCategoriseSettings? settings)
+    {
+        if (answer is null || answer.Refused || Questions.FirstOrDefault(q => q.Name == name) is not { } question)
+            return null;
+        var policy = settings?.Questions.GetValueOrDefault(name);
+        var reading = policy?.ScoreReading ?? settings?.ScoreReading;
+        if (answer.Probabilities is { Count: > 0 } probabilities && reading is "mode" or "tail")
+        {
+            var mass = question.Options.Select(option => probabilities.GetValueOrDefault(option.Value)).ToArray();
+            var total = mass.Sum();
+            if (total > 0)
+            {
+                // Resolve mode ties toward the higher risk level.
+                if (reading == "mode")
+                    return Array.LastIndexOf(mass, mass.Max()) + 1;
+
+                // Pick the highest level whose upper-tail mass meets the configured probability.
+                var requiredMass = (policy?.TailProbability ?? settings?.TailProbability ?? 0.5) * total;
+                var tail = 0.0;
+                for (var level = mass.Length; level > 1; level--)
+                {
+                    tail += mass[level - 1];
+                    if (tail >= requiredMass)
+                        return level;
+                }
+
+                return 1;
+            }
+        }
+
+        var index = answer.Value is { } value ? question.Options.ToList().FindIndex(o => o.Value == value) : -1;
+        return index >= 0 ? index + 1 : null;
     }
 
     public static string Describe(CategorisationOutcome o) =>

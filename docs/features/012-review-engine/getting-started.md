@@ -932,6 +932,44 @@ that level or higher meets `TailProbability` (default `0.5`). The level feeds th
 Set either option on an individual question to override the instance value. Answers without a
 distribution keep the provider's selected level.
 
+**Multi-sample answers for gate-driving questions (GitHub #156).** A single answer can flip between
+runs on identical input (reversal 3 one run, 4 the next), and one answer decides the gate. A question
+can take several samples and a conservative aggregate instead. Sampling is off by default: every
+question is asked once, at today's cost. Set it per question under
+`Review:Decisions:Categorise:Questions:<question-id>` (or under `questions` in `categorise.json`):
+
+- `Samples`: how many answers decide the question, 1 to 9. The chain's own answer is the first; the
+  others ask the same question again on the node's chain.
+- `SampleProviders`: decision provider ids that answer the extra samples in turn, so the samples come
+  from several models. Without `Samples`, the question takes one sample per listed provider after the
+  chain's answer.
+- `Aggregate`: `max` (default: the highest score; for change kind, a human-required category if any
+  sample gave one) or `majority` (the most common answer; a tie goes to the higher score or to the
+  human-required category).
+- `VarianceThreshold`: when the samples spread by more than this, the answer counts as low confidence
+  and goes to the chain's next entry after the one that answered (the fallback model), with the usual
+  confidence gating; its answer is used. The spread is the levels between the highest and lowest
+  sample on the 1-5 scale (yes/no questions read as `1 + round(4p)`), or for change kind the distinct
+  answers less one. Unset: no escalation.
+
+The gate-driving questions are `reversal_after_months` and `external_contract` (the
+`HumanRequired...AtLeast` rules), `change_kind` and `persistent_data` (they add the categories that
+`HumanRequiredCategories` reads). For example:
+
+```json
+"Questions": {
+  "reversal_after_months": { "Samples": 3, "Aggregate": "max", "VarianceThreshold": 1 },
+  "external_contract": { "SampleProviders": ["haiku-seat", "luna-seat"], "Aggregate": "majority" }
+}
+```
+
+Each extra sample carries its sample index in the model-call cache key, so samples are separate cache
+entries: in a run each is a real call, and a replay of the same input repeats the same samples. The
+first answer keeps its usual key. The categorise node records every sample, the aggregate and any
+flip on the answer's trace (`decisionAnswers[].sampling`), and its summary names each flip and
+escalation. The run page shows the samples under the answer. Eval scores list each case's flips
+(below).
+
 **`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
 and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For
 proxy-backed decisions, use a Jev dialect such as `litellm-systemone` with `Transport: Http`.
@@ -2558,6 +2596,9 @@ expect:
   and both scores (`F1 below-bar by reviewer (facts 0.86, reviewer 0.40)`). Each case's `placement` and the eval's `placement`
   and `placementAccuracy` count the stated placements, the correct ones, and how many the verifier's facts score placed. Any
   other `placement` value, or one on a `mustNotPost`, refuses the suite.
+- Each case's `flips` (GitHub #156) lists the sampled decision answers whose samples disagreed in its run
+  (`categorise reversal_after_months: 3, 4, 4 → 4 (max)`), and the eval's `flips` counts them. A case that samples
+  nothing has none.
 - `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` (GitHub #130) compares each case's run with the
   baseline eval's run node by node, aligned by (iteration, node id, item key): outcome, status, model, provider, tokens,
   cost and duration, with deltas, plus the nodes that ran in only one of them. The web page
