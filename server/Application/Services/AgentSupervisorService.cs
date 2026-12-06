@@ -73,7 +73,8 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         _timeProvider = timeProvider;
         _logger = logger;
         _launchQueue = launchQueue;
-        _herdr = herdrLane ?? HerdrLane.Create(db, settings, timeProvider, launchQueue, eventBus);
+        _herdr = herdrLane ?? HerdrLane.Create(new HerdrLaneStore(db), new HerdrSupervisionStateStore(db), new EfUnitOfWork(db),
+            new EfRowLocks(db), settings, timeProvider, launchQueue, eventBus);
         _capacityRecovery = capacityRecovery;
         _delegation = delegation?.Value ?? new();
     }

@@ -132,7 +132,7 @@ public class PhoneHomeReconciliationTests
     private static SessionReconciliationService Build(AppDbContext db, ISessionRunnerDirectory directory) =>
         new(
             new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
-            HerdrLane.ForContext(db),
+            HerdrLane.ForContext(new HerdrLaneStore(db)),
             directory.Local,
             new NullBus(),
             new NullAlerts(),

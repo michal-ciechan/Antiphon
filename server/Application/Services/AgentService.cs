@@ -87,7 +87,7 @@ public sealed class AgentService
     {
         _states = states;
         _runnerDirectory = runnerDirectory;
-        _herdr = herdrLane ?? HerdrLane.ForContext(db);
+        _herdr = herdrLane ?? HerdrLane.ForContext(new HerdrLaneStore(db));
         _phoneHome = phoneHome;
         _sessions = sessions;
         _runtime = runtime;
