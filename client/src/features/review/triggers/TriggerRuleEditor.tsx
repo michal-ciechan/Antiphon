@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, Group, Loader, NativeSelect, Paper, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title } from '@mantine/core'
-import { pathEntryDraft, pathEntrySettings, TriggerPathEditor } from './TriggerPathEditor'
-import { pathValidationError } from './triggerPaths'
+import { TriggerPathEditor } from './TriggerPathEditor'
+import { pathEntryDraft, pathEntrySettings, pathValidationError } from './triggerPaths'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'

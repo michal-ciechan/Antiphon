@@ -2,10 +2,10 @@ import { Alert, Anchor, Loader, Stack, Table, Text, Title } from '@mantine/core'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { reviewTriggerApi, type TriggerRuleScope } from '../../../api/reviewEngine'
 import { useReviewMe } from '../useReview'
-import { triggerRuleLink } from './ReviewReposPage'
 import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
 import { TriggerRuleEditor } from './TriggerRuleEditor'
+import { triggerRuleLink } from './triggerRuleLinks'
 import { triggerDate, triggerError, useTriggerQuery } from './useTriggerPolicy'
 
 const ruleScopes: readonly string[] = ['instance', 'org', 'repo']
