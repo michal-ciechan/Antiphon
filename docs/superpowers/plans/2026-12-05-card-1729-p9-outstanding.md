@@ -141,16 +141,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/DelegateBindRefusalRecovery.cs` | open |
 | `server/Application/Services/DelegateCheckProbe.cs` | open |
 | `server/Application/Services/DelegationCapabilityService.cs` | open |
-| `server/Application/Services/DelegationWorktreeService.cs` | open |
-| `server/Application/Services/DeliverableBundleService.cs` | open |
-| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | open |
-| `server/Application/Services/DiagnosticsBundleService.cs` | open |
-| `server/Application/Services/DispatchModelAlias.cs` | open |
-| `server/Application/Services/EntityArchive.cs` | open |
-| `server/Application/Services/ExpectationSnapshotReader.cs` | open |
-| `server/Application/Services/ExpectationWatchdogStatusService.cs` | open |
-| `server/Application/Services/ExternalTrackerSyncService.cs` | open |
-| `server/Application/Services/FailedTaskSessionOwnership.cs` | open |
+| `server/Application/Services/DelegationWorktreeService.cs` | claimed: bottom z09 |
+| `server/Application/Services/DeliverableBundleService.cs` | claimed: bottom z09 |
+| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | claimed: bottom z09 |
+| `server/Application/Services/DiagnosticsBundleService.cs` | claimed: bottom z09 |
+| `server/Application/Services/DispatchModelAlias.cs` | claimed: bottom z09 |
+| `server/Application/Services/EntityArchive.cs` | claimed: bottom z09 |
+| `server/Application/Services/ExpectationSnapshotReader.cs` | claimed: bottom z09 |
+| `server/Application/Services/ExpectationWatchdogStatusService.cs` | claimed: bottom z09 |
+| `server/Application/Services/ExternalTrackerSyncService.cs` | claimed: bottom z09 |
+| `server/Application/Services/FailedTaskSessionOwnership.cs` | claimed: bottom z09 |
 | `server/Application/Services/FeatureStatusService.cs` | done: 77bec024ad (bottom z08) |
 | `server/Application/Services/GitHubMonitorService.cs` | done: 77bec024ad (bottom z08) |
 | `server/Application/Services/HerdrLane.cs` | done: 77bec024ad (bottom z08) |
@@ -161,16 +161,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/HostStatsAntiphonCounters.cs` | done: 77bec024ad (bottom z08) |
 | `server/Application/Services/IncidentPageNotifier.cs` | done: 77bec024ad (bottom z08) |
 | `server/Application/Services/LandApproval.cs` | done: 77bec024ad (bottom z08) |
-| `server/Application/Services/LandCompletionFacts.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/LandFailureDiagnostic.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/LandNoteExpirySweepService.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/LandRecoveryWitness.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/LateFailedReportForwarder.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/LlmProviderService.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/MergeHelperOutcome.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/OperatorShutdownCoordinator.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/OrchestratorInstructionsService.cs` | done: 2a8027229e (bottom z07) |
-| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | done: 2a8027229e (bottom z07) |
+| `server/Application/Services/LandCompletionFacts.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/LandFailureDiagnostic.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/LandNoteExpirySweepService.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/LandRecoveryWitness.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/LateFailedReportForwarder.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/LlmProviderService.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/MergeHelperOutcome.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/OperatorShutdownCoordinator.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/OrchestratorInstructionsService.cs` | done: ec1f2f5be7 (bottom z07) |
+| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | done: ec1f2f5be7 (bottom z07) |
 | `server/Application/Services/OrchestratorInvestigationSweepService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/ParkedMessageSweepService.cs` | done: e56b85003b (bottom z06) |
