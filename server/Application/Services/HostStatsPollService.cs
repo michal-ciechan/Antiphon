@@ -401,13 +401,13 @@ public sealed class HostStatsPollService : BackgroundService
                 return null;
             Samples.Add(observation);
 
-            // Preserve the first sample in a run of equal readings and the latest sample
-            // for the watermark. A fallback attempt may still need local reconciliation.
+            // Preserve both ends of a run of equal readings. A peer watermark can make
+            // the first sample stale while the last still establishes a transition.
             for (var i = Samples.Count - 2; i > 0; i--)
             {
-                if (!Samples[i].Levels.Any(level => level.FallbackPersisted)
-                    && Samples[i].Levels.Select(level => level.Thresholds)
-                        .SequenceEqual(Samples[i - 1].Levels.Select(level => level.Thresholds)))
+                var sample = Samples[i];
+                if (!sample.Levels.Any(level => level.FallbackPersisted)
+                    && SameThresholds(Samples[i - 1], sample) && SameThresholds(sample, Samples[i + 1]))
                     Samples.RemoveAt(i);
             }
             if (Samples.Count <= MaxDiskSamplesPerVolume)
@@ -442,5 +442,9 @@ public sealed class HostStatsPollService : BackgroundService
             Samples.RemoveAt(evict);
             return evicted;
         }
+
+        private static bool SameThresholds(WorkspaceDiskAlertObservation first, WorkspaceDiskAlertObservation second) =>
+            first.Levels.Select(level => level.Thresholds)
+                .SequenceEqual(second.Levels.Select(level => level.Thresholds));
     }
 }
