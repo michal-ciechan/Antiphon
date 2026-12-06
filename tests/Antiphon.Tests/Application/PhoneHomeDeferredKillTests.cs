@@ -256,7 +256,7 @@ public class PhoneHomeDeferredKillTests
 
         // Hangfire runs the enqueued job.
         await using (var jobDb = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
-            await new RunnerSlotReconcileJob(host.Directory, jobDb, NullLogger<RunnerSlotReconcileJob>.Instance)
+            await new RunnerSlotReconcileJob(host.Directory, new RunnerSlotStore(jobDb), new EfUnitOfWork(jobDb), NullLogger<RunnerSlotReconcileJob>.Instance)
                 .ExecuteAsync(CancellationToken.None);
 
         var kill = peerB.Incoming.Single(f => f.Kind == PhoneHomeFrameKind.Request

@@ -402,7 +402,8 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
         using var scope = Harness.Provider.CreateScope();
         var directory = legacyDirectory ?? new PhoneHomeRunnerDirectory(Directory.Client,
             Options.Create(new PhoneHomeRunnerSettings()), Harness.Provider.GetRequiredService<IServiceScopeFactory>(), Time);
-        return await new RunnerSlotReconcileJob(directory, scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+        return await new RunnerSlotReconcileJob(directory, new RunnerSlotStore(scope.ServiceProvider.GetRequiredService<AppDbContext>()),
+            new EfUnitOfWork(scope.ServiceProvider.GetRequiredService<AppDbContext>()),
             NullLogger<RunnerSlotReconcileJob>.Instance,
             scope.ServiceProvider.GetRequiredService<TerminalRunnerSeatReleaseService>()).ExecuteAsync(default);
     }

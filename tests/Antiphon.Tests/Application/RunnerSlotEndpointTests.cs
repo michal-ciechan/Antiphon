@@ -158,7 +158,7 @@ public class RunnerSlotEndpointTests
 
         await using (var scheduled = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
-            var job = new RunnerSlotReconcileJob(host.Directory, scheduled, NullLogger<RunnerSlotReconcileJob>.Instance);
+            var job = new RunnerSlotReconcileJob(host.Directory, new RunnerSlotStore(scheduled), new EfUnitOfWork(scheduled), NullLogger<RunnerSlotReconcileJob>.Instance);
             (await job.ExecuteAsync(CancellationToken.None)).ShouldBe(1);
         }
 
@@ -201,7 +201,7 @@ public class RunnerSlotEndpointTests
         peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(1);
         await using (var scheduled = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
-            var job = new RunnerSlotReconcileJob(host.Directory, scheduled, NullLogger<RunnerSlotReconcileJob>.Instance);
+            var job = new RunnerSlotReconcileJob(host.Directory, new RunnerSlotStore(scheduled), new EfUnitOfWork(scheduled), NullLogger<RunnerSlotReconcileJob>.Instance);
             (await job.ExecuteAsync(CancellationToken.None)).ShouldBe(0);
         }
 
