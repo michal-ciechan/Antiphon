@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Orchestration;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -290,7 +291,7 @@ public sealed class C0747LandReceiptReplayTests
             new CompletionNoteFlushQueue(), h.Runtime, TimeProvider.System));
         await using var provider = services.BuildServiceProvider();
         await using var sweepDb = h.Fixture();
-        var sweep = new LandNoteExpirySweepService(sweepDb, provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var sweep = new LandNoteExpirySweepService(new LandNoteExpirySweepStore(sweepDb), new AgedQueueRowExpiryRunner(sweepDb), provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
         async Task<Dictionary<Guid, (LandNotificationState State, QueuedMessageStatus? Row)>> SnapshotAsync()
         {
             await using var db = h.Fixture();
