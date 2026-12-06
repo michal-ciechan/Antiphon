@@ -168,7 +168,7 @@ public sealed class ComposeTestHostInitInvariantTests
               session-runner:
                 <<: *defaults
             """;
-        Check(TempRunner, yaml).ShouldBe([InheritedInitRequired(TempRunner, "session-runner")]);
+        Check(TempRunner, yaml).ShouldBe([DirectInitRequired(TempRunner, "session-runner")]);
         Check(TempRunner, yaml + "\n    init: true").ShouldBeEmpty();
     }
 
@@ -183,7 +183,7 @@ public sealed class ComposeTestHostInitInvariantTests
               new-host:
                 {{inheritance}}
             """;
-        Check(NewStack, yaml).ShouldBe([InheritedInitRequired(NewStack, "new-host")]);
+        Check(NewStack, yaml).ShouldBe([DirectInitRequired(NewStack, "new-host")]);
         Check(NewStack, yaml + "\n    init: true").ShouldBeEmpty();
     }
 
@@ -201,7 +201,7 @@ public sealed class ComposeTestHostInitInvariantTests
             """ + init;
         var failures = Check(NewStack, yaml);
         if (observed == "missing")
-            failures.ShouldBe([InheritedInitRequired(NewStack, "new-host")]);
+            failures.ShouldBe([DirectInitRequired(NewStack, "new-host")]);
         else if (observed == "false")
             failures.ShouldBe([InitRequired(NewStack, "new-host", "false")]);
         else
@@ -220,7 +220,7 @@ public sealed class ComposeTestHostInitInvariantTests
         if (tag.Length == 0)
             failures.ShouldBeEmpty();
         else
-            failures.ShouldBe([InheritedInitRequired(TempRunner, "session-runner")]);
+            failures.ShouldBe([DirectInitRequired(TempRunner, "session-runner")]);
         Check(TempRunner, yaml + "{ image: example, init: true }").ShouldBeEmpty();
     }
 
@@ -232,7 +232,7 @@ public sealed class ComposeTestHostInitInvariantTests
               new-host:
                 extends: { file: missing.yml, service: x }
             """;
-        Check(NewStack, yaml).ShouldBe([InheritedInitRequired(NewStack, "new-host")]);
+        Check(NewStack, yaml).ShouldBe([DirectInitRequired(NewStack, "new-host")]);
         Check(NewStack, yaml + "\n    init: true").ShouldBeEmpty();
     }
 
@@ -361,8 +361,9 @@ public sealed class ComposeTestHostInitInvariantTests
             var (initKey, init) = settings.Children.FirstOrDefault(entry => entry.Key is YamlScalarNode { Value: "init" });
             if (init is null)
             {
-                if (Get(settings, "<<") is not null || Get(settings, "extends") is not null || IsAlias(key, settings))
-                    failures.Add(InheritedInitRequired(file, service));
+                if (!settings.Tag.IsEmpty || Get(settings, "<<") is not null
+                    || Get(settings, "extends") is not null || IsAlias(key, settings))
+                    failures.Add(DirectInitRequired(file, service));
                 else if (file != TempRunner)
                     failures.Add(InitRequired(file, service, "missing"));
                 // A plain staged overlay composes with the separately checked base runner.
@@ -400,17 +401,26 @@ public sealed class ComposeTestHostInitInvariantTests
                     break;
             }
 
-            if (Get(item.Settings, "extends") is not YamlMappingNode extends)
+            var extends = Get(item.Settings, "extends");
+            if (extends is null)
                 continue;
+
             var baseFile = item.File;
-            if (Get(extends, "file") is YamlScalarNode { Value: { Length: > 0 } reference })
+            YamlNode? serviceNode = extends;
+            if (extends is YamlMappingNode mapping)
             {
-                var path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(item.File) ?? "", reference), root);
-                baseFile = Path.GetRelativePath(root, path).Replace('\\', '/');
+                serviceNode = Get(mapping, "service");
+                if (Get(mapping, "file") is { } fileNode)
+                {
+                    if (fileNode is not YamlScalarNode { Value: { Length: > 0 } reference })
+                        return true;
+                    var path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(item.File) ?? "", reference), root);
+                    baseFile = Path.GetRelativePath(root, path).Replace('\\', '/');
+                }
             }
 
             // An unavailable template could provide a launch signature. Require direct init in that case.
-            if (Get(extends, "service") is not YamlScalarNode { Value: { Length: > 0 } baseService }
+            if (serviceNode is not YamlScalarNode { Value: { Length: > 0 } baseService }
                 || documents.GetValueOrDefault(baseFile)?.Services is not { } baseServices
                 || Get(baseServices, baseService) is not YamlMappingNode baseSettings)
                 return true;
@@ -474,6 +484,6 @@ public sealed class ComposeTestHostInitInvariantTests
     private static string InitRequired(string file, string service, string observed) =>
         $"C2090_COMPOSE_INIT_REQUIRED {file} services.{service}.init expected init: true, observed {observed}";
 
-    private static string InheritedInitRequired(string file, string service) =>
-        InitRequired(file, service, "missing; declare init: true directly on the service; inheritance via <<:/extends is not accepted for test hosts");
+    private static string DirectInitRequired(string file, string service) =>
+        InitRequired(file, service, "missing; declare init: true directly on the service");
 }
