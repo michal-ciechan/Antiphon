@@ -18,7 +18,7 @@ public sealed class LoopbackHttpStub : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _requests = new();
     private readonly Task _loop;
-    private string[] _first = [];
+    private readonly List<string[]> _requestHeaders = new();
     private bool _stopped;
 
     private LoopbackHttpStub(IReadOnlyList<KeyValuePair<string, object>> routes)
@@ -40,10 +40,17 @@ public sealed class LoopbackHttpStub : IDisposable
     /// <summary>http://127.0.0.1:&lt;port&gt;.</summary>
     public string BaseUrl => "http://127.0.0.1:" + Port;
 
+    public sealed record Response(int Status, string Body, string? Location = null);
+
     /// <summary>The first request's request line and header lines.</summary>
     public IReadOnlyList<string> FirstRequest
     {
-        get { lock (_requests) return _first; }
+        get { lock (_requests) return _requestHeaders.FirstOrDefault() ?? []; }
+    }
+
+    public IReadOnlyList<string[]> RequestHeaders
+    {
+        get { lock (_requests) return _requestHeaders.ToArray(); }
     }
 
     /// <summary>Stops listening and returns every request line received, in order.</summary>
@@ -98,17 +105,22 @@ public sealed class LoopbackHttpStub : IDisposable
         lock (_requests)
         {
             _requests.Add(lines[0]);
-            if (_first.Length == 0) _first = lines.ToArray();
+            _requestHeaders.Add(lines.ToArray());
         }
         var parts = lines[0].Split(' ');
         var path = parts.Length > 1 ? parts[1] : "/";
         var bare = path.Split('?')[0];
         var status = 404;
         var body = "{}";
+        string? location = null;
         foreach (var route in _routes)
         {
             if (route.Key != "*" && !bare.EndsWith(route.Key, StringComparison.Ordinal)) continue;
             if (route.Value is int code) status = code;
+            else if (route.Value is Response response)
+            {
+                (status, body, location) = response;
+            }
             else
             {
                 status = 200;
@@ -118,7 +130,8 @@ public sealed class LoopbackHttpStub : IDisposable
         }
         var reason = status == 200 ? "OK" : status == 404 ? "Not Found" : "Error";
         var bytes = Encoding.UTF8.GetBytes(body);
-        var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
+        var locationHeader = location is null ? "" : $"Location: {location}\r\n";
+        var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\n{locationHeader}Content-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(head, _stop.Token);
         await stream.WriteAsync(bytes, _stop.Token);
         await stream.FlushAsync(_stop.Token);

@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
@@ -12,11 +15,11 @@ namespace Antiphon.Tests.Scripts;
 
 /// <summary>
 /// CARD-0398 S2. The capability command (Antiphon.Nightly.CapabilityCli, which replaced scripts/capability.ps1 in unit 24 of
-/// the 2026-11-22 plan) in process, on a recording transport: it never prints the bearer, writes a DPAPI blob that
-/// ProtectedData reads back (what the delegate command's --capability does, through CapabilityCli.UnprotectCurrentUser), resolves a name to the one unrevoked capability, and
-/// refuses issue and rotate before any request when it has no protector (off Windows). Nothing leaves the process.
+/// the 2026-11-22 plan). Most cases use a recording transport. CARD-2125 exercises the staged
+/// capability entry point against an owned loopback origin to verify environment and HTTP handler wiring.
 /// </summary>
 [Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
 [SupportedOSPlatform("windows")]
 public sealed class CapabilityScriptTests
 {
@@ -27,30 +30,143 @@ public sealed class CapabilityScriptTests
     {
         if (!OperatingSystem.IsWindows())
             Skip.Test("CARD-1811: Windows DPAPI (ProtectedData CurrentUser) round trip; required on Windows, excluded from the Linux rc profile.");
-        var canary = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        using var store = new CapabilityTempDir("cap-store");
-        using var root = new CapabilityTempDir("cap-root");
-        var http = new RecordingOperatorHttp(_ => new(201, Issued(canary, "script-cap", root.Path)));
-        var run = Run(http, store.Path, CapabilityCli.ProtectCurrentUser, "issue", "--name", "script-cap", "--roots", root.Path);
+        using var fixture = new AdminCliFixture();
+        var issued = NewCanary();
+        var rotated = NewCanary();
+        const string name = "script-cap";
+        const string collection = "/api/delegation-capabilities";
+        using var issueOrigin = LoopbackHttpStub.Start((collection, new LoopbackHttpStub.Response(201,
+            Issued(issued, name, fixture.Root))));
+        var issue = await fixture.RunAsync(issueOrigin, "issue", "--name", name, "--roots", fixture.Root);
+        issue.Exit.ShouldBe(0, "the staged Windows CLI must issue and persist a DPAPI blob");
+        fixture.AssertSafeOutput(issue, issued);
+        var blob = Path.Combine(fixture.Store, name + ".dpapi");
+        issue.Output.ShouldContain("Issued capability 'script-cap' stored at " + blob);
+        issue.Output.ShouldContain("Roots: " + fixture.Root);
+        AssertNativeBlob(blob, issued);
 
-        run.Exit.ShouldBe(0, run.All);
-        run.All.ShouldNotContain(canary);
-        run.Output.ShouldContain("Issued capability 'script-cap' stored at " + Path.Combine(store.Path, "script-cap.dpapi"));
-        run.Output.ShouldContain("Roots: " + root.Path);
-        var call = http.Calls.Single();
-        (call.Method, call.Path).ShouldBe(("POST", "/api/delegation-capabilities"));
-        call.Headers.ShouldBeEmpty("the operator's issue sends no task token");
-        using (var body = JsonDocument.Parse(call.Body!))
+        using var rotateOrigin = LoopbackHttpStub.Start(
+            (collection, ActiveGrant(name)),
+            ("/rotate", new LoopbackHttpStub.Response(200, Issued(rotated, name, fixture.Root))));
+        var rotate = await fixture.RunAsync(rotateOrigin, "rotate", "--name", name);
+        rotate.Exit.ShouldBe(0, "the staged Windows CLI must replace the DPAPI blob");
+        fixture.AssertSafeOutput(rotate, issued, rotated);
+        rotate.Output.ShouldContain("Rotated capability 'script-cap' stored at " + blob);
+        AssertNativeBlob(blob, rotated);
+
+        var requests = rotateOrigin.RequestHeaders;
+        requests.Count.ShouldBe(2);
+        AssertRequest(requests[0], "GET " + collection, null);
+        AssertRequest(requests[1], $"POST {collection}/{Id}/rotate", fixture.OperatorToken);
+        AssertRequest(issueOrigin.RequestHeaders.Single(), "POST " + collection, fixture.OperatorToken);
+
+        using var writeFailure = LoopbackHttpStub.Start((collection, new LoopbackHttpStub.Response(201,
+            Issued(issued, name, fixture.Root))));
+        var occupied = Path.Combine(fixture.Root, "occupied");
+        File.WriteAllText(occupied, "fixture");
+        var storeFailure = await fixture.RunAsync(writeFailure, ["issue", "--name", name, "--roots", fixture.Root], occupied);
+        storeFailure.Exit.ShouldBe(1, "a local DPAPI store failure must be a safe refusal");
+        fixture.AssertSafeOutput(storeFailure, issued, rotated, occupied);
+        storeFailure.Error.Contains("rotate", StringComparison.OrdinalIgnoreCase).ShouldBeTrue("offer explicit recovery after a successful POST");
+        writeFailure.RequestHeaders.Count.ShouldBe(1, "a failed local store write must never replay issuance");
+        File.ReadAllText(occupied).ShouldBe("fixture");
+    }
+
+    [Test]
+    public async Task Mutations_send_only_the_operator_file_credential()
+    {
+        using var fixture = new AdminCliFixture();
+        const string collection = "/api/delegation-capabilities";
+        using var revoke = LoopbackHttpStub.Start(($"/{Id}/revoke", """{"name":"script-cap"}"""));
+        var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
+        run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
+        AssertRequest(revoke.RequestHeaders.Single(), $"POST {collection}/{Id}/revoke", fixture.OperatorToken);
+        fixture.AssertSafeOutput(run);
+
+        using var lookup = LoopbackHttpStub.Start((collection, ActiveGrant("script-cap")), ($"/{Id}/revoke", """{"name":"script-cap"}"""));
+        var byName = await fixture.RunAsync(lookup, "revoke", "--name", "script-cap");
+        byName.Exit.ShouldBe(0);
+        var requests = lookup.RequestHeaders;
+        requests.Count.ShouldBe(2);
+        AssertRequest(requests[0], "GET " + collection, null);
+        AssertRequest(requests[1], $"POST {collection}/{Id}/revoke", fixture.OperatorToken);
+
+        File.Delete(fixture.OperatorPath);
+        using var listOrigin = LoopbackHttpStub.Start((collection, ActiveGrant("script-cap")));
+        var list = await fixture.RunAsync(listOrigin, "list");
+        list.Exit.ShouldBe(0, "portable list must work with no operator file");
+        AssertRequest(listOrigin.RequestHeaders.Single(), "GET " + collection, null);
+        fixture.AssertSafeOutput(byName);
+        fixture.AssertSafeOutput(list);
+    }
+
+    [Test]
+    public async Task Missing_operator_file_refuses_before_lookup_or_mutation()
+    {
+        using var fixture = new AdminCliFixture();
+        File.Delete(fixture.OperatorPath);
+        using var origin = LoopbackHttpStub.Start(
+            ("/api/delegation-capabilities", ActiveGrant("script-cap")), ($"/{Id}/revoke", """{"name":"script-cap"}"""));
+        await AssertNoNetworkAsync(["revoke", "--name", "script-cap"]);
+        File.WriteAllText(fixture.OperatorPath, "  \n");
+        await AssertNoNetworkAsync(["revoke", "--id", Id]);
+        File.WriteAllText(fixture.OperatorPath, fixture.OperatorToken);
+        using (File.Open(fixture.OperatorPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            await AssertNoNetworkAsync(["revoke", "--name", "script-cap"]);
+
+        if (OperatingSystem.IsWindows())
         {
-            body.RootElement.GetProperty("name").GetString().ShouldBe("script-cap");
-            body.RootElement.GetProperty("roots").EnumerateArray().Select(r => r.GetString()).ShouldBe([root.Path]);
-            body.RootElement.TryGetProperty("boardId", out _).ShouldBeFalse();
+            File.Delete(fixture.OperatorPath);
+            await AssertNoNetworkAsync(["issue", "--name", "script-cap", "--roots", fixture.Root]);
+            await AssertNoNetworkAsync(["rotate", "--name", "script-cap"]);
         }
-        var blob = Path.Combine(store.Path, "script-cap.dpapi");
-        File.Exists(blob).ShouldBeTrue(blob);
-        var plain = Encoding.UTF8.GetString(
-            ProtectedData.Unprotect(await File.ReadAllBytesAsync(blob), null, DataProtectionScope.CurrentUser));
-        plain.ShouldBe(canary);
+
+        async Task AssertNoNetworkAsync(string[] args)
+        {
+            var result = await fixture.RunAsync(origin, args);
+            origin.RequestHeaders.Count.ShouldBe(0, "an unavailable operator file must stop before any HTTP request");
+            result.Exit.ShouldBe(1);
+            fixture.AssertSafeOutput(result);
+            result.Error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(1);
+            result.Error.Contains("ANTIPHON_OPERATOR_TOKEN_FILE", StringComparison.Ordinal).ShouldBeTrue("operator file recovery hint");
+        }
+    }
+
+    [Test]
+    public async Task Credential_bearing_failures_omit_bearers()
+    {
+        using var fixture = new AdminCliFixture();
+        var echoed = NewCanary();
+        using var target = LoopbackHttpStub.Start(("*", """{"name":"script-cap"}"""));
+        var refusal = $$"""{"code":"operator_token_required","detail":"{{echoed}} {{fixture.OperatorToken}}"}""";
+        using var redirect = LoopbackHttpStub.Start(("/revoke", new LoopbackHttpStub.Response(307, refusal, target.BaseUrl + "/target")));
+        var redirected = await fixture.RunAsync(redirect, "revoke", "--id", Id);
+        target.RequestHeaders.Count.ShouldBe(0, "the HTTP transport must never follow a credential-bearing redirect");
+        redirected.Exit.ShouldBe(1);
+        fixture.AssertSafeOutput(redirected, echoed);
+        redirect.RequestHeaders.Count.ShouldBe(1);
+
+        foreach (var (status, body) in new[] { (403, refusal), (200, refusal + echoed) })
+        {
+            using var origin = LoopbackHttpStub.Start(("/revoke", new LoopbackHttpStub.Response(status, body)));
+            var rejected = await fixture.RunAsync(origin, "revoke", "--id", Id);
+            fixture.AssertSafeOutput(rejected, echoed);
+            rejected.Exit.ShouldBe(1);
+            origin.RequestHeaders.Count.ShouldBe(1, "failed mutations are never replayed");
+            if (status == 403)
+            {
+                (rejected.Error.Contains("ANTIPHON_API", StringComparison.Ordinal)
+                    && rejected.Error.Contains("credential", StringComparison.OrdinalIgnoreCase))
+                    .ShouldBeTrue("give fixed operator-credential recovery guidance");
+            }
+        }
+
+        using var lookup = LoopbackHttpStub.Start(("*", new LoopbackHttpStub.Response(503, refusal)));
+        var refusedLookup = await fixture.RunAsync(lookup, "revoke", "--name", "script-cap");
+        fixture.AssertSafeOutput(refusedLookup, echoed);
+        refusedLookup.Exit.ShouldBe(1);
+        AssertRequest(lookup.RequestHeaders.Single(), "GET /api/delegation-capabilities", null);
+        Directory.EnumerateFileSystemEntries(fixture.Store).Count().ShouldBe(1, "only the fixture blob may remain");
     }
 
     [Test]
@@ -64,7 +180,7 @@ public sealed class CapabilityScriptTests
             "issue", "--name", "err-cap", "--roots", root.Path);
 
         run.Exit.ShouldBe(1);
-        run.All.ShouldNotContain(canary);
+        (run.All.Contains(canary, StringComparison.Ordinal)).ShouldBeFalse("CLI output must omit the bearer");
         run.All.ShouldNotContain("AllowedRoots");
         run.Error.Trim().ShouldBe("Antiphon POST /api/delegation-capabilities failed: roots invalid");
         Directory.EnumerateFileSystemEntries(store.Path).ShouldBeEmpty();
@@ -198,6 +314,101 @@ public sealed class CapabilityScriptTests
         var issue = CapabilityCliOptions.Parse(["ISSUE", "--name", "n", "--roots", "C:/a, C:/b", "--board-id", "b"], "http://api.example/", "store");
         (issue.Verb, issue.Api, issue.Store, issue.BoardId).ShouldBe(("issue", "http://api.example", "store", "b"));
         issue.Roots.ShouldBe(["C:/a", "C:/b"]);
+    }
+
+    private static void AssertNativeBlob(string blob, string expected)
+    {
+        var bytes = File.ReadAllBytes(blob);
+        (!Encoding.UTF8.GetString(bytes).Contains(expected, StringComparison.Ordinal))
+            .ShouldBeTrue("a DPAPI file must not contain the plaintext bearer");
+        var windowsReader = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
+        (Encoding.UTF8.GetString(windowsReader) == expected).ShouldBeTrue("Windows CurrentUser must recover the issued bearer");
+        (Encoding.UTF8.GetString(CapabilityCli.UnprotectCurrentUser(bytes)) == expected)
+            .ShouldBeTrue("the existing delegate command's DPAPI reader must recover the issued bearer");
+    }
+
+    private static void AssertRequest(string[] request, string requestLine, string? operatorToken)
+    {
+        request[0].StartsWith(requestLine + " HTTP/", StringComparison.Ordinal).ShouldBeTrue("wrong method or route");
+        var antiphonHeaders = request.Skip(1).Where(line => line.StartsWith("X-Antiphon-", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (operatorToken is null)
+        {
+            antiphonHeaders.Length.ShouldBe(0, "metadata requests must be credential-free");
+            return;
+        }
+        (antiphonHeaders.Length == 1 && antiphonHeaders[0].StartsWith(OperatorApi.OperatorTokenHeader + ":", StringComparison.OrdinalIgnoreCase)
+            && antiphonHeaders[0][(antiphonHeaders[0].IndexOf(':') + 1)..].Trim() == operatorToken)
+            .ShouldBeTrue("POST must send only the credential read from the operator file");
+    }
+
+    private static string ActiveGrant(string name) => $$"""[{"id":"{{Id}}","name":"{{name}}","revokedAt":null}]""";
+    private static string NewCanary() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    private sealed class AdminCliFixture : IDisposable
+    {
+        private readonly CapabilityTempDir _workspace = new("cap-cli");
+        private readonly string _taskToken = NewCanary();
+        private readonly string _fakeCapabilityValue = NewCanary();
+        public string Root => _workspace.Path;
+        public string Store { get; }
+        public string OperatorPath { get; }
+        public string OperatorToken { get; } = NewCanary();
+
+        public AdminCliFixture()
+        {
+            Store = Directory.CreateDirectory(Path.Combine(Root, "store")).FullName;
+            OperatorPath = Path.Combine(Root, "operator-file-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllText(OperatorPath, "  " + OperatorToken + Environment.NewLine);
+            File.WriteAllText(Path.Combine(Store, "unused-fixture.dpapi"), _fakeCapabilityValue);
+        }
+
+        public Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, params string[] args) =>
+            RunAsync(origin, args, Store);
+
+        public async Task<BoardCommandRun.Result> RunAsync(LoopbackHttpStub origin, string[] args, string store)
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Root,
+            };
+            start.ArgumentList.Add(NightlyRunWorld.StagedCli);
+            start.ArgumentList.Add("capability");
+            foreach (var arg in args)
+                start.ArgumentList.Add(arg);
+            start.Environment.Remove("ANTIPHON_CLI_CHECK");
+            start.Environment["ANTIPHON_API"] = origin.BaseUrl;
+            start.Environment["NO_PROXY"] = "127.0.0.1";
+            start.Environment["ANTIPHON_OPERATOR_TOKEN_FILE"] = OperatorPath;
+            start.Environment["ANTIPHON_TASK_TOKEN"] = _taskToken;
+            start.Environment["ANTIPHON_CAPABILITY_STORE"] = store;
+            start.Environment["ANTIPHON_CAPABILITY"] = "unused-fixture";
+            using var process = Process.Start(start)!;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            try
+            {
+                await process.WaitForExitAsync(deadline.Token);
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
+            }
+            return new BoardCommandRun.Result(process.ExitCode, await output, await error);
+        }
+
+        public void AssertSafeOutput(BoardCommandRun.Result result, params string[] extra)
+        {
+            (extra.Concat([OperatorToken, OperatorPath, _taskToken, _fakeCapabilityValue])
+                .Any(value => result.All.Contains(value, StringComparison.OrdinalIgnoreCase)))
+                .ShouldBeFalse("CLI output must omit credential values and the operator file path");
+        }
+
+        public void Dispose() => _workspace.Dispose();
     }
 
     private static BoardCommandRun.Result Run(RecordingOperatorHttp http, string store, Func<byte[], byte[]>? protect, params string[] args) =>
