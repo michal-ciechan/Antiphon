@@ -58,7 +58,7 @@ public class SessionContextUsagePersistenceTests
         stored[4].InputTokens.ShouldBe(34_833);
 
         var fullness = await SessionContextUsage.LoadFullnessAsync(
-            verify,
+            new Antiphon.Server.Infrastructure.Data.SessionContextUsageStore(verify),
             [(sessionId, "grok-4.6-build", AgentKind.Grok)],
             new ContextWindowSettings(),
             logger: null,

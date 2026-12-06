@@ -41,5 +41,5 @@ internal sealed class BoardRuntimeStore(
 
     public Task<BoardDetailDto> AttachSessionContextAsync(
         BoardDetailDto detail, ContextWindowSettings settings, ILogger? logger, CancellationToken ct) =>
-        SessionContextUsage.AttachToBoardAsync(db, detail, settings, logger, ct);
+        SessionContextUsage.AttachToBoardAsync(new SessionContextUsageStore(db), detail, settings, logger, ct);
 }

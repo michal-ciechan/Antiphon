@@ -1,31 +1,12 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
-
-/// <summary>
-/// The rows <see cref="SessionContextUsage.Compute"/> needs — a projection of
-/// <c>TranscriptEntry</c>, not the entity, so the calculation stays a pure function.
-/// </summary>
-public sealed record TranscriptContextRow(
-    long Sequence,
-    string Kind,
-    string? Text,
-    int? InputTokens,
-    int? OutputTokens,
-    int? CacheReadTokens,
-    int? CacheCreationTokens,
-    string? Model,
-    bool? IsApiError = null,
-    int? ModelCalls = null,
-    DateTime? Timestamp = null);
 
 /// <summary>Result of <see cref="SessionContextUsage.Compute"/>.</summary>
 /// <param name="Fullness">
@@ -55,22 +36,15 @@ public sealed record SessionContextDiagnostic(
     string? ModelId = null,
     bool Historical = false);
 
-internal sealed record ContextDiagnosticSession(
-    Guid Id,
-    AgentKind Provider,
-    string? EffectiveModelId,
-    SessionStatus Status,
-    DateTime StartedAt,
-    DateTime? LaunchResumedAt,
-    DateTime? EndedAt);
-
 /// <summary>
 /// Live context fullness from the newest usage-bearing transcript row (CARD-0082). Pure
-/// computation — no cache, no persisted column. The session DTO recomputes this on read.
+/// computation — no cache, no persisted column. The session DTO recomputes this on read. CARD-1729 Phase 9: the
+/// transcript reads go through <see cref="ISessionContextUsageStore"/>; <see cref="TranscriptContextRow"/>,
+/// <see cref="ContextDiagnosticSession"/> and the SQL literals (<see cref="SessionContextQueries"/>) live in Core.
 /// </summary>
 public static class SessionContextUsage
 {
-    private const int DiagnosticRowLimit = 4096;
+    private const int DiagnosticRowLimit = SessionContextQueries.DiagnosticRowLimit;
     private static readonly TimeSpan DiagnosticReadTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>
@@ -80,14 +54,7 @@ public static class SessionContextUsage
     public const double AutoCompactHeadroomThreshold = 0.80;
 
     /// <summary>Local-command name that wipes the conversation (invalidates stored usage).</summary>
-    public const string ClearCommandName = "/clear";
-
-    // Match the leading command tag and trimmed name that TryReadLocalCommandName accepts.
-    // Spell out .NET whitespace so SQL and the calculator agree independently of database locale.
-    private const string CommandWhitespace = "[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]";
-    private const string ClearCommandPattern =
-        "^" + CommandWhitespace + "*" + TranscriptKinds.LocalCommandPrefix
-        + CommandWhitespace + "*" + ClearCommandName + CommandWhitespace + "*</command-name>";
+    public const string ClearCommandName = SessionContextQueries.ClearCommandName;
 
     public static SessionContextUsageResult Compute(
         IReadOnlyList<TranscriptContextRow> rows,
@@ -190,7 +157,7 @@ public static class SessionContextUsage
     }
 
     internal static async Task<SessionContextDiagnostic> LoadDiagnosticAsync(
-        AppDbContext db, ContextDiagnosticSession session, ContextWindowSettings settings, CancellationToken ct)
+        ISessionContextUsageStore store, ContextDiagnosticSession session, ContextWindowSettings settings, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var contract = ProviderContractCatalog.Find(session.Provider)?.ContextWindowUsage;
@@ -209,37 +176,13 @@ public static class SessionContextUsage
         try
         {
             var usesTurnSums = contract.UsageAccounting == ProviderUsageAccounting.TurnSumInclusiveCache;
-            // Validate the bound generation in the same statement as the read. A matching session
-            // with no eligible history yields an empty list. A changed or missing session yields no row.
-            var observed = await db.AgentSessions.AsNoTracking().TagWith("Context fullness diagnostic")
-                .Where(s => s.Id == session.Id && s.StartedAt == session.StartedAt
-                    && s.LaunchResumedAt == session.LaunchResumedAt && s.EndedAt == session.EndedAt
-                    && s.Status == session.Status && s.AgentKind == session.Provider
-                    && s.EffectiveModelId == session.EffectiveModelId)
-                .Select(_ => new
-                {
-                    Rows = db.TranscriptEntries.AsNoTracking()
-                        .Where(t => t.AgentSessionId == session.Id && (
-                            (t.InputTokens != null && (!usesTurnSums || t.ModelCalls == 1)
-                                && (t.IsApiError != true
-                                    || (t.Kind != TranscriptKinds.AssistantText && t.Kind != TranscriptKinds.TurnEnd)))
-                            || t.Kind == TranscriptKinds.CompactBoundary
-                            || (t.Kind == TranscriptKinds.UserPrompt && t.Text != null
-                                && Regex.IsMatch(t.Text, ClearCommandPattern))))
-                        .OrderByDescending(t => t.Sequence)
-                        .Take(DiagnosticRowLimit + 1)
-                        .Select(t => new TranscriptContextRow(
-                            t.Sequence, t.Kind,
-                            t.Kind == TranscriptKinds.CompactBoundary || t.Kind == TranscriptKinds.UserPrompt
-                                ? t.Text : null,
-                            t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens,
-                            t.Model, t.IsApiError, t.ModelCalls, t.Timestamp))
-                        .ToList(),
-                }).SingleOrDefaultAsync(deadline.Token);
+            // The store validates the bound generation in the same statement as the read. A matching session
+            // with no eligible history yields an empty list. A changed or missing session yields null.
+            var observed = await store.LoadDiagnosticRowsAsync(session, usesTurnSums, deadline.Token);
             deadline.Token.ThrowIfCancellationRequested();
-            if (observed is null || observed.Rows.Count > DiagnosticRowLimit)
+            if (observed is null || observed.Count > DiagnosticRowLimit)
                 return unavailable;
-            rows = observed.Rows;
+            rows = observed;
         }
         catch (Exception)
         {
@@ -288,13 +231,13 @@ public static class SessionContextUsage
     /// / local-command wrappers that can invalidate them. Returns session id → (fullness, state).
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, (double? Fullness, ContextFullnessState State)>> LoadFullnessAsync(
-        AppDbContext db,
+        ISessionContextUsageStore store,
         IReadOnlyCollection<(Guid SessionId, string? EffectiveModelId, AgentKind Kind)> sessions,
         ContextWindowSettings settings,
         ILogger? logger,
         CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
 
         if (sessions.Count == 0)
@@ -305,41 +248,15 @@ public static class SessionContextUsage
             .GroupBy(s => s.SessionId)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var rows = await db.TranscriptEntries
-            .AsNoTracking()
-            .Where(t => ids.Contains(t.AgentSessionId) && (
-                t.InputTokens != null
-                || t.Kind == TranscriptKinds.CompactBoundary
-                || (t.Kind == TranscriptKinds.UserPrompt
-                    && t.Text != null
-                    && t.Text.Contains(TranscriptKinds.LocalCommandPrefix))))
-            .Select(t => new
-            {
-                t.AgentSessionId,
-                t.Sequence,
-                t.Kind,
-                t.Text,
-                t.InputTokens,
-                t.OutputTokens,
-                t.CacheReadTokens,
-                t.CacheCreationTokens,
-                t.Model,
-                t.IsApiError,
-                t.ModelCalls,
-                t.Timestamp,
-            })
-            .ToListAsync(ct);
+        var rows = await store.LoadFullnessRowsAsync(ids, ct);
 
         var rowsBySession = new Dictionary<Guid, List<TranscriptContextRow>>(ids.Count);
-        foreach (var row in rows)
+        foreach (var (sessionId, row) in rows)
         {
             ct.ThrowIfCancellationRequested();
-            if (!rowsBySession.TryGetValue(row.AgentSessionId, out var sessionRows))
-                rowsBySession.Add(row.AgentSessionId, sessionRows = []);
-            sessionRows.Add(new TranscriptContextRow(
-                row.Sequence, row.Kind, row.Text,
-                row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheCreationTokens,
-                row.Model, row.IsApiError, row.ModelCalls, row.Timestamp));
+            if (!rowsBySession.TryGetValue(sessionId, out var sessionRows))
+                rowsBySession.Add(sessionId, sessionRows = []);
+            sessionRows.Add(row);
         }
 
         var result = new Dictionary<Guid, (double? Fullness, ContextFullnessState State)>(ids.Count);
@@ -359,7 +276,7 @@ public static class SessionContextUsage
     }
 
     public static async Task<IReadOnlyList<AgentSessionSummaryDto>> AttachAsync(
-        AppDbContext db,
+        ISessionContextUsageStore store,
         IReadOnlyList<AgentSessionSummaryDto> sessions,
         ContextWindowSettings settings,
         ILogger? logger,
@@ -369,7 +286,7 @@ public static class SessionContextUsage
             return sessions;
 
         var usage = await LoadFullnessAsync(
-            db,
+            store,
             sessions.Select(s => (s.Id, s.EffectiveModelId, s.AgentKind)).ToList(),
             settings,
             logger,
@@ -390,18 +307,18 @@ public static class SessionContextUsage
     }
 
     public static async Task<CardDto> AttachToCardAsync(
-        AppDbContext db,
+        ISessionContextUsageStore store,
         CardDto card,
         ContextWindowSettings settings,
         ILogger? logger,
         CancellationToken ct)
     {
-        var sessions = await AttachAsync(db, card.Sessions, settings, logger, ct);
+        var sessions = await AttachAsync(store, card.Sessions, settings, logger, ct);
         return card with { Sessions = sessions };
     }
 
     public static async Task<BoardDetailDto> AttachToBoardAsync(
-        AppDbContext db,
+        ISessionContextUsageStore store,
         BoardDetailDto board,
         ContextWindowSettings settings,
         ILogger? logger,
@@ -412,7 +329,7 @@ public static class SessionContextUsage
             return board;
 
         var usage = await LoadFullnessAsync(
-            db,
+            store,
             all.Select(s => (s.Id, s.EffectiveModelId, s.AgentKind)).Distinct().ToList(),
             settings,
             logger,

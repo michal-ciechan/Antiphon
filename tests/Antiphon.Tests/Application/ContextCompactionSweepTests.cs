@@ -296,7 +296,7 @@ public class ContextCompactionSweepTests
         await using (var db = CreateContext())
         {
             var fullness = await SessionContextUsage.LoadFullnessAsync(
-                db,
+                new Antiphon.Server.Infrastructure.Data.SessionContextUsageStore(db),
                 [(grokId, "grok-4.6-build", AgentKind.Grok)],
                 new ContextWindowSettings(),
                 logger: null,

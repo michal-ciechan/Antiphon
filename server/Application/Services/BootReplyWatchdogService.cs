@@ -431,7 +431,7 @@ public sealed class BootReplyWatchdogService
         try
         {
             var usage = await SessionContextUsage.LoadFullnessAsync(
-                db,
+                new SessionContextUsageStore(db),
                 [(session.Id, session.EffectiveModelId, session.AgentKind)],
                 _contextWindow,
                 _logger,

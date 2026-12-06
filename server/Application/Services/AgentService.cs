@@ -329,7 +329,7 @@ public sealed class AgentService
             .ToListAsync(ct);
 
         var fullness = await SessionContextUsage.LoadFullnessAsync(
-            _db,
+            new SessionContextUsageStore(_db),
             sessions.Select(s => (s.Dto.Id, s.Dto.EffectiveModelId, s.Dto.AgentKind)).ToList(),
             _contextWindow,
             _logger,

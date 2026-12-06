@@ -3180,7 +3180,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 return false;
 
             var usage = await SessionContextUsage.LoadFullnessAsync(
-                db,
+                new SessionContextUsageStore(db),
                 [(session.Id, session.EffectiveModelId, session.AgentKind)],
                 settings,
                 logger,

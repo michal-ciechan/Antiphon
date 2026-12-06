@@ -371,7 +371,7 @@ public sealed class DelegateCheckProbe
             }
         }
 
-        var context = await SessionContextUsage.LoadDiagnosticAsync(_db, session, _contextWindow, ct);
+        var context = await SessionContextUsage.LoadDiagnosticAsync(new SessionContextUsageStore(_db), session, _contextWindow, ct);
         return new CheckSessionFacts(
             sessionId, session.Status, working, count, lastAt,
             lastAt is { } at ? now - at : null, bootTurn, context);
