@@ -3390,7 +3390,7 @@ public sealed class AgentTaskService
     {
         // CARD-1488/1497: no lease waiter, closing-line nudge or parent wait note outlives the
         // cancel. After the commit and the queue gate, best-effort, before the seat goes back.
-        await TerminalTaskResidue.RetireAsync(task, _db, _messageQueue, _leaseWaiters, _logger, CancellationToken.None);
+        await TerminalTaskResidue.RetireAsync(task, new TerminalTaskResidueStore(_db), _messageQueue, _leaseWaiters, _logger, CancellationToken.None);
         if (task.SourceLandingOperationId is not null) _completionNotes?.Recovery.Check(task.Id);
         if (_seatReleaseScopes is not null)
         {

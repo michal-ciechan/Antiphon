@@ -8614,7 +8614,7 @@ public sealed partial class AgentTaskDispatcher
     {
         await ReleaseTaskConsumersAsync(task);
         // CARD-1488/1497: a Failed task leaves no lease waiter, closing-line nudge or parent wait note.
-        await TerminalTaskResidue.RetireAsync(task, _db, _queue, _leaseWaiters, _logger, CancellationToken.None);
+        await TerminalTaskResidue.RetireAsync(task, new TerminalTaskResidueStore(_db), _queue, _leaseWaiters, _logger, CancellationToken.None);
     }
 
     /// <summary>CARD-0664 D-2/D-3: best-effort release of a failed task's Launch rows after its commit.</summary>

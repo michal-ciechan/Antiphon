@@ -1,7 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -22,7 +21,7 @@ namespace Antiphon.Server.Application.Services;
 public static class TerminalTaskResidue
 {
     public static async Task RetireAsync(
-        AgentTask task, AppDbContext db, SessionMessageQueueService? queue, RepositoryLeaseWaiters? waiters,
+        AgentTask task, ITerminalTaskResidueStore store, SessionMessageQueueService? queue, RepositoryLeaseWaiters? waiters,
         ILogger logger, CancellationToken ct)
     {
         waiters?.Clear(task.Id);
@@ -42,14 +41,7 @@ public static class TerminalTaskResidue
             if (task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parentSession)
                 return;
             var waitKey = $"task-wait:{task.Id:N}";
-            var waitNotes = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == parentSession
-                    && m.ConversationKey == waitKey
-                    && m.SourceTaskId == task.Id
-                    && m.Status == QueuedMessageStatus.Pending
-                    && m.DeliveryAttempts == 0)
-                .Select(m => m.Id)
-                .ToListAsync(ct);
+            var waitNotes = await store.ListUntypedWaitNotesAsync(parentSession, waitKey, task.Id, ct);
             foreach (var noteId in waitNotes)
             {
                 if (await queue.CancelPendingIfUntypedAsync(parentSession, noteId, ct))
