@@ -70,7 +70,7 @@ public class HerdrLaunchContextResolverTests
         agent.SessionBackend = SessionBackend.Herdr;
         agent.HerdrPlacementEditToken = Guid.NewGuid();
         var session = new AgentSession { StandingAgentId = agent.Id, SessionBackend = SessionBackend.Herdr };
-        var resolver = new HerdrLaunchContextResolver(db);
+        var resolver = new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db));
         var options = await resolver.ResolveAsync(session, agent, "title", CancellationToken.None);
         if (workspace is null && tab is null) options.LabelFollowIntent.ShouldBeNull();
         else
@@ -96,7 +96,7 @@ public class HerdrLaunchContextResolverTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var (project, agent) = await SeedStandingAsync(db, "PredictionMarkets", "Orch");
         var session = new AgentSession { CardId = null };
-        var opts = await new HerdrLaunchContextResolver(db).ResolveAsync(session, agent, "title", CancellationToken.None);
+        var opts = await new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db)).ResolveAsync(session, agent, "title", CancellationToken.None);
         opts.WorkspaceKey.ShouldBe($"project:{project.Id:D}");
         opts.WorkspaceLabel.ShouldBe("PredictionMarkets");
         opts.TabLabel.ShouldBe("Orch");
@@ -137,7 +137,7 @@ public class HerdrLaunchContextResolverTests
         db.Cards.Add(card);
         await db.SaveChangesAsync();
         var session = new AgentSession { CardId = card.Id };
-        var opts = await new HerdrLaunchContextResolver(db).ResolveAsync(session, agent, "title", CancellationToken.None);
+        var opts = await new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db)).ResolveAsync(session, agent, "title", CancellationToken.None);
         opts.WorkspaceKey.ShouldBe($"project:{project.Id:D}");
         opts.WorkspaceLabel.ShouldBe(project.Name);
         opts.TabLabel.ShouldBeNull();
@@ -150,7 +150,7 @@ public class HerdrLaunchContextResolverTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var (project, agent) = await SeedStandingAsync(db, "PredictionMarkets", "Orch", pool: true);
         var session = new AgentSession { CardId = null };
-        var opts = await new HerdrLaunchContextResolver(db).ResolveAsync(session, agent, "title", CancellationToken.None);
+        var opts = await new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db)).ResolveAsync(session, agent, "title", CancellationToken.None);
         opts.WorkspaceLabel.ShouldBe(project.Name);
         opts.TabLabel.ShouldBeNull();
     }
@@ -162,7 +162,7 @@ public class HerdrLaunchContextResolverTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var (project, agent) = await SeedStandingAsync(db, "  ", "  ");
         var session = new AgentSession { CardId = null };
-        var opts = await new HerdrLaunchContextResolver(db).ResolveAsync(session, agent, "title", CancellationToken.None);
+        var opts = await new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db)).ResolveAsync(session, agent, "title", CancellationToken.None);
         opts.WorkspaceLabel.ShouldBe(project.Name);
         opts.TabLabel.ShouldBeNull();
     }
@@ -174,7 +174,7 @@ public class HerdrLaunchContextResolverTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var (project, agent) = await SeedStandingAsync(db, "Override", null);
         var session = new AgentSession { CardId = null };
-        var opts = await new HerdrLaunchContextResolver(db).ResolveAsync(session, agent, "title", CancellationToken.None);
+        var opts = await new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db)).ResolveAsync(session, agent, "title", CancellationToken.None);
         opts.WorkspaceKey.ShouldBe($"project:{project.Id:D}");
         opts.WorkspaceLabel.ShouldBe("Override");
         opts.TabLabel.ShouldBeNull();

@@ -703,6 +703,7 @@ public class AgentAttachHerdrTests
         services.AddScoped<IBoardStore, BoardStore>();
         services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         services.AddScoped<BoardService>();
+        services.AddScoped<IHerdrLaunchContextStore, HerdrLaunchContextStore>();
         services.AddScoped<HerdrLaunchContextResolver>();
         // The attach workspace-key resolver now lives in the lane (Herdr boundary slice 5); this
         // harness keeps resolving it, as it did when AgentControlService took the resolver itself.
