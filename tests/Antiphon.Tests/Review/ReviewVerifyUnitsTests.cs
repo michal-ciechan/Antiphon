@@ -610,6 +610,43 @@ public class ReviewVerifyUnitsTests
         await AssertPaidFallbackAsync(reply, "unsupported-version");
     }
 
+    [Test]
+    [Arguments(false, "2.0")]
+    [Arguments(true, "2.0")]
+    [Arguments(false, "1.1")]
+    [Arguments(true, "1.1")]
+    public async Task Separately_terminated_responses_must_agree_on_one_supported_version(
+        bool laterVariant, string variantVersion)
+    {
+        var supported = $"@abf 1 decision-response/1.0\n{VerifyAnswer("0.1")}\n=== end";
+        var variant = $"@abf 1 decision-response/{variantVersion}\n{VerifyAnswer("0.1")}\n=== end";
+        // The normal selector favors an unwrapped response over a later wrapped response.
+        var reply = laterVariant ? $"{supported}\n```abf\n{variant}\n```" : $"{variant}\n{supported}";
+        await AssertPaidFallbackAsync(reply, "unsupported-version");
+    }
+
+    [Test]
+    public async Task An_echoed_request_does_not_hide_an_indented_declaration_outside_a_field()
+    {
+        var reply = $"""
+            @abf 1 decision-request/1.0
+            === request {ReviewReviewSteps.VerifyRequestId}
+              @abf 1 decision-response/2.0
+            === end
+            @abf 1 decision-response/1.0
+            {VerifyAnswer("0.1")}
+            === end
+            """;
+        await AssertPaidFallbackAsync(reply, "unsupported-version");
+    }
+
+    [Test]
+    public async Task A_malformed_declaration_prefix_after_a_complete_response_rejects_the_reply()
+    {
+        var reply = $"@abf 1 decision-response/1.0\n{VerifyAnswer("0.1")}\n=== end\n  @abf/1";
+        await AssertPaidFallbackAsync(reply, "unsupported-version");
+    }
+
     private static async Task AssertPaidFallbackAsync(string primary, string diagnostic)
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);

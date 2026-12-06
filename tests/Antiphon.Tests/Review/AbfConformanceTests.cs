@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Services;
 using Shouldly;
@@ -95,9 +97,40 @@ public class AbfConformanceTests
         (documents.ShouldHaveSingleItem().Header?.Major).ShouldBe(2);
     }
 
+    [Test]
+    public void Record_recognition_and_fence_indexing_have_bounded_character_work()
+    {
+        // A per-line read bound also bounds character work only if recognition cannot backtrack.
+        var recordPattern = typeof(AbfLines).GetField("RecordPattern", BindingFlags.NonPublic | BindingFlags.Static)
+            ?.GetValue(null).ShouldBeOfType<Regex>();
+        recordPattern.ShouldNotBeNull().Options.HasFlag(RegexOptions.NonBacktracking).ShouldBeTrue();
+
+        var trailing = "=== record id extra" + new string(' ', 200_000) + "more";
+        var lines = new CountingLines([
+            "@abf 1 decision-response/1.0",
+            "=== answer facts_c1",
+            "--- reason",
+            "```text",
+            "quoted text",
+            "```",
+            "=== E_-n_D trailing text  ",
+            trailing,
+            .. Enumerable.Repeat("details", 20_000),
+        ]);
+
+        var document = AbfScanner.FindHeaderDocuments(lines, out _, verifierAdmission: true).ShouldHaveSingleItem();
+
+        document.SpanEnd.ShouldBe(6);
+        document.Diagnostics.ShouldHaveSingleItem().Code.ShouldBe(AbfCodes.StrayText);
+        AbfLines.TryRecord(trailing, out var record).ShouldBeTrue();
+        record.Stray.ShouldBe(trailing[14..]);
+    }
+
     private sealed class CountingLines(string[] lines) : IReadOnlyList<string>
     {
-        private int reads;
+        private readonly long _characterBudget = 4 * lines.Sum(line => (long)line.Length + 1);
+        private long _charactersRead;
+        private int _reads;
 
         public int Count => lines.Length;
 
@@ -105,9 +138,13 @@ public class AbfConformanceTests
         {
             get
             {
-                if (++reads > 4 * Count)
+                if (++_reads > 4 * Count)
                     throw new InvalidOperationException("The scanner exceeded four line reads per input line.");
-                return lines[index];
+                var line = lines[index];
+                _charactersRead += line.Length + 1;
+                if (_charactersRead > _characterBudget)
+                    throw new InvalidOperationException("The scanner exceeded four times the input character count.");
+                return line;
             }
         }
 
