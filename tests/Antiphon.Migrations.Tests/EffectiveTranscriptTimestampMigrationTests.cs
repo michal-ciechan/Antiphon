@@ -18,8 +18,8 @@ using TUnit.Core;
 namespace Antiphon.Migrations.Tests;
 
 [Category("Integration")]
-[MigrationTarget("20261207010000_AddReviewContextReads")]
-public sealed class EffectiveTranscriptTimestampMigrationTests
+[MigrationTarget(Target, needsPredecessor: true)]
+public sealed partial class EffectiveTranscriptTimestampMigrationTests
 {
     private const int HeavyRows = 80_000;
     private const string IndexName = "IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp";
@@ -71,7 +71,12 @@ public sealed class EffectiveTranscriptTimestampMigrationTests
         await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
         var data = await SeedAsync(db, 0, ct);
         await using var services = BuildLoaderServices(schema.ConnectionString, capture);
+        await AssertExactReadsAsync(db, services, capture, data, ct);
+    }
 
+    private static async Task AssertExactReadsAsync(AppDbContext db, IServiceProvider services, QueryCapture capture,
+        SeedData data, CancellationToken ct)
+    {
         var policy = new PolicyRefreshStore(db);
         (await policy.ReadNewestTranscriptAtAsync(data.HeavyId, ct)).ShouldBe(At.AddMinutes(5));
         (await policy.ReadNewestTranscriptAtAsync(data.RulesId, ct)).ShouldBe(At.AddMinutes(50));
