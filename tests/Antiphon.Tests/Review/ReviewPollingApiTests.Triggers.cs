@@ -228,12 +228,13 @@ public partial class ReviewPollingApiTests
             await completion.WaitAsync(ct);
 
             string[] expected = sameHead || returnsToFirstHead ? [firstHead] : firing ? [firstHead, FixedHeadSha] : [FixedHeadSha];
-            var run = await WaitForAsync(client, id, "AwaitingFixes");
+            var run = await WaitForAsync(client, id, "AwaitingFixes", alternateStatus: "AtGate");
             run.GetProperty("iterations").GetArrayLength().ShouldBe(expected.Length + 1,
                 "only the initial and still-authoritative refresh heads may create iterations");
             run.GetProperty("subject").GetProperty("headSha").GetString().ShouldBe(expected[^1]);
             run.GetProperty("iterations").EnumerateArray().Select(iteration => iteration.GetProperty("headSha").GetString())
                 .ShouldBe([HeadSha, .. expected], ignoreOrder: false);
+            run.GetProperty("status").GetString().ShouldBe(expected.Length == 2 ? "AtGate" : "AwaitingFixes");
             refreshedHeads.ShouldBe(expected, ignoreOrder: false,
                 customMessage: "the worker must refresh the overdue head exactly once without another poll");
             entered.Task.IsCompleted.ShouldBe(firing);

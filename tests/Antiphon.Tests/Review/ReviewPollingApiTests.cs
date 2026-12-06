@@ -621,8 +621,9 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         .Where(r => pullRequests.Contains(r.Number))
         .ToDictionary(r => r.Number, r => r.Id);
 
-    /// <summary>Waits for a run status and, when supplied, an exact iteration count. A Failed run fails the test.</summary>
-    private static async Task<JsonElement> WaitForAsync(HttpClient client, string id, string status, int? iterations = null)
+    /// <summary>Waits for a specified run status and optional exact iteration count. A Failed run fails the test.</summary>
+    private static async Task<JsonElement> WaitForAsync(HttpClient client, string id, string status,
+        int? iterations = null, string? alternateStatus = null)
     {
         var deadline = DateTime.UtcNow + StepTimeout;
         while (true)
@@ -630,12 +631,17 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
             var current = run.GetProperty("status").GetString();
             var count = run.GetProperty("iterations").GetArrayLength();
-            if (current == status && (iterations is null || count == iterations))
+            if ((current == status || alternateStatus is not null && current == alternateStatus)
+                && (iterations is null || count == iterations))
                 return run;
             if (current == "Failed")
                 throw new InvalidOperationException($"Run {id} failed while waiting for {status}: {run}");
             if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Run {id} did not reach {status} with {iterations} iterations within {StepTimeout}; it is {current} with {count}: {run}");
+            {
+                var expectedStatus = alternateStatus is null ? status : $"{status} or {alternateStatus}";
+                var expectedCount = iterations?.ToString() ?? "any count of";
+                throw new TimeoutException($"Run {id} did not reach {expectedStatus} with {expectedCount} iterations within {StepTimeout}; it is {current} with {count}: {run}");
+            }
             await Task.Delay(100);
         }
     }
