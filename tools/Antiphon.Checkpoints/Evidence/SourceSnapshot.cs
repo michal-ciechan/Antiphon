@@ -96,16 +96,16 @@ public sealed class SourceSnapshot
         _read = read ?? ReadWithLibGit2;
     }
 
-    public SourceObservation Capture(string repository) => CaptureStable(repository, CaptureOnce);
+    public SourceObservation Capture(string repository) => CaptureStable(repository, r => (CaptureOnce(r), CaptureOnce(r)));
 
-    internal static SourceObservation CaptureHead(string repository) => CaptureStable(repository, ReadHeadOnce);
+    internal static SourceObservation CaptureHead(string repository) => CaptureStable(repository, ReadHeadTwice);
 
-    private static SourceObservation CaptureStable(string repository, Func<string, SourceObservation> read)
+    private static SourceObservation CaptureStable(string repository,
+        Func<string, (SourceObservation First, SourceObservation Second)> readTwice)
     {
         try
         {
-            var first = read(repository);
-            var second = read(repository);
+            var (first, second) = readTwice(repository);
             if (first.Commit != second.Commit || first.DirtyFiles != second.DirtyFiles ||
                 first.Fingerprint != second.Fingerprint || first.WorktreeRoot != second.WorktreeRoot)
                 return SourceObservation.Unknown("capture_changed");
@@ -118,30 +118,34 @@ public sealed class SourceSnapshot
         catch (Exception) { return SourceObservation.Unknown("capture_failed"); }
     }
 
-    private static SourceObservation ReadHeadOnce(string repository) => ReadHead(repository, inProcess: true);
+    /// <summary>
+    /// The two passes of a head capture, both through the same reader: in process when the first pass is, else git.
+    /// A second pass that declines (the checkout changed shape in between) reads both again through git, so the
+    /// comparison never sets libgit2's reading against git's.
+    /// </summary>
+    private static (SourceObservation, SourceObservation) ReadHeadTwice(string repository)
+    {
+        var declines = new List<string>();
+        var first = ReadHead(repository, inProcess: true, declines: declines);
+        var local = declines.Count == 0;
+        var second = ReadHead(repository, inProcess: local, declines: declines);
+        if (local && declines.Count > 0)
+            return (ReadHeadWithGit(repository), ReadHeadWithGit(repository));
+        return (first, second);
+    }
 
     /// <summary>
     /// One head-mode reading: the toplevel, HEAD, the index flags (<c>ls-files -v</c>), whether HEAD differs from the
     /// work tree (<c>diff --quiet</c>) and the tracked status. With <paramref name="inProcess"/> libgit2 reads them
     /// (<see cref="Antiphon.GitInProcess.WorkTreeHeadState"/>, as git's child would print them); a checkout it declines,
-    /// or a process where libgit2 cannot be used, is read through git (<see cref="ReadHeadWithGit"/>). Both readings
-    /// produce the same observation. <paramref name="gitReads"/> (tests) collects the git commands that ran.
+    /// or a process where libgit2 cannot be used, is read through git (<see cref="ReadHeadWithGit"/>), and the reason is
+    /// added to <paramref name="declines"/>. Both readings produce the same observation. <paramref name="gitReads"/>
+    /// (tests) collects the git commands that ran.
     /// </summary>
-    internal static SourceObservation ReadHead(string repository, bool inProcess, ICollection<string>? gitReads = null)
+    internal static SourceObservation ReadHead(string repository, bool inProcess, ICollection<string>? gitReads = null,
+        ICollection<string>? declines = null)
     {
-        if (inProcess && HeadInProcess.Read(repository) is { } local)
-        {
-            var root = Path.IsPathFullyQualified(local.TopLevel) ? Path.GetFullPath(local.TopLevel)
-                : throw new SourceReadException("root_invalid");
-            if (!FullOid.IsMatch(local.Commit)) throw new SourceReadException("head_invalid");
-            var flags = StrictUtf8.GetBytes(local.IndexFlags);
-            if (Antiphon.SourceProof.GitIndexFlags.Error(flags, 0) is { } indexError)
-                return SourceObservation.Unknown(indexError) with { WorktreeRoot = root };
-            // A non-H tag the flags accept (an unmerged M) leaves no status: git reads the checkout.
-            if (local.TrackedStatus is { } tracked)
-                // An empty tracked status is diff's exit 0 (HeadInProcess); a non-empty one outcounts diff's exit.
-                return HeadObservation(root, local.Commit, 0, StrictUtf8.GetBytes(tracked));
-        }
+        if (inProcess && HeadInProcess.Observe(repository, declines) is { } local) return local;
         return ReadHeadWithGit(repository, gitReads);
     }
 
@@ -359,12 +363,52 @@ public sealed class SourceSnapshot
             "-c", "core.attributesFile=" + NullDevice, "-c", "gc.auto=0", "-c", "maintenance.auto=false",
         ];
 
-        public static Antiphon.GitInProcess.WorkTreeHeadState.Reading? Read(string repository)
+        /// <summary>Tests only: changes the child environment the reading is judged against (a redirect variable).</summary>
+        internal static readonly AsyncLocal<Action<Dictionary<string, string?>>?> EnvironmentProbe = new();
+
+        /// <summary>Tests only: <see cref="Antiphon.GitInProcess.WorkTreeHeadState.Probe"/> for this flow.</summary>
+        internal static void SetReadProbe(Action<string>? probe) => Antiphon.GitInProcess.WorkTreeHeadState.Probe.Value = probe;
+
+        /// <summary>Tests only: read as if <c>ANTIPHON_GIT_INPROCESS=off</c> for this flow.</summary>
+        internal static void SetSwitchedOff(bool off) => Antiphon.GitInProcess.WorkTreeHeadState.SwitchedOff.Value = off;
+
+        /// <summary>
+        /// The in-process observation, or null (with the reason added to <paramref name="declines"/>) to read through
+        /// git. Anything unexpected on this path declines too: the refusal codes stay git's to give, except the index
+        /// flags' own, which read the same bytes either way.
+        /// </summary>
+        public static SourceObservation? Observe(string repository, ICollection<string>? declines)
         {
-            if (!ToolLibGit2.Available) return null;
-            try { return Antiphon.GitInProcess.WorkTreeHeadState.Read(repository, ChildConfig, ChildEnvironment()); }
-            catch (Antiphon.GitInProcess.WorkTreeIdentityDeclinedException) { return null; }
-            catch (Exception ex) when (ToolLibGit2.IsNativeUnavailable(ex)) { return null; }
+            if (!ToolLibGit2.Available)
+            {
+                declines?.Add("libgit2-unavailable");
+                return null;
+            }
+            try
+            {
+                var environment = ChildEnvironment();
+                EnvironmentProbe.Value?.Invoke(environment);
+                var local = Antiphon.GitInProcess.WorkTreeHeadState.Read(repository, ChildConfig, environment);
+                if (!Path.IsPathFullyQualified(local.TopLevel)) throw new Antiphon.GitInProcess.WorkTreeIdentityDeclinedException("root");
+                if (!FullOid.IsMatch(local.Commit)) throw new Antiphon.GitInProcess.WorkTreeIdentityDeclinedException("head-format");
+                var root = Path.GetFullPath(local.TopLevel);
+                if (Antiphon.SourceProof.GitIndexFlags.Error(StrictUtf8.GetBytes(local.IndexFlags), 0) is { } indexError)
+                    return SourceObservation.Unknown(indexError) with { WorktreeRoot = root };
+                if (local.TrackedStatus is not { } tracked)
+                    throw new Antiphon.GitInProcess.WorkTreeIdentityDeclinedException("no-status");
+                // An empty tracked status is diff's exit 0 (see above); a non-empty one outcounts diff's exit.
+                return HeadObservation(root, local.Commit, 0, StrictUtf8.GetBytes(tracked));
+            }
+            catch (Antiphon.GitInProcess.WorkTreeIdentityDeclinedException ex)
+            {
+                declines?.Add(ex.Reason);
+                return null;
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
+            {
+                declines?.Add("error " + ex.GetType().Name);
+                return null;
+            }
         }
 
         /// <summary>The hardened git child's environment: this process's, with HardenGit's removals and settings.</summary>

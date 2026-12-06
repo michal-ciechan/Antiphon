@@ -44,7 +44,7 @@ internal static class WorkTreeHeadState
 {
     /// <summary>
     /// git's outputs, without their trailing newlines for the two rev-parse lines; <see cref="TrackedStatus"/> is null
-    /// when <see cref="IndexFlags"/> carries a tag other than <c>H</c> (an index flag the caller refuses).
+    /// when <see cref="IndexFlags"/> hides a path (a lower-case or <c>S</c> tag: the caller refuses on the flags).
     /// </summary>
     internal sealed record Reading(string TopLevel, string Commit, string IndexFlags, string? TrackedStatus);
 
@@ -52,14 +52,26 @@ internal static class WorkTreeHeadState
     internal static readonly string[] Form = ["status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=none"];
 
     /// <summary>
+    /// Tests only: called with a stage name (<c>head-read</c> after HEAD and the flags are read, <c>status-read</c>
+    /// after the status is listed, before the index is checked again) so a test can move the checkout mid-read.
+    /// </summary>
+    internal static readonly AsyncLocal<Action<string>?> Probe = new();
+
+    /// <summary>Tests only: reads as if the in-process switch were off (<c>ANTIPHON_GIT_INPROCESS=off</c>).</summary>
+    internal static readonly AsyncLocal<bool> SwitchedOff = new();
+
+    /// <summary>
     /// The head reading of <paramref name="repository"/> (a checkout root) as the git child would read it: with the
     /// command-level <paramref name="commandConfig"/> (<c>-c key=value</c> pairs as arguments) in
-    /// <paramref name="childEnvironment"/> (its whole environment).
+    /// <paramref name="childEnvironment"/> (its whole environment). HEAD and the index flags are read again after the
+    /// status: the old git reading compared the work tree with the commit it had read (<c>diff --quiet &lt;commit&gt;</c>),
+    /// and the status compares with whatever HEAD is then, so a HEAD that moved in between declines. Any failure
+    /// declines (the reason says which); only cancellation and fatal runtime errors pass.
     /// </summary>
     internal static Reading Read(string repository, IReadOnlyList<string> commandConfig,
         IReadOnlyDictionary<string, string?> childEnvironment)
     {
-        if (!InProcessGitReads.Enabled) throw new WorkTreeIdentityDeclinedException("disabled");
+        if (!InProcessGitReads.Enabled || SwitchedOff.Value) throw new WorkTreeIdentityDeclinedException("disabled");
         foreach (var name in InProcessGitReads.RepositoryRedirects)
             if (InProcessGitReads.Redirects(name, childEnvironment.TryGetValue(name, out var value) ? value : null))
                 throw new WorkTreeIdentityDeclinedException("environment " + name);
@@ -68,46 +80,76 @@ internal static class WorkTreeHeadState
             var topLevel = Answer(InProcessGitReads.TryAnswer(repository, ["rev-parse", "--show-toplevel"]), "toplevel");
             if (!topLevel.EndsWith('\n')) throw new WorkTreeIdentityDeclinedException("toplevel");
             var root = topLevel[..^1];
-            var commit = Answer(InProcessGitReads.TryAnswer(root, ["rev-parse", "--verify", "HEAD^{commit}"]), "head");
-            if (!commit.EndsWith('\n')) throw new WorkTreeIdentityDeclinedException("head");
-            var flags = Answer(InProcessGitStatus.TryAnswer(root, ["ls-files", "-v", "-z"], childEnvironment), "index-flags");
-            var hidden = flags.Split('\0', StringSplitOptions.RemoveEmptyEntries).Any(record => !record.StartsWith("H ", StringComparison.Ordinal));
-            var status = hidden ? null : TrackedStatus(root, commandConfig, childEnvironment)
-                ?? throw new WorkTreeIdentityDeclinedException("status");
-            return new Reading(root, commit[..^1], flags, status);
+            var commit = Head(root);
+            var flags = Flags(root, childEnvironment);
+            var tags = flags.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(record => record[0]).ToList();
+            // A lower-case (assume-unchanged) or S (skip-worktree) tag hides a path: the caller refuses on the flags.
+            if (tags.Any(tag => tag == 'S' || tag is >= 'a' and <= 'z'))
+                return new Reading(root, commit, flags, null);
+            if (tags.FirstOrDefault(tag => tag != 'H') is var other and not '\0')
+                throw new WorkTreeIdentityDeclinedException("index-tag " + other);
+            Probe.Value?.Invoke("head-read");
+            var status = TrackedStatus(root, commandConfig, childEnvironment);
+            if (Head(root) != commit) throw new WorkTreeIdentityDeclinedException("head-moved");
+            if (Flags(root, childEnvironment) != flags) throw new WorkTreeIdentityDeclinedException("flags-moved");
+            return new Reading(root, commit, flags, status);
         }
-        catch (Exception ex) when (ex is LibGit2SharpException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (WorkTreeIdentityDeclinedException) { throw; }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
         {
-            throw new WorkTreeIdentityDeclinedException("read: " + ex.GetType().Name);
+            throw new WorkTreeIdentityDeclinedException("error " + ex.GetType().Name);
         }
     }
+
+    private static string Head(string root)
+    {
+        var commit = Answer(InProcessGitReads.TryAnswer(root, ["rev-parse", "--verify", "HEAD^{commit}"]), "head");
+        return commit.EndsWith('\n') ? commit[..^1] : throw new WorkTreeIdentityDeclinedException("head");
+    }
+
+    private static string Flags(string root, IReadOnlyDictionary<string, string?> childEnvironment) =>
+        Answer(InProcessGitStatus.TryAnswer(root, ["ls-files", "-v", "-z"], childEnvironment), "index-flags");
 
     /// <summary>An exact answer's stdout; declined for no answer, a failure, or a path libgit2 named lossily.</summary>
     private static string Answer(Antiphon.Server.Application.Dtos.LandingGitResult? result, string what) =>
         // libgit2 names a path that is not UTF-8 with U+FFFD in it (CARD-1608): git's strict decode decides.
-        result is { ExitCode: 0 } && !result.Output.Contains('�') ? result.Output
+        result is { ExitCode: 0 } && !result.Output.Contains((char)0xFFFD) ? result.Output
             : throw new WorkTreeIdentityDeclinedException(what);
 
     /// <summary>
-    /// git's stdout for the tracked status at <paramref name="root"/>, or null (git's): <see cref="InProcessGitStatus"/>'s
-    /// listing, with racy entries checked as git checks them (see the class summary).
+    /// git's stdout for the tracked status at <paramref name="root"/>: <see cref="InProcessGitStatus"/>'s listing, with
+    /// racy entries checked as git checks them (see the class summary); declined (with the reason) otherwise.
     /// </summary>
-    internal static string? TrackedStatus(string root, IReadOnlyList<string> commandConfig,
+    internal static string TrackedStatus(string root, IReadOnlyList<string> commandConfig,
         IReadOnlyDictionary<string, string?> childEnvironment)
     {
+        var overrides = CommandPairs(commandConfig);
         string gitDir;
         using (var repo = new Repository(root))
         {
-            if (repo.Info.IsBare) return null;
+            if (repo.Info.IsBare) throw new WorkTreeIdentityDeclinedException("bare");
             gitDir = repo.Info.Path;
+            if (InProcessGitReads.ConfigOf(repo) is not { } view) throw new WorkTreeIdentityDeclinedException("worktree-config");
+            try
+            {
+                // diff.autoRefreshIndex=false: git diff --quiet calls a stat-only change different, which no status shows.
+                if (!AutoRefreshIndex(view.Config, overrides)) throw new WorkTreeIdentityDeclinedException("diff.autoRefreshIndex");
+            }
+            finally
+            {
+                if (view.Owned) view.Config.Dispose();
+            }
         }
         var indexFile = Path.Combine(gitDir, "index");
-        if (Stamp(indexFile) is not { } before) return null;
+        if (Stamp(indexFile) is not { } before) throw new WorkTreeIdentityDeclinedException("index-missing");
         var bytes = File.ReadAllBytes(indexFile);
-        if (Entries(bytes) is not { } entries) return null;
+        if (Entries(bytes) is not { } entries) throw new WorkTreeIdentityDeclinedException("index-unreadable");
         var answer = InProcessGitStatus.TryAnswer(root, [.. commandConfig, .. Form], childEnvironment);
-        if (answer is not { ExitCode: 0 } || answer.Output.Contains('�')) return null;
-        if (Stamp(indexFile) != before || !File.ReadAllBytes(indexFile).AsSpan().SequenceEqual(bytes)) return null;
+        if (answer is not { ExitCode: 0 } || answer.Output.Contains((char)0xFFFD))
+            throw new WorkTreeIdentityDeclinedException("status " + StatusDecline(root, overrides, childEnvironment));
+        Probe.Value?.Invoke("status-read");
+        if (Stamp(indexFile) != before || !File.ReadAllBytes(indexFile).AsSpan().SequenceEqual(bytes))
+            throw new WorkTreeIdentityDeclinedException("index-changed");
 
         // The work-tree column of each row: libgit2 marks a work-tree change only once it found the content (or the
         // kind of file) different, which git finds too. A row with a blank column (a staged change only) is still
@@ -115,17 +157,72 @@ internal static class WorkTreeHeadState
         var workTreeChanged = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in answer.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (record.Length < 4 || record[2] != ' ') return null;
+            if (record.Length < 4 || record[2] != ' ') throw new WorkTreeIdentityDeclinedException("status-record");
             if (record[1] != ' ') workTreeChanged.Add(record[3..]);
         }
         var indexSecond = UnixSeconds(before.Written);
         foreach (var entry in entries)
         {
             if (entry.MtimeSeconds < indexSecond || workTreeChanged.Contains(entry.Path)) continue;
-            if (!SameBlob(root, entry)) return null;
+            if (!SameBlob(root, entry)) throw new WorkTreeIdentityDeclinedException("racy " + entry.Path);
         }
         return answer.Output;
     }
+
+    /// <summary>The <c>-c key=value</c> pairs of a command's leading config.</summary>
+    private static List<KeyValuePair<string, string>> CommandPairs(IReadOnlyList<string> commandConfig)
+    {
+        var pairs = new List<KeyValuePair<string, string>>();
+        for (var at = 0; at + 1 < commandConfig.Count; at += 2)
+        {
+            var pair = commandConfig[at + 1];
+            var equals = pair.IndexOf('=');
+            if (commandConfig[at] != "-c" || equals <= 0) throw new WorkTreeIdentityDeclinedException("command-config");
+            pairs.Add(new(pair[..equals], pair[(equals + 1)..]));
+        }
+        return pairs;
+    }
+
+    /// <summary>
+    /// Whether the child's diff.autoRefreshIndex is true (git's default): the command value, else the repository's
+    /// (the hardened child reads no global or system file). A value git would not read as true counts as false.
+    /// </summary>
+    private static bool AutoRefreshIndex(Configuration config, IReadOnlyList<KeyValuePair<string, string>> overrides)
+    {
+        const string Key = "diff.autoRefreshIndex";
+        string? value;
+        var command = overrides.LastOrDefault(pair => string.Equals(pair.Key, Key, StringComparison.OrdinalIgnoreCase));
+        if (command.Key is not null) value = command.Value;
+        else if (config.Get<string>(Key) is { } entry) value = entry.Value ?? "true"; // a bare key is true
+        else return true;
+        return value.Trim().ToLowerInvariant() is "true" or "yes" or "on" or "1";
+    }
+
+    /// <summary>Why the status listing was git's, for the decline reason only.</summary>
+    private static string StatusDecline(string root, IReadOnlyList<KeyValuePair<string, string>> overrides,
+        IReadOnlyDictionary<string, string?> childEnvironment)
+    {
+        try
+        {
+            using var repo = new Repository(root);
+            if (InProcessGitReads.ConfigOf(repo) is not { } view) return "worktree-config";
+            try
+            {
+                return (WorkTreeConversion.GitOnly(repo, view.Config, childEnvironment) is { } conversion ? "conversion: " + conversion : null)
+                    ?? (GitStatusConfigAgreement.Disagreement(view.Config, childEnvironment, overrides) is { } config ? "config: " + config : null)
+                    ?? "listing";
+            }
+            finally
+            {
+                if (view.Owned) view.Config.Dispose();
+            }
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
+        {
+            return "listing";
+        }
+    }
+
 
 
     internal readonly record struct IndexEntry(string Path, uint Mode, uint MtimeSeconds, uint Size, byte[] Oid);
