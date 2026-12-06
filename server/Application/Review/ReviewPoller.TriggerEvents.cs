@@ -374,7 +374,8 @@ public sealed partial class ReviewPoller
     // Admit earlier     | Start owner          | Replace and signal          | Queue and signal for same owner
     // Admit later       | Start owner          | Replace and signal          | Queue and signal for same owner
     // Timer expires     | No active timer      | Re-read due, claim if ready | No active timer
-    // Registration fails| No registration      | Log, wait for retry or wake | No registration
+    // Registration fails| No registration      | Log, wait for retry         | No registration
+    // Admit in backoff  | No backoff           | Update pending deadline     | No backoff
     // Stop or dispose   | Close admission      | Cancel and release owner    | Cancel and discard queued work on exit
     // Closed admission  | Reject               | Reject                      | Reject
     // Timed same head   | Start owner          | Keep pending deadline       | Queue if no pending request for that head
@@ -472,8 +473,15 @@ public sealed partial class ReviewPoller
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Debounced refresh timer registration failed for review run {RunId}; retrying", id);
-                // The injected timer may still be unavailable on the next attempt.
-                timer = Task.Delay(TimerRegistrationRetry, wait.Token);
+                // Admission still updates Pending. Retry pacing uses the system clock because the injected timer failed.
+                var started = TimeProvider.System.GetTimestamp();
+                var remaining = TimerRegistrationRetry;
+                do
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), ct);
+                    remaining = TimerRegistrationRetry - TimeProvider.System.GetElapsedTime(started);
+                } while (remaining > TimeSpan.Zero);
+                return;
             }
 
             var completed = await Task.WhenAny(timer, wake);

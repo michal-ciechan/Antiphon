@@ -6,7 +6,7 @@ The redesign starts at `d383ddc344f64263d8051c95ab374581b8cbee05`. Review `69540
 
 The previous repair's V-1, V-2, V-3 and R-1 receipts remain historical evidence. Its original CP-1 targeted five failing cases and budgeted 11 minutes. The redesign's CP-1 targets the new failure against the unchanged production source.
 
-S3 strengthens the dispatcher witness after the first S2 run. The rule now assigns the eight-day delay to all changed files because the resolver takes the shortest per-file delay. The test observes the seven-day and 11-second timer registrations before advancing fake time. CP-8 covers all 18 cases belonging to the polling API class.
+S3 strengthened the dispatcher witness after the first S2 run. The rule assigned the eight-day delay to all changed files because the resolver takes the shortest per-file delay. The test observed the seven-day and 11-second timer registrations before advancing fake time. The S3 CP-8 run covered all 18 cases of the polling API class.
 
 Redesign Review round 2 starts at `e7576ec3188d3f02381d16307c47c16f1a824d4e`. A poll that sees an overdue replacement must give it to the existing worker, even when the previous request is firing. Replacements update the pending deadline during registration backoff. The worker resumes timer registration after one second and reads the latest deadline. A Kafka enqueue rejected after shutdown leaves the message uncommitted and exits the consume loop. CARD-2306 and CARD-2307 track the earlier webhook revalidation and durable deadline findings.
 
@@ -25,8 +25,9 @@ Redesign Review round 2 starts at `e7576ec3188d3f02381d16307c47c16f1a824d4e`. A 
 | R-1 | The hosted-pump census rejects unsafe owning-token exits and accounts for every fingerprinted allowance. |
 | R-2 | The named fixture, lane and plan-selection guards pass. The plan-selection class includes the C2082 namespace witness. |
 | R-3 | The backend contract snapshots remain valid. |
+| R-4 | The statement-budget method selected by the dispatcher path glob preserves the measured delegation statement counts. |
 
-The direct classes use a fake clock and shared PostgreSQL web fixtures. The guards cover the owning cancellation token, fixture cleanup, lane categories and checkpoint class selection. The contract snapshots exercise the shared application fixture. The round-2 groups budget 11 minutes for the initial witnesses, 9 for the corrected overdue-head witness and 20 for the final rows, with slot waits recorded separately. The full Unit lane runs in nightly and rc. The worker and its shutdown path are portable. The brief supplies no positive-control IDs.
+The direct classes use a fake clock and shared PostgreSQL web fixtures. The guards cover the owning cancellation token, fixture cleanup, lane categories and checkpoint class selection. The statement-budget method uses the shared database fixture and per-case clones. The contract snapshots exercise the shared application fixture. The round-2 groups budget 11 minutes for the initial witnesses, 9 for the corrected overdue-head witness and 23 for the final rows, with slot waits recorded separately. The full Unit lane runs in nightly and rc. The worker and its shutdown path are portable. The brief supplies no positive-control IDs.
 
 Use standalone checkpoint rows with fresh isolated build outputs in each slice. Reuse only the same slice's verified output for CP-4, CP-5, CP-6 and CP-8. For CP-6, set `platformOptions__resultDirectory` to an absolute path in the task's ignored evidence root for the nested test discovery. CP-6's first run passed six tests but the nested discovery created an unsealed TestResults directory in the compiled output, so the checkpoint rejected its provenance. On Linux, set `Review__Auth__KeyRingPath` to an owner-only test scratch folder for the web fixture. The existing authenticated-cookie case needs a key ring and the default Linux configuration has no platform-protected key.
 
@@ -47,3 +48,4 @@ Use standalone checkpoint rows with fresh isolated build outputs in each slice. 
 | CP-11 | S4 | CP-9 | shutdown-commit-witness | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/Kafka_leaves_the_offset_uncommitted_when_the_poller_has_stopped` | V-8 | uncommitted offset assertion fails | 1 | 1 |
 | CP-12 | S6 | CP-2 | kafka-consumer | `/*/Antiphon.Tests.Review/ReviewKafkaTriggerTests/*` | V-8, Kafka decoding and dispatch | all cases pass | 20 | 1 |
 | CP-13 | S5 | `tests/Antiphon.Tests -> bin-ee1d6af6-red-head2/` | corrected-overdue-head-witness | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/Polling_an_overdue_head_during_another_debounce_refreshes_each_required_round_once` | V-6 | both replacement cases fail the intake order assertion and the same-head case passes | 3 | 9 |
+| CP-14 | S6 | CP-2 | dispatch-statement-budgets | `/*/Antiphon.Tests.Application/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-4 | all 14 statement-budget cases pass | 14 | 3 |
