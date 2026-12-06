@@ -385,7 +385,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             if (sql.StartsWith("DROP INDEX ", StringComparison.Ordinal))
             {
                 command.Transaction.ShouldBeNull("DROP must run outside the EF transaction.");
-                sql.ShouldStartWith("DROP INDEX CONCURRENTLY ", "DROP must permit transcript writers.");
+                sql.ShouldStartWith("DROP INDEX CONCURRENTLY ", Case.Sensitive, "DROP must permit transcript writers.");
                 sql.Count(c => c == ';').ShouldBe(1, "DROP must run as a standalone command.");
                 if (sql.EndsWith($"\"{IndexName}\";", StringComparison.Ordinal))
                     DroppedCanonical++;
