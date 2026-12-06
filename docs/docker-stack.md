@@ -117,10 +117,23 @@ setting or a routing pin. If the intended unpinned work does not currently prefe
 the drain redirect cannot promote temp for it: stop and report the missing routing prerequisite.
 Keep dispatching through every gate under [Continuous dispatch](#continuous-dispatch-during-rollout).
 
+<a id="shared-build-slot-broker-probe"></a>
+
 The shared `build-slots` broker runs with Docker init as its PID 1 reaper. Before
-`deploy-temp` recreates the broker, the rollout owner must hold new broker admissions
-and confirm zero occupied leases and zero waiters. Keep admissions on hold through
-the recreate. The rollout owner activates this RUNNER-class change.
+running `deploy-temp` at gate 1, the rollout owner must first hold new admissions
+to that broker. Confirm the hold, then run the probe on the host through the
+standing runner container.
+
+```sh
+docker exec antiphon-runner-session-runner-1 curl -fsS --max-time 10 -w '\nHTTP %{http_code}\n' http://build-slots:8080/build-slots
+```
+
+Require a successful command, HTTP 200, and a valid JSON object with numeric
+`occupied` equal to `0` and `waiters` equal to `[]`. The runner-local
+`127.0.0.1:8080/build-slots` reports only the standing runner's own state. Defer
+recreation if the hold or an idle reading cannot be confirmed. A failed request,
+empty body, or unparseable response leaves the broker's state unknown. Keep the
+hold in place through recreation. The rollout owner activates this RUNNER-class change.
 
 | Gate | Exact phase / verification command | Stop and rollback |
 |---|---|---|
@@ -2040,7 +2053,21 @@ is in memory and resets on runner restart; the server's `/api/hosts/stats` cache
 not a durable history. On Linux these are the worktree and state volume views, even when they
 share one underlying filesystem.
 
-The same compose file sets the server2 **host build budget** (CARD-0589): `SessionRunner__BuildSlots__MaxConcurrent: "4"`, `SessionRunner__BuildSlots__MaxCpuCount: "6"`, `SessionRunner__BuildSlots__MinAvailableMemoryMb: "16384"`. Ten seats share four concurrent build/test driver leases at `-maxcpucount:6` each, and no lease is granted below 16 GB available (24 cores, no cgroup memory cap, other services on the host). Seats are counted first, then slots, then the memory floor: a free seat can still queue its builds, and a free slot never admits a session. To change the budget, edit those values and redeploy the runner; `SessionRunner__BuildSlots__Enabled: "false"` makes every acquire answer unlimited. Check it after a deploy with `docker exec antiphon-runner-session-runner-1 curl -fsS http://127.0.0.1:8080/build-slots` (200, `budget` equal to the configured value). Delegates in the container reach it at that address, the Linux default of the build-slot command and of the checkpoint row (`ANTIPHON_BUILD_SLOTS_URL` overrides it). Contract, wait lines and exit codes: [testing-and-build.md](testing-and-build.md), Build slots (CARD-0589).
+The same compose file sets the server2 **host build budget** (CARD-0589) with
+`SessionRunner__BuildSlots__MaxConcurrent: "4"`, `SessionRunner__BuildSlots__MaxCpuCount: "6"`,
+and `SessionRunner__BuildSlots__MinAvailableMemoryMb: "16384"`. Ten seats share four
+concurrent build/test driver leases at `-maxcpucount:6` each, and no lease is granted
+below 16 GB available (24 cores, no cgroup memory cap, other services on the host).
+Seats are counted first, then slots, then the memory floor. A free seat can still
+queue its builds, and a free slot never admits a session. To change the shared
+budget, edit those values on the `build-slots` service and follow the gate 1
+recreation procedure. `SessionRunner__BuildSlots__Enabled: "false"` makes every
+acquire answer unlimited. After a deploy, use the [shared broker probe](#shared-build-slot-broker-probe)
+from the standing runner and require a successful command, HTTP 200, and `budget`
+equal to the configured value. Compose points delegates at the shared service,
+`http://build-slots:8080/build-slots`, through `ANTIPHON_BUILD_SLOTS_URL`. See
+[Build slots (CARD-0589)](testing-and-build.md#build-slots-card-0589) for the contract,
+wait lines and exit codes.
 
 ### server2 host-load history and the runner hold (CARD-1893)
 
