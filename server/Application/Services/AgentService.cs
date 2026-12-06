@@ -1598,7 +1598,7 @@ public sealed class AgentService
             ? await _db.Boards.AsNoTracking().Where(b => b.Id == boardId).Select(b => (Guid?)b.ProjectId).FirstOrDefaultAsync(ct)
             : null;
         var warnings = await ProviderEndpointSettings.MissingKeyWarningsAsync(
-            _db.ApiKeys.AsNoTracking(),
+            new ProviderEndpointSettingsStore(_db),
             projectId,
             new Dictionary<string, ProviderEndpointDto>(StringComparer.Ordinal) { [agent.Kind.ToString()] = endpoint },
             ct);

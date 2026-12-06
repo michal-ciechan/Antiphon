@@ -2,9 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -215,9 +215,10 @@ public static class ProviderEndpointSettings
     /// <summary>
     /// D-8: a key name that resolves nowhere is a warning on the save response, not a refusal (the
     /// key may be written next; the launch is the loud gate). Names only, sorted by kind.
+    /// CARD-1729 Phase 9: the key read goes through <see cref="IProviderEndpointSettingsStore"/>.
     /// </summary>
     public static async Task<IReadOnlyList<string>> MissingKeyWarningsAsync(
-        IQueryable<ApiKey> keys,
+        IProviderEndpointSettingsStore store,
         Guid? projectId,
         IReadOnlyDictionary<string, ProviderEndpointDto> endpoints,
         CancellationToken ct)
@@ -231,10 +232,7 @@ public static class ProviderEndpointSettings
         if (names.Count == 0)
             return [];
 
-        var present = await keys
-            .Where(k => names.Contains(k.Name) && (k.ProjectId == null || k.ProjectId == projectId))
-            .Select(k => k.Name)
-            .ToListAsync(ct);
+        var present = await store.ReadPresentKeyNamesAsync(names, projectId, ct);
         var presentSet = new HashSet<string>(present, StringComparer.Ordinal);
 
         var warnings = new List<string>();

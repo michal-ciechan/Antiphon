@@ -41,5 +41,5 @@ internal sealed class ProjectRuntimeStore(
 
     public Task<IReadOnlyList<string>> MissingKeyWarningsAsync(
         Guid id, IReadOnlyDictionary<string, ProviderEndpointDto> endpoints, CancellationToken ct) =>
-        ProviderEndpointSettings.MissingKeyWarningsAsync(db.ApiKeys.AsNoTracking(), id, endpoints, ct);
+        ProviderEndpointSettings.MissingKeyWarningsAsync(new ProviderEndpointSettingsStore(db), id, endpoints, ct);
 }

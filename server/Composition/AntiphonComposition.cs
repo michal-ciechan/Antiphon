@@ -834,6 +834,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewTriggerCoverageStore, ReviewTriggerCoverageStore>();
         builder.Services.AddScoped<IProjectRuntimeStore, ProjectRuntimeStore>();
         builder.Services.AddScoped<IProjectCascadeStore, ProjectCascadeStore>();
+        builder.Services.AddScoped<IProviderEndpointSettingsStore, ProviderEndpointSettingsStore>();
         builder.Services.AddScoped<ProjectService>();
         builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();
         builder.Services.AddScoped<PipelineDefinitionService>();
