@@ -3,22 +3,22 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 internal sealed record LandRecoveryWitness(Guid RequestId, string LocalBeforeSha, string? Reason = null);
 
+/// <summary>
+/// Finds an earlier request of the same task whose source adoption was interrupted, so its recorded local-before sha can
+/// be trusted. CARD-1729 Phase 9: the candidates are read through <see cref="ILandRecoveryWitnessStore"/>.
+/// </summary>
 internal static class LandRecoveryWitnessFinder
 {
-    public static async Task<LandRecoveryWitness?> FindAsync(AppDbContext db, ILandingGit git,
+    public static async Task<LandRecoveryWitness?> FindAsync(ILandRecoveryWitnessStore store, ILandingGit git,
         AgentTaskLandRequest current, LandSourceCoordinates coordinates, string common,
         string expected, string fingerprint, CancellationToken ct)
     {
-        var candidates = await db.AgentTaskLandRequests.AsNoTracking()
-            .Where(r => r.TaskId == current.TaskId && r.Id != current.Id && r.ExpectedSourceSha == expected)
-            .ToListAsync(ct);
+        var candidates = await store.ListOtherRequestsAsync(current.TaskId, current.Id, expected, ct);
         var valid = new List<LandRecoveryWitness>();
         foreach (var old in candidates)
         {

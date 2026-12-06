@@ -315,7 +315,7 @@ public sealed class AgentTaskLandSourceResolver(
                 && GitObjectId.IsFull(request.RecoveryLocalBeforeSha);
             if (!sameRequest)
             {
-                var witness = await LandRecoveryWitnessFinder.FindAsync(db, git, request, coordinates,
+                var witness = await LandRecoveryWitnessFinder.FindAsync(new LandRecoveryWitnessStore(db), git, request, coordinates,
                     await git.CommonDirectoryAsync(repository, ct), expected, sourceObserved.Fingerprint!, ct);
                 if (witness is null)
                     return await RefuseAsync(task, request, baseline, "source_dirty",
