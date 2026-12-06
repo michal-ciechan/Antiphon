@@ -24,6 +24,13 @@ public sealed class ComposeTestHostInitInvariantTests
         [TempRunner] = ["session-runner"],
         [Tests] = ["tests"],
     };
+    private static readonly Lazy<HashSet<string>> RegisteredTestAssemblies = new(() =>
+    {
+        var root = DockerStackDocuments.RepoRoot;
+        var suites = NightlyPolicy.Read(root, NightlyPolicy.PolicyPath(root)).Object.Suites;
+        return suites.Values.Where(suite => !string.IsNullOrWhiteSpace(suite.Assembly))
+            .Select(suite => suite.Assembly + ".dll").ToHashSet(StringComparer.Ordinal);
+    });
 
     [Test]
     public void Test_and_build_services_require_docker_init()
@@ -34,11 +41,17 @@ public sealed class ComposeTestHostInitInvariantTests
 
     private static string[] CheckRepository(string root)
     {
-        var paths = Directory.EnumerateFiles(root, "docker-compose*.yml")
-            .Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray();
+        var paths = TestSelectionGit.Run(root,
+            ["ls-files", "-z", "--deduplicate", "--",
+                ":(glob)**/docker-compose*.yml", ":(glob)**/docker-compose*.yaml",
+                ":(glob)**/compose*.yml", ":(glob)**/compose*.yaml",
+                ":(glob)**/*.compose.yml", ":(glob)**/*.compose.yaml"])
+            .Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal).ToArray();
+        var documents = paths.ToDictionary(file => file,
+            file => Parse(file, File.ReadAllText(Path.Combine(root, file))), StringComparer.Ordinal);
         return RequiredServices.Keys.Except(paths, StringComparer.Ordinal)
             .Select(file => $"{file} services expected a Compose file, observed missing")
-            .Concat(paths.SelectMany(file => Check(file, File.ReadAllText(Path.Combine(root, file)))))
+            .Concat(paths.SelectMany(file => Check(file, root, documents)))
             .ToArray();
     }
 
@@ -55,18 +68,17 @@ public sealed class ComposeTestHostInitInvariantTests
         var root = Directory.CreateTempSubdirectory("c2090-compose-").FullName;
         try
         {
-            using var git = new RcInputInventory.GitReader(root);
-            git.Run("init", "--quiet");
+            TestSelectionGit.Run(root, ["init", "--quiet"]);
             Directory.CreateDirectory(Path.Combine(root, "scripts", "x"));
             File.WriteAllText(Path.Combine(root, Runner), "services: { session-runner: { init: true }, build-slots: { init: true } }");
             File.WriteAllText(Path.Combine(root, TempRunner), "services: { session-runner: {} }");
             File.WriteAllText(Path.Combine(root, Tests), "services: { tests: { init: true } }");
             foreach (var file in files)
                 File.WriteAllText(Path.Combine(root, file), launch, Encoding.UTF8);
-            git.Run(["-c", "core.safecrlf=false", "add", "--", Runner, TempRunner, Tests, ..files]);
             File.WriteAllText(Path.Combine(root, "scripts/x/compose.untracked.yaml"), launch);
             File.WriteAllText(Path.Combine(root, "scripts/x/compose-not-a-file.txt"), launch);
-            git.Run("add", "--", "scripts/x/compose-not-a-file.txt");
+            TestSelectionGit.Run(root,
+                ["-c", "core.safecrlf=false", "add", "--", Runner, TempRunner, Tests, "scripts/x/compose-not-a-file.txt", ..files]);
 
             CheckRepository(root).ShouldBe(files.Order(StringComparer.Ordinal)
                 .Select(file => InitRequired(file, "new-host", "missing")));
@@ -235,7 +247,9 @@ public sealed class ComposeTestHostInitInvariantTests
             """).ShouldBeEmpty();
     }
 
-    private static IReadOnlyList<string> Check(string file, string text)
+    private sealed record ComposeDocument(YamlMappingNode? Services, string? Failure);
+
+    private static ComposeDocument Parse(string file, string text)
     {
         var yaml = new YamlStream();
         try
@@ -245,14 +259,26 @@ public sealed class ComposeTestHostInitInvariantTests
         }
         catch (YamlException error)
         {
-            return [$"{file} services expected valid Compose YAML, observed invalid YAML at {error.Start}"];
+            return new(null, $"{file} services expected valid Compose YAML, observed invalid YAML at {error.Start}");
         }
 
         var servicesNode = yaml.Documents.Count == 1 && yaml.Documents[0].RootNode is YamlMappingNode root
             ? Get(root, "services")
             : null;
-        if (servicesNode is not YamlMappingNode services)
-            return [$"{file} services expected a mapping, observed {Describe(servicesNode)}"];
+        return servicesNode is YamlMappingNode services
+            ? new(services, null)
+            : new(null, $"{file} services expected a mapping, observed {Describe(servicesNode)}");
+    }
+
+    private static IReadOnlyList<string> Check(string file, string text) =>
+        Check(file, DockerStackDocuments.RepoRoot,
+            new Dictionary<string, ComposeDocument>(StringComparer.Ordinal) { [file] = Parse(file, text) });
+
+    private static IReadOnlyList<string> Check(string file, string root, IReadOnlyDictionary<string, ComposeDocument> documents)
+    {
+        var (services, failure) = documents[file];
+        if (services is null)
+            return [failure!];
 
         var required = RequiredServices.GetValueOrDefault(file) ?? [];
         var failures = new List<string>();
@@ -280,19 +306,73 @@ public sealed class ComposeTestHostInitInvariantTests
                 failures.Add($"{file} services.{service} requires classification before it can join the temp overlay");
                 continue;
             }
-            if (required.Length == 0 && !IsTestOrBuildHost(settings))
+            if (required.Length == 0 && !IsTestOrBuildHost(file, settings, root, documents))
                 continue;
 
-            var init = Get(settings, "init");
-            if (init is null && file == TempRunner)
-                continue; // The staged temp project composes this overlay with the checked base runner.
-            if (init is not YamlScalarNode scalar || !IsBoolean(scalar, "true", "True", "TRUE"))
+            var (initKey, init) = settings.Children.FirstOrDefault(entry => entry.Key is YamlScalarNode { Value: "init" });
+            if (init is null)
+            {
+                if (Get(settings, "<<") is not null || Get(settings, "extends") is not null || IsAlias(key, settings))
+                    failures.Add(InheritedInitRequired(file, service));
+                else if (file != TempRunner)
+                    failures.Add(InitRequired(file, service, "missing"));
+                // A plain staged overlay composes with the separately checked base runner.
+            }
+            else if (init is not YamlScalarNode scalar || !IsBoolean(scalar, "true", "True", "TRUE"))
                 failures.Add(InitRequired(file, service, Describe(init)));
+            else if (IsAlias(key, settings) || IsAlias(initKey, init))
+                failures.Add(InitRequired(file, service, "alias; declare init: true directly on the service"));
         }
         return failures;
     }
 
-    private static bool IsTestOrBuildHost(YamlMappingNode settings) =>
+    private static bool IsTestOrBuildHost(string file, YamlMappingNode settings, string root,
+        IReadOnlyDictionary<string, ComposeDocument> documents)
+    {
+        // Walk references for launch signatures only. The service's own init is checked separately.
+        var pending = new Stack<(string File, YamlMappingNode Settings)>();
+        var seen = new HashSet<YamlMappingNode>(ReferenceEqualityComparer.Instance);
+        pending.Push((file, settings));
+        while (pending.TryPop(out var item))
+        {
+            if (!seen.Add(item.Settings))
+                continue;
+            if (HasLaunchSignature(item.Settings))
+                return true;
+
+            switch (Get(item.Settings, "<<"))
+            {
+                case YamlMappingNode merged:
+                    pending.Push((item.File, merged));
+                    break;
+                case YamlSequenceNode sequence:
+                    foreach (var mapping in sequence.Children.OfType<YamlMappingNode>())
+                        pending.Push((item.File, mapping));
+                    break;
+            }
+
+            if (Get(item.Settings, "extends") is not YamlMappingNode extends)
+                continue;
+            var baseFile = item.File;
+            if (Get(extends, "file") is YamlScalarNode { Value: { Length: > 0 } reference })
+            {
+                var path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(item.File) ?? "", reference), root);
+                baseFile = Path.GetRelativePath(root, path).Replace('\\', '/');
+            }
+
+            // An unavailable template could provide a launch signature. Require direct init in that case.
+            if (Get(extends, "service") is not YamlScalarNode { Value: { Length: > 0 } baseService }
+                || documents.GetValueOrDefault(baseFile)?.Services is not { } baseServices
+                || Get(baseServices, baseService) is not YamlMappingNode baseSettings)
+                return true;
+            if (RequiredServices.ContainsKey(baseFile) && (baseFile != Runner || baseService != "state-init"))
+                return true;
+            pending.Push((baseFile, baseSettings));
+        }
+        return false;
+    }
+
+    private static bool HasLaunchSignature(YamlMappingNode settings) =>
         Get(settings, "image") is YamlScalarNode { Value: { } image }
             && image.StartsWith("antiphon-server2/session-testing:", StringComparison.Ordinal)
         || Get(settings, "build") is YamlMappingNode build
@@ -312,8 +392,17 @@ public sealed class ComposeTestHostInitInvariantTests
         };
         return words is ["dotnet", "test" or "build", ..]
             || (words is ["dotnet", "run", "--project", var project, ..] && project.StartsWith("tests/", StringComparison.Ordinal))
-            || (words is ["dotnet", "exec", var assembly, ..] && assembly.EndsWith(".Tests.dll", StringComparison.Ordinal));
+            || (words is ["dotnet", "exec", var assembly, ..] && IsTestAssembly(assembly));
     }
+
+    private static bool IsTestAssembly(string assembly)
+    {
+        var file = assembly[(Math.Max(assembly.LastIndexOf('/'), assembly.LastIndexOf('\\')) + 1)..];
+        return file.EndsWith(".Tests.dll", StringComparison.Ordinal) || RegisteredTestAssemblies.Value.Contains(file);
+    }
+
+    // YamlDotNet resolves an alias to the earlier declaration and preserves that declaration's marks.
+    private static bool IsAlias(YamlNode key, YamlNode value) => value.Start.Index < key.Start.Index;
 
     private static YamlNode? Get(YamlMappingNode map, string key) =>
         map.Children.TryGetValue(new YamlScalarNode(key), out var node) ? node : null;
