@@ -1535,7 +1535,7 @@ public class TrackerBidirectionalSyncTests
     {
         var eventBus = new MockEventBus();
         var readSync = new ExternalTrackerSyncService(
-            db, [fake], eventBus, NullLogger<ExternalTrackerSyncService>.Instance);
+            new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [fake], eventBus, NullLogger<ExternalTrackerSyncService>.Instance);
         var tokens = new TrackerTokenResolver(
             new ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
         var unitOfWork = new EfUnitOfWork(db);

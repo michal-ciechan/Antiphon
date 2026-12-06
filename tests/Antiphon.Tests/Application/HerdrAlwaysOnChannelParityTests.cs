@@ -962,6 +962,7 @@ public partial class HerdrAlwaysOnChannelParityTests
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();

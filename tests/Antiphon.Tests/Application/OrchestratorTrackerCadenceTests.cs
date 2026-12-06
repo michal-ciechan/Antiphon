@@ -189,6 +189,7 @@ public class OrchestratorTrackerCadenceTests
         services.AddSingleton<IAgentProtocolAdapterFactory>(new EmptyAdapterFactory());
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();

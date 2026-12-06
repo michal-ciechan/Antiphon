@@ -278,6 +278,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<AgentService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
         services.TryAddScoped<IApiKeyEnvironmentReader, ApiKeyEnvironmentReader>();

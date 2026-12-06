@@ -2043,6 +2043,7 @@ public class CardCorrectionIntegrationTests
         services.AddScoped<AgentSessionService>();
         services.AddScoped<AgentSessionLaunchComposer>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
