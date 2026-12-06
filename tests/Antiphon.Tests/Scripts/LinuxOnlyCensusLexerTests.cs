@@ -1,3 +1,4 @@
+using System.Text;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Shouldly;
@@ -32,10 +33,16 @@ public sealed class LinuxOnlyCensusLexerTests
     [Arguments("nested ternary, alignment and format", "var value = $\"{(b ? \"left\" : $\"{n,6:00}\"),10}\";")]
     [Arguments("format escaped quotes", "var value = $\"{n,6:\\\"items\\\"}\";")]
     [Arguments("verbatim format quotes", "var value = $@\"{n,6:\"\"items\"\"}\";")]
-    [Arguments("raw format quotes", "var value = $$\"\"\"{{n,6:\"items\"}}\"\"\";")]
+    [Arguments("raw format", "var value = $$\"\"\"{{n,6:000}}\"\"\";")]
     [Arguments("comments in a hole", "var value = $\"{F(/* } \" */ 1, // } \"\n2)}\";")]
     [Arguments("delimiters in object initializers", "var value = $$\"\"\"{{new P { X = $\"{n}\" }}}\"\"\";")]
     [Arguments("preprocessor text and comments", "#region unmatched \" /*\n// $\"{\n/* @\"\n*/\n#endregion")]
+    [Arguments("disabled unfinished string", "#if false\nvar value = \"unfinished\n#endif")]
+    [Arguments("nested disabled branches", "#if false\n#if true\nvar value = @\"unfinished\n#else\n/* unfinished\n#endif\n#elif false\nvar value = \"unfinished\n#endif")]
+    [Arguments("disabled else", "#if true\nvar value = 1;\n#else\nvar value = \"unfinished\n#endif")]
+    [Arguments("triple-dollar raw interpolation", "var value = $$$\"\"\"{{ {{{F('{', $\"{n}\")}}} }}\"\"\";")]
+    [Arguments("verbatim interpolation with braces and quotes", "var value = @$\"{{{F(@\"\"\"quoted\"\"\")}}}\";")]
+    [Arguments("opening brace character literal", "var value = '{';")]
     [Arguments("rc batch 91", "diagnostic = $\"Release requests={attempted}, runner replies=[{string.Join(\", \", runnerReplies)}], \"\n"
         + "    + $\"phases=[{string.Join(\", \", phases.TakeLast(8).Select(item => $\"{item.At:O} {item.Phase}\"))}], \"\n"
         + "    + $\"ledger state={slot?.State} generation={slot?.LeaseGeneration} leasedAt={slot?.LeasedAt:O} \";")]
@@ -67,13 +74,76 @@ public sealed class LinuxOnlyCensusLexerTests
         census.MarkerKeys.ShouldBe(expectedMarkers);
     }
 
+    [Test]
+    public void Reports_raw_format_quote_as_an_unclosed_interpolation()
+    {
+        var census = Read("var value = $$\"\"\"{{n,6:\"items\"}}\"\"\";");
+
+        census.Ok.ShouldBeFalse();
+        census.Problems.ShouldBe(["lexer-failure:" + Source + ":2:CS8076", "row-without-marker:" + MarkerKey]);
+        census.MarkerKeys.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Finds_markers_in_disabled_and_active_branches()
+    {
+        var census = ReadSource("""
+            #if false
+            [NLO("inactive")]
+            public sealed class UnlistedTests { }
+            #else
+            [NLO("active")]
+            public sealed class MarkedTests { }
+            #endif
+            """);
+
+        census.Problems.ShouldBe(["marker-without-row:fixture|UnlistedTests|"]);
+        census.MarkerKeys.ShouldBe(["fixture|UnlistedTests|", MarkerKey]);
+    }
+
+    [Test]
+    public void Active_else_is_lexed_with_crlf_and_bom()
+    {
+        var census = ReadSource(
+            "#if false\r\n/* disabled\r\n#else\r\nvar value = \"unfinished\r\n#endif\r\n"
+            + "[NLO(\"fixture\")] public sealed class MarkedTests { }", bom: true);
+
+        census.Problems.ShouldBe(["lexer-failure:" + Source + ":4:CS1010", "row-without-marker:" + MarkerKey]);
+        census.MarkerKeys.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Comments_preserve_a_last_line_marker_without_a_newline()
+    {
+        var census = ReadSource("/* [NLO(\"block\")] */\r\n// [NLO(\"line\")]\r\n"
+            + "[NLO(\"fixture\")] public sealed class MarkedTests { }", bom: true);
+
+        census.Problems.ShouldBeEmpty();
+        census.MarkerKeys.ShouldBe([MarkerKey]);
+    }
+
+    [Test]
+    public void Marker_like_comment_text_in_a_string_fails_closed()
+    {
+        var census = ReadSource("var value = \"// [NLO(\\\"fake\\\")]\";\n"
+            + "[NLO(\"fixture\")] public sealed class MarkedTests { }");
+
+        census.Problems.ShouldBe(["marker-noncanonical:" + Source + ":1"]);
+        census.MarkerKeys.ShouldBe([MarkerKey]);
+    }
+
     private static LinuxOnlyCensusResult Read(string code, bool markerBefore = false)
+    {
+        const string markedClass = "[NLO(\"fixture\")]\npublic sealed class MarkedTests { }\n";
+        var body = markerBefore ? markedClass + code : code + "\n" + markedClass;
+        return ReadSource("// lexer fixture\n" + body);
+    }
+
+    private static LinuxOnlyCensusResult ReadSource(string source, bool bom = false)
     {
         using var fixture = NightlyFixture.Create("c2300-lexer");
         Directory.CreateDirectory(fixture.PathOf("tests"));
-        var markedClass = "[" + LinuxOnlyCensus.Name + "(\"fixture\")]\npublic sealed class MarkedTests { }\n";
-        var body = markerBefore ? markedClass + code : code + "\n" + markedClass;
-        File.WriteAllText(fixture.PathOf(Source), "// lexer fixture\n" + body);
+        File.WriteAllText(fixture.PathOf(Source), source.Replace("NLO", LinuxOnlyCensus.Name, StringComparison.Ordinal), new UTF8Encoding(bom));
         return LinuxOnlyCensus.Run(fixture.Root, Policy, catalog: null);
     }
 }
