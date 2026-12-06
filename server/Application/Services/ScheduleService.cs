@@ -459,6 +459,13 @@ public sealed class ScheduleService
             return;
         }
 
+        if (ScheduledDelegates.WorkerRequestError(request) is { } error)
+        {
+            await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Refused,
+                $"{error.Code}: {error.Message}", null, null, ct);
+            return;
+        }
+
         if (schedule.SkipIfPreviousOpen)
         {
             var previous = await _store.FindPreviousTaskAsync(schedule.Id, claim.FireNumber, ct);
@@ -733,8 +740,12 @@ public sealed class ScheduleService
         if (row.ConcurrencyToken != request.ConcurrencyToken)
             throw new ConflictException("The schedule was modified; refresh and retry.");
 
-        if (row.Kind == ScheduleKind.Delegate)
-            ScheduledDelegates.ValidateForSave(request.Delegate ?? DelegateRequestOf(row));
+        var enabling = request.Enabled == true && !row.Enabled;
+        if (row.Kind == ScheduleKind.Delegate && (request.Delegate is not null || enabling))
+        {
+            ScheduledDelegates.ValidateForSave(request.Delegate ?? DelegateRequestOf(row)
+                ?? throw new ValidationException("delegate", "A Delegate schedule needs a delegate task request."));
+        }
 
         var now = UtcNow();
         var recurrenceChanged = false;
@@ -811,7 +822,6 @@ public sealed class ScheduleService
             ApplyDelegateFields(row, request.Delegate ?? DelegateRequestOf(row), request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
         }
 
-        var enabling = request.Enabled == true && !row.Enabled;
         if (request.Enabled is { } enabled)
             row.Enabled = enabled;
 

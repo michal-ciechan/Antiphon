@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
@@ -43,11 +44,40 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, IScheduledDe
             { AllowUnauthenticatedProvider: true } => nameof(CreateAgentTaskRequest.AllowUnauthenticatedProvider),
             _ => null,
         };
-        if (field is null)
-            return;
+        if (field is not null)
+        {
+            var path = $"delegate.{JsonNamingPolicy.CamelCase.ConvertName(field)}";
+            throw new ValidationException(path, $"{path} must be false for a Delegate schedule.");
+        }
 
-        var path = $"delegate.{JsonNamingPolicy.CamelCase.ConvertName(field)}";
-        throw new ValidationException(path, $"{path} must be false for a Delegate schedule.");
+        if (WorkerRequestError(request) is { } error)
+            throw error;
+    }
+
+    internal static ValidationException? WorkerRequestError(CreateAgentTaskRequest? request)
+    {
+        // A schedule uses fresh worker admission and lets routing resolve the launch alias.
+        (string Field, string Rule)? violation = request switch
+        {
+            { Kind: not AgentTaskKind.Worker } => ("kind", "must be Worker"),
+            {
+                Role: not (AgentTaskRole.Investigate or AgentTaskRole.Plan or AgentTaskRole.TestDesign
+                    or AgentTaskRole.Code or AgentTaskRole.Review or AgentTaskRole.Debug or AgentTaskRole.Docs
+                    or AgentTaskRole.Test or AgentTaskRole.Coverage or AgentTaskRole.Commit or AgentTaskRole.Merge
+                    or AgentTaskRole.Mutation or AgentTaskRole.Deploy or AgentTaskRole.Custom),
+            } => ("role", "must be an ordinary worker role"),
+            { FollowUpOnTask: not null } => ("followUpOnTask", "must be omitted"),
+            { Model: not null } => ("model", "must be omitted"),
+            { Agent: not null } => ("agent", "must be omitted"),
+            { AgentId: not null } => ("agentId", "must be omitted"),
+            _ => null,
+        };
+        if (violation is not { } invalid)
+            return null;
+
+        var path = $"delegate.{invalid.Field}";
+        var detail = $"{path} {invalid.Rule} for a Delegate schedule.";
+        return new ValidationException(path, detail, "scheduled_delegate_request_invalid", detail);
     }
 
     public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
@@ -60,6 +90,7 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, IScheduledDe
             IgnoreModelDisabled = false,
             IgnoreRoutingPin = false,
             AllowUnauthenticatedProvider = false,
+            RefuseIfExhausted = true,
         };
         await using var scope = scopes.CreateAsyncScope();
         var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
