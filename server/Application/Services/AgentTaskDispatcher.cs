@@ -9019,7 +9019,7 @@ public sealed partial class AgentTaskDispatcher
             if (pinned is null)
                 return ReuseOutcome.SpawnFresh;
 
-            if (await PoolDelegateRelease.Reservations(_db).AnyAsync(p => p.AgentId == pinnedId, ct))
+            if (await PoolDelegateReleaseQueries.Reservations(_db).AnyAsync(p => p.AgentId == pinnedId, ct))
                 return ReuseOutcome.WaitForAgent;
 
             // A STANDING agent (a user's own, or a supervised specialist) is not pool furniture and
@@ -9081,7 +9081,7 @@ public sealed partial class AgentTaskDispatcher
             // replaced by a second session mid-task (CARD-1481 repair). A requested alias is a
             // launch argument, on this claim or on any task this row already ran.
             if (!PoolDelegateRelease.MayWarmPool(claimed.RequestedModelAlias)
-                || await PoolDelegateRelease.WithRequestedAlias(_db).AnyAsync(t => t.AgentId == pinned.Id, ct))
+                || await PoolDelegateReleaseQueries.WithRequestedAlias(_db).AnyAsync(t => t.AgentId == pinned.Id, ct))
             {
                 _logger.LogInformation(
                     "Task {ShortId} is pinned to pool delegate '{Agent}' with requested alias {Alias} — relaunching so --model matches the task",
@@ -9108,8 +9108,8 @@ public sealed partial class AgentTaskDispatcher
                 .Where(a => a.IsPoolDelegate
                     && a.Status == AgentStatus.Idle
                     && a.PoolIdleSince != null
-                    && !PoolDelegateRelease.Reservations(_db).Any(p => p.AgentId == a.Id)
-                    && !PoolDelegateRelease.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)
+                    && !PoolDelegateReleaseQueries.Reservations(_db).Any(p => p.AgentId == a.Id)
+                    && !PoolDelegateReleaseQueries.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)
                     && a.ModelLevel == claimed.ModelLevel
                     // A warm process retains its launch environment. Scope equality includes
                     // null == null: global-only delegates may serve global-only tasks, never a
@@ -9803,7 +9803,7 @@ public sealed partial class AgentTaskDispatcher
                 && await _terminalSeatRelease.TryHandleTaskAsync(newest.Id, ct)) continue;
 
             var outcome = await PoolDelegateRelease.KillAndVerifyAsync(
-                _db, agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct);
+                new PoolDelegateReleaseStore(_db), agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct);
             if (outcome == PoolDelegateRelease.KillOutcome.SessionTerminal)
             {
                 FinishPoolRetire(agent, incidentAgentIds.Contains(agent.Id), now);
@@ -9814,7 +9814,7 @@ public sealed partial class AgentTaskDispatcher
             else
             {
                 PoolDelegateRelease.MarkIdleForJanitor(agent, now);
-                await PoolDelegateRelease.RecordUnresolvedOnceAsync(_db, agent.Id, sessionId,
+                await PoolDelegateRelease.RecordUnresolvedOnceAsync(new PoolDelegateReleaseStore(_db), agent.Id, sessionId,
                     $"The pool-release sweep killed session {sessionId} of delegate {agent.Name} (task {settled} settled "
                     + $"{newest.Status}) and it is still live; the row is kept Idle for the janitor.", now, ct);
                 _logger.LogWarning(
@@ -9848,7 +9848,7 @@ public sealed partial class AgentTaskDispatcher
     {
         var pool = await _db.Agents
             .Where(a => a.IsPoolDelegate && !a.AlwaysOn && a.BoardId == null
-                    && !PoolDelegateRelease.Reservations(_db).Any(p => p.AgentId == a.Id)
+                    && !PoolDelegateReleaseQueries.Reservations(_db).Any(p => p.AgentId == a.Id)
                     && a.StandingSpecialistRole == null && a.StandingSpecialistOwnerId == null
                     && a.Status != AgentStatus.Stopped)
             .ToListAsync(ct);
@@ -10045,7 +10045,7 @@ public sealed partial class AgentTaskDispatcher
                 continue;
             if (sourcedOwnerIds.Contains(row.Agent.Id))
                 continue;
-            if (!await PoolDelegateRelease.IsSessionTerminalAsync(_db, row.SessionId, _runtime, ct))
+            if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), row.SessionId, _runtime, ct))
                 continue;
             stale.Add(row.Agent);
         }
@@ -10133,7 +10133,7 @@ public sealed partial class AgentTaskDispatcher
             // Recheck immediately before removal: a Failed row may have been re-adopted, and a
             // remote runner may have lost its inventory since candidate selection.
             var sessionId = Guid.TryParse(agent.PersistentSessionId, out var parsedId) ? parsedId : (Guid?)null;
-            if (!await PoolDelegateRelease.IsSessionTerminalAsync(_db, sessionId, _runtime, ct))
+            if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), sessionId, _runtime, ct))
                 continue;
             FinishPoolRetire(agent, incidentAgentIds.Contains(agent.Id), now);
             _logger.LogInformation(
@@ -10284,7 +10284,7 @@ public sealed partial class AgentTaskDispatcher
     private async Task<bool> KillPooledSessionAsync(Agent agent, CancellationToken ct)
     {
         var sessionId = Guid.TryParse(agent.PersistentSessionId, out var sid) ? sid : (Guid?)null;
-        return await PoolDelegateRelease.KillAndVerifyAsync(_db, agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct)
+        return await PoolDelegateRelease.KillAndVerifyAsync(new PoolDelegateReleaseStore(_db), agent, sessionId, _sessions.KillAsync, _logger, _runtime, ct)
             == PoolDelegateRelease.KillOutcome.SessionTerminal;
     }
 
@@ -10309,7 +10309,7 @@ public sealed partial class AgentTaskDispatcher
             return;
         }
 
-        await PoolDelegateRelease.RecordUnresolvedOnceAsync(_db, agent.Id, sessionId,
+        await PoolDelegateRelease.RecordUnresolvedOnceAsync(new PoolDelegateReleaseStore(_db), agent.Id, sessionId,
             $"The pool janitor killed session {sessionId} of delegate {agent.Name} {retries} times and it is still "
             + "live; the row is left Stopped with its session for an operator.", now, ct);
         agent.Status = AgentStatus.Stopped;

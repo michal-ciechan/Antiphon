@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
@@ -416,7 +417,7 @@ public sealed class BlockedTaskParkReleaseTests
                 await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(world.TaskId, default);
                 (await world.TaskAsync()).Status.ShouldBe(AgentTaskStatus.Canceled);
             }
-            (await PoolDelegateRelease.Reservations(store).Where(p => p.AgentId == world.AgentId).Select(p => p.TaskId).ToListAsync())
+            (await PoolDelegateReleaseQueries.Reservations(store).Where(p => p.AgentId == world.AgentId).Select(p => p.TaskId).ToListAsync())
                 .ShouldHaveSingleItem("G-117 " + close + " releases only its own reservation").ShouldBe(other.Id);
             (await store.Agents.AsNoTracking().AnyAsync(a => a.Id == world.AgentId)).ShouldBeTrue("G-117 another reservation keeps the identity");
             if (close == "continuation")
@@ -426,7 +427,7 @@ public sealed class BlockedTaskParkReleaseTests
                 store.AgentTaskParks.Add(replacement);
                 await store.SaveChangesAsync();
                 await world.EditAsync((task, _) => task.Status = AgentTaskStatus.Blocked);
-                var active = await PoolDelegateRelease.Reservations(store).Where(p => p.AgentId == world.AgentId).Select(p => p.Id).ToListAsync();
+                var active = await PoolDelegateReleaseQueries.Reservations(store).Where(p => p.AgentId == world.AgentId).Select(p => p.Id).ToListAsync();
                 active.ShouldContain(replacement.Id, "G-117 replacement attempt retains its own reservation");
                 active.ShouldNotContain(original.Id, "G-117 previous attempt stays cleared");
                 active.Count.ShouldBe(2, "G-117 replacement and unrelated reservation survive");

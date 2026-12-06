@@ -3030,7 +3030,7 @@ public sealed partial class AgentTaskReplyService
             return;
         }
 
-        var outcome = await PoolDelegateRelease.KillAndVerifyAsync(db, agent, task.AgentSessionId,
+        var outcome = await PoolDelegateRelease.KillAndVerifyAsync(new PoolDelegateReleaseStore(db), agent, task.AgentSessionId,
             async (sessionId, token) =>
             {
                 try

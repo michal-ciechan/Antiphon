@@ -2,6 +2,7 @@ using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -276,7 +277,7 @@ public sealed partial class AgentTaskDispatcher
             if (agent is null || !PoolDelegateRelease.CanRelease(agent)
                 || agent.Status != AgentStatus.Idle || agent.PoolIdleSince is null
                 || !Guid.TryParse(agent.PersistentSessionId, out var boundSession) || boundSession != sessionId
-                || await PoolDelegateRelease.Reservations(_db).AnyAsync(p => p.AgentId == agent.Id, ct))
+                || await PoolDelegateReleaseQueries.Reservations(_db).AnyAsync(p => p.AgentId == agent.Id, ct))
                 continue;
             if (await _db.AgentTasks.AsNoTracking().AnyAsync(t =>
                 (t.AgentId == agent.Id || t.AgentSessionId == sessionId)

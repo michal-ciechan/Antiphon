@@ -4404,7 +4404,7 @@ public sealed class AgentTaskService
         if (agent is null || !PoolDelegateRelease.CanRelease(agent))
             return;
 
-        if (await PoolDelegateRelease.Reservations(_db).AnyAsync(p => p.AgentId == id, ct)) return;
+        if (await PoolDelegateReleaseQueries.Reservations(_db).AnyAsync(p => p.AgentId == id, ct)) return;
 
         if (task.AgentSessionId is null)
         {
@@ -4437,9 +4437,9 @@ public sealed class AgentTaskService
         // throw; deleting the row then left a live session nothing would ever stop. Keep it Idle for
         // the janitor, which kills at its TTL and removes the row once the session is terminal.
         var agentSession = Guid.TryParse(agent.PersistentSessionId, out var persistent) ? persistent : (Guid?)null;
-        if (!await PoolDelegateRelease.IsSessionTerminalAsync(_db, task.AgentSessionId, _runtime, ct)
+        if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), task.AgentSessionId, _runtime, ct)
             || (agentSession != task.AgentSessionId
-                && !await PoolDelegateRelease.IsSessionTerminalAsync(_db, agentSession, _runtime, ct)))
+                && !await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), agentSession, _runtime, ct)))
         {
             PoolDelegateRelease.MarkIdleForJanitor(agent, UtcNow());
             _logger.LogInformation(

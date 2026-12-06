@@ -753,6 +753,7 @@ internal static class AntiphonComposition
         // CARD-0140 S3: AgentTuiLaunchResolver is already AddScoped below; the dispatcher's optional
         // constructor parameter picks it up so a pinned standing agent launches from its own profile.
         builder.Services.AddScoped<AgentTaskDispatcher>();
+        builder.Services.AddScoped<IPoolDelegateReleaseStore, PoolDelegateReleaseStore>();
         builder.Services.AddSingleton<AgentTaskReplyService>();
         builder.Services.AddScoped<IAgentTaskSnapshotReader, AgentTaskSnapshotReader>();
         builder.Services.AddScoped<ReviewEvidenceBindingService>();

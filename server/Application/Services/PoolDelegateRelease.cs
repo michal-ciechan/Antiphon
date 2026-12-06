@@ -1,7 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,6 +15,10 @@ namespace Antiphon.Server.Application.Services;
 /// that did not take leaves the row Idle for the janitor instead of deleting it while the process
 /// lives on, which is the CARD-0221 zombie by construction. A requested model alias is a launch
 /// argument, so that process is killed instead of warmed: reuse never re-selects <c>--model</c>.</para>
+///
+/// <para>CARD-1729 Phase 9: the session and incident reads go through <see cref="IPoolDelegateReleaseStore"/> (callers
+/// that still hold a context pass <c>new PoolDelegateReleaseStore(db)</c>, so the incident is staged on their unit of
+/// work as before); the composable alias and reservation predicates moved to <c>PoolDelegateReleaseQueries</c>.</para>
 /// </summary>
 internal static class PoolDelegateRelease
 {
@@ -37,19 +40,6 @@ internal static class PoolDelegateRelease
     /// </summary>
     internal static bool MayWarmPool(string? requestedModelAlias) =>
         string.IsNullOrWhiteSpace(requestedModelAlias);
-
-    /// <summary>
-    /// Tasks launched with a requested model alias. The shop, the desktop warm query, and a
-    /// pinned pool follow-up share this predicate: that row's process still carries the alias.
-    /// </summary>
-    internal static IQueryable<AgentTask> WithRequestedAlias(AppDbContext db) =>
-        db.AgentTasks.Where(t => t.RequestedModelAlias != null);
-
-    // Scope the reservation to its still-open blocked attempt. Continuation or explicit
-    // cancellation releases only that attempt; another blocked task's custody survives.
-    internal static IQueryable<AgentTaskPark> Reservations(AppDbContext db) => db.AgentTaskParks.Where(p =>
-        p.State != AgentTaskParkState.Resumed && db.AgentTasks.Any(t => t.Id == p.TaskId
-            && t.Status == AgentTaskStatus.Blocked && t.Attempt == p.Attempt));
 
     /// <summary>Warm pool state, reserved for the run that just used it (settlement's rule).</summary>
     internal static void PoolWarm(Agent agent, Guid reservedForRootTaskId, DateTime now)
@@ -76,14 +66,11 @@ internal static class PoolDelegateRelease
     /// Without runtime evidence, only a locally recorded Stopped row is accepted.
     /// </summary>
     internal static async Task<bool> IsSessionTerminalAsync(
-        AppDbContext db, Guid? sessionId, AgentSessionRuntime? runtime, CancellationToken ct)
+        IPoolDelegateReleaseStore store, Guid? sessionId, AgentSessionRuntime? runtime, CancellationToken ct)
     {
         if (sessionId is not Guid id)
             return true;
-        var session = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == id)
-            .Select(s => new { s.Status, s.RunnerId })
-            .FirstOrDefaultAsync(ct);
+        var session = await store.ReadSessionStateAsync(id, ct);
         if (session is null || session.Status is not (SessionStatus.Stopped or SessionStatus.Failed))
             return false;
         return runtime is not null
@@ -96,7 +83,7 @@ internal static class PoolDelegateRelease
     /// thrown) and report whether the session is now terminal. The caller removes or keeps the row.
     /// </summary>
     internal static async Task<KillOutcome> KillAndVerifyAsync(
-        AppDbContext db, Agent agent, Guid? sessionId, Func<Guid, CancellationToken, Task> kill,
+        IPoolDelegateReleaseStore store, Agent agent, Guid? sessionId, Func<Guid, CancellationToken, Task> kill,
         ILogger logger, AgentSessionRuntime? runtime, CancellationToken ct)
     {
         if (sessionId is Guid sid)
@@ -111,26 +98,24 @@ internal static class PoolDelegateRelease
             }
         }
 
-        return await IsSessionTerminalAsync(db, sessionId, runtime, ct)
+        return await IsSessionTerminalAsync(store, sessionId, runtime, ct)
             ? KillOutcome.SessionTerminal
             : KillOutcome.SessionStillLive;
     }
 
     /// <summary>
     /// One <see cref="AgentIncidentKind.DelegateReleaseUnresolved"/> per (agent, session), added to
-    /// <paramref name="db"/> without saving. Checks this tracker too, so two release passes in one
+    /// <paramref name="store"/> without saving. Checks this tracker too, so two release passes in one
     /// unit of work cannot write it twice.
     /// </summary>
     internal static async Task RecordUnresolvedOnceAsync(
-        AppDbContext db, Guid agentId, Guid? sessionId, string message, DateTime now, CancellationToken ct)
+        IPoolDelegateReleaseStore store, Guid agentId, Guid? sessionId, string message, DateTime now, CancellationToken ct)
     {
         var kind = AgentIncidentKind.DelegateReleaseUnresolved;
-        if (db.AgentIncidents.Local.Any(i => i.AgentId == agentId && i.SessionId == sessionId && i.Kind == kind)
-            || await db.AgentIncidents.AnyAsync(
-                i => i.AgentId == agentId && i.SessionId == sessionId && i.Kind == kind, ct))
+        if (await store.HasReleaseUnresolvedAsync(agentId, sessionId, ct))
             return;
 
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = agentId,

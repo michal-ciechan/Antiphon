@@ -1051,7 +1051,7 @@ public sealed class AgentService
             throw DeleteGenerationChanged();
 
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId)
-            || await PoolDelegateRelease.IsSessionTerminalAsync(_db, sessionId, _runtime, ct))
+            || await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), sessionId, _runtime, ct))
             return;
 
         if (captured is DeleteTarget fence && (sessionId != fence.SessionId))
@@ -1073,7 +1073,7 @@ public sealed class AgentService
             }
         }
 
-        if (!await PoolDelegateRelease.IsSessionTerminalAsync(_db, sessionId, _runtime, ct))
+        if (!await PoolDelegateRelease.IsSessionTerminalAsync(new PoolDelegateReleaseStore(_db), sessionId, _runtime, ct))
             throw new ConflictException(
                 $"Agent '{agent.Name}' still has a live session ({sessionId}): it could not be stopped, so the "
                 + "agent was not deleted. Stop the session, then delete the agent.",

@@ -1,5 +1,6 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
@@ -63,7 +64,7 @@ public sealed partial class AgentTaskDispatcher
             .Where(a => a.IsPoolDelegate
                 && a.Status == AgentStatus.Idle
                 && a.PoolIdleSince != null
-                && !PoolDelegateRelease.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)
+                && !PoolDelegateReleaseQueries.WithRequestedAlias(_db).Any(t => t.AgentId == a.Id)
                 && a.ModelLevel == task.ModelLevel
                 && a.PoolProjectId == task.ProjectId
                 && a.Kind == task.AgentKind
