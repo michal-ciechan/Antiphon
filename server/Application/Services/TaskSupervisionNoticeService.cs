@@ -1,14 +1,14 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>Bounded durable work for the existing completion pump. Queue state is never receipt.</summary>
-internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessageQueueService queue, TimeProvider clock)
+internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore store, IUnitOfWork unitOfWork,
+    ILateFailedReportDiscovery lateReports, SessionMessageQueueService queue, TimeProvider clock)
 {
     /// <summary>
     /// CARD-1709: how long one recovery pass waits for a recipient's queue lock before leaving that
@@ -29,49 +29,36 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
         // Discard a failed item's unsaved changes before processing the next row.
         async Task IsolateAsync(Func<Task> work)
         {
-            db.ChangeTracker.Clear();
+            unitOfWork.Discard();
             try
             {
                 await work();
-                await db.SaveChangesAsync(ct);
+                await unitOfWork.SaveAsync(ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                db.ChangeTracker.Clear();
+                unitOfWork.Discard();
                 errors.Add(ex);
             }
         }
-        var due = db.TaskSupervisionNotices.Where(n =>
-            n.State == TaskSupervisionNoticeState.Pending && n.NextAttemptAt <= now
-            || n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate && n.ReportForwardedAt == null
-                && n.ReportWatchClosedAt == null && n.State != TaskSupervisionNoticeState.Superseded
-                && (n.NextReportScanAt == null || n.NextReportScanAt <= now));
-        if (taskId is { } id) due = due.Where(n => n.TaskId == id);
         // Delivery and report discovery have independent clocks. Closed watches use no scan slot.
-        var rows = await due.AsNoTracking().OrderBy(n => n.State == TaskSupervisionNoticeState.Pending
-            ? n.NextAttemptAt : n.NextReportScanAt ?? n.CreatedAt).ThenBy(n => n.Id).Take(24).ToListAsync(ct);
+        var rows = await store.ListDueAsync(taskId, now, 24, ct);
         if (rows.Count < 32)
         {
-            var missing = db.AgentTasks.AsNoTracking().Where(t => t.Status == AgentTaskStatus.Failed
-                && !db.TaskSupervisionNotices.Any(n => n.TaskId == t.Id
-                    && n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate)
-                && db.AgentTaskEvents.Any(e => e.AgentTaskId == t.Id && e.Type == AgentTaskEventType.Failed));
-            if (taskId is { } one) missing = missing.Where(t => t.Id == one);
-            foreach (var task in await missing.OrderBy(t => t.Id).Take(32 - rows.Count).ToListAsync(ct))
+            foreach (var task in await store.ListFailedWithoutNoticeAsync(taskId, 32 - rows.Count, ct))
                 await IsolateAsync(async () =>
                 {
-                    var failed = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == task.Id
-                        && e.Type == AgentTaskEventType.Failed).OrderByDescending(e => e.At).FirstAsync(ct);
-                    await TaskSupervisionNoticeWriter.RecordFailureAsync(new TaskSupervisionNoticeWriterStore(db), task, failed, now, historical: true, ct);
-                    await db.SaveChangesAsync(ct);
-                    rows.AddRange(db.TaskSupervisionNotices.Local.Where(n => n.CreatedAt == now));
+                    var failed = await store.LatestFailedEventAsync(task.Id, ct);
+                    await TaskSupervisionNoticeWriter.RecordFailureAsync(store, task, failed, now, historical: true, ct);
+                    await unitOfWork.SaveAsync(ct);
+                    rows.AddRange(store.TrackedNotices().Where(n => n.CreatedAt == now));
                 });
         }
         // A Told receipt does not close discovery; exit alone is not transcript EOF.
         foreach (var saved in rows.Where(n => n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate))
             await IsolateAsync(async () =>
             {
-                var failure = await db.TaskSupervisionNotices.SingleAsync(n => n.Id == saved.Id, ct);
+                var failure = await store.LoadTrackedAsync(saved.Id, ct);
                 if (failure.ReportWatchClosedAt is not null || failure.ReportForwardedAt is not null
                     || failure.NextReportScanAt > now) return;
                 if (failure.SessionStartedAt is null || failure.SessionStartedAt == default(DateTime)
@@ -80,17 +67,17 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
                     CloseReportWatch(failure, now, "legacy_identity_unknown", deliveryImpossible: true);
                     return;
                 }
-                var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == failure.TaskId, ct);
+                var task = await store.FindTaskAsync(failure.TaskId, ct);
                 if (task is null || task.Attempt != failure.Attempt || task.AgentSessionId != failure.SessionId
                     || task.DispatchedAt != failure.DispatchedAt || task.ParentSessionId != failure.ParentSessionId
-                    || !await SourceCurrentAsync(db, task, failure, ct))
+                    || !await SourceCurrentAsync(store, task, failure, ct))
                 {
                     CloseReportWatch(failure, now, "report_attribution_superseded", deliveryImpossible: true);
                     failure.State = TaskSupervisionNoticeState.Superseded;
                     return;
                 }
-                await LateFailedReportForwarder.DiscoverAsync(db, task, failure, now, ct);
-                discovered.AddRange(db.TaskSupervisionNotices.Local.Where(n =>
+                await lateReports.DiscoverAsync(task, failure, now, ct);
+                discovered.AddRange(store.TrackedNotices().Where(n =>
                     n.Purpose == TaskSupervisionNoticePurpose.LateFailedParent && n.CreatedAt == now));
                 if (failure.ReportWatchClosedAt is null)
                 {
@@ -105,29 +92,29 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
         foreach (var saved in deliveries.Where(n => n.State == TaskSupervisionNoticeState.Pending))
             await IsolateAsync(async () =>
             {
-                var notice = await db.TaskSupervisionNotices.SingleAsync(n => n.Id == saved.Id, ct);
+                var notice = await store.LoadTrackedAsync(saved.Id, ct);
                 if (notice.State != TaskSupervisionNoticeState.Pending) return;
                 if (await ConfirmAsync(notice, ct)) return;
                 // Unknown/gone recipients must yield the bounded batch to newer delivery debt.
                 notice.NextAttemptAt = now.AddMinutes(1);
-                if (!await CanSendAsync(db, notice, ct)) return;
+                if (!await CanSendAsync(store, notice, ct)) return;
                 if (busySessions?.Contains(notice.RecipientSessionId!.Value) == true)
                 {
-                    db.ChangeTracker.Clear();
+                    unitOfWork.Discard();
                     return;
                 }
                 try
                 {
                     await queue.EnqueueSupervisionNoticeAsync(notice, message => notice.QueueMessageId = message, ct,
                         lockWait: busySessions is null ? null : ScanQueueLockWait);
-                    await db.SaveChangesAsync(ct);
+                    await unitOfWork.SaveAsync(ct);
                     await ConfirmAsync(notice, ct);
                     notice.NextAttemptAt = now.AddMinutes(1);
                 }
                 catch (SessionQueueBusyException busy) when (busySessions is not null)
                 {
                     // Nothing was written under the lock. Not a failed attempt: no bookkeeping, no backoff.
-                    db.ChangeTracker.Clear();
+                    unitOfWork.Discard();
                     busySessions.Add(busy.SessionId);
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
@@ -155,18 +142,14 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
 
     private async Task<bool> ConfirmAsync(TaskSupervisionNotice notice, CancellationToken ct)
     {
-        var row = await db.SessionQueuedMessages.AsNoTracking()
-            .SingleOrDefaultAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id, ct);
+        var row = await store.FindNoticeMessageAsync(notice.Id, ct);
         if (row is null) return false;
         notice.QueueMessageId = row.Id;
         if (row.DeliveryAttempts == 0 || row.LastDeliveryStartedAt is null
             || row.LastDeliveryGeneration is not { } attempted || notice.RecipientStartedAt is not { } accepted
             || !SessionGeneration.Equal(attempted, accepted)) return false;
         var floor = Math.Max(notice.RecipientFloor, row.LastDeliveryBaselineSequence ?? 0);
-        var prompts = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == notice.RecipientSessionId
-                && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > floor
-                && t.CreatedAt >= row.LastDeliveryStartedAt)
-            .OrderBy(t => t.Sequence).Take(256).ToListAsync(ct);
+        var prompts = await store.ListPromptsAsync(notice.RecipientSessionId, floor, row.LastDeliveryStartedAt!.Value, 256, ct);
         var receipt = prompts.FirstOrDefault(t => PromptSubmissionMatch.IsConfirmedBy(notice.Body, t.Text ?? ""));
         if (receipt is null) return false;
         notice.State = TaskSupervisionNoticeState.Told;
@@ -176,7 +159,7 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
         return true;
     }
 
-    internal static async Task<bool> SourceCurrentAsync(AppDbContext db, AgentTask task,
+    internal static async Task<bool> SourceCurrentAsync(ITaskSupervisionNoticeStore store, AgentTask task,
         TaskSupervisionNotice notice, CancellationToken ct)
     {
         if (task.Attempt != notice.Attempt || task.DispatchedAt != notice.DispatchedAt
@@ -184,15 +167,14 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
             || notice.SessionStartedAt is not { } generation || generation == default || notice.SessionId is not { } sid
             || task.Status != AgentTaskStatus.Failed && notice.Purpose != TaskSupervisionNoticePurpose.CeilingParent)
             return false;
-        if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sid && s.StartedAt == generation, ct)) return false;
-        return !await db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id != task.Id && t.CreatedAt > task.CreatedAt
-            && (t.AgentSessionId == sid || task.AgentId != null && t.AgentId == task.AgentId), ct);
+        if (!await store.SessionGenerationCurrentAsync(sid, generation, ct)) return false;
+        return !await store.HasNewerTaskAsync(task.Id, task.CreatedAt, sid, task.AgentId, ct);
     }
 
-    internal static async Task<bool> CanSendAsync(AppDbContext db, TaskSupervisionNotice notice, CancellationToken ct)
+    internal static async Task<bool> CanSendAsync(ITaskSupervisionNoticeStore store, TaskSupervisionNotice notice, CancellationToken ct)
     {
         if (notice.State != TaskSupervisionNoticeState.Pending) return false;
-        var task = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == notice.TaskId, ct);
+        var task = await store.FindTaskAsync(notice.TaskId, ct);
         if (task is null || task.Attempt != notice.Attempt || task.DispatchedAt != notice.DispatchedAt
             || task.AgentSessionId != notice.SessionId || task.ParentSessionId != notice.ParentSessionId
             || notice.Purpose == TaskSupervisionNoticePurpose.CeilingParent
@@ -210,18 +192,18 @@ internal sealed class TaskSupervisionNoticeService(AppDbContext db, SessionMessa
             notice.ReasonCode = "accepted_identity_unavailable";
             return false;
         }
-        if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == notice.SessionId, ct))
+        if (!await store.SessionExistsAsync(notice.SessionId, ct))
         {
             notice.ReasonCode = "source_session_unavailable";
             return false;
         }
-        if (!await SourceCurrentAsync(db, task, notice, ct))
+        if (!await SourceCurrentAsync(store, task, notice, ct))
         {
             notice.State = TaskSupervisionNoticeState.Superseded;
             notice.ReasonCode = "source_generation_or_owner_changed";
             return false;
         }
-        var recipient = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == notice.RecipientSessionId, ct);
+        var recipient = await store.FindSessionAsync(notice.RecipientSessionId!.Value, ct);
         if (recipient is null) { notice.ReasonCode = "recipient_unavailable"; return false; }
         if (recipient.StartedAt != notice.RecipientStartedAt)
         {

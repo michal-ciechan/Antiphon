@@ -124,8 +124,9 @@ public sealed class CompletionNoteWorkHostedService(
             // A poisoned supervision item must not poison the completion-note context or skip
             // its independent recovery pass. Preserve the failure for the next sweep afterward.
             await using var supervisionScope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-            await new TaskSupervisionNoticeService(supervisionScope.ServiceProvider.GetRequiredService<AppDbContext>(),
-                supervisionScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>(), clock).RecoverAsync(taskId, ct, busySessions);
+            var supervisionDb = supervisionScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await new TaskSupervisionNoticeService(new TaskSupervisionNoticeStore(supervisionDb), new EfUnitOfWork(supervisionDb),
+                new LateFailedReportDiscovery(supervisionDb), supervisionScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>(), clock).RecoverAsync(taskId, ct, busySessions);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

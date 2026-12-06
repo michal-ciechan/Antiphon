@@ -14,7 +14,7 @@ internal static class LateFailedReportForwarder
     {
         if (failure.Purpose != TaskSupervisionNoticePurpose.FailureDelegate || failure.ReportForwardedAt is not null
             || failure.ReportWatchClosedAt is not null
-            || !await TaskSupervisionNoticeService.SourceCurrentAsync(db, task, failure, ct)) return;
+            || !await TaskSupervisionNoticeService.SourceCurrentAsync(new TaskSupervisionNoticeStore(db), task, failure, ct)) return;
         var endedAt = await db.AgentSessions.AsNoTracking().Where(s => s.Id == failure.SessionId
             && s.StartedAt == failure.SessionStartedAt && s.EndedAt != null
             && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed))

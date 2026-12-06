@@ -11,7 +11,7 @@ public sealed partial class SessionMessageQueueService
     {
         if (message.SourceTaskSupervisionNoticeId is not { } id) return true;
         var notice = await db.TaskSupervisionNotices.SingleOrDefaultAsync(n => n.Id == id, ct);
-        if (notice is not null && await TaskSupervisionNoticeService.CanSendAsync(db, notice, ct))
+        if (notice is not null && await TaskSupervisionNoticeService.CanSendAsync(new TaskSupervisionNoticeStore(db), notice, ct))
             return !await ReadWorkingAsync(db, message.AgentSessionId, ct);
         if (notice is null || notice.State is TaskSupervisionNoticeState.Superseded or TaskSupervisionNoticeState.NotApplicable)
         {

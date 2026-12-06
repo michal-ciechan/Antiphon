@@ -729,7 +729,7 @@ public sealed partial class SessionMessageQueueService
                 var notice = await db.TaskSupervisionNotices.SingleAsync(n => n.Id == supervisionId, ct);
                 if (notice.RecipientSessionId != sessionId || notice.Digest != contentDigest || notice.Body != trimmed)
                     throw new ConflictException("Supervision purpose has a different recipient or payload.");
-                if (!await TaskSupervisionNoticeService.CanSendAsync(db, notice, ct))
+                if (!await TaskSupervisionNoticeService.CanSendAsync(new TaskSupervisionNoticeStore(db), notice, ct))
                 {
                     await db.SaveChangesAsync(ct);
                     return await GetQueueAsync(sessionId, ct);
