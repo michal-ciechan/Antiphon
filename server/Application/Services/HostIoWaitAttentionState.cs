@@ -32,7 +32,7 @@ public sealed class HostIoWaitAttentionState(IOptions<HostLoadHistorySettings> s
 
         var source = sample.Source;
         var point = new Observation(sample.SampledAt, source.Sequence,
-            new Stream(runnerId, source.RunnerStoreId, source.BootId, sample.BindingRevision, sample.SourceEpoch));
+            new IoWaitSampleStream(runnerId, source.RunnerStoreId, source.BootId, sample.BindingRevision, sample.SourceEpoch));
         var reading = sample.MetricScope == "host" ? sample.IoWaitPercent : null;
         lock (_gate)
         {
@@ -57,9 +57,9 @@ public sealed class HostIoWaitAttentionState(IOptions<HostLoadHistorySettings> s
     internal readonly record struct Episode(string HostKey, DateTimeOffset Since,
         Guid RunnerStoreId, Guid BootId, long Sequence, Reading LastValid, bool CurrentKnown);
 
-    private readonly record struct Stream(string RunnerId, Guid RunnerStoreId, Guid BootId,
+    private readonly record struct IoWaitSampleStream(string RunnerId, Guid RunnerStoreId, Guid BootId,
         long? BindingRevision, Guid? SourceEpoch);
-    private readonly record struct Observation(DateTimeOffset At, long Sequence, Stream Stream);
+    private readonly record struct Observation(DateTimeOffset At, long Sequence, IoWaitSampleStream Stream);
 
     private static bool IsFresh(DateTimeOffset at, DateTimeOffset now) => now - at <= Freshness;
 
