@@ -294,6 +294,230 @@ three named lane, cleanup and class-selection census methods. There are no
 CARD-1782 migration, public DTO/route, operation-label, remote script
 function or statement-budget classes for S1.
 
+### Fake-host verification for dispatch S2 (plan S3)
+
+#### Inspection
+
+| Bodies read | Boundaries |
+|---|---|
+| `PtyHostFakeHost.WriteFakeHostSource`, `FakePeer.ServeAsync`, `PtyHostLauncher.BeginReads` and `AwaitPidAsync` | Actual intermediary spawn, exact-path publication, stdout disposition and peer reachability. V-4, V-5 and R-7–R-11. |
+| `Card1653FreshLaunchIdentityTests` and the socket class's `Unsafe_directory_fails_the_launch_before_spawn`, `Fresh_launch_refuses_a_foreign_peer_before_hello`, `Unresolvable_socket_dir_setting_fails_the_launch_closed`, `FakeHostSettings` and `KillPidFile` | Owned child at launch, observed refusal exit, no spawn and fake PID-file authority. V-6 and R-12. The real-host DTO `KillBestEffort` callers have separate custody. |
+| `FixtureHolderConnection.AcceptAsync`, `FixtureProcessOwner.BindAsync` and `StopAsync`, `FixtureProcessHandles`, `OwnedFixtureHolderChild.RunAsync`, `ShortSocketRoot` and `CopyCustodyChild` | Real challenged leaf, bounded cleanup using a pinned generation, fixture-only process and staging. V-4 and R-7, R-8, R-11–R-13. |
+| `TestLaneCategoryGuardTests.every_test_class_is_tagged_unit_xor_integration`, `TestFixtureCleanupGuardTests.Git_fixtures_use_read_only_safe_directory_cleanup` and `PlanCheckpointClassSelectionGuardTests` selectors used below | TestDesign selects the repository censuses separately from ordinary Code verification. The changed class retains Integration, NativeLinuxOnly and its assembly-local process limiter. |
+
+#### Delivery inventory
+
+| Producer | Destination | Persistence boundary | Recovery and receipt |
+|---|---|---|---|
+| Cooperating child | Fixture owner | The one-use admission slot retains PID, birth identity and process handle after challenge | Use the real named pipe. R-13 releases cancelled or disconnected attempts before success. Repeated/late admission stays covered by landed G2, G3 and G6. Observe the admitted generation and its release using the held handle. |
+| Intermediary publisher | PID marker reader and the launcher's stdout reader | A closed sibling commits atomically at the exact marker path. Stdout PID becomes eligible after that commit. | V-4 requires both the complete marker and a matching stdout PID from the actual intermediary. R-7–R-10 require no success line from the losing attempt and preserved destination. |
+| Failed or abandoned intermediary/owner | Original leaf and its direct launcher parent | Original owner records bounded stop-and-wait. The direct parent joins its original child. | R-7, R-8, R-10, R-11 and R-13 require real child exit and direct join by generation. A stop request, owner reply or parent exit alone cannot pass. Keep the post-commit marker as diagnostic evidence only. |
+| Runtime refusal | Actual fake host and fake peer | No durable application write is introduced. | V-6 observes the original fake host exit before the fixture stop and observes peer closure with the preserved frame assertions. Unsafe settings leave the owner unadmitted. |
+
+There is no application queue, durable session input or transcript delivery
+in this slice. The named-pipe rendezvous is exercised directly, including
+cancel and disconnect. CP-7 runs the generated intermediary directly to
+observe its whole stdout and actual exit; the three existing fresh-launch
+cases still use the shadow-copy and runtime path. CP-7 replaces only the
+sleep asset with the staged S1 cooperative leaf, to obtain generation-bound
+observation and teardown even on a failing predecessor. CP-8 must use the
+repaired, staged native launcher for the publication cases and keep the
+runtime entry point for fresh-launch and socket-reader cases.
+
+#### Proves it works now
+
+| ID | Layer and method | Expected |
+|---|---|---|
+| V-4 | Native Linux intermediary. `Card1653FreshLaunchIdentityTests.Pid_publication_reports_the_live_child_at_the_exact_path`, CP-7 and CP-8. | Complete marker bytes and sole stdout line match the live admitted child. The marker is at the exact path with no leftover sibling. CP-8 samples absence at a barrier after sibling close and before commit, then observes the complete marker after releasing it. |
+| V-5 | Native Linux intermediary. `Card1653FreshLaunchIdentityTests.Only_one_launcher_publishes_to_the_same_path`, CP-8. | Independently admitted leaves race after both siblings close. The exact marker names the sole successful launch's live generation. The loser has no PID output and its direct parent joins it. |
+| V-6 | Runtime on native Linux. `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch`, CP-8. | Keep the peer assertions for all three hello shapes and observe original child exit before fixture cleanup. |
+| V-6 | Runtime on native Linux. `Card1653SocketDirTests.Fresh_launch_refuses_a_foreign_peer_before_hello`, CP-8. | Keep the peer assertions and observe original child exit before fixture cleanup. |
+| V-6 | Runtime on native Linux. `Card1653SocketDirTests.Unsafe_directory_fails_the_launch_before_spawn`, CP-8. | Require zero launcher starts and zero admissions, with the existing socket, manifest and runtime assertions. |
+| V-6 | Runtime on native Linux. `Card1653SocketDirTests.Unresolvable_socket_dir_setting_fails_the_launch_closed`, CP-8. | Require zero launcher starts and zero admissions, with the existing socket, manifest and runtime assertions. |
+
+#### Guards the regression
+
+| ID | Case, reachability and decisive assertion |
+|---|---|
+| R-7 | `Card1653FreshLaunchIdentityTests.Pid_publication_write_failure_releases_the_child`. Relocate the launcher source and remove only the marker parent so publication hits ENOENT even when privileged. If the new launcher preflights the parent, remove it after admission at the pre-write barrier. Require original child exit before fixture teardown, nonzero launcher exit, empty stdout and no marker. In Code also require the parent's direct join. |
+| R-8 | `Card1653FreshLaunchIdentityTests.Pid_publication_fails_for_an_empty_directory` (P1). Create the empty directory at the exact marker before real launch. Require nonzero exit, empty stdout, original child exit and direct join; the directory remains empty. |
+| R-9 | `Card1653FreshLaunchIdentityTests.Pid_publication_preserves_an_existing_destination` (P2), regular and symlink variants. Put a sentinel at the destination (or behind its link) before commit. Require original destination shape and contents, no PID output, losing child joined and no owned sibling remaining. |
+| R-10 | `Card1653FreshLaunchIdentityTests.Only_one_launcher_publishes_to_the_same_path` (P3). Pause both native intermediary invocations after their own sibling writes close. Release them against the same initially absent name. Two wins, a full or partial losing marker, or a surviving/unjoined losing child fails. |
+| R-11 | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child` (P5), stdout failure variant. Gate after verified exact commit, then fault the actual success write. The original child exits and is joined, no success is reported, and the committed marker remains diagnostic. |
+| R-12 | `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch`, `Fresh_launch_refuses_a_foreign_peer_before_hello`, and both no-spawn socket cases (P4). Preserve peer checks. After original-generation refusal exit, remove or replace the PID marker before repeated cleanup. Require zero cleanup opens/signals from the replacement marker and no admission for rejected settings. Use the S1 PID-lookup guard around the fixture cleanup or the existing generation backend double for reuse, and bind it to both readers. |
+| R-13 | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child` (P5), cancellation and disconnect variants. At controlled live-child cuts, cancel or close the launcher's separate control connection independently. Keep the leaf's challenged connection open in the launcher-disconnect case. Require release of the original generation, no success, and direct join within the cleanup bound. Drive one cut while admission is pending and the other after admission before commit. An outer timeout is setup failure. |
+
+For R-7/R-8/R-9/R-10/R-11/R-13, capture any extra exit observer while
+the challenged generation is still held. A zombie shows exit but does
+not prove a direct join. Bind the actual parent wait result to the same
+identity and confirm it with the retained observer before test-owned
+fallback can affect the result. The predecessor shell has no parent-join
+receipt; its two red cases use survival as the decisive early oracle.
+
+#### Guard inventory
+
+G-11 through G-23 each map to the PC on their row below.
+
+#### Positive controls
+
+These are compiling defect recipes for the Code-bound paths. The method
+in each row is in `Card1653FreshLaunchIdentityTests` unless given a full
+class name. Fixture/discovery failures and timeouts are unqualified.
+Code binds the exact file, compilable edit, case, filter and assertion
+text after the fix exists. Review judges reachability. Testing policy v2
+keeps source mutation out of this TestDesign and ordinary Code and Review.
+A separately commissioned post-land Mutation stage would run each
+method-scoped break/red/restore/green cycle.
+
+| PC | Guard | Exact target, compiling defect, reachability and required red |
+|---|---|---|
+| PC-11 | G-11, D-3 failed write must trigger cleanup | `Card1653FreshLaunchIdentityTests.Pid_publication_write_failure_releases_the_child`, missing parent. Return from the checked write failure without calling stop/wait. The child is already admitted. The original child-exit assertion fails. |
+| PC-12 | G-12, D-3 exact path rejects a directory | `Card1653FreshLaunchIdentityTests.Pid_publication_fails_for_an_empty_directory`. Replace the exact-target publish with a directory-as-container move. The empty directory lets that move complete. The nonzero/empty-stdout/original-exit outcome fails, and the directory contains the transferred sibling. |
+| PC-13 | G-13, D-3 destination content and shape survive a collision | `Card1653FreshLaunchIdentityTests.Pid_publication_preserves_an_existing_destination`, separate regular and link variants. Allow same-name replacement on each independently seeded destination. The sentinel bytes or link shape assertion fails. |
+| PC-14 | G-14, D-3 a complete closed sibling is the sole public commit | `Card1653FreshLaunchIdentityTests.Pid_publication_reports_the_live_child_at_the_exact_path`. Write a prefix directly at the destination before the pre-commit barrier and finish the record afterwards. The held-barrier snapshot sees a public entry prematurely. |
+| PC-15 | G-15, D-3 concurrent attempts cannot both publish | `Card1653FreshLaunchIdentityTests.Only_one_launcher_publishes_to_the_same_path`. Allow a replacement in the otherwise identical rename after both closed siblings reach the gate. The exact one-winner assertion fails. |
+| PC-16 | G-16, D-3 no stdout success before the rename | `Card1653FreshLaunchIdentityTests.Pid_publication_fails_for_an_empty_directory`. Emit the PID before checking publication, preserve the normal nonzero exit and cleanup. The raw stdout outcome fails. |
+| PC-17 | G-17, Atomic design requires the direct parent to join | `Card1653FreshLaunchIdentityTests.Pid_publication_fails_for_an_empty_directory`. Keep stop/exit observation and skip the direct child wait. The original generation has exited, but its parent-join evidence fails. |
+| PC-18 | G-18, D-3 failure removes only its private sibling | `Card1653FreshLaunchIdentityTests.Pid_publication_preserves_an_existing_destination`, regular variant. Omit removal of the caller-created sibling after the collision. The fixture directory enumeration finds it. |
+| PC-19 | G-19, D-1 both consumers retain birth identity | Separate variants on `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch` and `Card1653SocketDirTests.Fresh_launch_refuses_a_foreign_peer_before_hello`. Route fixture cleanup through a fresh marker-to-PID adapter after the marker is replaced. The instrumented lookup ledger sees the replacement. Use only a fixture-owned decoy or a controlled PID table. |
+| PC-20 | G-20, D-2 runtime refusal must cause exit before fixture fallback | `Card1653FreshLaunchIdentityTests.Fresh_launch_refuses_an_unproven_hello_before_Launch`. Stage a leaf whose executable name fails the runtime's refusal cleanup name check but completes admission and publication. The native held-generation exit oracle expires while the leaf is still live. |
+| PC-21 | G-21, D-2 pre-spawn refusal remains authoritative | Separate variants on `Card1653SocketDirTests.Unsafe_directory_fails_the_launch_before_spawn` and `Card1653SocketDirTests.Unresolvable_socket_dir_setting_fails_the_launch_closed`. Launch the valid cooperating fixture before each directory refusal; the zero-admission assertion fails. |
+| PC-22 | G-22, Atomic design recovers after cancellation or disconnect | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child`. Separately suppress the cancel release before admission or disconnect recovery after admission, holding other release triggers. The original-generation bounded exit assertion fails. |
+| PC-23 | G-23, D-3 recovery after committed publish and failed stdout | `Card1653FreshLaunchIdentityTests.Abandoned_pid_publication_releases_the_child`, stdout-failure variant. Return on the injected post-commit output fault before stopping the holder. The committed marker is present but the original child-exit/join assertion fails. |
+
+Guards 13, mapped 13, missing 0, duplicate PC maps 0. The recipes describe
+17 variants. Two real predecessor failures in CP-7 qualify R-7 and R-8.
+This dispatch ran zero source mutation cycles.
+
+#### Out of scope
+
+The two C1653 classes are the ordinary slice. Real-host DTO PID cleanup,
+remaining Git holders, manifest and transcript paths are separate work.
+The shell fixture has no Windows twin. Both classes already carry native
+Linux restrictions. Code
+qualifies the Linux apphost naming, native exact rename and actual owner
+backend. No Windows run or PowerShell 5.1 script change is required for this
+slice. Restart designation is none.
+
+#### Existing tests affected
+
+The two C1653 classes retain their existing peer and no-spawn assertions.
+No CARD-1782 migration, public DTO/route, operation label, remote script
+function or statement-budget class is affected.
+
+#### Code handoff
+
+Use the S3 fake-host fix design and the witness commit identified below.
+Stage the fixture-only named Linux apphost and dependency closure despite
+`UseAppHost=false`, preserving the runner's real process-name check and
+redirected child stdio. Drive the actual intermediary from both migrated
+consumers. Rebind the three publication tests to the native launcher,
+including the real parent join oracle and pre-commit held snapshot. Add the
+two existing-destination cases, one concurrent winner case and three
+abandonment cases named above. Bind P4 in the existing tests while retaining
+the real refusal exit before fixture cleanup. Remove the fake-host
+`KillPidFile` path. The marker remains diagnostic and both consumers retain
+the original owner. Keep exit evidence available after the owner releases
+its termination handle. Report exact CP-8 TRX
+membership (12 fresh-launch, 28 socket), build/source provenance, native
+backend, and direct join and recovery evidence. CP-7 is predecessor evidence.
+Use the single-row launcher with the committed Code SHA while the
+current-assignment route still returns HTTP 422. Review gets the bound PC
+recipes and ordinary green receipt. The Code command below runs after
+committing the repair and expanded witnesses.
+
+```sh
+scripts/antiphon checkpoints row --name CP-8 --project tests/Antiphon.SessionRunner.Tests \
+  --output-path bin-c2295-pty/ \
+  --filter '/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)|(Card1653SocketDirTests*)/*' \
+  --min-executed 40 --expect Card1653FreshLaunchIdentityTests,Card1653SocketDirTests \
+  --results-root .antiphon/c2295-fake-host-code \
+  --expected-source-sha "$(git rev-parse HEAD)" --slot-wait-minutes 5
+```
+
+#### Cost
+
+CP-7 ran once at witness commit `1dbe142a230fd13242a1ef6aee16ca65fce22f7a`
+on server2 (Debian 12, Linux 4.15 x64, 24 reported CPUs, .NET SDK
+10.0.404). The source-bound row `CP-7-20261206-062101-5915` took 103.03 s
+from row start, with slot granted at 0 s wait and 6 MSBuild nodes.
+MSBuild reported 64.12 s including its inner native host build, host startup
+3.98 s, case execution 2.28 s, test-host teardown 0.38 s and total test host
+6.64 s. The 32.27 s difference between row wall and MSBuild plus host is
+driver overhead and other uninstrumented time. The separately printed
+checkpoint-tool bootstrap was 39 s. The six per-case TRX durations sum to
+2.229 s (max 0.921 s). The missing-parent, empty-directory and healthy
+publication cases took 0.320 s, 0.237 s and 0.239 s. Launch, publication and
+holder stop/join subphases are unknown. No database, web host or live provider
+starts in this row.
+
+CP-7 recorded 6 executed, 4 passed, 2 failed and 0 skipped. The predecessor
+reported `the owned child survived` with exit 0 and PID output for an
+absent marker parent (`Directory nonexistent`). An empty marker directory
+also gave exit 0, a PID line and `childAlive=True` with `Is a directory`.
+This source uses unchecked shell redirection. The directory-as-container
+`mv` result is evidence from the earlier reviewed revision. The happy
+case and the three existing peer-refusal cases passed. Retain the red TRX
+and receipt at `.antiphon/c2295-fake-host-red/CP-7-20261206-062101-5915/`.
+
+- Ordinary estimated V/R floor is 9 min across the two exact selectors
+  (4 min historical CP-7, 5 min Code CP-8). These are provisional single
+  sample bounds, with twice the measured CP-7 wall rounded to 4 min.
+  CP-8 allows 150 s before doubling for the native helper staging and
+  the enlarged roster. A representative repaired p95 is still owed.
+  Keep the five-second invoking launch budget, the landed two-second holder
+  admission/cleanup bounds and the existing ten-second class watchdog until
+  repaired measurements are available. The selected Code plan derives a
+  30 min execution allowance and 15 min row watchdog. The direct launcher's
+  slot wait cap is 5 min, separately from execution. Preserve the product
+  readiness deadline.
+- Mutation stage cost charged by policy for this dispatch and ordinary Code
+  is 0 min. For a later commissioned run, 17 variants on the exact methods
+  above at 0.2 min per execution and two executions per variant give a
+  6.8 min test floor. Allow 34 incremental builds at 1.25 min and 0.5 min
+  per apply/restore pair, for 57.8 min estimated for the optional cycles.
+  These estimates exclude build-slot admission and need first-cycle
+  recalibration. Decode evidence per test method, never per full class.
+- Combined ordinary estimate is 9 min including its row builds. The measured
+  0.65 min one-time tool bootstrap brings it to 9.65 min when needed.
+  A separately commissioned full PC pack would raise that to 67.45 min.
+  CP-8 folds the draft publish-matrix row into the same native repaired
+  build, removing one separate build and its draft 7 min row budget.
+
+#### TestDesign census and roster evidence
+
+All four requested guards passed on
+`1ade2ad5713e10ed149c77b2fb76f619bbabcf5e`. One slot-held native-output
+build of `Antiphon.Tests` built both census hosts in 397.80 s. The
+`Antiphon.Tests` driver took 115.32 s for three passes and the
+`Antiphon.Tests.Invariants` driver took 11.36 s for one pass. All three
+leases were granted at 0 s wait. These guard drivers were requested for
+TestDesign and are outside CP-8. TRX case durations were:
+
+| Exact method | Result and case duration |
+|---|---|
+| `TestLaneCategoryGuardTests.every_test_class_is_tagged_unit_xor_integration` | pass, 33.466 s |
+| `PlanCheckpointClassSelectionGuardTests.Plan_checkpoint_rows_select_declared_test_classes_or_are_retired` | pass, 13.379 s |
+| `PlanCheckpointClassSelectionGuardTests.C2082_Repository_readers_belong_to_the_invariant_namespace` | pass, 106.325 s |
+| `TestFixtureCleanupGuardTests.Git_fixtures_use_read_only_safe_directory_cleanup` | pass, 7.502 s |
+
+The requested census work measured 524.48 s including its shared build.
+TestDesign measured 666.51 s total across the census, predecessor row and
+tool bootstrap. The native probe on the fixture's temporary filesystem
+published to an absent path and got `EEXIST` for an empty-directory
+collision while preserving both entries. A self-only `pidfd_open` probe
+returned `ENOSYS`, so the witness used the S1 procfs/control backend.
+The guard TRX, logs and native probe are under
+`.antiphon/c2295-fake-host-guards/`.
+
+`refresh-nightly-class-costs` and `export-expected-duration-roster` pinned
+the Linux predecessor sample at six nodes and 2.2 s in the ignored
+`.antiphon/c2295-fake-host-red/` evidence root. The canonical 774-class
+Windows projection exported byte-for-byte. The canonical cost file has no
+entry for either Linux-only class. Its owner tool cannot add a Linux sample
+to that Windows ledger without a canonical row. The repaired class
+measurements remain due from CP-8.
+
 ## Slices
 
 Each Code slice lands with its own direct witness and compatible tests. S1
@@ -373,182 +597,6 @@ script-function or statement-budget row for these test-only changes.
    LiveClaude project. Keep its admitted roster, PTY lifecycle, and shared
    startup control intact. No provider session needed for Code.
 
-### Fake-host verification for dispatch S2 (plan S3)
-
-#### Inspection
-
-| Bodies read | Boundaries |
-|---|---|
-| `PtyHostFakeHost.WriteFakeHostSource`, `FakePeer.ServeAsync`, `PtyHostLauncher.BeginReads` and `AwaitPidAsync` | Actual intermediary spawn, exact-path publication, stdout disposition and peer reachability. V-4, V-5 and R-7–R-11. |
-| `Card1653FreshLaunchIdentityTests` and the socket class's `Unsafe_directory_fails_the_launch_before_spawn`, `Fresh_launch_refuses_a_foreign_peer_before_hello`, `Unresolvable_socket_dir_setting_fails_the_launch_closed`, `FakeHostSettings` and `KillPidFile` | Owned child at launch, observed refusal exit, no spawn and fake PID-file authority. V-6 and R-12. The real-host DTO `KillBestEffort` callers have separate custody. |
-| `FixtureHolderConnection.AcceptAsync`, `FixtureProcessOwner.BindAsync` and `StopAsync`, `FixtureProcessHandles`, `OwnedFixtureHolderChild.RunAsync`, `ShortSocketRoot` and `CopyCustodyChild` | Real challenged leaf, bounded cleanup using a pinned generation, fixture-only process and staging. V-4 and R-7, R-8, R-11–R-13. |
-| `TestLaneCategoryGuardTests.every_test_class_is_tagged_unit_xor_integration`, `TestFixtureCleanupGuardTests.Git_fixtures_use_read_only_safe_directory_cleanup` and `PlanCheckpointClassSelectionGuardTests` selectors used below | TestDesign selects the repository censuses separately from ordinary Code verification. The changed class retains Integration, NativeLinuxOnly and its assembly-local process limiter. |
-
-#### Delivery inventory
-
-| Producer | Destination | Persistence boundary | Recovery and receipt |
-|---|---|---|---|
-| Cooperating child | Fixture owner | The one-use admission slot retains PID, birth identity and process handle after challenge | Use the real named pipe. R-13 releases cancelled or disconnected attempts before success. Repeated/late admission stays covered by landed G2, G3 and G6. Observe the admitted generation and its release using the held handle. |
-| Intermediary publisher | PID marker reader and the launcher's stdout reader | A closed sibling commits atomically at the exact marker path. Stdout PID becomes eligible after that commit. | V-4 requires both the complete marker and a matching stdout PID from the actual intermediary. R-7–R-10 require no success line from the losing attempt and preserved destination. |
-| Failed or abandoned intermediary/owner | Original leaf and its direct launcher parent | Original owner records bounded stop-and-wait. The direct parent joins its original child. | R-7, R-8, R-10, R-11 and R-13 require real child exit and direct join by generation. A stop request, owner reply or parent exit alone cannot pass. Keep the post-commit marker as diagnostic evidence only. |
-| Runtime refusal | Actual fake host and fake peer | No durable application write is introduced. | V-6 observes the original fake host exit before the fixture stop and observes peer closure with the preserved frame assertions. Unsafe settings leave the owner unadmitted. |
-
-There is no application queue, durable session input or transcript delivery
-in this slice. The named-pipe rendezvous is exercised directly, including
-cancel and disconnect. CP-7 runs the generated intermediary directly to
-observe its whole stdout and actual exit; the three existing fresh-launch
-cases still use the shadow-copy and runtime path. CP-7 replaces only the
-sleep asset with the staged S1 cooperative leaf, to obtain generation-bound
-observation and teardown even on a failing predecessor. CP-8 must use the
-repaired, staged native launcher for the publication cases and keep the
-runtime entry point for fresh-launch and socket-reader cases.
-
-#### Proves it works now
-
-- **V-4** | Healthy publication | Native Linux intermediary |
-  `Pid_publication_reports_the_live_child_at_the_exact_path`, CP-7 and CP-8 |
-  Complete marker bytes and sole stdout line equal the admitted PID,
-  marker is at the exact path, no sibling is left, and the leaf remains live.
-  CP-8 adds a barrier after close and before commit, samples absence while
-  held, then observes the complete marker after releasing it.
-- **V-5** | Concurrent publication | Native Linux intermediary |
-  `Only_one_launcher_publishes_to_the_same_path`, CP-8 |
-  Independently admitted leaves race after both siblings are closed.
-  Exactly one launch reports success and the exact marker names its live
-  generation. The loser has no PID output and joins its original leaf.
-- **V-6** | Consumer contract | Runtime, native Linux | Both C1653 classes
-  in CP-8 | Keep the existing peer/absence assertions. For actual refusals
-  observe the admitted child's exit while original custody is still open.
-  For the unsafe and unresolvable socket settings observe no admission.
-
-#### Guards the regression
-
-| ID | Case, reachability and decisive assertion |
-|---|---|
-| R-7 | `Pid_publication_write_failure_releases_the_child`. Relocate the launcher source and remove only the marker parent so publication hits ENOENT even when privileged. Require original child exit before fixture teardown, nonzero launcher exit, empty stdout and no marker. In Code also require the parent's direct join. |
-| R-8 | `Pid_publication_fails_for_an_empty_directory` (P1). Create the empty directory at the exact marker before real launch. Require nonzero exit, empty stdout, original child exit and direct join; the directory remains empty. |
-| R-9 | `Pid_publication_preserves_an_existing_destination` (P2), regular and symlink variants. Put a sentinel at the destination (or behind its link) before commit. Require original destination shape and contents, no PID output, losing child joined and no owned sibling remaining. |
-| R-10 | `Only_one_launcher_publishes_to_the_same_path` (P3). Pause both native intermediary invocations after their own sibling writes close. Release them against the same initially absent name. Two wins, a full or partial losing marker, or a surviving/unjoined losing child fails. |
-| R-11 | `Abandoned_pid_publication_releases_the_child` (P5), stdout failure variant. Gate after verified exact commit, then fault the actual success write. The original child exits and is joined, no success is reported, and the committed marker remains diagnostic. |
-| R-12 | `Fresh_launch_refuses_an_unproven_hello_before_Launch`, `Fresh_launch_refuses_a_foreign_peer_before_hello`, and both no-spawn socket cases (P4). Preserve peer checks. After original-generation refusal exit, remove or replace the PID marker before repeated cleanup. Require zero cleanup opens/signals from the replacement marker and no admission for rejected settings. Use the S1 PID-lookup guard around the fixture cleanup or the existing generation backend double for reuse, and bind it to both readers. |
-| R-13 | `Abandoned_pid_publication_releases_the_child` (P5), cancellation and disconnect variants. At controlled live-child cuts, cancel or close the per-launch peer independently. Require release of the original generation, no success, and direct join within the cleanup bound. Drive one cut while admission is pending and the other after admission before commit. An outer timeout is setup failure. |
-
-For R-7/R-8/R-9/R-10/R-11/R-13, capture any extra exit observer while
-the challenged generation is still held. A zombie shows exit but does
-not prove a direct join. Bind the actual parent wait result to the same
-identity and confirm it with the retained observer before test-owned
-fallback can affect the result. The predecessor shell has no parent-join
-receipt; its two red cases use survival as the decisive early oracle.
-
-#### Guard inventory and positive controls
-
-These are compiling defect recipes for the Code-bound paths. The method
-in each row is in `Card1653FreshLaunchIdentityTests` unless given a full
-class name. Fixture/discovery failures and timeouts are unqualified.
-Code binds the exact file, compilable edit, case, filter and assertion
-text after the fix exists. Review judges reachability. Testing policy v2
-keeps source mutation out of this TestDesign and ordinary Code and Review.
-A separately commissioned post-land Mutation stage would run each
-method-scoped break/red/restore/green cycle.
-
-| Guard | PC | Exact target, compiling defect, reachability and required red |
-|---|---|---|
-| G-11, D-3 failed write must trigger cleanup | PC-11 | `Pid_publication_write_failure_releases_the_child`, missing parent. Return from the checked write failure without calling stop/wait. The child is already admitted. The original child-exit assertion fails. |
-| G-12, D-3 exact path rejects a directory | PC-12 | `Pid_publication_fails_for_an_empty_directory`. Replace the exact-target publish with a directory-as-container move. The empty directory lets that move complete. The nonzero/empty-stdout/original-exit outcome fails, and the directory contains the transferred sibling. |
-| G-13, D-3 destination content and shape survive a collision | PC-13 | `Pid_publication_preserves_an_existing_destination`, separate regular and link variants. Allow same-name replacement on each independently seeded destination. The sentinel bytes or link shape assertion fails. |
-| G-14, D-3 a complete closed sibling is the sole public commit | PC-14 | `Pid_publication_reports_the_live_child_at_the_exact_path`. Write a prefix directly at the destination before the pre-commit barrier and finish the record afterwards. The held-barrier snapshot sees a public entry prematurely. |
-| G-15, D-3 concurrent attempts cannot both publish | PC-15 | `Only_one_launcher_publishes_to_the_same_path`. Allow a replacement in the otherwise identical rename after both closed siblings reach the gate. The exact one-winner assertion fails. |
-| G-16, D-3 no stdout success before the rename | PC-16 | `Pid_publication_fails_for_an_empty_directory`. Emit the PID before checking publication, preserve the normal nonzero exit and cleanup. The raw stdout outcome fails. |
-| G-17, Atomic design requires the direct parent to join | PC-17 | `Pid_publication_fails_for_an_empty_directory`. Keep stop/exit observation and skip the direct child wait. The original generation has exited, but its parent-join evidence fails. |
-| G-18, D-3 failure removes only its private sibling | PC-18 | `Pid_publication_preserves_an_existing_destination`, regular variant. Omit removal of the caller-created sibling after the collision. The fixture directory enumeration finds it. |
-| G-19, D-1 both consumers retain birth identity | PC-19 | Separate variants on `Fresh_launch_refuses_an_unproven_hello_before_Launch` and `Card1653SocketDirTests.Fresh_launch_refuses_a_foreign_peer_before_hello`. Route fixture cleanup through a fresh marker-to-PID adapter after the marker is replaced. The instrumented lookup ledger sees the replacement. Use only a fixture-owned decoy or a controlled PID table. |
-| G-20, D-2 runtime refusal must cause exit before fixture fallback | PC-20 | `Fresh_launch_refuses_an_unproven_hello_before_Launch`. Stage a leaf whose executable name fails the runtime's refusal cleanup name check but completes admission and publication. The native held-generation exit oracle expires while the leaf is still live. |
-| G-21, D-2 pre-spawn refusal remains authoritative | PC-21 | Separate variants on `Card1653SocketDirTests.Unsafe_directory_fails_the_launch_before_spawn` and `Card1653SocketDirTests.Unresolvable_socket_dir_setting_fails_the_launch_closed`. Launch the valid cooperating fixture before each directory refusal; the zero-admission assertion fails. |
-| G-22, Atomic design recovers after cancellation or disconnect | PC-22 | `Abandoned_pid_publication_releases_the_child`. Separately suppress the cancel release before admission or disconnect recovery after admission, holding other release triggers. The original-generation bounded exit assertion fails. |
-| G-23, D-3 recovery after committed publish and failed stdout | PC-23 | `Abandoned_pid_publication_releases_the_child`, stdout-failure variant. Return on the injected post-commit output fault before stopping the holder. The committed marker is present but the original child-exit/join assertion fails. |
-
-Guards 13, mapped 13, missing 0, duplicate PC maps 0. The recipes describe
-17 variants. Two real predecessor failures in CP-7 qualify R-7 and R-8.
-Source mutation cycles executed for this dispatch: 0.
-
-#### Out of scope and existing tests affected
-
-The two C1653 classes are the ordinary slice. Real-host DTO PID cleanup,
-remaining Git holders, manifest and transcript paths are separate work.
-No CARD-1782 migration, public DTO/route, operation label, remote script
-function or statement-budget class is affected. The shell fixture has no
-Windows twin. Both classes already carry native Linux restrictions. Code
-qualifies the Linux apphost naming, native exact rename and actual owner
-backend. No Windows run or PowerShell 5.1 script change is required for this
-slice. No service restart.
-
-#### Code handoff
-
-Use the S3 fake-host fix design and the witness commit identified below.
-Stage the fixture-only named Linux apphost and dependency closure despite
-`UseAppHost=false`, preserving the runner's real process-name check and
-redirected child stdio. Drive the actual intermediary from both migrated
-consumers. Rebind the three publication tests to the native launcher,
-including the real parent join oracle and pre-commit held snapshot. Add the
-two existing-destination cases, one concurrent winner case and three
-abandonment cases named above. Bind P4 in the existing tests while retaining
-the real refusal exit before fixture cleanup. Report exact CP-8 TRX
-membership (12 fresh-launch, 28 socket), build/source provenance, native
-backend, and direct join and recovery evidence. CP-7 is predecessor evidence.
-Use the single-row launcher with the committed Code SHA while the
-current-assignment route still returns HTTP 422. Review gets the bound PC
-recipes and the ordinary green receipt.
-
-#### Fake-host checkpoint cost
-
-CP-7 ran once at witness commit `1dbe142a230fd13242a1ef6aee16ca65fce22f7a`
-on server2 (Debian 12, Linux 4.15 x64, 24 reported CPUs, .NET SDK
-10.0.404). The source-bound row `CP-7-20261206-062101-5915` took 103.03 s
-from row start, with slot granted at 0 s wait and 6 MSBuild nodes.
-MSBuild reported 64.12 s including its inner native host build, host startup
-3.98 s, case execution 2.28 s, test-host teardown 0.38 s and total test host
-6.64 s. The 32.27 s difference between row wall and MSBuild plus host is
-driver overhead and other uninstrumented time. The separately printed
-checkpoint-tool bootstrap was 39 s. The six per-case TRX durations sum to
-2.230 s (max 0.921 s). The missing-parent, empty-directory and healthy
-publication cases took 0.320 s, 0.237 s and 0.239 s. Launch, publication and
-holder stop/join subphases are unknown. No database, web host or live provider
-starts in this row.
-
-CP-7 recorded 6 executed, 4 passed, 2 failed and 0 skipped. The predecessor
-reported `the owned child survived` with exit 0 and PID output for an
-absent marker parent (`Directory nonexistent`). An empty marker directory
-also gave exit 0, a PID line and `childAlive=True` with `Is a directory`.
-This source uses unchecked shell redirection. The directory-as-container
-`mv` result is evidence from the earlier reviewed revision. The happy
-case and the three existing peer-refusal cases passed. Retain the red TRX
-and receipt at `.antiphon/c2295-fake-host-red/CP-7-20261206-062101-5915/`.
-
-- Ordinary estimated V/R floor is 9 min across the two exact selectors
-  (4 min historical CP-7, 5 min Code CP-8). These are provisional single
-  sample bounds, with twice the measured CP-7 wall rounded to 4 min.
-  CP-8 allows 150 s before doubling for the native helper staging and
-  the enlarged roster. A representative repaired p95 is still owed.
-  Keep the five-second invoking launch budget, the landed two-second holder
-  admission/cleanup bounds and the existing ten-second class watchdog until
-  repaired measurements are available. The selected Code plan derives a
-  30 min execution allowance and 15 min row watchdog. The direct launcher's
-  slot wait cap is 5 min, separately from execution. Preserve the product
-  readiness deadline.
-- Mutation stage cost charged by policy for this dispatch and ordinary Code
-  is 0 min. For a later commissioned run, 17 variants on the exact methods
-  above at 0.2 min per execution and two executions per variant give a
-  6.8 min test floor. Allow 34 incremental builds at 1.25 min and 0.5 min
-  per apply/restore pair, for 57.8 min estimated for the optional cycles.
-  These estimates exclude build-slot admission and need first-cycle
-  recalibration. Decode evidence per test method, never per full class.
-- Combined ordinary estimate is 9 min including its row builds and a
-  measured 0.65 min one-time tool bootstrap (9.65 min if needed).
-  A separately commissioned full PC pack would raise that to 67.45 min.
-  CP-8 folds the draft publish-matrix row into the same native repaired
-  build, removing one separate build and its draft 7 min row budget.
-
-
 ### Checkpoint placement
 
 The build project and exact selection are part of each row. Min is the expected
@@ -606,7 +654,19 @@ Repository census coverage runs in the rc invariant chunks.
 
 - Pending CP-5 and CP-6 cover the C1076 detached-pipe witness (1 case) and
   the changed C1076/C448 methods (12 cases). The previous Linux estimates
-  were 7 and 9 min.
+  were 7 and 9 min. CP-5 selects
+  `C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder`. CP-6 also includes
+  `C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget`,
+  `C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits`,
+  `C1076_StrangerPipeHolderDoesNotKeepTheJournal`,
+  `C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal`,
+  `C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal`,
+  `C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal`,
+  `C1076_LateJobAssignmentWithNoMembersKeepsTheJournal`,
+  `C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal`,
+  `C448_ParentDeathGrandchildDoesNotKeepTheJournal`,
+  `C448_JournalStaysWhileTheRootLives` and
+  `C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved` in `LandingGitTests`.
 - Draft CP-9 selected the P1–P5 additions to the separate ownership matrix.
   CP-8 places those publication cuts in the Linux fake-host test assembly
   and shares its repaired build. G1–G6 retain their landed coverage in CP-2.
@@ -632,7 +692,7 @@ closures and rc covers the wider existing roster.
 |---|---|---|
 | Git ownership matrix and real push | Two predecessor cuts sum to 0.137 s. Linux C1076 took 2.402 s with a 2.179 s timed push. Historical Windows C1076 took 11 s with a 4.12 s push including kill/drain. The new hook admission must occur within the existing 2 s budget. | 13 + 13 + 1 min Linux split across predecessor and repair. 10 min Windows on its own lane. All estimates remain provisional. |
 | Other LandingGit holders | One scratch repo per real fixture, ordinarily one shell and one designated leaf per stand-in, plus existing Git invocations. Share immutable Git template/staged apphost per build. Existing detached holders include deliberate waits. Provisional estimate 90 s aggregate for 12 selected methods. | 7 min red and 9 min green, 16 min total. |
-| Fake hosts and publish matrix | Reuse staged assets and copy once per isolated root, one intermediary and one leaf in actual spawn cases. One pipe setup per peer. Use barriers and the existing long leaf lifetime only as a safety cap. Allow 1 min for the 32-case C1653 row and 4 s for real publish cases in the matrix. | 4 min red and 5 + 7 min green, 16 min total. |
+| Fake hosts and publish matrix | Reuse staged assets and copy once per isolated root. Each real invocation starts one intermediary and one leaf. Use barriers with the leaf lifetime as a safety cap. The 40-case CP-8 includes the native publication cuts and both migrated consumers. | 4 min red and 5 min green, 9 min total. The draft 7 min publish-matrix build was folded into CP-8. |
 | Manifest and transcript | File setup/read/parse/teardown under 1 s per new case, supplied through memory or a private temp root. No real host or provider start in either new reader witness. | 5 + 5 min S4, 7 + 7 min S5. |
 
 Sources are the [C448/C1076 Windows group-111 investigation](../../investigations/2026-10-30-c448-lease-child-record-debug.md#refinement-qualification-group-111),
