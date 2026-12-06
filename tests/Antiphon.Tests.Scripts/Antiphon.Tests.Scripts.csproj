@@ -41,6 +41,9 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
   </ItemGroup>
   <Import Project="../Shared/StagedHelpers.targets" />
+  <ItemGroup>
+    <EmbeddedResource Include="../../scripts/fixtures/nightly/restart-planner/master.json" LogicalName="C2301.RestartPlanner.Master.json" />
+  </ItemGroup>
   <!-- Helpers Antiphon.Tests still compiles; the classes that moved here use them too. -->
   <ItemGroup>
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneEvidence.cs" Link="Scripts/LiveLaneEvidence.cs" />

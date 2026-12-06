@@ -1,6 +1,9 @@
+using System.Collections;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -21,6 +24,7 @@ namespace Antiphon.Tests.Scripts;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("nightly-history-statics")]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class QualificationRestartTests
 {
     [Test]
@@ -142,6 +146,255 @@ public sealed class QualificationRestartTests
         RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string> { "g-cold" }, "antiphon").Length.ShouldBe(1);
     }
 
+    [Test]
+    public void C2301_Mixed_layout_selects_the_chunk_again()
+    {
+        using var world = new EvidenceWorld();
+        var run = world.Run();
+        world.Trx(run, "Passed");
+        world.Alternate(run, "Failed", offset: 5);
+
+        // The investigation's runnable layout, including its later XML times and mtime.
+        // Before attribution, the competing results prove that the chunk is owed.
+        var unbound = world.Plan(run);
+        // The same result bytes, now referenced by the real, run-bound executed manifest.
+        world.BindResult(run, world.AlternatePath(run), passed: false);
+        var bound = world.Plan(run);
+
+        Should.SatisfyAllConditions(
+            () => AssertCredit(unbound, "unrun", "attempt-ambiguous"),
+            () => AssertCredit(bound, "failed", "current-failure", failure: "Read"));
+    }
+
+    [Test]
+    [Arguments("equal-time-review", "unrun", "attempt-ambiguous", null)]
+    [Arguments("fail-then-pass", "skip", "", null)]
+    [Arguments("fail-then-pass-impacted", "impacted", "", null)]
+    [Arguments("pass-then-crash", "unrun", "launch-incomplete", null)]
+    [Arguments("terminal-timeout", "failed", "current-timeout", null)]
+    [Arguments("racing-attempts", "unrun", "attempt-ambiguous", null)]
+    [Arguments("read-drift", "unrun", "evidence-changed", null)]
+    [Arguments("later-launch-with-carry", "unrun", "launch-without-current-trx", null)]
+    [Arguments("incremental-before-append", "unrun", "incremental-result-not-journaled", null)]
+    [Arguments("incremental-stale-row", "unrun", "incremental-result-not-journaled", null)]
+    [Arguments("incremental-closed", "skip", "", null)]
+    [Arguments("fresh-root-failure", "failed", "", "Read")]
+    [Arguments("missing-discovery", "unrun", "discovery-unverified", null)]
+    [Arguments("short-pass", "unrun", "short-trx", null)]
+    [Arguments("short-failure", "failed", "current-failure", "Read")]
+    [Arguments("carry-overridden", "failed", "current-failure", "Read")]
+    [Arguments("carry-untouched", "carry", "", null)]
+    [Arguments("explicit-skip", "skip", "", null)]
+    public void C2301_Evidence_matrix(string variant, string decision, string reason, string? failure)
+    {
+        using var world = new EvidenceWorld();
+        var run = world.Run(variant is "short-pass" or "short-failure" ? ["g-one", "g-two"]
+            : variant == "missing-discovery" ? [] : ["g-one"], incremental: variant.StartsWith("incremental-", StringComparison.Ordinal));
+        string? carry = null;
+        var impacted = false;
+        PlanResult plan;
+        switch (variant)
+        {
+            case "equal-time-review":
+                world.Trx(run, "Passed");
+                world.Alternate(run, "Failed", offset: 0);
+                break;
+            case "fail-then-pass":
+            case "fail-then-pass-impacted":
+                world.Trx(run, "Failed");
+                world.Alternate(run, "Passed", offset: 5);
+                world.BindResult(run, world.AlternatePath(run), passed: true);
+                impacted = variant == "fail-then-pass-impacted";
+                break;
+            case "pass-then-crash":
+            case "terminal-timeout":
+                world.Trx(run, "Passed");
+                world.LaterLaunch(run, timeout: variant == "terminal-timeout");
+                world.Active(run, variant == "terminal-timeout" ? "Idle" : "Active");
+                break;
+            case "racing-attempts":
+                world.Trx(run, "Failed");
+                world.Alternate(run, "Passed", offset: 0);
+                break;
+            case "read-drift":
+                var changed = world.Trx(run, "Failed");
+                var barrier = StoppedSeedFiles.ReadBarrier;
+                var reached = false;
+                try
+                {
+                    StoppedSeedFiles.ReadBarrier = path =>
+                    {
+                        if (!reached && path == changed)
+                        {
+                            reached = true;
+                            File.AppendAllText(path, "\n");
+                        }
+                    };
+                    plan = world.Plan(run);
+                    reached.ShouldBeTrue("the stopped input changed inside the real evidence read");
+                }
+                finally { StoppedSeedFiles.ReadBarrier = barrier; }
+                AssertCredit(plan, decision, reason, failure);
+                return;
+            case "later-launch-with-carry":
+                world.Trx(run, "Passed");
+                world.LaterLaunch(run);
+                carry = world.Carry();
+                break;
+            case "incremental-before-append":
+            case "incremental-stale-row":
+            case "incremental-closed":
+                AssertCredit(world.Incremental(run, variant), decision, reason, failure);
+                return;
+            case "fresh-root-failure":
+                world.Trx(world.Run(name: "rc-earlier"), "Passed");
+                world.Trx(run, "Failed", offset: 5);
+                break;
+            case "missing-discovery":
+            case "short-pass":
+                world.Trx(run, "Passed");
+                break;
+            case "short-failure":
+                world.BindResult(run, world.Trx(run, "Failed"), passed: false);
+                break;
+            case "carry-overridden":
+                carry = world.Carry();
+                world.Trx(run, "Passed");
+                world.Alternate(run, "Failed", offset: 5);
+                world.BindResult(run, world.AlternatePath(run), passed: false);
+                break;
+            case "carry-untouched":
+                carry = world.Carry();
+                break;
+            case "explicit-skip":
+                world.Trx(run, "NotExecuted");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(variant), variant, "Unknown evidence case");
+        }
+
+        plan = world.Plan(run, carry, impacted);
+        AssertCredit(plan, decision, reason, failure);
+        if (variant == "carry-overridden")
+        {
+            var impact = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
+            var regrouped = PsValue.Record(("id", "g-regrouped"), ("classes", new object[] { EvidenceWorld.Class }));
+            RcImpactSelection.SelectChunks(impact, "tests/Antiphon.Tests", [regrouped], [], "antiphon").ShouldBe([regrouped]);
+        }
+    }
+
+    [Test]
+    public void C2301_Ordinary_layout_matches_the_master_planner_bytes()
+    {
+        using var world = new EvidenceWorld();
+        var golden = MasterGolden();
+        var run = world.Install(golden);
+        var plan = world.Plan(run, Path.Combine(world.Root, "carry.json"),
+            oldSha: golden["oldSha"]!.GetValue<string>(), newSha: golden["master"]!.GetValue<string>());
+        plan.Code.ShouldBe(golden["exitCode"]!.GetValue<int>(), plan.Err);
+        plan.Err.ShouldBe(golden["stderr"]!.GetValue<string>());
+
+        var files = golden["files"]!.AsObject();
+        var recordedSeed = files[QualificationRestart.SeedFile]!.GetValue<string>();
+        var expectedEnvelope = JsonNode.Parse(recordedSeed)!;
+        var recordedStamp = expectedEnvelope["createdAtUtc"]!.GetValue<string>();
+        var recordedHash = expectedEnvelope["contentHash"]!.GetValue<string>();
+        string ContentHash() => StoppedSeedFiles.ContentHash(NightlyJson.ParseText(expectedEnvelope.ToJsonString(), 1024, true));
+        ContentHash().ShouldBe(recordedHash, "the recorded master envelope pins the hash algorithm");
+
+        var seedBytes = File.ReadAllBytes(Path.Combine(plan.Directory, QualificationRestart.SeedFile));
+        var actualStamp = JsonNode.Parse(seedBytes)!["createdAtUtc"]!.GetValue<string>();
+        DateTime.TryParseExact(actualStamp, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var utc)
+            .ShouldBeTrue("the exporter writes the live clock as a round-trip timestamp");
+        utc.Kind.ShouldBe(DateTimeKind.Utc);
+        expectedEnvelope["createdAtUtc"] = actualStamp;
+        var expectedSeed = Encoding.UTF8.GetBytes(recordedSeed.Replace(recordedStamp, actualStamp, StringComparison.Ordinal)
+            .Replace(recordedHash, ContentHash(), StringComparison.Ordinal));
+        seedBytes.ShouldBe(expectedSeed, QualificationRestart.SeedFile);
+
+        var recordedDigest = Digest(Encoding.UTF8.GetBytes(recordedSeed));
+        var expectedDigest = Digest(expectedSeed);
+        var capturedOutput = golden["output"]!.GetValue<string>();
+        string Rebind(string bytes) => bytes.Replace(capturedOutput + "/", plan.Directory + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            .Replace(recordedDigest, expectedDigest, StringComparison.Ordinal);
+
+        Encoding.UTF8.GetBytes(plan.Out).ShouldBe(Encoding.UTF8.GetBytes(Rebind(golden["stdout"]!.GetValue<string>())), "stdout");
+        foreach (var name in new[] { QualificationRestart.SummaryFile, QualificationRestart.SelectionFile, QualificationRestart.CarryFile })
+            File.ReadAllBytes(Path.Combine(plan.Directory, name)).ShouldBe(Encoding.UTF8.GetBytes(Rebind(files[name]!.GetValue<string>())), name);
+    }
+
+    [Test]
+    public void C2301_Legacy_seed_without_raw_run_reopens_pass_and_carry()
+    {
+        using var world = new EvidenceWorld();
+        var golden = MasterGolden();
+        var seedPath = Path.Combine(world.Root, "legacy-seed.json");
+        File.WriteAllText(seedPath, golden["files"]![QualificationRestart.SeedFile]!.GetValue<string>());
+        File.WriteAllText(Path.Combine(world.Root, "impact.json"), golden["inputs"]!["impact.json"]!.GetValue<string>());
+        var carryPath = Path.Combine(world.Root, "carry.json");
+        File.WriteAllText(carryPath, golden["inputs"]!["carry.json"]!.GetValue<string>());
+        var plan = world.Plan(null, carryPath, oldSha: golden["oldSha"]!.GetValue<string>(),
+            newSha: golden["master"]!.GetValue<string>(), seed: seedPath);
+
+        plan.Code.ShouldBe(0, plan.Err);
+        plan.Restart("run").Select(row => (Id(row), row!["why"]!.GetValue<string>()))
+            .ShouldBe([("g-failed", "failed"), ("g-passed", "unrun"), ("g-carried", "unrun")], plan.Out);
+        plan.Restart("skip").ShouldBeEmpty();
+        plan.Carry()["chunks"]!.AsArray().ShouldBeEmpty();
+        AssertSummary(plan, "COUNTS failed=1 unrun=2 impacted-passed=0 skipped-passed=0 carried=0",
+            "EVIDENCE antiphon/g-carried verdict=UNRUN reason=seed-credit-unverified",
+            "EVIDENCE antiphon/g-passed verdict=UNRUN reason=seed-credit-unverified");
+    }
+
+    private static JsonNode MasterGolden()
+    {
+        using var stream = typeof(QualificationRestartTests).Assembly.GetManifestResourceStream("C2301.RestartPlanner.Master.json")!;
+        return JsonNode.Parse(stream)!;
+    }
+
+    private static void AssertCredit(PlanResult plan, string decision, string reason, string? failure = null)
+    {
+        plan.Code.ShouldBe(0, plan.Err);
+        var selected = plan.Restart("run");
+        var skipped = plan.Restart("skip");
+        var credit = decision is "skip" or "carry";
+        if (credit)
+        {
+            selected.ShouldBeEmpty(plan.Out);
+            skipped.Select(Id).ShouldBe(["g-one"], plan.Out);
+            skipped[0]!["passedSha"]!.GetValue<string>().ShouldBe(decision == "carry" ? EvidenceWorld.CarrySha : EvidenceWorld.OldSha);
+        }
+        else
+        {
+            selected.Select(Id).ShouldBe(["g-one"], plan.Out);
+            selected[0]!["why"]!.GetValue<string>().ShouldBe(decision, plan.Out);
+            skipped.ShouldBeEmpty(plan.Out);
+        }
+        JsonNode.DeepEquals(plan.Carry()["chunks"], skipped).ShouldBeTrue("carry must agree with the restart skip rows");
+        var counts = $"COUNTS failed={Count("failed")} unrun={Count("unrun")} impacted-passed={Count("impacted")} skipped-passed={(credit ? 1 : 0)} carried={Count("carry")}";
+        var evidence = $"EVIDENCE antiphon/g-one verdict={decision.ToUpperInvariant()} reason={reason}";
+        AssertSummary(plan, counts, reason.Length == 0 ? [] : [evidence]);
+        var seed = StoppedSeedFiles.Read(Path.Combine(plan.Directory, QualificationRestart.SeedFile), "");
+        var methods = PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
+            .Select(row => (PsValue.Str(PsValue.Prop(row, "chunk")), PsValue.Str(PsValue.Prop(row, "className")), PsValue.Str(PsValue.Prop(row, "method"))));
+        methods.ShouldBe(failure is null ? [] : [("g-one", EvidenceWorld.Class, failure)], plan.Out);
+
+        int Count(string why) => why == decision ? 1 : 0;
+    }
+
+    private static void AssertSummary(PlanResult plan, string counts, params string[] reasons)
+    {
+        foreach (var text in new[] { plan.Out, File.ReadAllText(Path.Combine(plan.Directory, QualificationRestart.SummaryFile)) })
+        {
+            var lines = text.Split('\n');
+            lines[1].ShouldBe(counts, text);
+            lines.Where(line => line.StartsWith("EVIDENCE ", StringComparison.Ordinal)).ShouldBe(reasons, text);
+            lines.Skip(2).Take(reasons.Length).ShouldBe(reasons, text);
+        }
+    }
+
+    private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
     // g-fail failed, g-hit and g-cold passed, g-never never started.
     private static readonly (string Chunk, string Class, string? Outcome)[] Standard =
     [
@@ -156,6 +409,222 @@ public sealed class QualificationRestartTests
             JsonNode.Parse(File.ReadAllText(Path.Combine(Directory, QualificationRestart.SelectionFile)))!["restart"]![list]!.AsArray();
 
         public JsonObject Carry() => JsonNode.Parse(File.ReadAllText(Path.Combine(Directory, QualificationRestart.CarryFile)))!.AsObject();
+    }
+
+    private sealed class EvidenceWorld : IDisposable
+    {
+        private const string Candidate = "rc-fixture";
+        private const string RunId = "rc-stopped";
+        private const string Chunk = "g-one";
+        private const string Suite = "antiphon";
+        private const string Attempt = "2";
+        private const string PlanFile = "groups-planned-antiphon.json";
+        private const string TrxFile = "antiphon-g-one.trx";
+        private static readonly DateTime Started = new(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc);
+        public static readonly string OldSha = new('a', 40);
+        private static readonly string NewSha = new('b', 40);
+        public static readonly string CarrySha = new('c', 40);
+        public const string Class = "Fixture.ReaderTests";
+
+        public string Root { get; } = Directory.CreateTempSubdirectory("c2301-").FullName;
+        private string Impact => Path.Combine(Root, "impact.json");
+        private int plans;
+
+        public string Run(string[]? planned = null, string name = RunId, bool incremental = false)
+        {
+            var path = incremental
+                ? Path.Combine(Root, "candidates", Candidate, "attempts", name, "incremental-tests-2")
+                : Path.Combine(Root, name);
+            var run = Directory.CreateDirectory(path).FullName;
+            WriteJson(Path.Combine(run, "owner.json"), new { runId = name, candidateId = Candidate, sha = OldSha, startedAt = Stamp(Started) });
+            WriteJson(Path.Combine(run, PlanFile), new
+            {
+                version = 1, runId = name, attempt = Attempt, suite = Suite, sourceDigest = OldSha,
+                groups = new[] { new { chunk = Chunk, classes = new[] { Class }, plannedTestIds = planned ?? [Chunk] } },
+            });
+            return run;
+        }
+
+        public string Trx(string directory, string outcome, int offset = 0)
+        {
+            Directory.CreateDirectory(directory);
+            var start = Started.AddMinutes(offset);
+            var finish = start.AddMinutes(1);
+            var path = Path.Combine(directory, TrxFile);
+            var summary = outcome == "Failed" ? "Failed" : "Completed";
+            var executed = outcome == "NotExecuted" ? 0 : 1;
+            File.WriteAllText(path, $"""
+                <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+                <Times start="{Stamp(start)}" finish="{Stamp(finish)}"/>
+                <ResultSummary outcome="{summary}"><Counters total="1" executed="{executed}"/></ResultSummary>
+                <TestDefinitions><UnitTest id="{Chunk}"><TestMethod className="{Class}" name="Read"/></UnitTest></TestDefinitions>
+                <Results><UnitTestResult testId="{Chunk}" outcome="{outcome}"/></Results></TestRun>
+                """);
+            File.SetLastWriteTimeUtc(path, finish);
+            return path;
+        }
+
+        private static string AlternateDirectory(string run) => Path.Combine(run, ".watch-qual-verdicts", "9b71223166e443f29ab85bfd8e54b7b0");
+
+        public string AlternatePath(string run) => Path.Combine(AlternateDirectory(run), TrxFile);
+
+        public void Alternate(string run, string outcome, int offset) => Trx(AlternateDirectory(run), outcome, offset);
+
+        public void BindResult(string run, string trx, bool passed)
+        {
+            var scope = new TestPhasePublicationScope();
+            var context = TestPhasePublication.Open(run, "", RunId, Attempt, Suite, OldSha, RunId, false, false, scope);
+            context.Refused.ShouldBeFalse(context.Reason);
+            try
+            {
+                var verdict = PsValue.Record(("ExitCode", passed ? 0 : 1), ("coverageComplete", true), ("testsPassed", passed));
+                TestPhaseManifests.WriteExecuted(verdict, run, trx, Suite, Chunk, RunId, Attempt, 60, context, scope)
+                    .ShouldBeTrue("the real manifest writer must bind the chosen TRX");
+                TestPhasePublication.CompleteProjection(context, passed ? "passed" : "failed", scope);
+            }
+            finally { TestPhasePublication.Close(context); }
+            var prefix = TestPhasePublication.ReadExecutedPrefix(run, "", "");
+            prefix.Complete.ShouldBeTrue(prefix.Reason);
+            prefix.Chunks.ShouldContain(Chunk);
+        }
+
+        public void LaterLaunch(string run, bool timeout = false)
+        {
+            // Preserve the investigation's later launch timing record and the previous root TRX.
+            WriteJson(Path.Combine(run, "antiphon-g-one.timing.json"), new
+            {
+                suite = Suite, chunk = Chunk, runId = RunId, attempt = Attempt, startedAt = Stamp(Started.AddMinutes(5)),
+                lastPhase = timeout ? "timeout" : "run", lastPhaseUtc = Stamp(Started.AddMinutes(6)),
+                why = timeout ? "timeout" : "", trx = Path.Combine(run, TrxFile),
+            });
+        }
+
+        public void Active(string run, string state)
+        {
+            WriteJson(Path.Combine(run, "groups-planned-index.json"), new
+            {
+                version = 1, runId = RunId, attempt = Attempt,
+                suites = new[] { new { suite = Suite, file = PlanFile, sourceDigest = OldSha } },
+            });
+            QualificationHeartbeat.WriteActiveChunkIdentity(run, Suite, Chunk, RunId, Attempt).Written.ShouldBeTrue();
+            if (state == "Idle")
+                QualificationHeartbeat.WriteActiveChunkIdentity(run, Suite, Chunk, RunId, Attempt, state).Written.ShouldBeTrue();
+        }
+
+        public string Carry()
+        {
+            var carry = Path.Combine(Root, "carry.json");
+            WriteJson(carry, new
+            {
+                format = QualificationRestart.CarryFormat, sha = OldSha, sourceRunId = "rc-earlier",
+                chunks = new[] { new { suite = Suite, chunk = "g-earlier", classes = new[] { Class }, passedSha = CarrySha } },
+            });
+            return carry;
+        }
+
+        public PlanResult Incremental(string run, string variant)
+        {
+            var roster = new RcPlannedChunk
+            {
+                Id = Suite + "/" + Chunk, Project = "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+                Classes = [Class], Cases = [Chunk], ContentDigest = new('d', 64),
+            };
+            var inventory = Path.Combine(Root, "inventory.json");
+            var options = new NightlyRunOptions
+            {
+                RunId = RunId, Attempt = 2, RequestedSelectionMode = "Incremental", SelectionMode = "Full",
+                ExpectedSha = OldSha, Profile = "rc", IncrementalBaselineSha = OldSha, IncrementalInventoryPath = inventory,
+                IncrementalInventoryDigest = RcChunkReceipt.Seal(inventory, OldSha, 1, []),
+                IncrementalOwedDigest = RcComparisonBaseline.OwedDigest(new Dictionary<string, string>()),
+            };
+            var journal = Path.Combine(run, "incremental-launches.jsonl");
+            IDictionary Receipt(string trx) => new OrderedDictionary
+            {
+                ["id"] = Suite, ["runId"] = RunId, ["attempt"] = Attempt, ["result"] = "pass",
+                ["exitCode"] = 0, ["skipped"] = false, ["trx"] = trx, ["trxDigest"] = Digest(File.ReadAllBytes(trx)),
+            };
+            if (variant == "incremental-stale-row")
+            {
+                var first = RcIncrementalCut.Execute(options, [roster], run, _ => Receipt(Trx(run, "Passed")), "windows");
+                first.Launched.ShouldBe([roster.Id], first.Refusal);
+                File.ReadLines(journal).Count().ShouldBe(1);
+                var oldJournal = File.ReadAllBytes(journal);
+                var current = Trx(run, "Passed", offset: 5);
+                BindResult(run, current, passed: true);
+                File.ReadAllBytes(journal).ShouldBe(oldJournal, "the retained journal precedes the second generation");
+                return Plan(run);
+            }
+
+            const string interrupted = "fixture stopped before Incremental journal append";
+            var crash = Should.Throw<InvalidOperationException>(() => RcIncrementalCut.Execute(options, [roster], run, _ =>
+            {
+                Trx(run, "Passed");
+                throw new InvalidOperationException(interrupted);
+            }, "windows"));
+            crash.Message.ShouldBe(interrupted);
+            File.Exists(journal).ShouldBeFalse();
+
+            PlanResult? beforeAppend = null;
+            var second = RcIncrementalCut.Execute(options, [roster], run, _ =>
+            {
+                var current = Trx(run, "Passed", offset: 5);
+                BindResult(run, current, passed: true);
+                File.Exists(journal).ShouldBeFalse();
+                beforeAppend = Plan(run);
+                return Receipt(current);
+            }, "windows");
+            second.Launched.ShouldBe([roster.Id], second.Refusal);
+            second.AllGreen.ShouldBeTrue(second.Refusal);
+            File.ReadLines(journal).Count().ShouldBe(1);
+            return variant == "incremental-before-append" ? beforeAppend! : Plan(run);
+        }
+
+        public string Install(JsonNode golden)
+        {
+            var mtime = DateTime.Parse(golden["inputMtime"]!.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+            foreach (var (name, contents) in golden["inputs"]!.AsObject())
+            {
+                var path = Path.Combine(Root, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, contents!.GetValue<string>());
+                File.SetLastWriteTimeUtc(path, mtime);
+            }
+            return Path.Combine(Root, "run");
+        }
+
+        public PlanResult Plan(string? run, string? carry = null, bool impacted = false, string? oldSha = null, string? newSha = null, string? seed = null)
+        {
+            oldSha ??= OldSha;
+            newSha ??= NewSha;
+            if (!File.Exists(Impact))
+                WriteJson(Impact, new
+                {
+                    ok = true, mode = "release-uncapped", schema = 1, complete = true,
+                    classes = impacted ? new[] { new { @class = Class, project = "tests/Antiphon.Tests" } } : [],
+                    filters = Array.Empty<object>(), owed = Array.Empty<object>(),
+                });
+            var directory = Path.Combine(Root, "plan-" + ++plans);
+            List<string> args = ["--old-sha", oldSha, "--new-sha", newSha, "--repo", Root, "--impacted", Impact, "--output-directory", directory];
+            if (run != null) args.AddRange(["--stopped-run-directory", run]);
+            if (seed != null) args.AddRange(["--seed", seed]);
+            if (carry != null) args.AddRange(["--carry", carry]);
+            using var stdout = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
+            using var stderr = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
+            var code = QualificationRestart.Run(args, stdout, stderr, (_, argv) => argv switch
+            {
+                ["rev-parse", "--verify", "--quiet", var revision] when revision == oldSha + "^{commit}" => new NightlyGitResult(0, oldSha),
+                ["rev-parse", "--verify", "--quiet", var revision] when revision == newSha + "^{commit}" => new NightlyGitResult(0, newSha),
+                ["merge-base", "--is-ancestor", var before, var after] when before == oldSha && after == newSha => new NightlyGitResult(0, ""),
+                _ => throw new InvalidOperationException("Unexpected planner git request: " + string.Join(' ', argv)),
+            });
+            return new PlanResult(code, stdout.ToString(), stderr.ToString(), directory);
+        }
+
+        private static void WriteJson(string path, object value) => File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(value));
+
+        private static string Stamp(DateTime value) => value.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+        public void Dispose() => ReadOnlyDirectory.Delete(Root);
     }
 
     private sealed class World : IDisposable
