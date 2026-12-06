@@ -68,12 +68,25 @@ public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, st
 
 /// <summary>
 /// GitHub #174: a bundle's <c>layer.yaml</c>: its name, the layer it overrides (<c>parent</c>), its selectors (globs and languages,
-/// read by facet selection in GitHub #175), whether it declares guards (enforced by GitHub #179), and its parent pins.
+/// read by facet selection in GitHub #175), whether it declares guards (enforced by GitHub #179), and its parent pins. GitHub #175:
+/// an org or team bundle's <c>facetOrder</c>, the order its facets apply in.
 /// </summary>
 public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOnlyList<string> Globs, IReadOnlyList<string> Languages,
     IReadOnlyDictionary<string, ReviewBundlePin> Pins, bool HasGuards)
 {
     public static readonly ReviewBundleLayerFile Empty = new(null, null, [], [], new Dictionary<string, ReviewBundlePin>(), false);
+
+    /// <summary>GitHub #175: the facets in the order they apply when several do; empty when the file declares none.</summary>
+    public IReadOnlyList<string> FacetOrder { get; init; } = [];
+
+    /// <summary>GitHub #175: the selectors a facet declares (empty for none).</summary>
+    public ReviewFacetSelectors Selectors => new(Globs, Languages);
+
+    /// <summary>
+    /// GitHub #176 point 6: <c>guards: { lockAnchors: [...] }</c>: anchors (<c>do-not-flag</c>, or <c>reviewer-brief#answer-format</c>
+    /// for one prompt) the layers below this one may append or prepend to but not replace or remove.
+    /// </summary>
+    public IReadOnlyList<string> LockAnchors { get; init; } = [];
 
     public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
     {
@@ -86,7 +99,11 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
             var selectors = ReviewBundleYaml.Child(root, "selectors") as YamlMappingNode;
             return new ReviewBundleLayerFile(ReviewBundleYaml.Scalar(root, "name"), ReviewBundleYaml.Scalar(root, "parent"),
                 selectors is null ? [] : ReviewBundleYaml.List(selectors, "globs"), selectors is null ? [] : ReviewBundleYaml.List(selectors, "languages"),
-                ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "pins")), ReviewBundleYaml.Child(root, "guards") is not null);
+                ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "pins")), ReviewBundleYaml.Child(root, "guards") is not null)
+            {
+                FacetOrder = ReviewBundleYaml.List(root, "facetOrder"),
+                LockAnchors = ReviewBundleYaml.Child(root, "guards") is YamlMappingNode guards ? ReviewBundleYaml.List(guards, "lockAnchors") : [],
+            };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {
@@ -116,9 +133,40 @@ public static class ReviewBundleLock
         }
     }
 
-    /// <summary>The lock after a merge: <paramref name="parent"/> moved to <paramref name="toSha"/> and the merge appended to <c>merges</c>.</summary>
+    /// <summary>
+    /// GitHub #176 point 5: the per-anchor hashes (<c>anchors: { "reviewer#do-not-flag": &lt;sha256&gt; }</c>): for each anchor the
+    /// layer's patches name, the hash of that section in the parent the layer was last merged onto. Empty when none are recorded.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Anchors(string? text)
+    {
+        var anchors = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(text))
+            return anchors;
+        try
+        {
+            if (ReviewBundleYaml.Root(text) is { } root && ReviewBundleYaml.Child(root, "anchors") is YamlMappingNode mapping)
+            {
+                foreach (var (key, value) in mapping.Children)
+                {
+                    if (key is YamlScalarNode { Value: { Length: > 0 } anchor } && value is YamlScalarNode { Value: { Length: > 0 } hash })
+                        anchors[anchor.Trim()] = hash.Trim().ToLowerInvariant();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            // An unreadable lock records no anchors.
+        }
+
+        return anchors;
+    }
+
+    /// <summary>
+    /// The lock after a merge: <paramref name="parent"/> moved to <paramref name="toSha"/> and the merge appended to <c>merges</c>.
+    /// GitHub #176: with <paramref name="anchors"/>, the per-anchor hashes of the layer's patches against the new parent.
+    /// </summary>
     public static string Write(IReadOnlyDictionary<string, ReviewBundlePin> parents, string parent, string fromSha, string toSha, string method,
-        string? model, double confidence, string approvedBy)
+        string? model, double confidence, string approvedBy, IReadOnlyDictionary<string, string>? anchors = null)
     {
         var text = new StringBuilder().AppendLine("# Written by Antiphon (GitHub #174); do not edit by hand.").AppendLine("parents:");
         foreach (var (name, pin) in parents.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -138,6 +186,13 @@ public static class ReviewBundleLock
             .Append(model is null ? "" : $", model: \"{model}\"")
             .Append(", confidence: ").Append(confidence.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
             .Append(", approvedBy: \"").Append(approvedBy).AppendLine("\" }");
+        if (anchors is { Count: > 0 })
+        {
+            text.AppendLine("anchors:");
+            foreach (var (anchor, hash) in anchors.OrderBy(a => a.Key, StringComparer.Ordinal))
+                text.Append("  \"").Append(anchor).Append("\": ").AppendLine(hash);
+        }
+
         return text.ToString();
     }
 }
@@ -161,6 +216,12 @@ public sealed record ReviewBundle(
     /// <summary>Why this bundle applies to the run (the repo's layer team, a facet choice, the org layer).</summary>
     public string? Selected { get; init; }
 
+    /// <summary>
+    /// GitHub #175: the <c>layer.yaml</c> of each nested facet (<c>facets/&lt;name&gt;/layer.yaml</c>), read at intake so facet
+    /// selection sees the facets' selectors; not part of <see cref="Files"/> or the hash (a chosen facet is read as its own bundle).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> FacetLayers { get; init; } = new Dictionary<string, string>();
+
     /// <summary><c>team acme/payments@0123456789ab</c>; the repo layer is <c>repo@sha12</c>.</summary>
     public string Label => Kind == ReviewLayerKinds.Repo ? $"repo@{Short(Sha)}" : $"{Kind} {Name}@{Short(Sha)}";
 
@@ -171,6 +232,15 @@ public sealed record ReviewBundle(
         .Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
         .OrderBy(f => f.Key, StringComparer.Ordinal)
         .Select(f => (f.Key[ReviewBundleLayout.ChecksFolder.Length..], f.Value));
+
+    /// <summary>GitHub #176: the bundle's anchored prompt patches (<c>prompts/**/*.patch.md</c>), by path inside the bundle, in path order.</summary>
+    public IEnumerable<(string Relative, string Text)> PatchFiles => Files
+        .Where(f => ReviewPromptPatchFile.IsPatch(f.Key))
+        .OrderBy(f => f.Key, StringComparer.Ordinal)
+        .Select(f => (f.Key, f.Value));
+
+    /// <summary>GitHub #176: the bundle's own copy of a state template (<c>prompts/&lt;name&gt;.tpl</c>), or null.</summary>
+    public string? TemplateFile(string name) => File($"{ReviewBundleLayout.PromptsFolder}{name}.tpl");
 
     private string? _hash;
 
@@ -257,6 +327,35 @@ public static class ReviewBundleReader
         return files;
     }
 
+    /// <summary>
+    /// The repo layer's bundle files at <paramref name="sha"/>: the named files only layering reads, and GitHub #176: its anchored
+    /// prompt patches (<c>.antiphon/review/prompts/**/*.patch.md</c>), listed. A folder that cannot be listed holds no patches.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, string>> ReadRepoAsync(ICodeHost host, CodeHostTarget target, string sha, CancellationToken ct)
+    {
+        var files = new SortedDictionary<string, string>(
+            (await ReadNamedAsync(host, target, sha, ReviewBundleLayout.RepoRoot, ReviewBundleLayout.RepoOnlyFiles, ct)).ToDictionary(), StringComparer.Ordinal);
+        var prefix = ReviewBundleLayout.RepoRoot + "/";
+        IReadOnlyList<string> listed;
+        try
+        {
+            listed = await host.ListFilesAsync(target, sha, prefix + ReviewBundleLayout.PromptsFolder.TrimEnd('/'), ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported)
+        {
+            return files;
+        }
+
+        foreach (var path in listed.Where(p => p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).Take(MaxFiles))
+        {
+            var relative = path[prefix.Length..];
+            if (ReviewPromptPatchFile.IsPatch(relative) && await ReadOrNullAsync(host, target, sha, path, ct) is { } text && text.Length <= MaxFileChars)
+                files[relative] = text;
+        }
+
+        return files;
+    }
+
     private static async Task<string?> ReadOrNullAsync(ICodeHost host, CodeHostTarget target, string sha, string path, CancellationToken ct)
     {
         try
@@ -288,7 +387,8 @@ public sealed record ReviewConfigBundleEntry(
 /// <summary>
 /// GitHub #174: the resolved bundle set stamped on a run (<c>ReviewRuns.ConfigBundles</c>): every bundle read, in layer order, the
 /// team and facets chosen and why, what was left out, and one hash over the bundles' hashes. The run reads its bundles at these
-/// commits for its whole life.
+/// commits for its whole life. GitHub #175: why the team is the run's (<see cref="TeamReason"/>), and the facets considered that
+/// do not apply (<see cref="SkippedFacets"/>), each with its file counts, so the run shows both decisions.
 /// </summary>
 public sealed record ReviewConfigBundleStamp(
     IReadOnlyList<ReviewConfigBundleEntry> Bundles,
@@ -300,13 +400,61 @@ public sealed record ReviewConfigBundleStamp(
     /// <summary>What happened to the layers' workflow overlays at intake (applied, conflicted, or not used under a saved revision).</summary>
     public IReadOnlyList<string> Workflow { get; init; } = [];
 
+    /// <summary>GitHub #175: how the team was chosen (the run, a path or repo entry of <c>Review:Layers:RepoTeams</c>, the layer team).</summary>
+    public string? TeamReason { get; init; }
+
+    /// <summary>GitHub #175: the facets considered for the run that do not apply, and why (no matching file, excluded by the run).</summary>
+    public IReadOnlyList<ReviewFacetChoice> SkippedFacets { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #176: each prompt the layers patched or whose upstream declares anchors (the reviewer brief, the reviewer instructions,
+    /// a check, a state template), as the run resolved it: every anchored or patched section with the layer that wrote it and who
+    /// patched it (point 4), and each patch operation with the anchor and the hash of the section it was applied to (point 5).
+    /// Recorded by the steps that resolve them; null when no prompt was patched.
+    /// </summary>
+    public IReadOnlyList<ReviewPromptStampEntry>? Prompts { get; init; }
+
+    /// <summary>
+    /// GitHub #176: the run's prompt patch conflicts (a missing or locked anchor, an unreadable patch): the run used the last good
+    /// resolved prompt for each. Null when there are none: a run with one is flagged here and in its step summaries.
+    /// </summary>
+    public IReadOnlyList<string>? PromptConflicts { get; init; }
+
+    /// <summary>The stamp with <paramref name="entry"/> in place of the prompt's earlier entry, and the conflicts recomputed.</summary>
+    public ReviewConfigBundleStamp WithPrompt(ReviewPromptStampEntry entry)
+    {
+        var prompts = (Prompts ?? []).Where(p => p.Target != entry.Target).Append(entry).OrderBy(p => p.Target, StringComparer.Ordinal).ToList();
+        var conflicts = prompts.SelectMany(p => p.Conflicts()).ToList();
+        return this with { Prompts = prompts, PromptConflicts = conflicts.Count == 0 ? null : conflicts };
+    }
+
+    /// <summary>The stamp of <paramref name="bundles"/>; <paramref name="facets"/> holds every facet decision, selected or not.</summary>
     public static ReviewConfigBundleStamp Of(IReadOnlyList<ReviewBundle> bundles, string? team, IReadOnlyList<ReviewFacetChoice> facets,
-        IReadOnlyList<string> problems)
+        IReadOnlyList<string> problems, string? teamReason = null)
     {
         var entries = bundles.Select(b => b.Entry()).ToList();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Join("\n", entries.Select(e => $"{e.Kind}|{e.Name}|{e.Repo}|{e.Path}|{e.Sha}|{e.Hash}")))));
-        return new ReviewConfigBundleStamp(entries, team, facets, problems, hash);
+        return new ReviewConfigBundleStamp(entries, team, facets.Where(f => f.Selected).ToList(), problems, hash)
+        {
+            TeamReason = teamReason,
+            SkippedFacets = facets.Where(f => !f.Selected).ToList(),
+        };
+    }
+
+    /// <summary>
+    /// GitHub #175: one line for the intake step: the team and why, each facet that applies and each that does not, and why;
+    /// for example <c>Layers: team acme/payments (Review:Layers:RepoTeams acme/widgets); facet csharp (3 of 3 production files
+    /// match languages csharp); not k8s (0 of 3 production files match globs **/kustomization.yaml).</c>
+    /// </summary>
+    public string Explain()
+    {
+        var parts = new List<string>();
+        if (Team is { } team)
+            parts.Add(TeamReason is { } why ? $"team {team} ({why})" : $"team {team}");
+        parts.AddRange(Facets.Select(f => $"facet {f.Name} ({f.Reason})"));
+        parts.AddRange(SkippedFacets.Select(f => $"not {f.Name} ({f.Reason})"));
+        return parts.Count == 0 ? "" : $"Layers: {string.Join("; ", parts)}.";
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);

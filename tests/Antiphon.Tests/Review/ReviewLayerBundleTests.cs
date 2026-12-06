@@ -188,7 +188,7 @@ public class ReviewLayerBundleTests
         layers.Bundles.Select(b => b.Kind).ShouldBe([ReviewLayerKinds.Org, ReviewLayerKinds.Team, ReviewLayerKinds.Repo]);
         var stamp = layers.Stamp.ShouldNotBeNull();
         stamp.Team.ShouldBe("acme/payments");
-        stamp.Facets.ShouldBeEmpty("no facet is selected until GitHub #175");
+        stamp.Facets.ShouldBeEmpty("the no-op selector picks none on its own (GitHub #175's selection is the default elsewhere)");
         var orgEntry = stamp.Bundles[0];
         (orgEntry.Repo, orgEntry.Path, orgEntry.Sha, orgEntry.Pinned, orgEntry.Ref).ShouldBe(("acme/review-config", "company", OrgTip, false, "main"));
         orgEntry.Files.ShouldBe(2, "README.md is not part of the bundle layout and facets/ is named, not read");

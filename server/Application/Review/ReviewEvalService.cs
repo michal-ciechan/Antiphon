@@ -208,6 +208,10 @@ public sealed class ReviewEvalService(
                 throw new ValidationException("bundles", $"bundles names the {twice.Key.Kind} layer{(twice.Key.Item2 is { } facet ? $" {facet}" : "")} more than once.");
         }
 
+        // GitHub #175: the variant's team is org/team, its facets are facet names, and none is both forced and excluded.
+        if (overrides.LayerSelection?.Problem() is { } selectionProblem)
+            throw new ValidationException("layerSelection", selectionProblem);
+
         // GitHub #172: the context plan's mode for the case runs.
         if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
             throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
