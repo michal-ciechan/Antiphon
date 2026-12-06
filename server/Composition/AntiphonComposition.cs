@@ -1315,6 +1315,7 @@ internal static class AntiphonComposition
         // DataProtectionKeyRingSetup.Configure, alongside the key ring both stores share.
         builder.Services.AddScoped<IApiKeyStore, ApiKeyStore>();
         builder.Services.AddScoped<ApiKeyService>();
+        builder.Services.AddScoped<IDelegationCapabilityStore, DelegationCapabilityStore>();
         builder.Services.AddScoped<DelegationCapabilityService>();
         // CARD-0106 S2: launch-time placeholder resolution. Scoped, because it reads the key store.
         builder.Services.AddScoped<IApiKeyEnvironmentReader, ApiKeyEnvironmentReader>();

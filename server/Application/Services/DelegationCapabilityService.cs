@@ -1,16 +1,17 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Operator issue / rotate / revoke / list for Delegation Capability principals (CARD-0398).
 /// The CLI is the only writer of the DPAPI store; this service never touches LocalAppData.
+/// CARD-1729 Phase 9: the reads and adds go through <see cref="IDelegationCapabilityStore"/> and saves through the
+/// scope's <see cref="IUnitOfWork"/>.
 /// </summary>
 public sealed class DelegationCapabilityService
 {
@@ -18,16 +19,19 @@ public sealed class DelegationCapabilityService
         @"^[A-Za-z0-9_.-]+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private readonly AppDbContext _db;
+    private readonly IDelegationCapabilityStore _store;
+    private readonly IUnitOfWork _work;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DelegationCapabilityService> _logger;
 
     public DelegationCapabilityService(
-        AppDbContext db,
+        IDelegationCapabilityStore store,
+        IUnitOfWork work,
         TimeProvider timeProvider,
         ILogger<DelegationCapabilityService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -40,8 +44,7 @@ public sealed class DelegationCapabilityService
         var roots = ValidateRoots(request.Roots);
         await EnsureBoardAndProjectAsync(request.BoardId, request.ProjectId, ct);
 
-        var taken = await _db.DelegationCapabilities
-            .AnyAsync(c => c.Name == name && c.RevokedAt == null, ct);
+        var taken = await _store.IsNameTakenAsync(name, ct);
         if (taken)
         {
             throw new ConflictException(
@@ -61,7 +64,7 @@ public sealed class DelegationCapabilityService
             ProjectId = request.ProjectId,
             CreatedAt = now,
         };
-        _db.DelegationCapabilities.Add(row);
+        _store.AddCapability(row);
         AddEvent(row, DelegationCapabilityEventType.Issued, now);
         await SaveAsync(ct);
 
@@ -107,16 +110,13 @@ public sealed class DelegationCapabilityService
 
     public async Task<IReadOnlyList<DelegationCapabilityDto>> ListAsync(CancellationToken ct)
     {
-        var rows = await _db.DelegationCapabilities.AsNoTracking()
-            .OrderByDescending(c => c.CreatedAt)
-            .ToListAsync(ct);
+        var rows = await _store.ListAsync(ct);
         return rows.Select(ToDto).ToList();
     }
 
     public async Task<DelegationCapabilityDto> GetAsync(Guid id, CancellationToken ct)
     {
-        var row = await _db.DelegationCapabilities.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == id, ct)
+        var row = await _store.FindAsync(id, ct)
             ?? throw new NotFoundException(nameof(DelegationCapability), id);
         return ToDto(row);
     }
@@ -132,7 +132,7 @@ public sealed class DelegationCapabilityService
             $"{name}.dpapi");
 
     private async Task<DelegationCapability> LoadAsync(Guid id, CancellationToken ct) =>
-        await _db.DelegationCapabilities.FirstOrDefaultAsync(c => c.Id == id, ct)
+        await _store.FindTrackedAsync(id, ct)
         ?? throw new NotFoundException(nameof(DelegationCapability), id);
 
     private static string ValidateName(string? name)
@@ -213,13 +213,13 @@ public sealed class DelegationCapabilityService
     private async Task EnsureBoardAndProjectAsync(Guid? boardId, Guid? projectId, CancellationToken ct)
     {
         if (boardId is { } bid
-            && !await _db.Boards.AsNoTracking().AnyAsync(b => b.Id == bid, ct))
+            && !await _store.BoardExistsAsync(bid, ct))
         {
             throw new ValidationException("boardId", $"Board '{bid}' was not found.");
         }
 
         if (projectId is { } pid
-            && !await _db.Projects.AsNoTracking().AnyAsync(p => p.Id == pid, ct))
+            && !await _store.ProjectExistsAsync(pid, ct))
         {
             throw new ValidationException("projectId", $"Project '{pid}' was not found.");
         }
@@ -233,7 +233,7 @@ public sealed class DelegationCapabilityService
         if (detail.Length > DelegationCapabilityEvent.DetailMaxLength)
             detail = detail[..DelegationCapabilityEvent.DetailMaxLength];
 
-        _db.DelegationCapabilityEvents.Add(new DelegationCapabilityEvent
+        _store.AddEvent(new DelegationCapabilityEvent
         {
             Id = Guid.NewGuid(),
             CapabilityId = row.Id,
@@ -247,9 +247,9 @@ public sealed class DelegationCapabilityService
     {
         try
         {
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         }
-        catch (DbUpdateException ex)
+        catch (Exception ex) when (_store.IsSaveFailure(ex))
         {
             throw new ConflictException(
                 "Capability was modified by another operation.",
