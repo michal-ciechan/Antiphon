@@ -1,10 +1,15 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.TranscriptTrace;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Review;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Review.ReviewCliProfileTests;
 
 namespace Antiphon.Tests.Review;
 
@@ -74,6 +79,52 @@ public sealed class ReviewExecutionTraceBuilderTests
         var keys = spans.SelectMany(s => s.Attributes).Select(a => a.Key).ToHashSet();
         foreach (var key in TranscriptTraceKeys.Content)
             keys.ShouldNotContain(key, "content is off by default");
+    }
+
+    [Test]
+    public async Task Retained_Codex_attempts_export_their_own_estimate_and_basis()
+    {
+        var (run, node) = SampleRun();
+        node.CostUsd = 0.016761m;
+        var location = ReviewArtifactLocation.For(run, node);
+        const string model = "gpt-6.2-sol";
+        string[] usage =
+        [
+            """{"input_tokens":17343,"cached_input_tokens":14208,"output_tokens":6}""",
+            """{"input_tokens":1200,"cached_input_tokens":200,"output_tokens":60}""",
+        ];
+        var root = Directory.CreateTempSubdirectory("antiphon-c2297-trace-");
+        try
+        {
+            var store = new FileReviewArtifactStore(Options.Create(new ReviewArtifactSettings { Path = root.FullName }),
+                TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
+            var invocation = 0;
+            var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request, CodexAnswer("fixture answer", usage[invocation++]))));
+            await using var runner = new CliReviewAgentRunner(cli, new RecordingCheckout(), CodexSettings(model, model),
+                TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root.FullName, store);
+            var attempts = new List<ReviewRetainedAttempt>();
+            for (var attempt = 1; attempt <= usage.Length; attempt++)
+            {
+                var request = new ReviewAgentRequest(run.Id, 1, 1, "security", "Fixture pack", "hash", [],
+                    "acme/widgets", 57, new string('a', 40), attempt, CliProfile: "codex", ArtifactLocation: location);
+                var started = await runner.RunAsync(request, CancellationToken.None);
+                await runner.Completion(started.Handle.ShouldNotBeNull()).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6));
+                var output = await store.ReadAsync(location, attempt, "output", CancellationToken.None);
+                attempts.Add(new ReviewRetainedAttempt(attempt, null, output.ShouldNotBeNull(), []));
+            }
+
+            var now = T0.AddMinutes(5);
+            var spans = ReviewExecutionTraceBuilder.Build(ReviewTraceMapper.Map(run, now), node, attempts, now,
+                ReviewTraceProviderCatalog.Empty, TranscriptTraceOptions.Off);
+            var calls = TranscriptTraceAdapterTests.Children(spans, spans[0]);
+            calls.Select(span => TranscriptTraceAdapterTests.Attr(span, "gen_ai.usage.cost")).ShouldBe([0.013581, 0.003180]);
+            calls.Select(span => TranscriptTraceAdapterTests.Attr(span, "antiphon.cost_usd")).ShouldBe([0.013581, 0.003180]);
+            calls.Select(span => TranscriptTraceAdapterTests.Attr(span, "antiphon.cost_basis")).ShouldBe(["api-equivalent", "api-equivalent"]);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Test]

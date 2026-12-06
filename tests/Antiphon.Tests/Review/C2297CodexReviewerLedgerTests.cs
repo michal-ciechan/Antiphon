@@ -23,7 +23,7 @@ using static Antiphon.Tests.Review.ReviewCliProfileTests;
 namespace Antiphon.Tests.Review;
 
 [Category("Integration")]
-public sealed class C2297CodexReviewerLedgerTests
+public sealed partial class C2297CodexReviewerLedgerTests
 {
     private const string Group = "correctness";
     private const string Reviewer = "reviewer";

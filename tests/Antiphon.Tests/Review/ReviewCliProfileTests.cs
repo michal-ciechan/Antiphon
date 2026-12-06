@@ -307,6 +307,7 @@ public class ReviewCliProfileTests
     [Test]
     [Arguments("0.5", 1)]
     [Arguments("0", 0)]
+    [Arguments("0.4999999999999999999999999999", 0)]
     public async Task Configured_codex_receipt_remains_priced_at_the_microdollar_boundary(string cachedRate, int expectedMicrodollars)
     {
         var usage = await RunCodexAsync("gpt-5.6-luna", "gpt-5.6-luna",
