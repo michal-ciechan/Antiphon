@@ -268,7 +268,8 @@ public partial class ReviewPollingApiTests
             var rejected = SynchronizeMessage(Repo, DefaultIdentity.Id, number, fallback ? null : rejectedHead, "rejected");
             pr.Push(rejectedHead, FixFiles, FixDiff);
             var ordinaryPass = await poller.PollRepositoryAsync(new ReviewPollingRepo { Repo = Repo }, "timer", ct);
-            ordinaryPass.Error.ShouldStartWith($"#{number}:", "ordinary polls must retain the per-PR error");
+            ordinaryPass.Error.ShouldNotBeNull().ShouldStartWith($"#{number}:",
+                customMessage: "ordinary polls must retain the per-PR error");
             var listed = 0;
             factory.Host.BeforeListOpen = (_, _) =>
             {
