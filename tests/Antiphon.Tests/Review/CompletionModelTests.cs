@@ -449,6 +449,7 @@ public class CompletionModelTests
     [Arguments("42", 0, 0)]
     [Arguments("{}", 0, 0)]
     [Arguments("""{"model":"billed-scorer","usage":{"prompt_tokens":12,"completion_tokens":8}}""", 12, 8)]
+    [Arguments("""{"model":"billed-scorer","choices":[{"message":{"content":"{}"}}],"usage":{"prompt_tokens":12,"completion_tokens":8}}""", 12, 8)]
     [Arguments(null, 0, 0)]
     public async Task Scorer_http_failure_preserves_reported_billing_once_through_fallback(
         string? responseBody, int inputTokens, int outputTokens)

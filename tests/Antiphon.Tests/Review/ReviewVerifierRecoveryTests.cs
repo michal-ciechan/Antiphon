@@ -137,7 +137,7 @@ public sealed partial class ReviewVerifierRecoveryTests
         }
 
         fallbackCalls.ShouldBe(0, "the next provider's timeout exceeds the usable lease budget");
-        clock.Advance(TimeSpan.FromSeconds(leaseSeconds - primarySeconds));
+        clock.Advance(TimeSpan.FromSeconds(leaseSeconds - primarySeconds + 1));
         (await second.RunPendingAsync(ct)).ShouldBe(0, "the first executor already settled Verify");
         var completed = await ReadAsync(services, id, ct);
         var node = completed.Nodes.Single(n => n.NodeId == Verify);
@@ -235,7 +235,7 @@ public sealed partial class ReviewVerifierRecoveryTests
             new OpenAiChatCompletionModel(http, settings));
         var id = await QueueAsync(services, clock, ct);
         if (text == "partial-abf")
-            text = $"@abf 1 decision-response/1.0\n=== response verify-{id:N}-1\n=== answer facts_c1\nvalue: 0.1\n=== end";
+            text = $"@abf 1 decision-response/1.0\n=== response verify-{id:N}-1\n=== answer facts_c1\nvalue: 0.1\nconfidence: 0.8\n=== end";
         handler.Body = rawBody ?? JsonSerializer.Serialize(new
         {
             model = "billed-model",
@@ -250,6 +250,7 @@ public sealed partial class ReviewVerifierRecoveryTests
         var node = completed.Nodes.Single(n => n.NodeId == Verify);
         node.Status.ShouldBe(ReviewNodeStatus.Succeeded, node.Summary);
         node.Provider.ShouldBe("fallback", "a provider-declared filter or refusal invalidates even readable ABF");
+        ReviewWalk.Output<VerifyOutput>(node).ShouldNotBeNull().Decisions!.Single().Outcome.ShouldBe("kept");
         completed.CostUsd.ShouldBe(0.0052m, "the billed failure and accepted fallback both contribute exactly once");
         var calls = NodeDecisionFields.ReadCalls(node).Calls;
         calls.Select(c => (c.Provider, c.Outcome, c.CostUsd)).ShouldBe(

@@ -10,6 +10,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Infrastructure.Review;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,13 +86,15 @@ public sealed partial class ReviewVerifierRecoveryTests
                 attemptedInsert |= matching;
                 return matching;
             });
+            var faultedFactory = new SeatRecoveryAdapterFactory();
             var options = new BridgeQueueHarness.HarnessOptions
             {
                 AlwaysOn = false,
                 ConnectionString = connection,
                 ClaudeDialogObservation = true,
-                Delegation = new DelegationSettings { BriefInlineMaxBytes = 12_000 },
+                Delegation = new DelegationSettings { BriefInlineMaxBytes = 512 },
                 ConfigureDbContext = builder => builder.AddInterceptors(fault),
+                ConfigureServices = collection => collection.AddSingleton<IAgentProtocolAdapterFactory>(faultedFactory),
                 PreserveDatabaseOnDispose = true,
             };
             var harness = await BridgeQueueHarness.CreateAsync(options);
@@ -100,6 +103,7 @@ public sealed partial class ReviewVerifierRecoveryTests
                 DateTime startedAt;
                 await using (harness)
                 {
+                    faultedFactory.Adapter = harness.Adapter;
                     startedAt = await observer.AgentSessions.Where(session => session.Id == harness.SessionId)
                         .Select(session => session.StartedAt).SingleAsync(ct);
                     // Supply the seat selection boundary. The producer, durable task, queue and
@@ -110,18 +114,23 @@ public sealed partial class ReviewVerifierRecoveryTests
                             .SetProperty(row => row.Status, AgentTaskStatus.Dispatched)
                             .SetProperty(row => row.DispatchedAt, startedAt), ct)).ShouldBe(1);
                     await ResumeSeatBriefAsync(harness, startedAt, ct);
+                    harness.Adapter.Attached.ShouldBeTrue();
                     attemptedInsert.ShouldBeTrue("production recovery reached the injected insert fault");
                     harness.Adapter.SubmittedBodies.ShouldBeEmpty();
                 }
 
                 (await observer.SessionQueuedMessages.CountAsync(row => row.AgentSessionId == harness.SessionId, ct))
                     .ShouldBe(0, "restart begins with durable assignment and no queue rows");
+                var recoveredFactory = new SeatRecoveryAdapterFactory();
                 await using var recovered = await BridgeQueueHarness.CreateAsync(options with
                 {
                     AttachSessionId = harness.SessionId, AttachAgentId = harness.AgentId, PreserveDatabaseOnDispose = false,
                     ConfigureDbContext = null,
+                    ConfigureServices = collection => collection.AddSingleton<IAgentProtocolAdapterFactory>(recoveredFactory),
                 });
+                recoveredFactory.Adapter = recovered.Adapter;
                 await ResumeSeatBriefAsync(recovered, startedAt, ct);
+                recovered.Adapter.Attached.ShouldBeTrue();
                 await ResumeSeatBriefAsync(recovered, startedAt, ct);
 
                 var receipts = await observer.SessionQueuedMessages.AsNoTracking()
@@ -144,12 +153,9 @@ public sealed partial class ReviewVerifierRecoveryTests
                     deliveredBrief = await File.ReadAllTextAsync(TypedBodySpill.InboxAbsolutePath(recipientDirectory, inboxStem), ct);
                 }
 
-                if (DispatchBriefEvidence.AbsoluteSpillPath(deliveredBrief) is { } spill)
-                {
-                    var expected = Path.Combine(root, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
-                    spill.ShouldBe(expected);
-                    deliveredBrief = await File.ReadAllTextAsync(expected, ct);
-                }
+                var expected = Path.Combine(root, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
+                DispatchBriefEvidence.AbsoluteSpillPath(deliveredBrief).ShouldBe(expected);
+                deliveredBrief = await File.ReadAllTextAsync(expected, ct);
                 PromptSubmissionMatch.IsCompleteIn(task.Goal, deliveredBrief)
                     .ShouldBeTrue("the task-bound brief contains the original verifier request");
             });
@@ -197,6 +203,14 @@ public sealed partial class ReviewVerifierRecoveryTests
         await using var scope = harness.Provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AgentSessionService>()
             .ResumeInterruptedLaunchAsync(harness.SessionId, harness.AgentId, ct);
+    }
+
+    private sealed class SeatRecoveryAdapterFactory : IAgentProtocolAdapterFactory
+    {
+        public FakeAgentProtocolAdapter? Adapter { get; set; }
+
+        public IAgentProtocolAdapter Create(AgentKind kind) =>
+            Adapter ?? throw new InvalidOperationException("The harness has not bound the fake recipient adapter.");
     }
 
     private static async Task<AgentTask> WaitForSeatTaskAsync(AppDbContext db, Guid runId, Task pass, CancellationToken ct)
