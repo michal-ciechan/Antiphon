@@ -58,13 +58,13 @@ public class ReviewVerifyUnitsTests
 
         var output = result.Output.ShouldBeOfType<VerifyOutput>();
         output.Verified.ShouldBeTrue($"{variant}: the strong response should verify C1 after cheap fails validation");
+        invocations.Select(call => call.Options.ProviderId).ShouldBe(["cheap", "strong"], customMessage: variant);
         result.Kind.ShouldBe(NodeResultKind.Succeeded);
         result.Degraded.ShouldBeNull();
         output.Kept.ShouldBeEmpty();
         output.Dropped.Single().Title.ShouldBe("Release timing");
         output.Decisions.ShouldNotBeNull().Single().ShouldBe(new("Lease.cs", 2, "Release timing", "dropped"));
         output.Assessments.ShouldNotBeNull()["C1"].ShouldBe(new(0.1, 0.9, "trigger absent at head", "material if true"));
-        invocations.Select(call => call.Options.ProviderId).ShouldBe(["cheap", "strong"], customMessage: variant);
         AssertCacheKeyParity(world, invocations[0]);
         AssertCacheKeyParity(world, invocations[1]);
         ReviewWalk.ToJson(invocations[0].Request).ShouldBe(ReviewWalk.ToJson(invocations[1].Request));
@@ -81,11 +81,11 @@ public class ReviewVerifyUnitsTests
 
         var result = await RunVerifierWitnessAsync(world);
 
+        result.Kind.ShouldBe(stop ? NodeResultKind.Failed : NodeResultKind.Succeeded);
         var reason = (stop ? result.Summary : result.Degraded).ShouldNotBeNull();
         reason.ShouldStartWith("Verifier failed: no readable decision-response/1.0", customMessage: $"stop={stop}, both payloads are unreadable");
         reason.ShouldContain("completions-cheap");
         reason.ShouldContain("cheap=SchemaFailure, strong=SchemaFailure");
-        result.Kind.ShouldBe(stop ? NodeResultKind.Failed : NodeResultKind.Succeeded);
         var output = result.Output.ShouldBeOfType<VerifyOutput>();
         output.Verified.ShouldBeFalse();
         output.Kept.ShouldBe(["C1"]);
@@ -98,17 +98,26 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
-    [Arguments("complete", Readable, "dropped")]
-    [Arguments("wrapped and missing end", "Here is the answer:\n```abf\n" + ResponseHeader + DisprovingFacts + SupportingWorth + "```", "dropped")]
-    [Arguments("facts survive truncated tail", ResponseHeader + DisprovingFacts + "=== answer worth_c1\nvalue:", "dropped")]
-    [Arguments("worth only", ResponseHeader + SupportingWorth + "=== end", "unverified")]
-    [Arguments("explicit refusal", ResponseHeader + Refusal + "=== end", "unverified")]
-    [Arguments("effective refusal", ResponseHeader + InvalidFacts + Refusal + "=== end", "unverified")]
-    [Arguments("one finding omitted", Readable, "dropped")]
-    public async Task Readable_verifier_response_preserves_verdict_and_single_call(string variant, string answer, string verdict)
+    // SHA-256 of the stable result bytes captured before the verifier fix, at 5e75db73b8f4c97634c639a595487658a0df1cd8.
+    [Arguments("complete", Readable, "dropped",
+        "b1cfb53ac9589fab7299e41e384c19e9eb2e131840391db98637d2ba56e88739")]
+    [Arguments("wrapped and missing end", "Here is the answer:\n```abf\n" + ResponseHeader + DisprovingFacts + SupportingWorth + "```", "dropped",
+        "b1cfb53ac9589fab7299e41e384c19e9eb2e131840391db98637d2ba56e88739")]
+    [Arguments("facts survive truncated tail", ResponseHeader + DisprovingFacts + "=== answer worth_c1\nvalue:", "dropped",
+        "1306efcf68b96eaa768af5acd2ba91b072cb0cbd898d9c77826b666b8f7f330c")]
+    [Arguments("worth only", ResponseHeader + SupportingWorth + "=== end", "unverified",
+        "afbc2a3e5189241ddbd1a5dba0239b681041bfa24456dcaf6f94f85d72be7653")]
+    [Arguments("explicit refusal", ResponseHeader + Refusal + "=== end", "unverified",
+        "246dea658fc83ab94bb1a3853e3642f959286dc2992cd532b15af0c5379cf823")]
+    [Arguments("effective refusal", ResponseHeader + InvalidFacts + Refusal + "=== end", "unverified",
+        "246dea658fc83ab94bb1a3853e3642f959286dc2992cd532b15af0c5379cf823")]
+    [Arguments("one finding omitted", Readable, "dropped",
+        "ebcac37e07762bb87f72a9915390d4edc98e10e3a7ff63102e2264bf39cf170c")]
+    public async Task Readable_verifier_response_preserves_verdict_and_single_call(
+        string variant, string answer, string verdict, string expectedSha256)
     {
         using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, verifierChain: ["cheap", "strong"]);
-        var invocations = ScriptVerifier(world, answer);
+        var invocations = ScriptVerifier(world, answer, Readable);
 
         var result = await RunVerifierWitnessAsync(world, secondFinding: variant == "one finding omitted");
 
@@ -122,7 +131,7 @@ public class ReviewVerifyUnitsTests
         omitted.ShouldBe(0);
         AssertVerifierTrace(trace.Single(), 0, "cheap", "ok");
         var snapshot = StableVerifierSnapshot(result);
-        Console.WriteLine($"C2298-READABLE {variant}: {Fingerprint(snapshot)} {snapshot}");
+        Fingerprint(snapshot).ShouldBe(expectedSha256, $"{variant}: {snapshot}");
     }
 
     [Test]
@@ -157,7 +166,7 @@ public class ReviewVerifyUnitsTests
     }
 
     private static List<(CompletionOptions Options, CompletionRequest Request)> ScriptVerifier(
-        VerifyWorld world, string cheapAnswer, string? strongAnswer = null)
+        VerifyWorld world, string cheapAnswer, string strongAnswer)
     {
         var invocations = new List<(CompletionOptions Options, CompletionRequest Request)>();
         world.Model.Prompted = (request, options, _) =>
@@ -166,8 +175,7 @@ public class ReviewVerifyUnitsTests
             return Task.FromResult<CompletionResult?>(options.ProviderId switch
             {
                 "cheap" => new(cheapAnswer, new(1200, 80), 0.0042m, "actual", new("cheap", "Http", "cheap-resolved")),
-                "strong" when strongAnswer is not null =>
-                    new(strongAnswer, new(900, 60), 0.003m, "api-equivalent", new("strong", "Seat", "strong-resolved")),
+                "strong" => new(strongAnswer, new(900, 60), 0.003m, "api-equivalent", new("strong", "Seat", "strong-resolved")),
                 _ => throw new InvalidOperationException($"Unexpected verifier provider {options.ProviderId}"),
             });
         };
@@ -227,15 +235,26 @@ public class ReviewVerifyUnitsTests
         var (options, request) = invocation;
         request.Instructions.ShouldContain("verify-11111111111111111111111111111111-1");
         request.Expect.ShouldBe("decision-response/1.0");
-        request.Inputs.Select(input => input.Name).ShouldBe(["findings", "diff"]);
+        request.Inputs.Select(input => input.Name).ShouldBe(["findings", "pr-description", "diff"]);
         var provider = world.Completions.Providers[options.ProviderId];
         var key = ReviewModelCacheKey.Completion("c2298", options.ProviderId, provider, options.Model, null, request);
-        var windowsRequest = request with { Instructions = request.Instructions.ReplaceLineEndings("\r\n") };
-        var windowsKey = ReviewModelCacheKey.Completion("c2298", options.ProviderId, provider, options.Model, null, windowsRequest);
-        var requestBytes = Fingerprint(ReviewWalk.ToJson(request));
-        var windowsBytes = Fingerprint(ReviewWalk.ToJson(windowsRequest));
-        Console.WriteLine($"C2298-KEY {options.ProviderId}: {requestBytes} {windowsBytes} {ReviewModelCacheKey.Hash(key)} {ReviewModelCacheKey.Hash(windowsKey)}");
-        Console.WriteLine($"C2298-REQUEST {options.ProviderId}: {ReviewModelCacheKey.Canonical(key)}");
+        // The compiler preserves checkout line endings in raw strings. Hash the actual request bytes as sent.
+        var crlf = """
+            first line
+            second line
+            """.Contains('\r');
+        const string lfRequest = "3ccd343295bfcfc7a9b6778a4895028cd2cf2de9a4f7d61314715de9dd40497b";
+        const string crlfRequest = "66ae673d275472f46a4c77968100a05738e37e2604c6a12bcbbef4cff7d13da1";
+        Fingerprint(ReviewWalk.ToJson(request)).ShouldBe(crlf ? crlfRequest : lfRequest);
+        var expectedKey = (options.ProviderId, crlf) switch
+        {
+            ("cheap", false) => "ff2ea43fc8322a9915f1f7d0695c55c75c54935003bafa6173604c8aeb654506",
+            ("cheap", true) => "3f395fc97a99afcc0860efaf0ea24e6c0570b36011e090da9344b22add0f759c",
+            ("strong", false) => "b2e956c7c2f3c2fed6b80cdd361de3129fdc3076e05bd88f862e4c001f6a51ca",
+            ("strong", true) => "0a7caf09cbc4798ef168a8b96d51595450b1a98f5cc95c8134239d1f991c508e",
+            _ => throw new InvalidOperationException($"Unexpected verifier provider {options.ProviderId}"),
+        };
+        ReviewModelCacheKey.Hash(key).ShouldBe(expectedKey);
     }
 
     private static string Fingerprint(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
