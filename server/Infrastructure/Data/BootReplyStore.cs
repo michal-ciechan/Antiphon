@@ -18,12 +18,14 @@ public sealed class BootReplyStore(AppDbContext db) : IBootReplyStore
     /// session's clock (<c>Timestamp ?? CreatedAt</c>), and not inside a Grok rules turn
     /// (<c>RulesPromptSequence &lt; Sequence &lt;= RulesTurnEndSequence</c>, open-ended while the
     /// turn has not ended). The kinds stay literal: a parameterized list hides the index filter.
+    /// The limiting lateral arm keeps the lookup correlated so PostgreSQL can use both index keys.
     /// </summary>
     private const string ReplySinceSql = $"""
         SELECT p."SessionId" AS "Value"
         FROM unnest(@sessionIds, @clocks) AS p("SessionId", "Clock")
-        WHERE EXISTS (
-            SELECT 1 FROM "TranscriptEntries" AS t
+        CROSS JOIN LATERAL (
+            SELECT 1
+            FROM "TranscriptEntries" AS t
             WHERE t."AgentSessionId" = p."SessionId"
               AND COALESCE(t."Timestamp", t."CreatedAt") >= p."Clock"
               AND t."Kind" IN ('{TranscriptKinds.AssistantText}', '{TranscriptKinds.Thinking}',
@@ -32,7 +34,9 @@ public sealed class BootReplyStore(AppDbContext db) : IBootReplyStore
                   SELECT 1 FROM "SessionQueuedMessages" AS m
                   WHERE m."AgentSessionId" = p."SessionId" AND m."RulesRefreshKey" IS NOT NULL
                     AND m."RulesPromptSequence" IS NOT NULL AND t."Sequence" > m."RulesPromptSequence"
-                    AND (m."RulesTurnEndSequence" IS NULL OR t."Sequence" <= m."RulesTurnEndSequence")))
+                    AND (m."RulesTurnEndSequence" IS NULL OR t."Sequence" <= m."RulesTurnEndSequence"))
+            LIMIT 1
+        ) AS reply
         """;
 
     public async Task<IReadOnlySet<Guid>> FindAnsweredAsync(

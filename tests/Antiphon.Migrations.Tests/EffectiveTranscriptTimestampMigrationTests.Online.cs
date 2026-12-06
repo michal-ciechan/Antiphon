@@ -64,6 +64,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         data = data with { Expected = data.Expected with { Count = data.Expected.Count + 2 } };
         var installed = await AssertInstalledAsync(db, predecessor, ct);
         await AssertExactReadsAsync(readDb, services, capture, data, ct);
+        await ExecuteAsync(monitor, """ANALYZE "TranscriptEntries";""", ct);
         await AssertBootRangeAsync(schema.ConnectionString, readDb, capture, data, ct);
         var rowsWithAppends = await ReadRowsDigestAsync(db, includeAppends: true, ct);
 
