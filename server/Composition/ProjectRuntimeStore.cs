@@ -13,7 +13,7 @@ internal sealed class ProjectRuntimeStore(
     PipelineResolution? pipelines = null) : IProjectRuntimeStore
 {
     public Task<ProjectImpactCounts> MeasureAsync(Guid id, CancellationToken ct) =>
-        ProjectCascade.MeasureAsync(db, id, ct);
+        ProjectCascade.MeasureAsync(new ProjectCascadeStore(db), id, ct);
 
     public async Task DeleteCascadeAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -26,8 +26,9 @@ internal sealed class ProjectRuntimeStore(
         // is worse than one not deleted at all. The session-state fence stays across that commit.
         await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(db), new EfUnitOfWork(db), states, boardIds, async ct =>
         {
-            await ProjectCascade.DeleteBoardsAsync(db, boardIds, ct);
-            await ProjectCascade.DeleteProjectEvidenceAsync(db, id, ct);
+            var cascade = new ProjectCascadeStore(db);
+            await ProjectCascade.DeleteBoardsAsync(cascade, boardIds, ct);
+            await ProjectCascade.DeleteProjectEvidenceAsync(cascade, id, ct);
             await db.Projects.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
         }, cancellationToken);
     }
