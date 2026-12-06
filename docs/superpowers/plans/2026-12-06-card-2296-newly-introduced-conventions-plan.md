@@ -73,27 +73,27 @@ All methods below are in `ReviewFileConventionsTests` and run in CP-1.
 
 ### Positive controls
 
-Each row describes a compiling defect to bind to the exact production expression after Code. Method names identify the one method to run, with filter `/*/Antiphon.Tests.Review/ReviewFileConventionsTests/<method>`. Review can inspect the binding before landing. Executing break/red/restore/green would require a separate authorized post-land Mutation task. Testing policy v2 schedules zero mutant runs here.
+The recipes are bound to the S1 production expressions. `LineEndings`, `FinalNewline` and `CheckAsync` are in `server/Application/Review/ReviewFileConventions.cs`. The two other files are in the same directory. Each control selects its exact method with `/*/Antiphon.Tests.Review/ReviewFileConventionsTests/<method>`. All controls are pending SourceLanding Mutation.
 
 | Control | Defect | Exact red method and oracle |
 |---|---|---|
-| PC-1 | Omit baseline terminator membership from the explicit rule. | `Existing_crlf_under_an_lf_rule_is_not_a_finding_after_a_content_edit` fails `ShouldBeEmpty` with the line-ending check ID. |
-| PC-2 | Demand a known uniform baseline style before evaluating a present base against the explicit rule. | `A_new_wrong_terminator_is_a_finding_even_without_a_baseline_line_ending_style` fails `ShouldHaveSingleItem`. |
-| PC-3 | Ignore a rule violation when the base blob is null. | `Added_crlf_under_an_lf_rule_is_a_finding` fails `ShouldHaveSingleItem`. |
-| PC-4 | Drop the raw flip diagnostic whenever a rule resolves. | `A_conforming_file_rewritten_to_crlf_is_a_finding_under_an_lf_rule` fails the flip title equality. |
-| PC-5 | Require a resolved rule before reporting any raw flip. | `A_file_that_was_LF_and_became_CRLF_is_always_reported_once` fails the first `ShouldHaveSingleItem`. |
-| PC-6 | Report a uniform base-to-head flip even when the resolved rule finds the head compliant. | `Correcting_crlf_to_lf_under_an_lf_rule_has_no_convention_finding` fails `ShouldBeEmpty` with the line-ending check ID. |
-| PC-7 | Ignore baseline compliance for `insert_final_newline = true`. | `Existing_missing_final_newline_is_not_a_finding_after_a_content_edit` fails `ShouldBeEmpty` with the final-newline check ID. |
-| PC-8 | Ignore baseline compliance for `insert_final_newline = false`. | `Existing_final_newline_under_a_no_newline_rule_is_not_a_finding_after_a_content_edit` fails `ShouldBeEmpty` with the final-newline check ID. |
-| PC-9 | Drop the required-newline finding branch. | `Removing_a_required_final_newline_is_a_finding` fails `ShouldHaveSingleItem`. |
-| PC-10 | Drop the prohibited-newline finding branch. | `Adding_a_prohibited_final_newline_is_a_finding` fails `ShouldHaveSingleItem`. |
-| PC-11 | Use the current path alone when reading the base. | `A_rename_uses_the_previous_path_to_find_the_inherited_violation` fails `ShouldBeEmpty` with the line-ending check ID. |
-| PC-12 | Resolve the rule for the previous name when present. | `A_rename_checks_the_original_blob_against_the_destination_rule` fails `ShouldHaveSingleItem`. |
-| PC-13 | Fall through to editorconfig after classifying an attribute as binary. | `Binary_attributes_skip_a_file_matching_the_editorconfig_rules` fails `ShouldBeEmpty`. |
-| PC-14 | Treat a zero-length head as unreadable. | `An_empty_head_has_no_finding_even_with_explicit_rules` fails the one-checked-file summary assertion. |
-| PC-15 | Admit deleted entries into the changed-file loop. | `A_deleted_file_is_not_read_or_reported` fails `reads.ShouldNotContain(FilePath)`. |
-| PC-16 | Bypass the raw-diff veto on an allowed-key rewrite. | `A_corrective_line_ending_rewrite_with_an_allowed_tag_bump_still_requires_normal_review` fails `verdict.Simple.ShouldBeFalse()`. |
-| PC-17 | Remove the no-rule final-newline fallback. | `A_missing_final_newline_is_reported_by_rule_or_when_the_base_had_one` fails the `removed` result's `ShouldHaveSingleItem`. |
+| PC-1 | In `LineEndings`, remove `&& baseTerminators?.Contains(x.l.Terminator) != true` from the `wrong` filter. | `Existing_crlf_under_an_lf_rule_is_not_a_finding_after_a_content_edit` fails `ShouldBeEmpty` with the line-ending check ID. |
+| PC-2 | At the start of the resolved rule block in `LineEndings`, return when `before is not null && (ReviewRawText.Style(before) is ReviewLineEndings.None or ReviewLineEndings.Mixed)`. | `A_new_wrong_terminator_is_a_finding_even_without_a_baseline_line_ending_style` fails `ShouldHaveSingleItem`. |
+| PC-3 | At the start of the resolved rule block in `LineEndings`, return when `before is null`. | `Added_crlf_under_an_lf_rule_is_a_finding` fails `ShouldHaveSingleItem`. |
+| PC-4 | In `LineEndings`, add `&& standard.EndOfLine is null` to the `if (before is not null)` guarding the flip diagnostic. | `A_conforming_file_rewritten_to_crlf_is_a_finding_under_an_lf_rule` fails the flip title equality. |
+| PC-5 | In `LineEndings`, add `&& standard.EndOfLine is not null` to the `if (before is not null)` guarding the flip diagnostic. | `A_file_that_was_LF_and_became_CRLF_is_always_reported_once` fails the first `ShouldHaveSingleItem`. |
+| PC-6 | In `LineEndings`, remove the `wrong.Count == 0` early return and wrap the explicit detail and line assignment in `if (wrong.Count > 0)`, allowing a compliant head through to the flip diagnostic. | `Correcting_crlf_to_lf_under_an_lf_rule_has_no_convention_finding` fails `ShouldBeEmpty` with the line-ending check ID. |
+| PC-7 | In `FinalNewline`, remove `&& baseEnds is not false` from the `Value: true` case guard. | `Existing_missing_final_newline_is_not_a_finding_after_a_content_edit` fails `ShouldBeEmpty` with the final-newline check ID. |
+| PC-8 | In `FinalNewline`, remove `&& baseEnds is not true` from the `Value: false` case guard. | `Existing_final_newline_under_a_no_newline_rule_is_not_a_finding_after_a_content_edit` fails `ShouldBeEmpty` with the final-newline check ID. |
+| PC-9 | In `FinalNewline`, remove the `case { Value: true }` arm, including its finding and break. | `Removing_a_required_final_newline_is_a_finding` fails `ShouldHaveSingleItem`. |
+| PC-10 | In `FinalNewline`, remove the `case { Value: false }` arm, including its finding and break. | `Adding_a_prohibited_final_newline_is_a_finding` fails `ShouldHaveSingleItem`. |
+| PC-11 | In `CheckAsync`, replace `file.PreviousPath ?? file.Path` with `file.Path` in `reader.ReadAsync(range.BaseSha, ...)`. | `A_rename_uses_the_previous_path_to_find_the_inherited_violation` fails `ShouldBeEmpty` with the line-ending check ID. |
+| PC-12 | In `CheckAsync`, pass `file.PreviousPath ?? file.Path` to `reader.StandardAsync`. | `A_rename_checks_the_original_blob_against_the_destination_rule` fails `ShouldHaveSingleItem`. |
+| PC-13 | In `ReviewFileConventionSources.cs`, remove the `if (binary)` early return from `Resolve` so the matching EditorConfig rule is applied. | `Binary_attributes_skip_a_file_matching_the_editorconfig_rules` fails `ShouldBeEmpty`. |
+| PC-14 | In `CheckAsync`, add `head.Length == 0` to the unreadable-head condition after `head is null`. | `An_empty_head_has_no_finding_even_with_explicit_rules` fails the one-checked-file summary assertion. |
+| PC-15 | In `CheckAsync`, remove `.Where(f => f.Status != CodeHostFileStatus.Deleted)` from changed-file selection. | `A_deleted_file_is_not_read_or_reported` fails `reads.ShouldNotContain(FilePath)`. |
+| PC-16 | In `ReviewSimpleChange.cs`, remove the `if (!rule.AllowFormattingChanges && RawDiffBroken(...) is { } raw)` and its `return raw`. | `A_corrective_line_ending_rewrite_with_an_allowed_tag_bump_still_requires_normal_review` fails `verdict.Simple.ShouldBeFalse()`. |
+| PC-17 | In `FinalNewline`, remove the `case null when !ends && baseEnds is true` arm, including its finding and break. | `A_missing_final_newline_is_reported_by_rule_or_when_the_base_had_one` fails the `removed` result's `ShouldHaveSingleItem`. |
 
 Guard audit passes with 17 guards, 17 mapped, 0 missing, 0 duplicate mappings. The red-first receipt exercises five pre-fix failure cases in ordinary tests.
 

@@ -14,7 +14,8 @@ public sealed record ReviewConventionViolation(string Rule, int Line, string Tit
 /// repo's declared text conventions (<c>.gitattributes</c>, <c>.editorconfig</c>, <c>.yamllint</c>, read at the base so a PR
 /// cannot relax its own standard) and with its own base version: line endings, final newline, trailing whitespace on added
 /// lines and indentation on added lines. A rule no config declares is inferred from the majority of sibling files in the same
-/// folder (a bounded number of reads). A file whose line endings flipped (LF to CRLF or back) is always reported. Findings
+/// folder (a bounded number of reads). Resolved line-ending and final-newline rules report violations introduced since the
+/// base. Without a resolved rule, the step still reports line-ending flips and removed final newlines. Findings
 /// carry check ids <c>file-conventions/&lt;rule&gt;</c>, one per file and rule, anchored to the first line that breaks it, and
 /// join collate as one more group (like the SARIF step). Runs before <c>simple-change</c>, so it runs on every path: a change
 /// with a convention finding is not simple and takes the normal review, which posts the finding.
@@ -31,9 +32,9 @@ public static class ReviewFileConventions
     // ---- evaluation (pure)
 
     /// <summary>
-    /// The rules <paramref name="headText"/> breaks under <paramref name="standard"/>, and the changes from
-    /// <paramref name="baseText"/> (null for an added file) that are reported whatever the standard: a line-ending flip, and
-    /// a removed final newline when no rule declares one. At most one violation per rule.
+    /// Newly introduced violations of <paramref name="standard"/> in <paramref name="headText"/> compared with
+    /// <paramref name="baseText"/> (null for an added file or unavailable base). Without a matching rule, report
+    /// line-ending flips and final-newline removals from the base. At most one violation per rule.
     /// </summary>
     public static IReadOnlyList<ReviewConventionViolation> Evaluate(string? baseText, string headText, ReviewFileStandard standard)
     {
@@ -73,36 +74,39 @@ public static class ReviewFileConventions
     private static void LineEndings(IReadOnlyList<ReviewRawLine> head, IReadOnlyList<ReviewRawLine>? before, ReviewFileStandard standard,
         List<ReviewConventionViolation> violations)
     {
-        var headStyle = ReviewRawText.Style(head);
         var terminated = head.Count(l => l.Terminator.Length > 0);
         var problems = new List<string>();
         int? line = null;
         var title = "Line endings do not match the repository standard";
 
+        if (standard.EndOfLine is { } eol && ReviewRawText.Terminator(eol.Value) is { } wanted)
+        {
+            // A terminator kind already present at base stays inherited even when the contents or line count change.
+            var baseTerminators = before?.Select(l => l.Terminator).ToHashSet(StringComparer.Ordinal);
+            var wrong = head.Select((l, i) => (l, i)).Where(x => x.l.Terminator.Length > 0
+                && x.l.Terminator != wanted && baseTerminators?.Contains(x.l.Terminator) != true).ToList();
+            if (wrong.Count == 0)
+                return;
+
+            problems.Add($"{wrong.Count} of {terminated} lines end with {ReviewRawText.Name(ReviewRawText.Of(wrong[0].l.Terminator))} " +
+                $"where the repository standard is {eol.Value.ToUpperInvariant()} ({eol.Source})");
+            line = wrong[0].i + 1;
+        }
+
         if (before is not null)
         {
             var baseStyle = ReviewRawText.Style(before);
+            var headStyle = ReviewRawText.Style(head);
             if (baseStyle is ReviewLineEndings.Lf or ReviewLineEndings.Crlf or ReviewLineEndings.Cr
                 && headStyle is not ReviewLineEndings.None && headStyle != baseStyle)
             {
                 var baseTerminator = before.First(l => l.Terminator.Length > 0).Terminator;
                 var changed = head.Select((l, i) => (l, i)).Where(x => x.l.Terminator.Length > 0 && x.l.Terminator != baseTerminator).ToList();
                 title = $"Line endings changed {ReviewRawText.Name(baseStyle)} -> {ReviewRawText.Name(headStyle)}";
-                problems.Add($"the line endings changed from {ReviewRawText.Name(baseStyle)} to {ReviewRawText.Name(headStyle)}: " +
+                problems.Insert(0, $"the line endings changed from {ReviewRawText.Name(baseStyle)} to {ReviewRawText.Name(headStyle)}: " +
                     $"{changed.Count} of {terminated} lines now end with {ReviewRawText.Name(ReviewRawText.Of(changed[0].l.Terminator))} " +
                     "(invisible in most diff views)");
-                line = changed[0].i + 1;
-            }
-        }
-
-        if (standard.EndOfLine is { } eol && ReviewRawText.Terminator(eol.Value) is { } wanted)
-        {
-            var wrong = head.Select((l, i) => (l, i)).Where(x => x.l.Terminator.Length > 0 && x.l.Terminator != wanted).ToList();
-            if (wrong.Count > 0)
-            {
-                problems.Add($"{wrong.Count} of {terminated} lines end with {ReviewRawText.Name(ReviewRawText.Of(wrong[0].l.Terminator))} " +
-                    $"where the repository standard is {eol.Value.ToUpperInvariant()} ({eol.Source})");
-                line ??= wrong[0].i + 1;
+                line ??= changed[0].i + 1;
             }
         }
 
@@ -114,18 +118,19 @@ public static class ReviewFileConventions
         List<ReviewConventionViolation> violations)
     {
         var ends = head[^1].Terminator.Length > 0;
+        bool? baseEnds = before is { Count: > 0 } ? before[^1].Terminator.Length > 0 : null;
         var last = head.Count;
         switch (standard.FinalNewline)
         {
-            case { Value: true } rule when !ends:
+            case { Value: true } rule when !ends && baseEnds is not false:
                 violations.Add(new(ReviewFileConventionsSettings.FinalNewlineRule, last, "No newline at end of file",
                     $"The file does not end with a newline; the repository asks for one ({rule.Source})."));
                 break;
-            case { Value: false } rule when ends:
+            case { Value: false } rule when ends && baseEnds is not true:
                 violations.Add(new(ReviewFileConventionsSettings.FinalNewlineRule, last, "Newline at end of file",
                     $"The file ends with a newline; the repository asks for none ({rule.Source})."));
                 break;
-            case null when !ends && before is { Count: > 0 } && before[^1].Terminator.Length > 0:
+            case null when !ends && baseEnds is true:
                 violations.Add(new(ReviewFileConventionsSettings.FinalNewlineRule, last, "Final newline removed",
                     "The file no longer ends with a newline; its base version did."));
                 break;
