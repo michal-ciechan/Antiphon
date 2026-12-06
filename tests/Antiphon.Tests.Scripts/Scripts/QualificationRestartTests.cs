@@ -297,6 +297,100 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
+    public void C2301_Round2_Completed_but_hung_vetoes_both_case_identity_paths()
+    {
+        using var world = new World(useFakeGit: true);
+        var impact = world.Impacted();
+        var results = new List<(string Variant, PlanResult Result)>();
+        foreach (var id in new[] { "g-one", "mtp-case" })
+        {
+            var run = world.ReaderRun("hung-" + id, world.A);
+            var trx = World.ReaderTrx(run, FirstAttempt, "Passed", id);
+            var timing = World.BindTimingRoot(run, world.A);
+            World.Publish(run, timing, world.A, "2", [("g-one", trx)]);
+            QualificationTiming.Update(new ChunkTimingUpdate
+            {
+                LogRoot = run, TimingRoot = timing, Suite = "antiphon", Chunk = "g-one", RunId = Path.GetFileName(run),
+                Attempt = "2", TrxPath = trx, StartedAt = FirstAttempt.ToString("O", CultureInfo.InvariantCulture),
+                LastPhase = "timeout", Why = "completed-but-hung", Terminal = true,
+            }, FirstAttempt.AddMinutes(2));
+            World.PublishDiagnosticReceipt(run, trx, world.A, "diagnostic-matching", result: "FAIL");
+            results.Add((id, world.Plan(run, world.A, world.B, impact)));
+        }
+
+        AssertReaderUnrun(results);
+    }
+
+    [Test]
+    public void C2301_Round2_Journal_tail_prevents_inheriting_an_older_pass()
+    {
+        using var world = new World(useFakeGit: true);
+        var impact = world.Impacted();
+        var prior = world.ReaderRun("prior-pass", world.A);
+        var passingTrx = World.ReaderTrx(prior, FirstAttempt, "Passed");
+        World.Publish(prior, World.BindTimingRoot(prior, world.A), world.A, "2", [("g-one", passingTrx)]);
+        var priorPlan = world.Plan(prior, world.A, world.B, impact);
+        AssertReaderSkipped(priorPlan, world.A, world.B);
+        var carry = Path.Combine(priorPlan.Directory, QualificationRestart.CarryFile);
+
+        var run = world.ReaderRun("journal-ahead", world.B);
+        var timing = World.BindTimingRoot(run, world.B);
+        World.Publish(run, timing, world.B, "2", [("g-other", Path.Combine(run, "antiphon-g-other.trx"))]);
+        var projectionPaths = new[] { Path.Combine(timing, "groups-executed.json"), Path.Combine(timing, "groups-executed.state.json") };
+        var previousProjection = projectionPaths.Select(File.ReadAllBytes).ToArray();
+        var missingTrx = Path.Combine(run, "antiphon-g-one.trx");
+        World.Publish(run, timing, world.B, "2", [("g-one", missingTrx)]);
+        for (var i = 0; i < projectionPaths.Length; i++) File.WriteAllBytes(projectionPaths[i], previousProjection[i]);
+        File.Exists(missingTrx).ShouldBeFalse();
+
+        var direct = world.Plan(run, world.B, world.D, impact, carry);
+        direct.Code.ShouldBe(0, direct.Err);
+        var replay = world.Plan(direct.SeedPath, world.B, world.D, impact, carry, fromSeed: true);
+        foreach (var result in new[] { direct, replay })
+        {
+            result.Code.ShouldBe(0, result.Err);
+            result.Restart("run").Where(row => Id(row) == "g-one").Select(row => Field(row, "why")).ShouldBe(["unrun"]);
+            result.Restart("skip").ShouldNotContain(row => Id(row) == "g-one");
+            result.Carry()["chunks"]!.AsArray().ShouldNotContain(row => Id(row) == "g-one");
+        }
+    }
+
+    [Test]
+    public void C2301_Round2_A_failed_retry_cannot_be_ordered_before_pass_by_its_clock()
+    {
+        using var world = new World(useFakeGit: true);
+        var run = world.ReaderRun("skewed-retry", world.A);
+        var pass = World.ReaderTrx(run, FirstAttempt, "Passed");
+        World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", pass)]);
+        World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(-5), "Failed");
+
+        var result = world.Plan(run, world.A, world.B, world.Impacted());
+        AssertReaderScheduled(result);
+    }
+
+    [Test]
+    public void C2301_Round2_A_new_candidate_during_export_vetoes_seed_and_replay()
+    {
+        using var world = new World(useFakeGit: true);
+        var run = world.ReaderRun("late-candidate", world.A);
+        var pass = World.ReaderTrx(run, FirstAttempt, "Passed");
+        World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", pass)]);
+        var impact = world.Impacted();
+        string? failure = null;
+        StoppedSeedFiles.ReadBarrier = path =>
+        {
+            if (path == pass) failure = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Failed");
+        };
+        PlanResult result;
+        try { result = world.Plan(run, world.A, world.B, impact); }
+        finally { StoppedSeedFiles.ReadBarrier = null; }
+
+        File.Exists(failure).ShouldBeTrue();
+        AssertReaderScheduled(result);
+        AssertReaderScheduled(world.Plan(result.SeedPath, world.A, world.B, impact, fromSeed: true));
+    }
+
+    [Test]
     public void C6EA_Failed_chunks_come_first_and_are_always_included()
     {
         using var world = new World();
@@ -445,6 +539,14 @@ public sealed class QualificationRestartTests
         foreach (var (variant, result) in cases) AssertReaderReruns(result, "unrun", ReaderUnrun, variant);
     }
 
+    private static void AssertReaderScheduled(PlanResult result)
+    {
+        result.Code.ShouldBe(0, result.Err);
+        result.Restart("run").Select(row => (Field(row, "suite"), Id(row))).ShouldBe([("antiphon", "g-one")]);
+        result.Restart("skip").ShouldBeEmpty();
+        result.Carry()["chunks"]!.AsArray().ShouldBeEmpty();
+    }
+
     private static void AssertReaderSkipped(PlanResult result, string passedSha, string carrySha)
     {
         result.Code.ShouldBe(0, result.Err);
@@ -580,7 +682,7 @@ public sealed class QualificationRestartTests
             TestPhaseJournal.PublicationQuality(run, timing, null).ShouldBeEmpty();
         }
 
-        public static void PublishDiagnosticReceipt(string run, string trx, string sha, string variant)
+        public static void PublishDiagnosticReceipt(string run, string trx, string sha, string variant, string result = "pass")
         {
             var diagnostic = Path.Combine(run, "execution.json");
             File.WriteAllText(diagnostic, new JsonObject
@@ -597,7 +699,7 @@ public sealed class QualificationRestartTests
             var row = new OrderedDictionary
             {
                 ["runId"] = Path.GetFileName(run), ["attempt"] = "2", ["id"] = "antiphon", ["chunk"] = "antiphon/g-one",
-                ["trx"] = trx, ["trxDigest"] = RcChunkReceipt.FileDigest(trx), ["executionDiagnostic"] = diagnostic,
+                ["result"] = result, ["trx"] = trx, ["trxDigest"] = RcChunkReceipt.FileDigest(trx), ["executionDiagnostic"] = diagnostic,
                 ["executionDiagnosticDigest"] = variant == "diagnostic-digest-mismatch" ? new string('0', 64) : RcChunkReceipt.FileDigest(diagnostic),
             };
             var content = RcChunkReceipt.ContentDigest("antiphon", "native", [new RcCaseIdentity("Fixture", ReaderClass, "Read", "g-one")]);
