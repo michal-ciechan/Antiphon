@@ -634,6 +634,7 @@ public class ScheduleCardActionTests
                     sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<DelegationWorkspaceResolver>(),
                     sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
                     sp.GetRequiredService<IDelegateSessionStopper>(), TimeProvider.System, NullLogger<AgentTaskService>.Instance));
+                services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();
                 services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
             }
             if (reviewRuns is not null)
