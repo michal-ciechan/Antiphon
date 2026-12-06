@@ -1153,8 +1153,10 @@ is seven days, hourly/terminal-task retention 90 days; open windows remain.
 `HostLoadHistory:IoWaitAttentionHosts` is an opt-in list of physical host keys and
 defaults to empty. The Attention feed raises one `HostIoWaitSustained` Warning per
 host after at least 61 consecutive committed host observations strictly above
-25% iowait over at least five minutes. The rule requires a single current primary
-binding for that physical host across epochs. Verify the binding and compare six
+25% iowait over at least five minutes. The same binding must be the sole primary
+for that physical host across epochs both at the sample timestamp and at
+publication. An overlap at the sample timestamp excludes the observation even
+if the competing binding expires before publication. Verify the binding and compare six
 minutes of runner and server raw history for identity, gaps, ingest lag and
 sample age before enabling a host.
 
@@ -1163,8 +1165,8 @@ observations can be at most 10 seconds apart. An open item clears after at least
 13 consecutive observations at or below 15% over at least 60 seconds. Missing
 or invalid telemetry interrupts qualification or recovery. An open item remains
 visible, shows the last valid reading and time, and marks the current value
-unknown when the next eligible reading is invalid or the last valid reading
-ages past 30 seconds.
+unknown when the next authoritative observation has unknown metric scope or an
+invalid reading, or the last valid reading ages past 30 seconds.
 
 A runner restart interrupts a streak and preserves any open item's identity.
 A server restart resets the in-memory projection. Only fresh observations from

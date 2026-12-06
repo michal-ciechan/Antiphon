@@ -62,7 +62,7 @@ public sealed class HostLoadIngestService(IHostLoadIngestStore store, IUnitOfWor
                 PayloadJson = value.Payload, CountersJson = JsonSerializer.Serialize(counters.Nearest(runnerId, value.Sample.SampledAt), PhoneHomeFraming.Json) });
             // An overlap at sample time cannot be resolved retroactively by a delayed commit.
             if (isPrimary && ioWaitAttention?.TracksHost(binding!.PhysicalHostKey) == true
-                && IsSoleIoWaitPrimary(binding!, value.Sample.SampledAt) && value.Sample.MetricScope == "host")
+                && IsSoleIoWaitPrimary(binding!, value.Sample.SampledAt))
                 (ioWaitCandidates ??= []).Add((binding!, value.Sample));
             inserted++;
         }

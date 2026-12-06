@@ -33,11 +33,12 @@ public sealed class HostIoWaitAttentionState(IOptions<HostLoadHistorySettings> s
         var source = sample.Source;
         var point = new Observation(sample.SampledAt, source.Sequence,
             new Stream(runnerId, source.RunnerStoreId, source.BootId, sample.BindingRevision, sample.SourceEpoch));
+        var reading = sample.MetricScope == "host" ? sample.IoWaitPercent : null;
         lock (_gate)
         {
             if (!_hosts.TryGetValue(hostKey, out var host))
                 _hosts.Add(hostKey, host = new HostState());
-            host.Observe(point, sample.IoWaitPercent, now);
+            host.Observe(point, reading, now);
         }
     }
 

@@ -22,7 +22,7 @@ Source base: `acc6d847bc9fb795b4782db5bb3e72252ea043e4`.
 ## Decisions
 
 - D-1. Apply the card's strict `>25%` threshold for five minutes. Require at least 61 distinct consecutive observations spanning at least 300 seconds between the first and last sample timestamps. At the nominal cadence the endpoints are inclusive. A rolling mean can hide low readings, and a count alone can qualify a burst. Use the original sample time for both duration and freshness.
-- D-2. Evaluate after the existing history transaction commits. Use only newly inserted rows accepted as sole primary, with `MetricScope == "host"` and a current matching binding. Require one current primary per physical host across epochs for this rule. Ambiguous authority provides no qualifying evidence. Key state by authoritative physical host key so runner aliases or new boot IDs share the same host episode. Add `HostLoadHistory:IoWaitAttentionHosts` as an opt-in list of physical host keys, empty by default. Enable only the measured production host at first. An unbound desktop, an unsupported Windows sample, an unbound or nonprimary temp collector, and absent history all provide no qualifying evidence. An explicitly configured second physical host gets independent state.
+- D-2. Evaluate after the existing history transaction commits. Use only newly inserted rows with a matching primary binding. For Attention, that same binding must be the sole primary for its physical host across epochs both as of the sample timestamp and as of publication. An overlap at the sample timestamp remains ambiguous even after the competing binding expires. Only `MetricScope == "host"` supplies a numeric reading. Other authoritative observations reach the state as unknown. Key state by authoritative physical host key so runner aliases or new boot IDs share the same host episode. Add `HostLoadHistory:IoWaitAttentionHosts` as an opt-in list of physical host keys, empty by default. Enable only the measured production host at first. An unbound desktop, an unsupported Windows sample, an unbound or nonprimary temp collector, and absent history all provide no qualifying evidence. An explicitly configured second physical host gets independent state.
 - D-3. Use a synchronous in-memory handoff from `HostLoadIngestService` after commit to a singleton `HostIoWaitAttentionState`. Feed each bounded page in sample-time order, with source identities as a deterministic tie-breaker. Keep constant state per allow-listed host and expose a thread-safe snapshot to the Attention service. A failed commit publishes nothing. The existing serial consumer orders production pages, with duplicate and older observations harmless even on replays. No second history scan, SQL statement, runner RPC or sample loop is needed. A fresh point dropped by a server crash between commit and projection becomes a gap.
 - D-4. Use a 30-second freshness budget and at most 10 seconds between consecutive samples. Within a collector stream require a strictly increasing timestamp and consecutive sequence. Treat a change of runner, spool, boot, binding revision or source epoch as a continuity break. The first usable fresh sample after a break may start a new streak. Ignore duplicates and older timestamps without replacing newer evidence. Stale, future, missing, null, non-finite and out-of-range readings never advance either streak. A newly observed unknown or source gap breaks the streak. Age without samples breaks the streak before further progression. Reject observations sampled before the evaluator's server-process start even if their cursor arrives later. This prevents historical catch-up from creating or recovering a condition.
 - D-5. Clear only on `<=15%` for at least 60 seconds across at least 13 qualifying observations with the same continuity rules. Values in the dead band cancel the recovery streak. A data gap, disconnect or runner restart preserves any active row and its anchor. After 30 seconds without a valid sample, or immediately when the next observation is unknown, mark the row's current value unknown and show the last valid sample and its time. Recovery starts from fresh evidence, including after a newly authoritative collector takes over.
@@ -114,6 +114,9 @@ D-3 adds a synchronous handoff. Its producer is `HostLoadIngestService` after cu
 | R-2 | `Sustained_recovery_clears_and_next_episode_has_new_identity`, `Missing_stale_and_invalid_samples_never_raise_or_clear` | A 12-point low window remains active, dead band resets it, and a fresh 13th point clears. Separate 48-second and seven-low-point probes pin both recovery floors. A stale backlog, declared missing sequence, 11-second gap, tied timestamp, future boundary point and out-of-range input fail the raise probes. Missing and null telemetry show last known value/time, preserve the key, and invalidate partial recovery. **Baseline red** in both, at the read that establishes the active episode. |
 | R-3 | `Runner_restart_resets_streaks_and_retains_active_identity`, `Server_restart_requires_new_evidence_without_replaying_an_episode` | Boot changes restart the streak and preserve an open key despite first-delta unknown. Recreating the server provider removes the row, ignores a committed replay and pre-start data, and requires a full post-start window for a new key. **Baseline red** in both, at the first qualifying row assertion. |
 | R-4 | `Failed_commit_and_replayed_samples_do_not_advance_the_window` | A replayed/duplicated identity cannot turn 60 observations into an episode. Commit fails after staging the boundary point and before transaction commit. The cursor and raw row count stay at the prior frontier. A successful retry shows exactly one anchored row. **Baseline red** at the successful retry feed count. |
+| R-5 | `Delayed_ambiguous_sample_cannot_open_an_episode`, `Delayed_ambiguous_sample_cannot_clear_an_episode` | Queue the would-be 61st high or 13th low observation while two epochs are primary. Process through the real pump after the overlap expires. The committed high leaves the feed empty and the committed low retains the existing Warning key. |
+| R-6 | `Delayed_sample_cannot_open_an_episode_when_publication_is_ambiguous` | Queue the 61st high while its binding is sole primary. Start a competing binding before the pump consumes the page. The feed remains empty. |
+| R-7 | `Authoritative_unknown_scope_marks_the_same_episode_unknown_immediately` | A matched secondary's unknown scope leaves the current 40% headline and key intact. An authoritative unknown-scope observation at T+5 s immediately shows unknown with the percentage and UTC time of T under the same key. An unknown-scope low number at the recovery boundary keeps the episode open. |
 
 ### Guard inventory
 
@@ -125,7 +128,7 @@ D-3 adds a synchronous handoff. Its producer is `HostLoadIngestService` after cu
 | G-4 | D-2 physical host allow-list | PC-4 |
 | G-5 | D-2 matching primary binding | PC-5 |
 | G-6 | D-2 one current primary across epochs | PC-6 |
-| G-7 | D-2 host metric scope | PC-7 |
+| G-7 | D-2 only host metric scope supplies a percentage | PC-7 |
 | G-8 | D-2 independent physical host state | PC-8 |
 | G-9 | D-3 publish only after commit | PC-9 |
 | G-10 | D-3 count only newly committed identities | PC-10 |
@@ -143,6 +146,9 @@ D-3 adds a synchronous handoff. Its producer is `HostLoadIngestService` after cu
 | G-22 | D-6 freeze anchor on first high sample and rotate on next episode | PC-22 |
 | G-23 | D-6 server restart drops only the projection and requires a new window | PC-23 |
 | G-24 | D-7 feed identity, kind, Warning, operator copy and count | PC-24 |
+| G-25 | D-2 one primary across epochs at the sample timestamp | PC-25 |
+| G-26 | D-5 authoritative unknown scope updates freshness immediately | PC-26 |
+| G-27 | D-2 nonprimary unknown scope leaves current telemetry intact | PC-27 |
 
 ### Positive controls
 
@@ -158,8 +164,8 @@ await method-scoped SourceLanding Mutation.
 | PC-3 | G-3 omit the minimum raise count. `Single_spike_and_exact_threshold_do_not_raise`. | Empty after 31 points spanning 300 seconds. |
 | PC-4 | G-4 bypass configured host selection. `Two_physical_hosts_qualify_independently`. | Zero rows after the bound disabled-host stream. |
 | PC-5 | G-5 accept the unbound collector's host key as authority. `Two_physical_hosts_qualify_independently`. | Zero rows for the temp stream before the valid first-host window. |
-| PC-6 | G-6 count primaries only within the incoming epoch. `Two_physical_hosts_qualify_independently`. | Zero rows for the cross-epoch ambiguous binding. |
-| PC-7 | G-7 accept unknown metric scope. `Two_physical_hosts_qualify_independently`. | Zero rows for the otherwise qualified non-host stream. |
+| PC-6 | G-6 count primaries only within the incoming epoch at publication. `Delayed_sample_cannot_open_an_episode_when_publication_is_ambiguous`. | Empty feed after the competing binding starts before consumption. |
+| PC-7 | G-7 credit the numeric percentage of an unknown-scope observation. `Two_physical_hosts_qualify_independently`. | Zero rows for the otherwise qualified non-host stream. |
 | PC-8 | G-8 share one state across hosts. `Two_physical_hosts_qualify_independently`. | Both independently anchored rows appear. |
 | PC-9 | G-9 move publication before `CommitAsync`. `Failed_commit_and_replayed_samples_do_not_advance_the_window`. | Empty feed after rollback. |
 | PC-10 | G-10 credit replays or repeats toward the count. `Failed_commit_and_replayed_samples_do_not_advance_the_window`. | Empty feed after only 60 distinct points spanning more than 300 seconds. Bind at the common accepting boundary if duplicate defenses are redundant. |
@@ -177,8 +183,11 @@ await method-scoped SourceLanding Mutation.
 | PC-22 | G-22 replace the first-high anchor with each current source identity. `Sustained_40_percent_raises_one_attention_item`. | Same key and since-time after additional high readings. |
 | PC-23 | G-23 hydrate the prior episode when constructing the new process state. `Server_restart_requires_new_evidence_without_replaying_an_episode`. | Empty after service provider recreation and duplicate replay. |
 | PC-24 | G-24 omit the feed projection or use the wrong enum, severity or visible copy. `Sustained_40_percent_raises_one_attention_item`. | One `HostIoWaitSustained` row with Warning, operator details and a census of one. |
+| PC-25 | G-25 omit the sample-time cross-epoch check. Exact raise and clear methods in R-5. | Delayed high leaves the feed empty. Delayed low keeps the open key. |
+| PC-26 | G-26 drop unknown-scope candidates during ingest. `Authoritative_unknown_scope_marks_the_same_episode_unknown_immediately`. | Headline immediately shows unknown with the last valid 40% and time. |
+| PC-27 | G-27 admit a matched secondary reporting unknown scope. `Authoritative_unknown_scope_marks_the_same_episode_unknown_immediately`. | The same-key headline stays current at 40% after secondary input. |
 
-Guard audit **24 guards, 24 mapped, 0 missing, 0 duplicate PC maps** at TestDesign. Candidate controls use the committed-input and feed boundaries. The wire does not admit non-finite values, so PC-13 exercises the numeric range boundary with 101%.
+TestDesign mapped the original 24 guards. Round two adds three guarded behaviors, bringing the total to 27 mapped guards. Candidate controls use the committed-input and feed boundaries. The wire does not admit non-finite values, so PC-13 exercises the numeric range boundary with 101%.
 
 ### Out of scope
 
@@ -198,16 +207,16 @@ Guard audit **24 guards, 24 mapped, 0 missing, 0 duplicate PC maps** at TestDesi
 
 ### Checkpoints
 
-Code runs CP-1 on the committed S1 implementation. Use the default portable Linux-capable runner placement. Confirm the exact nine-case roster in the fresh TRX. TestDesign already ran the pre-fix row. The fixture cleanup and both repository guard classes are outside Code's closed selection.
+Code runs CP-1 on the committed implementation. Use the default portable Linux-capable runner placement. Confirm the 13-case roster in the fresh TRX, including the original nine and the four round-two witnesses. The impacted-classes table governs separately selected repository guards.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2119-iowait/` | server-host-iowait | `/*/Antiphon.Tests.Application/(HostIoWaitAttentionTests*)\|(HostLoadIngestUnitTests*)/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-4 | 9 passed, 0 failed/skipped | 9 | 12 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2119-iowait/` | server-host-iowait | `/*/Antiphon.Tests.Application/(HostIoWaitAttentionTests*)\|(HostLoadIngestUnitTests*)/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-4, R-5, R-6, R-7 | 13 passed, 0 failed/skipped | 13 | 12 |
 
 Schedule the plan against committed HEAD with a 24-minute row deadline. If the current-assignment route still refuses the plan launcher with HTTP 422, retain the refusal and use the single-row checkpoint with a five-minute slot wait:
 
 ```sh
-scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --output-path bin-c2119-iowait/ --filter '/*/Antiphon.Tests.Application/(HostIoWaitAttentionTests*)|(HostLoadIngestUnitTests*)/*' --expect HostIoWaitAttentionTests,HostLoadIngestUnitTests --min-executed 9 --results-root .antiphon/c2119-checkpoints/green --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 24m --slot-wait-minutes 5
+scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --output-path bin-c2119-iowait/ --filter '/*/Antiphon.Tests.Application/(HostIoWaitAttentionTests*)|(HostLoadIngestUnitTests*)/*' --expect HostIoWaitAttentionTests,HostLoadIngestUnitTests --min-executed 13 --results-root .antiphon/c2119-checkpoints/green --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 24m --slot-wait-minutes 5
 ```
 
 #### TestDesign evidence
