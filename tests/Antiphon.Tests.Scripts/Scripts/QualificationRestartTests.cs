@@ -342,6 +342,14 @@ public sealed class QualificationRestartTests
             StoppedSeedFiles.Export(runDirectory, seed, "", "", "", "");
             AssertSelection(world.Plan(null, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
             AssertSelection(world.Plan(runDirectory, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
+            if (scenario == "seed-replay")
+            {
+                // Retain the original green TRX and plan while restoring neither terminal timing copy nor summary.
+                File.Delete(writer.LogPath(timingName));
+                File.Delete(Path.Combine(timingRoot, timingName));
+                File.Delete(writer.LogPath("summary.json"));
+                AssertSelection(world.Plan(runDirectory, world.A, world.B, impact, compiled: true, seed: seed)).ShouldBe(1);
+            }
         }
         if (scenario == "torn-summary-header")
         {
@@ -444,6 +452,53 @@ public sealed class QualificationRestartTests
                 break;
         }
         result.ShouldBe(expected);
+    }
+
+    [Test]
+    public void C2301_Evidence_reduction_covers_every_source_status_combination()
+    {
+        var pivot = DateTimeOffset.Parse("2026-12-06T06:00:00Z", CultureInfo.InvariantCulture);
+        var observations = new (string Name, RestartObservation Value, bool Failure, bool Withholds, bool Foreign)[]
+        {
+            ("absent", default, false, false, false),
+            ("ok-green", new(RestartEvidenceStatus.Passed, "same", StartedAt: pivot.AddMinutes(-2), EndedAt: pivot.AddMinutes(-1)), false, false, false),
+            ("ok-failed", new(RestartEvidenceStatus.Failed, "same", EndedAt: pivot), true, false, false),
+            ("timeout-later", new(RestartEvidenceStatus.Failed, "same", EndedAt: pivot.AddMinutes(1)), true, false, false),
+            ("running-older", new(RestartEvidenceStatus.Running, "same", StartedAt: pivot.AddMinutes(-3)), false, false, false),
+            ("torn", new(RestartEvidenceStatus.Torn, "same"), false, false, false),
+            ("unreadable", new(RestartEvidenceStatus.Unreadable), false, true, false),
+            ("ambiguous", new(RestartEvidenceStatus.Ambiguous), false, true, false),
+            ("foreign-id", new(RestartEvidenceStatus.Passed, "foreign"), false, false, true),
+        };
+
+        var count = 0;
+        foreach (var trx in observations)
+        foreach (var primary in observations)
+        foreach (var sibling in observations)
+        foreach (var summary in observations)
+        foreach (var seed in observations)
+        {
+            var expected = trx.Foreign || primary.Foreign || sibling.Foreign || summary.Foreign || seed.Foreign ? RestartDecisionKind.Refused
+                : trx.Failure || primary.Failure || sibling.Failure || summary.Failure || seed.Failure ? RestartDecisionKind.Failed
+                : trx.Withholds || primary.Withholds || sibling.Withholds || summary.Withholds || seed.Withholds ? RestartDecisionKind.Unrun
+                : trx.Name == "ok-green" || seed.Name == "ok-green" ? RestartDecisionKind.Passed : RestartDecisionKind.Unrun;
+            var evidence = new ChunkEvidence("same", trx.Value, primary.Value, sibling.Value, summary.Value, seed.Value);
+            var actual = evidence.Reduce().Kind;
+            if (actual != expected)
+                actual.ShouldBe(expected, $"TRX={trx.Name}, primary={primary.Name}, sibling={sibling.Name}, summary={summary.Name}, seed={seed.Name}");
+            count++;
+        }
+        count.ShouldBe(59049);
+
+        var failure = new RestartObservation(RestartEvidenceStatus.Failed, "same", EndedAt: pivot);
+        var trxPass = new RestartObservation(RestartEvidenceStatus.Passed, "same", StartedAt: pivot.AddMinutes(2), EndedAt: pivot.AddMinutes(3));
+        var timingPass = trxPass with { StartedAt = pivot.AddMinutes(1), EndedAt = pivot.AddMinutes(4) };
+        var closedPass = new RestartObservation(RestartEvidenceStatus.Passed, "same", EndedAt: pivot.AddMinutes(5));
+        var recovered = new ChunkEvidence("same", trxPass, timingPass, failure, closedPass, failure);
+        recovered.Reduce().Kind.ShouldBe(RestartDecisionKind.Passed);
+        (recovered with { PrimaryTiming = default }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
+        (recovered with { Summary = default }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
+        (recovered with { Trx = trxPass with { StartedAt = pivot } }).Reduce().Kind.ShouldBe(RestartDecisionKind.Failed);
     }
 
     // g-fail failed, g-hit and g-cold passed, g-never never started.

@@ -31,7 +31,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Xml;
 
 namespace Antiphon.Nightly
 {
@@ -85,18 +84,15 @@ namespace Antiphon.Nightly
                 var impact = RcImpactSelection.Plan(new TextSelector(impactPath.Length > 0 ? File.ReadAllText(impactPath, Encoding.UTF8) : Impacted(repo, oldSha, newSha)));
                 var carry = flags.Has("--carry") ? ReadCarry(flags.Value("--carry", ""), oldSha) : new List<Row>();
 
-                Directory.CreateDirectory(outDir);
                 object seed;
+                IReadOnlyDictionary<string, double?> durations = null;
                 try
                 {
                     seed = seedPath.Length > 0 ? StoppedSeedFiles.Read(seedPath, "") : null;
                     if (runDirectory.Length > 0)
                     {
-                        // When both inputs are supplied, bind the directory to the seed's identity and export its current evidence.
                         seedPath = Path.Combine(outDir, SeedFile);
-                        StoppedSeedFiles.Export(runDirectory, seedPath, PsValue.Str(PsValue.Prop(seed, "sourceRunId")),
-                            seed == null ? flags.Value("--source-candidate-id", "") : PsValue.Str(PsValue.Prop(seed, "sourceCandidateId")),
-                            PsValue.Str(PsValue.Prop(seed, "sourceSha")), "");
+                        durations = StoppedSeedFiles.ExportRestart(runDirectory, seedPath, flags.Value("--source-candidate-id", ""), seed);
                         seed = StoppedSeedFiles.Read(seedPath, "");
                     }
                 }
@@ -106,7 +102,9 @@ namespace Antiphon.Nightly
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
                 var rows = Classify(seed, impact, carry, oldSha);
-                if (runDirectory.Length > 0) foreach (var row in rows) row.Seconds = Duration(runDirectory, row.Suite, row.Chunk);
+                if (durations != null)
+                    foreach (var row in rows) row.Seconds = durations.GetValueOrDefault(row.Suite + "/" + row.Chunk);
+                Directory.CreateDirectory(outDir);
                 Write(output, outDir, seed, seedPath, impact, rows, oldSha, newSha);
                 return 0;
             }
@@ -117,15 +115,7 @@ namespace Antiphon.Nightly
             }
         }
 
-        // Restart decisions, first matching row wins. Directory exports and replay use the same seed fields.
-        // TRX                Timing (primary, else bound sibling) / summary            Carry       Verdict
-        // Failed method      any                                                      any         failed
-        // any                bound timeout or last failure in a closed summary        any         failed
-        // any                conflicting terminal identity                            any         unrun + reason
-        // Completed          no terminal verdict (missing/torn summary or no failure) any         own pass credit
-        // Incomplete/absent  no terminal verdict                                      matching    carry pass credit
-        // Incomplete/absent  no terminal verdict                                      absent      unrun
-        // Closure and attribution use the full summary regardless of member order. Impact turns pass credit into a rerun.
+        // A projected seed and a supplied seed both use the evidence reducer before impact and carry.
         private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
@@ -141,14 +131,16 @@ namespace Antiphon.Nightly
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
                 var key = row.Suite + "/" + row.Chunk;
-                var terminal = PsValue.Str(PsValue.Prop(chunk, "restartVerdict"));
-                if (failed.Contains(key) || terminal == "failed") row.Why = "failed";
-                else if (terminal.Length > 0)
+                var decision = new ChunkEvidence(PsValue.Str(PsValue.Prop(seed, "sourceRunId")), default, default, default, default,
+                    RestartObservation.FromSeed(seed, chunk, failed.Contains(key))).Reduce();
+                if (decision.Kind == RestartDecisionKind.Refused) throw new NightlyRefusal(decision.Reason);
+                if (decision.Kind == RestartDecisionKind.Failed) row.Why = "failed";
+                else if (!string.IsNullOrEmpty(decision.Reason))
                 {
                     row.Why = "unrun";
-                    row.UnrunReason = terminal;
+                    row.UnrunReason = decision.Reason;
                 }
-                else if (PsValue.IsTrue(PsValue.Prop(chunk, "completed")))
+                else if (decision.Kind == RestartDecisionKind.Passed)
                 {
                     if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = oldSha;
@@ -248,30 +240,6 @@ namespace Antiphon.Nightly
             File.WriteAllText(Path.Combine(outDir, SummaryFile), string.Join("\n", lines) + "\n", Utf8);
             foreach (var line in lines) output.WriteLine(line);
         }
-
-        // A chunk's wall seconds: its TRX Times start..finish, else its timing record's startedAt..completedAt; null when unread.
-        private static double? Duration(string runDirectory, string suite, string chunk)
-        {
-            try
-            {
-                var trx = Path.Combine(runDirectory, suite + "-" + chunk + ".trx");
-                if (File.Exists(trx))
-                {
-                    var xml = new XmlDocument { XmlResolver = null };
-                    using (var reader = XmlReader.Create(trx, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null })) xml.Load(reader);
-                    if (xml.SelectSingleNode("//*[local-name()='Times']") is XmlElement times && Span(times.GetAttribute("start"), times.GetAttribute("finish")) is double s) return s;
-                }
-                var timing = Path.Combine(runDirectory, suite + "-" + chunk + ".timing.json");
-                if (File.Exists(timing) && JsonNode.Parse(File.ReadAllText(timing)) is JsonObject record) return Span(Text(record["startedAt"]), Text(record["completedAt"]));
-            }
-            catch (Exception e) when (e is IOException || e is XmlException || e is JsonException || e is UnauthorizedAccessException) { }
-            return null;
-        }
-
-        private static double? Span(string start, string finish) =>
-            DateTimeOffset.TryParse(start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var a)
-            && DateTimeOffset.TryParse(finish, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var b) && b >= a
-                ? (b - a).TotalSeconds : (double?)null;
 
         private static string Resolve(NightlyGit git, string repo, string reference)
         {
