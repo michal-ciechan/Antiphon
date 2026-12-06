@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Antiphon.Nightly;
@@ -28,6 +27,8 @@ public sealed class QualificationRestartTests
 {
     private const string ReaderClass = "Fixture.ReaderTests";
     private const string VerdictPath = ".watch-qual-verdicts/9b71223166e443f29ab85bfd8e54b7b0";
+    private const string ReaderUnrun = "COUNTS failed=0 unrun=1 impacted-passed=0 skipped-passed=0 carried=0";
+    private const string ReaderSkipped = "COUNTS failed=0 unrun=0 impacted-passed=0 skipped-passed=1 carried=0";
     private static readonly DateTime FirstAttempt = new DateTime(2026, 12, 6, 0, 41, 39, DateTimeKind.Utc).AddMilliseconds(472);
 
     [Test]
@@ -49,6 +50,166 @@ public sealed class QualificationRestartTests
         var failure = direct.SeedPayload()["failedTests"]!.AsArray().Single()!;
         (Field(failure, "suite"), Id(failure), Field(failure, "method"), Field(failure, "outcome"))
             .ShouldBe(("antiphon", "g-one", "Read", "Failed"));
+    }
+
+    [Test]
+    public void C2301_Foreign_execution_cannot_earn_current_pin_credit()
+    {
+        using var world = new World(useFakeGit: true);
+        var impact = world.Impacted();
+        var negative = new List<(string Variant, PlanResult Result)>();
+        foreach (var variant in new[] { "matching", "foreign-sha", "wrong-run", "wrong-attempt", "wrong-suite", "wrong-chunk",
+                     "digest-mismatch", "stale-publication", "missing-projection" })
+        {
+            var run = world.ReaderRun(variant, world.B);
+            var trx = World.ReaderTrx(run, FirstAttempt, "Passed");
+            if (variant == "foreign-sha")
+            {
+                var foreign = world.ReaderRun("separately-pinned", world.A);
+                File.Copy(World.ReaderTrx(foreign, FirstAttempt, "Passed"), trx, overwrite: true);
+            }
+
+            // Publish at the current timing path so the foreign SHA arm isolates the journal's source field.
+            var timing = World.BindTimingRoot(run, world.B);
+            if (variant != "missing-projection")
+                World.Publish(run, timing, variant == "foreign-sha" ? world.A : world.B, variant == "wrong-attempt" ? "3" : "2",
+                    [(variant == "wrong-chunk" ? "g-other" : "g-one", trx)],
+                    runId: variant == "wrong-run" ? "other-run" : null,
+                    suite: variant == "wrong-suite" ? "messaging" : "antiphon");
+            if (variant == "digest-mismatch") File.AppendAllText(trx, " ");
+            if (variant == "stale-publication") File.AppendAllText(Path.Combine(timing, "groups-executed.json"), " ");
+
+            var result = world.Plan(run, world.B, world.D, impact);
+            if (variant == "matching") AssertReaderSkipped(result, world.B, world.D);
+            else negative.Add((variant, result));
+        }
+
+        AssertReaderUnrun(negative);
+    }
+
+    [Test]
+    public void C2301_Ambiguous_or_missing_terminal_evidence_runs_despite_prior_carry()
+    {
+        using var world = new World(useFakeGit: true);
+        var impact = world.Impacted();
+        var prior = world.ReaderRun("prior", world.A);
+        var priorTrx = World.ReaderTrx(prior, FirstAttempt.AddMinutes(-10), "Passed");
+        World.Publish(prior, World.BindTimingRoot(prior, world.A), world.A, "2", [("g-one", priorTrx)]);
+        var priorPlan = world.Plan(prior, world.A, world.B, impact);
+        AssertReaderSkipped(priorPlan, world.A, world.B);
+        var carry = Path.Combine(priorPlan.Directory, QualificationRestart.CarryFile);
+
+        var negative = new List<(string Variant, PlanResult Result)>();
+        foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "no-offset", "unexpected-path",
+                     "missing-expected-path", "later-launch", "open-trx", "changed-trx" })
+        {
+            var run = world.ReaderRun(variant, world.B);
+            var trx = World.ReaderTrx(run, FirstAttempt, "Passed");
+            var timing = World.BindTimingRoot(run, world.B);
+            if (variant == "missing-expected-path")
+            {
+                var missing = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed");
+                World.Publish(run, timing, world.B, "2", [("g-one", missing)]);
+                File.Delete(missing);
+            }
+            else World.Publish(run, timing, world.B, "2", [("g-one", trx)]);
+
+            switch (variant)
+            {
+                case "tied-times":
+                    World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt, "Passed");
+                    break;
+                case "overlap":
+                    World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddSeconds(30), "Passed");
+                    break;
+                case "invalid-time":
+                    World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed", startText: "invalid-start");
+                    break;
+                case "no-offset":
+                    World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed", startText: "2026-12-06T00:46:39.472");
+                    break;
+                case "unexpected-path":
+                    World.ReaderTrx(Path.Combine(run, "unexpected"), FirstAttempt.AddMinutes(5), "Passed");
+                    break;
+                case "later-launch":
+                    File.WriteAllText(Path.Combine(run, "antiphon-g-one.timing.json"), new JsonObject
+                    {
+                        ["suite"] = "antiphon", ["chunk"] = "g-one", ["runId"] = variant, ["attempt"] = "2",
+                        ["startedAt"] = FirstAttempt.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture), ["lastPhase"] = "run",
+                    }.ToJsonString());
+                    break;
+                case "open-trx":
+                    var open = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed");
+                    File.WriteAllText(open, File.ReadAllText(open).Replace("</TestRun>", "", StringComparison.Ordinal));
+                    break;
+                case "changed-trx":
+                    StoppedSeedFiles.ReadBarrier = path =>
+                    {
+                        if (path == trx) File.AppendAllText(trx, " ");
+                    };
+                    break;
+            }
+
+            try { negative.Add((variant, world.Plan(run, world.B, world.D, impact, carry))); }
+            finally { StoppedSeedFiles.ReadBarrier = null; }
+        }
+
+        var terminal = world.ReaderRun("terminal", world.B);
+        var terminalTrx = World.ReaderTrx(terminal, FirstAttempt, "Passed");
+        World.Publish(terminal, World.BindTimingRoot(terminal, world.B), world.B, "2", [("g-one", terminalTrx)]);
+        var source = world.Plan(terminal, world.B, world.D, impact);
+        AssertReaderSkipped(source, world.B, world.D);
+        foreach (var variant in new[] { "legacy-seed", "unknown-seed" })
+        {
+            var envelope = JsonNode.Parse(File.ReadAllText(source.SeedPath))!;
+            var payload = source.SeedPayload();
+            var chunk = payload["chunks"]!.AsArray().Single()!.AsObject();
+            chunk["completed"]!.GetValue<bool>().ShouldBeTrue();
+            if (variant == "legacy-seed") chunk.Remove("restartEvidence");
+            else chunk["restartEvidence"] = "unknown";
+            envelope["payload"] = payload.ToJsonString();
+            envelope["contentHash"] = StoppedSeedFiles.ContentHash(NightlyJson.ParseText(envelope.ToJsonString(), 1024, true));
+            var seed = Path.Combine(world.Root, variant + ".json");
+            File.WriteAllText(seed, envelope.ToJsonString());
+            negative.Add((variant, world.Plan(seed, world.B, world.D, impact, carry, fromSeed: true)));
+        }
+
+        AssertReaderUnrun(negative);
+    }
+
+    [Test]
+    public void C2301_Pass_credit_requires_exact_passing_cases()
+    {
+        using var world = new World(useFakeGit: true);
+        var impact = world.Impacted();
+        var negative = new List<(string Variant, PlanResult Result)>();
+        foreach (var (variant, id, outcome) in new[]
+        {
+            ("wrong-case-same-method", "other-case", "Passed"),
+            ("skipped-case", "g-one", "NotExecuted"),
+        })
+        {
+            var run = world.ReaderRun(variant, world.A);
+            var trx = World.ReaderTrx(run, FirstAttempt, outcome, id);
+            World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", trx)]);
+            negative.Add((variant, world.Plan(run, world.A, world.B, impact)));
+        }
+
+        AssertReaderUnrun(negative);
+    }
+
+    [Test]
+    public void C2301_Later_bound_pass_supersedes_an_earlier_failure()
+    {
+        using var world = new World(useFakeGit: true);
+        var run = world.ReaderRun("fail-then-pass", world.A);
+        World.ReaderTrx(run, FirstAttempt, "Failed");
+        var latest = World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Passed");
+        World.Publish(run, World.BindTimingRoot(run, world.A), world.A, "2", [("g-one", latest)]);
+
+        var result = world.Plan(run, world.A, world.B, world.Impacted());
+        AssertReaderSkipped(result, world.A, world.B);
+        result.SeedPayload()["failedTests"]!.AsArray().ShouldBeEmpty();
     }
 
     [Test]
@@ -117,16 +278,26 @@ public sealed class QualificationRestartTests
         var second = world.StoppedRun("run2", world.B, ("g-fail", "Fx.RedTests", "Passed"), ("g-hit", "Fx.HitTests", "Passed"),
             ("g-cold", "Fx.ColdTests", null), ("g-never", "Fx.NeverTests", "Passed"));
 
-        var chained = world.Plan(second, world.B, world.D, world.Impacted(), carryPath);
+        var emptyImpact = world.Impacted();
+        var chained = world.Plan(second, world.B, world.D, emptyImpact, carryPath);
         chained.Code.ShouldBe(0, chained.Err);
-        chained.Restart("run").Count.ShouldBe(0);
-        var passedAt = chained.Carry()["chunks"]!.AsArray().ToDictionary(Id, row => row!["passedSha"]!.GetValue<string>());
-        passedAt.ShouldBe(new Dictionary<string, string> { ["g-fail"] = world.B, ["g-hit"] = world.B, ["g-cold"] = world.A, ["g-never"] = world.B });
+        var replay = world.Plan(chained.SeedPath, world.B, world.D, emptyImpact, carryPath, fromSeed: true);
+        foreach (var result in new[] { chained, replay })
+        {
+            result.Code.ShouldBe(0, result.Err);
+            result.Restart("run").ShouldBeEmpty();
+            var passedAt = result.Carry()["chunks"]!.AsArray().ToDictionary(Id, row => Field(row, "passedSha"));
+            passedAt.ShouldBe(new Dictionary<string, string> { ["g-fail"] = world.B, ["g-hit"] = world.B, ["g-cold"] = world.A, ["g-never"] = world.B });
+            result.Restart("skip").ToDictionary(Id, row => Field(row, "passedSha")).ShouldBe(passedAt);
+            result.AssertCounts("COUNTS failed=0 unrun=0 impacted-passed=0 skipped-passed=4 carried=1");
+        }
 
         // A later change that impacts the carried chunk runs it again.
         var impacted = world.Plan(second, world.B, world.D, world.Impacted("Fx.ColdTests"), carryPath);
         impacted.Code.ShouldBe(0, impacted.Err);
         impacted.Restart("run").Select(Id).ShouldBe(["g-cold"]);
+        Field(impacted.Restart("run").Single(), "why").ShouldBe("impacted");
+        impacted.Carry()["chunks"]!.AsArray().Select(Id).ShouldNotContain("g-cold");
     }
 
     [Test]
@@ -179,6 +350,29 @@ public sealed class QualificationRestartTests
     private static string Id(JsonNode? row) => row!["chunk"]!.GetValue<string>();
 
     private static string Field(JsonNode? row, string name) => row![name]!.GetValue<string>();
+
+    private static void AssertReaderUnrun(IReadOnlyList<(string Variant, PlanResult Result)> cases)
+    {
+        foreach (var (variant, result) in cases) result.Code.ShouldBe(0, variant + ": " + result.Err);
+
+        cases.Select(c => c.Variant + ": " + string.Join(", ", c.Result.Restart("run")
+                .Select(row => Field(row, "suite") + "/" + Id(row) + "=" + Field(row, "why"))))
+            .ShouldBe(cases.Select(c => c.Variant + ": antiphon/g-one=unrun").ToArray(), "Reader rerun decisions");
+        foreach (var (variant, result) in cases) AssertReaderReruns(result, "unrun", ReaderUnrun, variant);
+    }
+
+    private static void AssertReaderSkipped(PlanResult result, string passedSha, string carrySha)
+    {
+        result.Code.ShouldBe(0, result.Err);
+        result.Restart("run").ShouldBeEmpty(result.Out);
+        foreach (var rows in new[] { result.Restart("skip"), result.Carry()["chunks"]!.AsArray() })
+        {
+            rows.Select(row => (Field(row, "suite"), Id(row), Field(row, "passedSha")))
+                .ShouldBe([("antiphon", "g-one", passedSha)]);
+        }
+        Field(result.Carry(), "sha").ShouldBe(carrySha);
+        result.AssertCounts(ReaderSkipped);
+    }
 
     private static void AssertReaderReruns(PlanResult result, string reason, string counts, string? variant = null)
     {
@@ -262,7 +456,44 @@ public sealed class QualificationRestartTests
             var doc = JsonNode.Parse(File.ReadAllText(plan))!;
             doc["attempt"] = "2";
             File.WriteAllText(plan, doc.ToJsonString());
+            var owner = Path.Combine(dir, "owner.json");
+            var ownerDoc = JsonNode.Parse(File.ReadAllText(owner))!;
+            ownerDoc["startedAt"] = Stamp(FirstAttempt.AddMinutes(-20));
+            File.WriteAllText(owner, ownerDoc.ToJsonString());
             return dir;
+        }
+
+        public static string BindTimingRoot(string run, string sha)
+        {
+            var name = Path.GetFileName(run);
+            var timing = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(run)!, "timing-" + name)).FullName;
+            const string plan = "groups-planned-antiphon.json";
+            File.Move(Path.Combine(run, plan), Path.Combine(timing, plan));
+            File.WriteAllText(Path.Combine(run, "summary.json"), new JsonObject
+            {
+                ["runId"] = name, ["sha"] = sha, ["candidateId"] = "rc-fixture", ["timingRoot"] = timing,
+            }.ToJsonString());
+            return timing;
+        }
+
+        public static void Publish(string run, string timing, string sha, string attempt,
+            IReadOnlyList<(string Chunk, string Trx)> results, string? runId = null, string suite = "antiphon")
+        {
+            runId ??= Path.GetFileName(run);
+            var scope = new TestPhasePublicationScope { QualificationTimingRoot = timing, TrxReadWatch = new Stopwatch() };
+            var context = TestPhasePublication.Open(run, timing, runId, attempt, suite, sha, "", false, false, scope);
+            context.Refused.ShouldBeFalse(context.Reason);
+            try
+            {
+                // The projection precedes the native verdict and its pass flags cannot prove the TRX passed.
+                var verdict = PsValue.Record(("ExitCode", 0), ("coverageComplete", true), ("testsPassed", true));
+                foreach (var (chunk, trx) in results)
+                    TestPhaseManifests.WriteExecuted(verdict, run, trx, suite, chunk, runId, attempt, 60, context, scope).ShouldBeTrue(chunk);
+                TestPhasePublication.CompleteProjection(context, "", scope);
+            }
+            finally { TestPhasePublication.Close(context); }
+
+            TestPhaseJournal.PublicationQuality(run, timing, null).ShouldBeEmpty();
         }
 
         public static string ReaderTrx(string directory, DateTime start, string outcome, string testId = "g-one", string? startText = null)
@@ -301,13 +532,17 @@ public sealed class QualificationRestartTests
                 new JsonObject { ["version"] = 1, ["runId"] = name, ["attempt"] = "1", ["suite"] = "antiphon", ["sourceDigest"] = sha, ["groups"] = groups }.ToJsonString());
             File.WriteAllText(Path.Combine(dir, "owner.json"),
                 new JsonObject { ["runId"] = name, ["candidateId"] = "rc-fixture", ["sha"] = sha, ["startedAt"] = Stamp(started) }.ToJsonString());
+            var results = new List<(string Chunk, string Trx)>();
             for (var i = 0; i < chunks.Length; i++)
             {
                 var (chunk, cls, outcome) = chunks[i];
                 if (outcome == null) continue;
                 var start = started.AddMinutes(i);
-                WriteTrx(Path.Combine(dir, "antiphon-" + chunk + ".trx"), start, outcome, chunk, cls, "Run");
+                var path = Path.Combine(dir, "antiphon-" + chunk + ".trx");
+                WriteTrx(path, start, outcome, chunk, cls, "Run");
+                results.Add((chunk, path));
             }
+            if (results.Count > 0) Publish(dir, BindTimingRoot(dir, sha), sha, "1", results);
             return dir;
         }
 
