@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -24,7 +25,7 @@ public partial class AgentTaskReplyIntegrationTests
     private static async Task<IReadOnlyList<CommitRecoveryObligations.Pending>> UnresolvedAsync(Guid taskId)
     {
         await using var db = CreateContext();
-        return await CommitRecoveryObligations.LoadUnresolvedAsync(db, taskId, CancellationToken.None);
+        return await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(db), taskId, CancellationToken.None);
     }
 
     [Test]
@@ -199,7 +200,7 @@ public partial class AgentTaskReplyIntegrationTests
         await repo.GitAsync("reflog", "expire", "--expire=now", "--all");
         await using (var db = CreateContext())
         {
-            var pending = (await CommitRecoveryObligations.LoadUnresolvedAsync(db, seeded.Task.Id, CancellationToken.None))
+            var pending = (await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(db), seeded.Task.Id, CancellationToken.None))
                 .ShouldHaveSingleItem();
             db.AgentTaskEvents.Add(CommitRecoveryObligations.Abandon(pending, "test", "discarded", DateTime.UtcNow));
             await db.SaveChangesAsync();

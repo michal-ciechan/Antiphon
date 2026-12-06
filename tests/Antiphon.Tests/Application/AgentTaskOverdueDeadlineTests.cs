@@ -707,7 +707,7 @@ public class AgentTaskOverdueDeadlineTests
         note.Body.ShouldContain($"git log --all --reflog --fixed-strings --all-match --grep={task:D} --grep={digest} --format=%H");
         note.Body.ShouldContain("nothing was pushed", Case.Insensitive);
         stopper.Killed.ShouldBeEmpty();
-        (await CommitRecoveryObligations.LoadUnresolvedAsync(verify, task, CancellationToken.None)).ShouldBeEmpty();
+        (await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(verify), task, CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Test]
@@ -755,7 +755,7 @@ public class AgentTaskOverdueDeadlineTests
         rows.Count.ShouldBe(2);
         rows.ShouldContain(r => r.Detail.StartsWith($"{young.Id:D} "));
         rows.ShouldContain(r => r.Detail.StartsWith($"{old.Id:D} "));
-        (await CommitRecoveryObligations.LoadUnresolvedAsync(verify, task, CancellationToken.None)).ShouldBeEmpty();
+        (await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(verify), task, CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Test]

@@ -4265,7 +4265,7 @@ public sealed class AgentTaskService
         // CARD-0547 D-4: every requeue nulls the session and dispatch time the settlement digest is
         // built from, so an unresolved commit-recovery obligation could never be recovered after it.
         // Refuse before stopping anything unless the caller discards the obligation explicitly.
-        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_db, task.Id, ct);
+        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
         if (pending.Count > 0 && !abandonCommitRecovery)
         {
             var oldest = pending[0];

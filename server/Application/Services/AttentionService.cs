@@ -1011,7 +1011,7 @@ public sealed partial class AttentionService
 
         // CARD-0547 D-5: one events query for the whole open set.
         var obligations = await CommitRecoveryObligations.LoadUnresolvedAsync(
-            _db, open.Select(t => t.Id).ToArray(), ct);
+            new CommitRecoveryObligationsStore(_db), open.Select(t => t.Id).ToArray(), ct);
         var commitRecoveryHold = TimeSpan.FromMinutes(_delegation.CommitRecoveryHoldMinutes);
 
         foreach (var task in open)

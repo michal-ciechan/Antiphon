@@ -2305,7 +2305,7 @@ public class AgentTaskServiceIntegrationTests
             abandoned.Detail.ShouldStartWith($"{eventId:D} requeue:Retried: ");
             abandoned.Detail.ShouldContain("Retried at");
             (await verify.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Retried)).ShouldBeTrue();
-            (await CommitRecoveryObligations.LoadUnresolvedAsync(verify, task.Id, CancellationToken.None)).ShouldBeEmpty();
+            (await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(verify), task.Id, CancellationToken.None)).ShouldBeEmpty();
         }
         finally
         {

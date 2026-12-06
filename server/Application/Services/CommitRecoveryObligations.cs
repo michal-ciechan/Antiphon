@@ -1,7 +1,6 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -9,19 +8,12 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-0547 D-1. The single reader of <see cref="AgentTaskEventType.CommitRecoveryStarted"/>
 /// obligations. Settlement, the overdue watchdog, the dead-session reconciler, every requeue and
 /// the attention projection decide through this one rule, so an obligation that settlement still
-/// has to recover is never silently orphaned by a terminal or requeue path.
+/// has to recover is never silently orphaned by a terminal or requeue path. CARD-1729 Phase 9: the event reads go
+/// through the caller's <see cref="ICommitRecoveryObligationsStore"/> (callers that hold a context pass a store over it).
 /// </summary>
 public static class CommitRecoveryObligations
 {
     public sealed record Pending(Guid TaskId, Guid EventId, string Settlement, DateTime StartedAt);
-
-    private static readonly AgentTaskEventType[] RelevantTypes =
-    [
-        AgentTaskEventType.Committed,
-        AgentTaskEventType.CommitRecoveryStarted,
-        AgentTaskEventType.CommitRecoveryNotNeeded,
-        AgentTaskEventType.CommitRecoveryAbandoned,
-    ];
 
     /// <summary>
     /// Pure rule. An obligation s (type 34) is unresolved unless the same task has a
@@ -51,25 +43,20 @@ public static class CommitRecoveryObligations
         pending.Count > 0 && hold > TimeSpan.Zero && now - pending.Min(p => p.StartedAt) < hold;
 
     public static async Task<IReadOnlyList<Pending>> LoadUnresolvedAsync(
-        AppDbContext db, Guid taskId, CancellationToken ct)
+        ICommitRecoveryObligationsStore store, Guid taskId, CancellationToken ct)
     {
-        var events = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId && RelevantTypes.Contains(e.Type))
-            .ToListAsync(ct);
+        var events = await store.ListRelevantEventsAsync(taskId, ct);
         return Unresolved(events, taskId);
     }
 
     /// <summary>One query for the whole set; tasks with nothing pending are omitted.</summary>
     public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Pending>>> LoadUnresolvedAsync(
-        AppDbContext db, IReadOnlyCollection<Guid> taskIds, CancellationToken ct)
+        ICommitRecoveryObligationsStore store, IReadOnlyCollection<Guid> taskIds, CancellationToken ct)
     {
         if (taskIds.Count == 0)
             return new Dictionary<Guid, IReadOnlyList<Pending>>();
         var ids = taskIds.Distinct().ToArray();
-        var events = await db.AgentTaskEvents.AsNoTracking()
-            .TagWith("CommitRecoveryObligations.LoadUnresolved")
-            .Where(e => ids.Contains(e.AgentTaskId) && RelevantTypes.Contains(e.Type))
-            .ToListAsync(ct);
+        var events = await store.ListRelevantEventsAsync(ids, ct);
         return Unresolved(events)
             .GroupBy(p => p.TaskId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<Pending>)g.ToArray());
@@ -139,14 +126,9 @@ public static class CommitRecoveryObligations
 
     /// <summary>Type-34 starts and type-36 abandonments for one task. A failed read throws.</summary>
     public static async Task<IReadOnlyList<Pending>> LoadAbandonedForSavedFailureAsync(
-        AppDbContext db, Guid taskId, string failureReason, CancellationToken ct)
+        ICommitRecoveryObligationsStore store, Guid taskId, string failureReason, CancellationToken ct)
     {
-        var events = await db.AgentTaskEvents.AsNoTracking()
-            .TagWith("CommitRecoveryObligations.LoadAbandonedForSavedFailure")
-            .Where(e => e.AgentTaskId == taskId
-                && (e.Type == AgentTaskEventType.CommitRecoveryStarted
-                    || e.Type == AgentTaskEventType.CommitRecoveryAbandoned))
-            .ToListAsync(ct);
+        var events = await store.ListStartsAndAbandonmentsAsync(taskId, ct);
         return SelectAbandonedForSavedFailure(events, taskId, failureReason);
     }
 

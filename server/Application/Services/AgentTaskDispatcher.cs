@@ -3549,7 +3549,7 @@ public sealed partial class AgentTaskDispatcher
             // CARD-0547 D-3: settlement may still owe a gated commit its record. Hold within the
             // window, keeping the grace bookkeeping (the session is still dead); past it, fail
             // and abandon the obligation by name.
-            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_db, task.Id, ct);
+            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
             if (CommitRecoveryObligations.ShouldHold(pending, CommitRecoveryHold, now))
             {
                 _logger.LogDebug(
@@ -3621,7 +3621,7 @@ public sealed partial class AgentTaskDispatcher
 
         // CARD-1186. After the existing-note and missing-parent returns. A failed event read
         // throws here, so the task stays unstamped and the next sweep can retry.
-        var proven = await CommitRecoveryObligations.LoadAbandonedForSavedFailureAsync(_db, task.Id, reason, ct);
+        var proven = await CommitRecoveryObligations.LoadAbandonedForSavedFailureAsync(new CommitRecoveryObligationsStore(_db), task.Id, reason, ct);
         var guidance = CommitRecoveryObligations.FormatAbandonedGuidance(task.Id, proven);
         var note = DelegationReportFormatter.BuildCompletionNote(
             task, _settings, reason, warning: guidance.Warning, git: guidance.Git,
@@ -4222,7 +4222,7 @@ public sealed partial class AgentTaskDispatcher
 
         // Gate 1b — CARD-0547 D-3. Settlement may still owe a gated commit its record. DB-only and
         // before the transcript pull, so a held task costs no runner round-trip per tick.
-        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_db, task.Id, ct);
+        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
         if (CommitRecoveryObligations.ShouldHold(pending, CommitRecoveryHold, UtcNow()))
         {
             _logger.LogDebug(
