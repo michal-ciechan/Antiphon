@@ -8329,6 +8329,14 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("ObservedResolvedThreadId")
                         .HasColumnType("text");
 
+                    b.Property<string>("PlacedBy")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Placement")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<bool>("Posted")
                         .HasColumnType("boolean");
 
@@ -8363,6 +8371,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("VerifierFacts")
+                        .HasColumnType("double precision");
 
                     b.HasKey("Id");
 

@@ -2632,7 +2632,12 @@ public sealed class ReviewService(
         f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
         f.ExternalThreadUrl,
         f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
-            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList());
+            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList())
+    {
+        VerifierFacts = f.VerifierFacts,
+        PlacedBy = f.PlacedBy,
+        Placement = f.Placement,
+    };
 
     private static ReviewNodeExecution PendingIntake(Guid runId, int iteration, int sequence) => new()
     {

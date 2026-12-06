@@ -28,6 +28,12 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
         RoutedGrouping(problems, root, options.RoutedGrouping);
+        // GitHub #155: each round row's PlacementScore must be one of the known scores.
+        for (var i = 0; i < (options.Post?.Count ?? 0); i++)
+        {
+            if (ReviewPlacementScore.Parse(options.Post![i].PlacementScore) is null)
+                problems.Add($"{root}:Post:{i}:PlacementScore '{options.Post[i].PlacementScore}' is not {string.Join(", ", ReviewPlacementScore.All)}.");
+        }
         Size(problems, root, options.LargeSizes, options.SizeExclude);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);

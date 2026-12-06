@@ -62,6 +62,65 @@ public class ReviewRoundsPolicyTests
         ReviewRoundsPolicy.Route(1, 3, Policy).ShouldBe("bot-round-limit");
     }
 
+    /// <summary>GitHub #155: the round row picks the score the bar compares; the default stays the reviewer's confidence.</summary>
+    [Test]
+    [Arguments("reviewer", 0.4, 0.86, 0.4, "reviewer")]
+    [Arguments("reviewer", 0.4, null, 0.4, "reviewer")]
+    [Arguments("facts", 0.4, 0.86, 0.86, "facts")]
+    [Arguments("facts", 0.9, null, 0.0, "facts")]
+    [Arguments("facts", 0.9, 0.3, 0.3, "facts")]
+    [Arguments("max", 0.4, 0.86, 0.86, "facts")]
+    [Arguments("max", 0.9, 0.3, 0.9, "reviewer")]
+    [Arguments("max", 0.5, 0.5, 0.5, "reviewer")]
+    [Arguments("max", 0.4, null, 0.4, "reviewer")]
+    [Arguments("factsWhenVerified", 0.4, 0.86, 0.86, "facts")]
+    [Arguments("factsWhenVerified", 0.9, 0.3, 0.3, "facts")]
+    [Arguments("factsWhenVerified", 0.4, null, 0.4, "reviewer")]
+    public void The_round_row_picks_the_placement_score(string option, double reviewer, double? facts, double score, string by)
+    {
+        ReviewRoundsPolicy.PlacementScore(new ReviewRoundBarSettings { PlacementScore = option }, reviewer, facts).ShouldBe((score, by));
+        new ReviewRoundBarSettings().PlacementScore.ShouldBe("reviewer", "the default keeps today's behaviour");
+    }
+
+    /// <summary>
+    /// GitHub #155: a finding the reviewer rated 0.40 and the verifier 0.86 is posted and blocks under a facts bar in round 1, and
+    /// stays below it under the default; a later round compares its own row's score.
+    /// </summary>
+    [Test]
+    public void A_facts_bar_places_and_blocks_a_finding_the_reviewer_under_rated()
+    {
+        var policy = new ReviewPolicySettings
+        {
+            Post =
+            [
+                new() { Round = 1, MinSeverity = "nit", MinConfidence = 0.5, PlacementScore = "factsWhenVerified" },
+                new() { Round = 2, MinSeverity = "minor", MinConfidence = 0.65 },
+            ],
+        };
+        var finding = Finding(ReviewSeverity.Major, 0.4);
+        finding.VerifierFacts = 0.86;
+        var nits = 0;
+        var (score, by) = ReviewRoundsPolicy.PlacementScore(ReviewRoundsPolicy.BarFor(policy, 1), finding.Confidence, finding.VerifierFacts);
+        ReviewRoundsPolicy.Place(finding.Severity, score, false, lineInDiff: true, ReviewRoundsPolicy.BarFor(policy, 1), ref nits)
+            .ShouldBe(ReviewPlacement.Inline);
+        by.ShouldBe("facts");
+        ReviewRoundsPolicy.IsBlocking(finding, 1, policy).ShouldBeTrue("posted on its facts score, it blocks like any posted finding");
+        ReviewRoundsPolicy.IsBlocking(finding, 2, policy).ShouldBeFalse("round 2's row compares the reviewer's 0.40");
+        ReviewRoundsPolicy.IsBlocking(finding, 1, Policy).ShouldBeFalse("the default bar compares the reviewer's 0.40");
+
+        policy.Approval = new ReviewApprovalSettings { BlockMinConfidence = 0.8 };
+        ReviewRoundsPolicy.IsBlocking(finding, 1, policy).ShouldBeTrue("the approval bar compares the same score as the posting bar");
+        ReviewRoundsPolicy.IsAdvice(finding, 1, policy).ShouldBeFalse();
+    }
+
+    [Test]
+    public void An_unknown_placement_score_is_refused_with_its_key()
+    {
+        var policy = new ReviewPolicySettings { Post = [new() { Round = 1 }, new() { Round = 2, PlacementScore = "Facts" }] };
+        ReviewPolicySettingsValidator.Problems(policy)
+            .ShouldBe(["Review:Policy:Post:1:PlacementScore 'Facts' is not reviewer, facts, max, factsWhenVerified."]);
+    }
+
     [Test]
     public void Grouping_keeps_bypass_categories_alone_and_packs_the_rest_by_category_within_the_budget()
     {

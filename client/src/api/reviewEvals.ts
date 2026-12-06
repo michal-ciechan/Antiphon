@@ -41,6 +41,15 @@ export interface ReviewEvalCaseScoreDto {
   passed: boolean
   /** GitHub #153: the run's reviewer groups; absent for runs that recorded none */
   groups?: ReviewGroupRecordDto[] | null
+  /** GitHub #155: placement decisions against the case's `placement` expectations; absent when it states none */
+  placement?: ReviewEvalPlacementDto | null
+}
+
+/** GitHub #155: stated placements, how many the run got right, and how many of the matched findings the facts score placed. */
+export interface ReviewEvalPlacementDto {
+  expected: number
+  correct: number
+  byFacts: number
 }
 
 export interface ReviewEvalCaseDiffDto {
@@ -79,6 +88,10 @@ export interface ReviewEvalScoreDto {
   cacheMisses?: ReviewEvalCacheMissesDto | null
   /** GitHub #153: reviewer groups per case that recorded its groups */
   reviewersPerCase?: number | null
+  /** GitHub #155: placement decisions across the cases that state any */
+  placement?: ReviewEvalPlacementDto | null
+  /** GitHub #155: the share of stated placements the eval got right */
+  placementAccuracy?: number | null
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */

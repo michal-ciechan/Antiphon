@@ -176,4 +176,80 @@ public class ReviewEvalsTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    /// <summary>
+    /// GitHub #155: an expectation states where the finding should be placed; the eval scores the placement decision apart from
+    /// finding it (a below-bar finding is found but misplaced), names the score that decided it, and sums placements per eval.
+    /// </summary>
+    [Test]
+    public void Placement_expectations_score_the_placement_decision_and_name_the_deciding_score()
+    {
+        var c = ReviewEvals.Parse("""
+            expect:
+              mustFind:
+                - file: src/Sync.cs
+                  phrases: [aborts]
+                  placement: inline
+                - file: src/Lease.cs
+                  phrases: [twice]
+                  placement: posted
+                - file: src/Cache.cs
+                  phrases: [stale]
+                  placement: below-bar
+            """);
+        var aborts = new ReviewEvalFinding("F1", "src/Sync.cs", 40, ReviewSeverity.Major, "One failed call aborts the loop", "", false)
+            { Placement = "below-bar", PlacedBy = "reviewer", Confidence = 0.4, Facts = 0.86 };
+        var twice = new ReviewEvalFinding("F2", "src/Lease.cs", 12, ReviewSeverity.Minor, "Released twice", "", true)
+            { Placement = "summary", PlacedBy = "facts", Confidence = 0.35, Facts = 0.82 };
+        var stale = new ReviewEvalFinding("F3", "src/Cache.cs", 7, ReviewSeverity.Nit, "A stale entry", "", false)
+            { Placement = "below-bar", PlacedBy = "reviewer", Confidence = 0.3 };
+
+        var score = ReviewEvals.Score(c, Run(aborts, twice, stale));
+        score.Checks.Single(k => k.Expectation.StartsWith("must find src/Sync.cs", StringComparison.Ordinal)).Passed
+            .ShouldBeTrue("with a placement the finding is found even below the bar");
+        var misplaced = score.Checks.Single(k => k.Expectation == "place src/Sync.cs \"aborts\" inline");
+        misplaced.Passed.ShouldBeFalse();
+        misplaced.Detail.ShouldBe("F1 below-bar by reviewer (facts 0.86, reviewer 0.40)");
+        score.Checks.Single(k => k.Expectation == "place src/Lease.cs \"twice\" posted").Passed.ShouldBeTrue("summary is posted");
+        score.Checks.Single(k => k.Expectation == "place src/Cache.cs \"stale\" below-bar").Passed.ShouldBeTrue();
+        score.Placement.ShouldBe(new ReviewEvalPlacement(3, 2, 1));
+        score.Passed.ShouldBeFalse();
+
+        var fixedRun = ReviewEvals.Score(c, Run(aborts with { Placement = "inline", PlacedBy = "facts", Posted = true }, twice, stale));
+        fixedRun.Passed.ShouldBeTrue();
+        fixedRun.Placement.ShouldBe(new ReviewEvalPlacement(3, 3, 2));
+        ReviewEvals.Diff(ReviewEvals.Summarise("e2", "core", [fixedRun]), ReviewEvals.Summarise("e1", "core", [score])).ShouldHaveSingleItem()
+            .Improvements.ShouldBe(["place src/Sync.cs \"aborts\" inline"]);
+
+        var total = ReviewEvals.Summarise("e1", "core", [score, fixedRun, ReviewEvals.Score(ReviewEvals.Parse(Case), Run())]);
+        total.Placement.ShouldBe(new ReviewEvalPlacement(6, 5, 3));
+        total.PlacementAccuracy.ShouldBe(0.8333);
+        ReviewEvals.Score(c, Run(aborts with { Placement = null, PlacedBy = null, Confidence = null, Facts = null })).Checks
+            .Single(k => k.Expectation.StartsWith("place src/Sync.cs", StringComparison.Ordinal)).Detail
+            .ShouldBe("F1 placement not recorded", "a finding stored before GitHub #155 has no placement");
+    }
+
+    [Test]
+    public void An_unknown_placement_or_one_on_must_not_post_is_refused_at_load()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-evals-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "core"));
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "core", "typo.yaml"), Case.Replace("minSeverity: major", "minSeverity: major\n      placement: Inline"));
+            var refused = Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core"));
+            refused.ParamName.ShouldBe("typo.expect.mustFind[0].placement");
+            refused.Message.ShouldContain("'Inline'");
+
+            File.WriteAllText(Path.Combine(root, "core", "typo.yaml"), Case.Replace("phrases: [naming]", "phrases: [naming]\n      placement: summary"));
+            Should.Throw<ArgumentException>(() => ReviewEvals.Load(root, "core")).ParamName.ShouldBe("typo.expect.mustNotPost[0].placement");
+
+            File.WriteAllText(Path.Combine(root, "core", "typo.yaml"), Case.Replace("minSeverity: major", "minSeverity: major\n      placement: below-bar"));
+            ReviewEvals.Load(root, "core").ShouldHaveSingleItem().Expect.MustFind.ShouldHaveSingleItem().Placement.ShouldBe("below-bar");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

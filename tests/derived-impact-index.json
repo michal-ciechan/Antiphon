@@ -10906,9 +10906,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
         "ByoaKeyApiTests",
         "ReviewSummaryDetailsTests",
@@ -10937,6 +10937,7 @@
         "ReviewCrossCheckDedupeTests",
         "ReviewDryRunStatusParseTests",
         "ReviewFileConventionsTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewModelCacheTests",
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
@@ -11369,9 +11370,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 758,
+      "classes": 759,
       "reason": "cap",
-      "owed": 733,
+      "owed": 734,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -11966,6 +11967,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewLoopTests",
         "ReviewModelCacheApiTests",
         "ReviewNodeCostSourceSchemaTests",
@@ -12120,9 +12122,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 757,
+      "classes": 758,
       "reason": "cap",
-      "owed": 732,
+      "owed": 733,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12716,6 +12718,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewLoopTests",
         "ReviewModelCacheApiTests",
         "ReviewNodeCostSourceSchemaTests",
@@ -13208,9 +13211,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 757,
+      "classes": 758,
       "reason": "cap",
-      "owed": 732,
+      "owed": 733,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13804,6 +13807,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewLoopTests",
         "ReviewModelCacheApiTests",
         "ReviewNodeCostSourceSchemaTests",
@@ -14003,9 +14007,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 758,
+      "classes": 759,
       "reason": "cap",
-      "owed": 733,
+      "owed": 734,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14600,6 +14604,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewLoopTests",
         "ReviewModelCacheApiTests",
         "ReviewNodeCostSourceSchemaTests",
@@ -14754,9 +14759,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 757,
+      "classes": 758,
       "reason": "cap",
-      "owed": 732,
+      "owed": 733,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15350,6 +15355,7 @@
         "ReviewEvidenceRebindingTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExecutionSummaryApiTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewLoopTests",
         "ReviewModelCacheApiTests",
         "ReviewNodeCostSourceSchemaTests",
@@ -20205,9 +20211,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 660,
+      "classes": 661,
       "reason": "cap",
-      "owed": 635,
+      "owed": 636,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -20729,6 +20735,7 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceResettlementTests",
+        "ReviewFindingPlacementSchemaTests",
         "ReviewLoopTests",
         "ReviewNodeCostSourceSchemaTests",
         "ReviewOutboxSchemaTests",
@@ -26831,6 +26838,7 @@
         "ReviewApprovalRationaleTests",
         "ReviewCostSummaryTests",
         "ReviewFileConventionsTests",
+        "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewSizeTests",
         "ReviewVerificationTests"

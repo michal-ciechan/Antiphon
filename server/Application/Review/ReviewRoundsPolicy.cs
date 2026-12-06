@@ -17,6 +17,30 @@ public enum ReviewPlacement
     BelowBar,
 }
 
+/// <summary>GitHub #155: the placement names a finding records and an eval expectation states.</summary>
+public static class ReviewPlacementNames
+{
+    public const string Inline = "inline";
+    public const string Summary = "summary";
+    public const string BelowBar = "below-bar";
+
+    /// <summary>An eval expectation only: inline or in the summary.</summary>
+    public const string Posted = "posted";
+
+    public static readonly IReadOnlyList<string> Expectable = [Inline, Summary, Posted, BelowBar];
+
+    public static string Name(ReviewPlacement placement) => placement switch
+    {
+        ReviewPlacement.Inline => Inline,
+        ReviewPlacement.SummaryOnly => Summary,
+        _ => BelowBar,
+    };
+
+    /// <summary>True when <paramref name="actual"/> (a recorded placement) satisfies <paramref name="expected"/>.</summary>
+    public static bool Satisfies(string? actual, string expected) =>
+        expected == Posted ? actual is Inline or Summary : string.Equals(actual, expected, StringComparison.Ordinal);
+}
+
 /// <summary>
 /// The rounds policy (design 5) as pure rules: the posting bar per round, bypass categories (D-35),
 /// what blocks a clean round, and the route after a round. Defaults come from
@@ -82,32 +106,60 @@ public static class ReviewRoundsPolicy
         bypass || (severity >= MinSeverity(bar) && confidence >= bar.MinConfidence);
 
     /// <summary>
+    /// GitHub #155: the score the round's bar compares and which one it is (<c>reviewer</c> or <c>facts</c>), by the row's
+    /// <see cref="ReviewRoundBarSettings.PlacementScore"/>: the reviewer's confidence, the verifier's facts score (0 when the
+    /// verifier did not score it), the higher of the two (the reviewer's on a tie), or facts when the verifier scored it.
+    /// An unknown value reads as <c>reviewer</c> (startup refuses it).
+    /// </summary>
+    public static (double Score, string By) PlacementScore(ReviewRoundBarSettings bar, double reviewer, double? facts) =>
+        ReviewPlacementScore.Parse(bar.PlacementScore) switch
+        {
+            ReviewPlacementScore.Facts => (facts ?? 0, ReviewPlacementScore.Facts),
+            ReviewPlacementScore.Max when facts > reviewer => (facts.Value, ReviewPlacementScore.Facts),
+            ReviewPlacementScore.FactsWhenVerified when facts is { } verified => (verified, ReviewPlacementScore.Facts),
+            _ => (reviewer, ReviewPlacementScore.Reviewer),
+        };
+
+    /// <summary>GitHub #155: the score a stored finding is held to in <paramref name="bar"/>'s round.</summary>
+    public static double PlacementScore(ReviewRoundBarSettings bar, ReviewFinding finding) =>
+        PlacementScore(bar, finding.Confidence, finding.VerifierFacts).Score;
+
+    /// <summary>
     /// Whether an open finding keeps the round from being clean: an open blocker always does (D-21),
     /// a bypass finding always does, and any other open finding does when it clears this round's bar.
-    /// A round-1 nit left open is below the bar from round 2 on.
+    /// A round-1 nit left open is below the bar from round 2 on. The bar compares the round row's placement score (GitHub #155).
     /// </summary>
-    public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy) =>
-        OpenStatuses.Contains(finding.Status)
-        && (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar
-            || (AboveBar(finding.Severity, finding.Confidence, bypass: false, BarFor(policy, round)) && AboveApprovalBar(finding, policy)));
+    public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
+    {
+        if (!OpenStatuses.Contains(finding.Status))
+            return false;
+        if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
+            return true;
+        var bar = BarFor(policy, round);
+        var score = PlacementScore(bar, finding);
+        return AboveBar(finding.Severity, score, bypass: false, bar) && AboveApprovalBar(finding, score, policy);
+    }
 
     /// <summary>
     /// GitHub #91: an open finding posted this round that does not block approval because it is below
     /// <c>Review:Policy:Approval</c>: advice the bot approves over.
     /// </summary>
-    public static bool IsAdvice(ReviewFinding finding, int round, ReviewPolicySettings policy) =>
-        OpenStatuses.Contains(finding.Status)
-        && AboveBar(finding.Severity, finding.Confidence, finding.BypassesRoundBar, BarFor(policy, round))
-        && !IsBlocking(finding, round, policy);
+    public static bool IsAdvice(ReviewFinding finding, int round, ReviewPolicySettings policy)
+    {
+        var bar = BarFor(policy, round);
+        return OpenStatuses.Contains(finding.Status)
+            && AboveBar(finding.Severity, PlacementScore(bar, finding), finding.BypassesRoundBar, bar)
+            && !IsBlocking(finding, round, policy);
+    }
 
-    private static bool AboveApprovalBar(ReviewFinding finding, ReviewPolicySettings policy)
+    private static bool AboveApprovalBar(ReviewFinding finding, double score, ReviewPolicySettings policy)
     {
         if (policy.Approval is not { } approval)
             return true;
         var severityOk = approval.BlockAtLeast is not { } raw
             || !Enum.TryParse<ReviewSeverity>(raw, ignoreCase: true, out var least)
             || finding.Severity >= least;
-        return severityOk && finding.Confidence >= (approval.BlockMinConfidence ?? 0);
+        return severityOk && score >= (approval.BlockMinConfidence ?? 0);
     }
 
     /// <summary>

@@ -358,7 +358,22 @@ public sealed class ReviewFinding
     public ReviewSeverity Severity { get; set; }
     public List<string> Flags { get; set; } = [];
     public bool BypassesRoundBar { get; set; }
+
+    /// <summary>The reviewer's own confidence.</summary>
     public double Confidence { get; set; }
+
+    /// <summary>GitHub #155: the verifier's facts score (GitHub #108); null when the verifier did not score the finding.</summary>
+    public double? VerifierFacts { get; set; }
+
+    /// <summary>
+    /// GitHub #155: which score the posting bar compared, <c>reviewer</c> or <c>facts</c> (the round row's <c>PlacementScore</c>);
+    /// null for a finding placed before it was recorded.
+    /// </summary>
+    public string? PlacedBy { get; set; }
+
+    /// <summary>GitHub #155: where publish placed the finding: <c>inline</c>, <c>summary</c> or <c>below-bar</c>; null before it was recorded.</summary>
+    public string? Placement { get; set; }
+
     public string FilePath { get; set; } = "";
     public int? LineStart { get; set; }
     public int? LineEnd { get; set; }

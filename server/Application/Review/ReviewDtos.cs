@@ -277,6 +277,15 @@ public sealed record ReviewFindingDto(
     IReadOnlyList<FindingEventDto> Events)
 {
     public Execution.ReviewVerification? Verification { get; init; }
+
+    /// <summary>GitHub #155: the verifier's facts score as stored on the finding; null when the verifier did not score it.</summary>
+    public double? VerifierFacts { get; init; }
+
+    /// <summary>GitHub #155: which score the posting bar compared, <c>reviewer</c> or <c>facts</c>; null before it was recorded.</summary>
+    public string? PlacedBy { get; init; }
+
+    /// <summary>GitHub #155: <c>inline</c>, <c>summary</c> or <c>below-bar</c>; null before it was recorded.</summary>
+    public string? Placement { get; init; }
 }
 
 /// <summary>

@@ -709,4 +709,25 @@ public sealed class ReviewRoundBarSettings
     public int? MaxNits { get; set; }
 
     public bool NitsInline { get; set; } = true;
+
+    /// <summary>
+    /// GitHub #155: which score <see cref="MinConfidence"/> is compared with: <c>reviewer</c> (the default, the reviewer's own
+    /// confidence), <c>facts</c> (the verifier's facts score; a finding it did not score is below the bar), <c>max</c> (the higher
+    /// of the two) or <c>factsWhenVerified</c> (facts when the verifier scored the finding, else the reviewer's).
+    /// </summary>
+    public string PlacementScore { get; set; } = ReviewPlacementScore.Reviewer;
+}
+
+/// <summary>GitHub #155: the values of <see cref="ReviewRoundBarSettings.PlacementScore"/> and the score names a finding records.</summary>
+public static class ReviewPlacementScore
+{
+    public const string Reviewer = "reviewer";
+    public const string Facts = "facts";
+    public const string Max = "max";
+    public const string FactsWhenVerified = "factsWhenVerified";
+
+    public static readonly IReadOnlyList<string> All = [Reviewer, Facts, Max, FactsWhenVerified];
+
+    /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
+    public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
 }

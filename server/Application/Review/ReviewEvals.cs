@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -67,6 +68,12 @@ public sealed class ReviewEvalFindingExpectation
     /// <summary>Must it be posted (inline or in the summary), not only found? Default true.</summary>
     public bool Posted { get; set; } = true;
 
+    /// <summary>
+    /// GitHub #155: where publish should place it: <c>inline</c>, <c>summary</c>, <c>posted</c> (either) or <c>below-bar</c>.
+    /// Set, the finding is matched whether or not it was posted and a separate check scores the placement decision.
+    /// </summary>
+    public string? Placement { get; set; }
+
     public override string ToString() =>
         $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}{(Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")}";
 }
@@ -79,7 +86,25 @@ public sealed class ReviewEvalVerifyExpectation
 }
 
 /// <summary>What the scorer reads of one finding.</summary>
-public sealed record ReviewEvalFinding(string Key, string File, int Line, ReviewSeverity Severity, string Title, string Body, bool Posted);
+public sealed record ReviewEvalFinding(string Key, string File, int Line, ReviewSeverity Severity, string Title, string Body, bool Posted)
+{
+    /// <summary>GitHub #155: publish's placement (<c>inline</c>, <c>summary</c>, <c>below-bar</c>); null before it was recorded.</summary>
+    public string? Placement { get; init; }
+
+    /// <summary>GitHub #155: which score decided the placement, <c>reviewer</c> or <c>facts</c>.</summary>
+    public string? PlacedBy { get; init; }
+
+    /// <summary>GitHub #155: the reviewer's confidence and the verifier's facts score, for the placement check's detail.</summary>
+    public double? Confidence { get; init; }
+
+    public double? Facts { get; init; }
+}
+
+/// <summary>
+/// GitHub #155: a case's placement decisions against its <c>placement</c> expectations: how many were stated, how many were
+/// right, and how many of the matched findings the verifier's facts score placed.
+/// </summary>
+public sealed record ReviewEvalPlacement(int Expected, int Correct, int ByFacts);
 
 /// <summary>What the scorer reads of one run.</summary>
 public sealed record ReviewEvalRunState(
@@ -118,6 +143,9 @@ public sealed record ReviewEvalCaseScore(
     /// cost, chain fallback); null when the run recorded none (older runs, or no reviewers yet).
     /// </summary>
     public IReadOnlyList<Execution.ReviewGroupRecord>? Groups { get; init; }
+
+    /// <summary>GitHub #155: the case's placement decisions scored against its expectations; null when it states none.</summary>
+    public ReviewEvalPlacement? Placement { get; init; }
 }
 
 public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
@@ -146,6 +174,12 @@ public sealed record ReviewEvalScore(
     /// null when no case recorded its groups.
     /// </summary>
     public double? ReviewersPerCase { get; init; }
+
+    /// <summary>GitHub #155: placement decisions across the cases that state any; null when none does.</summary>
+    public ReviewEvalPlacement? Placement { get; init; }
+
+    /// <summary>GitHub #155: the share of stated placements the run got right; null when no case states one.</summary>
+    public double? PlacementAccuracy => Placement is { Expected: > 0 } p ? Math.Round((double)p.Correct / p.Expected, 4) : null;
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -202,6 +236,12 @@ public static partial class ReviewEvals
         {
             for (var i = 0; i < list.Count; i++)
             {
+                // GitHub #155: an unknown placement would never match, and mustNotPost scores no placement, so either is refused.
+                if (list[i].Placement is { } placement && (name != "mustFind" || !ReviewPlacementNames.Expectable.Contains(placement, StringComparer.Ordinal)))
+                    throw new ArgumentException(name != "mustFind"
+                            ? $"Case '{suite}/{c.Name}': placement is a mustFind expectation; mustNotPost already means not posted."
+                            : $"Case '{suite}/{c.Name}': placement '{placement}' is not one of {string.Join(", ", ReviewPlacementNames.Expectable)}.",
+                        $"{c.Name}.expect.{name}[{i}].placement");
                 if (list[i].MinSeverity is not { } raw || IsSeverity(raw))
                     continue;
                 throw new ArgumentException(
@@ -291,6 +331,7 @@ public static partial class ReviewEvals
 
         var matched = new HashSet<string>(StringComparer.Ordinal);
         var found = 0;
+        var (placementExpected, placementCorrect, placementByFacts) = (0, 0, 0);
         foreach (var expected in @case.Expect.MustFind)
         {
             var hit = FindExpected(expected, run);
@@ -302,6 +343,15 @@ public static partial class ReviewEvals
 
             checks.Add(new($"must find {expected}", hit is not null,
                 hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}"));
+            if (expected.Placement is not { } placement)
+                continue;
+
+            // GitHub #155: the placement decision, with the scores that made it.
+            var placed = hit is not null && ReviewPlacementNames.Satisfies(hit.Placement, placement);
+            placementExpected++;
+            placementCorrect += placed ? 1 : 0;
+            placementByFacts += hit?.PlacedBy == ReviewPlacementScore.Facts ? 1 : 0;
+            checks.Add(new($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit)));
         }
 
         foreach (var forbidden in @case.Expect.MustNotPost)
@@ -337,12 +387,29 @@ public static partial class ReviewEvals
 
         var recall = @case.Expect.MustFind.Count == 0 ? (double?)null : (double)found / @case.Expect.MustFind.Count;
         var noise = posted.Count(f => !matched.Contains(f.Key));
-        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd) { SavedUsd = run.SavedUsd, PackMode = run.PackMode };
+        return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd)
+        {
+            SavedUsd = run.SavedUsd, PackMode = run.PackMode,
+            Placement = placementExpected == 0 ? null : new(placementExpected, placementCorrect, placementByFacts),
+        };
+    }
+
+    /// <summary>GitHub #155: <c>F3 inline by facts (facts 0.86, reviewer 0.40)</c>; a finding placed before it was recorded says so.</summary>
+    private static string PlacementDetail(ReviewEvalFinding hit)
+    {
+        var scores = string.Join(", ", new[]
+        {
+            hit.Facts is { } facts ? $"facts {facts:0.00}" : null,
+            hit.Confidence is { } reviewer ? $"reviewer {reviewer:0.00}" : null,
+        }.OfType<string>());
+        return $"{hit.Key} {hit.Placement ?? "placement not recorded"}" + (hit.PlacedBy is { } by ? $" by {by}" : "")
+            + (scores.Length > 0 ? $" ({scores})" : "");
     }
 
     public static ReviewEvalScore Summarise(string evalId, string suite, IReadOnlyList<ReviewEvalCaseScore> cases)
     {
         var recalls = cases.Where(c => c.Recall is not null).Select(c => c.Recall!.Value).ToList();
+        var placements = cases.Select(c => c.Placement).OfType<ReviewEvalPlacement>().ToList();
         return new(evalId, suite, cases,
             cases.Count(c => c.Passed),
             cases.Count(c => c.State is "scored" or "missing" && !c.Passed),
@@ -352,6 +419,8 @@ public static partial class ReviewEvals
             cases.Sum(c => c.CostUsd))
         {
             SavedUsd = cases.Sum(c => c.SavedUsd),
+            Placement = placements.Count == 0 ? null
+                : new(placements.Sum(p => p.Expected), placements.Sum(p => p.Correct), placements.Sum(p => p.ByFacts)),
         };
     }
 
@@ -373,8 +442,9 @@ public static partial class ReviewEvals
         return diffs;
     }
 
+    /// <summary>The finding an expectation finds; with a <c>placement</c> (GitHub #155) a finding left below the bar counts, and the placement check scores it.</summary>
     internal static ReviewEvalFinding? FindExpected(ReviewEvalFindingExpectation expected, ReviewEvalRunState run) =>
-        run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || f.Posted));
+        run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || expected.Placement is not null || f.Posted));
 
     private static bool Matches(ReviewEvalFindingExpectation expected, ReviewEvalFinding finding)
     {

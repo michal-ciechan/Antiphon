@@ -1381,7 +1381,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | Key | Default | Meaning |
 |---|---|---|
 | `HumanGateAfterBotOnlyRounds` | 3 | Bot-only rounds before `human-review` opens |
-| `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. | What each round posts |
+| `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`, `PlacementScore`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. `PlacementScore` `reviewer` in every row. | What each round posts. `PlacementScore` (GitHub #155) is the score `MinConfidence` is compared with: `reviewer` (the reviewer's own confidence), `facts` (the verifier's facts score; a finding it did not score is below the bar), `max` (the higher of the two) or `factsWhenVerified` (facts when the verifier scored the finding, else the reviewer's). The same score decides whether an open finding blocks the round and the `Approval` bar's `BlockMinConfidence`. Each finding records its facts score, which score decided (`placedBy`) and where it went (`placement`: inline, summary or below-bar); the run page shows both scores and marks the deciding one. Any other value stops startup naming the key. |
 | `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and are posted every round |
 | `HumanRequiredCategories` | migration, auth, security, public-api, infra, session-runtime | A change in one of these needs a person to approve |
 | `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person |
@@ -2530,6 +2530,7 @@ expect:
       phrases: [aborts]      # every phrase in the title or body
       minSeverity: major     # nit, minor, major or blocker; anything else refuses the suite (422 naming the field)
       posted: true           # default true; false accepts a below-bar or dropped finding
+      placement: inline      # optional (GitHub #155): inline, summary, posted (either) or below-bar; scored as its own check
   mustNotPost:               # known false positives
     - file: src/Sync.cs
       phrases: [naming]
@@ -2552,6 +2553,11 @@ expect:
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
   baseline, fail now) and those that improved.
+- A `mustFind` with `placement` (GitHub #155) matches the finding whether or not it was posted, and adds a
+  `place <expectation> <placement>` check on publish's placement decision. The check's detail names the score that decided it
+  and both scores (`F1 below-bar by reviewer (facts 0.86, reviewer 0.40)`). Each case's `placement` and the eval's `placement`
+  and `placementAccuracy` count the stated placements, the correct ones, and how many the verifier's facts score placed. Any
+  other `placement` value, or one on a `mustNotPost`, refuses the suite.
 - `GET /api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` (GitHub #130) compares each case's run with the
   baseline eval's run node by node, aligned by (iteration, node id, item key): outcome, status, model, provider, tokens,
   cost and duration, with deltas, plus the nodes that ran in only one of them. The web page

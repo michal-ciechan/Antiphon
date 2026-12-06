@@ -66,7 +66,8 @@ internal static class ReviewPromptContext
         foreach (var candidate in candidates.Where(c => kept.Contains(c.Cid)))
         {
             var bypass = ReviewRoundsPolicy.IsBypass(candidate.Flags ?? [], policy);
-            if (ReviewRoundsPolicy.Place(candidate.Severity, candidate.Confidence, bypass, candidate.InDiff, bar, ref nits) != ReviewPlacement.BelowBar)
+            var (score, _) = ReviewRoundsPolicy.PlacementScore(bar, candidate.Confidence, verify?.Assessments?.GetValueOrDefault(candidate.Cid)?.Facts);
+            if (ReviewRoundsPolicy.Place(candidate.Severity, score, bypass, candidate.InDiff, bar, ref nits) != ReviewPlacement.BelowBar)
                 records.Add(new { candidate.Severity, Path = candidate.File, candidate.Title });
         }
         return ReviewPromptInputs.RenderBody(records, MaxFindingChars);

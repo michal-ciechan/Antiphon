@@ -1,7 +1,7 @@
 import { Alert, Anchor, Box, Button, Code, Collapse, Divider, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useState } from 'react'
 import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, TbRefresh } from 'react-icons/tb'
-import { VerificationDetails } from './VerificationDetails'
+import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { DiffHunk } from '../../components/DiffHunk'
@@ -109,11 +109,7 @@ export function FindingDetail({
         <Group gap={6} wrap="wrap">
           <SeverityBadge severity={f.severity} />
           <FlagBadges flags={f.flags} bypassesRoundBar={f.bypassesRoundBar} />
-          <Tooltip label="Reviewer confidence; the posting bar compares it with the round's minimum">
-            <Text size="xs" ff="monospace" c="gray.4">
-              p {f.confidence.toFixed(2)}
-            </Text>
-          </Tooltip>
+          <PlacementScores finding={f} />
           <Text size="xs" c="dimmed">
             · raised in R{f.roundRaised}
           </Text>

@@ -29,6 +29,7 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
         </Badge>
         <Text size="xs" c="dimmed">
           recall {pct(score.recall)} · noise {score.noise} · {fmtCost(score.costUsd)}
+          {score.placement ? ` · placed ${score.placement.correct}/${score.placement.expected} right` : ''}
         </Text>
       </Group>
       {score.checks
@@ -129,6 +130,9 @@ export function ReviewEvalPage() {
               {data.suite}: {data.passed} passed · {data.failed} failed · {data.pending} pending · recall {pct(data.recall)} · noise{' '}
               {data.noise} · {fmtCost(data.costUsd)}
               {data.reviewersPerCase != null ? ` · ${data.reviewersPerCase.toFixed(1)} reviewers per case` : ''}
+              {data.placement
+                ? ` · placement ${pct(data.placementAccuracy ?? null)} (${data.placement.correct}/${data.placement.expected}, ${data.placement.byFacts} by facts)`
+                : ''}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (

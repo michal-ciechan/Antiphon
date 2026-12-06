@@ -879,6 +879,9 @@ public static class ReviewReviewSteps
             if (verification?.Assessments?.GetValueOrDefault(candidate.Cid) is not { } assessment)
                 continue;
             verificationByFinding[finding.Key] = assessment;
+            // GitHub #155: the facts score is kept on the finding, so a later round's bar and the blocking rule can compare it.
+            if (!finding.Posted && assessment.Facts is { } facts)
+                finding.VerifierFacts = facts;
             if (VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy) == "summary-only")
                 verifierSummaryOnly.Add(finding.Key);
         }
@@ -892,7 +895,10 @@ public static class ReviewReviewSteps
             // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
             var placeInline = candidate.InDiff && !(candidate.Group == ReviewSarif.Group
                 && string.Equals(policy.Sarif?.Placement, "summary", StringComparison.OrdinalIgnoreCase));
-            switch (ReviewRoundsPolicy.Place(finding.Severity, finding.Confidence, finding.BypassesRoundBar, placeInline, bar, ref nits))
+            // GitHub #155: the round row says which score the bar compares (the reviewer's by default, or the verifier's facts).
+            var (score, by) = ReviewRoundsPolicy.PlacementScore(bar, finding.Confidence, finding.VerifierFacts);
+            finding.PlacedBy = by;
+            switch (ReviewRoundsPolicy.Place(finding.Severity, score, finding.BypassesRoundBar, placeInline, bar, ref nits))
             {
                 case ReviewPlacement.Inline:
                     if (verifierSummaryOnly.Contains(finding.Key))
@@ -944,6 +950,14 @@ public static class ReviewReviewSteps
                 inline.Add((finding, candidate));
             }
         }
+
+        // GitHub #155: the placement decision is kept on each finding (a proxy thread counts as inline), for the run page and evals.
+        foreach (var (finding, _) in inline)
+            finding.Placement = ReviewPlacementNames.Inline;
+        foreach (var finding in summaryOnly)
+            finding.Placement = ReviewPlacementNames.Summary;
+        foreach (var finding in belowBar)
+            finding.Placement = ReviewPlacementNames.BelowBar;
 
         // GitHub #115: a round whose fix check closed, outdated or partly fixed a finding posts its summary even with no new finding,
         // so a summary-only finding with no thread still gets its verdict on the PR.
@@ -1029,6 +1043,10 @@ public static class ReviewReviewSteps
 
         var where = emptySkipped ? "not posted (empty summary)" : canPost ? "posted" : "kept in Antiphon (the code host takes no reviews)";
         var summary = $"{created.Count} findings: {inline.Count} inline, {summaryOnly.Count} in the summary, {belowBar.Count} below round {run.Round}'s bar; {where}";
+        // GitHub #155: say when the round's bar compared the verifier's facts score instead of the reviewer's confidence.
+        var byFacts = inline.Select(i => i.Finding).Concat(summaryOnly).Concat(belowBar).Count(f => f.PlacedBy == ReviewPlacementScore.Facts);
+        if (byFacts > 0)
+            summary += $"; {byFacts} placed by the verifier's facts score ({bar.PlacementScore})";
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);

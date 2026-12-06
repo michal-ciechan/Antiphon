@@ -529,8 +529,19 @@ export interface ReviewVerification {
   worthReason: string | null
 }
 
+/** GitHub #155: which score the round's posting bar compared. */
+export type ReviewPlacedBy = 'reviewer' | 'facts'
+
+/** GitHub #155: where publish placed a finding. */
+export type ReviewPlacement = 'inline' | 'summary' | 'below-bar'
+
 export interface ReviewFindingDto {
   verification?: ReviewVerification | null
+  /** GitHub #155: the verifier's facts score as stored on the finding */
+  verifierFacts?: number | null
+  /** GitHub #155: which score decided placement; absent for findings placed before it was recorded */
+  placedBy?: ReviewPlacedBy | null
+  placement?: ReviewPlacement | null
   id: string
   runId: string
   /** F1 */

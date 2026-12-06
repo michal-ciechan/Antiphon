@@ -27,7 +27,11 @@ internal static class ReviewEvalArtifactReplay
     internal static ReviewEvalRunState Project(ReviewRun run, IEnumerable<ReviewFinding> findings,
         IReadOnlyList<string> selected, IEnumerable<VerifyDecision> decisions, decimal saved, ReviewPackContextMode? packMode = null) =>
         new(run.Id, run.Status, run.Categories, selected,
-            findings.Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)).ToList(),
+            findings.Select(f => new ReviewEvalFinding(f.Key, f.FilePath, f.LineStart ?? 0, f.Severity, f.Title, f.Body ?? "", f.Posted)
+            {
+                // GitHub #155: the placement decision and the scores behind it, for placement expectations.
+                Placement = f.Placement, PlacedBy = f.PlacedBy, Confidence = f.Confidence, Facts = f.VerifierFacts,
+            }).ToList(),
             run.CostUsd, saved) { VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString() };
 
     internal static ReviewPackContextMode? PackMode(IEnumerable<ReviewNodeExecution> executions) =>
