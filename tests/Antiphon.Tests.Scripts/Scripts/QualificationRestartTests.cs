@@ -223,7 +223,9 @@ public sealed class QualificationRestartTests
         {
             LogRoot = writer.LogRoot, Suite = "antiphon", RunId = context.InvocationId, Attempt = context.Attempt,
             SourceDigest = context.Sha, DiscoveryNodes = nodes.ToArray(), Groups = groups.ToArray(),
-        }, scope);
+        }, scenario is "timing-only" or "conflicting-timing-key"
+            ? new TestPhasePublicationScope { QualificationTimingRoot = writer.LogRoot }
+            : scope);
         File.WriteAllText(writer.LogPath("owner.json"), new JsonObject
         {
             ["runId"] = context.InvocationId, ["candidateId"] = "rc-fixture", ["sha"] = world.A, ["startedAt"] = started.ToString("o"),
@@ -276,7 +278,11 @@ public sealed class QualificationRestartTests
             File.Move(writer.LogPath("antiphon-g-other.timing.json"), writer.LogPath("antiphon-g-target.timing.json"), overwrite: true);
             File.Delete(writer.LogPath("antiphon-g-other.trx"));
         }
-        if (scenario == "later-pass") Run(targetChunk);
+        if (scenario == "later-pass")
+        {
+            Run(targetChunk);
+            CloseSummary();
+        }
 
         var plan = world.Plan(writer.LogRoot, world.A, world.B, world.Impacted(), compiled: true);
         plan.Code.ShouldBe(0, plan.Err);
