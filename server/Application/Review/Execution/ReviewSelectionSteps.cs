@@ -43,6 +43,9 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
 
     public IReadOnlyList<string> InstructionLayers { get; init; } = [];
     public ReviewPackContextMode Mode { get; init; }
+
+    /// <summary>GitHub #161: per file class, how many changed files the shared diff holds in full, as hunk headers, or summarised.</summary>
+    public IReadOnlyList<ReviewPackDiffClass> DiffClasses { get; init; } = [];
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -209,6 +212,7 @@ public static class ReviewSelectionSteps
         DeltaScope? scope = null;
         List<ReviewPackLedgerEntry> ledger = [];
         List<ReviewPromptSpan> spans = [];
+        ReviewPackDiff? packDiff = null;
         if (prefix is null)
         {
             scope = await walk.ScopeAsync(ct);
@@ -217,7 +221,10 @@ public static class ReviewSelectionSteps
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
             IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, ct);
-            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck);
+            // GitHub #161: the shared prefix ranks by relevance to every group's checks, so it stays byte-identical across groups.
+            var selected = groups.SelectMany(g => g.CheckIds).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
+            (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected);
         }
         else
         {
@@ -259,7 +266,7 @@ public static class ReviewSelectionSteps
         foreach (var group in groups)
         {
             var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
-                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct);
+                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff);
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -282,7 +289,10 @@ public static class ReviewSelectionSteps
         execution.InputsHash = prefixHash;
         var summary = refs.Count == 0
             ? "No reviewer groups: no packs"
-            : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
+            : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} left out";
+        // GitHub #161: which file classes the shared diff holds, for example "3 of 3 production files, 0 of 218 snapshot/fixture files (summarised)".
+        if (packDiff is { Classes.Count: > 0 })
+            summary += $"\nDiff: {packDiff.DescribeByClass()}";
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
@@ -292,14 +302,15 @@ public static class ReviewSelectionSteps
             InstructionsHash = instructions.Hash,
             InstructionLayers = instructions.Layers,
             Mode = mode,
+            DiffClasses = packDiff?.Classes ?? [],
         });
     }
 
     internal static async Task<(string Content, PackRef Ref)> ComposePackAsync(ReviewWalk walk, ReviewGroup group,
         IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
-        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct)
+        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null)
     {
-        var suffix = Suffix(group, checks);
+        var suffix = Suffix(group, checks, packDiff);
         var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
         var checkPrefix = prefix + evidence?.Text;
         var content = checkPrefix + suffix + instructions;
@@ -401,12 +412,77 @@ public static class ReviewSelectionSteps
         Languages.TryGetValue(Path.GetExtension(path), out var language)
         && check.Triggers.Languages.Contains(language, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The most left-out files a group's suffix names.</summary>
+    internal const int MaxLeftOutForGroup = 10;
+
+    /// <summary>
+    /// GitHub #161: a cheap relevance proxy for ranking pack diff files within a class, from the checks' own triggers (the same
+    /// signals select matched on): per check, 2 when a trigger glob matches the path, 2 when a trigger symbol is in the file's diff,
+    /// 1 when the file's language is a trigger language. #107's unit scoring needs the head files and a model, too costly for the
+    /// shared prefix; per-check packs (<c>UnitsPerCheck</c>) already rank with it. Null without checks: rank by size alone.
+    /// </summary>
+    internal static Func<string, string, double>? Relevance(IReadOnlyCollection<ReviewCheck> checks)
+    {
+        if (checks.Count == 0)
+            return null;
+        var scored = checks.Select(check =>
+        {
+            Matcher? globs = null;
+            if (check.Triggers.Globs.Count > 0)
+            {
+                globs = new Matcher(StringComparison.OrdinalIgnoreCase);
+                globs.AddIncludePatterns(check.Triggers.Globs);
+            }
+
+            return (Check: check, Globs: globs);
+        }).ToArray();
+        return (path, diff) =>
+        {
+            var score = 0.0;
+            foreach (var (check, globs) in scored)
+            {
+                if (globs?.Match(path).HasMatches == true)
+                    score += 2;
+                if (check.Triggers.Symbols.Any(symbol => symbol.Length > 0 && diff.Contains(symbol, StringComparison.Ordinal)))
+                    score += 2;
+                if (MatchesLanguage(check, path))
+                    score += 1;
+            }
+
+            return score;
+        };
+    }
+
+    /// <summary>
+    /// GitHub #161: the files over the shared diff budget (not summarised) this group's checks point at, production first, then
+    /// the rest by class; within a class, most relevant to the group's checks first.
+    /// </summary>
+    internal static IReadOnlyList<ReviewPackDiffFile> LeftOutFor(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks,
+        ReviewPackDiff? packDiff)
+    {
+        if (packDiff is null || !packDiff.LeftOut.Any())
+            return [];
+        var relevance = Relevance(group.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList());
+        if (relevance is null)
+            return [];
+        return packDiff.LeftOut
+            .Select(file => (File: file, Score: relevance(file.Path, packDiff.Sections.GetValueOrDefault(file.Path) ?? "")))
+            .Where(f => f.Score > 0)
+            .OrderBy(f => ReviewFileClassifier.Rank(f.File.Class)).ThenByDescending(f => f.Score)
+            .Select(f => f.File).Take(MaxLeftOutForGroup).ToList();
+    }
+
     private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) =>
         new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
 
-    private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
-        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
-        List<ReviewPromptSpan> spans, bool includeDiff)
+    /// <summary>
+    /// The shared pack prefix and its ledger. GitHub #161: the <c>## Diff</c> section is <see cref="ReviewPackDiff"/>: ranked by
+    /// file class and by relevance to <paramref name="selected"/> (every group's checks, so the prefix is the same for every group),
+    /// with snapshots, fixtures and generated files as counts when the diff does not fit.
+    /// </summary>
+    internal static (string Prefix, List<ReviewPackLedgerEntry> Ledger, ReviewPackDiff? Diff) Prefix(ReviewWalk walk, DeltaScope scope,
+        string? diff, IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
+        List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null)
     {
         var run = walk.Run;
         var subject = run.Subject;
@@ -479,28 +555,29 @@ public static class ReviewSelectionSteps
                 + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
 
         if (!includeDiff)
-            return (text.AppendLine().ToString(), ledger);
+            return (text.AppendLine().ToString(), ledger, null);
 
         text.AppendLine().AppendLine("## Changed files");
         foreach (var file in scope.Files)
             text.AppendLine(ReviewIntake.FileLine(file));
 
-        var sections = ReviewDiffAnchors.Sections(diff);
         var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
-        var used = 0;
         text.AppendLine().AppendLine("## Diff");
         if (diff is null)
             text.AppendLine("(the code host will not render this diff; review from the file list)");
-        foreach (var file in scope.Files)
+        // GitHub #161: ranked and summarised by file class, as the decision window is (#138), not first fit in path order.
+        var packDiff = ReviewPackDiff.Build(scope.Files.Select(f => f.Path).ToList(), ReviewDiffAnchors.Sections(diff), budget,
+            walk.Services.GetService<ReviewFileClassifier>(), Relevance(selected ?? []));
+        foreach (var part in packDiff.Parts)
         {
-            var section = sections.GetValueOrDefault(file.Path) ?? "";
-            var fits = section.Length > 0 && used + section.Length <= budget;
-            if (fits)
-            {
-                AppendSource("diff", section);
-                used += section.Length;
-            }
+            if (part.Source is { } source)
+                AppendSource(source, part.Text);
+            else
+                text.Append(part.Text);
+        }
 
+        foreach (var file in packDiff.Files)
+        {
             ledger.Add(new ReviewPackLedgerEntry
             {
                 Id = Guid.NewGuid(),
@@ -508,10 +585,10 @@ public static class ReviewSelectionSteps
                 Iteration = walk.Iteration.Iteration,
                 Path = file.Path.Length <= 1000 ? file.Path : file.Path[..1000],
                 Source = "diff",
-                Reason = section.Length == 0 ? "changed, no diff text" : fits ? "changed in this scope" : "changed; over the diff budget",
+                Reason = file.Reason,
                 Score = 1.0,
-                Tokens = section.Length / 4,
-                Included = fits,
+                Tokens = file.Chars / 4,
+                Included = file.State == ReviewPackDiffState.Full,
             });
         }
 
@@ -527,7 +604,7 @@ public static class ReviewSelectionSteps
             }
         }
 
-        return (text.ToString(), ledger);
+        return (text.ToString(), ledger, packDiff);
 
         void AppendSource(string source, string value)
         {
@@ -578,7 +655,7 @@ public static class ReviewSelectionSteps
         return files;
     }
 
-    private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks)
+    private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null)
     {
         var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(Header(group))
             .AppendLine(")");
@@ -590,6 +667,17 @@ public static class ReviewSelectionSteps
                 .AppendLine(check.Title);
             foreach (var section in check.ModelSections.Where(s => s.Name != "Selector"))
                 text.Append("### ").AppendLine(section.Name).AppendLine(section.Body);
+        }
+
+        // GitHub #161: the shared diff is ranked for every group at once; the suffix, already per group, names the files left out
+        // of it that this group's checks point at, most relevant first, so the reviewer knows what to open.
+        var relevant = LeftOutFor(group, checks, packDiff);
+        if (relevant.Count > 0)
+        {
+            text.AppendLine().AppendLine("## Left out of the diff, relevant to these checks (open them to review)");
+            foreach (var file in relevant)
+                text.Append("- ").Append(file.Path).Append(" (").Append(ReviewFileClassifier.Label(file.Class))
+                    .AppendLine(file.State == ReviewPackDiffState.Headers ? ", hunk headers only)" : ")");
         }
 
         text.AppendLine().AppendLine("# Output contract")

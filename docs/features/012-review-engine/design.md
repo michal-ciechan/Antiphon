@@ -647,6 +647,22 @@ Related-file sources each write a ledger row
 
 Files are included in score order until the budget is spent.
 
+#### 4.6.1 The pack diff (GitHub #161)
+
+The shared prefix's `## Diff` holds at most `PackDiffTokenBudget` tokens. When the whole diff fits, it is shown in
+changed-file order, as before. When it does not, it is ranked like the diff window (4.3.1, the shared
+`ReviewDiffRanking`): production code first, then tests, then config and docs. Within a class, files are ranked by
+relevance to the run's selected checks (every group's, so the prefix stays byte-identical across groups for prompt
+caching): per check, 2 when a trigger glob matches the path, 2 when a trigger symbol is in the file's diff, 1 for a
+trigger language. #107's unit scoring needs head files and a model, so the shared prefix does not use it; per-check
+packs (`UnitsPerCheck`) already do. Then the larger change, then git's order. Snapshots, fixtures and generated files are
+one count line per class ("218 snapshot/fixture files changed, +218 -0 lines; summarised, not shown; see the changed files
+list"), unless no other class changed. A production file that does not fit is shown as a line of counts and its first 12
+hunk headers, from a quarter of the budget held for them; other classes get hunk headers when room is left, and the rest
+are named on one line. Each group's suffix, already per group, lists the left-out files its own checks point at. The pack
+ledger reason names each file's class and what happened to it, and the packs node summary says it per class: "Diff: 3 of
+3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)".
+
 ### 4.7 Reviewers
 
 - Read-only agent sessions on runner seats, with a checkout at the head SHA from the repo mirror.

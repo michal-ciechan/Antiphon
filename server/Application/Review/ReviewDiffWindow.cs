@@ -114,22 +114,17 @@ public static class ReviewDiffWindow
             return diff.Length <= budget ? new DiffWindow(diff, 1, [], []) : new DiffWindow(diff[..budget], 1, ["(diff)"], []);
 
         classifier ??= ReviewFileClassifier.Default;
-        var files = sections.Select((s, index) =>
-        {
-            var kind = classifier.Classify(s.Key);
-            var (added, removed) = ChangedLines(s.Value);
-            return new WindowFile(s.Key, s.Value, kind, ReviewFileClassifier.Rank(kind), added, removed, index);
-        }).ToList();
+        // GitHub #161: the ranking is shared with the reviewer pack diff (ReviewDiffRanking).
+        var files = ReviewDiffRanking.Classify(sections, classifier);
 
-        var summarised = new List<WindowFile>();
-        if (summarise && diff.Length > budget && files.Any(f => !classifier.IsSummarised(f.Class)))
+        var summarised = new List<RankedDiffFile>();
+        if (summarise && ReviewDiffRanking.Summarises(classifier, files, diff.Length <= budget))
         {
             summarised = files.Where(f => classifier.IsSummarised(f.Class)).ToList();
             files = files.Where(f => !classifier.IsSummarised(f.Class)).ToList();
         }
 
-        var ordered = files.OrderBy(f => f.Rank).ThenByDescending(f => f.Added + f.Removed)
-            .ThenBy(f => f.Index).ToList();
+        var ordered = ReviewDiffRanking.Order(files);
         var share = Math.Max(MinShare, budget / Math.Max(1, ordered.Count));
         var given = new int[ordered.Count];
         var left = budget;
@@ -183,12 +178,9 @@ public static class ReviewDiffWindow
         var classes = counts.Select(c => new DiffWindowClass(c.Key, c.Value.Files, c.Value.Full, c.Value.Partial, c.Value.Cut, false)).ToList();
         foreach (var group in summarised.GroupBy(f => f.Class).OrderBy(g => g.Key))
         {
-            var count = group.Count();
-            text.Append("... (").Append(count.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(ReviewFileClassifier.Label(group.Key))
-                .Append(' ').Append(DiffWindowClass.Noun(count)).Append(" changed, +")
-                .Append(group.Sum(f => (long)f.Added).ToString(CultureInfo.InvariantCulture)).Append(" -")
-                .Append(group.Sum(f => (long)f.Removed).ToString(CultureInfo.InvariantCulture)).Append(" lines; summarised, not shown)\n");
-            classes.Add(new DiffWindowClass(group.Key, count, 0, 0, 0, true));
+            var members = group.ToList();
+            text.Append(ReviewDiffRanking.SummaryLine(group.Key, members));
+            classes.Add(new DiffWindowClass(group.Key, members.Count, 0, 0, 0, true));
         }
 
         return new DiffWindow(text.ToString(), ordered.Count + summarised.Count, partial, cut)
@@ -217,6 +209,4 @@ public static class ReviewDiffWindow
 
         return (added, removed);
     }
-
-    private sealed record WindowFile(string Path, string Text, ReviewFileClass Class, int Rank, int Added, int Removed, int Index);
 }
