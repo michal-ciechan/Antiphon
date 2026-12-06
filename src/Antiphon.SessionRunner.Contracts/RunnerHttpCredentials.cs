@@ -30,7 +30,8 @@ public static class RunnerHttpCredentials
     public static bool IsLocalAbsolutePath(string? path) =>
         !string.IsNullOrWhiteSpace(path) && !path.Contains('\0') && Path.IsPathFullyQualified(path)
         && !path.StartsWith("//", StringComparison.Ordinal)
-        && (!OperatingSystem.IsWindows() || (char.IsAsciiLetter(path[0]) && path[1] == ':' && !path.AsSpan(2).Contains(':')));
+        && (!OperatingSystem.IsWindows() || (char.IsAsciiLetter(path[0]) && path[1] == ':' && !path.AsSpan(2).Contains(':')
+            && OwnerPrivateCredentialFile.IsFixedWindowsDrive(path)));
 
     public static string? Read(string? path, bool retryWindowsSharingViolations = false)
     {

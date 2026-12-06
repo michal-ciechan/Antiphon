@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -26,6 +27,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 
 namespace Antiphon.Nightly
 {
@@ -112,7 +114,12 @@ namespace Antiphon.Nightly
         private const string RecoverBearer = "Check the grant with capability list, then rotate or revoke it to recover.";
         private const string StoreCollision = "Capability name collides with an installed DPAPI filename.";
 
-        private sealed record Grant(string Id, string Name, string[] Roots, bool Revoked, bool Rotated);
+        private static readonly DateTimeOffset EarliestRevocation = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        private sealed record Grant(string Id, string Name, string[] Roots, DateTimeOffset? CreatedAt, DateTimeOffset? RevokedAt, bool Rotated)
+        {
+            public bool Revoked => RevokedAt.HasValue;
+        }
         private sealed record Reply(JsonElement Payload, string Location);
 
         /// <summary>
@@ -164,25 +171,33 @@ namespace Antiphon.Nightly
                 {
                     var name = options.Name.Trim();
                     if (!CheckDestination(host, files, options.Store, name)) return 1;
+                    var posixRoots = NormalizeSubmittedRoots(options.Roots, posix: true);
+                    var windowsRoots = NormalizeSubmittedRoots(options.Roots, posix: false);
+                    if (posixRoots == null && windowsRoots == null)
+                        return BoardCli.Refuse(host, "Capability issue requires absolute server directory paths.");
                     var body = new JsonObject { ["name"] = name, ["roots"] = new JsonArray(options.Roots.Select(root => (JsonNode)JsonValue.Create(root)).ToArray()) };
                     if (!string.IsNullOrWhiteSpace(options.BoardId)) body["boardId"] = options.BoardId;
                     if (!string.IsNullOrWhiteSpace(options.ProjectId)) body["projectId"] = options.ProjectId;
                     if (!Send(http, options.Api, options.Verb, "POST", Collection, headers, OperatorApi.Json(body), out answer, out failure)) return BoardCli.Refuse(host, failure);
                     var issued = ReadGrant(answer.Payload);
                     if (issued == null || !string.Equals(issued.Name, name, StringComparison.Ordinal)
+                        || !RootsMatch(issued.Roots, posixRoots) && !RootsMatch(issued.Roots, windowsRoots)
                         || !string.Equals(answer.Location, Collection + "/" + issued.Id, StringComparison.Ordinal))
                         return BoardCli.Refuse(host, "Capability issue returned invalid data. " + RecoverBearer);
                     var path = Store(host, files, options.Store, name, StringProperty(answer.Payload, "token"), protect);
                     if (path == null) return 1;
                     host.Out.WriteLine("Issued capability '" + name + "' stored at " + path);
-                    host.Out.WriteLine("Roots: " + string.Join(", ", issued.Roots));
+                    host.Out.WriteLine("Roots: " + string.Join(", ", options.Roots));
                     return 0;
                 }
                 default:
                 {
                     var target = ResolveTarget(options, host, http);
                     if (target == null) return 1;
-                    if (options.Verb == "rotate" && !CheckDestination(host, files, options.Store, target.Name)) return 1;
+                    var rotating = options.Verb == "rotate";
+                    if (rotating && !CheckDestination(host, files, options.Store, target.Name)) return 1;
+                    using var rotation = rotating ? AcquireRotationLock(host, files, options.Store, target.Id) : null;
+                    if (rotating && rotation == null) return 1;
                     var route = Collection + "/" + target.Id + "/" + options.Verb;
                     if (!Send(http, options.Api, options.Verb, "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
                     var result = ReadGrant(answer.Payload);
@@ -192,6 +207,10 @@ namespace Antiphon.Nightly
                             + (options.Verb == "revoke" ? CheckGrant : RecoverBearer));
                     if (options.Verb == "revoke")
                     {
+                        if (result.RevokedAt is not { } revokedAt || revokedAt < EarliestRevocation
+                            || revokedAt < result.CreatedAt || revokedAt < target.CreatedAt
+                            || revokedAt > DateTimeOffset.UtcNow.AddMinutes(5))
+                            return BoardCli.Refuse(host, "The server did not report the grant revoked. " + CheckGrant);
                         host.Out.WriteLine("Revoked capability '" + target.Name + "'");
                         return 0;
                     }
@@ -274,8 +293,9 @@ namespace Antiphon.Nightly
                 if (!Guid.TryParseExact(id, "D", out var guid) || guid == Guid.Empty || !IsGrantName(name)
                     || !row.TryGetProperty("roots", out var roots) || roots.ValueKind != JsonValueKind.Array || roots.GetArrayLength() is < 1 or > 8
                     || !ReadOptionalId(row, "boardId") || !ReadOptionalId(row, "projectId")
-                    || !ReadTimestamp(row, "createdAt", out _) || !ReadTimestamp(row, "lastUsedAt", out _)
-                    || !ReadTimestamp(row, "revokedAt", out var revoked) || !ReadTimestamp(row, "rotatedAt", out var rotated))
+                    || !ReadTimestamp(row, "createdAt", out var created) || !ReadTimestamp(row, "lastUsedAt", out _)
+                    || !ReadTimestamp(row, "revokedAt", out var revoked, requireOffset: true)
+                    || !ReadTimestamp(row, "rotatedAt", out var rotated))
                     return null;
                 var paths = new List<string>(roots.GetArrayLength());
                 foreach (var value in roots.EnumerateArray())
@@ -285,7 +305,7 @@ namespace Antiphon.Nightly
                     if (!IsRootPath(path)) return null;
                     paths.Add(path);
                 }
-                return new Grant(id, name, paths.ToArray(), revoked, rotated);
+                return new Grant(id, name, paths.ToArray(), created, revoked, rotated.HasValue);
             }
             catch (InvalidOperationException)
             {
@@ -293,10 +313,21 @@ namespace Antiphon.Nightly
             }
         }
 
-        private static bool ReadTimestamp(JsonElement row, string name, out bool present)
+        private static bool ReadTimestamp(JsonElement row, string name, out DateTimeOffset? timestamp, bool requireOffset = false)
         {
-            present = row.TryGetProperty(name, out var date) && date.ValueKind != JsonValueKind.Null;
-            return !present || (date.ValueKind == JsonValueKind.String && date.TryGetDateTimeOffset(out _));
+            timestamp = null;
+            if (!row.TryGetProperty(name, out var date) || date.ValueKind == JsonValueKind.Null)
+                return true;
+            if (date.ValueKind != JsonValueKind.String || !date.TryGetDateTimeOffset(out var parsed))
+                return false;
+            if (requireOffset)
+            {
+                var text = date.GetString();
+                if (!text.Contains('T') || !text.EndsWith('Z') && (text.Length < 6 || text[^6] is not ('+' or '-')))
+                    return false;
+            }
+            timestamp = parsed;
+            return true;
         }
 
         private static bool ReadOptionalId(JsonElement row, string name) => !row.TryGetProperty(name, out var id)
@@ -305,6 +336,52 @@ namespace Antiphon.Nightly
         private static bool IsRootPath(string value) => value.Length > 1 && !value.Any(char.IsControl)
             && (value[0] == '/' || value.StartsWith(@"\\", StringComparison.Ordinal)
                 || (value.Length > 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '/' or '\\'));
+
+        private static bool RootsMatch(string[] actual, List<string> expected) =>
+            expected != null && actual.SequenceEqual(expected, StringComparer.Ordinal);
+
+        private static List<string> NormalizeSubmittedRoots(IReadOnlyList<string> roots, bool posix)
+        {
+            var normalized = new List<string>(roots.Count);
+            foreach (var root in roots)
+            {
+                var trimmed = root.Trim();
+                if (!IsRootPath(trimmed)) return null;
+                // The paths belong to the server. A leading // can be Unix or Windows UNC.
+                if (posix ? trimmed[0] != '/' : trimmed[0] == '/' && !trimmed.StartsWith("//", StringComparison.Ordinal))
+                    return null;
+                string full;
+                try
+                {
+                    full = posix ? NormalizePosixRoot(trimmed) : Path.GetFullPath(trimmed);
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    return null;
+                }
+                var comparison = posix ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+                if (!normalized.Contains(full, comparison))
+                    normalized.Add(full);
+            }
+            return normalized;
+        }
+
+        private static string NormalizePosixRoot(string root)
+        {
+            var parts = new List<string>();
+            foreach (var part in root.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part == "..")
+                {
+                    if (parts.Count > 0) parts.RemoveAt(parts.Count - 1);
+                }
+                else if (part != ".")
+                {
+                    parts.Add(part);
+                }
+            }
+            return "/" + string.Join("/", parts) + (parts.Count > 0 && root.EndsWith('/') ? "/" : "");
+        }
 
         private static bool IsGrantName(string name) => name.Length is > 0 and <= 64
             && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-');
@@ -405,6 +482,38 @@ namespace Antiphon.Nightly
             .Select(Path.GetFileName).Any(existing => string.Equals(existing, filename, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(existing, filename, StringComparison.Ordinal));
 
+        private static Stream AcquireRotationLock(NightlyHost host, IFileSystem files, string store, string id)
+        {
+            try
+            {
+                files.Directory.CreateDirectory(store);
+                // Keep the lock file after close so all contenders serialize on one file.
+                var path = Path.Combine(store, "." + Guid.Parse(id).ToString("D") + ".rotation.lock");
+                var elapsed = Stopwatch.StartNew();
+                while (true)
+                {
+                    try
+                    {
+                        return files.File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                    }
+                    catch (IOException)
+                    {
+                        if (elapsed.Elapsed >= TimeSpan.FromSeconds(5))
+                        {
+                            host.Error.WriteLine("Could not acquire the capability rotation lock within 5 seconds.");
+                            return null;
+                        }
+                        Thread.Sleep(50);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                host.Error.WriteLine("Could not open the capability rotation lock.");
+            }
+            return null;
+        }
+
         // Publish sealed bytes only after validation and a fresh filename check. A new destination
         // uses a no-overwrite move, including when a different spelling races on Windows.
         private static string Store(NightlyHost host, IFileSystem files, string store, string name, string token, Func<byte[], byte[]> protect)
@@ -412,6 +521,11 @@ namespace Antiphon.Nightly
             if (string.IsNullOrWhiteSpace(token))
             {
                 host.Error.WriteLine("Capability response did not include a bearer. " + RecoverBearer);
+                return null;
+            }
+            if (token.Length != 64 || !token.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            {
+                host.Error.WriteLine("Capability response included an invalid bearer. " + RecoverBearer);
                 return null;
             }
             try

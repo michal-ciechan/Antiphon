@@ -105,7 +105,10 @@ public sealed class CapabilityScriptTests
         writes.ShouldBe(0, "validate before calling DPAPI");
         http.Calls.Count(call => call.Method == "POST").ShouldBe(variant == "case-collision" ? 0 : 1);
         File.ReadAllBytes(blob).ShouldBe(previous);
-        Directory.EnumerateFiles(fixture.Store).Count().ShouldBe(2, "only the two existing fixture blobs may remain");
+        var expectedFiles = new List<string> { "unused-fixture.dpapi", existing + ".dpapi" };
+        if (variant != "case-collision") expectedFiles.Add("." + Id + ".rotation.lock");
+        Directory.EnumerateFiles(fixture.Store).Select(Path.GetFileName).Order().ShouldBe(expectedFiles.Order(),
+            "only the existing blobs and the credential-free rotation lock may remain");
     }
 
     [Test]

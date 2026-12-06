@@ -140,19 +140,19 @@ public class OperatorTokenFileTests
     }
 
     [Test]
-    public void Posix_startup_reuses_a_preexisting_owner_private_credential()
+    public void Startup_reuses_a_preexisting_owner_private_credential()
     {
-        if (OperatingSystem.IsWindows())
-            throw new SkipTestException("Requires POSIX credential permissions.");
-
         var directory = Directory.CreateTempSubdirectory("antiphon-operator-");
         var path = Path.Combine(directory.FullName, "operator-token");
-        const string fake = "posix-fixture-credential";
+        const string fake = "startup-fixture-credential";
         try
         {
             using (var stream = OwnerPrivateCredentialFile.Create(path))
                 stream.Write(Encoding.ASCII.GetBytes(fake));
-            File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            if (OperatingSystem.IsWindows())
+                AssertOwnerOnly(path);
+            else
+                File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
             RunnerHttpCredentials.Matches(fake, RunnerHttpCredentials.Read(path)).ShouldBeTrue("read the existing owner-private credential");
             RunnerHttpCredentials.Matches(fake, OperatorTokenFile.ReadOrCreate(path)).ShouldBeTrue("startup must reuse the existing credential");
@@ -182,7 +182,7 @@ public class OperatorTokenFileTests
 
             var present = DriveInfo.GetDrives().Select(drive => drive.Name[0]).ToHashSet();
             var unused = Enumerable.Range('A', 26).Select(letter => (char)letter).First(letter => !present.Contains(letter));
-            var nonFixedRoot = $@"{unused}:\";
+            var nonFixedRoot = unused + ":\\";
             new DriveInfo(nonFixedRoot).DriveType.ShouldNotBe(DriveType.Fixed);
             RunnerHttpCredentials.IsLocalAbsolutePath(Path.Combine(nonFixedRoot, "operator-token")).ShouldBeFalse("a drive letter alone does not prove fixed local storage");
             (RunnerHttpCredentials.Read(@"\\localhost\fixture\operator-token") == null).ShouldBeTrue("UNC input is refused before opening");
@@ -191,6 +191,21 @@ public class OperatorTokenFileTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Test]
+    public void Windows_resolved_handle_path_requires_a_fixed_volume_guid()
+    {
+        const string volume = @"\\?\Volume{aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}\";
+        const string finalPath = volume + @"antiphon\operator-token";
+        OwnerPrivateCredentialFile.IsFixedWindowsHandlePath(finalPath, root =>
+        {
+            root.ShouldBe(volume, "check the volume that owns the resolved handle");
+            return 3; // DRIVE_FIXED
+        }).ShouldBeTrue();
+        OwnerPrivateCredentialFile.IsFixedWindowsHandlePath(finalPath, _ => 4).ShouldBeFalse("a remote volume is refused");
+        OwnerPrivateCredentialFile.IsFixedWindowsHandlePath(@"\\?\UNC\host\share\operator-token", _ => 3).ShouldBeFalse();
+        OwnerPrivateCredentialFile.IsFixedWindowsHandlePath(@"\\?\Z:\operator-token", _ => 3).ShouldBeFalse();
     }
 
     [Test]

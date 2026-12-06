@@ -772,6 +772,16 @@
         },
         {
           "suite": "antiphon",
+          "class": "OperatorTokenFileTests",
+          "methods": [
+            "Windows_credential_reader_requires_a_fixed_local_volume"
+          ],
+          "platform": "linux",
+          "reason": "Windows credential custody requires native drive and file handles. The portable resolved-path test still runs on Linux.",
+          "owner": "CARD-2125"
+        },
+        {
+          "suite": "antiphon",
           "class": "WorktreeNoFollowDeleteTests",
           "methods": [
             "C2137_Windows_not_ready_is_unavailable_and_preserves_nested_cleanup"

@@ -85,8 +85,8 @@ public static class OperatorTokenFile
     /// <summary>
     /// Give <paramref name="temp"/> the name <paramref name="full"/> only if that name is free, as
     /// one atomic step; false when another caller holds it. Windows' no-overwrite move is that
-    /// step. Linux uses RENAME_NOREPLACE because the managed move checks then renames and a
-    /// hard-link publication would briefly expose a credential with two links.
+    /// step. On POSIX, use the platform's exclusive rename because the managed move checks
+    /// then renames and hard-link publication would briefly give the credential two links.
     /// </summary>
     private static bool TryPublish(string temp, string full)
     {
@@ -96,12 +96,13 @@ public static class OperatorTokenFile
             return true;
         }
 
-        if (!OperatingSystem.IsLinux())
-            throw new InvalidOperationException("Operator token provisioning requires Linux or Windows.");
-
         const int currentDirectory = -100;
         const uint noReplace = 1;
-        if (RenameAt2(currentDirectory, temp, currentDirectory, full, noReplace) == 0)
+        const uint renameExclusive = 4;
+        var result = OperatingSystem.IsMacOS() ? RenameExclusive(temp, full, renameExclusive)
+            : OperatingSystem.IsLinux() ? RenameAt2(currentDirectory, temp, currentDirectory, full, noReplace)
+            : throw new PlatformNotSupportedException("Operator token publication requires an exclusive rename.");
+        if (result == 0)
             return true;
         var errno = Marshal.GetLastPInvokeError();
         if (errno == EEXIST)
@@ -114,6 +115,10 @@ public static class OperatorTokenFile
     [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
     private static extern int RenameAt2(int fromDirectory, [MarshalAs(UnmanagedType.LPUTF8Str)] string from,
         int toDirectory, [MarshalAs(UnmanagedType.LPUTF8Str)] string to, uint flags);
+
+    [DllImport("libc", EntryPoint = "renamex_np", SetLastError = true)]
+    private static extern int RenameExclusive([MarshalAs(UnmanagedType.LPUTF8Str)] string from,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string to, uint flags);
 
     /// <summary>Constant-time comparison. An empty expectation never matches.</summary>
     public static bool Matches(string expected, string? provided) => RunnerHttpCredentials.Matches(expected, provided);
