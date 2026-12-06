@@ -393,7 +393,7 @@ namespace Antiphon.Nightly
                         chunks.Add(row);
                     }
                 }
-                foreach (var prior in PsValue.AsArray(PsValue.Prop(priorSeed, "chunks")))
+                foreach (var prior in Rows(priorSeed, "chunks"))
                 {
                     if (seen.Contains(Key(prior))) continue;
                     var row = ChunkRow(prior, PsValue.Str(PsValue.Prop(prior, "suite")), seen, ref observed, out var chunkFailed);
@@ -411,7 +411,7 @@ namespace Antiphon.Nightly
                 if (_sourceRunId.Length == 0 || _sourceCandidateId.Length == 0 || !Sha40.IsMatch(_sourceSha) || observed == DateTimeOffset.MinValue)
                     throw new NightlyRefusal("seed-source-identity-or-time-missing: supply source candidate/run/sha where owner metadata is absent");
 
-                // Chunk-file drift marks that chunk unfinished. Plan, owner and summary-prefix drift still refuse the export.
+                // Chunk-file drift withholds credit. Plan, owner and summary drift refuse the export.
                 foreach (var path in new List<string>(_inputs.Keys))
                 {
                     if (DigestMatches(path, _inputs[path])) continue;
@@ -567,10 +567,13 @@ namespace Antiphon.Nightly
 
             private static string Key(object row) => PsValue.Str(PsValue.Prop(row, "suite")) + "/" + PsValue.Str(PsValue.Prop(row, "chunk"));
 
+            private static object[] Rows(object value, string field) =>
+                PsValue.Prop(value, field) is { } rows ? PsValue.AsArray(rows) : Array.Empty<object>();
+
             private void ReduceChunks(List<OrderedDictionary> chunks, List<OrderedDictionary> failed, RestartEvidenceJson summary, object priorSeed)
             {
-                var priorRows = PsValue.AsArray(PsValue.Prop(priorSeed, "chunks")).ToDictionary(Key, StringComparer.Ordinal);
-                var priorFailures = PsValue.AsArray(PsValue.Prop(priorSeed, "failedTests")).ToLookup(Key, StringComparer.Ordinal);
+                var priorRows = Rows(priorSeed, "chunks").ToDictionary(Key, StringComparer.Ordinal);
+                var priorFailures = Rows(priorSeed, "failedTests").ToLookup(Key, StringComparer.Ordinal);
                 var summaryRows = SummaryObservations(summary, _evidence.Keys);
                 var failedChunks = failed.Select(Key).ToHashSet(StringComparer.Ordinal);
                 var failureKeys = failed.Select(row => Key(row) + "\0" + row["className"] + "\0" + row["method"]).ToHashSet(StringComparer.Ordinal);
@@ -583,7 +586,7 @@ namespace Antiphon.Nightly
                     var seedFailures = priorFailures[key];
                     var seed = RestartObservation.FromSeed(priorSeed, seedRow, seedFailures.Any());
                     var classes = (string[])row["classes"];
-                    var seedClasses = PsValue.AsArray(PsValue.Prop(seedRow, "classes")).Select(PsValue.Str);
+                    var seedClasses = Rows(seedRow, "classes").Select(PsValue.Str);
                     var membershipAgrees = seedRow == null || classes.ToHashSet(StringComparer.Ordinal).SetEquals(seedClasses);
                     var evidence = _evidence[key] with
                     {
@@ -739,7 +742,7 @@ namespace Antiphon.Nightly
                                 else if (result != "Passed" && !(ranToEnd && (result == "NotExecuted" || result == "Skipped"))) allFinished = false;
                             }
                             completed = closed && reportedFinish != null && rows.Length > 0
-                                && rows.Length >= PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Length && allFinished;
+                                && rows.Length >= Rows(group, "plannedTestIds").Length && allFinished;
                             if (!closed) AddReason(reasons, "trx-result-open");
                             var failed = chunkFailed.Count != 0 || Array.IndexOf(FailedOutcomes, outcome) >= 0;
                             trx = new RestartObservation(failed ? RestartEvidenceStatus.Failed

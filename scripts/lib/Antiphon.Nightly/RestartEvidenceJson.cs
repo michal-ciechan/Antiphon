@@ -59,6 +59,8 @@ namespace Antiphon.Nightly
                         if (reader.TokenType != JsonTokenType.StartObject) return Unreadable();
                         root = true;
                     }
+                    if (suiteArray && depth == 2 && reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.EndObject))
+                        ambiguous = true;
                     switch (reader.TokenType)
                     {
                         case JsonTokenType.StartObject:
