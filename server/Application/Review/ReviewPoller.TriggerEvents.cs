@@ -367,16 +367,16 @@ public sealed partial class ReviewPoller
 
     private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
     {
-        PendingRefresh pending;
-        while (true)
+        PendingRefresh? ready = null;
+        while (!ct.IsCancellationRequested)
         {
+            PendingRefresh pending;
             lock (_debounceGate)
                 pending = _pendingRefreshes[id];
 
             Exception? waitFailure = null;
             try
             {
-                ct.ThrowIfCancellationRequested();
                 var delay = pending.Due - time.GetUtcNow();
                 if (delay > TimeSpan.Zero)
                 {
@@ -384,7 +384,10 @@ public sealed partial class ReviewPoller
                     continue;
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception ex)
             {
                 waitFailure = ex;
@@ -393,20 +396,31 @@ public sealed partial class ReviewPoller
             // Admission uses the same gate. A replacement keeps this worker and its own deadline.
             bool removed;
             lock (_debounceGate)
-                removed = ReferenceEquals(_pendingRefreshes[id], pending) && _pendingRefreshes.Remove(id);
+                removed = TryRemovePendingRefreshLocked(id, pending);
 
             if (waitFailure is not null)
                 logger.LogWarning(waitFailure, "Debounced refresh wait failed for review run {RunId}", id);
             if (!removed)
                 continue;
-            if (waitFailure is not null || ct.IsCancellationRequested)
+            if (waitFailure is not null)
                 return;
+            ready = pending;
             break;
         }
 
+        if (ready is null)
+        {
+            // Shutdown closes admission. Release the entry this worker currently owns.
+            lock (_debounceGate)
+                TryRemovePendingRefreshLocked(id, _pendingRefreshes[id]);
+            return;
+        }
+        if (ct.IsCancellationRequested)
+            return;
+
         try
         {
-            await pending.Refresh(ct);
+            await ready.Refresh(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
@@ -414,4 +428,7 @@ public sealed partial class ReviewPoller
             logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; reconciliation will retry", id);
         }
     }
+
+    private bool TryRemovePendingRefreshLocked(Guid id, PendingRefresh pending) =>
+        ReferenceEquals(_pendingRefreshes[id], pending) && _pendingRefreshes.Remove(id);
 }
