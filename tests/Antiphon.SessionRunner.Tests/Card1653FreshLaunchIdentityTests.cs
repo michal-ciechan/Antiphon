@@ -83,7 +83,7 @@ public class Card1653FreshLaunchIdentityTests
         {
             await using var fixture = new PtyHostFakeHost(root);
             using var deadline = new CancellationTokenSource(LaunchBudget);
-            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root), failBeforeStdout: true);
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root), PtyHostFakeHost.PublisherFailure.BeforeStdout);
             var result = await ReadResultAsync(launcher, fixture, deadline.Token);
 
             result.Stderr.ShouldContain("The publication channel was lost before stdout.");
@@ -110,25 +110,25 @@ public class Card1653FreshLaunchIdentityTests
             {
                 fixture.Release(Disconnect);
             }
-            AssertFailedAndJoined(await ReadResultAsync(launcher, fixture, ct));
+            var result = await ReadResultAsync(launcher, fixture, ct);
+            result.Stderr.ShouldContain("The fake host stop acknowledgement expired.");
+            AssertFailedAndJoined(result);
         });
 
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public Task Losing_publication_control_after_stdout_keeps_the_child_owned(bool expireDecision) =>
+    public Task Losing_publication_control_after_stdout_keeps_the_child_owned(bool expireDecision, CancellationToken ct) =>
         InFixtureRootAsync(async root =>
         {
             await using var fixture = new PtyHostFakeHost(root, PtyHostFakeHost.Cut.AfterStdout);
             using var deadline = new CancellationTokenSource(LaunchBudget);
-            var ct = deadline.Token;
             var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
-            var line = await launcher.StandardOutput.ReadLineAsync(ct);
-            line.ShouldBe(PidLine(fixture.Child!.Launch.Child).TrimEnd('\n'));
+            var line = await fixture.DirectPidLine.WaitAsync(deadline.Token);
+            line.ShouldBe(PidLine(fixture.Child!.Launch.Child));
             if (expireDecision)
             {
-                try { await fixture.FinishAsync(CancellationToken.None); }
-                catch (OperationCanceledException) { }
+                await fixture.FinishAsync(ct);
                 fixture.Child.HasExited.ShouldBeFalse("a PID line received by the reader retains the original child after the decision deadline");
             }
             else
@@ -137,11 +137,41 @@ public class Card1653FreshLaunchIdentityTests
             }
 
             using var resultDeadline = new CancellationTokenSource(LaunchBudget);
-            var result = await ReadResultAsync(launcher, fixture, resultDeadline.Token, line + "\n");
+            var result = await ReadResultAsync(launcher, fixture, resultDeadline.Token);
             result.ExitCode.ShouldBe(0, $"stdout already reported PID {line}. Launcher stderr: {result.Stderr}");
             await AssertPublishedAsync(fixture.Marker, result, resultDeadline.Token);
             fixture.Admitted.ShouldBeTrue("the independent holder still owns the published generation");
             result.Joined.ShouldBeNull();
+        });
+
+    [Test]
+    public Task Nonzero_exit_after_the_pid_line_fails_publication() =>
+        InFixtureRootAsync(async root =>
+        {
+            var fixture = new PtyHostFakeHost(root, PtyHostFakeHost.Cut.AfterStdout);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var ct = deadline.Token;
+            IOException? contradiction = null;
+            try
+            {
+                var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root),
+                    PtyHostFakeHost.PublisherFailure.AfterStdout);
+                var line = await fixture.DirectPidLine.WaitAsync(ct);
+                var child = fixture.Child!;
+                line.ShouldBe(PidLine(child.Launch.Child));
+                child.HasExited.ShouldBeFalse("the publisher has reported a PID for a live admitted child");
+                fixture.Release(Disconnect);
+
+                contradiction = await Should.ThrowAsync<IOException>(() => fixture.FinishAsync(ct));
+                contradiction.Message.ShouldContain("exited nonzero after its reader received the child PID");
+                (await launcher.StandardError.ReadToEndAsync(ct)).ShouldContain(JoinedPrefix);
+                child.Reaped.ShouldBeTrue("a contradictory publication must leave its original child reaped");
+            }
+            finally
+            {
+                try { await fixture.DisposeAsync(); }
+                catch (IOException ex) when (ReferenceEquals(ex, contradiction)) { }
+            }
         });
 
     [Test]
@@ -296,10 +326,9 @@ public class Card1653FreshLaunchIdentityTests
         Joined? Joined, bool ChildExited, bool ChildReaped);
 
     [SupportedOSPlatform("linux")]
-    private static async Task<Publication> ReadResultAsync(Process launcher, PtyHostFakeHost fixture, CancellationToken ct,
-        string stdoutPrefix = "")
+    private static async Task<Publication> ReadResultAsync(Process launcher, PtyHostFakeHost fixture, CancellationToken ct)
     {
-        var stdout = launcher.StandardOutput.ReadToEndAsync(ct);
+        var stdout = fixture.ReadDirectStdoutAsync(launcher, ct);
         var stderr = launcher.StandardError.ReadToEndAsync(ct);
         await Task.WhenAll(stdout, stderr, launcher.WaitForExitAsync(ct));
         await fixture.FinishAsync(ct);
@@ -308,8 +337,8 @@ public class Card1653FreshLaunchIdentityTests
         var receipt = line is null ? null : JsonSerializer.Deserialize<Joined>(line[JoinedPrefix.Length..]);
         var child = fixture.Child ?? throw new InvalidOperationException("The direct child never reached its held-generation cut.");
         child.Launch.LauncherPid.ShouldBe(launcher.Id, "the native publisher is the original direct parent");
-        return new Publication(launcher.ExitCode, stdoutPrefix + await stdout, error, child.Launch,
-            receipt, fixture.ExitedOnUnexpectedDisconnect ?? child.HasExited, child.Reaped);
+        return new Publication(launcher.ExitCode, await stdout, error, child.Launch,
+            receipt, child.HasExited, child.Reaped);
     }
 
     private static void AssertFailedAndJoined(Publication result)
@@ -379,12 +408,15 @@ public class Card1653FreshLaunchIdentityTests
             {
                 var ex = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(new RunnerLaunchRequest(sessionId,
                     "/bin/sh", ["-c", "read line"], new Dictionary<string, string> { ["C1653_CANARY"] = canary },
-                    root, 80, 24, AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow)), CancellationToken.None));
+                    root, 80, 24, AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow)), watchdog));
 
                 if (expireWatchdog)
+                {
+                    ex.ShouldBeAssignableTo<OperationCanceledException>().CancellationToken.ShouldBe(watchdog);
                     return;
+                }
 
-                try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
+                try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5), watchdog); }
                 catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {ex}"); }
                 peer.Frames.Select(f => f.Type).ShouldBeEmpty("nothing past hello, above all no Launch, reaches an unproven peer");
                 peer.Frames.ShouldNotContain(f => f.Json.Contains(canary), "the launch environment never reaches an unproven peer");
@@ -399,8 +431,8 @@ public class Card1653FreshLaunchIdentityTests
                         "the refusal names the session only, never the identity the peer claimed");
                 }
 
-                await fixture.ObserveRefusalExitAsync();
-                await fixture.AssertRepeatedCleanupAsync(replacementPid);
+                await fixture.ObserveRefusalExitAsync(watchdog);
+                await fixture.AssertRepeatedCleanupAsync(replacementPid, watchdog);
             }
             finally
             {

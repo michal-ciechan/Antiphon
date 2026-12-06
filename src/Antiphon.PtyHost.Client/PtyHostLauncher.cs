@@ -123,6 +123,10 @@ public sealed class PtyHostLauncher(ShadowCopyStore store, string hostSourceDir)
     /// <summary>The intermediary's first stdout line, its whole stderr, and its exit.</summary>
     internal sealed record IntermediaryReads(Task<string?> PidLine, Task<string> Stderr, Task Exit);
 
+    // Scoped fixture observation shares the actual stdout read. The fixture never infers a
+    // received line from the publisher's write or competes with the launcher for stdout.
+    internal static readonly AsyncLocal<Action<Task<string?>, Task<int>>?> ReadObserver = new();
+
     /// <summary>How long after the intermediary's exit to wait for a pid line it already wrote.</summary>
     private static readonly TimeSpan PidLineGrace = TimeSpan.FromSeconds(5);
 
@@ -142,7 +146,20 @@ public sealed class PtyHostLauncher(ShadowCopyStore store, string hostSourceDir)
         var stderr = intermediary.StandardError.ReadToEndAsync();
         Observe(pidLine);
         Observe(stderr);
-        return new IntermediaryReads(pidLine, stderr, intermediary.WaitForExitAsync());
+        var exit = intermediary.WaitForExitAsync();
+        if (ReadObserver.Value is { } observe)
+        {
+            var exitCode = ReadExitCodeAsync(intermediary, exit);
+            observe(pidLine, exitCode);
+            exit = exitCode;
+        }
+        return new IntermediaryReads(pidLine, stderr, exit);
+    }
+
+    internal static async Task<int> ReadExitCodeAsync(Process intermediary, Task exit)
+    {
+        await exit;
+        return intermediary.ExitCode;
     }
 
     private static void Observe(Task task) =>

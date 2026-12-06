@@ -371,23 +371,26 @@ public class Card1653SocketDirTests
                 Exception error;
                 using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-foreign-peer-launch"))
                     error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(
-                        Launch(sessionId, root, new Dictionary<string, string> { ["C1653_CANARY"] = canary }), CancellationToken.None));
+                        Launch(sessionId, root, new Dictionary<string, string> { ["C1653_CANARY"] = canary }), watchdog));
 
                 if (expireWatchdog)
+                {
+                    error.ShouldBeAssignableTo<OperationCanceledException>().CancellationToken.ShouldBe(watchdog);
                     return;
+                }
 
                 var innermost = Innermost(error);
                 innermost.ShouldBeOfType<PtyHostPeerRefusedException>(error.ToString());
                 innermost.Message.ShouldBe(MismatchToken, "the refusal message is the fixed code only");
-                try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
+                try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5), watchdog); }
                 catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {error}"); }
                 peer.HelloSeen.ShouldBeFalse("the peer check runs before the hello");
                 peer.Frames.ShouldBeEmpty("no Launch, and so no launch environment, reaches a foreign peer");
                 logger.Text.Split('\n').Where(line => line.Contains(MismatchToken, StringComparison.Ordinal))
                     .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
 
-                await fixture.ObserveRefusalExitAsync();
-                await fixture.AssertRepeatedCleanupAsync(replacementPid);
+                await fixture.ObserveRefusalExitAsync(watchdog);
+                await fixture.AssertRepeatedCleanupAsync(replacementPid, watchdog);
             }
             finally
             {

@@ -371,6 +371,21 @@ identity and confirm it with the retained observer before test-owned
 fallback can affect the result. The predecessor shell has no parent-join
 receipt; its two red cases use survival as the decisive early oracle.
 
+Round 3 uses the actual launcher stdout read and its observed exit to decide
+custody. The native publisher control pipe coordinates cuts. It carries no
+publication receipt. The disposition table lives beside `PtyHostFakeHost.Decide`.
+The runtime fixture observes the existing `PtyHostLauncher.BeginReads` task
+through a scoped callback so it shares the runner's read. The direct fixture
+reads the same stdout pipe for its disposition and exact transcript assertions.
+
+| ID | CP-8 witness | Required outcome |
+|---|---|---|
+| R-14 | `Losing_publication_control_before_stdout_stops_and_joins_the_child` | After Report, the publisher drops control and closes stdout without writing the PID. The owner stops the admitted generation and the publisher joins it before fallback. |
+| R-15 | `Losing_publication_control_after_stdout_keeps_the_child_owned`, disconnect and expiry variants | At both cuts the reader has received the exact PID. The same admitted generation stays live through control loss or deadline and the publisher exits zero. |
+| R-16 | `Stop_ack_timeout_still_joins_the_original_child` | The owner withholds its acknowledgement and leaves the original generation live. The publisher uses its direct child for recovery, reaps it before the cut is released and records the join. |
+| R-17 | Both fresh-launch refusal readers, watchdog variants | The reader is waiting at the publication barrier when the 100 ms watchdog expires. Cancellation reaches the runtime read and the fixture joins its direct decoy while the barrier is still held. Normal refusal variants keep the live-decoy assertions. |
+| R-18 | `Nonzero_exit_after_the_pid_line_fails_publication` | The reader observes the exact PID while the original generation lives. The publisher exits nonzero after writing stdout. The owner reports the contradiction and the test verifies the original generation was reaped. |
+
 #### Guard inventory
 
 G-11 through G-23 each map to the PC on their row below.
@@ -447,7 +462,7 @@ committing the repair and expanded witnesses.
 scripts/antiphon checkpoints row --name CP-8 --project tests/Antiphon.SessionRunner.Tests \
   --output-path bin-c2295-pty/ \
   --filter '/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)|(Card1653SocketDirTests*)/*' \
-  --min-executed 43 --expect Card1653FreshLaunchIdentityTests,Card1653SocketDirTests \
+  --min-executed 49 --expect Card1653FreshLaunchIdentityTests,Card1653SocketDirTests \
   --results-root .antiphon/c2295-fake-host-code \
   --expected-source-sha "$(git rev-parse HEAD)" --slot-wait-minutes 5
 ```
@@ -650,7 +665,7 @@ Select the applicable row IDs with `--rows`.
 | CP-3 | S1 repair | CP-2 | hook-linux | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 | 1 passed, 0 failed or skipped | 1 | 1 | true | ANTIPHON_C2295_EXPECT_HOLDER_BACKEND=linux-pidfd |
 | CP-4 | S1 repair | `tests/Antiphon.Tests -> bin-c2295-hook-win/` | hook-windows | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-3 | 1 passed, 0 failed or skipped | 1 | 10 | true | |
 | CP-7 | Fake-host witness | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty-red/` | fake-host-witness | `/*/Antiphon.SessionRunner.Tests/Card1653FreshLaunchIdentityTests/*` | V-4 predecessor, R-7, R-8 | 6 executed, 4 passed, 2 failed on child survival, 0 skipped | 6 | 4 | true | |
-| CP-8 | Fake-host repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty/` | fake-host | `/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)\|(Card1653SocketDirTests*)/*` | V-4–V-6, R-7–R-13 | 14 fresh-launch and 29 socket cases passed, 0 failed or skipped | 43 | 5 | true | |
+| CP-8 | Fake-host repair | `tests/Antiphon.SessionRunner.Tests -> bin-c2295-pty/` | fake-host | `/*/Antiphon.SessionRunner.Tests/(Card1653FreshLaunchIdentityTests*)\|(Card1653SocketDirTests*)/*` | V-4–V-6, R-7–R-18 | 19 fresh-launch and 30 socket cases passed, 0 failed or skipped | 49 | 5 | true | |
 | CP-14 | S1 repair | CP-2 | hook-linux-fallback | `/*/*/LandingGitTests/C1076_RunOptionsBudgetKillsASlowPushAndClearsItsJournal` | V-2 fallback | 1 passed on Linux without pidfd, 0 failed or skipped | 1 | 1 | true | ANTIPHON_C2295_EXPECT_HOLDER_BACKEND=linux-procfs/control |
 
 CP-4 needs its own Windows build. The table importer reports an advisory

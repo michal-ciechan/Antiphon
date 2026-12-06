@@ -20,6 +20,7 @@ namespace Antiphon.SessionRunner.Tests;
 internal sealed class PtyHostFakeHost : IAsyncDisposable
 {
     internal enum Cut { None, BeforeAdmission, BeforeCommit, BeforeStdout, AfterStdout, BeforeStopAck }
+    internal enum PublisherFailure { None, BeforeStdout, AfterStdout }
 
     private const string NativeHost = "fakePtyHost.exe";
     private readonly FixtureHolderConnection _holder = new();
@@ -32,8 +33,10 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
     private readonly Cut _cut;
     private readonly Task _drive;
     private Process? _directLauncher;
+    private LauncherReads? _launcherReads;
     private string? _launcherEntries;
-    private bool _expectDisconnect;
+
+    private sealed record LauncherReads(Task<string?> PidLine, Task<int> ExitCode);
 
     public string Marker { get; }
     public int LauncherStarts
@@ -47,7 +50,8 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
     }
     public bool Admitted => _admitted.Task.IsCompletedSuccessfully;
     public LeafObservation? Child { get; private set; }
-    public bool? ExitedOnUnexpectedDisconnect { get; private set; }
+    public Task<string?> DirectPidLine => Volatile.Read(ref _launcherReads)?.PidLine
+        ?? throw new InvalidOperationException("The direct launcher has no stdout reader.");
 
     public PtyHostFakeHost(string markerRoot, Cut cut = Cut.None)
     {
@@ -90,7 +94,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
 
     public Task AtCutAsync(CancellationToken ct) => _atCut.Task.WaitAsync(ct);
 
-    public Process StartLauncher(string source, bool failBeforeStdout = false)
+    public Process StartLauncher(string source, PublisherFailure failure = PublisherFailure.None)
     {
         var start = new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
         {
@@ -98,9 +102,38 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        if (failBeforeStdout)
-            start.Environment["ANTIPHON_FAKE_PTYHOST_DROP_REPORT"] = "1";
-        return _directLauncher = Process.Start(start) ?? throw new IOException("The fake host intermediary did not start.");
+        if (failure != PublisherFailure.None)
+            start.Environment["ANTIPHON_FAKE_PTYHOST_FAILURE"] = failure.ToString();
+        var launcher = Process.Start(start) ?? throw new IOException("The fake host intermediary did not start.");
+        _directLauncher = launcher;
+        RecordLauncherReads(ReadFirstStdoutLineAsync(launcher.StandardOutput),
+            PtyHostLauncher.ReadExitCodeAsync(launcher, launcher.WaitForExitAsync()));
+        return launcher;
+    }
+
+    private void RecordLauncherReads(Task<string?> pidLine, Task<int> exitCode) =>
+        Volatile.Write(ref _launcherReads, new LauncherReads(pidLine, exitCode));
+
+    private static async Task<string?> ReadFirstStdoutLineAsync(StreamReader stdout)
+    {
+        // Keep the terminator in the direct transcript so the exact-output assertions still
+        // catch a truncated or extra line. The runtime uses its own existing ReadLineAsync.
+        var prefix = new StringBuilder();
+        var next = new char[1];
+        while (await stdout.ReadAsync(next.AsMemory()) != 0)
+        {
+            prefix.Append(next[0]);
+            if (next[0] == '\n')
+                break;
+        }
+        return prefix.Length == 0 ? null : prefix.ToString();
+    }
+
+    public async Task<string> ReadDirectStdoutAsync(Process launcher, CancellationToken ct)
+    {
+        var line = await DirectPidLine.WaitAsync(ct);
+        var remainder = await launcher.StandardOutput.ReadToEndAsync(ct);
+        return line + remainder;
     }
 
     public void Release(string command) => _decision.SetResult(command);
@@ -114,19 +147,21 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         File.Exists(Marker).ShouldBeFalse("a rejected socket directory never publishes a host");
     }
 
-    public async Task ObserveRefusalExitAsync()
+    public async Task ObserveRefusalExitAsync(CancellationToken ct)
     {
-        using var deadline = new CancellationTokenSource(LaunchBudget);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(LaunchBudget);
         var holder = await _admitted.Task.WaitAsync(deadline.Token);
         File.Exists(Marker).ShouldBeTrue("the fake host source ran");
         try { await holder.WaitForExitAsync(deadline.Token); }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested) { }
         holder.HasExited.ShouldBeTrue($"a refused fresh launch tears down the host it spawned ({holder.Identity}, {holder.Backend})");
     }
 
-    public async Task AssertRepeatedCleanupAsync(int replacementPid)
+    public async Task AssertRepeatedCleanupAsync(int replacementPid, CancellationToken ct)
     {
-        using var deadline = new CancellationTokenSource(LaunchBudget);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(LaunchBudget);
         var original = await _admitted.Task.WaitAsync(deadline.Token);
         // The caller keeps the replacement generation alive through reader teardown.
         await File.WriteAllTextAsync(Marker, replacementPid.ToString(CultureInfo.InvariantCulture) + "\n", deadline.Token);
@@ -145,40 +180,45 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             UseShellExecute = false,
             WorkingDirectory = root,
         }) ?? throw new IOException("Could not start the reader teardown decoy.");
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var stopDecoy = new Lazy<Task>(() => StopDecoyAsync(decoy));
+        using var stopOnCancellation = watchdog.Token.Register(() => _ = stopDecoy.Value);
         try
         {
             decoy.HasExited.ShouldBeFalse("the fixture-owned decoy must be live before reader teardown");
-            using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            await using var fixture = new PtyHostFakeHost(root, expireWatchdog ? Cut.BeforeCommit : Cut.None);
-            var reading = runReader(fixture, decoy.Id, watchdog.Token);
-            if (expireWatchdog)
+            var fixture = new PtyHostFakeHost(root, expireWatchdog ? Cut.BeforeCommit : Cut.None);
+            await using (fixture)
             {
-                var exitedDuringRead = false;
-                try
+                var reading = ReadWithFixtureAsync();
+                if (expireWatchdog)
                 {
-                    using var cutDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    cutDeadline.CancelAfter(LaunchBudget);
-                    await fixture.AtCutAsync(cutDeadline.Token);
-                    watchdog.CancelAfter(TimeSpan.FromMilliseconds(100));
-                    try { await Task.Delay(Timeout.InfiniteTimeSpan, watchdog.Token); }
-                    catch (OperationCanceledException) when (watchdog.IsCancellationRequested) { }
-                    using var check = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                    var exitedDuringRead = false;
                     try
                     {
-                        await decoy.WaitForExitAsync(check.Token);
-                        exitedDuringRead = true;
+                        using var cutDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        cutDeadline.CancelAfter(LaunchBudget);
+                        await fixture.AtCutAsync(cutDeadline.Token);
+                        watchdog.CancelAfter(TimeSpan.FromMilliseconds(100));
+                        try { await Task.Delay(Timeout.InfiniteTimeSpan, watchdog.Token); }
+                        catch (OperationCanceledException) when (watchdog.IsCancellationRequested) { }
+                        using var check = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                        try
+                        {
+                            await decoy.WaitForExitAsync(check.Token);
+                            exitedDuringRead = true;
+                        }
+                        catch (OperationCanceledException) when (check.IsCancellationRequested) { }
                     }
-                    catch (OperationCanceledException) when (check.IsCancellationRequested) { }
+                    finally
+                    {
+                        fixture.Release(Disconnect);
+                        await reading;
+                    }
+                    exitedDuringRead.ShouldBeTrue("the watchdog must stop and join the decoy while the reader is waiting");
+                    return;
                 }
-                finally
-                {
-                    fixture.Release(Disconnect);
-                    await reading;
-                }
-                exitedDuringRead.ShouldBeTrue("the watchdog must stop and join the decoy while the reader is waiting");
-                return;
+                await reading;
             }
-            await reading;
 
             var replacement = decoy.Id.ToString(CultureInfo.InvariantCulture) + "\n";
             (await File.ReadAllTextAsync(fixture.Marker)).ShouldBe(replacement, "reader teardown must see a marker naming the live decoy");
@@ -187,15 +227,27 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             try { await decoy.WaitForExitAsync(observation.Token); }
             catch (OperationCanceledException) when (observation.IsCancellationRequested) { }
             decoy.HasExited.ShouldBeFalse("reader teardown must leave the fixture-owned decoy alive");
+
+            async Task ReadWithFixtureAsync()
+            {
+                var previous = PtyHostLauncher.ReadObserver.Value;
+                PtyHostLauncher.ReadObserver.Value = fixture.RecordLauncherReads;
+                try { await runReader(fixture, decoy.Id, watchdog.Token); }
+                finally { PtyHostLauncher.ReadObserver.Value = previous; }
+            }
         }
         finally
         {
-            // Stop and join through the original direct child.
-            if (!decoy.HasExited)
-                decoy.Kill();
-            using var cleanup = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
-            await decoy.WaitForExitAsync(cleanup.Token);
+            await stopDecoy.Value;
         }
+    }
+
+    private static async Task StopDecoyAsync(Process decoy)
+    {
+        if (!decoy.HasExited)
+            decoy.Kill();
+        using var cleanup = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
+        await decoy.WaitForExitAsync(cleanup.Token);
     }
 
     private async Task DriveAsync()
@@ -207,7 +259,9 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
         var ct = launch.Token;
         Task<OwnedFixtureProcess>? accepting = null;
-        var awaitingPublicationNotice = false;
+        var control = ControlState.Open;
+        var stopRequested = false;
+        Exception? protocolFailure = null;
         try
         {
             var started = JsonSerializer.Deserialize<Started>(await ReceiveAsync(reader, ct))
@@ -241,42 +295,115 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             {
                 await FixtureHolderProtocol.SendAsync(_control, ReportThenDisconnect, ct);
                 Require(await _decision.Task.WaitAsync(ct), Disconnect);
-                return; // Close only the publication channel. The holder still owns the admitted child.
+                control = ControlState.Eof;
             }
-            awaitingPublicationNotice = await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct) == Report;
-            Require(await ReceiveAsync(reader, ct), Published);
+            else
+            {
+                await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct);
+                throw new IOException($"Unexpected message after publication request: {await ReceiveAsync(reader, ct)}.");
+            }
         }
         catch (PublicationEnded end)
         {
-            if (end.Disconnected && awaitingPublicationNotice)
-                return; // The published PID can outlive its diagnostic channel.
+            control = end.Disconnected ? ControlState.Eof : ControlState.Open;
+            stopRequested = !end.Disconnected;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            control = ControlState.Error;
+            protocolFailure = ex;
+        }
 
-            if (end.Disconnected && !_expectDisconnect)
-                ExitedOnUnexpectedDisconnect = Child?.HasExited;
+        var disposition = Disposition.StopAndJoin;
+        try
+        {
+            var reads = Volatile.Read(ref _launcherReads);
+            if (reads is not null && control != ControlState.Open)
+            {
+                // EOF on the control socket can race the stdout read. Let that same read
+                // consume queued bytes or stdout EOF, within the original publication deadline.
+                try { await reads.PidLine.WaitAsync(ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (IOException) { }
+            }
 
-            if (!end.Disconnected && _cut == Cut.BeforeStopAck)
+            var received = reads?.PidLine is { IsCompletedSuccessfully: true } line
+                && Child is { } child
+                && line.Result?.TrimEnd('\r', '\n') == child.Launch.Child.Pid.ToString(CultureInfo.InvariantCulture);
+            var status = ObserveExit(reads);
+            var observed = Decide(received, status, control, ct.IsCancellationRequested);
+            if (observed == Disposition.Keep && status == LauncherStatus.Running)
+            {
+                // Closing the diagnostic channel releases a publisher held after stdout.
+                // Recheck against its actual exit when available so nonzero cannot hide behind EOF.
+                await _control.DisposeAsync();
+                using var exitBudget = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
+                try { await reads!.ExitCode.WaitAsync(exitBudget.Token); }
+                catch (OperationCanceledException) when (exitBudget.IsCancellationRequested) { }
+                observed = Decide(received, ObserveExit(reads), ControlState.Eof, ct.IsCancellationRequested);
+            }
+
+            disposition = observed;
+            if (disposition != Disposition.Keep && stopRequested && _cut == Cut.BeforeStopAck)
             {
                 _atCut.SetResult();
                 Require(await _decision.Task.WaitAsync(ct), Disconnect);
             }
-            await ReleaseHolderAsync(admission, accepting);
-            if (!end.Disconnected && _cut != Cut.BeforeStopAck)
-                await FixtureHolderProtocol.SendAsync(_control, Stopped, ct);
-        }
-        catch (Exception ex) when (awaitingPublicationNotice && ex is IOException or OperationCanceledException)
-        {
-            // The notice is optional. An explicit stop request still goes through the owner above.
-        }
-        catch
-        {
-            await ReleaseHolderAsync(admission, accepting);
-            throw;
         }
         finally
         {
-            await _control.DisposeAsync();
+            try
+            {
+                if (disposition != Disposition.Keep)
+                {
+                    await ReleaseHolderAsync(admission, accepting);
+                    if (stopRequested && _cut != Cut.BeforeStopAck)
+                    {
+                        using var ack = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
+                        try { await FixtureHolderProtocol.SendAsync(_control, Stopped, ack.Token); }
+                        catch (IOException) { /* The publisher can fall back to its direct child. */ }
+                    }
+                }
+            }
+            finally
+            {
+                await _control.DisposeAsync();
+            }
         }
+        if (disposition == Disposition.StopAndFail)
+            throw new IOException("The fake launcher exited nonzero after its reader received the child PID.");
+        if (disposition != Disposition.Keep && protocolFailure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(protocolFailure);
     }
+
+    private enum Disposition { Keep, StopAndJoin, StopAndFail }
+    private enum LauncherStatus { NotObserved, Running, ExitedZero, ExitedNonzero }
+    private enum ControlState { Open, Eof, Error }
+
+    private static LauncherStatus ObserveExit(LauncherReads? reads) => reads?.ExitCode switch
+    {
+        null => LauncherStatus.NotObserved,
+        { IsCompleted: false } => LauncherStatus.Running,
+        { IsCompletedSuccessfully: true, Result: 0 } => LauncherStatus.ExitedZero,
+        { IsCompletedSuccessfully: true } => LauncherStatus.ExitedNonzero,
+        _ => LauncherStatus.NotObserved,
+    };
+
+    // PID read | Launcher             | Control         | Deadline | Disposition
+    // Yes      | Zero or running      | Any             | Any      | Keep
+    // Yes      | Nonzero              | Any             | Any      | Stop, join and fail
+    // No       | Any                  | Any             | Any      | Stop and join
+    // Yes      | Unknown              | Any             | Any      | Stop and join
+    // Sample only at a terminal protocol event or the deadline. An open channel
+    // can reach a terminal event via an explicit stop request.
+    private static Disposition Decide(bool received, LauncherStatus launcher, ControlState control,
+        bool deadlineExpired) => (received, launcher, control, deadlineExpired) switch
+    {
+        (true, LauncherStatus.ExitedZero or LauncherStatus.Running, _, _) => Disposition.Keep,
+        (true, LauncherStatus.ExitedNonzero, _, _) => Disposition.StopAndFail,
+        _ => Disposition.StopAndJoin,
+    };
 
     private async Task ReleaseHolderAsync(CancellationTokenSource admission, Task<OwnedFixtureProcess>? accepting)
     {
@@ -293,7 +420,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         }
     }
 
-    private async Task<string> ReplyAtCutAsync(Cut phase, string normal, CancellationToken ct)
+    private async Task ReplyAtCutAsync(Cut phase, string normal, CancellationToken ct)
     {
         var reply = normal;
         if (_cut == phase)
@@ -301,9 +428,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             _atCut.SetResult();
             reply = await _decision.Task.WaitAsync(ct);
         }
-        _expectDisconnect = reply == Disconnect;
         await FixtureHolderProtocol.SendAsync(_control, reply, ct);
-        return reply;
     }
 
     private static async Task<string> ReceiveAsync(StreamReader reader, CancellationToken ct) =>
@@ -411,7 +536,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             return Task.FromResult(peer);
         }
 
-        public Task PeerClosedAsync(TimeSpan timeout) => _closed.Task.WaitAsync(timeout);
+        public Task PeerClosedAsync(TimeSpan timeout, CancellationToken ct = default) => _closed.Task.WaitAsync(timeout, ct);
 
         private async Task ServeAsync(HelloAckMessage ack)
         {

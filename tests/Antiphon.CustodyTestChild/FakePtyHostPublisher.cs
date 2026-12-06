@@ -12,6 +12,9 @@ using static Antiphon.TestSupport.FixturePublicationProtocol;
 [SupportedOSPlatform("linux")]
 internal static class FakePtyHostPublisher
 {
+    private static readonly TimeSpan StopAckBudget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan JoinBudget = TimeSpan.FromSeconds(2);
+
     public static async Task<int> RunAsync(string destination, string controlPipe, string holderPipe, string nonce)
     {
         using var launch = new CancellationTokenSource(LaunchBudget);
@@ -33,6 +36,9 @@ internal static class FakePtyHostPublisher
         using var child = Process.Start(start) ?? throw new IOException("Could not start the fake PTY host.");
         Started? started = null;
         var reported = false;
+        var stdoutClosed = false;
+        var leaveStopToOwner = false;
+        var failure = Environment.GetEnvironmentVariable("ANTIPHON_FAKE_PTYHOST_FAILURE");
         string? report;
         try
         {
@@ -57,15 +63,36 @@ internal static class FakePtyHostPublisher
             await FixtureHolderProtocol.SendAsync(control, Committed, launch.Token);
             report = await reader.ReadLineAsync(launch.Token);
             if (report == CloseStdout)
+            {
                 Close(1);
+                stdoutClosed = true;
+            }
             else if (report != ReportThenDisconnect)
                 Require(report, Report);
-            if (report == Report && Environment.GetEnvironmentVariable("ANTIPHON_FAKE_PTYHOST_DROP_REPORT") == "1")
+            if (report == Report && failure == "BeforeStdout")
             {
+                Close(1);
+                stdoutClosed = true;
                 control.Dispose();
+                // Hold the direct parent open at this cut so an owner stop can be reaped by
+                // the original parent. A publisher fallback would mask the EOF witness.
+                leaveStopToOwner = true;
                 throw new IOException("The publication channel was lost before stdout.");
             }
+            launch.Token.ThrowIfCancellationRequested();
             WritePid(pidLine);
+            if (report == ReportThenDisconnect)
+            {
+                try { await reader.ReadLineAsync(launch.Token); }
+                catch (IOException) { }
+                catch (OperationCanceledException) when (launch.IsCancellationRequested) { }
+                if (failure == "AfterStdout")
+                {
+                    // Reap the direct child before injecting the contradictory exit status.
+                    child.Kill();
+                    throw new IOException("The publisher failed after writing stdout.");
+                }
+            }
             reported = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or OperationCanceledException)
@@ -76,49 +103,58 @@ internal static class FakePtyHostPublisher
         finally
         {
             if (!reported)
-                await StopAndJoinAsync(control, reader, child, started);
+            {
+                if (!stdoutClosed)
+                    Close(1);
+                await StopAndJoinAsync(control, reader, child, started, leaveStopToOwner);
+            }
         }
 
-        // The PID line commits launcher success. The independently owned child stays live
-        // even if the publication observer drops its connection or the deadline expires.
-        try
-        {
-            if (report == ReportThenDisconnect)
-                await reader.ReadLineAsync(launch.Token); // The test closes the pipe once it has read stdout.
-            await FixtureHolderProtocol.SendAsync(control, Published, launch.Token);
-        }
-        catch (Exception) { /* The publication notification is best effort. */ }
         return 0;
     }
 
-    private static async Task StopAndJoinAsync(NamedPipeClientStream control, StreamReader reader, Process child, Started? started)
+    private static async Task StopAndJoinAsync(NamedPipeClientStream control, StreamReader reader, Process child,
+        Started? started, bool leaveStopToOwner)
     {
-        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var acknowledgement = new CancellationTokenSource(StopAckBudget);
+        var stopDirectly = false;
         try
         {
             if (control.IsConnected)
             {
-                await FixtureHolderProtocol.SendAsync(control, FixtureHolderProtocol.Stop, cleanup.Token);
-                await RequireAsync(reader, Stopped, cleanup.Token);
+                await FixtureHolderProtocol.SendAsync(control, FixtureHolderProtocol.Stop, acknowledgement.Token);
+                await RequireAsync(reader, Stopped, acknowledgement.Token);
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException)
         {
-            // EOF on this connection asks the owner to recover through the independent holder pipe.
+            if (ex is OperationCanceledException && acknowledgement.IsCancellationRequested)
+                Console.Error.WriteLine("The fake host stop acknowledgement expired.");
             control.Dispose();
+            stopDirectly = !leaveStopToOwner;
         }
         finally
         {
+            // A lost acknowledgement must leave a full budget for the direct wait.
+            using var join = new CancellationTokenSource(JoinBudget);
             try
             {
-                await child.WaitForExitAsync(cleanup.Token);
-                if (started is not null)
-                    Console.Error.WriteLine(JoinedPrefix + JsonSerializer.Serialize(new Joined(started, child.ExitCode)));
+                var exit = child.WaitForExitAsync(join.Token);
+                if (stopDirectly && !child.HasExited)
+                {
+                    try { child.Kill(); }
+                    catch (InvalidOperationException) when (child.HasExited) { }
+                }
+                await exit;
             }
-            catch (OperationCanceledException) when (cleanup.IsCancellationRequested)
+            catch (OperationCanceledException) when (join.IsCancellationRequested && !leaveStopToOwner)
             {
-                Console.Error.WriteLine("The direct fake host child did not join within its cleanup budget.");
+                if (!child.HasExited)
+                    child.Kill();
+                throw new IOException("The direct fake host child did not join within its cleanup budget.");
             }
+            if (started is not null)
+                Console.Error.WriteLine(JoinedPrefix + JsonSerializer.Serialize(new Joined(started, child.ExitCode)));
         }
     }
 
