@@ -2,8 +2,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -15,6 +14,8 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="SessionMessageQueueService.IsWorkingAsync"/>. Detection only — Warning incident;
 /// never kills, retypes, or changes session/queue state. Dependencies are deliberately limited
 /// so the never-act pin can assert by reflection that delivery/control services are not wired.
+/// CARD-1729 Phase 9: each sweep reads through its scope's <see cref="IHerdrStatusCorroborationStore"/> and saves the
+/// supervisor's incident through the same scope's <see cref="IUnitOfWork"/>.
 /// </summary>
 public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
 {
@@ -48,23 +49,17 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
             return 0;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IHerdrStatusCorroborationStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var supervisor = scope.ServiceProvider.GetRequiredService<AgentSupervisorService>();
 
-        var sessions = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Status == SessionStatus.Running && s.SessionBackend == SessionBackend.Herdr)
-            .Select(s => s.Id)
-            .ToListAsync(ct);
+        var sessions = await store.ListRunningHerdrSessionIdsAsync(ct);
 
         var raised = 0;
         foreach (var sessionId in sessions)
         {
             ct.ThrowIfCancellationRequested();
-            var sessionIdText = sessionId.ToString("D");
-            var agentId = await db.Agents.AsNoTracking()
-                .Where(a => a.PersistentSessionId == sessionIdText)
-                .Select(a => (Guid?)a.Id)
-                .FirstOrDefaultAsync(ct);
+            var agentId = await store.FindOwnerAgentIdAsync(sessionId, ct);
             if (agentId is not Guid owner)
             {
                 _logger.LogDebug(
@@ -74,7 +69,7 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
 
             try
             {
-                if (await TryRaiseAsync(db, supervisor, sessionId, owner, ct))
+                if (await TryRaiseAsync(store, work, supervisor, sessionId, owner, ct))
                     raised++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -88,7 +83,8 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
     }
 
     private async Task<bool> TryRaiseAsync(
-        AppDbContext db,
+        IHerdrStatusCorroborationStore store,
+        IUnitOfWork work,
         AgentSupervisorService supervisor,
         Guid sessionId,
         Guid agentId,
@@ -120,13 +116,13 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
             if (sustained < TimeSpan.FromMinutes(Math.Max(1, _settings.MinSustainedMinutes)))
                 return false;
 
-            var working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
+            var working = await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
             if (!IsDisagreement(herdrStatus, working))
                 return false;
 
             // Pull-before-raise (CARD-0055 / stall precedent).
             await _runtime.CatchUpTranscriptAsync(sessionId, ct);
-            working = await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct);
+            working = await store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
             if (!IsDisagreement(herdrStatus, working))
             {
                 _logger.LogInformation(
@@ -135,16 +131,12 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
                 return false;
             }
 
-            var latest = await db.AgentIncidents.AsNoTracking()
-                .Where(i => i.SessionId == sessionId && i.Kind == AgentIncidentKind.HerdrStatusDisagreement)
-                .OrderByDescending(i => i.CreatedAt)
-                .Select(i => new { i.CreatedAt })
-                .FirstOrDefaultAsync(ct);
+            var latest = await store.FindLatestDisagreementAtAsync(sessionId, ct);
 
-            if (latest is not null && latest.CreatedAt >= since.Value)
+            if (latest is DateTime createdAt && createdAt >= since.Value)
                 return false; // same episode already on record
 
-            var channelBound = await IsChannelBoundAsync(db, sessionId, ct);
+            var channelBound = await store.IsChannelBoundAsync(sessionId, ct);
             var message =
                 $"Herdr agent_status '{herdrStatus}' (since {since:o}, pane session {sessionId:N}) "
                 + $"disagrees with IsWorkingAsync={working}. "
@@ -159,7 +151,7 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
                 failureReason: $"herdr-status:{herdrStatus}",
                 raiseAlert: channelBound,
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -180,16 +172,11 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
             _ => false,
         };
 
-    private static async Task<bool> IsChannelBoundAsync(AppDbContext db, Guid sessionId, CancellationToken ct)
-    {
-        var sessionIdText = sessionId.ToString("D");
-        var agentId = await db.Agents
-            .Where(a => a.PersistentSessionId == sessionIdText)
-            .Select(a => (Guid?)a.Id)
-            .FirstOrDefaultAsync(ct);
-        if (agentId is not Guid id)
-            return false;
-
-        return await db.ChatChannels.AsNoTracking().AnyAsync(c => c.AgentId == id, ct);
-    }
+    /// <summary>
+    /// The working read's diagnostics tag: the same <c>file.member</c> suffix the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from this file's <c>TryRaiseAsync</c>.
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 }
