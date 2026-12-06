@@ -217,7 +217,8 @@ public partial class ReviewPollingApiTests
             await completion.WaitAsync(ct);
 
             string[] expected = sameHead ? [firstHead] : firing ? [firstHead, FixedHeadSha] : [FixedHeadSha];
-            refreshedHeads.ShouldBe(expected, "the worker must refresh the overdue head exactly once without another poll");
+            refreshedHeads.ShouldBe(expected, ignoreOrder: false,
+                customMessage: "the worker must refresh the overdue head exactly once without another poll");
             entered.Task.IsCompleted.ShouldBe(firing);
             if (sameHead)
             {
