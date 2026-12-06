@@ -274,8 +274,18 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
 | `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
 | `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
+| `Limits:MaxTurns`, `Limits:MaxInputTokens`, `Limits:MaxCostUsd`, `Limits:MaxMinutes` | GitHub #164: per-call caps on one reviewer call. Defaults: 100 turns and 30 minutes, no token or cost cap (about 3x the p95 of normal calls, which take 8 to 32 turns and a few minutes, so they never touch one). 0 turns a cap off. Overrides, most specific first: `Limits:Groups:<group>` (the key, or its name before `@`), `Limits:Chains:<chain>`, `Limits:Models:<model>`, `Limits:Tiers:<tier>`. Claude Code gets `--max-turns` and `--max-budget-usd`; other caps stop the call on the stream's running totals (input tokens; cost when a `Review:Providers` price row prices the model; Codex tool calls as turns) or the clock, killing the process tree as the timeout does. A capped call is not a failure: the findings its partial output holds are kept, the reviewer node is `capped` with the reason and the call's totals (node panel, `ShowCost` footer, eval report), and the fan-out warns. A chain-routed group gets `MaxMinutes` only (a chain entry is one completion with no tools) and goes to its fallback tier when capped. Delegated reviewers are not capped. |
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
+
+`Review:Policy:BaseMovedScope` (GitHub #163, also per repo and in every policy layer): `interdiff` (default) or `full`; what a
+round reviews after the author merged the base in or rebased. With `interdiff`, the previous round's PR diff (its base...its head)
+and this round's are compared file by file by patch id (added and removed lines, whitespace squashed, so moved hunks and base
+context do not count), and only the files new to the PR or whose diff changed are reviewed; delta says, for example, "base
+moved; reviewing 6 files the author changed since abc1234 (52 files unchanged against the previous round)". When the previous
+round's diff cannot be read (a force push that rewrote history out of reach, or a diff too large to render), the round reviews
+the whole change and delta says why. `full` always reviews the whole change again, as before. Fix-verify checks every open
+finding against the author's own commits whatever the scope.
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 

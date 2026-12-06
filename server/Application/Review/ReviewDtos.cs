@@ -214,6 +214,12 @@ public sealed record NodeExecutionDto(
 
     /// <summary>GitHub #158: the fingerprints of the keys this execution's calls used (never a key); null when none was recorded.</summary>
     public string? CredentialFingerprint { get; init; }
+
+    /// <summary>
+    /// GitHub #164: for a reviewer stopped at a per-call cap (outcome <c>capped</c>), the cap, its reason and the call's totals at the
+    /// stop (turns, input tokens, cost, minutes); null otherwise.
+    /// </summary>
+    public Interfaces.ReviewCallCap? Cap { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>

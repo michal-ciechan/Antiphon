@@ -89,6 +89,14 @@ public sealed class ReviewPolicySettings
     public string RoutedGrouping { get; set; } = "split";
 
     /// <summary>
+    /// GitHub #163: what a round reviews after the base moved (the author merged the base in, or rebased). <c>interdiff</c> (the
+    /// default): only the files whose PR diff changed against the previous round's PR diff (compared by patch id, so hunk
+    /// offsets and base context do not count) and files new to the PR; the whole change only when the previous round's diff
+    /// cannot be read. <c>full</c>: the whole change again, as before. Any other value stops startup.
+    /// </summary>
+    public string BaseMovedScope { get; set; } = ReviewBaseMovedScope.Interdiff;
+
+    /// <summary>
     /// The diff a decision or the verifier is shown, in characters (GitHub #77): categorise, select and the still-present
     /// check get a window of it by file priority; the verifier gets each finding's own files within it.
     /// </summary>
@@ -336,6 +344,7 @@ public sealed class ReviewPolicySettings
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
+        policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
@@ -450,6 +459,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }
+
+    /// <summary>GitHub #163: <c>interdiff</c> or <c>full</c> for this repo (see the instance <c>BaseMovedScope</c>).</summary>
+    public string? BaseMovedScope { get; set; }
 
     /// <summary>GitHub #157: this repo's credential profile (see the instance <c>CredentialProfile</c>).</summary>
     public string? CredentialProfile { get; set; }
@@ -791,6 +803,18 @@ public static class ReviewPlacementScore
     public const string FactsWhenVerified = "factsWhenVerified";
 
     public static readonly IReadOnlyList<string> All = [Reviewer, Facts, Max, FactsWhenVerified];
+
+    /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
+    public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
+}
+
+/// <summary>GitHub #163: the values of <see cref="ReviewPolicySettings.BaseMovedScope"/>.</summary>
+public static class ReviewBaseMovedScope
+{
+    public const string Interdiff = "interdiff";
+    public const string Full = "full";
+
+    public static readonly IReadOnlyList<string> All = [Interdiff, Full];
 
     /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
     public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));

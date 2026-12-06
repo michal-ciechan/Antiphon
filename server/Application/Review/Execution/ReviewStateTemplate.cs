@@ -193,7 +193,7 @@ internal static class ReviewStateTemplate
                 ["diff.renames()"] = async token => Data("diff.renames()",
                     string.Join("\n", (await ScopeAsync(token)).Files.Where(f => f.Status == CodeHostFileStatus.Renamed)
                         .Take(100).Select(f => $"{f.PreviousPath} -> {f.Path}")), 2_000),
-                ["diff.scope()"] = async token => Data("diff.scope()", await DiffAsync((await ScopeAsync(token)).Range, token), 5_000),
+                ["diff.scope()"] = async token => Data("diff.scope()", Window(await walk.DiffAsync(await ScopeAsync(token), token)), 5_000),
                 ["diff.base()"] = async token => Data("diff.base()",
                     await DiffAsync(walk.WholeRange with { SinceSha = walk.WholeRange.BaseSha }, token), 5_000),
                 ["diff.since_last_review()"] = async token =>
@@ -204,7 +204,9 @@ internal static class ReviewStateTemplate
                         return Data("diff.since_last_review()", string.Join("\n", new[] { rewritten.Note }.Concat(patchByCommit)), 5_000);
                     }
                     var delta = await ScopeAsync(token);
-                    var patch = await DiffAsync(delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha }, token);
+                    // GitHub #163: a moved base scoped by interdiff shows the files the author changed, not the whole compare.
+                    var patch = delta.Interdiff is not null ? Window(await walk.DiffAsync(delta, token))
+                        : await DiffAsync(delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha }, token);
                     return Data("diff.since_last_review()", delta.Note is null ? patch : $"{delta.Note}\n{patch}", 5_000);
                 },
                 ["repo.agents_md()"] = async token => Data("repo.agents_md()", await walk.ReadPinnedReviewFileAsync("AGENTS.md", token), 2_000),
@@ -372,14 +374,19 @@ internal static class ReviewStateTemplate
 
                             var range = walk.WholeRange with { SinceSha = walk.WholeRange.BaseSha };
                             string? note = null;
+                            DeltaScope? narrowed = null;
                             if (function == "diff.since_last_review")
                             {
                                 var delta = await ScopeAsync(token);
                                 range = delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha };
                                 note = delta.Note;
+                                narrowed = delta.Interdiff is not null ? delta : null;
                             }
                             if (function == "diff.scope")
-                                range = (await ScopeAsync(token)).Range;
+                            {
+                                narrowed = await ScopeAsync(token);
+                                range = narrowed.Range;
+                            }
                             if (function == "diff.since")
                                 range = range with { SinceSha = requestedSha!.ToLowerInvariant() };
                             if (function == "diff.commit")
@@ -391,7 +398,7 @@ internal static class ReviewStateTemplate
                                 range = range with { HeadSha = commit.Sha, SinceSha = parent };
                             }
 
-                            var patch = await walk.DiffAsync(range, token);
+                            var patch = narrowed is not null ? await walk.DiffAsync(narrowed, token) : await walk.DiffAsync(range, token);
                             var evidence = options == ReviewTemplateDiffOptions.Default
                                 ? patch is null ? null : ReviewDiffWindow.Build(patch, Math.Min(walk.Policy.DiffWindowChars, 20_000)).Text
                                 : options.Apply(patch, token);
@@ -464,12 +471,10 @@ internal static class ReviewStateTemplate
             throw new TimeoutException($"The {name} review state template exceeded its render deadline.");
         }
 
-        async Task<string?> DiffAsync(CodeHostRange range, CancellationToken token)
-        {
-            var diff = await walk.DiffAsync(range, token);
-            var window = diff is null ? null : ReviewDiffWindow.Build(diff, Math.Min(walk.Policy.DiffWindowChars, 20_000), walk.Services.GetService<ReviewFileClassifier>());
-            return window?.Text;
-        }
+        async Task<string?> DiffAsync(CodeHostRange range, CancellationToken token) => Window(await walk.DiffAsync(range, token));
+
+        string? Window(string? diff) => diff is null ? null
+            : ReviewDiffWindow.Build(diff, Math.Min(walk.Policy.DiffWindowChars, 20_000), walk.Services.GetService<ReviewFileClassifier>()).Text;
     }
 
     private static bool TryRankOptions(JsonElement values, out string target, out ReviewRankOptions options)

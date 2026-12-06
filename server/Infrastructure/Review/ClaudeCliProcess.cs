@@ -82,7 +82,7 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         {
             outcome = await ReviewChildProcess.RunAsync(command, adapter.Arguments(request), adapter.Stdin(request), request.WorkingDirectory,
                 request.Timeout, LaunchEnvironment(adapter, request, credential.Environment), ct,
-                native is null ? request.CaptureEventLineAsync : CaptureEventAsync);
+                native is null ? request.CaptureEventLineAsync : CaptureEventAsync, request.Stop);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
         {
@@ -103,6 +103,8 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         }
 
         request.CaptureOutput?.Invoke(new(outcome.ExitCode, outcome.StandardOutput, outcome.StandardError));
+        if (outcome.Stopped)
+            throw new ClaudeCliException($"{profile.Label} was stopped at a per-call cap. Its process tree was killed.", ClaudeCliFailureKind.Capped);
         if (outcome.TimedOut)
             throw new ClaudeCliException($"{profile.Label} did not finish within {Describe(request.Timeout)}. Its process tree was killed.",
                 ClaudeCliFailureKind.Timeout);
@@ -192,7 +194,42 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         if (tools.Length > 0)
             arguments.AddRange(["--allowedTools", tools]);
         arguments.AddRange(["--setting-sources", "", "--no-session-persistence", "--strict-mcp-config"]);
+        // GitHub #164: the per-call caps the CLI enforces itself; it then ends with an error_max_turns / error_max_budget_usd result.
+        if (request.MaxTurns is > 0 and var turns)
+            arguments.AddRange(["--max-turns", turns.ToString(CultureInfo.InvariantCulture)]);
+        if (request.MaxBudgetUsd is > 0m and var budget)
+            arguments.AddRange(["--max-budget-usd", budget.ToString(CultureInfo.InvariantCulture)]);
         return arguments;
+    }
+
+    /// <summary>GitHub #164: the cap a Claude Code result subtype reports, or null for any other result.</summary>
+    internal static string? CapOf(string? subtype) => subtype switch
+    {
+        "error_max_turns" => "MaxTurns",
+        "error_max_budget_usd" => "MaxCostUsd",
+        _ => null,
+    };
+
+    /// <summary>
+    /// GitHub #164: every text block of the assistant messages in a <c>stream-json</c> output, in order: what the model wrote before
+    /// a cap ended the call. Empty for <c>json</c> output or a model that wrote nothing.
+    /// </summary>
+    internal static string PartialText(string stdout)
+    {
+        var text = new StringBuilder();
+        foreach (var line in stdout.Split('\n'))
+        {
+            if (CliProfileAdapters.TryObject(line) is not { } entry || Text(entry["type"]) != "assistant"
+                || (entry["message"] as JsonObject)?["content"] is not JsonArray content)
+                continue;
+            foreach (var block in content.OfType<JsonObject>().Where(b => Text(b["type"]) == "text"))
+            {
+                if (Text(block["text"]) is { } part)
+                    text.Append(text.Length == 0 ? "" : "\n\n").Append(part);
+            }
+        }
+
+        return text.ToString();
     }
 
     /// <summary>
@@ -203,6 +240,14 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
     {
         var root = ReadResult(stdout);
         var text = Text(root?["result"]);
+        // GitHub #164: the CLI ended the call at --max-turns or --max-budget-usd. That is a clean stop, not a failure: the usage is
+        // kept and the text is what the model wrote before it (the result's, else the streamed assistant text), possibly nothing.
+        if (root is not null && CapOf(Text(root["subtype"])) is { } cap)
+            return Usage(root, text ?? PartialText(stdout)) with
+            {
+                CapReason = cap,
+                Turns = root["num_turns"] is JsonValue turns && turns.TryGetValue<int>(out var count) ? count : null,
+            };
         var isError = root?["is_error"] is JsonValue e && e.TryGetValue<bool>(out var flag) && flag;
         if (root is null || isError || exitCode != 0)
         {
@@ -225,7 +270,12 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
 
         if (string.IsNullOrWhiteSpace(text))
             throw new ClaudeCliException("claude -p answered with no result text.");
+        return Usage(root, text);
+    }
 
+    /// <summary>The result's text with its model, tokens, cost and per-model token split.</summary>
+    private static ClaudeCliResult Usage(JsonObject root, string text)
+    {
         var usage = root["usage"] as JsonObject;
         var input = Long(usage, "input_tokens") + Long(usage, "cache_creation_input_tokens") + Long(usage, "cache_read_input_tokens");
         var output = Long(usage, "output_tokens");
@@ -600,18 +650,20 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
 /// </summary>
 internal static class ReviewChildProcess
 {
-    public sealed record Outcome(int ExitCode, string StandardOutput, string StandardError, bool TimedOut);
+    /// <summary><see cref="Stopped"/> (GitHub #164): the caller's stop token ended the run (not the timeout); the tree was killed.</summary>
+    public sealed record Outcome(int ExitCode, string StandardOutput, string StandardError, bool TimedOut, bool Stopped = false);
 
     private static readonly TimeSpan DrainAfterKill = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Runs <paramref name="fileName"/>. <paramref name="environment"/> sets variables, and a null value removes one.
-    /// Returns <see cref="Outcome.TimedOut"/> after killing the tree at the timeout; throws
+    /// Returns <see cref="Outcome.TimedOut"/> after killing the tree at the timeout, and <see cref="Outcome.Stopped"/> after killing
+    /// it when <paramref name="stop"/> is cancelled (GitHub #164: a per-call cap); throws
     /// <see cref="OperationCanceledException"/> after killing it when <paramref name="ct"/> is cancelled.
     /// </summary>
     public static async Task<Outcome> RunAsync(string fileName, IReadOnlyList<string> arguments, string? stdin, string workingDirectory,
         TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment, CancellationToken ct,
-        Func<string, Task>? captureEventLineAsync = null)
+        Func<string, Task>? captureEventLineAsync = null, CancellationToken stop = default)
     {
         ct.ThrowIfCancellationRequested();
         var info = new ProcessStartInfo(fileName)
@@ -647,7 +699,7 @@ internal static class ReviewChildProcess
             ? process.StandardOutput.ReadToEndAsync(CancellationToken.None)
             : ReadEventsAsync(process.StandardOutput, captureEventLineAsync, stopCapture.Token);
         var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, stop);
         limit.CancelAfter(timeout > TimeSpan.Zero ? timeout : TimeSpan.FromMilliseconds(1));
         try
         {
@@ -683,7 +735,8 @@ internal static class ReviewChildProcess
             await stopCapture.CancelAsync();
             var partialErr = await DrainAsync(stderr);
             ct.ThrowIfCancellationRequested();
-            return new Outcome(-1, partialOut, partialErr, TimedOut: true);
+            var stopped = stop.IsCancellationRequested;
+            return new Outcome(-1, partialOut, partialErr, TimedOut: !stopped, Stopped: stopped);
         }
 
         return new Outcome(process.ExitCode, await stdout, await stderr, TimedOut: false);

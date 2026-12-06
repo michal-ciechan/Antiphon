@@ -345,6 +345,14 @@ public sealed class ReviewEvalService(
             .GroupBy(n => n.RunId)
             .ToDictionary(g => g.Key, g => ReviewWalk.Output<FanOutOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Groups);
 
+        // GitHub #164: each run's reviewer calls stopped at a per-call cap.
+        var capped = (await db.ReviewNodeExecutions.AsNoTracking()
+                .Where(n => runIds.Contains(n.RunId) && n.Outcome == Domain.Entities.ReviewNodeExecution.CappedOutcome)
+                .ToListAsync(ct))
+            .GroupBy(n => n.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
+                .Select(n => $"{n.ItemKey ?? n.NodeId}: {ReviewService.CapOf(n)?.Describe() ?? "capped"}").ToList());
+
         var cases = LoadSuite(suite);
         var scores = new List<ReviewEvalCaseScore>();
         foreach (var c in cases)
@@ -371,7 +379,11 @@ public sealed class ReviewEvalService(
                 };
             }
 
-            scores.Add(ReviewEvals.Score(c, state) with { Groups = runId != Guid.Empty ? fanOuts.GetValueOrDefault(runId) : null });
+            scores.Add(ReviewEvals.Score(c, state) with
+            {
+                Groups = runId != Guid.Empty ? fanOuts.GetValueOrDefault(runId) : null,
+                Capped = runId != Guid.Empty ? capped.GetValueOrDefault(runId) : null,
+            });
         }
 
         // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).

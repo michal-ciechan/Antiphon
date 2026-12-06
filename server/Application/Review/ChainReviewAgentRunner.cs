@@ -26,8 +26,13 @@ public sealed record ChainReviewOutcome(ReviewAgentResult Result, ChainReviewTra
 /// (<see cref="ReviewAgentRequest.ChainFallbackTier"/>) and no entry gave a usable answer, the inner runner reviews the group at
 /// that tier instead of the reviewer failing. A later pass of that reviewer (a handle to poll, or a second attempt after an
 /// unreadable answer, which only the fallback can give) goes straight to the fallback.
+/// GitHub #164: the chain's calls run under the group's <c>MaxMinutes</c> cap (<c>Review:Reviewers:Limits</c>, with its
+/// <c>Chains:&lt;chain&gt;</c> override): a chain still answering at the cap is stopped, and the group goes to its fallback tier when it
+/// has one, else completes with no findings, capped. A chain entry is one completion with no tools, so turns do not apply, and its
+/// tokens and cost are only known once it answered.
 /// </summary>
-public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionChain? chains, ReviewAgentSettings settings) : IReviewAgentRunner
+public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionChain? chains, ReviewAgentSettings settings,
+    ReviewReviewerLimitSettings? limits = null) : IReviewAgentRunner
 {
     /// <summary>The provider a fallback hand-off goes to in the answer trace: <c>reviewer tier deep</c>.</summary>
     public static string FallbackProvider(string tier) => $"reviewer tier {tier}";
@@ -50,10 +55,17 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
                 "(Review:Completions:Chains).");
 
         var brief = DelegationReviewAgentRunner.FormatBrief(request, settings, inlineLimit: int.MaxValue, hasCheckout: false).Text;
+        // GitHub #164: the chain's wall-time cap.
+        var caps = (limits ?? new ReviewReviewerLimitSettings()).For(null, null, chain, request.GroupKey);
+        using var capStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (caps.MaxMinutes is { } maxMinutes)
+            capStop.CancelAfter(TimeSpan.FromMinutes(maxMinutes));
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         CompletionChainResult answer;
         try
         {
-            answer = await chains.CompleteAsync(chain, new CompletionRequest(brief, [], "text"), text => Reject(text, request.AssignedChecks), 0, ct);
+            answer = await chains.CompleteAsync(chain, new CompletionRequest(brief, [], "text"), text => Reject(text, request.AssignedChecks), 0,
+                capStop.Token);
         }
         catch (DecisionChainException ex)
         {
@@ -62,16 +74,38 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
 
             // GitHub #153: the strong-model fallback. The chain's paid calls stay in the reviewer's usage.
             var reason = ex.Calls.LastOrDefault() is { } last ? last.Reason ?? last.Outcome : ex.Message;
-            var result = await inner.RunAsync(Fallback(request, fallback), ct);
-            var spent = ex.Calls.Count == 0 ? null : Usage(ex.Calls, ex.Calls[^1]);
-            var merged = result with { Usage = Add(spent, result.Usage) };
-            return new(merged, new ChainReviewTrace(ex.Calls, [Trace(ex.Calls, FallbackProvider(fallback), result.Usage, reason)], fallback,
-                $"completion chain '{chain}' gave no usable answer: {reason}"));
+            return await FallBackAsync(ex.Calls, reason);
+        }
+        catch (OperationCanceledException ex) when (capStop.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            var calls = (ex as CompletionChainCanceledException)?.Calls ?? [];
+            var reached = caps.Reached(ReviewCallLimits.Minutes);
+            if (fallback is not null)
+                return await FallBackAsync(calls, $"capped: {reached}");
+            var spent = calls.Count == 0 ? null : Usage(calls, calls[^1]);
+            return new(ReviewAgentResult.Completed("", spent) with
+            {
+                Cap = new ReviewCallCap(ReviewCallLimits.Minutes, reached)
+                {
+                    InputTokens = spent?.InputTokens ?? 0,
+                    CostUsd = spent?.CostUsd ?? 0m,
+                    Minutes = Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMinutes, 2),
+                },
+            }, null);
         }
 
         var usage = Usage(answer);
         var trace = answer.Calls.Count > 1 ? new ChainReviewTrace(answer.Calls, [Trace(answer.Calls, null, usage, null)], null, null) : null;
         return new(ReviewAgentResult.Completed(answer.Text, usage), trace);
+
+        async Task<ChainReviewOutcome> FallBackAsync(IReadOnlyList<DecisionCall> calls, string? reason)
+        {
+            var result = await inner.RunAsync(Fallback(request, fallback!), ct);
+            var spent = calls.Count == 0 ? null : Usage(calls, calls[^1]);
+            var merged = result with { Usage = Add(spent, result.Usage) };
+            return new(merged, new ChainReviewTrace(calls, [Trace(calls, FallbackProvider(fallback!), result.Usage, reason)], fallback,
+                $"completion chain '{chain}' gave no usable answer: {reason}"));
+        }
     }
 
     /// <summary>GitHub #153 with #151: why a chain answer cannot be the group's review, or null when it can.</summary>

@@ -50,6 +50,12 @@ function promptCacheText(e: Pick<NodeExecutionDto, 'promptCacheReadTokens' | 'pr
   return `cache ${fmtTokens(e.promptCacheReadTokens ?? 0)} read · ${fmtTokens(e.promptCacheWriteTokens ?? 0)} write · ${fmtTokens(e.uncachedInputTokens ?? 0)} uncached`
 }
 
+/** GitHub #164: a capped call's totals at the stop: '101 turns · 2.10M in · $1.20 · 8.8 min'. */
+function capTotalsText(cap: NonNullable<NodeExecutionDto['cap']>): string {
+  const turns = cap.turns != null ? `${cap.turns} turns · ` : ''
+  return `${turns}${fmtTokens(cap.inputTokens)} in · ${fmtCostExact(cap.costUsd)} · ${cap.minutes.toFixed(1)} min`
+}
+
 /** GitHub #136: where an execution's cache details (key manifest, nearest entries, a hit's origin) are read. */
 function cacheDetailsPath(runId: string, executionId: string): string {
   return `/api/review-runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(executionId)}/cache`
@@ -100,6 +106,16 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
         <Text size="xs" fw={600} style={{ color: meta.hex }}>
           {meta.label}
         </Text>
+        {e.cap && (
+          <Stack gap={0} data-testid={`cap-${e.id}`}>
+            <Text size="xs" c="orange" title="Stopped at a per-call cap (Review:Reviewers:Limits); the findings of its partial output were kept">
+              {`capped: ${e.cap.reason}`}
+            </Text>
+            <Text size="xs" ff="monospace" c="dimmed">
+              {capTotalsText(e.cap)}
+            </Text>
+          </Stack>
+        )}
       </Table.Td>
       {showOutcome && (
         <Table.Td>

@@ -326,6 +326,22 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getByTestId('prompt-cache-warm').textContent).toBe('cache 84.0k read · 5.0k write · 1.0k uncached')
     expect(screen.queryByTestId('prompt-cache-older')).toBeNull()
   })
+
+  it('shows the cap and the call totals of a capped reviewer (GitHub #164), and nothing for one that finished', () => {
+    renderFor(
+      reviewerDef,
+      execution({
+        id: 'capped', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', outcome: 'capped', inputTokens: 2_100_000, outputTokens: 9_000,
+        cap: { limit: 'MaxTurns', reason: 'MaxTurns 100 reached', turns: 101, inputTokens: 2_100_000, costUsd: 1.2, minutes: 8.8 },
+      }),
+      execution({ id: 'done', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', inputTokens: 900, outputTokens: 20 }),
+    )
+
+    const cap = screen.getByTestId('cap-capped').textContent
+    expect(cap).toContain('capped: MaxTurns 100 reached')
+    expect(cap).toContain('101 turns · 2.10M in · $1.20 · 8.8 min')
+    expect(screen.queryByTestId('cap-done')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {

@@ -66,9 +66,35 @@ public partial class ReviewEndToEndApiTests
         +        Volatile.Write(ref _released, true);
         """;
 
+    // GitHub #163: the PR's whole diff after the merge and the three fixes (the base's changelog is not in it).
+    private const string FixedPrDiff = """
+        diff --git a/src/Lease.cs b/src/Lease.cs
+        --- a/src/Lease.cs
+        +++ b/src/Lease.cs
+        @@ -10,4 +10,6 @@ public sealed class Lease
+             public async Task SaveAsync(CancellationToken ct)
+             {
+        -        await _db.SaveChangesAsync(ct);
+        +        try { await _db.SaveChangesAsync(ct); await _flush; }
+        +        finally { _lock.Release(); }
+        +        Volatile.Write(ref _released, true);
+             }
+        diff --git a/tests/LeaseTests.cs b/tests/LeaseTests.cs
+        new file mode 100644
+        --- /dev/null
+        +++ b/tests/LeaseTests.cs
+        @@ -0,0 +1,5 @@
+        +using Xunit;
+        +
+        +// covers the release
+        +public class LeaseTests { }
+        +public class LeaseReleaseTests { [Fact] public void Save_releases_after_flush() { } }
+        """;
+
     /// <summary>
     /// GitHub #115 acceptance: round 1 posts three findings (two with threads, one nit in the summary only). The author merges
-    /// the base into the PR, then pushes one fix commit per finding. Delta reviews the whole change (the base moved), and
+    /// the base into the PR, then pushes one fix commit per finding. Delta scopes the round to the files whose PR diff changed
+    /// against round 1's (GitHub #163: the base moved, so an interdiff), and
     /// fix-verify still checks every open finding against the author's own commits, leaving the merge's base files out: all
     /// three end Fixed, each with its commit and line, the two threads are resolved, the summary-only finding's verdict is in
     /// the round's PR summary, and route counts no open finding.
@@ -120,12 +146,16 @@ public partial class ReviewEndToEndApiTests
             .Pick(ReviewFixVerifier.VerdictName("F1"), "fixed", DecisionQuestionKind.Choice).Pick(ReviewFixVerifier.CiteName("F1"), "src/Lease.cs:12", DecisionQuestionKind.Choice)
             .Pick(ReviewFixVerifier.VerdictName("F2"), "fixed", DecisionQuestionKind.Choice).Pick(ReviewFixVerifier.CiteName("F2"), "tests/LeaseTests.cs:5", DecisionQuestionKind.Choice)
             .Pick(ReviewFixVerifier.VerdictName("F3"), "fixed", DecisionQuestionKind.Choice);
+        // GitHub #163: round 1's PR diff (base...head), and the PR's diff now, which both files' fixes changed.
+        pr.Ranges[(BaseSha, HeadSha)] = (Files, Diff);
+        pr.Diff = FixedPrDiff;
         pr.MergeBaseIn(MovedBaseSha, FixFlagSha);
         (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
 
         run = await WaitForGateAsync(client, id, "MergeGate");
-        Node(run, 2, "delta").GetProperty("outcome").GetString().ShouldBe("full", "the base moved, so the whole change is reviewed");
-        Node(run, 2, "delta").GetProperty("summary").GetString()!.ShouldContain("The base moved");
+        Node(run, 2, "delta").GetProperty("outcome").GetString().ShouldBe("incremental", "the base moved: the round reviews the author's change (interdiff)");
+        Node(run, 2, "delta").GetProperty("summary").GetString()!
+            .ShouldContain($"base moved; reviewing 2 files the author changed since {HeadSha[..7]} (0 files unchanged against the previous round)");
         var fixVerify = Node(run, 2, "fix-verify");
         fixVerify.GetProperty("status").GetString().ShouldBe("Succeeded");
         fixVerify.GetProperty("summary").GetString()!.ShouldContain("3 fixed");

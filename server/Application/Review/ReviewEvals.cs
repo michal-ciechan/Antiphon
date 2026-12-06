@@ -155,6 +155,12 @@ public sealed record ReviewEvalCaseScore(
     /// or nothing was sampled.
     /// </summary>
     public IReadOnlyList<string>? Flips { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the run's reviewer calls stopped at a per-call cap (<c>security: MaxTurns 100 reached (101 turns, ...)</c>); null
+    /// when none was.
+    /// </summary>
+    public IReadOnlyList<string>? Capped { get; init; }
 }
 
 public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
@@ -192,6 +198,9 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #156: sampled answers whose samples disagreed, across the cases (each case lists its own in <c>flips</c>).</summary>
     public int Flips { get; init; }
+
+    /// <summary>GitHub #164: reviewer calls stopped at a per-call cap, across the cases (each case lists its own in <c>capped</c>).</summary>
+    public int CappedCalls { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -435,6 +444,7 @@ public static partial class ReviewEvals
             Placement = placements.Count == 0 ? null
                 : new(placements.Sum(p => p.Expected), placements.Sum(p => p.Correct), placements.Sum(p => p.ByFacts)),
             Flips = cases.Sum(c => c.Flips?.Count ?? 0),
+            CappedCalls = cases.Sum(c => c.Capped?.Count ?? 0),
         };
     }
 

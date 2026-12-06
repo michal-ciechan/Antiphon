@@ -72,7 +72,7 @@ public static class ReviewSelectionSteps
     {
         var set = await walk.ChecksAsync(ct);
         var scope = await walk.ScopeAsync(ct);
-        var diff = await walk.DiffAsync(scope.Range, ct) ?? "";
+        var diff = await walk.DiffAsync(scope, ct) ?? "";
         var policy = walk.Policy;
         var bar = ReviewRoundsPolicy.BarFor(policy, walk.Run.Round);
         var minimum = ReviewRoundsPolicy.MinSeverity(bar);
@@ -216,7 +216,7 @@ public static class ReviewSelectionSteps
         if (prefix is null)
         {
             scope = await walk.ScopeAsync(ct);
-            var diff = perCheck ? null : await walk.DiffAsync(scope.Range, ct);
+            var diff = perCheck ? null : await walk.DiffAsync(scope, ct);
             var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
@@ -331,7 +331,7 @@ public static class ReviewSelectionSteps
         var overhead = unitHeading.Length + diffHeading.Length + truncation.Length + 2;
         var unitBudget = Math.Min(budgetTokens * 3 / 4, budgetTokens - (overhead + 3) / 4);
         var ranked = await ReviewVerifyUnits.RankAsync(walk, scope, check, null, new(unitBudget, 100), ct);
-        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope.Range, ct));
+        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct));
         var selectedPaths = ranked.Units.Select(unit => unit.Path).ToHashSet(StringComparer.Ordinal);
         var patches = sections.Where(section => selectedPaths.Contains(section.Key) || MatchesContextPath(check, section.Key, section.Value))
             .Select(section => section.Value).ToArray();

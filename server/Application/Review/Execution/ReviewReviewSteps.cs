@@ -34,6 +34,12 @@ public sealed record ReviewerOutput(
     /// tier), with why each earlier answer was not used; null otherwise. Stored as <c>decisionAnswers</c>, so the run view shows it.
     /// </summary>
     public IReadOnlyList<DecisionAnswerTrace>? DecisionAnswers { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the per-call cap that stopped this reviewer and the call's totals at the stop; the findings are those its partial
+    /// output held. Null for a reviewer that finished (and in outputs stored before GitHub #164).
+    /// </summary>
+    public ReviewCallCap? Cap { get; init; }
 }
 
 /// <summary>
@@ -45,6 +51,9 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 {
     /// <summary>GitHub #153: <c>tier deep</c> when the group's chain gave no usable answer and that tier's reviewer answered; else null.</summary>
     public string? ChainFallback { get; init; }
+
+    /// <summary>GitHub #164: the cap that stopped the group's reviewer, with its totals (<see cref="ReviewCallCap.Describe"/>); else null.</summary>
+    public string? Capped { get; init; }
 }
 
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
@@ -202,7 +211,8 @@ public static class ReviewReviewSteps
         // GitHub #143: a group whose checks chose a completion chain is answered by that chain (which has its own cache).
         var runner = new ChainReviewAgentRunner(
             Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(), walk.Services.GetService<Cache.ReviewModelCache>()),
-            walk.Services.GetService<CompletionChain>(), agentSettings);
+            walk.Services.GetService<CompletionChain>(), agentSettings,
+            walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value.Limits);
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
@@ -282,6 +292,30 @@ public static class ReviewReviewSteps
                     }
 
                     var parsed = AbfParser.ParseReviewFindings(result.Text, AbfMode.Tolerant, group.CheckIds);
+                    // GitHub #164: a reviewer stopped at a per-call cap is never asked again: the findings its partial output
+                    // holds are kept, the node is capped with the reason, and the fan-out warns. A partial answer is never cached.
+                    if (result.Cap is { } cap)
+                    {
+                        Cache.ReviewModelCacheScope.Discard(result.Text);
+                        var partial = parsed.Value;
+                        var kept = partial?.Findings ?? [];
+                        var note = $"Reviewer {group.Key} was capped: {cap.Describe()}; kept {kept.Count} findings from its partial output";
+                        child.Outcome = ReviewNodeExecution.CappedOutcome;
+                        child.Warnings = [note];
+                        logger.LogWarning("Review run {RunId}: {Note}", walk.Run.Id, note);
+                        Complete(walk, child, ReviewNodeStatus.Succeeded,
+                            $"capped ({cap.Reason}): {kept.Count} findings kept from the partial output"
+                            + (model.IsNotable ? $"; model: {model.Describe()}" : ""),
+                            new ReviewerOutput(kept, partial?.Checks ?? [], partial?.Summary, [], null, attempt)
+                            {
+                                Outstanding = partial?.Outstanding is { Count: > 0 } outstanding ? outstanding : null,
+                                Model = model,
+                                DecisionAnswers = answers,
+                                Cap = cap,
+                            });
+                        break;
+                    }
+
                     if (parsed.HasErrors || parsed.Value is null)
                     {
                         // GitHub #118: an answer that does not parse is never cached (and a cached one is dropped).
@@ -338,6 +372,9 @@ public static class ReviewReviewSteps
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
         // GitHub #153: one record per group (routed-from categories, resolved and used model, cost), kept on the fan-out.
         var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo)).ToList());
+        // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
+        foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
+            walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
         if (children.FirstOrDefault(c => c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
             return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}", output: record);
         if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
@@ -363,6 +400,7 @@ public static class ReviewReviewSteps
             child.CostUsd, child.Status.ToString())
         {
             ChainFallback = model.ChainFallback,
+            Capped = child.Outcome == ReviewNodeExecution.CappedOutcome ? output?.Cap?.Describe() ?? "capped" : null,
         };
     }
 

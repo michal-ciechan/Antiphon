@@ -16,7 +16,7 @@ internal static partial class ReviewVerifyUnits
     internal static async Task<ReviewRankedContext> RankAsync(ReviewWalk walk, DeltaScope scope,
         ReviewCheck? check, FindingCandidate? finding, ReviewRankOptions options, CancellationToken ct, bool quoted = false)
     {
-        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope.Range, ct));
+        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct));
         var related = options.IncludeRelated
             ? (await walk.RelatedPathsAsync(finding is null ? [check!.Id] : (finding.AlsoChecks ?? []).Prepend(finding.Check),
                 ct, scope, finding?.File)).ToHashSet(StringComparer.Ordinal)
