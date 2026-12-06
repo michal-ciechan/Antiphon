@@ -450,7 +450,7 @@ public sealed class ExpectationSnapshotReader
             {
                 WorkspaceProgressArmOrNull(probes, task.Id, out var arm);
                 var verdict = await TaskProgressPolicy.EvaluateAsync(
-                    _db,
+                    new TaskProgressStore(_db),
                     new AgentTask { Id = task.Id, AgentSessionId = task.AgentSessionId, DispatchedAt = dispatched },
                     asOf,
                     _delegation,

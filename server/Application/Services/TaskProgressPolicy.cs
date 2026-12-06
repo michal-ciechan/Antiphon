@@ -1,12 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -68,7 +67,7 @@ internal static class TaskProgressPolicy
     /// Null lets the policy read the count if a stall is found.
     /// </param>
     internal static async Task<Verdict?> EvaluateAsync(
-        AppDbContext db,
+        ITaskProgressStore store,
         AgentTask task,
         DateTime now,
         DelegationSettings settings,
@@ -90,7 +89,7 @@ internal static class TaskProgressPolicy
         if (knownWorking is false)
             return null;
         if (knownWorking is not true
-            && !await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+            && !await store.IsWorkingAsync(sessionId, ct))
             return null;
 
         var lookBack = TimeSpan.FromMinutes(Math.Max(stall.LookBackMinutes, stall.StallMinutes));
@@ -98,22 +97,13 @@ internal static class TaskProgressPolicy
         if (windowStart < dispatched)
             windowStart = dispatched;
 
-        var rows = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId)
-            .Select(t => new ProgressRow(
-                t.Sequence,
-                t.Kind,
-                t.ToolName,
-                t.ToolInput,
-                t.Text,
-                t.Timestamp ?? t.CreatedAt))
-            .ToListAsync(ct);
+        var rows = (await store.LoadTranscriptAsync(sessionId, ct))
+            .Select(t => new ProgressRow(t.Sequence, t.Kind, t.ToolName, t.ToolInput, t.Text, t.At))
+            .ToList();
 
         // Supervision debt is detection, not useful agent work. Use the durable full-prompt
         // receipt, never a text prefix or the mere presence of a queued notice.
-        var supervisionPrompts = (await db.TaskSupervisionNotices.AsNoTracking()
-            .Where(n => n.RecipientSessionId == sessionId && n.ConfirmingPromptSequence != null)
-            .Select(n => n.ConfirmingPromptSequence!.Value).ToListAsync(ct)).ToHashSet();
+        var supervisionPrompts = (await store.ListSupervisionPromptSequencesAsync(sessionId, ct)).ToHashSet();
         rows.RemoveAll(r => r.Kind == TranscriptKinds.UserPrompt && supervisionPrompts.Contains(r.Sequence));
 
         var inWindow = rows
@@ -173,10 +163,7 @@ internal static class TaskProgressPolicy
         if (stalledFor < TimeSpan.FromMinutes(stall.StallMinutes))
             return null;
 
-        var pending = pendingDelegationCount ?? await db.SessionQueuedMessages.AsNoTracking()
-            .CountAsync(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.Delegation
-                && m.Status == QueuedMessageStatus.Pending, ct);
+        var pending = pendingDelegationCount ?? await store.CountPendingDelegationsAsync(sessionId, ct);
 
         var age = Duration(stalledFor);
         var summary =

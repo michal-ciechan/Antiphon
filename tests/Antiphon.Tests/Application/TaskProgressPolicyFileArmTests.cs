@@ -265,7 +265,7 @@ public class TaskProgressPolicyFileArmTests
         {
             await using var db = CreateContext();
             return await TaskProgressPolicy.EvaluateAsync(
-                db, task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None, workspace);
+                new TaskProgressStore(db), task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None, workspace);
         }
 
         public async ValueTask DisposeAsync()

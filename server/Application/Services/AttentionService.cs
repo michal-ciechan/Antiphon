@@ -1374,7 +1374,7 @@ public sealed partial class AttentionService
             }
 
             var stall = await TaskProgressPolicy.EvaluateAsync(
-                _db, task, now, _delegation, ct, workspace,
+                new TaskProgressStore(_db), task, now, _delegation, ct, workspace,
                 pendingDelegationCount: task.AgentSessionId is Guid progressSession
                     ? pendingDelegationCounts.GetValueOrDefault(progressSession)
                     : 0);

@@ -628,6 +628,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ITaskSupervisionNoticeWriterStore, TaskSupervisionNoticeWriterStore>();
         builder.Services.AddScoped<ITaskSupervisionNoticeStore, TaskSupervisionNoticeStore>();
         builder.Services.AddScoped<ITaskDeadlineStore, TaskDeadlineStore>();
+        builder.Services.AddScoped<ITaskProgressStore, TaskProgressStore>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.Configure<TerminalRunnerSeatReleaseOptions>(
             builder.Configuration.GetSection(TerminalRunnerSeatReleaseOptions.SectionName));

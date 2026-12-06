@@ -4498,7 +4498,7 @@ public sealed partial class AgentTaskDispatcher
     {
         var workspace = await ProbeStalledProgressWorkspaceAsync(task, probedDirectories, ct);
         var suspected = await TaskProgressPolicy.EvaluateAsync(
-            _db, task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
+            new TaskProgressStore(_db), task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
         if (suspected is null)
             return false;
 
@@ -4506,7 +4506,7 @@ public sealed partial class AgentTaskDispatcher
         await CatchUpTranscriptAsync(sessionId, ct);
         workspace = await ProbeStalledProgressWorkspaceAsync(task, probedDirectories, ct);
         var verdict = await TaskProgressPolicy.EvaluateAsync(
-            _db, task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
+            new TaskProgressStore(_db), task, UtcNow(), _settings, ct, workspace.Arm, workspace.KnownWorking);
         if (verdict is null)
         {
             _logger.LogInformation(

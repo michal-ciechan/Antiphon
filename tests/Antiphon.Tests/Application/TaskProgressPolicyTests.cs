@@ -23,25 +23,8 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class TaskProgressPolicyTests
 {
-    [Test]
-    public async Task The_loop_shape_is_a_stall()
-    {
-        // The 2026-08-23 shape: 14 rows in 40 min alternating the same Read / the same result /
-        // a fresh Think. This is the test that would have been red that morning.
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 50);
-        await scenario.SeedLoopAsync(rows: 14, spanMinutes: 40);
-
-        var verdict = await scenario.EvaluateAsync(task);
-
-        verdict.ShouldNotBeNull();
-        verdict.DistinctFingerprints.ShouldBe(2);
-        verdict.RowCount.ShouldBe(14);
-        verdict.StalledFor.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(30));
-        verdict.LastNovelKind.ShouldBe(TranscriptKinds.ToolResult);
-        verdict.FailureReason.ShouldContain("rows=14");
-        verdict.FailureReason.ShouldContain("distinct=2");
-    }
+    // The fingerprint and clock cases that do not depend on the shared Working rule run over the
+    // in-memory store in TaskProgressPolicyUnitTests (CARD-1729 Phase 9).
 
     [Test]
     public async Task A_slow_single_tool_call_is_not_a_stall()
@@ -66,49 +49,6 @@ public class TaskProgressPolicyTests
     }
 
     [Test]
-    public async Task Distinct_tool_calls_are_progress_however_repetitive_the_tool_is()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 50);
-        for (var i = 0; i < 14; i++)
-        {
-            await scenario.SeedEntriesAsync(
-                (TranscriptKinds.ToolCall, "Edit", $"{{\"path\":\"f{i}.cs\",\"old\":\"a\",\"new\":\"b{i}\"}}", null, 40 - i));
-        }
-
-        (await scenario.EvaluateAsync(task)).ShouldBeNull();
-    }
-
-    [Test]
-    public async Task Thinking_never_counts_as_progress()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 50);
-        for (var i = 0; i < 20; i++)
-        {
-            await scenario.SeedEntriesAsync(
-                (TranscriptKinds.Thinking, null, null, $"thinking thoughts number {i} are unique", 40 - i));
-        }
-
-        var verdict = await scenario.EvaluateAsync(task);
-        verdict.ShouldNotBeNull("row count satisfies the gate; none of them is progress-bearing");
-        verdict.DistinctFingerprints.ShouldBe(0);
-        verdict.LastNovelKind.ShouldBeNull();
-    }
-
-    [Test]
-    public async Task A_user_prompt_resets_the_clock()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 50);
-        await scenario.SeedLoopAsync(rows: 14, spanMinutes: 40);
-        await scenario.SeedEntriesAsync(
-            (TranscriptKinds.UserPrompt, null, null, "continue", 5));
-
-        (await scenario.EvaluateAsync(task)).ShouldBeNull();
-    }
-
-    [Test]
     public async Task Idle_is_out_of_scope()
     {
         await using var scenario = new Scenario();
@@ -130,71 +70,6 @@ public class TaskProgressPolicyTests
     }
 
     /// <summary>
-    /// CARD-1118. A caller that already knows the session is idle must not be overruled by a
-    /// second working read. A caller that already knows it is working still gets the stall.
-    /// </summary>
-    [Test]
-    public async Task A_pre_read_working_flag_is_honoured()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 50);
-        await scenario.SeedLoopAsync(rows: 14, spanMinutes: 40);
-
-        (await scenario.EvaluateAsync(task, knownWorking: false)).ShouldBeNull(
-            "the pre-read said idle; a second query must not revive the stall");
-
-        var stalled = await scenario.EvaluateAsync(task, knownWorking: true);
-        stalled.ShouldNotBeNull("the pre-read said working, and the loop is otherwise a stall");
-        stalled.Summary.ShouldContain("no workspace arm");
-    }
-
-    [Test]
-    public async Task Warm_pool_tail_is_not_this_task()
-    {
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 40);
-        await scenario.SeedLoopAsync(rows: 14, spanMinutes: 40, endMinutesAgo: 41);
-
-        (await scenario.EvaluateAsync(task)).ShouldBeNull(
-            "rows before DispatchedAt are the previous occupant's; this task has none of its own");
-    }
-
-    [Test]
-    public async Task Timestamp_tie_break_matches_LoadLastEntryAsync()
-    {
-        // Highest Sequence is a backfilled OLD row (CARD-0055 0.27% shape). Time order sees the
-        // first occurrence at T-40 and stalls; sequence order would see the first at T-5 and
-        // withhold.
-        await using var scenario = new Scenario();
-        var task = await scenario.SeedTaskAsync(dispatchedMinutesAgo: 50);
-        var now = DateTime.UtcNow;
-        for (var i = 0; i < 8; i++)
-        {
-            await scenario.SeedEntryAtAsync(
-                TranscriptKinds.ToolCall, "Read", "{\"path\":\"loop.cs\"}", null,
-                at: now.AddMinutes(-(5 - i * 0.4)), sequence: i + 1);
-        }
-        await scenario.SeedEntryAtAsync(
-            TranscriptKinds.ToolCall, "Read", "{\"path\":\"loop.cs\"}", null,
-            at: now.AddMinutes(-40), sequence: 99);
-
-        var verdict = await scenario.EvaluateAsync(task);
-        verdict.ShouldNotBeNull("the first occurrence is 40 minutes old by Timestamp, not by Sequence");
-        verdict.StalledFor.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(30));
-    }
-
-    [Test]
-    public void Shipped_defaults_are_the_measured_ones()
-    {
-        var stall = new DelegationSettings().StallDetection;
-        stall.Enabled.ShouldBeTrue();
-        stall.StallMinutes.ShouldBe(30);
-        stall.LookBackMinutes.ShouldBe(45);
-        stall.MinRowsInWindow.ShouldBe(6);
-        stall.EscalateToErrorAfterMinutes.ShouldBe(90);
-    }
-
-    /// <summary>
     /// CARD-0158 V3 — the investigation's central negative finding as executable documentation.
     /// Re-keying AutoEscalateStalledAsync onto TaskProgressPolicy would have made the only two
     /// historical escalations (both idle-after-TurnEnd, working=false) impossible. Anyone
@@ -208,7 +83,7 @@ public class TaskProgressPolicyTests
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var verdict = await TaskProgressPolicy.EvaluateAsync(
-            db, task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None);
+            new TaskProgressStore(db), task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None);
 
         verdict.ShouldBeNull(
             "working=false after TurnEnd: the fingerprint detector declines idle-after-done by design");
@@ -312,7 +187,7 @@ public class TaskProgressPolicyTests
         {
             await using var db = CreateContext();
             return await TaskProgressPolicy.EvaluateAsync(
-                db, task, DateTime.UtcNow, settings ?? new DelegationSettings(), CancellationToken.None,
+                new TaskProgressStore(db), task, DateTime.UtcNow, settings ?? new DelegationSettings(), CancellationToken.None,
                 knownWorking: knownWorking);
         }
 
@@ -321,7 +196,7 @@ public class TaskProgressPolicyTests
         {
             await using var db = CreateContext();
             return await TaskDeadlinePolicy.EvaluateAsync(
-                db, task, DateTime.UtcNow, settings, CancellationToken.None);
+                new TaskDeadlineStore(db), task, DateTime.UtcNow, settings, CancellationToken.None);
         }
 
         public async ValueTask DisposeAsync()
