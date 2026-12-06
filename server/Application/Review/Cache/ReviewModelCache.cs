@@ -85,7 +85,18 @@ public sealed class ReviewModelCache(
     {
         var options = agents.Value;
         ReviewerAgent agent;
-        if (ReviewAgentTransports.IsCli(options.Transport))
+        var transport = SelectedReviewAgentRunner.TransportOf(options, request);
+        if (transport == ReviewAgentTransports.Api)
+        {
+            // GitHub #173: an api reviewer is keyed on its endpoint, model and tool loop, never shared with a CLI or delegated answer.
+            var api = options.Api;
+            agent = new ReviewerAgent(null, api.Tools && CliReviewAgentRunner.RepoPath(request, options) is not null)
+            {
+                Api = new ReviewerApiAgent(api.Dialect, api.Provider, api.ModelFor(request.Tier, options.TierLadder(request.Tier)).Value, api.Effort,
+                    api.MaxOutputTokens, api.Tools),
+            };
+        }
+        else if (transport == ReviewAgentTransports.Cli)
         {
             ReviewCliProfile profile;
             try

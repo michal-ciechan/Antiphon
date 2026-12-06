@@ -27,6 +27,8 @@ public interface IReviewAgentRunner
 /// that chain, with no checkout); <see cref="ModelProfile"/> a CLI profile they chose, which the <c>cli</c> transport puts after the
 /// run's own profile and the <c>delegation</c> transport maps to an agent kind. <see cref="Tier"/> may also be a named tier such as <c>cheap</c>.
 /// GitHub #153: <see cref="ChainFallbackTier"/> is the tier whose reviewer agent answers when <see cref="Chain"/> gives no usable answer.
+/// GitHub #173: <see cref="Transport"/> is the run's own reviewer transport (<c>cli</c>, <c>api</c>, <c>delegation</c>; an eval variant's
+/// A/B choice), ahead of the group, repo, tier and instance transports; null: no run-level choice.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -51,7 +53,8 @@ public sealed record ReviewAgentRequest(
     IReadOnlyList<ReviewPromptSpan>? PackSpans = null,
     string? Chain = null,
     string? ModelProfile = null,
-    string? ChainFallbackTier = null);
+    string? ChainFallbackTier = null,
+    string? Transport = null);
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 
@@ -139,6 +142,14 @@ public sealed record ReviewAgentUsage(
 
     /// <inheritdoc cref="CacheReadTokens"/>
     public long? UncachedInputTokens { get; init; }
+
+    /// <summary>GitHub #173: the share of <see cref="OutputTokens"/> spent thinking, when the provider reports it; null otherwise.</summary>
+    public long? ThinkingTokens { get; init; }
+
+    /// <summary>GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it; null for other transports.</summary>
+    public int? Turns { get; init; }
+
+    public int? ToolCalls { get; init; }
 }
 
 /// <summary>

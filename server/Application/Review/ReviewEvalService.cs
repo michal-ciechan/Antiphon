@@ -199,6 +199,15 @@ public sealed class ReviewEvalService(
         // GitHub #172: the context plan's mode for the case runs.
         if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
             throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
+        // GitHub #173: the A/B reviewer transport is a known one, and an api arm has an endpoint it can call.
+        if (overrides.ReviewerTransport is { } transport)
+        {
+            if (ReviewAgentTransports.Normalize(transport) is not { } known)
+                throw new ValidationException("reviewerTransport", $"Reviewer transport '{transport}' is not cli, api or delegation.");
+            var agents = agentSettings?.Value ?? new ReviewAgentSettings();
+            if (known == ReviewAgentTransports.Api && agents.Api.Problems($"{ReviewAgentSettings.SectionName}:Api") is { Count: > 0 } apiProblems)
+                throw new ValidationException("reviewerTransport", $"The api reviewer transport cannot call: {string.Join(" ", apiProblems)}");
+        }
         if (overrides.DecisionChain is { } decision && decisionSettings?.Value.Chains is { } decisions
             && !(decisions.TryGetValue(decision, out var entries) && entries.Count > 0))
             throw new ValidationException("decisionChain", $"Decision chain '{decision}' is not configured (Review:Decisions:Chains).");
@@ -706,11 +715,15 @@ public sealed class ReviewEvalService(
             .ToDictionaryAsync(g => g.RunId, g => g.Saved, ct);
 
         // GitHub #153: each run's reviewer groups as its latest fan-out recorded them.
-        var fanOuts = (await db.ReviewNodeExecutions.AsNoTracking()
+        var fanOutRows = (await db.ReviewNodeExecutions.AsNoTracking()
                 .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.FanOut && n.ItemKey == null && n.OutputJson != null)
                 .ToListAsync(ct))
             .GroupBy(n => n.RunId)
-            .ToDictionary(g => g.Key, g => ReviewWalk.Output<FanOutOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Groups);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First());
+        var fanOuts = fanOutRows.ToDictionary(r => r.Key, r => ReviewWalk.Output<FanOutOutput>(r.Value)?.Groups);
+        // GitHub #173: the reviewers' wall time, for the A/B comparison's latency.
+        var latency = fanOutRows.Where(r => r.Value.StartedAt is not null && r.Value.CompletedAt is not null)
+            .ToDictionary(r => r.Key, r => (double?)Math.Round((r.Value.CompletedAt!.Value - r.Value.StartedAt!.Value).TotalSeconds, 1));
 
         // GitHub #164: each run's reviewer calls stopped at a per-call cap.
         var capped = (await db.ReviewNodeExecutions.AsNoTracking()
@@ -755,6 +768,7 @@ public sealed class ReviewEvalService(
                 Groups = fanOuts.GetValueOrDefault(runId),
                 Capped = capped.GetValueOrDefault(runId),
                 Context = state is null ? null : context.GetValueOrDefault(runId),
+                LatencySeconds = latency.GetValueOrDefault(runId),
             };
         }
 

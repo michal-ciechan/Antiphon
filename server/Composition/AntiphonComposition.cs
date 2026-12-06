@@ -203,7 +203,8 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<ReviewAgentSettings>()
             .Bind(builder.Configuration.GetSection(ReviewAgentSettings.SectionName))
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),
-                $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default) or '{ReviewAgentTransports.Cli}'.")
+                $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default), '{ReviewAgentTransports.Cli}' "
+                + $"or '{ReviewAgentTransports.Api}'.")
             .ValidateOnStart();
         // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
         builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
@@ -1527,6 +1528,10 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IReviewGitCredentials, GitHubReviewGitCredentials>();
         builder.Services.AddSingleton<IReviewCheckout, GitReviewCheckout>();
         builder.Services.AddSingleton<CliReviewAgentRunner>();
+        // GitHub #173: the api transport: direct model API calls (anthropic-messages, openai-chat) with an optional tool loop.
+        builder.Services.AddHttpClient(ReviewApiHttpModel.ClientName, c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
+        builder.Services.AddSingleton<IReviewApiModel, ReviewApiHttpModel>();
+        builder.Services.AddSingleton<ApiReviewAgentRunner>();
         builder.Services.AddScoped<DelegationReviewAgentRunner>();
         // Not a factory returning the singleton: a scope disposes what its factory returns, which cancelled
         // every running claude -p reviewer at the end of each executor pass (SelectedReviewAgentRunner).

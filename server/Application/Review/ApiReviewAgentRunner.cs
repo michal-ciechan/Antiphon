@@ -1,0 +1,612 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>
+/// GitHub #173: the reviewer agents (design 4.7) on the <c>api</c> transport: a reviewer group is answered by direct calls to a model
+/// API (<c>Review:Agents:Api</c>: <c>anthropic-messages</c> or <c>openai-chat</c>, through the LLM proxy or the vendor) instead of
+/// a CLI agent. Like the <c>cli</c> transport, a first call starts the reviewer in the background under an <c>api:&lt;guid&gt;</c>
+/// handle and returns <see cref="ReviewAgentStatus.Pending"/>; a poll completes with the answer and its usage. The prompt is the
+/// same brief and pack the CLI reviewers get, cut into the shared prefix (the brief and the pack's shared section), the group's
+/// checks, and the rest; the <c>anthropic-messages</c> dialect puts a prompt-cache breakpoint after each of the first two, and
+/// the prefix warm-up (GitHub #162, <c>Review:Reviewers:PrefixWarmup</c>) lets the first reviewer of an iteration write the cache
+/// before the others start, so the shared prefix is written once per run.
+/// <para>With <c>Review:Agents:Api:Tools</c> on (off by default), the model may call <c>Read</c> and <c>Grep</c>, which Antiphon
+/// runs read-only (<see cref="ReviewApiTools"/>) in a detached checkout of the head cut as the <c>cli</c> reviewers' is, under
+/// the per-call caps (GitHub #164, <c>Review:Reviewers:Limits</c>: turns, input tokens, cost, minutes); a call that reaches a cap
+/// stops cleanly and completes with its partial output and the cap. Each model call keeps its own record (GitHub #171: request,
+/// response, usage split, cost and the proxy's call id), and the tool calls are kept as a transcript, so the eval's read columns
+/// (GitHub #172) count them. The answer is the same <c>review-findings/1</c> document the CLI reviewers return. Runs live in
+/// memory: a handle from before a restart is reported lost.</para>
+/// </summary>
+public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsyncDisposable
+{
+    public const string HandlePrefix = "api:";
+
+    /// <summary>The system text: the same for every group, so it is part of the cached prefix.</summary>
+    public const string SystemPrompt =
+        "You are a reviewer for the Antiphon review engine. You only read: you never edit, build, run or delegate. "
+        + "Your answer is the review-findings document the brief describes.";
+
+    /// <summary>Added to <see cref="SystemPrompt"/> when the tool loop is on.</summary>
+    public const string ToolsNote =
+        " You can call Read and Grep on the reviewed checkout (repository-relative paths). Use them only when a check needs code the "
+        + "context pack does not show.";
+
+    public static readonly TimeSpan Retention = TimeSpan.FromHours(6);
+    private static readonly TimeSpan CleanupBudget = TimeSpan.FromMinutes(1);
+    private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
+
+    private readonly IReadOnlyList<IReviewApiModel> _models;
+    private readonly IReviewCheckout _checkout;
+    private readonly IOptions<ReviewAgentSettings> _settings;
+    private readonly TimeProvider _time;
+    private readonly ILogger<ApiReviewAgentRunner> _logger;
+    private readonly IReviewArtifactStore? _artifacts;
+    private readonly bool _excludePullRequestText;
+    private readonly IOptions<ReviewReviewerSettings>? _reviewers;
+    private readonly ReviewPrefixWarmups _warmups;
+    private readonly SemaphoreSlim _slots;
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
+    private readonly string _root;
+
+    public ApiReviewAgentRunner(IEnumerable<IReviewApiModel> models, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings,
+        TimeProvider time, ILogger<ApiReviewAgentRunner> logger, IReviewArtifactStore? artifacts = null,
+        IOptions<ReviewArtifactSettings>? artifactSettings = null, IOptions<ReviewReviewerSettings>? reviewers = null, string? workRoot = null)
+    {
+        _models = models.ToList();
+        _checkout = checkout;
+        _settings = settings;
+        _time = time;
+        _logger = logger;
+        _artifacts = artifacts;
+        _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
+        _reviewers = reviewers;
+        _warmups = new ReviewPrefixWarmups(reviewers, time, logger);
+        _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Api.MaxParallel));
+        _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-api") : workRoot;
+    }
+
+    public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
+    {
+        Forget();
+        if (request.Handle is { Length: > 0 } handle)
+            return Task.FromResult(Poll(request, handle));
+
+        var options = _settings.Value;
+        var api = options.Api;
+        var model = api.ModelFor(request.Tier, options.TierLadder(request.Tier));
+        if (model.Value.Length == 0)
+            throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} was not started: {ReviewAgentSettings.SectionName}:Api names no model " +
+                $"(set Model, or Models for tier {request.Tier}).");
+        var client = _models.FirstOrDefault(m => m.Serves(api.Dialect))
+            ?? throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} was not started: {ReviewAgentSettings.SectionName}:Api:Dialect " +
+                $"'{api.Dialect}' is not served; use {ReviewCompletionDialects.AnthropicMessages} or {ReviewCompletionDialects.OpenAiChat}.");
+        var endpoint = Endpoint(api, model.Value);
+        var id = Guid.NewGuid().ToString("N");
+        var key = HandlePrefix + id;
+        var run = new Run(id, endpoint.Model);
+        _runs[key] = run;
+        // GitHub #162: the first reviewer per run iteration, endpoint and model writes the shared prefix; the others follow it.
+        var (lead, follow) = _warmups.Join($"{request.RunId:N}/{request.Iteration}/api/{endpoint.Provider}/{endpoint.Dialect}/{endpoint.Model}");
+        run.Lead = lead;
+        run.Work = Task.Run(() => ExecuteAsync(request, client, endpoint, api.Tools, api.MaxToolOutputChars, run, follow, _stopping.Token),
+            CancellationToken.None);
+        _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Dialect} {Model} ({Provider}, tier {Tier}{Fallback}, tools {Tools}) as {Handle} at {HeadSha}",
+            request.RunId, request.GroupKey, endpoint.Dialect, endpoint.Model, endpoint.Provider, request.Tier,
+            model.FallbackNote is { } note ? $", fell back {note}" : "", api.Tools ? "on" : "off", key, request.HeadSha);
+        return Task.FromResult(ReviewAgentResult.Pending(key));
+    }
+
+    /// <summary>The run behind <paramref name="handle"/>, for tests that wait on it; null when unknown.</summary>
+    public Task? Completion(string handle) => _runs.TryGetValue(handle, out var run) ? run.Work : null;
+
+    public void Dispose() => _stopping.Cancel();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        try
+        {
+            await Task.WhenAll(_runs.Values.Select(run => run.Work ?? Task.CompletedTask)).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+    }
+
+    /// <summary>The endpoint the reviewer's calls go to, from <c>Review:Agents:Api</c> and the model its tier resolved to.</summary>
+    internal static ReviewApiEndpoint Endpoint(ReviewAgentApiSettings api, string model) =>
+        new(string.IsNullOrWhiteSpace(api.Provider) ? "review-api" : api.Provider.Trim(), api.Dialect.Trim(), api.BaseUrl, model, api.ApiKeyConfigKey)
+        {
+            ApiKey = api.ApiKey,
+            MaxOutputTokens = api.MaxOutputTokens,
+            Effort = api.Effort,
+            AuthScheme = api.AuthScheme,
+            ApiVersion = api.ApiVersion,
+            ProxyMetadata = api.ProxyMetadata,
+            InputPricePerMillionUsd = api.InputPricePerMillionUsd,
+            OutputPricePerMillionUsd = api.OutputPricePerMillionUsd,
+            CacheReadPricePerMillionUsd = api.CacheReadPricePerMillionUsd,
+            CacheWritePricePerMillionUsd = api.CacheWritePricePerMillionUsd,
+        };
+
+    /// <summary>The prompt: the brief as the CLI reviewers get it, its parts, and where the pack starts in it.</summary>
+    internal sealed record ApiPrompt(string System, string Text, int? PackStart, IReadOnlyList<ReviewApiSegment> Segments);
+
+    /// <summary>
+    /// The reviewer's prompt: the brief with the pack inline (the same text the <c>cli</c> transport sends), cut into the shared
+    /// prefix (everything up to the end of the pack's shared section, which every group of the iteration sends byte for byte), the
+    /// group's own part up to the end of its checks, and the rest (its policy and the group footer). The first two carry a cache
+    /// breakpoint. Without pack spans, the brief ahead of the pack is the shared prefix.
+    /// </summary>
+    internal static ApiPrompt Prompt(ReviewAgentRequest request, ReviewAgentSettings options, bool tools)
+    {
+        var (text, _, packStart) = DelegationReviewAgentRunner.FormatBrief(request, options, inlineLimit: int.MaxValue, hasCheckout: tools);
+        var system = SystemPrompt + (tools ? ToolsNote : "");
+        if (packStart is not { } start)
+            return new(system, text, null, [new(text)]);
+
+        var pack = request.Pack.TrimEnd();
+        int? Offset(int? packIndex)
+        {
+            if (packIndex is not { } index || index <= 0 || index > pack.Length)
+                return null;
+            var head = pack[..index].ReplaceLineEndings("\n");
+            return text.AsSpan(start).StartsWith(head, StringComparison.Ordinal) ? start + head.Length : null;
+        }
+
+        var spans = request.PackSpans ?? [];
+        var groupStart = spans.Where(s => s.Source is "checks" or "check-context").Select(s => (int?)s.Start).Min();
+        var checksEnd = spans.Where(s => s.Source == "checks").Select(s => (int?)(s.Start + s.Length)).Max();
+        var shared = Offset(groupStart) ?? start;
+        var checks = Offset(checksEnd) is { } end && end > shared ? end : (int?)null;
+        var segments = new List<ReviewApiSegment> { new(text[..shared], CacheBreakpoint: true) };
+        if (checks is { } cut)
+        {
+            segments.Add(new(text[shared..cut], CacheBreakpoint: true));
+            segments.Add(new(text[cut..]));
+        }
+        else
+        {
+            segments.Add(new(text[shared..]));
+        }
+
+        return new(system, text, start, segments.Where(s => s.Text.Length > 0).ToList());
+    }
+
+    private ReviewAgentResult Poll(ReviewAgentRequest request, string handle)
+    {
+        if (!_runs.TryGetValue(handle, out var run))
+        {
+            throw new ReviewAgentRunnerException(
+                $"Reviewer run {handle} for group {request.GroupKey} is not known to this server: it was lost (most likely in a server restart, " +
+                "or the reviewer transport changed). Refresh the run to rerun the review.");
+        }
+
+        lock (run)
+        {
+            if (run.FinishedAt is null)
+                return ReviewAgentResult.Pending(handle);
+            if (run.Error is { } error)
+                throw new ReviewAgentRunnerException(error);
+            // GitHub #164: a capped call completes with its partial text and the cap.
+            return ReviewAgentResult.Completed(run.Text ?? "", run.Usage) with { Cap = run.Cap };
+        }
+    }
+
+    private async Task ExecuteAsync(ReviewAgentRequest request, IReviewApiModel client, ReviewApiEndpoint endpoint, bool toolsOn, int maxToolChars,
+        Run run, ReviewPrefixWarmups.Gate? follow, CancellationToken stopping)
+    {
+        var options = _settings.Value;
+        var call = $"{endpoint.Dialect} {endpoint.Model}";
+        var timeout = TimeSpan.FromMinutes(Math.Max(1, options.TimeoutMinutes));
+        var acquired = false;
+        string? directory = null;
+        string? repoPath = null;
+        try
+        {
+            if (follow is not null)
+                await _warmups.FollowAsync(request, follow, stopping);
+            await _slots.WaitAsync(stopping);
+            acquired = true;
+            lock (run)
+                run.StartedAt = _time.GetUtcNow().UtcDateTime;
+
+            // The tool loop reads the head as the cli reviewers do: a detached checkout of the repo row, the local subject or the mirror.
+            if (toolsOn && CliReviewAgentRunner.RepoPath(request, options) is { } path)
+            {
+                repoPath = path;
+                directory = Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}-{Safe(request.GroupKey)}-{run.Id[..8]}");
+                if (Directory.Exists(directory))
+                    TryDelete(directory);
+                var remote = request.Host == ReviewHost.GitHub
+                    ? new ReviewCheckoutRemote(request.Repo, CreateMirror: path == CliReviewAgentRunner.MirrorPath(options.MirrorRoot, request.Repo))
+                    : null;
+                await _checkout.AddAsync(path, remote, request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, stopping);
+            }
+            else if (toolsOn)
+            {
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: no checkout to read (no repo path or mirror), so the tool loop is off",
+                    request.RunId, request.GroupKey);
+            }
+
+            var tools = directory is null ? null : new ReviewApiTools(directory, maxToolChars);
+            var prompt = Prompt(request, options, tools is not null);
+            var caps = (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, endpoint.Model, null, request.GroupKey);
+            var target = await TargetAsync(request, prompt, stopping);
+            var outcome = await LoopAsync(request, client, endpoint, prompt, tools, caps, timeout, target, run, stopping);
+            await WriteOutputAsync(target, endpoint, outcome);
+
+            var totals = outcome.Totals;
+            var usage = new ReviewAgentUsage(endpoint.Provider, totals.ResolvedModel ?? endpoint.Model, ReviewTransport.Http, totals.Input,
+                totals.Output, totals.Cost, "actual", CostSource: totals.CostSource)
+            {
+                CacheReadTokens = totals.CacheRead,
+                CacheWriteTokens = totals.CacheWrite,
+                UncachedInputTokens = totals.Input - totals.CacheRead - totals.CacheWrite,
+                ThinkingTokens = totals.Thinking,
+                Turns = totals.Turns,
+                ToolCalls = totals.ToolCalls,
+            };
+            if (outcome.Cap is { } cap)
+            {
+                lock (run)
+                    run.Cap = cap;
+                _logger.LogWarning("Review run {RunId} reviewer {Group}: {Call} was capped: {Cap}; its partial output is kept",
+                    request.RunId, request.GroupKey, call, cap.Describe());
+            }
+
+            Finish(run, outcome.Text, usage, null);
+            _logger.LogInformation("Review run {RunId} reviewer {Group}: {Call} answered in {Turns} turns with {ToolCalls} tool calls ({Input} in: " +
+                "{CacheRead} cache read, {CacheWrite} cache written, {Uncached} uncached; {Output} out, {Thinking} thinking; ${Cost} from {CostSource})",
+                request.RunId, request.GroupKey, call, totals.Turns, totals.ToolCalls, totals.Input, totals.CacheRead, totals.CacheWrite,
+                totals.Input - totals.CacheRead - totals.CacheWrite, totals.Output, totals.Thinking, totals.Cost, totals.CostSource);
+        }
+        catch (CompletionProviderException ex)
+        {
+            Fail(run, request, $"Reviewer {request.GroupKey} ({call}) failed: {ex.Message}");
+        }
+        catch (ReviewAgentRunnerException ex)
+        {
+            Fail(run, request, ex.Message);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            Fail(run, request, $"Reviewer {request.GroupKey} was stopped because the server is shutting down; Refresh the run to rerun it.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Review run {RunId} reviewer {Group}: the api reviewer could not run", request.RunId, request.GroupKey);
+            Fail(run, request, $"Reviewer {request.GroupKey} ({call}) could not run: {ex.Message}");
+        }
+        finally
+        {
+            // GitHub #162: a first reviewer that ends (or fails) before any answer lets the others start.
+            run.Lead?.Open();
+            if (acquired)
+                _slots.Release();
+            if (directory is not null && repoPath is not null)
+            {
+                using var cleanup = new CancellationTokenSource(CleanupBudget);
+                await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
+                TryDelete(directory);
+            }
+        }
+    }
+
+    /// <summary>What the loop ended with: the answer (or the partial output of a capped call), the cap, the totals and the transcript.</summary>
+    internal sealed record LoopOutcome(string Text, ReviewCallCap? Cap, Totals Totals, string Transcript, string Status);
+
+    /// <summary>
+    /// The conversation: one call, then while the tool loop is on and the model asks for tools, Antiphon runs them and calls again.
+    /// Before another turn, the per-call caps are checked on the running totals (turns, input tokens, cost); the wall-time cap (and
+    /// the reviewer timeout) cancels a call in flight. A capped loop ends with the latest text the model wrote.
+    /// </summary>
+    private async Task<LoopOutcome> LoopAsync(ReviewAgentRequest request, IReviewApiModel client, ReviewApiEndpoint endpoint, ApiPrompt prompt,
+        ReviewApiTools? tools, ReviewCallLimits caps, TimeSpan timeout, ArtifactTarget? target, Run run, CancellationToken stopping)
+    {
+        var totals = new Totals();
+        var turns = new List<ReviewApiTurn>();
+        var transcript = new StringBuilder();
+        var started = Stopwatch.GetTimestamp();
+        var byMinutes = caps.MaxMinutes is { } maxMinutes && TimeSpan.FromMinutes(maxMinutes) < timeout;
+        using var callStop = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        callStop.CancelAfter(byMinutes ? TimeSpan.FromMinutes(caps.MaxMinutes!.Value) : timeout);
+        var latest = "";
+        string? limit = null;
+        try
+        {
+            while (true)
+            {
+                var call = new ReviewApiRequest(endpoint, prompt.System, prompt.Segments, tools is null ? [] : ReviewApiTools.Definitions, turns.ToList());
+                var response = await CallAsync(client, call, totals.Turns, target, callStop.Token);
+                totals.Add(response);
+                // GitHub #162: the provider has the prompt, so its shared prefix is cached: the other reviewers may start.
+                run.Lead?.Open();
+                if (response.Text.Length > 0)
+                    latest = response.Text;
+                transcript.Append(TranscriptLine(response)).Append('\n');
+                if (tools is null || response.ToolCalls.Count == 0 || response.StopReason == "max_tokens")
+                    return new(response.Text, null, totals, transcript.ToString(), "completed");
+
+                // GitHub #164: no further turn past a cap.
+                if (caps.MaxTurns is { } maxTurns && totals.Turns >= maxTurns)
+                    limit = ReviewCallLimits.Turns;
+                else if (caps.MaxInputTokens is { } maxInput && totals.Input > maxInput)
+                    limit = ReviewCallLimits.InputTokens;
+                else if (caps.MaxCostUsd is { } maxCost && totals.Cost > maxCost)
+                    limit = ReviewCallLimits.CostUsd;
+                if (limit is not null)
+                    break;
+
+                var results = response.ToolCalls.Select(tools.Execute).ToList();
+                totals.ToolCalls += results.Count;
+                transcript.Append(ResultsLine(results)).Append('\n');
+                turns.Add(new ReviewApiTurn(response.AssistantMessageJson, results));
+            }
+        }
+        catch (OperationCanceledException) when (callStop.IsCancellationRequested && !stopping.IsCancellationRequested)
+        {
+            if (!byMinutes)
+                throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} ({endpoint.Dialect} {endpoint.Model}) did not finish within " +
+                    $"{timeout.TotalMinutes:0} minutes (Review:Agents:TimeoutMinutes); it was stopped.");
+            limit = ReviewCallLimits.Minutes;
+        }
+
+        var cap = new ReviewCallCap(limit!, caps.Reached(limit!))
+        {
+            Turns = totals.Turns,
+            InputTokens = totals.Input,
+            CostUsd = totals.Cost,
+            Minutes = Math.Round(Stopwatch.GetElapsedTime(started).TotalMinutes, 2),
+        };
+        return new(latest, cap, totals, transcript.ToString(), "capped");
+    }
+
+    /// <summary>One model call, with its own record (GitHub #171) on the reviewer's artifact attempt when artifacts are kept.</summary>
+    private async Task<ReviewApiResponse> CallAsync(IReviewApiModel client, ReviewApiRequest call, int sequence, ArtifactTarget? target,
+        CancellationToken ct)
+    {
+        var callId = Guid.NewGuid();
+        var capture = new ReviewModelCallCapture { CallId = callId, ArtifactLocation = target?.Location };
+        var previous = ReviewModelCallCapture.Slot.Value;
+        ReviewModelCallCapture.Slot.Value = capture;
+        var started = Stopwatch.GetTimestamp();
+        var startedAt = _time.GetUtcNow().UtcDateTime;
+        ReviewApiResponse? response = null;
+        Exception? failure = null;
+        var status = "completed";
+        try
+        {
+            response = await client.SendAsync(call, ct);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+            status = ex is OperationCanceledException ? "cancelled" : ex is CompletionProviderException { Kind: DecisionFailureKind.Timeout } ? "timed_out" : "failed";
+            throw;
+        }
+        finally
+        {
+            ReviewModelCallCapture.Slot.Value = previous;
+            if (target is { } kept)
+            {
+                var endpoint = call.Endpoint;
+                try
+                {
+                    await ReviewModelCallRecords.WriteAsync(kept.Store, kept.Location, kept.Attempt, kept.Exclude, capture,
+                        new ReviewModelCallRecordInput(callId, sequence, "reviewer", endpoint.Provider, nameof(ReviewTransport.Http), endpoint.Model,
+                            null, null, startedAt, Stopwatch.GetElapsedTime(started), status,
+                            response is null ? null : new CompletionResult(response.Text, response.Usage, response.CostUsd, "actual",
+                                new DecisionServedBy(endpoint.Provider, nameof(ReviewTransport.Http), response.ResolvedModel ?? endpoint.Model)),
+                            failure?.Message, failure, null));
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _logger.LogWarning("Review artifacts: the record of reviewer call {CallId} was not written ({ErrorType})", callId, ex.GetType().Name);
+                }
+            }
+        }
+    }
+
+    /// <summary>Where the reviewer's artifacts go (its node execution, the next attempt number), with the prompt written; null when none are kept.</summary>
+    private async Task<ArtifactTarget?> TargetAsync(ReviewAgentRequest request, ApiPrompt prompt, CancellationToken ct)
+    {
+        var location = request.ArtifactLocation;
+        if (location is null && request.NodeExecutionId is { } id && request.NodeStartedAt is { } date)
+            location = new(request.RunId, id, request.Iteration, date);
+        if (_artifacts is not { Enabled: true } store || location is not { } at)
+            return null;
+        try
+        {
+            var lastRetained = (await store.ListAsync(at, ct)).Select(part => part.Attempt).DefaultIfEmpty().Max();
+            var attempt = Math.Max(request.Attempt, lastRetained + 1);
+            await ReviewPromptArtifacts.WriteAsync(store, at, attempt, prompt.Text, CliReviewAgentRunner.PromptSpans(request, prompt.Text, prompt.PackStart),
+                _excludePullRequestText, null, ct);
+            return new ArtifactTarget(store, at, attempt, _excludePullRequestText);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Could not prepare artifacts for review execution {ExecutionId}: {ErrorType}", at.ExecutionId, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>The reviewer's transcript (its tool calls, which the read columns count) and its output, as the cli transport keeps them.</summary>
+    private async Task WriteOutputAsync(ArtifactTarget? target, ReviewApiEndpoint endpoint, LoopOutcome outcome)
+    {
+        if (target is not { } kept)
+            return;
+        try
+        {
+            if (!kept.Exclude && outcome.Transcript.Length > 0)
+                await kept.Store.WriteAsync(kept.Location, kept.Attempt, ReviewArtifactParts.Transcript, outcome.Transcript, CancellationToken.None);
+            var totals = outcome.Totals;
+            var metadata = $"Provider: {endpoint.Provider}\nTransport: Http\nDialect: {endpoint.Dialect}\nModel: {totals.ResolvedModel ?? endpoint.Model}\n" +
+                $"Turns: {totals.Turns}\nTool calls: {totals.ToolCalls}\nTokens: {totals.Input} in, {totals.Output} out ({totals.Thinking} thinking)\n" +
+                $"Prompt cache: {totals.CacheRead} read, {totals.CacheWrite} written, {totals.Input - totals.CacheRead - totals.CacheWrite} uncached\n" +
+                $"Cost USD: {totals.Cost} ({totals.CostSource})\nStatus: {outcome.Status}" + (outcome.Cap is { } cap ? $"\nCapped: {cap.Describe()}" : "");
+            var text = kept.Exclude ? metadata : $"{metadata}\n\nParsed answer:\n{outcome.Text}";
+            await kept.Store.WriteAsync(kept.Location, kept.Attempt, kept.Exclude ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text),
+                CancellationToken.None);
+            await ReviewModelCallArtifacts.RecordRetainedAsync(kept.Store, kept.Location, kept.Attempt, kept.Exclude, "reviewer", endpoint.Provider,
+                nameof(ReviewTransport.Http), totals.ResolvedModel ?? endpoint.Model, outcome.Status);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Review artifacts: the api reviewer's output for execution {ExecutionId} was not written ({ErrorType})",
+                kept.Location.ExecutionId, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>The turn as a Claude-style transcript line (text and <c>tool_use</c> blocks), which <see cref="ReviewTranscriptReads"/> reads.</summary>
+    internal static string TranscriptLine(ReviewApiResponse response)
+    {
+        var content = new JsonArray();
+        if (response.Text.Length > 0)
+            content.Add(new JsonObject { ["type"] = "text", ["text"] = response.Text });
+        foreach (var call in response.ToolCalls)
+        {
+            JsonNode? input;
+            try
+            {
+                input = JsonNode.Parse(string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                input = new JsonObject { ["raw"] = call.ArgumentsJson };
+            }
+
+            content.Add(new JsonObject { ["type"] = "tool_use", ["id"] = call.Id, ["name"] = call.Name, ["input"] = input });
+        }
+
+        return new JsonObject
+        {
+            ["type"] = "assistant",
+            ["message"] = new JsonObject { ["model"] = response.ResolvedModel, ["content"] = content },
+        }.ToJsonString();
+    }
+
+    private static string ResultsLine(IReadOnlyList<ReviewApiToolResult> results) => new JsonObject
+    {
+        ["type"] = "user",
+        ["message"] = new JsonObject
+        {
+            ["content"] = new JsonArray(results.Select(r => (JsonNode)new JsonObject
+            {
+                ["type"] = "tool_result",
+                ["tool_use_id"] = r.CallId,
+                ["is_error"] = r.IsError,
+                ["content"] = r.Content,
+            }).ToArray()),
+        },
+    }.ToJsonString();
+
+    private void Finish(Run run, string? text, ReviewAgentUsage? usage, string? error)
+    {
+        lock (run)
+        {
+            // GitHub #164: a capped call may have written nothing; it still completes (with no findings).
+            if (error is null && string.IsNullOrWhiteSpace(text) && run.Cap is null)
+                error = "The reviewer answered nothing.";
+            run.Text = text;
+            run.Usage = usage;
+            run.Error = error;
+            run.FinishedAt = _time.GetUtcNow();
+        }
+    }
+
+    private void Fail(Run run, ReviewAgentRequest request, string error)
+    {
+        _logger.LogWarning("Review run {RunId} reviewer {Group}: {Error}", request.RunId, request.GroupKey, error);
+        Finish(run, null, null, error);
+    }
+
+    private void Forget()
+    {
+        var cutoff = _time.GetUtcNow() - Retention;
+        foreach (var (key, run) in _runs)
+        {
+            if (run.FinishedAt is { } finished && finished < cutoff)
+                _runs.TryRemove(key, out _);
+        }
+
+        _warmups.Forget(cutoff);
+    }
+
+    private static string Safe(string key)
+    {
+        var safe = new string(key.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
+        return safe.Length <= 40 ? safe : safe[..40];
+    }
+
+    private static void TryDelete(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>Where one reviewer's artifacts are kept.</summary>
+    private sealed record ArtifactTarget(IReviewArtifactStore Store, ReviewArtifactLocation Location, int Attempt, bool Exclude);
+
+    /// <summary>The running totals of one reviewer's calls.</summary>
+    internal sealed class Totals
+    {
+        public int Turns { get; private set; }
+        public int ToolCalls { get; set; }
+        public long Input { get; private set; }
+        public long Output { get; private set; }
+        public long CacheRead { get; private set; }
+        public long CacheWrite { get; private set; }
+        public long Thinking { get; private set; }
+        public decimal Cost { get; private set; }
+        public string? CostSource { get; private set; }
+        public string? ResolvedModel { get; private set; }
+
+        public void Add(ReviewApiResponse response)
+        {
+            Turns++;
+            Input += response.Usage.InputTokens;
+            Output += response.Usage.OutputTokens;
+            CacheRead += response.Usage.CacheReadTokens;
+            CacheWrite += response.Usage.CacheWriteTokens;
+            Thinking += response.Usage.ThinkingTokens;
+            Cost += response.CostUsd;
+            CostSource = ReviewModelPricing.Combine(CostSource, response.CostSource);
+            ResolvedModel = response.ResolvedModel ?? ResolvedModel;
+        }
+    }
+
+    private sealed class Run(string id, string model)
+    {
+        public string Id { get; } = id;
+        public string Model { get; } = model;
+        public ReviewPrefixWarmups.Gate? Lead { get; set; }
+        public DateTime? StartedAt { get; set; }
+        public Task? Work { get; set; }
+        public string? Text { get; set; }
+        public ReviewAgentUsage? Usage { get; set; }
+        public string? Error { get; set; }
+        public DateTimeOffset? FinishedAt { get; set; }
+        public ReviewCallCap? Cap { get; set; }
+    }
+}

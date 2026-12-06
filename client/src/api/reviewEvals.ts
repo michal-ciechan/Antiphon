@@ -311,6 +311,8 @@ export interface ReviewEvalVariantDto {
   cliProfile?: string | null
   credentialProfile?: string | null
   modelCache?: string | null
+  /** GitHub #173: the reviewer transport of every group of the case runs (cli, api or delegation), for a CLI-vs-API A/B */
+  reviewerTransport?: string | null
 }
 
 /** A measure over repeats: mean and range, and how many values went in (0: none). */
@@ -332,6 +334,10 @@ export interface ReviewEvalComparisonRunDto {
   costUsd: number
   /** GitHub #172 */
   context?: ReviewEvalContextUseDto | null
+  /** GitHub #173: findings raised, must-finds missed and the reviewers' wall time */
+  findings?: number
+  missedMustFinds?: number
+  latencySeconds?: number | null
 }
 
 export interface ReviewEvalComparisonHitDto {
@@ -358,6 +364,10 @@ export interface ReviewEvalComparisonCellDto {
   mustNotPostFailures: ReviewEvalStatDto
   noise: ReviewEvalStatDto
   costUsd: ReviewEvalStatDto
+  /** GitHub #173 */
+  findings?: ReviewEvalStatDto
+  missedMustFinds?: ReviewEvalStatDto
+  latencySeconds?: ReviewEvalStatDto
 }
 
 export interface ReviewEvalComparisonCaseDto {
@@ -392,6 +402,10 @@ export interface ReviewEvalComparisonColumnDto {
   cacheReadTokens?: ReviewEvalStatDto
   cacheWriteTokens?: ReviewEvalStatDto
   totalTokens?: ReviewEvalStatDto
+  /** GitHub #173: findings raised and must-finds missed per repeat, and the reviewers' wall time per case (seconds) */
+  findings?: ReviewEvalStatDto
+  missedMustFinds?: ReviewEvalStatDto
+  latencySeconds?: ReviewEvalStatDto
 }
 
 /** N evals of one suite, variants by case. */

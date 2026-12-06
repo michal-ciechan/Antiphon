@@ -73,10 +73,7 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer is empty.");
 
             var usage = CompletionHttp.OpenAiUsage(root["usage"]);
-            var cost = response.Headers.TryGetValues(CostHeader, out var values)
-                && decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var header)
-                    ? header
-                    : CompletionHttp.PriceTable(usage, provider);
+            var cost = CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
             return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
             {
@@ -131,7 +128,7 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
 /// <c>POST {baseUrl}/v1/messages</c> with <c>x-api-key</c> (or a bearer token for a gateway) and
 /// <c>anthropic-version</c>. The default model is Claude Haiku 5.5. The answer is the text blocks;
 /// a refusal or an answer cut off at <c>max_tokens</c> is a schema failure, so the chain moves on. The
-/// cost is the provider's price table. The key is never logged.
+/// cost is a proxy's <c>x-litellm-response-cost</c> header, else the provider's price table (GitHub #173). The key is never logged.
 /// </summary>
 public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<ReviewCompletionSettings> settings) : ICompletionModel
 {
@@ -204,16 +201,10 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer has no text.");
 
             // GitHub #171: the input is all of it (uncached, cache writes and cache reads), with the cached shares kept apart.
-            var u = root["usage"];
-            long fresh = CompletionHttp.Long(u, "input_tokens"), write = CompletionHttp.Long(u, "cache_creation_input_tokens"),
-                read = CompletionHttp.Long(u, "cache_read_input_tokens");
-            var usage = new DecisionUsage(fresh + write + read, CompletionHttp.Long(u, "output_tokens"))
-            {
-                CacheReadTokens = read,
-                CacheWriteTokens = write,
-            };
+            // GitHub #173: with the thinking share of the output, and the proxy's cost header ahead of the (split) price table.
+            var usage = CompletionHttp.AnthropicUsage(root["usage"]);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
-            return new CompletionResult(text, usage, CompletionHttp.PriceTable(usage, provider), "actual",
+            return new CompletionResult(text, usage, CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider), "actual",
                 new DecisionServedBy(options.ProviderId, "Http", resolved));
         }
     }
@@ -425,6 +416,30 @@ internal static class CompletionHttp
             capture.ProviderCallId = id;
     }
 
+    /// <summary>GitHub #173: the price table over the usage split (cache reads and writes at their own rates when set, else the input rate).</summary>
     public static decimal PriceTable(DecisionUsage usage, ReviewCompletionProvider provider) =>
-        (usage.InputTokens * provider.InputPricePerMillionUsd + usage.OutputTokens * provider.OutputPricePerMillionUsd) / 1_000_000m;
+        ReviewTokenPricing.Price(usage, provider.InputPricePerMillionUsd, provider.OutputPricePerMillionUsd,
+            provider.CacheReadPricePerMillionUsd, provider.CacheWritePricePerMillionUsd);
+
+    /// <summary>GitHub #173: the proxy's <c>x-litellm-response-cost</c> header, when the response carries a number there.</summary>
+    public static decimal? ProxyCost(HttpResponseMessage response) =>
+        response.Headers.TryGetValues(OpenAiChatCompletionModel.CostHeader, out var values)
+        && decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var cost)
+            ? cost
+            : null;
+
+    /// <summary>
+    /// GitHub #171 / #173: an Anthropic Messages <c>usage</c>: the input is all of it (uncached, cache writes and cache reads) with
+    /// the cached shares apart, and the output's thinking share (<c>output_tokens_details.thinking_tokens</c>) when reported.
+    /// </summary>
+    public static DecisionUsage AnthropicUsage(JsonNode? usage)
+    {
+        long fresh = Long(usage, "input_tokens"), write = Long(usage, "cache_creation_input_tokens"), read = Long(usage, "cache_read_input_tokens");
+        return new DecisionUsage(fresh + write + read, Long(usage, "output_tokens"))
+        {
+            CacheReadTokens = read,
+            CacheWriteTokens = write,
+            ThinkingTokens = Long(usage?["output_tokens_details"], "thinking_tokens"),
+        };
+    }
 }

@@ -424,6 +424,14 @@ public sealed class ReviewCompletionProvider
 
     public decimal OutputPricePerMillionUsd { get; set; }
 
+    /// <summary>
+    /// GitHub #173: the price-table rates for prompt-cache reads and writes (USD per million tokens). Absent, they are priced at
+    /// <see cref="InputPricePerMillionUsd"/>, as before.
+    /// </summary>
+    public decimal? CacheReadPricePerMillionUsd { get; set; }
+
+    public decimal? CacheWritePricePerMillionUsd { get; set; }
+
     /// <summary><c>delegation</c>: the agent program of the answering task.</summary>
     public Domain.Enums.AgentKind? AgentKind { get; set; }
 

@@ -42,8 +42,15 @@ public sealed record ReviewRunOverrides
     /// <summary>GitHub #172: the context plan's mode for this run (<c>off</c>, <c>rules</c>, <c>model</c>) over <c>Review:ContextPlan:Mode</c>.</summary>
     public string? ContextPlanMode { get; init; }
 
+    /// <summary>
+    /// GitHub #173: the transport every reviewer group of this run uses (<c>cli</c>, <c>api</c> or <c>delegation</c>), ahead of the
+    /// group, repo, tier and instance transports (<c>Review:Agents</c>), so an eval can run the same groups on <c>cli</c> and on <c>api</c>.
+    /// </summary>
+    public string? ReviewerTransport { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
-        && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode);
+        && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
+        && string.IsNullOrWhiteSpace(ReviewerTransport);
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 
