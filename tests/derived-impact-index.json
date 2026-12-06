@@ -2583,10 +2583,11 @@
     },
     {
       "path": "server/Application/Dtos/AttentionDtos.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "TaskInputReadFailureTests",
         "TaskSupervisionVisibilityTests",
         "VerificationCleanupPostgresTests",
         "StandingBootDocumentationTests",
@@ -2595,6 +2596,7 @@
       "owedClasses": [
         "BootStallDocumentationTests",
         "StandingBootDocumentationTests",
+        "TaskInputReadFailureTests",
         "TaskSupervisionVisibilityTests",
         "VerificationCleanupPostgresTests"
       ]
@@ -5357,9 +5359,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Alarms.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5379,6 +5381,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
@@ -5399,9 +5402,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.ChannelOutbound.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5421,6 +5424,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
@@ -5441,9 +5445,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Leaks.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5463,6 +5467,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
@@ -5483,9 +5488,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Seats.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5505,6 +5510,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
@@ -5525,9 +5531,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Supervision.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5547,6 +5553,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
@@ -5567,9 +5574,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.TaskInputs.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "DiagnosticsBundleServiceTests",
         "DispatchBaseInspectionDiagnosticsTests",
@@ -5589,6 +5596,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
@@ -5609,9 +5617,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "DispatchBaseInspectionDiagnosticsTests",
         "DispatchHeldAttentionTests",
@@ -5632,6 +5640,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "HostIoWaitAttentionTests",
         "ImpactedClassesSelectorTests",
         "LandDeliveryFixtureProbeTests",
         "PermissionWaitTests",
@@ -8613,9 +8622,9 @@
     },
     {
       "path": "server/Application/Settings/PhoneHomeRunnerSettings.cs",
-      "classes": 67,
+      "classes": 68,
       "reason": "cap",
-      "owed": 42,
+      "owed": 43,
       "first": [
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineHandoffPilotTests",
@@ -8642,6 +8651,7 @@
         "ExpectationHoldReleaseEndpointTests",
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
+        "HostIoWaitAttentionTests",
         "MultiRunnerProjectionTests",
         "OrchestratorInstructionsRefreshTests",
         "PhoneHomeDeferredKillTests",
@@ -11371,9 +11381,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 759,
+      "classes": 760,
       "reason": "cap",
-      "owed": 734,
+      "owed": 735,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -11726,6 +11736,7 @@
         "HostCleanupMaintenanceTests",
         "HostCleanupOrchestrationTests",
         "HostEndpointTests",
+        "HostIoWaitAttentionTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
         "ImpactedClassesSelectorTests",
@@ -12123,9 +12134,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 758,
+      "classes": 759,
       "reason": "cap",
-      "owed": 733,
+      "owed": 734,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12478,6 +12489,7 @@
         "HostCleanupMaintenanceTests",
         "HostCleanupOrchestrationTests",
         "HostEndpointTests",
+        "HostIoWaitAttentionTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
         "IncidentPageNotifierTests",
@@ -13212,9 +13224,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 758,
+      "classes": 759,
       "reason": "cap",
-      "owed": 733,
+      "owed": 734,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13567,6 +13579,7 @@
         "HostCleanupMaintenanceTests",
         "HostCleanupOrchestrationTests",
         "HostEndpointTests",
+        "HostIoWaitAttentionTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
         "IncidentPageNotifierTests",
@@ -14008,9 +14021,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 759,
+      "classes": 760,
       "reason": "cap",
-      "owed": 734,
+      "owed": 735,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14363,6 +14376,7 @@
         "HostCleanupMaintenanceTests",
         "HostCleanupOrchestrationTests",
         "HostEndpointTests",
+        "HostIoWaitAttentionTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
         "ImpactedClassesSelectorTests",
@@ -14760,9 +14774,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 758,
+      "classes": 759,
       "reason": "cap",
-      "owed": 733,
+      "owed": 734,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15115,6 +15129,7 @@
         "HostCleanupMaintenanceTests",
         "HostCleanupOrchestrationTests",
         "HostEndpointTests",
+        "HostIoWaitAttentionTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
         "IncidentPageNotifierTests",
@@ -19930,18 +19945,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 74,
+      "classes": 75,
       "reason": "cap",
-      "owed": 49,
+      "owed": 50,
       "first": [
+        "RemoteWorkspaceReadinessUnitTests",
         "SessionReconciliationPolicyTests",
         "SettlementSyncRecoveryUnitTests",
         "SpecialistTaskRunnerDecisionTests",
         "StandingSpecialistHealthServiceUnitTests",
         "TaskWorktreeRetirementPolicyTests",
         "TranscriptBindingIncidentServiceUnitTests",
-        "VerificationExecutionUnitTests",
-        "AgentPinnedInstructionValidationTests"
+        "VerificationExecutionUnitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -19974,6 +19989,7 @@
         "OutputDistillationRequestUnitTests",
         "ProjectServiceTests",
         "ProjectSetupServiceTests",
+        "RemoteWorkspaceReadinessUnitTests",
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewReplyDispatcherTests",
         "RunnerSlotReconcileJobUnitTests",
@@ -20213,9 +20229,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 661,
+      "classes": 662,
       "reason": "cap",
-      "owed": 636,
+      "owed": 637,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -20516,6 +20532,7 @@
         "HostBudgetConcurrencyTests",
         "HostCleanupOrchestrationTests",
         "HostEndpointTests",
+        "HostIoWaitAttentionTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsEndpointTests",
         "HostTopConsumerUpgradeReplayTests",
@@ -24217,6 +24234,7 @@
         "DispatchHeldAttentionTests",
         "GhostSeatReleaseTests",
         "HostCleanupReportTests",
+        "HostIoWaitAttentionTests",
         "LandDeliveryFixtureProbeTests",
         "RemoteWorkspaceReadinessTests",
         "RunnerAlarmAttentionTests",
@@ -24225,7 +24243,6 @@
         "StandingBootQueueWitnessTests",
         "StandingBootStatementBudgetTests",
         "TaskInputAttentionCostTests",
-        "TaskInputReadFailureTests",
         "TaskInputWeakArmBoundaryTests"
       ]
     },
@@ -26053,6 +26070,7 @@
     {
       "path": "server/Application/Interfaces/IUnitOfWork.cs",
       "classes": [
+        "HostIoWaitAttentionTests",
         "InMemoryTransactionsTests",
         "OrchestratorInvestigationSweepUnitTests",
         "OrchestratorWorkspaceWarningUnitTests",
@@ -33910,6 +33928,7 @@
         "C1744G2HostLoadKeyTests",
         "C1744G2SessionRunnerLoadTests",
         "EfCompiledQueryCacheTests",
+        "HostIoWaitAttentionTests",
         "HostLoadIngestUnitTests"
       ]
     },
@@ -39946,11 +39965,18 @@
       ]
     },
     {
+      "path": "server/Infrastructure/HostLoad/HostLoadIngestPump.cs",
+      "classes": [
+        "HostIoWaitAttentionTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/HostLoad/HostLoadIngestService.cs",
       "classes": [
         "C1514HostLoadHistoryTests",
         "C1744G2HostLoadKeyTests",
         "EfCompiledQueryCacheTests",
+        "HostIoWaitAttentionTests",
         "HostLoadIngestUnitTests",
         "HostTopConsumerIngestTests",
         "HostTopConsumerUpgradeReplayTests"
@@ -43284,6 +43310,7 @@
         "C1744G2HostLoadKeyTests",
         "C1893CollectorDiagnosticsTests",
         "EfCompiledQueryCacheTests",
+        "HostIoWaitAttentionTests",
         "HostLoadIngestUnitTests",
         "HostStatsPollCancellationTests",
         "HostTopConsumerIngestTests",
@@ -48941,6 +48968,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/HostLoadIngestUnitTests.cs",
+      "classes": [
+        "HostIoWaitAttentionTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/HostStatsCacheTests.cs",
       "classes": [
         "AlertRoutingTests",
@@ -53410,11 +53443,11 @@
         "ExpectationOperatorDeliveryUnitTests",
         "GrokRulesInitializationTests",
         "HostCleanupReceiptTests",
+        "HostIoWaitAttentionTests",
         "HostLoadIngestUnitTests",
         "InMemoryTransactionsTests",
         "PipelineHandoffObservationTests",
         "RemoteWorkspacePreparationUnitTests",
-        "RemoteWorkspaceReadinessUnitTests",
         "SeatOccupancySamplerTests",
         "StandingSpecialistRoutingUnitTests",
         "StandingSpecialistSeatUnitTests",
@@ -54103,6 +54136,7 @@
       "classes": [
         "BootWedgeRelaunchParityTests",
         "DispatcherLeaseSpanTests",
+        "HostIoWaitAttentionTests",
         "PipelineSpeedIntegrationTests",
         "PostLandMutationDeliveryTests",
         "SeatOccupancySamplerPostgresTests",
