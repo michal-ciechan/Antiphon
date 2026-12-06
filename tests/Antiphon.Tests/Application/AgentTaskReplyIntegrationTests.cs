@@ -6188,8 +6188,10 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();
             if (routingPins)
+            {
                 services.AddScoped<IRoutingPinStore, RoutingPinStore>();
                 services.AddScoped<RoutingPinService>();
+            }
             services.AddScoped<AgentReviewCheckpointService>();
             services.AddScoped<AgentFilesService>();
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
