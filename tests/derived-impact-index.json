@@ -18552,9 +18552,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 87,
+      "classes": 88,
       "reason": "cap",
-      "owed": 62,
+      "owed": 63,
       "first": [
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
@@ -18598,6 +18598,7 @@
         "CheckpointToolSourceTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
+        "CheckpointWarmCompilerTests",
         "DetachedLauncherTests",
         "EvidenceFolderTests",
         "HostCleanupCheckpointCompatibilityTests",
@@ -18632,9 +18633,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 90,
+      "classes": 91,
       "reason": "cap",
-      "owed": 65,
+      "owed": 66,
       "first": [
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
@@ -18681,6 +18682,7 @@
         "CheckpointToolSourceTests",
         "CheckpointTrackedBaselineTests",
         "CheckpointWarmBuildTests",
+        "CheckpointWarmCompilerTests",
         "DetachedLauncherTests",
         "EvidenceFolderTests",
         "HostCleanupCheckpointExtractionTests",
@@ -52155,6 +52157,15 @@
         "CheckpointTempScopeTests",
         "CheckpointTimingHarnessTests",
         "HostCleanupCheckpointCompatibilityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs",
+      "classes": [
+        "CheckpointOutputConfinementTests",
+        "CheckpointShapeConflictTests",
+        "CheckpointTrackedBaselineTests",
+        "CheckpointWarmCompilerTests"
       ]
     },
     {
