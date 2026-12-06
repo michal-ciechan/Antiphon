@@ -537,6 +537,27 @@ public class GitHubCodeHostTests
         handler.Requests[1].Accept.ShouldBe("application/sarif+json");
     }
 
+    [Test]
+    public async Task Team_membership_requires_an_active_membership()
+    {
+        var handler = new FakeHandler(request =>
+        {
+            request.Method.ShouldBe(HttpMethod.Get);
+            return request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v3/orgs/acme/teams/payments/memberships/bob" => Json(HttpStatusCode.OK, """{"state":"active"}"""),
+                "/api/v3/orgs/acme/teams/payments/memberships/alice" => Json(HttpStatusCode.OK, """{"state":"pending"}"""),
+                "/api/v3/orgs/acme/teams/payments/memberships/ada" => Json(HttpStatusCode.NotFound, "{}"),
+                var uri => throw new InvalidOperationException($"Unexpected request {uri}"),
+            };
+        });
+        var host = Host(handler);
+        host.Capabilities.CanReadTeamMembership.ShouldBeTrue();
+        (await host.IsTeamMemberAsync(Target, "acme", "payments", "bob", default)).ShouldBeTrue();
+        (await host.IsTeamMemberAsync(Target, "acme", "payments", "alice", default)).ShouldBeFalse();
+        (await host.IsTeamMemberAsync(Target, "acme", "payments", "ada", default)).ShouldBeFalse();
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler)
     {
         var settings = new ReviewCodeHostSettings();

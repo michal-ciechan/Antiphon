@@ -1,4 +1,5 @@
-import { Button, Group, Paper, Text, Tooltip } from '@mantine/core'
+import { Link } from 'react-router'
+import { Anchor, Button, Group, Paper, Text, Tooltip } from '@mantine/core'
 import { TbBrandGithub, TbRefresh } from 'react-icons/tb'
 import { fmtAgo } from '../reviewFormat'
 import { usePollNow, useReviewPolling, useReviewTriggers } from '../useReview'
@@ -23,6 +24,7 @@ export function TriggerText({ t, now }: { t: ReviewTriggerStatusDto; now: number
         events {t.state}
         {t.lastMessageAt ? ` · last ${fmtAgo(t.lastMessageAt, now)}` : ''}
         {t.lag > 0 ? ` · ${t.lag} waiting` : ''}
+        { ` · ${t.unrecognised} unrecognised · ${t.fallbackPolls} fallback polls · ${t.missed} missed · ${t.late} late` }
       </Text>
     </Tooltip>
   )
@@ -53,7 +55,11 @@ export function PollingStrip({ now }: { now: number }) {
           <Text size="xs" fw={600}>
             {p.enabled ? `Polling every ${every(triggers.data?.enabled ? triggers.data.pollingIntervalSeconds : p.intervalSeconds)}` : 'Polling off'}
           </Text>
-          {triggers.data?.enabled && <TriggerText t={triggers.data} now={now} />}
+          {triggers.data?.enabled && (
+            <Anchor component={Link} to="/reviews/coverage" aria-label="Review trigger coverage">
+              <TriggerText t={triggers.data} now={now} />
+            </Anchor>
+          )}
           <Text size="xs" c="dimmed">
             {p.repos.length === 1 ? p.repos[0].repo : `${p.repos.length} repos`}
           </Text>

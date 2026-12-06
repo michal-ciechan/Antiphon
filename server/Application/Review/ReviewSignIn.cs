@@ -39,11 +39,14 @@ public interface IReviewRepoAccess
 
     /// <summary>GitHub #96: a header-named viewer's permission by login, through the instance's token; null when unknown.</summary>
     Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    Task<string?> GetLoginPermissionAsync(string repo, string repositoryKey, string login, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
 }
 
 /// <summary>Whether a person may sign in, and the repos they may decide gates on.</summary>
 /// <param name="AllRepos">True for an allowed login, or when repo access is not checked.</param>
-public sealed record ReviewSignInDecision(bool Allowed, bool AllRepos, IReadOnlyList<string> RepositoryKeys);
+public sealed record ReviewSignInDecision(bool Allowed, bool AllRepos, IReadOnlyList<string> RepositoryKeys, IReadOnlyList<string>? WritableRepositoryKeys = null);
 
 /// <summary>
 /// Who may sign in (<c>Review:Auth</c>): a login in <c>AllowedLogins</c> decides on every repo; anyone else
@@ -58,7 +61,7 @@ public sealed class ReviewSignInService(
     IOptions<ReviewCodeHostSettings> hosts,
     AppDbContext db,
     IReviewRepoAccess access,
-    ILogger<ReviewSignInService> logger)
+    ILogger<ReviewSignInService> logger, IReviewTriggerStore? triggerStore = null)
 {
     /// <summary>At most this many repos are checked for one sign-in.</summary>
     public const int MaxReposChecked = 100;
@@ -72,7 +75,8 @@ public sealed class ReviewSignInService(
             .Concat(agents.Value.Repos.Select(r => r.Repo))
             .Concat(hosts.Value.Repos.Where(r => string.IsNullOrWhiteSpace(r.LocalPath)).Select(r => r.Repo));
         var reviewed = await db.ReviewSubjects.AsNoTracking().Where(s => s.Host == ReviewHost.GitHub).Select(s => s.Repo).Distinct().ToListAsync(ct);
-        return configured.Concat(reviewed)
+        var triggerRepos = triggerStore is null ? [] : await triggerStore.RepositoriesAsync(ct);
+        return configured.Concat(reviewed).Concat(triggerRepos.Where(r => r.Host == ReviewHost.GitHub).Select(r => r.FullName))
             .Select(r => r?.Trim() ?? "")
             .Where(r => r.Split('/') is [{ Length: > 0 }, { Length: > 0 }])
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -92,6 +96,7 @@ public sealed class ReviewSignInService(
         var required = ReviewAuthSettings.Rank(auth.RequiredRepoPermission);
         IReadOnlyList<string> repos = [];
         var granted = new HashSet<string>(StringComparer.Ordinal);
+        var writable = new HashSet<string>(StringComparer.Ordinal);
         var failures = 0;
         try
         {
@@ -105,6 +110,9 @@ public sealed class ReviewSignInService(
                     if (permission is not null && permission.Repository.Issuer == user.Issuer
                         && permission.Repository.Id > 0 && ReviewAuthSettings.Rank(permission.Permission) >= required)
                         granted.Add(permission.Repository.Key);
+                    if (permission is not null && permission.Repository.Issuer == user.Issuer && permission.Repository.Id > 0
+                        && ReviewAuthSettings.Rank(permission.Permission) >= ReviewAuthSettings.Rank("write"))
+                        writable.Add(permission.Repository.Key);
                 }
                 catch (CodeHostException ex)
                 {
@@ -119,7 +127,7 @@ public sealed class ReviewSignInService(
         }
 
         if (granted.Count > 0)
-            return new ReviewSignInDecision(true, false, granted.ToArray());
+            return new ReviewSignInDecision(true, false, granted.ToArray(), writable.ToArray());
 
         logger.LogWarning("Sign-in refused for @{Login}: no {Permission} grant across {RepositoryCount} reviewed repositories ({Repositories}); {Failures} provider failures",
             user.Login, auth.RequiredRepoPermission, repos.Count, string.Join(", ", repos.Take(MaxReposChecked)), failures);
@@ -145,6 +153,7 @@ public sealed class ReviewSignInService(
         if (decision.AllRepos)
             claims.Add(new Claim(ReviewViewer.AllReposClaim, "true"));
         claims.AddRange(decision.RepositoryKeys.Select(key => new Claim(ReviewViewer.RepoClaim, key)));
+        claims.AddRange((decision.WritableRepositoryKeys ?? []).Select(key => new Claim(ReviewViewer.WritableRepoClaim, key)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, ReviewViewer.AuthScheme, ClaimTypes.Name, ClaimTypes.Role));
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -34,13 +35,14 @@ namespace Antiphon.Server.Application.Review;
 /// repo's failure is logged and recorded in its pass result and never stops the others or the loop.
 /// The last pass is kept in memory (<see cref="ReviewPollingState"/>).
 /// </summary>
-public sealed class ReviewPoller(
+public sealed partial class ReviewPoller(
     IServiceScopeFactory scopes,
     ReviewPollingState state,
     IOptions<ReviewPollingSettings> options,
     TimeProvider time,
     ILogger<ReviewPoller> logger,
-    ReviewTriggerHealth? triggers = null) : BackgroundService
+    ReviewTriggerHealth? triggers = null,
+    ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =
@@ -130,26 +132,25 @@ public sealed class ReviewPoller(
         var settings = options.Value;
         var started = Now();
         var results = new List<ReviewPollingRepoPassDto>();
-        foreach (var repo in ReviewPollingState.ConfiguredRepositories(settings, repositoryGrants))
+        var snapshot = policy is null ? null : await policy.GetAsync(ct);
+        var repositories = repositoryGrants?.Keys ?? (snapshot is null
+            ? ReviewPollingState.ConfiguredRepositories(settings)
+            : policy!.PollingRepositories(snapshot));
+        foreach (var repo in repositories)
         {
             if (ct.IsCancellationRequested)
                 break;
 
             results.Add(await PollConfiguredRepoAsync(repo, settings, trigger, repositoryGrants?.GetValueOrDefault(repo), ct));
         }
+        if (repositoryGrants is null && snapshot is not null)
+            await ReconcileTrackedAsync(snapshot, trigger, results, ct);
         return new ReviewPollingPassDto(trigger, started, Now(), !ct.IsCancellationRequested && results.All(r => r.Error is null), results);
     }
 
     /// <summary>GitHub #100: one repository's pass now, for an event that names it; the same admission and history as a timed pass.</summary>
     public Task<ReviewPollingRepoPassDto> PollRepositoryAsync(ReviewPollingRepo repo, string trigger, CancellationToken ct) =>
         PollConfiguredRepoAsync(repo, options.Value, trigger, null, ct);
-
-    /// <summary>GitHub #100: the code host repository id a configured repo was last verified as, or null before its first pass.</summary>
-    public long? KnownRepositoryId(ReviewPollingRepo repo)
-    {
-        var key = state.For(repo).Snapshot.LastRepositoryKey;
-        return key is not null && long.TryParse(key[(key.LastIndexOf('|') + 1)..], out var id) ? id : null;
-    }
 
     private async Task<ReviewPollingRepoPassDto> PollConfiguredRepoAsync(ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger,
         string? grant, CancellationToken ct)
@@ -160,7 +161,7 @@ public sealed class ReviewPoller(
         try
         {
             var repoStart = Now();
-            var (result, key) = await PollRepoAsync(repo, settings, grant, repository, ct);
+            var (result, key) = await PollRepoAsync(repo, settings, trigger, grant, repository, ct);
             var completed = new ReviewPollingPassDto(trigger, repoStart, Now(), result.Error is null, [result]);
             repository.Record(completed, key);
             return result;
@@ -173,11 +174,11 @@ public sealed class ReviewPoller(
     }
 
     private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey)> PollRepoAsync(
-        ReviewPollingRepo repo, ReviewPollingSettings settings, string? grantedKey,
+        ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger, string? grantedKey,
         ReviewPollingState.RepositoryState repositoryState, CancellationToken ct)
     {
         var name = repo.Repo.Trim();
-        var tally = new Tally(name);
+        var tally = new Tally(name, trigger, repo.Host == ReviewHost.GitHub ? ledger : null);
         string? repositoryKey = null;
         try
         {
@@ -194,13 +195,23 @@ public sealed class ReviewPoller(
             repositoryKey = repository.Key;
             if (grantedKey is not null && repositoryKey != grantedKey)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "The configured repository identity changed.");
+            if (policy is not null)
+            {
+                var snapshot = await policy.GetAsync(ct);
+                var enrolled = snapshot.ByName(repo.Host, name);
+                if (ReviewTriggerSnapshot.HasEnrollment(enrolled) && enrolled!.RepositoryId != repositoryKey)
+                    throw new CodeHostException(CodeHostFailureKind.Rejected, "The enrolled repository identity changed.");
+                policy.Identify(repo, repositoryKey);
+                if (!policy.IsEnrolled(snapshot, repositoryKey, repo))
+                    return (tally.ToDto(), repositoryKey);
+            }
             repositoryState.Identify(repositoryKey);
             binding = binding with { Target = binding.Target with { Repository = repository } };
             var gate = state.GateForIdentity(repositoryKey);
             await gate.WaitAsync(ct);
             try
             {
-                await PollVerifiedRepositoryAsync(store, work, binding, repo, name, repositoryKey, settings, repositoryState, tally, ct);
+                await PollVerifiedRepositoryAsync(store, scope.ServiceProvider.GetService<IReviewTriggerStore>(), work, binding, repo, name, repositoryKey, settings, repositoryState, tally, ct);
             }
             finally
             {
@@ -220,30 +231,104 @@ public sealed class ReviewPoller(
         return (tally.ToDto(), repositoryKey);
     }
 
-    private async Task PollVerifiedRepositoryAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo,
+    private async Task PollVerifiedRepositoryAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo,
         string name, string repositoryKey, ReviewPollingSettings settings, ReviewPollingState.RepositoryState repositoryState, Tally tally, CancellationToken ct)
     {
         var open = (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First());
         await ReportUnboundRunsAsync(store, repo.Host, name, ct);
         tally.Open = open.Count;
-        await HandleCommentsAsync(store, work, binding, repo, name, repositoryKey, open, settings, tally, ct);
+        await HandleCommentsAsync(store, decisions, work, binding, repo, name, repositoryKey, open, settings, tally, ct);
 
         var existing = await store.LatestRunsAsync(repo.Host, repositoryKey, ct);
+        if (policy is not null)
+        {
+            var tracking = await policy.GetAsync(ct);
+            foreach (var closed in tracking.TrackedRuns.Where(r => r.RepositoryId == repositoryKey
+                         && r.State == ReviewTrackedState.ClosedWithPr && open.ContainsKey(r.Pr)))
+            {
+                await ActAsync(tally, $"#{closed.Pr} reopened", async () =>
+                {
+                    var pr = await ReadPrAsync(binding, repositoryKey, closed.Pr, ct);
+                    if (pr.State != CodeHostPullRequestState.Open)
+                        return;
+                    var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+                    var facts = await FileFactsAsync(binding, repositoryKey, closed.Pr, Facts(pr), true, closed.State, rules, pr, ct);
+                    var outcome = Decide(true, closed.State, facts, ReviewTriggerEvent.Reopened, rules,
+                        overrides: await ActiveOverridesAsync(decisions, repositoryKey, closed.Pr, ct));
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, closed.Pr, pr.HeadSha, ReviewTriggerEvent.Reopened, outcome, ct);
+                    if (outcome.Result != ReviewTriggerResult.NewRound)
+                        return;
+                    await WithServiceAsync(PollerActor, s => s.RequestRoundAsync(closed.RunId, null, PollerActor, null, ct, pr, reopen: true));
+                    tally.Refreshed++;
+                }, ct);
+            }
+        }
         foreach (var gone in repositoryState.PathVerdicts.Keys.Where(n => !open.ContainsKey(n)).ToList())
             repositoryState.PathVerdicts.TryRemove(gone, out _);
-        foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number) && Matches(repo, p)).OrderBy(p => p.Number).ToList())
+        foreach (var pr in open.Values.Where(p => !existing.ContainsKey(p.Number)).OrderBy(p => p.Number).ToList())
         {
             await ActAsync(tally, $"#{pr.Number}", async () =>
             {
-                if (!await PassesPathFilterAsync(binding, repo, repositoryState, pr, ct))
+                var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+                var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), true,
+                    ReviewTrackedState.None, rules, null, ct);
+                const ReviewTriggerEvent trigger = ReviewTriggerEvent.Opened;
+                var overrides = await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct);
+                var outcome = Decide(true, ReviewTrackedState.None, facts, trigger, rules, overrides: overrides);
+                if (outcome.NeedsSkipReason)
+                    await RequestSkipReasonAsync(store, work, binding, repositoryKey, pr.Number, facts.HeadSha, outcome, ct);
+                if (outcome.NeedsChangedPaths)
                 {
+                    var filter = new ReviewPollingRepo
+                    {
+                        IncludePaths = outcome.Effective.IncludePaths!.ToList(),
+                        ExcludePaths = outcome.Effective.ExcludePaths!.ToList(),
+                        PathMatch = outcome.Effective.PathMatch!,
+                    };
+                    var passes = await PassesPathFilterAsync(binding, filter, repositoryState, pr, ct);
+                    outcome = Decide(true, ReviewTrackedState.None, facts, trigger, rules, passes, overrides);
+                }
+                if (outcome.PathFiltered)
                     tally.PathSkipped++;
+
+                if (outcome.Result != ReviewTriggerResult.StartRun)
+                {
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, pr.Number, facts.HeadSha, trigger, outcome, ct);
                     return;
                 }
 
-                await WithServiceAsync(PollerActor, s => s.CreateRunAsync(
-                    new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct));
+                Guid? runId = null;
+                await using (var transaction = await work.BeginAsync(ct, joinExisting: false))
+                {
+                    if (decisions is not null && await decisions.ReserveRunAsync(ReviewTriggerBudgets.For(outcome, repositoryKey, name),
+                        DateOnly.FromDateTime(Now()), ct) is { } spent)
+                    {
+                        if ((await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(pr.Number) is
+                            { Status: not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) })
+                            return;
+                        outcome = ReviewTriggerBudgets.Reached(outcome, spent);
+                    }
+                    else
+                    {
+                        var run = await WithClaimedServiceAsync(store, PollerActor, service => service.CreateRunAsync(
+                            new CreateReviewRunRequest(repo.Host, name, pr.Number), "opened", null, repositoryKey, ct), ct);
+                        if (run.Existing)
+                            return;
+                        runId = run.Id;
+                    }
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, pr.Number, facts.HeadSha, trigger, outcome, ct);
+                    await transaction.CommitAsync(ct);
+                }
+                if (runId is null)
+                {
+                    await PostBudgetNoticeAsync(store, work, binding, repositoryKey, pr.Number, facts.HeadSha, outcome, ct);
+                    return;
+                }
+                await AnnounceAsync(runId.Value, name, ct);
                 tally.Started++;
+                // Creation is the earliest eligibility change. UpdatedAt also covers reopen and filter changes.
+                tally.Observe(pr.Number, ReviewTriggerChange.Open, facts.HeadSha,
+                    pr.UpdatedAt != DateTime.MinValue ? pr.UpdatedAt : pr.CreatedAt);
             }, ct);
         }
 
@@ -253,6 +338,18 @@ public sealed class ReviewPoller(
         // yet (live, 2026-11-23: the bot's base-only rebase was refreshed as a push and started a
         // new round). The next pass sees the settled run.
         var current = await store.LatestRunsAsync(repo.Host, repositoryKey, ct);
+        foreach (var listed in open.Values.Where(pr => current.ContainsKey(pr.Number)
+                     && pr.Labels.Contains(ReviewPollingRepo.DefaultSkipLabel, StringComparer.OrdinalIgnoreCase)))
+        {
+            await ActAsync(tally, $"#{listed.Number} skip label", async () =>
+            {
+                var outcome = Decide(true, ReviewTrackedState.Open, Facts(listed), ReviewTriggerEvent.Other,
+                    await RulesAsync(repo, repositoryKey, listed.AuthorLogin, ct),
+                    overrides: await ActiveOverridesAsync(decisions, repositoryKey, listed.Number, ct));
+                if (outcome.NeedsSkipReason)
+                    await RequestSkipReasonAsync(store, work, binding, repositoryKey, listed.Number, listed.HeadSha, outcome, ct);
+            }, ct);
+        }
         foreach (var run in current.Values.Where(r => r.Walked
                      && r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Queued or ReviewRunStatus.Running)))
         {
@@ -261,14 +358,35 @@ public sealed class ReviewPoller(
             {
                 // GitHub #64: a run with nothing to refresh still picks up replies, resolved threads and other reviewers' comments.
                 if (settings.SyncThreads)
-                    await ActAsync(tally, $"#{run.PrNumber} threads", () => WithServiceAsync(PollerActor, s => s.SyncRunThreadsAsync(run.Id, ct)), ct);
+                    await ActAsync(tally, $"#{run.PrNumber} threads", async () =>
+                    {
+                        var started = time.GetUtcNow();
+                        var sync = await WithServiceAsync(PollerActor, s => s.SyncRunThreadsAsync(run.Id, ct));
+                        if (sync is null)
+                            return;
+                        tally.ObserveSync(run.PrNumber, started, sync);
+                    }, ct);
                 continue;
             }
             await ActAsync(tally, $"#{run.PrNumber}", async () =>
             {
                 await WithServiceAsync(PollerActor, async s =>
                 {
-                    await s.RefreshAsync(run.Id, ct);
+                    if (policy is null)
+                    {
+                        await s.RefreshAsync(run.Id, pr => ObserveChange(tally, run.PrNumber, pr, listed?.UpdatedAt), ct,
+                            (_, started, sync) => tally.ObserveSync(run.PrNumber, new DateTimeOffset(started), sync));
+                        return true;
+                    }
+
+                    var pr = await ReadPrAsync(binding, repositoryKey, run.PrNumber, ct);
+                    var evt = pr.State == CodeHostPullRequestState.Open ? ReviewTriggerEvent.Synchronize : ReviewTriggerEvent.Closed;
+                    var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+                    var facts = await FileFactsAsync(binding, repositoryKey, run.PrNumber, Facts(pr), true, ReviewTrackedState.Open, rules, pr, ct);
+                    var outcome = Decide(true, ReviewTrackedState.Open, facts, evt, rules,
+                        overrides: await ActiveOverridesAsync(decisions, repositoryKey, run.PrNumber, ct));
+                    await RecordDecisionAsync(decisions, repo, repositoryKey, run.PrNumber, pr.HeadSha, evt, outcome, ct);
+                    await ApplyTrackedAsync(s, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
                     return true;
                 });
                 tally.Refreshed++;
@@ -277,7 +395,7 @@ public sealed class ReviewPoller(
     }
 
     /// <summary>The comment commands since the repo's cursor; see the class summary for the rules.</summary>
-    private async Task HandleCommentsAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
+    private async Task HandleCommentsAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, ReviewPollingSettings settings, Tally tally, CancellationToken ct)
     {
         var floor = _startedAt - 2 * settings.Interval;
@@ -296,7 +414,7 @@ public sealed class ReviewPoller(
             if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
                 continue;
             var marker = ReviewCommand.Marker(comment.Id);
-            if (!TrustedAssociations.Contains(comment.AuthorAssociation))
+            if (!command.IsPolicyCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
             {
                 logger.LogInformation("Ignored {Verb} on {Repo}#{Pr} from {Login} ({Association}).", command.Verb, name, comment.PrNumber,
                     comment.AuthorLogin, comment.AuthorAssociation);
@@ -312,8 +430,11 @@ public sealed class ReviewPoller(
 
             try
             {
-                if (await TryHandleCommandAsync(store, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct))
+                if (await TryHandleCommandAsync(store, decisions, work, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct))
+                {
                     tally.Commands++;
+                    tally.Observe(comment.PrNumber, ReviewTriggerChange.Command, comment.Id, comment.CreatedAt);
+                }
                 memory.Remember(comment.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -328,11 +449,16 @@ public sealed class ReviewPoller(
         memory.Cursor = cursorAt > since ? cursorAt : since;
     }
 
-    private async Task<bool> TryHandleCommandAsync(IReviewPollingStore store, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo,
+    private async Task<bool> TryHandleCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo,
         string name, string repositoryKey, IReadOnlyDictionary<int, CodeHostOpenPullRequest> open,
-        CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct)
+        CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct,
+        bool enrolled = true, CodeHostPullRequest? fresh = null)
     {
-        var headSha = open.GetValueOrDefault(comment.PrNumber)?.HeadSha;
+        var subject = open.GetValueOrDefault(comment.PrNumber);
+        if (command.IsPolicyCommand && !TrustedAssociations.Contains(comment.AuthorAssociation)
+            && !string.Equals(subject?.AuthorLogin, comment.AuthorLogin, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var headSha = subject?.HeadSha;
         var target = binding.Target with { PrNumber = comment.PrNumber, HeadRef = headSha };
         var conversation = binding.Host.Capabilities.CanPostConversation;
         // One transaction holds the claim, the review write (ActOnCommandAsync joins it) and the reply
@@ -353,7 +479,7 @@ public sealed class ReviewPoller(
                 return false;
             }
 
-            var (text, queuedRun) = await ActOnCommandAsync(store, repo, name, repositoryKey, open, comment, command, marker, tally, ct);
+            var (text, queuedRun) = await ActOnCommandAsync(store, decisions, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             reply = conversation ? $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}" : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
@@ -447,26 +573,51 @@ public sealed class ReviewPoller(
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
     /// finished, gated or busy run returns a refusal and no run.
     /// </summary>
-    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(IReviewPollingStore store, ReviewPollingRepo repo, string name, string repositoryKey,
+    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
-        CancellationToken ct)
+        CancellationToken ct, bool enrolled, CodeHostPullRequest? fresh)
     {
-        if (!open.ContainsKey(comment.PrNumber))
+        if (!open.TryGetValue(comment.PrNumber, out var pr))
             return ("This PR is not open, so Antiphon will not review it.", null);
 
         var latest = (await store.LatestRunsAsync(repo.Host, repositoryKey, ct)).GetValueOrDefault(comment.PrNumber);
+        var tracked = latest?.Status switch
+        {
+            null or ReviewRunStatus.Merged => ReviewTrackedState.None,
+            ReviewRunStatus.Closed when policy is not null =>
+                (await policy.GetAsync(ct)).Tracked.GetValueOrDefault((repositoryKey, comment.PrNumber)),
+            ReviewRunStatus.Closed => ReviewTrackedState.None,
+            _ => ReviewTrackedState.Open,
+        };
+        if (command.IsPolicyCommand)
+            return decisions is null ? ("PR trigger overrides are unavailable.", null)
+                : await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
+                    comment, command, enrolled, fresh, ct);
+        var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
+        var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
+        var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
+        var outcome = Decide(enrolled, tracked, facts, trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
+        if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
+        {
+            await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
+            return (outcome.Reason, null);
+        }
+
         try
         {
-            if (latest is null || latest.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            if (outcome.Result == ReviewTriggerResult.StartRun)
             {
                 var run = await WithClaimedServiceAsync(store, comment.AuthorLogin, s =>
-                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct), ct);
+                    s.CreateRunAsync(new CreateReviewRunRequest(repo.Host, name, comment.PrNumber), marker, command.Steer, repositoryKey, ct, fresh: fresh), ct);
+                await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
                 tally.Started++;
                 return ($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id);
             }
 
             var updated = await WithClaimedServiceAsync(store, comment.AuthorLogin, s =>
-                s.RequestRoundAsync(latest.Id, command.Steer, comment.AuthorLogin, marker, ct), ct);
+                s.RequestRoundAsync(latest!.Id, command.Steer, comment.AuthorLogin, marker, ct, fresh,
+                    reopen: tracked == ReviewTrackedState.ClosedWithPr), ct);
+            await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
             return ($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id);
         }
         catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
@@ -474,6 +625,38 @@ public sealed class ReviewPoller(
             return ($"Not queued: {ex.Message}", null);
         }
     }
+
+    private async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(ReviewPollingRepo repo, string id, string author, CancellationToken ct) =>
+        policy is null ? [ReviewTriggerSnapshot.ConfigRule(repo, id)] : await policy.RulesAsync(await policy.GetAsync(ct), repo, id, author, ct);
+
+    private async Task<ReviewTriggerFacts> FileFactsAsync(CodeHostBinding binding, string repositoryId, int number,
+        ReviewTriggerFacts facts, bool enrolled, ReviewTrackedState tracked, IReadOnlyList<ReviewTriggerRule> rules,
+        CodeHostPullRequest? fresh, CancellationToken ct)
+    {
+        if (policy is null || !ReviewTriggerPaths.RequiresFiles(rules, enrolled, tracked))
+            return facts;
+        var pr = fresh ?? await ReadPrAsync(binding, repositoryId, number, ct);
+        return await policy.WithFilePolicyFactsAsync(binding with { Target = binding.Target with { PrNumber = number } },
+            pr, Facts(pr), ct);
+    }
+
+    private ReviewTriggerOutcome Decide(bool enrolled, ReviewTrackedState tracked, ReviewTriggerFacts facts,
+        ReviewTriggerEvent trigger, IReadOnlyList<ReviewTriggerRule> rules, bool? passesPaths = null,
+        IReadOnlyList<ReviewTriggerOverride>? overrides = null) =>
+        policy?.Decide(enrolled, tracked, facts, trigger, rules, passesPaths, overrides)
+        ?? ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, passesPaths, overrides);
+
+    private static ReviewTriggerFacts Facts(CodeHostOpenPullRequest pr) =>
+        new(pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.Labels, pr.HeadSha, AuthorAssociation: pr.AuthorAssociation);
+
+    private Task RecordDecisionAsync(IReviewTriggerStore? store, ReviewPollingRepo repo, string id,
+        CodeHostOpenPullRequest pr, ReviewTriggerEvent trigger, ReviewTriggerOutcome outcome, CancellationToken ct) =>
+        RecordDecisionAsync(store, repo, id, pr.Number, pr.HeadSha, trigger, outcome, ct);
+
+    private Task RecordDecisionAsync(IReviewTriggerStore? store, ReviewPollingRepo repo, string id,
+        int number, string head, ReviewTriggerEvent trigger, ReviewTriggerOutcome outcome, CancellationToken ct) =>
+        store?.RecordAsync(new(Guid.NewGuid(), time.GetUtcNow(), repo.Host, id, repo.Repo.Trim(), number, head, trigger, outcome), ct)
+        ?? Task.CompletedTask;
 
     private async Task ReportUnboundRunsAsync(IReviewPollingStore store, ReviewHost host, string repo, CancellationToken ct)
     {
@@ -530,9 +713,11 @@ public sealed class ReviewPoller(
             && string.Equals(known.HeadSha, pr.HeadSha, StringComparison.OrdinalIgnoreCase) && known.Filter == filter)
             return known.Passes;
 
-        var files = await binding.Host.ListChangedFilesAsync(binding.Target with { PrNumber = pr.Number },
-            new CodeHostRange(pr.BaseRef, pr.HeadSha), ct);
-        var passes = MatchesPaths(repo, files.SelectMany(f => f.PreviousPath is { } previous ? [f.Path, previous] : new[] { f.Path }));
+        binding = binding with { Target = binding.Target with { PrNumber = pr.Number } };
+        var range = new CodeHostRange(pr.BaseRef, pr.HeadSha);
+        var files = policy is null ? await binding.Host.ListChangedFilesAsync(binding.Target, range, ct)
+            : await policy.ChangedFilesAsync(binding, range, ct);
+        var passes = MatchesPaths(repo, ReviewTriggerSnapshot.PathsOf(files));
         repositoryState.PathVerdicts[pr.Number] = (pr.HeadSha, filter, passes);
         return passes;
     }
@@ -569,6 +754,7 @@ public sealed class ReviewPoller(
     /// </summary>
     private async Task AnnounceAsync(Guid runId, string repo, CancellationToken ct)
     {
+        policy?.TrackingChanged();
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ReviewExecutorSignal>().Wake();
         try
@@ -638,7 +824,7 @@ public sealed class ReviewPoller(
 
     private DateTime Now() => time.GetUtcNow().UtcDateTime;
 
-    private sealed class Tally(string repo)
+    private sealed class Tally(string repo, string trigger, ReviewTriggerLedger? ledger)
     {
         public string Repo { get; } = repo;
         public int Open { get; set; }
@@ -647,6 +833,16 @@ public sealed class ReviewPoller(
         public int Commands { get; set; }
         public int PathSkipped { get; set; }
         public string? Error { get; set; }
+
+        public void ObserveSync(int pr, DateTimeOffset started, ReviewThreadSyncResult sync)
+        {
+            var since = ledger?.RecordSync(Repo, pr, started);
+            if (sync.Imported + sync.Replies + sync.Resolved > 0)
+                Observe(pr, ReviewTriggerChange.Threads, null, sync.HasUntimedChange ? null : sync.LatestChangeAt, since);
+        }
+
+        public void Observe(int pr, ReviewTriggerChange change, string? value, DateTime? changedAt, DateTimeOffset? since = null) =>
+            ledger?.Observe(Repo, trigger, pr, change, value, changedAt, since);
 
         public ReviewPollingRepoPassDto ToDto() => new(Repo, Open, Started, Refreshed, Commands, Error, PathSkipped);
     }
@@ -732,6 +928,12 @@ public sealed record ReviewCommand(string Verb, string? Steer)
 {
     public const string Review = "review";
     public const string Recheck = "recheck";
+    public const string Skip = "skip";
+    public const string Unskip = "unskip";
+    public const string Pause = "pause";
+    public const string Resume = "resume";
+
+    public bool IsPolicyCommand => Verb is Skip or Unskip or Pause or Resume;
 
     private const string AnswerPrefix = "<!-- antiphon:comment:";
 
@@ -753,7 +955,8 @@ public sealed record ReviewCommand(string Verb, string? Steer)
             steer = steer[..ReviewService.MaxSteerPromptLength];
         return verb switch
         {
-            Review => new ReviewCommand(Review, steer.Length == 0 ? null : steer),
+            Review or Skip => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
+            Unskip or Pause or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
             _ => null,
         };

@@ -46,7 +46,7 @@ public sealed class ReviewWorkflowExecutor(
     ReviewExecutorSignal signal,
     IOptions<ReviewExecutorSettings> options,
     TimeProvider time,
-    ILogger<ReviewWorkflowExecutor> logger) : BackgroundService
+    ILogger<ReviewWorkflowExecutor> logger, ReviewTriggerSnapshot? triggers = null) : BackgroundService
 {
     private const int MaxRunsPerPass = 20;
     private const int MaxStepsPerWalk = 64;
@@ -603,6 +603,8 @@ public sealed class ReviewWorkflowExecutor(
     {
         var run = walk.Run;
         var trigger = ReviewWorkflowRouting.IterationTrigger(from, outcome);
+        run.BehindHeadSha = null;
+        run.BehindSince = null;
         if (trigger is "push" or "another-round")
             run.Round += 1;
         if (trigger == "another-round")
@@ -743,10 +745,12 @@ public sealed class ReviewWorkflowExecutor(
     /// changes are discarded and the walk stops (GH-56 D-6), so no further node, and no code host
     /// write, starts after a close.
     /// </summary>
-    private static async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct)
+    private async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct)
     {
         if (!await walk.SaveIfOpenAsync(ct))
             throw new RunFinishedUnderWalkException();
+        if (walk.Run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+            triggers?.TrackingChanged();
         await CaptureEvalStateAsync(walk, ct);
         await PublishAsync(walk, ct);
     }

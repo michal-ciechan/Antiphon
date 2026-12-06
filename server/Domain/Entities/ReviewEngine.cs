@@ -63,6 +63,10 @@ public sealed class ReviewRun
     /// is the identity a unique index keeps to one non-Closed run (GH-56 D-2, D-7). Null for a local
     /// review and for a run whose repository identity was never captured.
     /// </summary>
+    public string? BehindHeadSha { get; set; }
+    public DateTime? BehindSince { get; set; }
+    public string? TriggerPolicyReason { get; set; }
+
     public string? GitHubRepositoryKey { get; set; }
 
     public int? GitHubPrNumber { get; set; }

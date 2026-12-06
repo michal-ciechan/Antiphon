@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -49,7 +50,7 @@ public sealed class GitHubCodeHost(
     public CodeHostCapabilities Capabilities { get; } = new(
         SupportsCheckRuns: false, CanResolveThreads: true, ApprovalCountsForMerge: true, SupportsAutoMerge: true,
         CanPostReviews: true, CanReplyToThreads: true, SupportsCommitStatuses: true, CanApprove: true, CanUpdateBranch: true,
-        CanReadFiles: true, CanListPullRequests: true, CanPostConversation: true, CanMerge: true);
+        CanReadFiles: true, CanListPullRequests: true, CanPostConversation: true, CanMerge: true, CanReadTeamMembership: true);
 
     /// <summary>A polling listing reads at most this many pages (1,000 open PRs or comments).</summary>
     public const int MaxListingPages = 10;
@@ -163,6 +164,31 @@ public sealed class GitHubCodeHost(
             default:
                 return null;
         }
+    }
+
+    public async Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct)
+    {
+        var path = $"orgs/{Uri.EscapeDataString(organization)}/teams/{Uri.EscapeDataString(team)}/memberships/{Uri.EscapeDataString(login)}";
+        try
+        {
+            using var result = Parse(await GetAsync(target, path, JsonMediaType, ct, issuer: ApiRoot(Host(target)),
+                requireExactEndpoint: true, organization: organization), "team membership");
+            return Text(result.RootElement, "state") == "active";
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
+        {
+            return false;
+        }
+    }
+
+    public async Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
+        CodeHostTarget target, CancellationToken ct)
+    {
+        var issuer = ApiRoot(Host(target));
+        using var doc = Parse(await GetAsync(target, RepoPath(target), JsonMediaType, ct, issuer), "repository metadata");
+        return ReadId(doc.RootElement) is long id
+            ? (new CodeHostRepositoryIdentity(issuer, id), ReviewRepositoryMetadataJson.Read(doc.RootElement))
+            : null;
     }
 
     public async Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct)
@@ -918,7 +944,7 @@ public sealed class GitHubCodeHost(
         return null;
     }
 
-    public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new(
+    public static CodeHostOpenPullRequest ParseOpenPullRequest(JsonElement pr) => new CodeHostOpenPullRequest(
         pr.GetProperty("number").GetInt32(),
         Text(pr, "title") ?? "",
         pr.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object ? Text(user, "login") ?? "" : "",
@@ -928,7 +954,10 @@ public sealed class GitHubCodeHost(
         pr.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
             ? labels.EnumerateArray().Select(l => l.ValueKind == JsonValueKind.Object ? Text(l, "name") : null).OfType<string>().ToList()
             : [],
-        Time(pr, "updated_at") ?? DateTime.MinValue);
+        Time(pr, "updated_at") ?? DateTime.MinValue, Time(pr, "created_at"))
+    {
+        AuthorAssociation = Text(pr, "author_association"),
+    };
 
     /// <summary>A comment on a PR, or null for a comment on an issue.</summary>
     public static CodeHostConversationComment? ParseConversationComment(JsonElement comment)
@@ -985,7 +1014,13 @@ public sealed class GitHubCodeHost(
             state,
             root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
             Labels: root.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
-                ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null);
+                ? labels.EnumerateArray().Take(100).Select(label => Text(label, "name") ?? "").ToArray() : null,
+            UpdatedAt: Time(root, "updated_at"), ClosedAt: Time(root, "closed_at") ?? Time(root, "merged_at"))
+        {
+            AuthorAssociation = Text(root, "author_association"),
+            ChangedFileCount = root.TryGetProperty("changed_files", out var changedFiles) &&
+                changedFiles.ValueKind == JsonValueKind.Number && changedFiles.TryGetInt32(out var count) ? count : null,
+        };
     }
 
     public static CodeHostChangedFile ParseFile(JsonElement file) => new(
@@ -1039,15 +1074,15 @@ public sealed class GitHubCodeHost(
     /// GitHub #96: a login's permission on a repository, by login alone, for a viewer a trusted proxy named (there is no
     /// signed-in user id to verify). Null when GitHub knows no such collaborator.
     /// </summary>
-    public async Task<string?> GetLoginPermissionAsync(CodeHostTarget target, string login, CancellationToken ct)
+    public async Task<string?> GetLoginPermissionAsync(CodeHostTarget target, string login, CancellationToken ct, string? repositoryKey = null)
     {
         try
         {
             var repository = await GetRepositoryIdentityAsync(target, ct);
-            if (repository is null)
+            if (repository is null || (repositoryKey is not null && repository.Key != repositoryKey))
                 return null;
             var path = FormattableString.Invariant($"repositories/{repository.Id}/collaborators/{Uri.EscapeDataString(login)}/permission");
-            var body = await GetAsync(target, path, JsonMediaType, ct);
+            var body = await GetAsync(target, path, JsonMediaType, ct, issuer: repositoryKey is null ? null : repository.Issuer, requireExactEndpoint: repositoryKey is not null);
             using var doc = Parse(body, "permission");
             return doc.RootElement.ValueKind == JsonValueKind.Object ? PermissionOf(doc.RootElement) : null;
         }
@@ -1073,7 +1108,7 @@ public sealed class GitHubCodeHost(
 
     /// <summary>One conditional GET. A 304 returns the cached body; any other non-2xx throws <see cref="CodeHostException"/>.</summary>
     private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct,
-        Uri? issuer = null, bool requireExactEndpoint = false)
+        Uri? issuer = null, bool requireExactEndpoint = false, string? organization = null)
     {
         var host = Host(target);
         issuer ??= target.Repository?.Issuer;
@@ -1086,7 +1121,7 @@ public sealed class GitHubCodeHost(
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
-        await AuthorizeAsync(request, target, host, ct);
+        await AuthorizeAsync(request, target, host, ct, organization);
         if (cached is not null)
             request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
 
@@ -1187,11 +1222,14 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>The bearer: an installation token when the host signs in as a GitHub App, else its PAT.</summary>
-    private async Task AuthorizeAsync(HttpRequestMessage request, CodeHostTarget target, ReviewCodeHost host, CancellationToken ct)
+    private async Task AuthorizeAsync(HttpRequestMessage request, CodeHostTarget target, ReviewCodeHost host, CancellationToken ct,
+        string? organization = null)
     {
-        var token = host.App is { IsConfigured: true }
-            ? await _appTokens.GetTokenAsync(http, target.HostId, host, ApiRoot(host), target.Repo, ct)
-            : host.Token;
+        var token = host.Token;
+        if (host.App is { IsConfigured: true })
+            token = organization is null
+                ? await _appTokens.GetTokenAsync(http, target.HostId, host, ApiRoot(host), target.Repo, ct)
+                : await _appTokens.GetOrganizationTokenAsync(http, target.HostId, host, ApiRoot(host), organization, ct);
         if (!string.IsNullOrEmpty(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }

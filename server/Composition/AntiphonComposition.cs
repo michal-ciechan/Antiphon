@@ -807,6 +807,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IProjectStore, ProjectStore>();
         builder.Services.AddScoped<IAgentTaskLandRequestStore, AgentTaskLandRequestStore>();
         builder.Services.AddScoped<IReviewPollingStore, ReviewPollingStore>();
+        builder.Services.AddScoped<IReviewTriggerStore, ReviewTriggerStore>();
+        builder.Services.AddScoped<IReviewTriggerCoverageStore, ReviewTriggerCoverageStore>();
         builder.Services.AddScoped<IProjectRuntimeStore, ProjectRuntimeStore>();
         builder.Services.AddScoped<ProjectService>();
         builder.Services.AddScoped<IPipelineDefinitionStore, PipelineDefinitionStore>();
@@ -1421,6 +1423,13 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ReviewPollingState>();
         builder.Services.Configure<ReviewTriggerSettings>(builder.Configuration.GetSection(ReviewTriggerSettings.SectionName));
         builder.Services.AddSingleton<ReviewTriggerHealth>();
+        builder.Services.AddSingleton<ReviewTriggerCoverage>();
+        builder.Services.AddSingleton<ReviewTriggerLedger>();
+        builder.Services.AddHostedService<ReviewTriggerCoverageWorker>();
+        builder.Services.Configure<Antiphon.Server.Application.Core.ReviewTriggerRuleSettings>(
+            builder.Configuration.GetSection("Review:Triggers:Defaults"));
+        builder.Services.AddSingleton<ReviewTriggerSnapshot>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ReviewTriggerSnapshot>());
         builder.Services.AddSingleton<ReviewPoller>();
         builder.Services.AddSingleton<IReviewTriggerActions, ReviewTriggerActions>();
         builder.Services.AddSingleton<ReviewTriggerDispatcher>();

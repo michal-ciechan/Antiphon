@@ -1,0 +1,126 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Services;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
+namespace Antiphon.Server.Application.Review;
+
+internal static class ReviewTriggerRepoFile
+{
+    public const string Path = ".antiphon/review/policy.yaml";
+
+    public static ReviewRepoTriggerFile Parse(string head, string? content, DateTimeOffset now, ReviewRepoTriggerFile? prior) =>
+        Parse(head, content, now, prior, out _);
+
+    internal static ReviewRepoTriggerFile Parse(string head, string? content, DateTimeOffset now, ReviewRepoTriggerFile? prior,
+        out ReviewTriggerPaths.Compiled[]? compiled)
+    {
+        compiled = null;
+        if (content is null)
+            return new(now, head, null, null, null, []);
+
+        var length = Encoding.UTF8.GetByteCount(content);
+        var sha = Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes($"blob {length}\0{content}")));
+        if (prior?.FileSha == sha)
+            return prior with { HeadSha = head, CheckedAt = now };
+        var warnings = new List<string>();
+        try
+        {
+            var docs = SafeYaml.Load(content, maxDepth: 32, maxNodes: 10_000).Documents;
+            if (docs.Count == 0 || docs.Count == 1 && docs[0].RootNode is YamlScalarNode { Value: null or "" })
+                return new(now, head, sha, null, null, warnings);
+            if (docs.Count != 1 || docs[0].RootNode is not YamlMappingNode root)
+                throw new FormatException("The policy must be one YAML mapping.");
+            if (!root.Children.TryGetValue(new YamlScalarNode("triggers"), out var section))
+                return new(now, head, sha, null, null, warnings);
+            if (section is not YamlMappingNode mapping)
+                throw new FormatException("The triggers section must be a YAML mapping.");
+
+            var settings = new ReviewTriggerRuleSettings();
+            foreach (var (key, value) in mapping.Children)
+            {
+                var field = Scalar(key);
+                settings = field switch
+                {
+                    "paths" => settings with { Paths = Paths(value) },
+                    "start" => settings with { Start = EnumValue<ReviewStartMode>(value) },
+                    "updates" => settings with { Updates = EnumValue<ReviewUpdateMode>(value) },
+                    "baseMoved" => settings with { BaseMoved = EnumValue<ReviewBaseMovedMode>(value) },
+                    "includeDrafts" => settings with { IncludeDrafts = bool.Parse(Scalar(value)) },
+                    "allowSkipLabel" => settings with { AllowSkipLabel = bool.Parse(Scalar(value)) },
+                    "maxRunsPerDay" => settings with { MaxRunsPerDay = Nonnegative(value) },
+                    "updateDebounceSeconds" => settings with { UpdateDebounceSeconds = Nonnegative(value) },
+                    "baseBranches" => settings with { BaseBranches = List(value) },
+                    "skipLabels" => settings with { SkipLabels = List(value) },
+                    "requireLabel" => settings with { RequireLabel = Scalar(value) },
+                    "optInLabel" => settings with { OptInLabel = Scalar(value) },
+                    "includePaths" => settings with { IncludePaths = List(value) },
+                    "excludePaths" => settings with { ExcludePaths = List(value) },
+                    "pathMatch" => settings with { PathMatch = Scalar(value) switch
+                        { "any" => "any", "all" => "all", _ => throw new FormatException("Expected pathMatch to be any or all.") } },
+                    _ => Warn(field),
+                };
+            }
+            if (settings.Paths is { } paths)
+                compiled = ReviewTriggerPaths.Compile(paths);
+            return new(now, head, sha, settings, null, warnings, sha);
+
+            ReviewTriggerRuleSettings Warn(string field)
+            {
+                warnings.Add($"Ignored triggers field {JsonSerializer.Serialize(field)}.");
+                return settings;
+            }
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            return new(now, head, sha, prior?.Triggers, ex.Message, warnings, prior?.AppliedFileSha);
+        }
+    }
+
+    private static IReadOnlyList<ReviewTriggerPathRule> Paths(YamlNode node)
+    {
+        if (node is not YamlSequenceNode sequence)
+            throw new FormatException("Expected a list for triggers.paths.");
+        var entries = new List<ReviewTriggerPathRule>();
+        foreach (var child in sequence.Children)
+        {
+            if (child is not YamlMappingNode mapping)
+                throw new FormatException("Expected a mapping in triggers.paths.");
+            var entry = new ReviewTriggerPathRule();
+            foreach (var (key, value) in mapping.Children)
+            {
+                var field = Scalar(key);
+                entry = field switch
+                {
+                    "match" => entry with { Match = List(value) },
+                    "owners" => entry with { Owners = List(value) },
+                    "start" => entry with { Start = EnumValue<ReviewStartMode>(value) },
+                    "updates" => entry with { Updates = EnumValue<ReviewUpdateMode>(value) },
+                    "updateDebounceSeconds" => entry with { UpdateDebounceSeconds = Nonnegative(value) },
+                    "baseMoved" => entry with { BaseMoved = EnumValue<ReviewBaseMovedMode>(value) },
+                    _ => throw new FormatException($"Unsupported path rule field {JsonSerializer.Serialize(field)}."),
+                };
+            }
+            entries.Add(entry);
+        }
+        return entries;
+    }
+
+    private static string Scalar(YamlNode node) => node is YamlScalarNode { Value: { } value }
+        ? value : throw new FormatException("Expected a scalar in triggers.");
+
+    private static string[] List(YamlNode node) => node is YamlSequenceNode sequence
+        ? sequence.Children.Select(Scalar).ToArray() : throw new FormatException("Expected a list in triggers.");
+
+    private static T EnumValue<T>(YamlNode node) where T : struct, Enum =>
+        Enum.GetNames<T>().FirstOrDefault(name => name.Equals(Scalar(node), StringComparison.OrdinalIgnoreCase)) is { } name
+            ? Enum.Parse<T>(name) : throw new FormatException($"Expected one of {string.Join(", ", Enum.GetNames<T>())}.");
+
+    private static int Nonnegative(YamlNode node) =>
+        int.TryParse(Scalar(node), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? value : throw new FormatException("Expected a nonnegative integer in triggers.");
+}

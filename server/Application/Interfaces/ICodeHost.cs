@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
@@ -21,13 +22,20 @@ public interface ICodeHost
 
     CodeHostCapabilities Capabilities { get; }
 
+    Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
+        Task.FromResult(false);
+
     /// <summary>
     /// The PR, or on a local host the commit pair, with its base and head resolved to SHAs. Throws
     /// <see cref="CodeHostException"/> for every failure.
     /// </summary>
     Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct);
 
-    /// <summary>The provider's immutable repository identity, when supported by this host.</summary>
+    /// <summary>The provider's immutable repository identity and selector metadata, when supported.</summary>
+    Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
+        CodeHostTarget target, CancellationToken ct) =>
+        Task.FromResult<(CodeHostRepositoryIdentity, ReviewRepositoryMetadata)?>(null);
+
     Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult<CodeHostRepositoryIdentity?>(null);
 
@@ -234,7 +242,13 @@ public sealed record CodeHostPullRequest(
     CodeHostPullRequestState State,
     bool IsDraft,
     CodeHostRepositoryIdentity? Repository = null,
-    IReadOnlyList<string>? Labels = null);
+    IReadOnlyList<string>? Labels = null,
+    DateTime? UpdatedAt = null,
+    DateTime? ClosedAt = null)
+{
+    public int? ChangedFileCount { get; init; }
+    public string? AuthorAssociation { get; init; }
+}
 
 public enum CodeHostFileStatus
 {
@@ -272,7 +286,8 @@ public sealed record CodeHostCapabilities(
     bool CanReadFiles = false,
     bool CanListPullRequests = false,
     bool CanPostConversation = false,
-    bool CanMerge = false);
+    bool CanMerge = false,
+    bool CanReadTeamMembership = false);
 
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(
@@ -283,7 +298,11 @@ public sealed record CodeHostOpenPullRequest(
     string BaseRef,
     string HeadSha,
     IReadOnlyList<string> Labels,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? CreatedAt = null)
+{
+    public string? AuthorAssociation { get; init; }
+}
 
 /// <summary>
 /// A comment on a PR's conversation. <see cref="AuthorAssociation"/> is GitHub's

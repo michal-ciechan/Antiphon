@@ -1,28 +1,35 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>A decoded webhook event (GitHub #100): its type, action, payload and delivery id.</summary>
-public sealed record ReviewWebhookEvent(string EventType, string? Action, JsonElement Payload, string? DeliveryId, bool Redacted);
+public sealed record ReviewWebhookEvent(string EventType, string? Action, JsonElement Payload, string? DeliveryId, bool Redacted, DateTimeOffset? ProducedAt = null);
 
 public enum ReviewTriggerKind
 {
     Ignore,
+    Unrecognised,
 
-    /// <summary>Run a poll pass for the repository now: new and changed PRs, closes and merges, comment commands.</summary>
-    PollRepository,
+    /// <summary>Process a single PR conversation command.</summary>
+    Command,
 
-    /// <summary>Refresh the PR's open run now: thread and reply sync (#64), a moved head, a close (#65).</summary>
+    /// <summary>Resolve and apply a single PR hint.</summary>
     RefreshPullRequest,
 
     /// <summary>A branch moved: refresh the open runs whose base it is.</summary>
     BaseMoved,
+    TeamMembershipChanged,
+    RepositoryMetadataChanged,
 }
 
 /// <summary>What an event asks for (GitHub #100). Events are hints: every action re-reads the code host.</summary>
 public sealed record ReviewTriggerAction(ReviewTriggerKind Kind, string EventType, string? Repo, long? RepositoryId, int? PrNumber, string? Branch,
-    string Reason, string DedupeKey);
+    string Reason, string DedupeKey, string? Action = null, string? DeliveryId = null);
 
 /// <summary>
 /// GitHub #100: decodes a Kafka message into a webhook event, using <c>Review:Triggers:Kafka:Envelope</c>, and maps it to a
@@ -36,8 +43,18 @@ public static class ReviewWebhookEvents
 
     /// <summary>The event, or null with a reason when the message cannot be read.</summary>
     public static (ReviewWebhookEvent? Event, string? Error) Decode(string? key, IReadOnlyDictionary<string, string> headers, string? value,
-        ReviewKafkaEnvelopeSettings envelope)
+        ReviewKafkaEnvelopeSettings envelope) => Decode(key, headers, value, envelope, 0, out _);
+
+    internal static (ReviewWebhookEvent? Event, string? Error) Decode(string? key, IReadOnlyDictionary<string, string> headers, string? value,
+        ReviewKafkaEnvelopeSettings envelope, out ReviewWebhookEvent? partial) => Decode(key, headers, value, envelope, 0, out partial);
+
+    private static (ReviewWebhookEvent? Event, string? Error) Decode(string? key, IReadOnlyDictionary<string, string> headers, string? value,
+        ReviewKafkaEnvelopeSettings envelope, int unwrapDepth, out ReviewWebhookEvent? partial)
     {
+        var headerType = Locate(envelope.EventType, key, headers, default) as string ?? key;
+        var headerDelivery = Locate(envelope.DeliveryId, key, headers, default) as string;
+        partial = new(string.IsNullOrWhiteSpace(headerType) ? "undecodable" : headerType.Trim(),
+            null, default, headerDelivery, false);
         if (string.IsNullOrWhiteSpace(value))
             return (null, "empty message");
         JsonDocument doc;
@@ -45,9 +62,9 @@ public static class ReviewWebhookEvents
         {
             doc = JsonDocument.Parse(value);
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            return (null, $"not JSON: {ex.Message}");
+            return (null, "not JSON");
         }
 
         using (doc)
@@ -55,20 +72,27 @@ public static class ReviewWebhookEvents
             var root = doc.RootElement;
             // A producer may serialise the envelope as a JSON string inside the value.
             if (root.ValueKind == JsonValueKind.String && root.GetString() is { } inner)
-                return Decode(key, headers, inner, envelope);
+                return unwrapDepth < 4 ? Decode(key, headers, inner, envelope, unwrapDepth + 1, out partial) : (null, "too many envelope layers");
 
-            var type = Locate(envelope.EventType, key, headers, root)?.ToString() ?? key;
-            if (string.IsNullOrWhiteSpace(type))
-                return (null, "no event type in the message");
+            var type = Locate(envelope.EventType, key, headers, root) as string ?? key;
             var payloadLocation = string.Equals(envelope.Kind, "Wrapped", StringComparison.OrdinalIgnoreCase) && envelope.Payload == "value"
                 ? "field:payload"
                 : envelope.Payload;
+            var delivery = Locate(envelope.DeliveryId, key, headers, root) as string;
             if (Locate(payloadLocation, key, headers, root) is not JsonElement { ValueKind: JsonValueKind.Object } payload)
+            {
+                partial = new(string.IsNullOrWhiteSpace(type) ? "undecodable" : type.Trim(),
+                    null, root.Clone(), delivery, false);
                 return (null, "no payload object in the message");
+            }
             var redacted = Locate(envelope.Redacted, key, headers, root) is JsonElement { ValueKind: JsonValueKind.True };
-            var delivery = Locate(envelope.DeliveryId, key, headers, root)?.ToString();
             var action = payload.TryGetProperty("action", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
-            return (new ReviewWebhookEvent(type.Trim(), action, payload.Clone(), string.IsNullOrWhiteSpace(delivery) ? null : delivery, redacted), null);
+            var evt = new ReviewWebhookEvent(string.IsNullOrWhiteSpace(type) ? "undecodable" : type.Trim(),
+                action, payload.Clone(), string.IsNullOrWhiteSpace(delivery) ? null : delivery, redacted);
+            if (!string.IsNullOrWhiteSpace(type))
+                return (evt, null);
+            partial = evt;
+            return (null, "no event type in the message");
         }
     }
 
@@ -99,71 +123,222 @@ public static class ReviewWebhookEvents
         return current.ValueKind == JsonValueKind.String ? current.GetString() : current;
     }
 
-    /// <summary>The action an event asks for. Unknown, redacted or irrelevant events are ignored.</summary>
+    private static readonly IReadOnlyDictionary<string, string[]> IrrelevantActions = new Dictionary<string, string[]>
+    {
+        ["pull_request"] = ["assigned", "unassigned", "review_requested", "review_request_removed", "locked", "unlocked",
+            "milestoned", "demilestoned", "auto_merge_enabled", "auto_merge_disabled", "enqueued", "dequeued"],
+        ["issue_comment"] = ["edited", "deleted"],
+        ["pull_request_review"] = [],
+        ["pull_request_review_comment"] = [],
+        ["pull_request_review_thread"] = [],
+        ["push"] = [],
+        ["repository"] = [],
+        ["custom_property_values"] = [],
+    };
+
+    /// <summary>The action an event asks for, including deliberate ignores and unrecognised messages.</summary>
     public static ReviewTriggerAction Map(ReviewWebhookEvent evt, string commandPrefix)
     {
         var p = evt.Payload;
         var repo = Str(p, "repository", "full_name");
-        long? repoId = p.TryGetProperty("repository", out var r) && r.TryGetProperty("id", out var id) && id.TryGetInt64(out var n) ? n : null;
+        long? repoId = long.TryParse(Str(p, "repository", "id"), out var id) ? id : null;
+        var number = evt.EventType == "issue_comment"
+            ? PrIssueNumber(p)
+            : Int(p, "number") ?? Int(p, "pull_request", "number");
         ReviewTriggerAction Act(ReviewTriggerKind kind, int? pr, string? branch, string reason, string detail) =>
             new(kind, evt.EventType, repo, repoId, pr, branch, reason,
-                evt.DeliveryId ?? $"{evt.EventType}|{evt.Action}|{repoId?.ToString() ?? repo}|{pr}|{branch}|{detail}");
-        ReviewTriggerAction Ignore(string reason) => Act(ReviewTriggerKind.Ignore, null, null, reason, "");
+                evt.DeliveryId ?? $"{evt.EventType}|{evt.Action}|{repoId?.ToString() ?? repo}|{pr}|{branch}|{detail}", evt.Action, evt.DeliveryId);
+        ReviewTriggerAction Ignore(string reason) => Act(ReviewTriggerKind.Ignore, number, null, reason, "");
 
         if (evt.Redacted)
             return Ignore("redacted event");
+        ReviewTriggerAction Unknown(string reason) => Act(ReviewTriggerKind.Unrecognised, number, null, reason, "");
+        if (evt.EventType is "membership" or "team")
+        {
+            if (evt.EventType == "membership" && evt.Action is not ("added" or "removed")
+                || evt.EventType == "team" && evt.Action is not ("edited" or "deleted"))
+                return Ignore("action is not used");
+            var org = Str(p, "organization", "login") ?? Str(p, "team", "organization", "login");
+            var team = Str(p, "team", "slug");
+            if (org is null || team is null)
+                return Unknown("no team");
+            return Act(ReviewTriggerKind.TeamMembershipChanged, null, null, "team membership cache changed",
+                $"{org}/{team}|{Str(p, "member", "login")}|{Str(p, "team", "id")}");
+        }
+        if (!IrrelevantActions.TryGetValue(evt.EventType, out var irrelevant))
+            return Ignore("event type is not used");
+        if (irrelevant.Contains(evt.Action, StringComparer.Ordinal))
+            return Ignore("action is not used");
         if (repo is null && repoId is null)
-            return Ignore("no repository");
+            return Unknown("no repository");
 
         switch (evt.EventType)
         {
             case "pull_request":
             {
-                var pr = Int(p, "number") ?? Int(p, "pull_request", "number");
+                var pr = number;
                 var head = Str(p, "pull_request", "head", "sha") ?? "";
+                if (evt.Action is not ("closed" or "synchronize") && !OpenActions.Contains(evt.Action ?? "") && !FilterActions.Contains(evt.Action ?? ""))
+                    return Unknown("unknown action");
+                if (pr is null)
+                    return Unknown("no pull request");
+                if (evt.Action is not "closed" && string.IsNullOrWhiteSpace(head))
+                    return Unknown("no head SHA");
                 var updated = Str(p, "pull_request", "updated_at") ?? "";
                 if (evt.Action is "synchronize")
                     return Act(ReviewTriggerKind.RefreshPullRequest, pr, null, "head moved", head);
                 if (evt.Action is "closed")
-                    return Act(ReviewTriggerKind.PollRepository, pr, null, Bool(p, "pull_request", "merged") ? "merged" : "closed", head);
+                    return Act(ReviewTriggerKind.RefreshPullRequest, pr, null, Bool(p, "pull_request", "merged") ? "merged" : "closed", head);
                 if (evt.Action is { } open && OpenActions.Contains(open))
-                    return Act(ReviewTriggerKind.PollRepository, pr, null, $"pull request {open}", head);
+                    return Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"pull request {open}", head);
                 if (evt.Action is { } filter && FilterActions.Contains(filter))
-                    return Act(ReviewTriggerKind.PollRepository, pr, null, $"pull request {filter}: filters re-evaluated", updated + head);
-                return Ignore($"pull_request {evt.Action}");
+                    return Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"pull request {filter}: filters re-evaluated", updated + head);
+                return Unknown("unknown action");
             }
             case "issue_comment":
             {
-                if (evt.Action != "created" || !p.TryGetProperty("issue", out var issue) || !issue.TryGetProperty("pull_request", out _))
-                    return Ignore("not a new PR comment");
-                var body = Str(p, "comment", "body") ?? "";
-                if (!body.TrimStart().StartsWith(commandPrefix, StringComparison.OrdinalIgnoreCase))
-                    return Ignore("not a command");
-                return Act(ReviewTriggerKind.PollRepository, Int(issue, "number"), null, "PR comment command", Str(p, "comment", "id") ?? "");
+                if (evt.Action != "created")
+                    return Unknown("unknown action");
+                if (!p.TryGetProperty("issue", out var issue) || issue.ValueKind != JsonValueKind.Object)
+                    return Unknown("no issue object");
+                if (!issue.TryGetProperty("pull_request", out _))
+                    return Ignore("not a PR comment");
+                var body = Str(p, "comment", "body");
+                if (body is null)
+                    return Unknown("no comment body");
+                var comment = Str(p, "comment", "id");
+                if (number is not { } pr || string.IsNullOrWhiteSpace(comment))
+                    return Unknown("no pull request or comment id");
+                return commandPrefix.Length > 0 && body.TrimStart().StartsWith(commandPrefix, StringComparison.OrdinalIgnoreCase)
+                    ? Act(ReviewTriggerKind.Command, pr, null, "PR comment command", comment)
+                    : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, "PR comment", comment);
             }
             case "pull_request_review_comment" or "pull_request_review" or "pull_request_review_thread":
             {
+                var known = evt.EventType switch
+                {
+                    "pull_request_review" => evt.Action is "submitted" or "edited" or "dismissed",
+                    "pull_request_review_comment" => evt.Action is "created" or "edited" or "deleted",
+                    _ => evt.Action is "resolved" or "unresolved",
+                };
+                if (!known)
+                    return Unknown("unknown action");
                 var pr = Int(p, "pull_request", "number");
                 var subject = Str(p, "comment", "id") ?? Str(p, "review", "id") ?? Str(p, "thread", "node_id") ?? evt.Action ?? "";
                 // CARD-2213: a second edit of one comment, or a thread resolved again, is a new hint. A thread carries no
                 // timestamp of its own, so the PR's updated_at stands in; a true redelivery repeats every field.
                 var changed = Str(p, "comment", "updated_at") ?? Str(p, "review", "updated_at") ?? Str(p, "review", "submitted_at") ?? "";
                 var detail = $"{subject}|{changed}|{Str(p, "pull_request", "updated_at")}";
-                return pr is null ? Ignore("no pull request") : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail);
+                return pr is null ? Unknown("no pull request") : Act(ReviewTriggerKind.RefreshPullRequest, pr, null, $"{evt.EventType} {evt.Action}", detail);
             }
+            case "repository" when evt.Action == "edited":
+            case "custom_property_values":
+                return Act(ReviewTriggerKind.RepositoryMetadataChanged, null, null, "repository selectors refreshed",
+                    Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(p.GetRawText()))));
             case "push":
             {
-                var reference = Str(p, "ref") ?? "";
+                if (evt.Action is not null)
+                    return Unknown("unknown action");
+                if (Str(p, "ref") is not { Length: > 0 } reference)
+                    return Unknown("no ref");
                 if (!reference.StartsWith("refs/heads/", StringComparison.Ordinal) || Bool(p, "deleted"))
                     return Ignore("not a branch update");
-                return Act(ReviewTriggerKind.BaseMoved, null, reference["refs/heads/".Length..], "branch moved", Str(p, "after") ?? "");
+                if (Str(p, "after") is not { Length: > 0 } after || reference.Length == "refs/heads/".Length)
+                    return Unknown("no branch or head SHA");
+                return Act(ReviewTriggerKind.BaseMoved, null, reference["refs/heads/".Length..], "branch moved", after);
             }
             default:
                 return Ignore($"{evt.EventType} is not used");
         }
     }
 
-    private static string? Str(JsonElement e, params string[] path)
+    internal static ReviewTriggerEvent Trigger(ReviewTriggerAction action) => action.EventType switch
+    {
+        "push" => ReviewTriggerEvent.BaseMoved,
+        "pull_request" => action.Action switch
+        {
+            "opened" => ReviewTriggerEvent.Opened,
+            "reopened" => ReviewTriggerEvent.Reopened,
+            "ready_for_review" => ReviewTriggerEvent.ReadyForReview,
+            "labeled" => ReviewTriggerEvent.Labeled,
+            "unlabeled" => ReviewTriggerEvent.Unlabeled,
+            "edited" => ReviewTriggerEvent.Edited,
+            "synchronize" => ReviewTriggerEvent.Synchronize,
+            "closed" => ReviewTriggerEvent.Closed,
+            _ => ReviewTriggerEvent.Other,
+        },
+        _ => ReviewTriggerEvent.Other,
+    };
+
+    internal static bool CanStart(ReviewTriggerEvent trigger) =>
+        trigger is ReviewTriggerEvent.Opened or ReviewTriggerEvent.Reopened or ReviewTriggerEvent.ReadyForReview
+            or ReviewTriggerEvent.Labeled or ReviewTriggerEvent.Unlabeled or ReviewTriggerEvent.Edited or ReviewTriggerEvent.Synchronize;
+
+    internal static bool HasStartFacts(ReviewWebhookEvent? evt)
+    {
+        var payload = evt?.Payload ?? default;
+        return payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("pull_request", out var pr)
+            && pr.ValueKind == JsonValueKind.Object && pr.TryGetProperty("draft", out _)
+            && pr.TryGetProperty("labels", out _) && Str(pr, "user", "login") is not null && Str(pr, "base", "ref") is not null;
+    }
+
+    internal static ReviewTriggerFacts Facts(ReviewWebhookEvent? evt)
+    {
+        var payload = evt?.Payload ?? default;
+        var labels = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("pull_request", out var pr)
+            && pr.ValueKind == JsonValueKind.Object && pr.TryGetProperty("labels", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(label => Str(label, "name")).OfType<string>().ToArray() : [];
+        return new(Str(payload, "pull_request", "user", "login") ?? "", Bool(payload, "pull_request", "draft"),
+            Str(payload, "pull_request", "base", "ref") ?? "", labels, Str(payload, "pull_request", "head", "sha") ?? "",
+            AuthorAssociation: Str(payload, "pull_request", "author_association"));
+    }
+
+    internal static CodeHostConversationComment? Comment(ReviewWebhookEvent? evt, int number)
+    {
+        if (evt is not { EventType: "issue_comment", Action: "created" } || Str(evt.Payload, "comment", "id") is not { } id
+            || Str(evt.Payload, "comment", "body") is not { } body)
+            return null;
+
+        DateTimeOffset.TryParse(Str(evt.Payload, "comment", "created_at"), out var created);
+        return new(id, number, Str(evt.Payload, "comment", "user", "login") ?? "",
+            Str(evt.Payload, "comment", "author_association") ?? "", body, created.UtcDateTime);
+    }
+
+    internal static ReviewRepositoryMetadata Metadata(ReviewWebhookEvent evt)
+    {
+        if (evt.Payload.ValueKind != JsonValueKind.Object)
+            return new(null, null);
+        evt.Payload.TryGetProperty("repository", out var repository);
+        var metadata = ReviewRepositoryMetadataJson.Read(repository);
+        if (evt.EventType != "custom_property_values" || !evt.Payload.TryGetProperty("new_property_values", out var values)
+            || values.ValueKind != JsonValueKind.Array)
+            return metadata;
+        var properties = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var item in values.EnumerateArray())
+            if (Str(item, "property_name") is { } name && item.TryGetProperty("value", out var value))
+                properties[name] = ReviewRepositoryMetadataJson.Values(value);
+        return metadata with { CustomProperties = properties };
+    }
+
+    internal static bool TouchesCodeOwners(JsonElement payload) =>
+        TouchesPath(payload, path => ReviewCodeOwners.Locations.Contains(path));
+
+    internal static bool TouchesAntiphon(JsonElement payload) =>
+        TouchesPath(payload, path => path.StartsWith(".antiphon/", StringComparison.Ordinal));
+
+    private static bool TouchesPath(JsonElement payload, Func<string, bool> matches)
+    {
+        return (payload.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Array
+                && commits.EnumerateArray().Any(Touches))
+            || (payload.TryGetProperty("head_commit", out var head) && Touches(head));
+
+        bool Touches(JsonElement commit) => commit.ValueKind == JsonValueKind.Object
+            && new[] { "added", "modified", "removed" }.Any(kind => commit.TryGetProperty(kind, out var paths)
+                && paths.ValueKind == JsonValueKind.Array && paths.EnumerateArray().Any(path =>
+                    path.ValueKind == JsonValueKind.String && matches(path.GetString()!)));
+    }
+
+    internal static string? Str(JsonElement e, params string[] path)
     {
         foreach (var part in path)
         {
@@ -173,6 +348,11 @@ public static class ReviewWebhookEvents
 
         return e.ValueKind switch { JsonValueKind.String => e.GetString(), JsonValueKind.Number => e.GetRawText(), _ => null };
     }
+
+    private static int? PrIssueNumber(JsonElement payload) =>
+        payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("issue", out var issue)
+        && issue.ValueKind == JsonValueKind.Object && issue.TryGetProperty("pull_request", out _)
+            ? Int(issue, "number") : null;
 
     private static int? Int(JsonElement e, params string[] path) => int.TryParse(Str(e, path), out var n) ? n : null;
 

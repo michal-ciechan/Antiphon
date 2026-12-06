@@ -57,6 +57,21 @@ const CardThreadPage = lazy(() =>
 const ReviewRunsPage = lazy(() =>
   import('./features/review/ReviewRunsPage').then((m) => ({ default: m.ReviewRunsPage })),
 )
+const ReviewReposPage = lazy(() =>
+  import('./features/review/triggers/ReviewReposPage').then((m) => ({ default: m.ReviewReposPage })),
+)
+const ReviewTeamPage = lazy(() =>
+  import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTeamPage })),
+)
+const ReviewTriggerRulePage = lazy(() =>
+  import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTriggerRulePage })),
+)
+const MyReviewSettingsPage = lazy(() =>
+  import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.MyReviewSettingsPage })),
+)
+const ReviewTriggerCoveragePage = lazy(() =>
+  import('./features/review/triggers/ReviewTriggerPages').then((m) => ({ default: m.ReviewTriggerCoveragePage })),
+)
 const ReviewRunPage = lazy(() =>
   import('./features/review/ReviewRunPage').then((m) => ({ default: m.ReviewRunPage })),
 )
@@ -221,6 +236,56 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review eval error">
                       <SuspenseBoundary variant="page">
                         <ReviewEvalPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/repos"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review trigger settings error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewReposPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/teams/:org/:team"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review trigger settings error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewTeamPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/rules/:scope"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review trigger settings error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewTriggerRulePage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/settings"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review trigger settings error">
+                      <SuspenseBoundary variant="page">
+                        <MyReviewSettingsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/coverage"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review trigger settings error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewTriggerCoveragePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

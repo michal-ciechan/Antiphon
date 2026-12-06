@@ -8,6 +8,9 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>What a thread sync changed (GitHub #64).</summary>
 public sealed record ReviewThreadSyncResult(int Threads, int Imported, int Replies, int Resolved)
 {
+    internal DateTime? LatestChangeAt { get; init; }
+    internal bool HasUntimedChange { get; init; }
+
     public string Describe() => $"{Threads} PR threads read: {Imported} imported from other reviewers, {Replies} replies recorded, {Resolved} marked resolved";
 }
 
@@ -38,6 +41,16 @@ public static class ReviewThreadSync
         Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false)
     {
         int imported = 0, replies = 0, resolved = 0;
+        DateTime? latestChange = null;
+        var untimed = false;
+
+        void MarkChange(DateTime at)
+        {
+            if (at == DateTime.MinValue)
+                untimed = true;
+            else if (latestChange is null || at > latestChange)
+                latestChange = at;
+        }
         // CARD-2219: a duplicate comment id (two findings mapped to one thread) must not make every later sync throw.
         var byComment = findings.Where(f => f.ExternalCommentId is not null).GroupBy(f => f.ExternalCommentId!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.OrderBy(f => f.CreatedAt).First(), StringComparer.Ordinal);
@@ -72,10 +85,14 @@ public static class ReviewThreadSync
                     else if (action == ReviewFindingAction.Dispute && finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
                         (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);
                     replies++;
+                    MarkChange(comment.CreatedAt);
                 }
 
                 if (FollowState(finding, thread, external, now, addEvent))
+                {
                     resolved++;
+                    untimed = true;
+                }
                 // GitHub #146: the person said fixed and the code host says the code under the thread changed: confirmed.
                 if (!trustAuthor && !external && thread.IsOutdated && !thread.IsResolved && ReviewRoundsPolicy.IsClaimedFixed(finding))
                 {
@@ -84,6 +101,7 @@ public static class ReviewThreadSync
                         $"The thread is outdated: the code it was on has changed since, and {ReviewRoundsPolicy.ClaimedBy(finding)} marked this fixed.",
                         reply: true, now, (_, e) => addEvent(e));
                     resolved++;
+                    untimed = true;
                 }
 
                 continue;
@@ -121,9 +139,10 @@ public static class ReviewThreadSync
             addFinding(importedFinding);
             byComment[first.CommentId] = importedFinding;
             imported++;
+            MarkChange(first.CreatedAt);
         }
 
-        return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved);
+        return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved) { LatestChangeAt = latestChange, HasUntimedChange = untimed };
     }
 
     /// <summary>How many of the run's findings came from other reviewers (the "found by others" count).</summary>

@@ -14,6 +14,7 @@ import { FindingsTab } from './run/findings/FindingsTab'
 import { CloseRunModal } from './run/CloseRunModal'
 import { openGate, viewerBlockReason } from './run/gateRules'
 import { RequestRoundModal } from './run/RequestRoundModal'
+import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
 import { TimelineTab } from './run/TimelineTab'
@@ -132,6 +133,7 @@ export function ReviewRunPage() {
       <FakeApiBanner />
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending} onRequestRound={() => setRoundOpen(true)} onCloseRun={() => setCloseOpen(true)} />
+      <RunTriggerDetails run={r} />
       <RunActivity run={r} now={now} />
       <RequestRoundModal runId={r.id} opened={roundOpen} onClose={() => setRoundOpen(false)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />

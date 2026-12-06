@@ -8,6 +8,17 @@ to switch them, how to change the workflow, and where checks, prompts and models
 contract. This guide describes what the code does today. Anything that exists only in the design is
 marked **not built yet**, and section 12 lists those items together.
 
+## Choosing which repos and PRs are reviewed
+
+From **Review runs**, open **Repos**. The **Seen** tab lists repositories that have sent events.
+Enroll a repository you can write to, then open its **Repo rule** on the **Enrolled** tab to choose
+when reviews start and when new commits get another round. Repositories enrolled through server
+configuration are read-only in the UI.
+
+Open **My review settings** to set a rule for your own PRs. Clearing a field restores inheritance.
+To check a specific PR, open **Decisions and explain** on its repository, enter the PR number and
+select **Explain PR**. The result shows which rule supplied each effective setting.
+
 ## 1. What you get, and what is not built yet
 
 Antiphon polls your GitHub repos. For each open PR it does the following:
@@ -321,6 +332,69 @@ How it works:
 
 **`Review:Decisions`** and **`Review:Completions`**: see section 5.
 
+**Review trigger policy**
+
+`Review:Triggers:Defaults` sets the instance rule. The built-in defaults are `start: auto`,
+`updates: auto`, `updateDebounceSeconds: 120`, and `commandsOnUnenrolledRepos: true`.
+`Review:Polling:Repos` enrolls the configured repositories and supplies their existing filters as
+read-only repo rules. A database enrollment can turn polling off for a configured repository.
+Rules inherit field by field from instance, org, team, repo, PR author and PR overrides.
+Database values take precedence over configuration values at the same scope. `requireLabel`
+sets `start: label` and the label to require. The default opt-in label is `antiphon:review`.
+
+The layer team applies to every PR in its repository. Set it explicitly or let the server use the
+team owner from the last `*` line in the active CODEOWNERS file on the default branch. The default
+is cached for a day and refreshed when a default-branch push reports a CODEOWNERS change. A team
+rule with `"appliesTo":"authors"` also applies when the PR author is an active member. Author teams
+apply in slug order, then the layer team applies last. Explain reports conflicting fields and
+which team won. The configured GitHub credential needs permission to read team memberships.
+Membership results expire after six hours and membership or team webhooks invalidate cached results.
+
+Use `"lockedFields":["allowSkipLabel"]` with `"allowSkipLabel":false` on an instance, org, team or
+repository rule to require a reason for a skip. A more specific rule cannot change a locked value
+unless it is the PR author's user rule with a non-empty `reason`. A plain `antiphon:skip` label still
+works when allowed. With the skip label locked off, Antiphon asks for a reason and evaluates the
+PR normally.
+
+The PR author or a trusted commenter can use these commands.
+
+| Command | Effect |
+|---|---|
+| `/antiphon skip <reason>` | Stops new reviews and rounds on this PR. An existing run keeps its current state and shows the skip reason. The command works with or without the skip label. |
+| `/antiphon unskip` | Removes the skip override and re-evaluates the PR under its normal policy. |
+| `/antiphon pause` | Sets automatic updates off for this PR. Pushes still update a tracked run and can mark it behind. |
+| `/antiphon resume` | Removes the per-PR pause and restores the inherited updates setting. |
+
+Antiphon acknowledges these commands in the PR conversation. Overrides record the affected rule
+revision, fields, reason and actor. The rule's override history includes removed overrides.
+
+In **Review repos**, follow a repository's layer team link to open the team's rule, its
+repositories, and its **Overrides** history. The rule editor shows which upstream rule
+locked a field. In **My review settings**, enter an override reason before saving a value
+for a locked field. The team's history shows the affected fields, actor, reason, PR or
+user scope, and when the override was recorded or removed.
+
+Use the same review sign-in or header/default viewer as the other review endpoints.
+
+| Endpoint | Request and result |
+|---|---|
+| `GET /api/review-triggers/repos?state=enrolled\|seen` | Lists enrolled or recorded unenrolled repositories. Event-based discovery arrives in Phase 1b. |
+| `PUT /api/review-triggers/repos/{repositoryId}/enrollment` | Sets `{"enrolled":true}` or `{"enrolled":false}`. For a repo absent from the catalogue, include `"repo":"owner/name"`; the server verifies that name against the supplied identity. |
+| `PUT /api/review-triggers/repos/{repositoryId}/layer-team` | Sets `{"team":"org/team"}` or restores the CODEOWNERS default with `{"team":null}`. |
+| `GET /api/review-triggers/rules/{scope}/{key}/overrides` | Lists active and removed overrides in newest-first order. |
+| `GET /api/review-triggers/rules/{scope}/{key}` | Reads the database rule or configuration rule at the requested scope. |
+| `PUT /api/review-triggers/rules/{scope}/{key}` | Replaces the scope's database settings with the supplied fields, for example `{"start":"label","optInLabel":"review-me"}`. |
+| `DELETE /api/review-triggers/rules/{scope}/{key}` | Removes the database settings at this scope and retains the revision history. |
+| `GET /api/review-triggers/rules/{scope}/{key}/revisions` | Lists database revisions with actor and timestamp. |
+| `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. |
+
+Use `default` for the `instance` key, the owner for `org`, the URL-encoded `org/team` for `team`,
+the code-host login for `user`, and the URL-encoded repository ID returned by the repos endpoint
+for `repo`. Instance and org writes require an instance review operator. Team members and instance
+operators can edit team rules. Repository writers, layer-team members and instance operators can
+change enrollment and repo rules. Repository write access or instance review operator access can
+assign the layer team. Users can write their own rule. Decisions are retained for 30 days.
+
 **`Review:Polling`**
 
 | Key | Meaning |
@@ -330,6 +404,40 @@ How it works:
 | `Repos:<n>:Repo` | A repo to watch, as `owner/name` |
 | `Repos:<n>:BaseBranches` (all), `IncludeDrafts` (false), `SkipLabels` (`antiphon:skip`), `RequireLabel` (none), `IncludePaths` (none), `ExcludePaths` (none), `PathMatch` (`any`) | Which PRs get a review (section 4.2) |
 | `SyncThreads` (true) | GitHub #64. Each pass also reads the PR threads of open runs that have nothing to refresh: replies, resolved threads and other reviewers' comments. That is one thread read per run per pass. |
+
+#### Repository trigger policy, selectors and budgets
+
+Enrolled repositories and repositories with tracked PRs can supply a `triggers` section in
+`.antiphon/review/policy.yaml` on the default branch. This example requires an opt-in label on PRs targeting `main`.
+
+```yaml
+triggers:
+  start: label
+  optInLabel: antiphon:review
+  includeDrafts: false
+  baseBranches: [main]
+  maxRunsPerDay: 20
+```
+
+The file applies after the database repository rule and before the author's user rule. Enrollment
+and locks remain under Antiphon's control. Default-branch pushes that touch `.antiphon/` refresh
+the file, and reconciliation checks it hourly. The repository rule page and PR explanation show the
+file SHA, its parsed settings and any warnings. When parsing fails, the last valid settings stay
+in effect and the parse error appears beside them.
+
+Organization and team rules can filter repositories using a topic, a custom property, or both.
+When both fields are set, the repository must match both. For example, the selector
+`{ "topic": "service", "customProperty": { "name": "tier", "value": "critical" } }`
+matches service repositories with a critical tier. Organization rules can also set
+`enrollBySelector` to enroll matching repositories automatically. When a repository stops matching,
+Antiphon removes enrollment owned by that selector. The repositories page shows the metadata and
+which enrollments came from a selector.
+
+Set `maxRunsPerDay` on an organization, team or repository rule to cap automatic starts each UTC
+day. Every applicable scope must have capacity. A repository file can set a lower repository
+limit. The rule editor shows today's usage. When a qualifying PR hits a limit, Antiphon records an
+ignored decision and posts one comment on that PR. The author can still request a run with
+`/antiphon review`. Existing runs and new rounds continue.
 
 **`Review:Triggers:Kafka`** (GitHub #100): GitHub webhook events read from a Kafka topic, as an alternative to
 polling. Antiphon needs no public endpoint and holds no webhook secret.
@@ -342,23 +450,104 @@ polling. Antiphon needs no public endpoint and holds no webhook secret.
 | `Envelope:Kind` (`Raw`), `EventType` (`header:X-GitHub-Event`), `Payload` (`value`), `DeliveryId` (`header:X-GitHub-Delivery`), `Redacted` (`none`) | Where each part is. A location is `field:<dotted path>` in the value, `header:<name>`, `key`, `value` or `none`. With no event type found, the message key is used. A value that is a JSON string holding the envelope is unwrapped. For a wrapped envelope such as `{ eventType, payload, isRedacted }`: `Kind: Wrapped`, `EventType: field:eventType`, `Payload: field:payload`, `DeliveryId: none`, `Redacted: field:isRedacted`. |
 | `PollingWhenHealthySeconds` (3600), `MaxLagSecondsBeforePollingFallback` (300) | While the consumer runs and is not lagging, polling slows to this reconciliation interval. When the consumer stops, fails or lags, polling returns to `IntervalSeconds`. |
 
-Events are hints. Each one re-reads the code host, as Refresh does, so a late or reordered event cannot move a run
-backwards. Only repos in `Review:Polling:Repos` count, matched by name or by the repository id their last poll verified,
-and every other event is dropped before any GitHub call.
+The dispatcher checks enrollment and tracked PRs by immutable repository ID before calling GitHub.
+An enrolled repo can start runs under its trigger rules. A tracked PR continues receiving updates even
+after its repo is unenrolled, including base-branch pushes and a reopen within 30 days of a PR close.
+Trusted PR commands also work on new PRs in unenrolled repos when `commandsOnUnenrolledRepos` is on
+(the default). Other repositories are recorded as seen, with their last event and a rolling seven-day
+PR-event count flushed in batches once a minute.
 
 | Event | What Antiphon does |
 |---|---|
-| `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, converted_to_draft, edited, closed | Polls that repo now. New PRs get runs through the usual filters, and closed or merged PRs finish their runs (#65). |
-| `pull_request` synchronize | Refreshes the PR's open run, which starts the next round on a moved head. With no run yet, it polls the repo. |
-| `issue_comment` created on a PR, starting with the command prefix | Polls that repo now. The command goes through the poller's trust rule and claim rows, so it is acted on once even if a poll also sees it. |
-| `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Refreshes the PR's open run, which syncs its threads (#64). |
-| `push` to a branch | Refreshes the open runs whose base is that branch. |
-| anything else, or a redacted event | Ignored. |
+| `pull_request` opened, reopened, ready_for_review, labeled, unlabeled, edited, synchronize | Evaluates that PR against its trigger rules and reads its current state when needed. Eligible PRs can start a run. |
+| `pull_request` closed | Syncs the tracked run and closes or merges it from current PR state. |
+| `issue_comment` created on a PR | Commands share the poller's trust, claim and reply handling. Other comments reach tracked PRs. |
+| `pull_request_review_comment`, `pull_request_review`, `pull_request_review_thread` | Syncs the tracked run's threads and replies. |
+| `push` to a branch | Applies base-movement and update policy to tracked runs with that base. |
+| Unused types, known irrelevant actions and redacted events | Ignored. |
+
+With `updates: auto`, successive head pushes reset the per-PR `updateDebounceSeconds` window
+(default 120 seconds) and start one round after the burst. With `updates: command` or `off`, the run
+keeps its reviewed head and records the new head as behind. Its pending approval check and PR summary
+both say “New commits since the review; comment /antiphon recheck”. Starting a later round clears the
+behind state. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
+repos individually.
 
 A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
 repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the
 state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the
 handled, ignored and failed counts by event type, and the polling interval in force. It also gives the lag per partition and the last catch-up. When a partition is assigned and its committed offset is older than the topic's oldest message, events were lost to retention while Antiphon was away, so it runs one full poll pass to catch up. The runs page strip shows the event state, the last event and how many are waiting, with the counts on hover.
+
+#### Trigger rules by path and code owner
+
+In **Review repos**, open an organization or repository rule, or follow the
+layer team link to its team rule. Under **Files and owners**, add and reorder
+entries and use **Test a path** with a file path and any known code owners.
+Use **Applies to** on a team rule to include files the team owns, or turn on
+**Also apply to files I own** in **My review settings** for files you own directly.
+In a repository's **Decisions and explain** panel, **Explain PR** shows which
+entries matched each file and which files decided the PR-level values.
+
+Set ordered `paths` on an org, team, or repository trigger rule. In
+`.antiphon/review/policy.yaml`, put them under `triggers`:
+
+```yaml
+triggers:
+  paths:
+    - match: ["docs/**", "*.md"]
+      start: off
+    - match: ["services/payments/"]
+      updates: auto
+      updateDebounceSeconds: 30
+    - match: ["services/payments/"]
+      owners: ["@acme/payments"]
+      start: auto
+      updates: auto
+      updateDebounceSeconds: 30
+```
+
+A rule with both `match` and `owners` requires both to match. Paths use CODEOWNERS
+syntax. For example, `*.md` matches at any depth, `docs/*` matches files directly in
+`docs/`, and `docs/**` includes descendants. The last matching entry in the list
+supplies the file-specific settings. Entries can set `start`, `updates`,
+`updateDebounceSeconds` and `baseMoved`. Draft, branch, label and path filters
+still apply to the PR as a whole.
+
+Use `{"appliesTo":["owners"],"start":"auto"}` on the `acme/payments` team rule to
+request reviews of files owned by `@acme/payments`, including in repos with
+another layer team. Use the same settings on the user rule for `alice` to apply
+it to files she owns directly. The resolver reads CODEOWNERS at the PR base SHA
+and uses the configured `Review:Owners` fallbacks for files without a match.
+Both the old and new paths of a rename participate.
+
+The resolver combines file settings using the most active value and the
+shortest debounce. A docs-only PR in the example stays off. A PR that also
+changes an ordinary source file can start automatically. The PR author's own
+rule and PR labels or commands apply after the combination, subject to the
+existing locks and reasoned opt-outs.
+
+The explain endpoint shows the first 200 path evaluations, their owners and
+source, the zero-based index of the matched path rule, and the file deciding
+each combined value. It reports when evaluation was cut short at 3,000 changed
+files.
+
+### Event coverage
+
+An unrecognised event for a configured repository can trigger a fallback poll. The note records whether
+the poll started or refreshed a run or handled a command. Timer, manual, catch-up and fallback polls
+also report changes made after the Kafka consumer started for which no matching event was seen.
+A matching event received during the grace period produces a late note. Otherwise the note records
+a miss and the consumer state at observation time.
+
+| `Review:Triggers:Kafka` setting | Default | Meaning |
+|---|---|---|
+| `FallbackCoalescingSeconds` | 60 | Minimum time between fallback poll starts per repository. |
+| `MissGraceSeconds` | 300 | How long to wait for a matching event before reporting a miss. |
+
+The runs page shows unrecognised, fallback poll, missed and late counts. With instance-wide review
+access, query `GET /api/review-triggers/coverage?since=<ISO-8601>&kind=<kind>` for grouped counts,
+first and last sightings, the fraction of fallback polls that changed something, and up to three samples.
+The optional kind is `unrecognised`, `fallback_poll`, `missed` or `late`. Notes are kept for 30 days.
 
 **`Review:Intake`** (the "New review" text box)
 

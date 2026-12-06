@@ -60,6 +60,14 @@ public static class ReviewRunEndpoints
             return Results.Ok(health.ToDto());
         }).AllowRepositoryReview();
 
+        review.MapGet("/api/review-triggers/coverage", async (DateTimeOffset? since, string? kind, TimeProvider time,
+            IReviewTriggerCoverageStore store, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            var floor = time.GetUtcNow() - ReviewTriggerCoverage.Retention;
+            return Results.Ok(await store.ReportAsync(since is { } start && start > floor ? start : floor, kind, ct));
+        }).AllowRepositoryReview();
+
         // GitHub #134: the artifact store's size, free space and last prune; prune now (a dry-run preview unless dryRun=false).
         var artifactsGroup = review.MapGroup("/api/review-artifacts");
         artifactsGroup.MapGet("/status", async (HttpContext http, ReviewArtifactPruner pruner, ReviewReadScope reads, ReviewViewer viewer,
@@ -440,15 +448,18 @@ public static class ReviewRunEndpoints
         // Code host polling (design 8.5): the settings and the last pass; a pass on demand, even with the timer off.
         var polling = review.MapGroup("/api/review-polling");
         polling.MapGet("/", async (ReviewPollingState state, IOptions<ReviewPollingSettings> settings, ReviewReadScope reads,
-            ReviewViewer viewer, CancellationToken ct) =>
-            Results.Ok(state.ToDto(settings.Value, await PollingScopeAsync(settings.Value, reads, viewer, ct))))
-            .AllowRepositoryReview();
+            ReviewTriggerSnapshot policy, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            var effective = await EnrolledPollingSettingsAsync(settings.Value, policy, ct);
+            return Results.Ok(state.ToDto(effective, await PollingScopeAsync(effective, reads, viewer, ct)));
+        }).AllowRepositoryReview();
         polling.MapPost("/poll", async (ReviewPoller poller, ReviewPollingState state, IOptions<ReviewPollingSettings> settings,
-            ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+            ReviewTriggerSnapshot policy, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(PollTimeout);
-            var scope = await PollingScopeAsync(settings.Value, reads, viewer, budget.Token);
+            var effective = await EnrolledPollingSettingsAsync(settings.Value, policy, budget.Token);
+            var scope = await PollingScopeAsync(effective, reads, viewer, budget.Token);
             try
             {
                 await poller.PollOnceAsync("manual", scope, budget.Token);
@@ -458,9 +469,16 @@ public static class ReviewRunEndpoints
                 // Still waiting for a pass already running: the DTO says one is running.
             }
 
-            return Results.Ok(state.ToDto(settings.Value, scope));
+            return Results.Ok(state.ToDto(effective, scope));
         }).AllowRepositoryReview();
     }
+
+    private static async Task<ReviewPollingSettings> EnrolledPollingSettingsAsync(ReviewPollingSettings settings,
+        ReviewTriggerSnapshot policy, CancellationToken ct) => new()
+    {
+        Enabled = settings.Enabled, IntervalSeconds = settings.IntervalSeconds, CommandPrefix = settings.CommandPrefix,
+        SyncThreads = settings.SyncThreads, Repos = policy.PollingRepositories(await policy.GetAsync(ct)).ToList(),
+    };
 
     // Admission is per handler so a new review route starts with instance-wide access.
     private static RouteHandlerBuilder AllowRepositoryReview(this RouteHandlerBuilder endpoint) =>

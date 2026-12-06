@@ -28,20 +28,28 @@ public sealed class GitHubAppTokens(TimeProvider clock)
     }
 
     /// <summary>The installation token for <paramref name="repo"/> on this host, minting one when none is fresh.</summary>
-    public async Task<string> GetTokenAsync(HttpClient http, string hostId, ReviewCodeHost host, Uri apiRoot, string repo, CancellationToken ct)
+    public Task<string> GetTokenAsync(HttpClient http, string hostId, ReviewCodeHost host, Uri apiRoot, string repo, CancellationToken ct) =>
+        GetInstallationTokenAsync(http, hostId, host, apiRoot, $"repos/{repo}/installation", ct);
+
+    public Task<string> GetOrganizationTokenAsync(HttpClient http, string hostId, ReviewCodeHost host, Uri apiRoot,
+        string organization, CancellationToken ct) =>
+        GetInstallationTokenAsync(http, hostId, host, apiRoot, $"orgs/{Uri.EscapeDataString(organization)}/installation", ct);
+
+    private async Task<string> GetInstallationTokenAsync(HttpClient http, string hostId, ReviewCodeHost host, Uri apiRoot,
+        string installationPath, CancellationToken ct)
     {
         var app = host.App is { IsConfigured: true } a
             ? a
             : throw new CodeHostException(CodeHostFailureKind.NotConfigured, $"GitHub host '{hostId}' has an App section without an app id and private key.");
 
-        if (Fresh(InstallationKey(hostId, app, repo)) is { } cached)
+        if (Fresh(InstallationKey(hostId, app, installationPath)) is { } cached)
             return cached;
 
         await _mint.WaitAsync(ct);
         try
         {
             var jwt = CreateJwt(app.AppId!, app.PrivateKey!, clock.GetUtcNow());
-            var installation = app.InstallationId ?? await FindInstallationAsync(http, hostId, apiRoot, jwt, repo, ct);
+            var installation = app.InstallationId ?? await FindInstallationAsync(http, hostId, apiRoot, jwt, installationPath, ct);
             var key = $"{hostId}|{installation}";
             if (Fresh(key) is { } minted)
                 return minted;
@@ -105,20 +113,20 @@ public sealed class GitHubAppTokens(TimeProvider clock)
     private string? Fresh(string? key) =>
         key is not null && _tokens.TryGetValue(key, out var entry) && entry.ExpiresAt - clock.GetUtcNow() > RenewBefore ? entry.Token : null;
 
-    private string? InstallationKey(string hostId, ReviewGitHubApp app, string repo) =>
+    private string? InstallationKey(string hostId, ReviewGitHubApp app, string installationPath) =>
         app.InstallationId is { } id ? $"{hostId}|{id}"
-        : _installations.TryGetValue($"{hostId}|{repo}", out var found) ? $"{hostId}|{found}"
+        : _installations.TryGetValue($"{hostId}|{installationPath}", out var found) ? $"{hostId}|{found}"
         : null;
 
-    private async Task<long> FindInstallationAsync(HttpClient http, string hostId, Uri apiRoot, string jwt, string repo, CancellationToken ct)
+    private async Task<long> FindInstallationAsync(HttpClient http, string hostId, Uri apiRoot, string jwt, string installationPath, CancellationToken ct)
     {
-        if (_installations.TryGetValue($"{hostId}|{repo}", out var known))
+        if (_installations.TryGetValue($"{hostId}|{installationPath}", out var known))
             return known;
-        var body = await SendAsync(http, HttpMethod.Get, new Uri(apiRoot, $"repos/{repo}/installation"), jwt, ct);
+        var body = await SendAsync(http, HttpMethod.Get, new Uri(apiRoot, installationPath), jwt, ct);
         using var doc = JsonDocument.Parse(body);
         if (!doc.RootElement.TryGetProperty("id", out var id) || !id.TryGetInt64(out var installation))
-            throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub App installation lookup for {repo} returned no id.");
-        _installations[$"{hostId}|{repo}"] = installation;
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub App installation lookup at {installationPath} returned no id.");
+        _installations[$"{hostId}|{installationPath}"] = installation;
         return installation;
     }
 

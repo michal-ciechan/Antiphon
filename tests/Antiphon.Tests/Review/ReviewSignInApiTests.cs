@@ -5,6 +5,8 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -1298,6 +1300,13 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            var messaging = new FakeAntiphonMessagingClient();
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.RemoveAll<IAntiphonMessagingConsumer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(messaging);
+            services.AddSingleton<IAntiphonMessagingConsumer>(messaging);
+            services.PostConfigure<ReviewTriggerSettings>(settings => settings.Kafka.Enabled = false);
+            services.PostConfigure<ReviewKafkaEventSettings>(settings => settings.Enabled = false);
             services.RemoveAll<IGitHubSignIn>();
             services.AddSingleton<IGitHubSignIn>(GitHub);
             services.RemoveAll<IReviewRepoAccess>();

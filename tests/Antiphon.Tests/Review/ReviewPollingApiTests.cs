@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -83,6 +85,22 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
     public async Task ResetAsync()
     {
         await factory.ResetAsync();
+        // Later cases replace the fake's repository bindings. Retire the previous case's tracked runs
+        // so reconciliation only reads PRs belonging to this case.
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var active = await db.ReviewRuns.Where(r => r.GitHubRepositoryKey != null
+            && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged).Select(r => r.Id).ToListAsync();
+        foreach (var id in active)
+        {
+            using var response = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test case ended" });
+            response.EnsureSuccessStatusCode();
+        }
+        var expired = DateTime.UtcNow.AddDays(-31);
+        await db.ReviewRuns.Where(r => r.GitHubRepositoryKey != null && r.Status == ReviewRunStatus.Closed && r.UpdatedAt > expired)
+            .ExecuteUpdateAsync(update => update.SetProperty(r => r.UpdatedAt, expired));
+        factory.Services.GetRequiredService<ReviewTriggerSnapshot>().TrackingChanged();
         factory.Decisions.Reset();
         factory.Reviewer.Reset();
     }
@@ -254,7 +272,9 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
             settings.Repos = [new ReviewPollingRepo { Repo = repo }];
             factory.Host.Comment(number, commentId, "tester", "COLLABORATOR", "/antiphon review " + steer);
             var poller = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services);
-            var pass = await PassAsync(poller);
+            var result = await poller.PollOnceAsync("test", CancellationToken.None);
+            result.Ok.ShouldBeTrue();
+            var pass = result.Repos.Single(r => r.Repo == repo);
             (pass.CommandsHandled, pass.RunsStarted).ShouldBe((1, iterations == 1 ? 1 : 0));
             var runs = (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}"))
                 .GetProperty("items").EnumerateArray().ToArray();
@@ -523,7 +543,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         var lostReplies = 1;
         var originalIdentity = factory.Host.RepositoryIdentity;
         settings.Repos = [new ReviewPollingRepo { Repo = repo }];
-        factory.Host.RepositoryIdentity = _ => current;
+        factory.Host.RepositoryIdentity = target => target.Repository ?? current;
         factory.Host.ContainsPullRequest = (target, candidate) => candidate == number && target.Repository == identity;
         factory.Host.BeforeConversationReply = (target, _) => target.PrNumber == number && Interlocked.Exchange(ref lostReplies, 0) == 1
             ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "fixture: the reply was lost")
@@ -540,8 +560,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
 
             // 2. After a restart the slug names a replacement repository: nothing is sent to it.
             current = replacement;
-            var replaced = await PassAsync(ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState()));
-            replaced.CommandsHandled.ShouldBe(0);
+            var replacementPoller = ActivatorUtilities.CreateInstance<ReviewPoller>(factory.Services, new ReviewPollingState());
+            var replaced = await replacementPoller.PollOnceAsync("test", default);
+            replaced.Ok.ShouldBeTrue();
+            replaced.Repos.Sum(r => r.CommandsHandled).ShouldBe(0);
+            replaced.Repos.Sum(r => r.RunsRefreshed).ShouldBe(1, "the original PR remains tracked by its identity");
 
             // 3. The original identity again: the stored reply is sent once; the command is not run again.
             current = identity;
@@ -589,8 +612,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
         return repo;
     }
 
-    private static async Task<Dictionary<int, string>> RunsByPrAsync(HttpClient client, params int[] pullRequests) =>
-        (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(Repo)}")).GetProperty("items").EnumerateArray()
+    private static Task<Dictionary<int, string>> RunsByPrAsync(HttpClient client, params int[] pullRequests) =>
+        RunsByPrInRepoAsync(client, Repo, pullRequests);
+
+    private static async Task<Dictionary<int, string>> RunsByPrInRepoAsync(HttpClient client, string repo, params int[] pullRequests) =>
+        (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs?repo={Uri.EscapeDataString(repo)}")).GetProperty("items").EnumerateArray()
         .Select(r => (Number: r.GetProperty("subject").GetProperty("prNumber").GetInt32(), Id: r.GetProperty("id").GetString()!))
         .Where(r => pullRequests.Contains(r.Number))
         .ToDictionary(r => r.Number, r => r.Id);
@@ -623,7 +649,7 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
                 && n.GetProperty("itemKey").ValueKind == JsonValueKind.Null);
 
     /// <summary>The real host with the code host, decision model, reviewers and verifier scripted, and polling configured but its timer off.</summary>
-    public sealed class Factory : AntiphonWebAppFactory
+    public class Factory : AntiphonWebAppFactory
     {
         public ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => DefaultIdentity };
         public ScriptedDecisions Decisions { get; } = new();
@@ -632,6 +658,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            var messaging = new FakeAntiphonMessagingClient();
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.RemoveAll<IAntiphonMessagingConsumer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(messaging);
+            services.AddSingleton<IAntiphonMessagingConsumer>(messaging);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
             services.RemoveAll<IDecisionModel>();
@@ -651,6 +682,11 @@ public partial class ReviewPollingApiTests(ReviewPollingApiTests.Factory factory
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
             });
             services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
+            services.PostConfigure<ReviewCodeHostSettings>(s => s.Hosts["github"].BaseUrl = DefaultIdentity.Issuer.AbsoluteUri);
+            services.AddSingleton(Microsoft.Extensions.Options.Options.Create(
+                new Antiphon.Server.Application.Core.ReviewTriggerRuleSettings { UpdateDebounceSeconds = 0 }));
+            services.PostConfigure<ReviewTriggerSettings>(s => s.Kafka.Enabled = false);
+            services.PostConfigure<ReviewKafkaEventSettings>(s => s.Enabled = false);
             services.PostConfigure<ReviewPollingSettings>(s =>
             {
                 s.Enabled = false;

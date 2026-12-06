@@ -163,23 +163,33 @@ public static class ReviewCodeOwners
     public static async Task<ReviewOwnerResolution> ResolveAsync(CodeHostBinding binding, string repo, string baseSha,
         IReadOnlyList<CodeHostChangedFile> files, ReviewOwnerSettings settings, CancellationToken ct)
     {
-        string? codeOwnersPath = null;
-        if (binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0)
-        {
-            foreach (var location in Locations)
-            {
-                if (await ReadAsync(binding, baseSha, location, ct) is not { } text)
-                    continue;
-                codeOwnersPath = location;
-                var rules = Parse(text);
-                var owners = files.SelectMany(f => OwnersOf(rules, f.Path)).ToList();
-                var (teams, users) = Split(owners);
-                if (teams.Count > 0 || users.Count > 0)
-                    return new(teams, users, $"CODEOWNERS ({location})");
-                break;
-            }
-        }
+        var codeOwners = await ReadRulesAsync(binding, baseSha, ct);
+        var owners = codeOwners?.Resolve(files.Select(file => file.Path));
+        return owners is { Any: true } ? owners
+            : await ResolveFallbackAsync(binding, repo, baseSha, codeOwners?.Location, settings, ct);
+    }
 
+    internal sealed record OwnerFile(string Location, IReadOnlyList<CodeOwnersRule> Rules)
+    {
+        public ReviewOwnerResolution Resolve(IEnumerable<string> paths)
+        {
+            var (teams, users) = Split(paths.SelectMany(path => OwnersOf(Rules, path)));
+            return new(teams, users, $"CODEOWNERS ({Location})");
+        }
+    }
+
+    internal static async Task<OwnerFile?> ReadRulesAsync(CodeHostBinding binding, string baseSha, CancellationToken ct)
+    {
+        if (binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0)
+            foreach (var location in Locations)
+                if (await ReadAsync(binding, baseSha, location, ct) is { } text)
+                    return new(location, Parse(text));
+        return null;
+    }
+
+    internal static async Task<ReviewOwnerResolution> ResolveFallbackAsync(CodeHostBinding binding, string repo,
+        string baseSha, string? codeOwnersPath, ReviewOwnerSettings settings, CancellationToken ct)
+    {
         var why = codeOwnersPath is null ? "no CODEOWNERS" : $"{codeOwnersPath} matched none of the changed files";
         var fallbacks = settings.FallbacksFor(repo);
         foreach (var fallback in fallbacks)

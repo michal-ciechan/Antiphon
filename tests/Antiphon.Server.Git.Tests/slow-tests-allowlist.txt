@@ -9,3 +9,6 @@ Antiphon.Tests.Infrastructure.GitDiffSpikeTests
 Antiphon.Tests.Infrastructure.GitServiceTests
 # CARD-0487: historical allowance, real Git worktree integration.
 Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests
+
+# CARD-1421: the worktree tests with non-git children (a shell smudge filter past a 5 s add timeout, local push), strict lane.
+Antiphon.Tests.Infrastructure.WorktreeManagerFilterChildTests

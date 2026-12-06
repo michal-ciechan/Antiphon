@@ -27,6 +27,10 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
     /// <summary>One claim per repo the viewer may decide on.</summary>
     public const string RepoClaim = "antiphon:review-repo-identity";
 
+    public const string WritableRepoClaim = "antiphon:review-writable-repo-identity";
+
+    public IReadOnlySet<string>? WritableRepositoryKeys { get; init; }
+
     public const string IssuerClaim = "antiphon:review-issuer";
 
     /// <summary>Present ("true") when the viewer may decide on every repo.</summary>
@@ -93,7 +97,10 @@ public sealed record ReviewViewer(string Login, string? DisplayName, IReadOnlyLi
         IReadOnlySet<string>? repos = user.HasClaim(AllReposClaim, "true")
             ? null
             : user.FindAll(RepoClaim).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-        return new ReviewViewer(login, string.IsNullOrWhiteSpace(displayName) ? null : displayName, known?.Teams ?? [], repos);
+        return new ReviewViewer(login, string.IsNullOrWhiteSpace(displayName) ? null : displayName, known?.Teams ?? [], repos)
+        {
+            WritableRepositoryKeys = user.FindAll(WritableRepoClaim).Select(c => c.Value).ToHashSet(StringComparer.Ordinal),
+        };
     }
 
     public ReviewViewerDto ToDto() => new(Login, DisplayName, Teams) { Identity = Identity, LoginSource = LoginSource, Email = Email };

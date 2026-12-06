@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 
@@ -10,9 +11,15 @@ internal sealed class ReviewAuditedCodeHost(
     CodeHostFindingWrite? finding = null) : ICodeHost
 {
     public bool Serves(ReviewHost kind) => inner.Serves(kind);
+
+    public Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
+        inner.IsTeamMemberAsync(target, organization, team, login, ct);
     public CodeHostCapabilities Capabilities => inner.Capabilities;
 
     public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);
+
+    public Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
+        CodeHostTarget target, CancellationToken ct) => inner.GetRepositoryMetadataAsync(target, ct);
 
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.GetRepositoryIdentityAsync(target, ct);

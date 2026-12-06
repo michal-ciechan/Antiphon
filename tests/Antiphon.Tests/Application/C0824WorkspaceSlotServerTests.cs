@@ -679,8 +679,9 @@ public sealed class C0824WorkspaceSlotServerTests
                     lock (releaseLog.Entries)
                         warning = releaseLog.Entries.LastOrDefault(entry => entry.Level == LogLevel.Warning)?.Message;
                     var slot = world.Pool.Ledger().Slot(leased.Id);
+                    var recentPhases = phases.TakeLast(8).Select(item => $"{item.At:O} {item.Phase}");
                     diagnostic = $"Release requests={attempted}, runner replies=[{string.Join(", ", runnerReplies)}], "
-                        + $"phases=[{string.Join(", ", phases.TakeLast(8).Select(item => $"{item.At:O} {item.Phase}"))}], "
+                        + $"phases=[{string.Join(", ", recentPhases)}], "
                         + $"ledger state={slot?.State} generation={slot?.LeaseGeneration} leasedAt={slot?.LeasedAt:O} "
                         + $"releaseRequested={slot?.ReleaseRequested} lingerAttempts={slot?.LingerAttempts} "
                         + $"nextLinger={slot?.NextLingerAt:O} idleSince={slot?.IdleSince:O} detail={BriefReleaseDetail(slot?.Detail)}, "

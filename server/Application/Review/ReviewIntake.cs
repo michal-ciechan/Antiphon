@@ -46,19 +46,19 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
         ReadAsync(host, repo, prNumber, baseRef, headRef, expectedRepositoryKey: null, ct);
 
     public Task<IntakeSnapshot> ReadAsync(ReviewHost host, string repo, int? prNumber, string? baseRef, string? headRef,
-        string? expectedRepositoryKey, CancellationToken ct)
+        string? expectedRepositoryKey, CancellationToken ct, CodeHostPullRequest? fresh = null)
     {
         var binding = router.Resolve(host, repo, prNumber, baseRef, headRef);
         binding = binding with { Target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(expectedRepositoryKey) } };
-        return ReadAsync(binding, ct);
+        return ReadAsync(binding, ct, fresh);
     }
 
-    public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct) =>
-        ReadAsync(router.Resolve(subject), ct);
+    public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct, CodeHostPullRequest? fresh = null) =>
+        ReadAsync(router.Resolve(subject), ct, fresh);
 
-    private async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct)
+    private async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct, CodeHostPullRequest? fresh = null)
     {
-        var pr = await binding.Host.GetPullRequestAsync(binding.Target, ct);
+        var pr = fresh ?? await binding.Host.GetPullRequestAsync(binding.Target, ct);
         if (binding.Target.Repository is { } expected && pr.Repository != expected)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);

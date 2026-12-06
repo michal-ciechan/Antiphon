@@ -1,0 +1,390 @@
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Antiphon.Server.Application.Review;
+
+public sealed partial class ReviewPoller
+{
+    private readonly object _debounceGate = new();
+    private readonly Dictionary<Guid, PendingRefresh> _pendingRefreshes = [];
+    private readonly CancellationTokenSource _refreshLifetime = new();
+
+    private sealed record PendingRefresh(DateTimeOffset Due, string Head, Func<CancellationToken, Task> Refresh);
+
+    public override void Dispose()
+    {
+        if (!_refreshLifetime.IsCancellationRequested)
+            _refreshLifetime.Cancel();
+        base.Dispose();
+    }
+
+    internal async Task ApplyEventAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
+    {
+        var gate = state.GateForIdentity(route.RepositoryId);
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (policy is not null)
+            {
+                var current = await policy.GetAsync(ct);
+                route = route with
+                {
+                    Enrolled = policy.IsEventEnrolled(current, route.RepositoryId),
+                    Tracked = current.RelevantRuns(route.RepositoryId, action.PrNumber, action.Branch),
+                };
+            }
+            var tally = new Tally(route.Repo.Repo, "event", ledger);
+            foreach (var tracked in route.Tracked)
+                await ApplyPrEventAsync(route, tracked.Pr, tracked, action, evt, tally, ct);
+
+            if (route.Tracked.Count == 0 && action.PrNumber is { } number)
+                await ApplyPrEventAsync(route, number, null, action, evt, tally, ct);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task ApplyPrEventAsync(ReviewTriggerRoute route, int number, ReviewTrackedPr? tracked,
+        ReviewTriggerAction action, ReviewWebhookEvent? evt, Tally tally, CancellationToken ct, bool afterDebounce = false)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var decisions = services.GetRequiredService<IReviewTriggerStore>();
+        var repo = route.Repo;
+        var router = services.GetRequiredService<CodeHostRouter>();
+        var binding = router.Resolve(repo.Host, repo.Repo, number, null, null);
+        var trigger = ReviewWebhookEvents.Trigger(action);
+        var trackedState = tracked?.State ?? ReviewTrackedState.None;
+        var hint = ReviewWebhookEvents.Facts(evt);
+        if (hint.AuthorLogin.Length == 0 && tracked is not null)
+            hint = hint with { AuthorLogin = tracked.AuthorLogin };
+        var comment = ReviewWebhookEvents.Comment(evt, number);
+        var command = comment is null ? null : ReviewCommand.Parse(comment.Body, options.Value.Prefix);
+        if (command is { IsPolicyCommand: false } && !TrustedAssociations.Contains(comment!.AuthorAssociation))
+            return;
+
+        var rules = await RulesAsync(repo, route.RepositoryId, hint.AuthorLogin, ct);
+        var overrides = await ActiveOverridesAsync(decisions, route.RepositoryId, number, ct);
+        var outcome = Decide(route.Enrolled, trackedState, hint, trigger, rules, overrides: overrides);
+        if (!outcome.NeedsFilePolicyFacts && await DeferEventRefreshAsync(hint.HeadSha))
+            return;
+
+        // Evaluate incomplete hints against the live PR only when this is a start candidate.
+        if (command is null && !outcome.NeedsFilePolicyFacts && !outcome.NeedsSkipReason && outcome.Result == ReviewTriggerResult.Ignore
+            && (trackedState != ReviewTrackedState.None || !route.Enrolled || !ReviewWebhookEvents.CanStart(trigger)
+                || outcome.Effective.Start is ReviewStartMode.Off or ReviewStartMode.Command
+                || (ReviewWebhookEvents.HasStartFacts(evt) && !outcome.NeedsChangedPaths)))
+        {
+            await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, hint.HeadSha, trigger, outcome, ct);
+            return;
+        }
+
+        var pr = await ReadPrAsync(binding, route.RepositoryId, number, ct);
+        var open = OpenPr(number, pr);
+        if (command is not null)
+        {
+            var store = services.GetRequiredService<IReviewPollingStore>();
+            await TryHandleCommandAsync(store, decisions, services.GetRequiredService<IUnitOfWork>(),
+                router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository } }), repo,
+                repo.Repo, route.RepositoryId, pr.State == CodeHostPullRequestState.Open ? new Dictionary<int, CodeHostOpenPullRequest> { [number] = open } : new(),
+                comment!, command, ReviewCommand.Marker(comment!.Id), tally, ct, route.Enrolled, pr);
+            return;
+        }
+
+        if (pr.State != CodeHostPullRequestState.Open)
+            trigger = ReviewTriggerEvent.Closed;
+        else if (tracked is { State: ReviewTrackedState.Open } && trigger == ReviewTriggerEvent.Other
+                 && action.EventType == "pull_request" && !SameHead(pr.HeadSha, tracked.HeadSha))
+            trigger = ReviewTriggerEvent.Synchronize;
+
+        rules = await RulesAsync(repo, route.RepositoryId, pr.AuthorLogin, ct);
+        var facts = await FileFactsAsync(binding, route.RepositoryId, number, Facts(pr), route.Enrolled, trackedState, rules, pr, ct);
+        outcome = Decide(route.Enrolled, trackedState, facts, trigger, rules, overrides: overrides);
+        if (await DeferEventRefreshAsync(pr.HeadSha))
+            return;
+        if (outcome.NeedsSkipReason && pr.State == CodeHostPullRequestState.Open)
+            await RequestSkipReasonAsync(services.GetRequiredService<IReviewPollingStore>(), services.GetRequiredService<IUnitOfWork>(),
+                router.AuditWrites(binding with { Target = binding.Target with { Repository = pr.Repository } }),
+                route.RepositoryId, number, pr.HeadSha, outcome, ct);
+        if (outcome.NeedsChangedPaths)
+        {
+            var filter = new ReviewPollingRepo
+            {
+                IncludePaths = outcome.Effective.IncludePaths!.ToList(),
+                ExcludePaths = outcome.Effective.ExcludePaths!.ToList(),
+                PathMatch = outcome.Effective.PathMatch!,
+            };
+            binding = binding with { Target = binding.Target with { Repository = pr.Repository } };
+            var passes = await PassesPathFilterAsync(binding, filter, state.For(repo), open, ct);
+            outcome = Decide(route.Enrolled, trackedState, facts, trigger, rules, passes, overrides);
+        }
+
+        if (outcome.Result == ReviewTriggerResult.StartRun)
+        {
+            var store = services.GetRequiredService<IReviewPollingStore>();
+            var work = services.GetRequiredService<IUnitOfWork>();
+            Guid? runId = null;
+            await using (var transaction = await work.BeginAsync(ct, joinExisting: false))
+            {
+                if (await decisions.ReserveRunAsync(ReviewTriggerBudgets.For(outcome, route.RepositoryId, repo.Repo),
+                    DateOnly.FromDateTime(Now()), ct) is { } spent)
+                {
+                    if ((await store.LatestRunsAsync(repo.Host, route.RepositoryId, ct)).GetValueOrDefault(number) is
+                        { Status: not (ReviewRunStatus.Closed or ReviewRunStatus.Merged) })
+                        return;
+                    outcome = ReviewTriggerBudgets.Reached(outcome, spent);
+                }
+                else
+                {
+                    var run = await WithClaimedServiceAsync(store, PollerActor, s => s.CreateRunAsync(
+                        new CreateReviewRunRequest(repo.Host, repo.Repo, number), "opened", null, route.RepositoryId, ct, fresh: pr), ct);
+                    if (run.Existing)
+                        return;
+                    runId = run.Id;
+                }
+                await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, pr.HeadSha, trigger, outcome, ct);
+                await transaction.CommitAsync(ct);
+            }
+            if (runId is { } started)
+                await AnnounceAsync(started, repo.Repo, ct);
+            else
+                await PostBudgetNoticeAsync(store, work, router.AuditWrites(binding with
+                    { Target = binding.Target with { Repository = pr.Repository } }), route.RepositoryId, number, pr.HeadSha, outcome, ct);
+            return;
+        }
+
+        await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, pr.HeadSha, trigger, outcome, ct);
+        if (tracked is null || outcome.Result == ReviewTriggerResult.Ignore)
+            return;
+
+        await WithServiceAsync(PollerActor, async service =>
+        {
+            if (tracked.State == ReviewTrackedState.ClosedWithPr)
+            {
+                if (outcome.Result == ReviewTriggerResult.NewRound && trigger == ReviewTriggerEvent.Reopened)
+                    await service.RequestRoundAsync(tracked.RunId, null, PollerActor, null, ct, pr, reopen: true);
+            }
+            else
+            {
+                await ApplyTrackedAsync(service, tracked.RunId, number, pr, trigger, outcome, tally, fromEvent: true, ct, afterDebounce);
+            }
+            return true;
+        });
+
+        async Task<bool> DeferEventRefreshAsync(string head)
+        {
+            if (afterDebounce || tracked is not { State: ReviewTrackedState.Open } || trigger != ReviewTriggerEvent.Synchronize
+                || outcome.Result != ReviewTriggerResult.NewRound || outcome.Effective.UpdateDebounceSeconds is not (> 0 and var seconds))
+                return false;
+
+            await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
+            QueueRefresh(tracked.RunId, head, seconds, fromEvent: true, async token =>
+            {
+                var gate = state.GateForIdentity(route.RepositoryId);
+                await gate.WaitAsync(token);
+                try
+                {
+                    await ApplyPrEventAsync(route, number, tracked, action, evt, tally, token, afterDebounce: true);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+            return true;
+        }
+    }
+
+    private async Task ReconcileTrackedAsync(ReviewTriggerSnapshot.Snapshot snapshot, string trigger,
+        List<ReviewPollingRepoPassDto> results, CancellationToken ct)
+    {
+        foreach (var group in snapshot.TrackedRuns.Where(r => !policy!.IsEventEnrolled(snapshot, r.RepositoryId)).GroupBy(r => (r.RepositoryId, r.Repo)))
+        {
+            var repo = new ReviewPollingRepo { Repo = group.Key.Repo };
+            var tally = new Tally(repo.Repo, trigger, ledger);
+            await using var repoScope = scopes.CreateAsyncScope();
+            var latest = await repoScope.ServiceProvider.GetRequiredService<IReviewPollingStore>().LatestRunsAsync(repo.Host, group.Key.RepositoryId, ct);
+            foreach (var tracked in group)
+            {
+                await ActAsync(tally, $"#{tracked.Pr}", async () =>
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>()
+                        .Resolve(repo.Host, repo.Repo, tracked.Pr, null, null);
+                    if (await TryReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct) is not { } pr)
+                    {
+                        // The name now resolves to a different repository (deleted and recreated, or transferred): the
+                        // run's own repository is gone, so say so once and leave the run alone rather than fail every pass.
+                        if (_reportedUnboundRuns.TryAdd(tracked.RunId, 0))
+                            logger.LogInformation("Reconciliation skipped tracked review {RunId} for {Repo}#{Pr}: the name now belongs to a different repository.",
+                                tracked.RunId, repo.Repo, tracked.Pr);
+                        return;
+                    }
+                    var run = latest.GetValueOrDefault(tracked.Pr);
+                    if (run?.Id != tracked.RunId)
+                        return;
+                    if (tracked.State == ReviewTrackedState.ClosedWithPr && pr.State != CodeHostPullRequestState.Open)
+                        return;
+                    var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed
+                        : tracked.State == ReviewTrackedState.ClosedWithPr ? ReviewTriggerEvent.Reopened
+                        : SameHead(pr.HeadSha, run.HeadSha) ? ReviewTriggerEvent.Other : ReviewTriggerEvent.Synchronize;
+                    var rules = await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct);
+                    var facts = await FileFactsAsync(binding, tracked.RepositoryId, tracked.Pr, Facts(pr), false, tracked.State, rules, pr, ct);
+                    var outcome = Decide(false, tracked.State, facts, evt, rules,
+                        overrides: await ActiveOverridesAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(),
+                            tracked.RepositoryId, tracked.Pr, ct));
+                    await RecordDecisionAsync(scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>(), repo, tracked.RepositoryId,
+                        tracked.Pr, pr.HeadSha, evt, outcome, ct);
+                    await WithServiceAsync(PollerActor, async service =>
+                    {
+                        if (tracked.State == ReviewTrackedState.Open)
+                            await ApplyTrackedAsync(service, tracked.RunId, tracked.Pr, pr, evt, outcome, tally, fromEvent: false, ct);
+                        else if (evt == ReviewTriggerEvent.Reopened && outcome.Result == ReviewTriggerResult.NewRound)
+                            await service.RequestRoundAsync(tracked.RunId, null, PollerActor, null, ct, pr, reopen: true);
+                        return true;
+                    });
+                    tally.Refreshed++;
+                }, ct);
+            }
+            // A group whose runs were all skipped (their repository is gone) did nothing worth reporting per pass.
+            if (tally.Refreshed > 0 || tally.Error is not null)
+                results.Add(tally.ToDto());
+        }
+    }
+
+    private static async Task<CodeHostPullRequest> ReadPrAsync(CodeHostBinding binding, string repositoryId, int number, CancellationToken ct)
+    {
+        var identity = CodeHostRepositoryIdentity.Parse(repositoryId);
+        var pr = await binding.Host.GetPullRequestAsync(binding.Target with { PrNumber = number, Repository = identity }, ct);
+        if (pr.Repository != identity)
+            throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
+        return pr;
+    }
+
+    /// <summary>The PR, or null when the repository name now resolves to a different repository identity.</summary>
+    private static async Task<CodeHostPullRequest?> TryReadPrAsync(CodeHostBinding binding, string repositoryId, int number, CancellationToken ct)
+    {
+        var identity = CodeHostRepositoryIdentity.Parse(repositoryId);
+        var pr = await binding.Host.GetPullRequestAsync(binding.Target with { PrNumber = number, Repository = identity }, ct);
+        return pr.Repository == identity ? pr : null;
+    }
+
+    private static CodeHostOpenPullRequest OpenPr(int number, CodeHostPullRequest pr) =>
+        new(number, pr.Title, pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.HeadSha, pr.Labels ?? [], pr.UpdatedAt ?? DateTime.MinValue)
+            { AuthorAssociation = pr.AuthorAssociation };
+
+    private static ReviewTriggerFacts Facts(CodeHostPullRequest pr) =>
+        new(pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.Labels ?? [], pr.HeadSha, AuthorAssociation: pr.AuthorAssociation);
+
+    private static bool SameHead(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static void ObserveChange(Tally tally, int number, CodeHostPullRequest pr, DateTime? fallback = null)
+    {
+        var closed = pr.State != CodeHostPullRequestState.Open;
+        tally.Observe(number, closed ? ReviewTriggerChange.Close : ReviewTriggerChange.Head,
+            pr.HeadSha, closed ? pr.ClosedAt ?? pr.UpdatedAt : pr.UpdatedAt ?? fallback);
+    }
+
+    private Task ApplyTrackedAsync(ReviewService service, Guid id, int number, CodeHostPullRequest pr, ReviewTriggerEvent evt,
+        ReviewTriggerOutcome outcome, Tally tally, bool fromEvent, CancellationToken ct, bool afterDebounce = false)
+    {
+        var round = outcome.Result == ReviewTriggerResult.NewRound;
+        var seconds = outcome.Effective.UpdateDebounceSeconds ?? 0;
+        if (!afterDebounce && round && evt == ReviewTriggerEvent.Synchronize && seconds > 0)
+        {
+            if (!fromEvent && pr.UpdatedAt is { } updated && updated.AddSeconds(seconds) <= Now())
+            {
+                lock (_debounceGate)
+                {
+                    if (_pendingRefreshes.ContainsKey(id))
+                        return Task.CompletedTask;
+                }
+            }
+            else
+            {
+                if (!fromEvent)
+                    ObserveChange(tally, number, pr);
+                QueueRefresh(id, pr.HeadSha, seconds, fromEvent, async token =>
+                {
+                    var repository = pr.Repository;
+                    if (repository is null)
+                        return;
+                    var gate = state.GateForIdentity(repository.Key);
+                    await gate.WaitAsync(token);
+                    try
+                    {
+                        await using var scope = scopes.CreateAsyncScope();
+                        var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+                        var overrides = await decisions.ActiveOverridesAsync(repository.Key, number, token);
+                        var startRound = overrides.Count == 0;
+                        await WithServiceAsync(PollerActor, async delayed =>
+                        {
+                            await Refresh(delayed, token, startRound);
+                            return true;
+                        });
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                });
+                return Task.CompletedTask;
+            }
+        }
+
+        return Refresh(service, ct, round);
+
+        Task Refresh(ReviewService current, CancellationToken token, bool startRound) =>
+            current.RefreshAsync(id, latest => ObserveChange(tally, number, latest), token,
+                (_, started, sync) => tally.ObserveSync(number, new DateTimeOffset(started), sync),
+                fresh: pr, updateOnly: !startRound, baseMoved: evt == ReviewTriggerEvent.BaseMoved);
+    }
+
+    private void QueueRefresh(Guid id, string head, int seconds, bool fromEvent, Func<CancellationToken, Task> refresh)
+    {
+        lock (_debounceGate)
+        {
+            var running = _pendingRefreshes.TryGetValue(id, out var previous);
+            if (running && !fromEvent && SameHead(previous!.Head, head))
+                return;
+            _pendingRefreshes[id] = new(time.GetUtcNow().AddSeconds(seconds), head, refresh);
+            if (!running)
+                _ = RunPendingRefreshAsync(id, _refreshLifetime.Token);
+        }
+    }
+
+    private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            PendingRefresh pending;
+            while (true)
+            {
+                TimeSpan delay;
+                lock (_debounceGate)
+                {
+                    pending = _pendingRefreshes[id];
+                    delay = pending.Due - time.GetUtcNow();
+                    if (delay <= TimeSpan.Zero)
+                    {
+                        _pendingRefreshes.Remove(id);
+                        break;
+                    }
+                }
+                await Task.Delay(delay, time, ct);
+            }
+            await pending.Refresh(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Debounced refresh failed for review run {RunId}; reconciliation will retry", id);
+        }
+    }
+}

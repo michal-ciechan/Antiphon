@@ -1,0 +1,154 @@
+using System.Collections.Concurrent;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Antiphon.Server.Application.Review;
+
+public sealed partial class ReviewTriggerSnapshot
+{
+    private readonly ConcurrentDictionary<(string Host, string Team, string Login), CacheEntry<bool>> _membership = new();
+    private readonly ConcurrentDictionary<string, CacheEntry<LayerTeam>> _layerTeams = new();
+
+    private sealed record CacheEntry<T>(DateTimeOffset Expires, Lazy<Task<T>> Value);
+    public sealed record LayerTeam(string? Team, string? Source);
+
+    public LayerTeam EffectiveLayerTeam(Snapshot snapshot, string id)
+    {
+        if (snapshot.ById(id)?.LayerTeam is { } team)
+            return new(team, "explicit");
+        return _layerTeams.TryGetValue(id, out var entry) && entry.Value.IsValueCreated
+            && entry.Value.Value.IsCompletedSuccessfully ? entry.Value.Value.Result : new(null, null);
+    }
+
+    public async Task<LayerTeam> LayerTeamAsync(Snapshot snapshot, ReviewPollingRepo repo, string id, CancellationToken ct)
+    {
+        if (snapshot.ById(id)?.LayerTeam is { } team)
+            return new(team, "explicit");
+        if (id.Length == 0)
+            return new(null, null);
+        try
+        {
+            return await CachedAsync(_layerTeams, id, TimeSpan.FromDays(1), async () =>
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(repo.Host, repo.Repo, null, null, null);
+                if (!binding.Host.Capabilities.CanReadFiles
+                    || await binding.Host.ReadTemplateEvidenceAsync(binding.Target, CodeHostTemplateEvidence.DefaultBranch, "", ct)
+                        is not { Count: > 0 } branches)
+                    return new LayerTeam(null, null);
+                var identity = CodeHostRepositoryIdentity.Parse(id);
+                var target = binding.Target with { Repository = identity };
+                var branch = await binding.Host.GetBranchStateAsync(target, branches[0], branches[0], ct);
+                if (await OwnerFileAsync(binding with { Target = target }, branch.BaseTipSha, ct) is { } owners)
+                {
+                    var catchAll = owners.Rules.LastOrDefault(rule => rule.Pattern == "*");
+                    var owner = catchAll?.Owners.FirstOrDefault();
+                    return new LayerTeam(owner is not null && owner.StartsWith('@') && NormalizeTeam(owner) is { } slug
+                        ? slug : null, owners.Location);
+                }
+                return new LayerTeam(null, null);
+            });
+        }
+        catch (CodeHostException ex)
+        {
+            logger.LogWarning(ex, "Could not read the layer team for {Repo}", repo.Repo);
+            return new(null, null);
+        }
+    }
+
+    public async Task<bool> IsTeamMemberAsync(ReviewPollingRepo repo, string team, string login, CancellationToken ct)
+    {
+        if (NormalizeTeam(team) is not { } slug || string.IsNullOrWhiteSpace(login))
+            return false;
+        await using var scope = scopes.CreateAsyncScope();
+        var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(repo.Host, repo.Repo, null, null, null);
+        if (!binding.Host.Capabilities.CanReadTeamMembership)
+            return false;
+        var parts = slug.Split('/');
+        return await CachedAsync(_membership, (binding.Target.HostId, slug, login.ToLowerInvariant()),
+            TimeSpan.FromHours(6), () => binding.Host.IsTeamMemberAsync(binding.Target, parts[0], parts[1], login, ct));
+    }
+
+    public async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(Snapshot snapshot, ReviewPollingRepo repo,
+        string id, string author, CancellationToken ct)
+    {
+        snapshot = await RefreshRepoFileAsync(snapshot, repo, id, ct);
+        var teams = snapshot.Rules.Where(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
+            && (rule.Settings.Selector is null || rule.Settings.Selector.Matches(snapshot.ById(id)))).ToArray();
+        if (teams.Length == 0)
+            return Rules(snapshot, repo, id, author);
+        var layer = teams.Any(AppliesAsLayer) ? await LayerTeamAsync(snapshot, repo, id, ct) : new LayerTeam(null, null);
+        var rules = Rules(snapshot, repo, id, author).Where(rule => rule.Origin.Scope != ReviewTriggerScope.Team).ToList();
+        foreach (var team in teams)
+        {
+            var isLayer = AppliesAsLayer(team) && team.Origin.Key == layer.Team;
+            var isAuthor = team.Settings.AppliesTo?.Contains("authors") == true
+                && !isLayer && await IsTeamMemberAsync(repo, team.Origin.Key, author, ct);
+            var isOwner = team.Settings.AppliesTo?.Contains("owners") == true;
+            if (isLayer || isAuthor || isOwner)
+                rules.Add(team with { IsLayerTeam = isLayer, OwnerOnly = !isLayer && !isAuthor });
+        }
+        return rules;
+    }
+
+    internal void MembershipChanged(ReviewWebhookEvent evt)
+    {
+        var org = ReviewWebhookEvents.Str(evt.Payload, "organization", "login") ?? ReviewWebhookEvents.Str(evt.Payload, "team", "organization", "login");
+        var slug = ReviewWebhookEvents.Str(evt.Payload, "team", "slug");
+        if (org is null || slug is null)
+            return;
+        var team = NormalizeTeam($"{org}/{slug}");
+        var login = ReviewWebhookEvents.Str(evt.Payload, "member", "login");
+        // A rename webhook may omit the old slug. Invalidate the organization's cached memberships.
+        foreach (var key in _membership.Keys)
+            if (evt.EventType == "team" ? key.Team.StartsWith(org + "/", StringComparison.OrdinalIgnoreCase)
+                : key.Team == team && key.Login.Equals(login, StringComparison.OrdinalIgnoreCase))
+                _membership.TryRemove(key, out _);
+    }
+
+    private static bool AppliesAsLayer(ReviewTriggerRule rule) =>
+        rule.Settings.AppliesTo is null or ["authors"] || rule.Settings.AppliesTo.Contains("layer");
+
+    internal async Task RefreshLayerTeamAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent evt, CancellationToken ct)
+    {
+        if (action.Branch != ReviewWebhookEvents.Str(evt.Payload, "repository", "default_branch")
+            || !ReviewWebhookEvents.TouchesCodeOwners(evt.Payload))
+            return;
+        _layerTeams.TryRemove(route.RepositoryId, out _);
+        if (route.Enrolled)
+        {
+            var snapshot = await GetAsync(ct);
+            if (snapshot.Rules.Any(rule => !rule.Deleted && rule.Origin.Scope == ReviewTriggerScope.Team
+                && AppliesAsLayer(rule)))
+                await LayerTeamAsync(snapshot, route.Repo, route.RepositoryId, ct);
+        }
+    }
+
+    public static string? NormalizeTeam(string team)
+    {
+        var parts = team.Trim().TrimStart('@').Split('/');
+        return parts is [{ Length: > 0 }, { Length: > 0 }]
+            && parts.All(part => part.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
+            ? string.Join('/', parts).ToLowerInvariant() : null;
+    }
+
+    private async Task<T> CachedAsync<TKey, T>(ConcurrentDictionary<TKey, CacheEntry<T>> cache, TKey key,
+        TimeSpan ttl, Func<Task<T>> read) where TKey : notnull
+    {
+        var now = time.GetUtcNow();
+        var candidate = new CacheEntry<T>(now + ttl, new(read));
+        var entry = cache.AddOrUpdate(key, candidate, (_, previous) => previous.Expires > now ? previous : candidate);
+        try
+        {
+            return await entry.Value.Value;
+        }
+        catch
+        {
+            cache.TryRemove(new KeyValuePair<TKey, CacheEntry<T>>(key, entry));
+            throw;
+        }
+    }
+}

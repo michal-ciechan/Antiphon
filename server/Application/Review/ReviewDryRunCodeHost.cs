@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -34,6 +35,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
     private void Record(DryRunWriteDto write) => run.DryRunWrites = [.. run.DryRunWrites, JsonSerializer.Serialize(write, Json)];
 
     public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);
+
+    public Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
+        CodeHostTarget target, CancellationToken ct) => inner.GetRepositoryMetadataAsync(target, ct);
 
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         inner.GetRepositoryIdentityAsync(target, ct);
