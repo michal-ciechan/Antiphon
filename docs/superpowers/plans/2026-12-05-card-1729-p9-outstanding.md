@@ -221,17 +221,17 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/StandingBootAttentionProjection.cs` | open |
 | `server/Application/Services/StandingBootWatchObservation.cs` | open |
 | `server/Application/Services/StandingContinuityState.cs` | open |
-| `server/Application/Services/StandingSessionOwnership.cs` | claimed: bottom z02 |
-| `server/Application/Services/StandingSpecialistSeatPolicy.cs` | claimed: bottom z02 |
-| `server/Application/Services/SubscriptionUsageMonitorService.cs` | claimed: bottom z02 |
-| `server/Application/Services/TaskDeadlinePolicy.cs` | claimed: bottom z02 |
-| `server/Application/Services/TaskProgressPolicy.cs` | claimed: bottom z02 |
-| `server/Application/Services/TaskProviderWaitReader.cs` | claimed: bottom z02 |
-| `server/Application/Services/TaskReportTurnSelector.cs` | claimed: bottom z02 |
-| `server/Application/Services/TaskSupervisionNoticeService.cs` | claimed: bottom z02 |
-| `server/Application/Services/TaskSupervisionNoticeWriter.cs` | claimed: bottom z02 |
+| `server/Application/Services/StandingSessionOwnership.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/StandingSpecialistSeatPolicy.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/SubscriptionUsageMonitorService.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/TaskDeadlinePolicy.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/TaskProgressPolicy.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/TaskProviderWaitReader.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/TaskReportTurnSelector.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/TaskSupervisionNoticeService.cs` | done: 3043430049 (bottom z02) |
+| `server/Application/Services/TaskSupervisionNoticeWriter.cs` | done: 3043430049 (bottom z02) |
 | `server/Application/Services/TaskWorkspaceContext.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/TerminalTaskResidue.cs` | claimed: bottom z02 |
+| `server/Application/Services/TerminalTaskResidue.cs` | done: 3043430049 (bottom z02) |
 | `server/Application/Services/TrackerBidirectionalSyncService.cs` | done: ef2014d510 (bottom z01) |
 | `server/Application/Services/TrackerCardStatePushService.cs` | done: ef2014d510 (bottom z01) |
 | `server/Application/Services/TrackerTokenResolver.cs` | done: ef2014d510 (bottom z01) |
