@@ -473,6 +473,10 @@ both say “New commits since the review; comment /antiphon recheck”. Starting
 behind state. Reconciliation uses the same update policy, and checks tracked PRs in unenrolled
 repos individually.
 
+Review trigger API writes accept `updateDebounceSeconds` up to 5,184,000 seconds (60 days),
+including in path rules. Larger values receive HTTP 422. Existing longer rules and repository-file
+settings retain their configured durations, with the poller waiting in slices of at most seven days.
+
 A delivery id, or otherwise a key derived from the event, repo, PR and head, comment or `updated_at`, is remembered so a
 repeat is skipped. A failed action is counted and left to the polling fallback. `GET /api/review-triggers` shows the
 state (`off`, `stopped`, `healthy` or `unhealthy`), the last message, the lag, the last error, decode failures, the

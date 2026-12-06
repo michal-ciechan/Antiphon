@@ -11,6 +11,9 @@ namespace Antiphon.Server.Api.Endpoints;
 
 public static class ReviewTriggerEndpoints
 {
+    private const int MaxUpdateDebounceDays = 60;
+    private const int MaxUpdateDebounceSeconds = MaxUpdateDebounceDays * 24 * 60 * 60;
+
     public static void MapReviewTriggerEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/review-triggers").WithTags("Review engine")
@@ -157,6 +160,10 @@ public static class ReviewTriggerEndpoints
         {
             var ruleScope = ParseScope(scope, ref key);
             var compiledPaths = ValidateSettings(ruleScope, request);
+            if (request.UpdateDebounceSeconds > MaxUpdateDebounceSeconds
+                || request.Paths?.Any(path => path.UpdateDebounceSeconds > MaxUpdateDebounceSeconds) == true)
+                return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                    detail: $"updateDebounceSeconds must be at most {MaxUpdateDebounceSeconds} seconds ({MaxUpdateDebounceDays} days), including in path rules.");
             await RequireRuleWriteAsync(ruleScope, key, policy, reads, viewer, settings.Value, access, ct);
             if (ruleScope == ReviewTriggerScope.User && string.IsNullOrWhiteSpace(request.Reason))
                 await ValidateUserReasonAsync(policy, key, request, ct);

@@ -9,6 +9,9 @@ namespace Antiphon.Server.Application.Review;
 
 public sealed partial class ReviewPoller
 {
+    // Even stored settings above the API limit must stay well within Task.Delay's timer range.
+    private static readonly TimeSpan MaxTimerSlice = TimeSpan.FromDays(7);
+
     private readonly object _debounceGate = new();
     private readonly Dictionary<Guid, PendingRefresh> _pendingRefreshes = [];
     private readonly CancellationTokenSource _refreshLifetime = new();
@@ -360,25 +363,40 @@ public sealed partial class ReviewPoller
 
     private async Task RunPendingRefreshAsync(Guid id, CancellationToken ct)
     {
+        PendingRefresh? ready = null;
         try
         {
-            PendingRefresh pending;
-            while (true)
+            try
             {
-                TimeSpan delay;
-                lock (_debounceGate)
+                while (!ct.IsCancellationRequested)
                 {
-                    pending = _pendingRefreshes[id];
-                    delay = pending.Due - time.GetUtcNow();
-                    if (delay <= TimeSpan.Zero)
+                    TimeSpan delay;
+                    lock (_debounceGate)
                     {
-                        _pendingRefreshes.Remove(id);
-                        break;
+                        var pending = _pendingRefreshes[id];
+                        delay = pending.Due - time.GetUtcNow();
+                        if (delay <= TimeSpan.Zero)
+                        {
+                            _pendingRefreshes.Remove(id);
+                            ready = pending;
+                            break;
+                        }
                     }
+                    await Task.Delay(delay > MaxTimerSlice ? MaxTimerSlice : delay, time, ct);
                 }
-                await Task.Delay(delay, time, ct);
             }
-            await pending.Refresh(ct);
+            finally
+            {
+                // The entry belongs to this worker until dequeue. Afterwards a new worker may own it.
+                if (ready is null)
+                {
+                    lock (_debounceGate)
+                        _pendingRefreshes.Remove(id);
+                }
+            }
+
+            if (ready is not null)
+                await ready.Refresh(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)

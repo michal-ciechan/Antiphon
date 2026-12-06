@@ -13,16 +13,20 @@ S1 adds regression witnesses and exposes the task that owns a newly queued wait.
 | V-3 | The real API accepts 60 days, rejects one second over with 422 and preserves the prior value. Legacy stored values remain readable. Both rule and path-rule settings are covered. |
 | R-1 | The hosted-pump census rejects unsafe owning-token exits and accounts for every fingerprinted allowance. |
 | R-2 | The named fixture, lane and plan-selection guards pass. The plan-selection class includes the C2082 namespace witness. |
+| R-3 | The `contracts` impact row selects the backend contract snapshot class. Existing response snapshots remain valid. |
 
-The direct classes use a fake clock and the shared PostgreSQL web fixture, respectively. The remaining rows are the named source and discovery guards. Estimated cost is 13 minutes over two committed slices, including three builds. The full Unit lane runs in nightly and rc. No operating-system branch or startup path changes. The brief supplies no positive-control IDs.
+The direct classes use a fake clock and the shared PostgreSQL web fixture, respectively. The remaining rows cover the named source and discovery guards and the impacted HTTP contract class. Estimated cost is 27 minutes over two committed slices, including four builds. The full Unit lane runs in nightly and rc. No operating-system branch or startup path changes. The brief supplies no positive-control IDs.
+
+On Linux, set `Review__Auth__KeyRingPath` to an owner-only test scratch folder for CP-2. The existing authenticated-cookie case needs a key ring and the default Linux configuration has no platform-protected key.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-652816f2-red/` | red-witnesses | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | five regression cases fail their intended assertions | 5 | 5 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-652816f2-green/` | direct-classes | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | both classes, 0 failed or skipped | 10 | 5 |
-| CP-3 | S2 | `tests/Antiphon.Tests.Invariants -> bin-652816f2-invariants/` | hosted-pump-census | `/*/Antiphon.Tests.Invariants/HostedPumpCancellationGuardTests/*` | R-1 | all 10 cases, 0 failed or skipped | 10 | 1 |
-| CP-4 | S2 | CP-3 | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | class passes | 1 | 0.5 |
-| CP-5 | S2 | CP-2 | test-lane-categories | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-2 | class passes | 2 | 0.5 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-652816f2-red/` | red-witnesses | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | five regression cases fail their intended assertions | 5 | 11 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-652816f2-green/` | direct-classes | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | both classes, 0 failed or skipped | 11 | 7 |
+| CP-3 | S2 | `tests/Antiphon.Tests.Invariants -> bin-652816f2-invariants/` | hosted-pump-census | `/*/Antiphon.Tests.Invariants/HostedPumpCancellationGuardTests/*` | R-1 | all 10 cases, 0 failed or skipped | 10 | 2 |
+| CP-4 | S2 | CP-3 | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | class passes | 1 | 1 |
+| CP-5 | S2 | CP-2 | test-lane-categories | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-2 | class passes | 2 | 1 |
 | CP-6 | S2 | CP-2 | plan-class-selection | `/*/Antiphon.Tests.Invariants/PlanCheckpointClassSelectionGuardTests/*` | R-2 | class and C2082 method pass | 6 | 1 |
+| CP-7 | S2 | `tests/Antiphon.E2E -> bin-652816f2-contracts/` | contract-snapshots | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-3 | all 6 cases, 0 failed or skipped | 6 | 4 |
