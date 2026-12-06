@@ -44,7 +44,12 @@ internal static class AbfLines
         Options | RegexOptions.IgnoreCase);
 
     private static readonly Regex RecordPattern = new(
-        "^===\\s+(?<type>[A-Za-z][A-Za-z0-9_-]*)(?:\\s+(?<id>\\S+)(?:\\s+(?<stray>.*?))?)?\\s*$", Options);
+        "^===\\s+(?<type>[A-Za-z][A-Za-z0-9_-]*)(?:\\s+(?<id>\\S+)(?:\\s+(?<stray>\\S.*))?)?\\s*$",
+        Options | RegexOptions.NonBacktracking);
+
+    // Same name fold as TryRecord. The fence index only needs to recognize the end token.
+    private static readonly Regex EndPattern = new("^===\\s+[Ee][_-]*[Nn][_-]*[Dd][_-]*(?:\\s|$)",
+        Options | RegexOptions.NonBacktracking);
 
     private static readonly Regex LegacyHeadingPattern = new(
         "^--- (?<words>[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z0-9_-]+)*) ---\\s*$", Options);
@@ -108,9 +113,10 @@ internal static class AbfLines
         }
         const string marker = "@abf";
         var declaration = line.AsSpan(start);
-        if (!declaration.StartsWith(marker, StringComparison.OrdinalIgnoreCase)
-            || (declaration.Length > marker.Length && !char.IsWhiteSpace(declaration[marker.Length])))
+        if (!declaration.StartsWith(marker, StringComparison.OrdinalIgnoreCase))
             return false;
+        if (declaration.Length == marker.Length || !char.IsWhiteSpace(declaration[marker.Length]))
+            return verifierAdmission;
 
         var match = HeaderPattern.Match(line[start..]);
         if (!match.Success)
@@ -139,7 +145,7 @@ internal static class AbfLines
             return false;
         var type = match.Groups["type"].Value;
         var id = match.Groups["id"].Success ? match.Groups["id"].Value : null;
-        var stray = match.Groups["stray"].Success && match.Groups["stray"].Value.Length > 0 ? match.Groups["stray"].Value : null;
+        var stray = match.Groups["stray"].Success ? match.Groups["stray"].ValueSpan.TrimEnd().ToString() : null;
         if (AbfNames.Fold(type) == "end")
         {
             // Anything after `end` is stray text.
@@ -152,7 +158,7 @@ internal static class AbfLines
         return true;
     }
 
-    public static bool IsEnd(string line) => TryRecord(line, out var record) && record.IsEnd;
+    public static bool IsEnd(string line) => EndPattern.IsMatch(line);
 
     /// <summary>A <c>--- words ---</c> line. Returns the words.</summary>
     public static bool TryLegacyHeading(string line, out string words)
@@ -179,13 +185,11 @@ internal static class AbfLines
 
     /// <summary>Header, record, end, field heading, legacy heading or field line (the escape set, 3.6).</summary>
     private static bool IsEscapable(string line, bool verifierAdmission) =>
-        TryDeclaration(line, verifierAdmission, out _) || TryRecord(line, out _) || TryLegacyHeading(line, out _)
-        || TryFieldHeading(line, out _) || TryField(line, out _, out _);
+        TryDeclaration(line, verifierAdmission, out _) || IsRecordOrHeading(line) || FieldPattern.IsMatch(line);
 
-    /// <summary>A line that would be structural inside a multi-line field (3.4), other than <c>=== end</c>.</summary>
-    public static bool IsStructuralInField(string line, bool verifierAdmission) =>
-        TryDeclaration(line, verifierAdmission, out _) || TryRecord(line, out _)
-        || TryLegacyHeading(line, out _) || TryFieldHeading(line, out _);
+    /// <summary>Record and heading lines that would be structural inside a multi-line field (3.4).</summary>
+    public static bool IsRecordOrHeading(string line) =>
+        RecordPattern.IsMatch(line) || LegacyHeadingPattern.IsMatch(line) || FieldHeadingPattern.IsMatch(line);
 
     /// <summary>
     /// Backslash stuffing: a line of one or more <c>\</c> followed by a structural line loses exactly

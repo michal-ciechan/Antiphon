@@ -40,12 +40,14 @@ public class AbfConformanceTests
     [Test]
     public void A_later_indented_declaration_with_bom_and_crlf_binds_version_one()
     {
-        var document = AbfParser.Parse("Reply follows.\r\n \uFEFF\t@abf 1 decision-response/01\r\n=== end\r\n",
-            AbfParseOptions.Expecting("decision-response/1.0"));
+        const string reply = "Reply follows.\r\n \uFEFF\t@abf 1 decision-response/01\r\n=== end\r\n";
+        var document = AbfParser.ParseDecisionResponse(reply, request: null, verifierAdmission: true).Document;
 
         document.HeaderLine.ShouldBe(2);
         document.Version.ShouldBe("1.0");
         document.Diagnostics.ShouldBeEmpty();
+        AbfParser.Parse(reply, AbfParseOptions.Expecting("decision-response/1.0"))
+            .Diagnostics.ShouldHaveSingleItem().Code.ShouldBe(AbfCodes.MissingDocument);
     }
 
     [Test]
@@ -101,9 +103,12 @@ public class AbfConformanceTests
     public void Record_recognition_and_fence_indexing_have_bounded_character_work()
     {
         // A per-line read bound also bounds character work only if recognition cannot backtrack.
-        var recordPattern = typeof(AbfLines).GetField("RecordPattern", BindingFlags.NonPublic | BindingFlags.Static)
-            ?.GetValue(null).ShouldBeOfType<Regex>();
-        recordPattern.ShouldNotBeNull().Options.HasFlag(RegexOptions.NonBacktracking).ShouldBeTrue();
+        foreach (var name in new[] { "RecordPattern", "EndPattern" })
+        {
+            var pattern = typeof(AbfLines).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)
+                ?.GetValue(null).ShouldBeOfType<Regex>();
+            pattern.ShouldNotBeNull().Options.HasFlag(RegexOptions.NonBacktracking).ShouldBeTrue(name);
+        }
 
         var trailing = "=== record id extra" + new string(' ', 200_000) + "more";
         var lines = new CountingLines([

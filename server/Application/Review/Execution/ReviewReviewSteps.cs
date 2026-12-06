@@ -590,7 +590,7 @@ public static class ReviewReviewSteps
         // findings it left unanswered are asked of the entries after the one that answered.
         static AbfTyped<DecisionResponseDocument> Parse(string text, IReadOnlyList<FindingCandidate> asked) =>
             AbfParser.ParseDecisionResponse(text, new DecisionRequestDocument { RequestId = requestId, State = "", Questions = Questions(asked) },
-                allowAnswerContinuation: true);
+                allowAnswerContinuation: true, verifierAdmission: true);
         static bool Answered(AbfDecisionAnswer? facts) => facts is { Refused: false, Probability: not null };
         static string? Reject(string text, IReadOnlyList<FindingCandidate> asked)
         {

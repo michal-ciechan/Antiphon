@@ -18,13 +18,15 @@ internal sealed class AbfRawRecord(string writtenType, string? id, int line)
     public List<AbfRawItem> Items { get; } = [];
 }
 
+internal readonly record struct AbfDeclaration(int Line, AbfLines.Header? Header);
+
 /// <summary>A document found in the text, with its structural records and diagnostics.</summary>
 internal sealed class AbfRawDocument
 {
     public required int HeaderLine { get; init; }
     public required bool Wrapped { get; init; }
     public AbfLines.Header? Header { get; init; }
-    public AbfRawDocument? InterruptedDocument { get; init; }
+    public List<AbfDeclaration>? QuotedDeclarations { get; init; }
 
     /// <summary>0-based inclusive span (spec 6.2): header line to the line that ends it.</summary>
     public int SpanStart { get; set; }
@@ -48,7 +50,6 @@ internal static class AbfScanner
         headerless = null;
         var headerlessWrapped = false;
         AbfFence? outsideFence = null;
-        AbfRawDocument? interruptedDocument = null;
         var fieldFenceClosers = new Lazy<int[]>(() => IndexFieldFenceClosers(lines));
         var i = 0;
         while (i < lines.Count)
@@ -61,20 +62,15 @@ internal static class AbfScanner
                     HeaderLine = i + 1,
                     Wrapped = outsideFence is not null,
                     Header = header,
-                    InterruptedDocument = interruptedDocument,
                 };
                 documents.Add(document);
-                // An unreadable explicit declaration rules out verifier admission even if there is a later document.
-                if (header is null)
-                    return documents;
-
                 if (document.Wrapped)
                     document.Diagnostics.Add(new(i + 1, AbfCodes.WrappedDocument, AbfSeverity.Warning));
-                var decisionResponse = header.Value.Type == "decision-response";
-                i = ParseBody(lines, i + 1, document, outsideFence, fieldFenceClosers,
-                    allowAnswerContinuation && decisionResponse, verifierAdmission && decisionResponse,
-                    out var endsAtDeclaration);
-                interruptedDocument = endsAtDeclaration ? document : null;
+                // An unreadable header cannot own any field content. Keep scanning the reply.
+                i = header is null
+                    ? i + 1
+                    : ParseBody(lines, i + 1, document, outsideFence, fieldFenceClosers,
+                        allowAnswerContinuation && header.Value.Type == "decision-response", verifierAdmission);
                 continue;
             }
 
@@ -101,26 +97,29 @@ internal static class AbfScanner
         }
 
         // Headerless repair has always read the body without an outer wrapper boundary.
-        if (documents.Count == 0 && headerlessWrapped && headerless is not null)
+        if (!verifierAdmission && documents.Count == 0 && headerlessWrapped && headerless is not null)
             headerless = ScanHeaderless(headerless.HeaderLine - 1, wrapper: null, out _);
         return documents;
 
         AbfRawDocument ScanHeaderless(int start, AbfFence? wrapper, out int next)
         {
-            var candidate = new AbfRawDocument { HeaderLine = start + 1, Wrapped = false };
+            // These quotes are protected only if the headerless candidate is used.
+            var candidate = new AbfRawDocument
+            {
+                HeaderLine = start + 1,
+                Wrapped = false,
+                QuotedDeclarations = verifierAdmission ? [] : null,
+            };
             candidate.Diagnostics.Add(new(start + 1, AbfCodes.MissingHeader, AbfSeverity.Warning));
-            next = ParseBody(lines, start, candidate, wrapper, fieldFenceClosers, allowAnswerContinuation,
-                verifierAdmission, out var endsAtDeclaration);
-            interruptedDocument = endsAtDeclaration ? candidate : null;
+            next = ParseBody(lines, start, candidate, wrapper, fieldFenceClosers, allowAnswerContinuation, verifierAdmission);
             return candidate;
         }
     }
 
     /// <summary>Lexes a document body from <paramref name="start"/>. Returns the index where scanning resumes.</summary>
     private static int ParseBody(IReadOnlyList<string> lines, int start, AbfRawDocument document, AbfFence? wrapper,
-        Lazy<int[]> fieldFenceClosers, bool allowAnswerContinuation, bool verifierAdmission, out bool endsAtDeclaration)
+        Lazy<int[]> fieldFenceClosers, bool allowAnswerContinuation, bool verifierAdmission)
     {
-        endsAtDeclaration = false;
         document.SpanStart = document.HeaderLine - 1;
         AbfRawRecord? record = null;
         string? fieldName = null;
@@ -167,7 +166,7 @@ internal static class AbfScanner
                     continue;
                 }
 
-                if (AbfLines.TryRecord(line, out var endLine) && endLine.IsEnd)
+                if (AbfLines.IsEnd(line) && AbfLines.TryRecord(line, out var endLine))
                     return EndDocument(i, endLine);
                 if (AbfLines.TryUnescape(line, verifierAdmission, out var unescapedInFence))
                 {
@@ -175,7 +174,10 @@ internal static class AbfScanner
                     continue;
                 }
 
-                if (AbfLines.IsStructuralInField(line, verifierAdmission))
+                var quoted = AbfLines.TryDeclaration(line, verifierAdmission, out var quotedHeader);
+                if (quoted)
+                    document.QuotedDeclarations?.Add(new(number, quotedHeader));
+                if (quoted || AbfLines.IsRecordOrHeading(line))
                     document.Diagnostics.Add(new(number, AbfCodes.UnescapedInFence, AbfSeverity.Warning));
                 content.Add(line);
                 continue;
@@ -195,10 +197,13 @@ internal static class AbfScanner
                 continue;
             }
 
-            if (AbfLines.TryDeclaration(line, verifierAdmission, out _))
+            if (AbfLines.TryDeclaration(line, verifierAdmission, out var header))
             {
-                endsAtDeclaration = true;
-                return EndOutside(i);
+                // Within a multi-line value an indented declaration is content. A column-zero
+                // declaration remains structural unless the field has a closed fence.
+                if (fieldName is null || !char.IsWhiteSpace(line[0]))
+                    return EndOutside(i);
+                document.QuotedDeclarations?.Add(new(number, header));
             }
 
             if (AbfLines.TryRecord(line, out var recordLine))
