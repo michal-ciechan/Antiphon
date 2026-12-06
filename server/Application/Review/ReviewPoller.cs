@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -141,19 +142,23 @@ public sealed partial class ReviewPoller(
             if (ct.IsCancellationRequested)
                 break;
 
-            results.Add(await PollConfiguredRepoAsync(repo, settings, trigger, repositoryGrants?.GetValueOrDefault(repo), ct));
+            results.Add(await PollConfiguredRepoAsync(repo, settings, trigger, repositoryGrants?.GetValueOrDefault(repo),
+                propagateClosedAdmission: false, ct));
         }
         if (repositoryGrants is null && snapshot is not null)
             await ReconcileTrackedAsync(snapshot, trigger, results, ct);
         return new ReviewPollingPassDto(trigger, started, Now(), !ct.IsCancellationRequested && results.All(r => r.Error is null), results);
     }
 
-    /// <summary>GitHub #100: one repository's pass now, for an event that names it; the same admission and history as a timed pass.</summary>
+    /// <summary>Runs one repository's pass with the same error reporting and history as a timed pass.</summary>
     public Task<ReviewPollingRepoPassDto> PollRepositoryAsync(ReviewPollingRepo repo, string trigger, CancellationToken ct) =>
-        PollConfiguredRepoAsync(repo, options.Value, trigger, null, ct);
+        PollConfiguredRepoAsync(repo, options.Value, trigger, null, propagateClosedAdmission: false, ct);
+
+    internal Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct) =>
+        PollConfiguredRepoAsync(repo, options.Value, "fallback", null, propagateClosedAdmission: true, ct);
 
     private async Task<ReviewPollingRepoPassDto> PollConfiguredRepoAsync(ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger,
-        string? grant, CancellationToken ct)
+        string? grant, bool propagateClosedAdmission, CancellationToken ct)
     {
         var repository = state.For(repo);
         await repository.Gate.WaitAsync(ct);
@@ -161,9 +166,12 @@ public sealed partial class ReviewPoller(
         try
         {
             var repoStart = Now();
-            var (result, key) = await PollRepoAsync(repo, settings, trigger, grant, repository, ct);
+            var (result, key, closedAdmission) = await PollRepoAsync(repo, settings, trigger, grant, repository, ct);
             var completed = new ReviewPollingPassDto(trigger, repoStart, Now(), result.Error is null, [result]);
             repository.Record(completed, key);
+            // Kafka needs the owning-token rejection after the normal pass history is recorded.
+            if (propagateClosedAdmission && closedAdmission is not null)
+                ExceptionDispatchInfo.Throw(closedAdmission);
             return result;
         }
         finally
@@ -173,7 +181,7 @@ public sealed partial class ReviewPoller(
         }
     }
 
-    private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey)> PollRepoAsync(
+    private async Task<(ReviewPollingRepoPassDto Result, string? RepositoryKey, RefreshAdmissionClosedException? ClosedAdmission)> PollRepoAsync(
         ReviewPollingRepo repo, ReviewPollingSettings settings, string trigger, string? grantedKey,
         ReviewPollingState.RepositoryState repositoryState, CancellationToken ct)
     {
@@ -203,7 +211,7 @@ public sealed partial class ReviewPoller(
                     throw new CodeHostException(CodeHostFailureKind.Rejected, "The enrolled repository identity changed.");
                 policy.Identify(repo, repositoryKey);
                 if (!policy.IsEnrolled(snapshot, repositoryKey, repo))
-                    return (tally.ToDto(), repositoryKey);
+                    return (tally.ToDto(), repositoryKey, null);
             }
             repositoryState.Identify(repositoryKey);
             binding = binding with { Target = binding.Target with { Repository = repository } };
@@ -228,7 +236,7 @@ public sealed partial class ReviewPoller(
             logger.LogWarning(ex, "Polling {Repo} failed: {Error}", name, tally.Error);
         }
 
-        return (tally.ToDto(), repositoryKey);
+        return (tally.ToDto(), repositoryKey, tally.ClosedAdmission);
     }
 
     private async Task PollVerifiedRepositoryAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, IUnitOfWork work, CodeHostBinding binding, ReviewPollingRepo repo,
@@ -777,6 +785,8 @@ public sealed partial class ReviewPoller(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            if (ex is RefreshAdmissionClosedException closedAdmission)
+                tally.ClosedAdmission ??= closedAdmission;
             tally.Error = $"{what}: {Describe(ex)}";
             logger.LogWarning(ex, "Polling {Repo} {What} failed: {Error}", tally.Repo, what, tally.Error);
         }
@@ -833,6 +843,7 @@ public sealed partial class ReviewPoller(
         public int Commands { get; set; }
         public int PathSkipped { get; set; }
         public string? Error { get; set; }
+        public RefreshAdmissionClosedException? ClosedAdmission { get; set; }
 
         public void ObserveSync(int pr, DateTimeOffset started, ReviewThreadSyncResult sync)
         {

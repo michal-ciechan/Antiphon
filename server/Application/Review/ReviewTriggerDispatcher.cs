@@ -346,7 +346,7 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
     }
 
     public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct) =>
-        poller.PollRepositoryAsync(repo, "fallback", ct);
+        poller.PollFallbackAsync(repo, ct);
 
     public Task PollAllAsync(CancellationToken ct) => poller.PollOnceAsync("catch-up", ct);
 }
