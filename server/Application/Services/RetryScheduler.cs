@@ -1,10 +1,14 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// Retry and continuation timing for a card. CARD-1729 Phase 9: the schedule row is read (or created) through the
+/// caller's <see cref="IRetrySchedulerStore"/>, on the caller's context, which still saves the changed row.
+/// </summary>
 public sealed class RetryScheduler
 {
     private readonly OrchestratorSettings _settings;
@@ -32,12 +36,12 @@ public sealed class RetryScheduler
     }
 
     public async Task<RetrySchedule> ScheduleFailureAsync(
-        AppDbContext db,
+        IRetrySchedulerStore store,
         Guid cardId,
         string error,
         DateTime utcNow,
         CancellationToken ct) =>
-        ApplyFailure(await OrchestratorStore.GetOrCreateRetryScheduleAsync(db, cardId, ct), error, utcNow);
+        ApplyFailure(await store.GetOrCreateAsync(cardId, ct), error, utcNow);
 
     internal RetrySchedule ApplyFailure(RetrySchedule schedule, string error, DateTime utcNow)
     {
@@ -51,12 +55,12 @@ public sealed class RetryScheduler
     }
 
     public async Task<RetrySchedule> ScheduleContinuationAsync(
-        AppDbContext db,
+        IRetrySchedulerStore store,
         Guid cardId,
         DateTime utcNow,
         CancellationToken ct)
     {
-        var schedule = await OrchestratorStore.GetOrCreateRetryScheduleAsync(db, cardId, ct);
+        var schedule = await store.GetOrCreateAsync(cardId, ct);
 
         schedule.LastAttemptAt = utcNow;
         schedule.LastError = null;

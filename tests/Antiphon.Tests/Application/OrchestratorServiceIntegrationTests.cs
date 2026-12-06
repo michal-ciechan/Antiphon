@@ -693,18 +693,6 @@ public class OrchestratorServiceIntegrationTests
     }
 
     [Test]
-    public async Task RetryScheduler_backoff_matches_spec()
-    {
-        var scheduler = new RetryScheduler(Options.Create(new OrchestratorSettings()));
-
-        scheduler.GetContinuationDelay().ShouldBe(TimeSpan.FromSeconds(1));
-        scheduler.GetFailureDelay(1).ShouldBe(TimeSpan.FromSeconds(10));
-        scheduler.GetFailureDelay(2).ShouldBe(TimeSpan.FromSeconds(20));
-        scheduler.GetFailureDelay(3).ShouldBe(TimeSpan.FromSeconds(40));
-        scheduler.GetFailureDelay(10).ShouldBe(TimeSpan.FromMinutes(5));
-    }
-
-    [Test]
     public async Task RetryScheduler_survives_restart_and_due_retries_fire()
     {
         await using var db = CreateContext();

@@ -335,7 +335,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                 }
 
                 if (behavior.ScheduleContinuationOnSuccess)
-                    await retryScheduler.ScheduleContinuationAsync(db, request.CardId, now, CancellationToken.None);
+                    await retryScheduler.ScheduleContinuationAsync(new RetrySchedulerStore(db), request.CardId, now, CancellationToken.None);
                 if (behavior.StopOnSuccess)
                     await StopCompletedSessionAsync(service, result.SessionId, CancellationToken.None);
                 if (behavior.ReleaseClaimOnSuccess)
@@ -360,7 +360,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                 if (behavior.ScheduleRetryOnFailure)
                 {
                     await retryScheduler.ScheduleFailureAsync(
-                        db,
+                        new RetrySchedulerStore(db),
                         request.CardId,
                         attempt.ErrorDetails ?? $"Run attempt ended in phase {attempt.Phase}.",
                         now,
@@ -384,7 +384,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
             if (behavior.ScheduleRetryOnFailure)
-                await retryScheduler.ScheduleFailureAsync(db, request.CardId, ex.Message, now, CancellationToken.None);
+                await retryScheduler.ScheduleFailureAsync(new RetrySchedulerStore(db), request.CardId, ex.Message, now, CancellationToken.None);
             var notification = await CompleteClaimAsync(db, request.CardId, SessionStatus.Failed, ex.Message, now, CancellationToken.None);
             await db.SaveChangesAsync(CancellationToken.None);
             await PublishCardChangedAsync(eventBus, notification, CancellationToken.None);

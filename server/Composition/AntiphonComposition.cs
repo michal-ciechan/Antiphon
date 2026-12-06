@@ -815,6 +815,7 @@ internal static class AntiphonComposition
         // not stat two dozen files per tap.
         builder.Services.AddSingleton<PlanCatalogService>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<PlanCatalogService>());
+        builder.Services.AddScoped<IRetrySchedulerStore, RetrySchedulerStore>();
         builder.Services.AddScoped<RetryScheduler>();
         builder.Services.AddSingleton<OrchestratorControlState>();
         builder.Services.AddSingleton<AgentSessionLaunchQueue>();
