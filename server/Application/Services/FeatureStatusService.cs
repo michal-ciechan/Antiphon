@@ -1,23 +1,17 @@
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
+using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Services;
 
-public class FeatureStatusService(AppDbContext db)
+/// <summary>
+/// A feature's completed stages. CARD-1729 Phase 9: the read goes through <see cref="IFeatureStatusStore"/>.
+/// </summary>
+public class FeatureStatusService(IFeatureStatusStore store)
 {
     public async Task<FeatureStatusDto> GetFeatureStatusAsync(
         Guid projectId, string featureName, CancellationToken cancellationToken)
     {
-        var completedStages = await db.Workflows
-            .Where(w => w.ProjectId == projectId
-                && w.FeatureName == featureName)
-            .SelectMany(w => w.Stages)
-            .Where(s => s.Status == StageStatus.Completed)
-            .Select(s => s.Name)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var completedStages = await store.ListCompletedStageNamesAsync(projectId, featureName, cancellationToken);
 
         return new FeatureStatusDto(featureName, completedStages);
     }
