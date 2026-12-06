@@ -119,7 +119,7 @@ public class OrchestratorWorkspaceWarningTests
 
         await using var db = CreateContext();
         var service = new OrchestratorWorkspaceWarningService(
-            db, new UnconfiguredWorkspaceProbe(), TimeProvider.System,
+            new OrchestratorWorkspaceWarningStore(db), new EfUnitOfWork(db), new UnconfiguredWorkspaceProbe(), TimeProvider.System,
             NullLogger<OrchestratorWorkspaceWarningService>.Instance);
 
         await service.MaybeRaiseForOrchestratorTaskAsync(agent, null, CancellationToken.None);
@@ -196,12 +196,16 @@ public class OrchestratorWorkspaceWarningTests
         }
     }
 
-    private static OrchestratorWorkspaceWarningService CreateService() =>
-        new(
-            CreateContext(),
+    private static OrchestratorWorkspaceWarningService CreateService()
+    {
+        var db = CreateContext();
+        return new(
+            new OrchestratorWorkspaceWarningStore(db),
+            new EfUnitOfWork(db),
             new OrchestratorWorkspaceFactGatherer(),
             TimeProvider.System,
             NullLogger<OrchestratorWorkspaceWarningService>.Instance);
+    }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 

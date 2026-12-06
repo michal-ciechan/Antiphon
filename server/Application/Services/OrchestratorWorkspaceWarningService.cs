@@ -3,8 +3,6 @@ using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -12,23 +10,30 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// CARD-0251 S3: raise one Warning incident when a declared orchestrator launches
 /// from a non-Dedicated workspace. Detection only — the launch already proceeded.
+///
+/// <para>CARD-1729 Phase 9: the attachment, board, project and incident reads go through
+/// <see cref="IOrchestratorWorkspaceWarningStore"/> (all untracked, as before) and the incident is saved through
+/// <see cref="IUnitOfWork"/>.</para>
 /// </summary>
 public sealed class OrchestratorWorkspaceWarningService
 {
     public const string FingerprintPrefix = "fp=";
 
-    private readonly AppDbContext _db;
+    private readonly IOrchestratorWorkspaceWarningStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IOrchestratorWorkspaceProbe _gatherer;
     private readonly TimeProvider _time;
     private readonly ILogger<OrchestratorWorkspaceWarningService> _logger;
 
     public OrchestratorWorkspaceWarningService(
-        AppDbContext db,
+        IOrchestratorWorkspaceWarningStore store,
+        IUnitOfWork work,
         IOrchestratorWorkspaceProbe gatherer,
         TimeProvider time,
         ILogger<OrchestratorWorkspaceWarningService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _gatherer = gatherer;
         _time = time;
         _logger = logger;
@@ -74,12 +79,7 @@ public sealed class OrchestratorWorkspaceWarningService
 
             var fp = Fingerprint(Path.GetFullPath(cwd), state, cli);
             var key = FingerprintPrefix + fp;
-            var exists = await _db.AgentIncidents.AsNoTracking().AnyAsync(
-                i => i.AgentId == agent.Id
-                    && i.Kind == AgentIncidentKind.OrchestratorWorkspaceUnconfigured
-                    && i.FailureReason == key,
-                ct);
-            if (exists)
+            if (await _store.HasWarningAsync(agent.Id, key, ct))
                 return;
 
             var sibling = OrchestratorWorkspaceLayout.ProposedSiblingPath(cwd);
@@ -88,7 +88,7 @@ public sealed class OrchestratorWorkspaceWarningService
                 + $"(not a dedicated sibling workspace). Preview with scripts/antiphon orchestrator-workspace plan. "
                 + $"Proposed sibling: {sibling}. {key}";
 
-            _db.AgentIncidents.Add(new AgentIncident
+            _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
                 AgentId = agent.Id,
@@ -99,7 +99,7 @@ public sealed class OrchestratorWorkspaceWarningService
                 FailureReason = key,
                 CreatedAt = _time.GetUtcNow().UtcDateTime,
             });
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -112,7 +112,9 @@ public sealed class OrchestratorWorkspaceWarningService
 
     private async Task<bool> HasOrchestratorBundleAsync(Guid agentId, CancellationToken ct)
     {
-        var keys = await AgentBundleAttachments.LoadAsync(_db, agentId, _logger, ct);
+        // AgentBundleAttachments.LoadAsync for one agent: the same read, unknown keys dropped and logged.
+        var rows = await _store.ReadBundleAttachmentsAsync(agentId, ct);
+        var keys = AgentBundleAttachments.ResolveKeys(rows, _logger).GetValueOrDefault(agentId, []);
         return keys.Contains(InstructionBundles.Orchestrator, StringComparer.Ordinal);
     }
 
@@ -120,23 +122,17 @@ public sealed class OrchestratorWorkspaceWarningService
     {
         if (agent.BoardId is Guid boardId)
         {
-            var board = await _db.Boards.AsNoTracking()
-                .Select(b => new { b.Id, b.ProjectId })
-                .FirstOrDefaultAsync(b => b.Id == boardId, ct);
-            if (board is not null)
-            {
-                return await _db.Projects.AsNoTracking()
-                    .FirstOrDefaultAsync(p => p.Id == board.ProjectId, ct);
-            }
+            var board = await _store.ReadBoardProjectAsync(boardId, ct);
+            if (board.Found)
+                return await _store.FindProjectAsync(board.ProjectId, ct);
         }
 
         var workingDirectory = agent.WorkingDirectory;
         if (string.IsNullOrWhiteSpace(workingDirectory))
             return null;
 
-        var candidates = await _db.Projects.AsNoTracking()
-            .Where(WorkingDirectoryIdentity.CandidateFilter<Project>(p => p.LocalRepositoryPath, workingDirectory))
-            .ToListAsync(ct);
+        var candidates = await _store.ListRepositoryPathCandidatesAsync(
+            WorkingDirectoryIdentity.CandidatePattern(workingDirectory), ct);
         return candidates.FirstOrDefault(p => WorkingDirectoryIdentity.Same(p.LocalRepositoryPath, workingDirectory));
     }
 

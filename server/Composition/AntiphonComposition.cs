@@ -838,6 +838,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<PipelineResolution>();
         builder.Services.AddSingleton<OrchestratorWorkspaceFactGatherer>();
         builder.Services.AddSingleton<IOrchestratorWorkspaceProbe>(sp => sp.GetRequiredService<OrchestratorWorkspaceFactGatherer>());
+        builder.Services.AddScoped<IOrchestratorWorkspaceWarningStore, OrchestratorWorkspaceWarningStore>();
         builder.Services.AddScoped<OrchestratorWorkspaceWarningService>();
         builder.Services.AddScoped<IProjectSetupStore, ProjectSetupStore>();
         builder.Services.AddScoped<IGrokRulesStore, GrokRulesStore>();
@@ -1155,8 +1156,8 @@ internal static class AntiphonComposition
         // The lane (Antiphon.Server.Herdr) reaches the same singleton through its Core port.
         builder.Services.AddSingleton<IHerdrStatusCorroboration>(sp => sp.GetRequiredService<HerdrStatusCorroborationService>());
         // CARD-0247 S3: orchestrator investigation detection (Warning-only; never kills/retypes).
-        builder.Services.AddSingleton<OrchestratorInvestigationSweepService>();
         builder.Services.AddScoped<IOrchestratorInvestigationSweepStore, OrchestratorInvestigationSweepStore>();
+        builder.Services.AddSingleton<OrchestratorInvestigationSweepService>();
         // CARD-0292 S4: swallowed-input watchdog (detection only; never kills/types/Escs).
         builder.Services.AddScoped<IQueuedInputWatchdogStore, QueuedInputWatchdogStore>();
         builder.Services.AddSingleton<QueuedInputWatchdogService>();
