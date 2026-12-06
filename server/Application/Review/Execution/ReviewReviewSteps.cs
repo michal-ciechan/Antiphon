@@ -588,13 +588,9 @@ public static class ReviewReviewSteps
         // GitHub #151: the answer is checked inside the chain. One that does not parse, or answers none of the findings asked,
         // is a failed entry: the chain discards it (never cached) and tries the next. A partial answer is kept, and only the
         // findings it left unanswered are asked of the entries after the one that answered.
-        static AbfTyped<DecisionResponseDocument> Parse(string text, IReadOnlyList<FindingCandidate> asked) =>
-            AbfParser.ParseDecisionResponse(text, new DecisionRequestDocument { RequestId = requestId, State = "", Questions = Questions(asked) },
-                allowAnswerContinuation: true, verifierAdmission: true);
         static bool Answered(AbfDecisionAnswer? facts) => facts is { Refused: false, Probability: not null };
-        static string? Reject(string text, IReadOnlyList<FindingCandidate> asked)
+        static string? Reject(AbfTyped<DecisionResponseDocument> parsed, IReadOnlyList<FindingCandidate> asked)
         {
-            var parsed = Parse(text, asked);
             if (parsed.Value is null)
             {
                 var codes = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error).Select(d => d.Code).Distinct());
@@ -613,9 +609,18 @@ public static class ReviewReviewSteps
         {
             var asked = remaining;
             CompletionChainResult answered;
+            DecisionResponseDocument? admitted = null;
             try
             {
-                answered = await completions.CompleteAsync(chain, Request(asked), text => Reject(text, asked), firstEntry, ct);
+                var expected = new DecisionRequestDocument { RequestId = requestId, State = "", Questions = Questions(asked) };
+                answered = await completions.CompleteAsync(chain, Request(asked), text =>
+                {
+                    var parsed = AbfParser.ParseDecisionResponse(text, expected, allowAnswerContinuation: true, verifierAdmission: true);
+                    if (Reject(parsed, asked) is { } reason)
+                        return reason;
+                    admitted = parsed.Value;
+                    return null;
+                }, firstEntry, ct);
             }
             catch (DecisionChainException ex)
             {
@@ -627,7 +632,8 @@ public static class ReviewReviewSteps
             }
 
             calls.AddRange(answered.Calls);
-            var response = Parse(answered.Text, asked).Value!;
+            // CompleteAsync returns only after the admission callback accepts a response.
+            var response = admitted!;
             var unanswered = new List<FindingCandidate>();
             foreach (var candidate in asked)
             {
