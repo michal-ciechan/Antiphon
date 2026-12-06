@@ -1091,9 +1091,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 380,
+      "classes": 383,
       "reason": "cap",
-      "owed": 355,
+      "owed": 358,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1432,12 +1432,14 @@
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
+        "StandingSpecialistSeatPolicyUnitTests",
         "StandingSpecialistSeatTests",
         "StandingSpecialistSeatUnitTests",
         "SubscriptionQuotaGateDispatchTests",
         "TaskCeilingHoldTests",
         "TaskCeilingPolicyTests",
         "TaskDeadlinePolicyTests",
+        "TaskDeadlinePolicyUnitTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
         "TaskInputWeakArmBoundaryTests",
@@ -1446,6 +1448,7 @@
         "TaskPlatformDispatchTests",
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
+        "TaskProgressPolicyUnitTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
@@ -2796,9 +2799,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 196,
+      "classes": 197,
       "reason": "cap",
-      "owed": 171,
+      "owed": 172,
       "first": [
         "WorktreeManagerGitIntegrationTests",
         "AgentAttachHerdrTests",
@@ -2961,6 +2964,7 @@
         "StandingRestartEscalationTests",
         "StandingResumeReceiptReadinessTests",
         "StandingSessionOwnershipTests",
+        "StandingSessionOwnershipUnitTests",
         "StandingSessionQueueSwitchTests",
         "StandingSessionSelectionTests",
         "StandingSessionSwitchConcurrencyTests",
@@ -5692,9 +5696,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 180,
+      "classes": 181,
       "reason": "cap",
-      "owed": 155,
+      "owed": 156,
       "first": [
         "AgentTaskSettlementRaceTests",
         "ClosingReportNudgeLifecycleTests",
@@ -5844,6 +5848,7 @@
         "TaskParkPublicationTests",
         "TaskPlatformDispatchTests",
         "TaskReportFloorIndexTests",
+        "TaskReportTurnSelectorUnitTests",
         "TaskSupervisionReceiptTests",
         "TerminalRunnerSeatReleaseTests",
         "TerminalTaskResidueTests",
@@ -7990,18 +7995,18 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 379,
+      "classes": 382,
       "reason": "cap",
-      "owed": 354,
+      "owed": 357,
       "first": [
-        "UnixDeliveryCeilingTests",
-        "DispatchHoldVisibilityTests",
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
         "ProjectReadinessTests",
         "RoutingPinCandidateDispatchTests",
         "RunnerTaskSettlementTests",
-        "SpecialistExecutionIdentityTests"
+        "SpecialistExecutionIdentityTests",
+        "StandingSpecialistSeatTests",
+        "TaskDeadlinePolicyTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -8181,7 +8186,6 @@
         "DispatchConcurrencySettingsTests",
         "DispatchHeldAttentionTests",
         "DispatchHoldAttributionTests",
-        "DispatchHoldVisibilityTests",
         "DispatcherLockedQueueTests",
         "DispatcherRemotePrepStarvationTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -8332,10 +8336,14 @@
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
+        "StandingSpecialistSeatPolicyUnitTests",
+        "StandingSpecialistSeatTests",
         "StandingSpecialistSeatUnitTests",
         "SubscriptionQuotaGateDispatchTests",
         "TaskCeilingHoldTests",
         "TaskCeilingPolicyTests",
+        "TaskDeadlinePolicyTests",
+        "TaskDeadlinePolicyUnitTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
         "TaskInputWeakArmBoundaryTests",
@@ -8344,12 +8352,12 @@
         "TaskPlatformDispatchTests",
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
+        "TaskProgressPolicyUnitTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
         "TypedBodySpillTests",
-        "UnixDeliveryCeilingTests",
         "UnmarkedWaitingContractTests",
         "VerificationRoundBriefTests",
         "WindowsPathSettingsValidationTests",
@@ -8785,9 +8793,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 224,
+      "classes": 230,
       "reason": "cap",
-      "owed": 199,
+      "owed": 205,
       "first": [
         "CodexPhoneHomeProjectionTests",
         "PhoneHomeTaskRoutingTests",
@@ -8942,6 +8950,10 @@
         "Phase9ReviewReplyAndVerificationCleanupStoreTests",
         "Phase9RoutingAndAcceptanceStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "Phase9WorkspaceUseAdmissionStoreTests",
@@ -8977,10 +8989,12 @@
         "SpecialistQualificationTests",
         "SpecialistTaskRunnerDeadlineTests",
         "StandingBootStatementBudgetTests",
+        "StandingSessionOwnershipUnitTests",
         "StandingSessionRecoveryHttpTests",
         "StandingSessionSelectionTests",
         "StandingSessionSwitchConcurrencyTests",
         "StandingSpecialistRoutingHttpTests",
+        "StandingSpecialistSeatPolicyUnitTests",
         "StandingSpecialistSeatTests",
         "StandingSpecialistStoreTests",
         "SubscriptionQuotaGateDispatchTests",
@@ -9002,9 +9016,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 46,
+      "classes": 47,
       "reason": "cap",
-      "owed": 21,
+      "owed": 22,
       "first": [
         "StandingSpecialistHealthServiceUnitTests",
         "ChannelOutboundFailurePolicyTests",
@@ -9023,6 +9037,7 @@
         "ChannelOutboundFailurePolicyTests",
         "GrokRulesInitializationTests",
         "OrchestratorInvestigationSweepTests",
+        "Phase9StandingSessionOwnershipStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
         "ProviderSignInIncidentStoreTests",
         "QueuedInputWatchdogTests",
@@ -9041,9 +9056,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 307,
+      "classes": 311,
       "reason": "cap",
-      "owed": 282,
+      "owed": 286,
       "first": [
         "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -9052,7 +9067,7 @@
         "SessionDeliveryProfileTests",
         "SessionGenerationExitTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "AgentAttachHerdrTests"
+        "TaskProviderWaitReaderUnitTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -9312,6 +9327,7 @@
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests",
         "StandingBootWatchdogTests",
+        "StandingSessionOwnershipUnitTests",
         "StandingSessionRecoveryHttpTests",
         "StandingSessionSwitchConcurrencyTests",
         "StandingSpecialistHealthServiceUnitTests",
@@ -9325,6 +9341,9 @@
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
         "TaskProgressStallSweepTests",
+        "TaskProviderWaitReaderUnitTests",
+        "TaskSupervisionNoticeServiceUnitTests",
+        "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReservationPolicyTests",
         "TranscriptBindingIncidentTests",
@@ -9341,9 +9360,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 483,
+      "classes": 491,
       "reason": "cap",
-      "owed": 458,
+      "owed": 466,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AttentionServiceTests",
@@ -9661,6 +9680,8 @@
         "Phase9ReviewReplyAndVerificationCleanupStoreTests",
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
         "Phase9StageOutcomeAndNudgeStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9WatchdogStoreTests",
@@ -9770,6 +9791,7 @@
         "TaskCompletionContinuationTests",
         "TaskCompletionProgressPolicyTests",
         "TaskDeadlinePolicyTests",
+        "TaskDeadlinePolicyUnitTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
         "TaskInputWeakArmBoundaryTests",
@@ -9779,8 +9801,13 @@
         "TaskPlatformPlacementTests",
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
+        "TaskProgressPolicyUnitTests",
         "TaskProgressStallSweepTests",
+        "TaskProviderWaitReaderUnitTests",
         "TaskReportFloorIndexTests",
+        "TaskReportTurnSelectorUnitTests",
+        "TaskSupervisionNoticeServiceUnitTests",
+        "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
         "TaskWorktreeRetirementTests",
@@ -10717,9 +10744,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 170,
+      "classes": 174,
       "reason": "cap",
-      "owed": 145,
+      "owed": 149,
       "first": [
         "AttentionServiceTests",
         "CallerWakeTests",
@@ -10819,7 +10846,11 @@
         "Phase9BootReplyStoreTests",
         "Phase9CallerWakeStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "PhoneHomeQueuedTurnTests",
         "PhoneHomeStrandedQueueTests",
         "PipelineHandoffObservationTests",
@@ -10915,9 +10946,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 140,
+      "classes": 147,
       "reason": "cap",
-      "owed": 115,
+      "owed": 122,
       "first": [
         "ReviewLoopTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -10990,6 +11021,11 @@
         "Phase9CallerWakeStoreTests",
         "Phase9DataRetentionStoreTests",
         "Phase9ReviewReplyAndVerificationCleanupStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TranscriptPromptSpanStoreTests",
         "PipelineHandoffObservationTests",
         "PostLandMutationWorktreeTests",
@@ -11033,6 +11069,8 @@
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
         "TaskProgressStallSweepTests",
+        "TaskReportTurnSelectorUnitTests",
+        "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
         "TranscriptPromptSpanTests",
@@ -11080,9 +11118,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 712,
+      "classes": 722,
       "reason": "cap",
-      "owed": 687,
+      "owed": 697,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -11542,9 +11580,19 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "Phase9TrackerCardStatePushStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
@@ -11785,9 +11833,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 711,
+      "classes": 721,
       "reason": "cap",
-      "owed": 686,
+      "owed": 696,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12246,9 +12294,19 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "Phase9TrackerCardStatePushStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
@@ -12501,9 +12559,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 310,
+      "classes": 311,
       "reason": "cap",
-      "owed": 285,
+      "owed": 286,
       "first": [
         "SessionRuntimeActionTests",
         "StandingResumeReceiptReadinessTests",
@@ -12723,6 +12781,7 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
@@ -12804,9 +12863,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 711,
+      "classes": 721,
       "reason": "cap",
-      "owed": 686,
+      "owed": 696,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13265,9 +13324,19 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "Phase9TrackerCardStatePushStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
@@ -13553,9 +13622,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 712,
+      "classes": 722,
       "reason": "cap",
-      "owed": 687,
+      "owed": 697,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14015,9 +14084,19 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "Phase9TrackerCardStatePushStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
@@ -14258,9 +14337,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 711,
+      "classes": 721,
       "reason": "cap",
-      "owed": 686,
+      "owed": 696,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14719,9 +14798,19 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "Phase9TrackerCardStatePushStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
@@ -15750,9 +15839,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 470,
+      "classes": 477,
       "reason": "cap",
-      "owed": 445,
+      "owed": 452,
       "first": [
         "HerdrRunnerSessionTests",
         "C0824WorkspaceSlotCustodyTests",
@@ -16033,6 +16122,10 @@
         "Phase9CallerWakeStoreTests",
         "Phase9DataRetentionStoreTests",
         "Phase9ReviewReplyAndVerificationCleanupStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TranscriptPromptSpanStoreTests",
         "PhoneHomeCompletedCardTransportTests",
         "PhoneHomeConnectionTests",
@@ -16171,6 +16264,7 @@
         "TaskCeilingControlTests",
         "TaskCeilingHoldTests",
         "TaskDeadlinePolicyTests",
+        "TaskDeadlinePolicyUnitTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
         "TaskInputWeakArmBoundaryTests",
@@ -16179,10 +16273,12 @@
         "TaskPlatformPlacementTests",
         "TaskProgressPolicyFileArmTests",
         "TaskProgressPolicyTests",
+        "TaskProgressPolicyUnitTests",
         "TaskProgressStallSweepTests",
         "TaskReportFloorIndexTests",
         "TaskReportHousekeepingTests",
         "TaskReportTurnSelectorTests",
+        "TaskReportTurnSelectorUnitTests",
         "TaskSupervisionReceiptTests",
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
@@ -16808,18 +16904,18 @@
     },
     {
       "path": "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9Rows.cs",
-      "classes": 50,
+      "classes": 59,
       "reason": "cap",
-      "owed": 25,
+      "owed": 34,
       "first": [
+        "Phase9DispatchAndDecisionStoreTests",
+        "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9HandoffAndSpecialistStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9ProviderWaitWarningStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
-        "Phase9ReadinessAndParkingStoreTests",
-        "Phase9RecoveryAndSupervisionStoreTests",
-        "Phase9StageOutcomeAndNudgeStoreTests",
-        "ReviewStoreTests"
+        "Phase9ReadinessAndParkingStoreTests"
       ],
       "owedClasses": [
         "AgentTaskSnapshotReaderTests",
@@ -16828,6 +16924,9 @@
         "BoardWorkflowStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
+        "Phase9DispatchAndDecisionStoreTests",
+        "Phase9DispatchWarningAndReviewRecoveryStoreTests",
+        "Phase9HandoffAndSpecialistStoreTests",
         "Phase9InterimVerificationStoreTests",
         "Phase9OrchestratorStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
@@ -16842,6 +16941,12 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "Phase9WorktreeRemovalEvidenceStoreTests",
         "ReviewStoreTests",
@@ -18806,6 +18911,7 @@
         "StandingSpecialistSeatUnitTests",
         "SubscriptionQuotaGateDispatchTests",
         "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageMonitorUnitTests",
         "TaskCeilingHoldTests",
         "TaskInputAttentionCostTests",
         "TaskInputReadFailureTests",
@@ -19570,9 +19676,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 614,
+      "classes": 624,
       "reason": "cap",
-      "owed": 589,
+      "owed": 599,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -19970,9 +20076,19 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskDeadlineStoreTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskProviderWaitStoreTests",
+        "Phase9TaskReportTurnStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
+        "Phase9TerminalTaskResidueStoreTests",
         "Phase9TrackerBidirectionalSyncStoreTests",
         "Phase9TrackerCardStatePushStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
@@ -25188,6 +25304,18 @@
       "path": "server/Application/Interfaces/IStageExecutor.cs",
       "classes": [
         "WorkflowEngineParsingTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/ITaskDeadlineStore.cs",
+      "classes": [
+        "TaskDeadlinePolicyUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/ITaskProgressStore.cs",
+      "classes": [
+        "Phase9TaskProgressStoreTests"
       ]
     },
     {
@@ -31761,6 +31889,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/StandingSessionOwnership.cs",
+      "classes": [
+        "StandingSessionOwnershipUnitTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/StandingSpecialistHealthPolicy.cs",
       "classes": [
         "StandingSpecialistHealthPolicyTests"
@@ -31793,6 +31927,7 @@
       "path": "server/Application/Services/StandingSpecialistSeatPolicy.cs",
       "classes": [
         "StandingSessionSelectionTests",
+        "StandingSpecialistSeatPolicyUnitTests",
         "StandingSpecialistSeatTests"
       ]
     },
@@ -31841,14 +31976,16 @@
       "path": "server/Application/Services/SubscriptionUsageMonitorService.StandingQuota.cs",
       "classes": [
         "SubscriptionQuotaGateTests",
-        "SubscriptionUsageMonitorTests"
+        "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageMonitorUnitTests"
       ]
     },
     {
       "path": "server/Application/Services/SubscriptionUsageMonitorService.cs",
       "classes": [
         "SubscriptionQuotaGateTests",
-        "SubscriptionUsageMonitorTests"
+        "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageMonitorUnitTests"
       ]
     },
     {
@@ -31938,6 +32075,7 @@
         "PermissionWaitTests",
         "TaskCeilingPolicyTests",
         "TaskDeadlinePolicyTests",
+        "TaskDeadlinePolicyUnitTests",
         "TaskProgressPolicyTests"
       ]
     },
@@ -31963,14 +32101,16 @@
       "path": "server/Application/Services/TaskProgressPolicy.cs",
       "classes": [
         "TaskProgressPolicyFileArmTests",
-        "TaskProgressPolicyTests"
+        "TaskProgressPolicyTests",
+        "TaskProgressPolicyUnitTests"
       ]
     },
     {
       "path": "server/Application/Services/TaskProviderWaitReader.cs",
       "classes": [
         "BootStallDetectionTests",
-        "BootStallDocumentationTests"
+        "BootStallDocumentationTests",
+        "TaskProviderWaitReaderUnitTests"
       ]
     },
     {
@@ -31987,7 +32127,20 @@
         "SiblingToolReportBoundaryTests",
         "TaskReportFloorIndexTests",
         "TaskReportTurnSelectorTests",
+        "TaskReportTurnSelectorUnitTests",
         "TranscriptPromptSpanTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/TaskSupervisionNoticeService.cs",
+      "classes": [
+        "TaskSupervisionNoticeServiceUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/TaskSupervisionNoticeWriter.cs",
+      "classes": [
+        "TaskSupervisionNoticeWriterUnitTests"
       ]
     },
     {
@@ -32722,6 +32875,7 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationLeaseSettingsTests",
         "DelegationReportFormatterTests",
+        "DispatchHoldVisibilityTests",
         "GrokDeliveryShapeTests",
         "MatrixDefaultComplexitySettingsTests",
         "PtyDeliveryCeilingsTests",
@@ -32729,8 +32883,7 @@
         "RolePolicyReadServiceTests",
         "SettlementSyncDebtPolicyTests",
         "SettlementSyncRecoveryTests",
-        "StandingSpecialistSeatTests",
-        "TaskDeadlinePolicyTests"
+        "UnixDeliveryCeilingTests"
       ]
     },
     {
@@ -33397,7 +33550,8 @@
       "path": "server/Application/Settings/SubscriptionUsageMonitoringSettings.cs",
       "classes": [
         "SubscriptionUsageHttpTests",
-        "SubscriptionUsageMonitorTests"
+        "SubscriptionUsageMonitorTests",
+        "SubscriptionUsageMonitorUnitTests"
       ]
     },
     {
@@ -33937,6 +34091,7 @@
         "HerdrAlwaysOnChannelParityTests",
         "HerdrSupervisionBackoffTests",
         "HerdrSupervisionStateUnitTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
         "PolicyRefreshServiceTests",
         "RestartFailureClassificationTests",
         "StandingRestartAccountingTests",
@@ -35411,6 +35566,7 @@
       "classes": [
         "AgentTaskCheckInterpreterTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingMigrationTests",
         "StandingSpecialistRoutingUnitTests",
@@ -35433,6 +35589,7 @@
       "classes": [
         "AgentTaskCheckInterpreterTests",
         "Phase9RoutingAndAcceptanceStoreTests",
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingMigrationTests",
         "StandingSpecialistRoutingUnitTests",
@@ -35460,6 +35617,7 @@
         "CheckCompactionAutomaticRestartTests",
         "DataRetentionServiceTests",
         "DelegationCapabilityTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
         "PipelineSpeedIntegrationTests",
         "RequiredSingleCandidateRefusalTests",
         "StandingSessionSelectionTests",
@@ -35486,6 +35644,11 @@
       "path": "server/Domain/Entities/TaskSupervisionNotice.cs",
       "classes": [
         "DataRetentionServiceTests",
+        "Phase9TaskProgressStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
+        "Phase9TaskSupervisionNoticeWriterStoreTests",
+        "TaskSupervisionNoticeServiceUnitTests",
+        "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
         "WholeMigrationHistoryTests"
       ]
@@ -37711,6 +37874,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/StandingSessionOwnershipStore.cs",
+      "classes": [
+        "Phase9StandingSessionOwnershipStoreTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/StandingSpecialistHealthStore.cs",
       "classes": [
         "AgentTaskCheckInterpreterTests",
@@ -37724,6 +37893,13 @@
       "classes": [
         "Phase9RoutingAndAcceptanceStoreTests",
         "StandingSpecialistRoutingHttpTests",
+        "StandingSpecialistSeatTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/StandingSpecialistSeatPolicyStore.cs",
+      "classes": [
+        "Phase9StandingSpecialistSeatPolicyStoreTests",
         "StandingSpecialistSeatTests"
       ]
     },
@@ -37756,6 +37932,13 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/SubscriptionUsageMonitorStore.cs",
+      "classes": [
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "SubscriptionUsageMonitorTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/SubscriptionUsageSampleReader.cs",
       "classes": [
         "AgentTaskAgentKindTests",
@@ -37780,9 +37963,54 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/TaskDeadlineStore.cs",
+      "classes": [
+        "AgentTaskStallEscalationTests",
+        "PermissionWaitTests",
+        "Phase9TaskDeadlineStoreTests",
+        "TaskDeadlinePolicyTests",
+        "TaskProgressPolicyTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/TaskParkPublicationStore.cs",
       "classes": [
         "Phase9ParkAndLandNotificationStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskProgressStore.cs",
+      "classes": [
+        "Phase9TaskProgressStoreTests",
+        "TaskProgressPolicyFileArmTests",
+        "TaskProgressPolicyTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskProviderWaitStore.cs",
+      "classes": [
+        "Phase9TaskProviderWaitStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskReportTurnStore.cs",
+      "classes": [
+        "ChannelOutboundRecoveryTests",
+        "Phase9TaskReportTurnStoreTests",
+        "SiblingToolReportBoundaryTests",
+        "TranscriptPromptSpanTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskSupervisionNoticeStore.cs",
+      "classes": [
+        "Phase9TaskSupervisionNoticeStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TaskSupervisionNoticeWriterStore.cs",
+      "classes": [
+        "Phase9TaskSupervisionNoticeWriterStoreTests"
       ]
     },
     {
@@ -37820,6 +38048,12 @@
         "C0824RefOnlyIdentityTests",
         "C0824WorkspaceSlotServerTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/TerminalTaskResidueStore.cs",
+      "classes": [
+        "Phase9TerminalTaskResidueStoreTests"
       ]
     },
     {
@@ -38944,7 +39178,7 @@
     {
       "path": "server/Infrastructure/Supervision/SubscriptionUsageMonitorHostedService.cs",
       "classes": [
-        "SubscriptionUsageMonitorTests"
+        "SubscriptionUsageMonitorUnitTests"
       ]
     },
     {
@@ -45063,14 +45297,14 @@
         "Phase9CleanupAndHostLoadStoreTests",
         "Phase9CompactionAndVerificationStoreTests",
         "Phase9DelegationOpenGateStoreTests",
-        "Phase9DispatchAndDecisionStoreTests",
-        "Phase9DispatchWarningAndReviewRecoveryStoreTests",
-        "Phase9HandoffAndSpecialistStoreTests",
         "Phase9PreparationAndSpecialistStoreTests",
         "Phase9RepairStoreTests",
         "Phase9ResponseAndCardFileStoreTests",
         "Phase9ReviewEvidenceCorrectionStoreTests",
         "Phase9ReviewReplyAndVerificationCleanupStoreTests",
+        "Phase9StandingSessionOwnershipStoreTests",
+        "Phase9SubscriptionUsageMonitorStoreTests",
+        "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
         "Phase9WatchdogStoreTests",
@@ -51851,6 +52085,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSessionOwnershipStore.cs",
+      "classes": [
+        "StandingSessionOwnershipUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistSeatPolicyStore.cs",
+      "classes": [
+        "StandingSpecialistSeatPolicyUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistStore.cs",
       "classes": [
         "CardDiagnosisDecisionTests",
@@ -51858,6 +52104,36 @@
         "DiagnoseProvisionerTests",
         "OutputDistillerProvisionerTests",
         "SpecialistToolPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskDeadlineStore.cs",
+      "classes": [
+        "TaskDeadlinePolicyUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskProgressStore.cs",
+      "classes": [
+        "TaskProgressPolicyUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskReportTurnStore.cs",
+      "classes": [
+        "TaskReportTurnSelectorUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskSupervisionNoticeStore.cs",
+      "classes": [
+        "TaskSupervisionNoticeServiceUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskSupervisionNoticeWriterStore.cs",
+      "classes": [
+        "TaskSupervisionNoticeWriterUnitTests"
       ]
     },
     {
