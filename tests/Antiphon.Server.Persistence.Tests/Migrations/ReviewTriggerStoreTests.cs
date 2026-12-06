@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -111,5 +112,38 @@ public sealed class ReviewTriggerStoreTests
         (await store.PruneAsync(now.AddDays(-30), default)).ShouldBe(0);
         (await store.PruneAsync(now.AddDays(1), default)).ShouldBe(1);
         (await store.PruneAsync(now.AddDays(1), default)).ShouldBe(0);
+
+        (await db.Database.GetAppliedMigrationsAsync()).ShouldContain(id => id.EndsWith("_AddReviewTriggerOverrides"));
+        await store.SetLayerTeamAsync(repo, "acme/payments", "ada", default);
+        var layer = (await store.RepositoriesAsync(default)).Single(item => item.RepositoryId == repoId);
+        (layer.LayerTeam, layer.LayerTeamSource).ShouldBe(("acme/payments", "explicit"));
+        layer.Enrolled.ShouldBeFalse();
+
+        var team = await store.WriteRuleAsync(ReviewTriggerScope.Team, "acme/payments",
+            new() { AllowSkipLabel = false, LockedFields = ["allowSkipLabel"] }, "ada", now, default);
+        var item = new ReviewTriggerOverride(Guid.NewGuid(), repoId, repo.FullName, 1, null, team!.Origin,
+            ["allowSkipLabel"], "reviewed in pairing", "bob", now);
+        (await store.ChangePrOverrideAsync(repoId, 1, item.Fields[0], item, "bob", now, default)).ShouldBeEmpty();
+        var active = (await store.ActiveOverridesAsync(repoId, 1, default)).ShouldHaveSingleItem();
+        active.Id.ShouldBe(item.Id);
+        active.Fields.ShouldBe(item.Fields);
+        active.Rule.ShouldBe(team.Origin);
+        await store.RecordAsync(decision with { Id = Guid.NewGuid(), Pr = 1, Event = ReviewTriggerEvent.Skip,
+            Outcome = outcome with { Overrides = [active] } }, default);
+        await db.Entry(behind).ReloadAsync();
+        behind.TriggerPolicyReason.ShouldBe("Review skipped by bob: reviewed in pairing");
+
+        var removed = (await store.ChangePrOverrideAsync(repoId, 1, item.Fields[0], null, "ada", now.AddMinutes(1), default))
+            .ShouldHaveSingleItem();
+        (await store.ActiveOverridesAsync(repoId, 1, default)).ShouldBeEmpty();
+        var audit = (await store.OverridesAsync(ReviewTriggerScope.Team, "acme/payments", default)).ShouldHaveSingleItem();
+        (audit.Id, audit.RemovedAt, audit.RemovedBy).ShouldBe((item.Id, (DateTimeOffset?)now.AddMinutes(1), "ada"));
+        await store.RecordAsync(decision with { Id = Guid.NewGuid(), Pr = 1, Event = ReviewTriggerEvent.Unskip,
+            Outcome = outcome with { Overrides = [removed] } }, default);
+        var decisions = await store.DecisionsAsync(ReviewRunScope.Instance, repoId, 1, null, 10, default);
+        decisions.Count.ShouldBe(2);
+        decisions.ShouldContain(value => value.Overrides!.Single().RemovedBy == "ada");
+        await db.Entry(behind).ReloadAsync();
+        behind.TriggerPolicyReason.ShouldBeNull();
     }
 }

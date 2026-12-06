@@ -84,6 +84,11 @@ A **person can still opt out with a reason.** Two ways:
 record, as a line on the PR's summary or status, and in an **overrides** list on the locking rule's settings page,
 so the team can see who opted out of what and why. A lock is shown in the UI on every scope it overrides.
 
+The server caches membership in memory for six hours. Membership and team events invalidate the
+cache, and a process restart clears it. User overrides are recorded when a decision applies the
+user rule to a locked field in a repository, so the audit identifies the rule revision actually
+overridden.
+
 **Enrollment is separate from policy.** A repo must be **enrolled** before a rule can start a run on a **new** PR
 there on its own. Anyone who works on a repo can enroll it or unenroll it: a login with write access or more, a
 member of its layer team, or an instance operator. Each change is recorded with who and when, as for rules (see

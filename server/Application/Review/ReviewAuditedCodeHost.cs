@@ -10,6 +10,9 @@ internal sealed class ReviewAuditedCodeHost(
     CodeHostFindingWrite? finding = null) : ICodeHost
 {
     public bool Serves(ReviewHost kind) => inner.Serves(kind);
+
+    public Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
+        inner.IsTeamMemberAsync(target, organization, team, login, ct);
     public CodeHostCapabilities Capabilities => inner.Capabilities;
 
     public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);

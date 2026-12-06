@@ -14,11 +14,20 @@ public static class ReviewTriggerResolver
         BaseMoved = ReviewBaseMovedMode.Auto, AllowSkipLabel = true, CommandsOnUnenrolledRepos = true,
     };
 
+    private static bool SameValue<T>(T first, T second) =>
+        first is IReadOnlyList<string> a && second is IReadOnlyList<string> b
+            ? a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase)
+            : EqualityComparer<T>.Default.Equals(first, second);
+
     public static ReviewTriggerOutcome Decide(bool enrolled, ReviewTrackedState tracked, ReviewTriggerFacts facts,
-        ReviewTriggerEvent trigger, IEnumerable<ReviewTriggerRule> rules, bool? passesPaths = null)
+        ReviewTriggerEvent trigger, IEnumerable<ReviewTriggerRule> rules, bool? passesPaths = null, IReadOnlyList<ReviewTriggerOverride>? overrides = null)
     {
-        var ordered = rules.Where(r => r.Origin.Scope != ReviewTriggerScope.Team && !r.Deleted)
-            .OrderBy(r => r.Origin.Scope).ThenBy(r => r.Origin.Source == "database").ToArray();
+        var ordered = rules.Where(r => !r.Deleted).OrderBy(r => r.Origin.Scope)
+            .ThenBy(r => r.IsLayerTeam).ThenBy(r => r.Origin.Key, StringComparer.Ordinal)
+            .ThenBy(r => r.Origin.Source == "database").ToArray();
+        var locks = new Dictionary<string, ReviewRuleOrigin>();
+        var conflicts = new List<ReviewTriggerConflict>();
+        var blocked = new List<ReviewTriggerBlockedField>();
         var provenance = new Dictionary<string, ReviewRuleOrigin>();
         var effective = new ReviewTriggerRuleSettings();
         foreach (var rule in ordered.Prepend(new ReviewTriggerRule(Guid.Empty, DefaultsOrigin, Defaults)))
@@ -47,20 +56,49 @@ public static class ReviewTriggerResolver
             {
                 if (candidate is null)
                     return previous;
+                var locked = locks.GetValueOrDefault(field);
+                if (provenance.GetValueOrDefault(field) is { Scope: ReviewTriggerScope.Team } prior
+                    && rule.Origin.Scope == ReviewTriggerScope.Team && prior.Key != rule.Origin.Key
+                    && !SameValue(candidate, previous))
+                    conflicts.Add(new(field, prior.Key, rule.Origin.Key, rule.Origin.Key));
+                if (locked is not null && locked.Scope != rule.Origin.Scope &&
+                    (rule.Origin.Scope != ReviewTriggerScope.User || string.IsNullOrWhiteSpace(rule.Settings.Reason)))
+                {
+                    blocked.Add(new(field, locked, rule.Origin));
+                    return previous;
+                }
+                if (locked?.Scope == rule.Origin.Scope)
+                    locks.Remove(field);
+                if (rule.Origin.Scope < ReviewTriggerScope.User && rule.Settings.LockedFields?.Contains(field) == true)
+                    locks[field] = rule.Origin;
                 provenance[field] = rule.Origin;
                 return candidate;
             }
         }
+
+        var active = overrides?.Where(item => item.RemovedAt is null).ToArray() ?? [];
+        var skipped = active.LastOrDefault(item => item.Pr is not null && item.Fields.Contains("allowSkipLabel"));
+        var paused = active.LastOrDefault(item => item.Pr is not null && item.Fields.Contains("updates"));
+        if (paused is not null)
+            effective = effective with { Updates = ReviewUpdateMode.Off };
+        var needsSkipReason = effective.AllowSkipLabel == false && locks.ContainsKey("allowSkipLabel")
+            && facts.Labels.Contains(ReviewPollingRepo.DefaultSkipLabel, StringComparer.OrdinalIgnoreCase) && skipped is null;
+        if (needsSkipReason)
+            blocked.Add(new("allowSkipLabel", locks["allowSkipLabel"], null));
 
         ReviewTriggerOutcome Outcome(ReviewTriggerResult result, string reason, string? field = null)
         {
             var origin = field is null ? null : provenance[field];
             if (origin is not null)
                 reason += $" ({origin.Scope.ToString().ToLowerInvariant()} {origin.DisplayName ?? origin.Key})";
-            return new(result, reason, origin, effective, provenance, ordered);
+            return new(result, reason, origin, effective, provenance, ordered, Locks: locks,
+                Conflicts: conflicts, Blocked: blocked, Overrides: overrides, NeedsSkipReason: needsSkipReason);
         }
 
         var command = trigger is ReviewTriggerEvent.Review or ReviewTriggerEvent.Recheck;
+        if (skipped is not null && trigger != ReviewTriggerEvent.Closed)
+            return Outcome(command ? ReviewTriggerResult.Refuse : tracked == ReviewTrackedState.None ? ReviewTriggerResult.Ignore : ReviewTriggerResult.UpdateRun,
+                $"Review skipped: {skipped.Reason}") with { DecidingRule = skipped.Rule };
         if (tracked != ReviewTrackedState.None)
         {
             if (command || (tracked == ReviewTrackedState.ClosedWithPr && trigger == ReviewTriggerEvent.Reopened))
@@ -91,7 +129,8 @@ public static class ReviewTriggerResolver
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: PR is a draft", "includeDrafts");
         if (effective.BaseBranches!.Count > 0 && !effective.BaseBranches.Contains(facts.BaseRef, StringComparer.OrdinalIgnoreCase))
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: base branch is excluded", "baseBranches");
-        if (facts.Labels.Intersect(effective.SkipLabels!, StringComparer.OrdinalIgnoreCase).Any())
+        if (facts.Labels.Intersect(effective.SkipLabels!, StringComparer.OrdinalIgnoreCase).Any(label =>
+            effective.AllowSkipLabel != false || !label.Equals(ReviewPollingRepo.DefaultSkipLabel, StringComparison.OrdinalIgnoreCase)))
             return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: PR has a skip label", "skipLabels");
         if (effective.Start == ReviewStartMode.Label && !facts.Labels.Contains(effective.OptInLabel!, StringComparer.OrdinalIgnoreCase))
             return Outcome(ReviewTriggerResult.Ignore, $"Not reviewed: start is label and PR has no {effective.OptInLabel} label",
@@ -108,6 +147,8 @@ public static class ReviewTriggerResolver
             if (passesPaths is null && facts.ChangedPaths is null)
                 return Outcome(ReviewTriggerResult.Ignore, "Not reviewed: changed paths are required to decide", "includePaths") with { NeedsChangedPaths = true };
         }
-        return Outcome(ReviewTriggerResult.StartRun, "PR qualifies for review", "start");
+        return needsSkipReason
+            ? Outcome(ReviewTriggerResult.StartRun, "PR qualifies for review; the skip label requires a reason", "allowSkipLabel")
+            : Outcome(ReviewTriggerResult.StartRun, "PR qualifies for review", "start");
     }
 }

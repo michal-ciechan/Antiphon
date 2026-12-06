@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -189,6 +191,194 @@ public sealed class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTests.Fact
             factory.Host.BeforeGetPullRequest = null;
             factory.Host.RepositoryIdentity = originalIdentity;
             factory.Host.ContainsPullRequest = null;
+        }
+    }
+
+    [Test]
+    [Arguments(false, 731)]
+    [Arguments(true, 732)]
+    public async Task Pr_policy_commands_are_claimed_once_and_expose_the_override(bool kafka, int pr)
+    {
+        var repo = $"acme/trigger-commands-{pr}";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), pr);
+        var original = factory.Host.RepositoryIdentity;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : original!(target);
+        factory.Host.ContainsPullRequest = (target, number) => target.Repo == repo && number == pr;
+        var subject = factory.Host.Open(pr, "Trigger policy commands", "bob", "base", "head", [], "");
+        subject.Labels.Add("antiphon:skip");
+        using var client = factory.CreateClient();
+        var key = Uri.EscapeDataString(identity.Key);
+        var layer = $"/api/review-triggers/repos/{key}/layer-team";
+        var enrollment = $"/api/review-triggers/repos/{key}/enrollment";
+        var slug = $"acme/payments-{pr}";
+        var rule = $"/api/review-triggers/rules/team/{Uri.EscapeDataString(slug)}";
+        var poller = factory.Services.GetRequiredService<ReviewPoller>();
+        var dispatcher = factory.Services.GetRequiredService<ReviewTriggerDispatcher>();
+        try
+        {
+            (await client.PutAsJsonAsync(enrollment, new { enrolled = true, repo })).EnsureSuccessStatusCode();
+            (await client.PutAsJsonAsync(layer, new { team = slug })).EnsureSuccessStatusCode();
+            (await client.PutAsJsonAsync(rule, new { allowSkipLabel = false, lockedFields = new[] { "allowSkipLabel" } }))
+                .EnsureSuccessStatusCode();
+            using var bob = factory.CreateClient();
+            bob.DefaultRequestHeaders.Add(ReviewViewer.HeaderName, "bob");
+            var user = "/api/review-triggers/rules/user/bob";
+            (await bob.PutAsJsonAsync(user, new { allowSkipLabel = true })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await bob.PutAsJsonAsync(user, new { allowSkipLabel = true, reason = "Paired review" })).EnsureSuccessStatusCode();
+            (await bob.DeleteAsync(user)).EnsureSuccessStatusCode();
+
+            await CommandAsync(1, "skip");
+            await CommandAsync(2, "skip hotfix, reviewed in pairing");
+            await using var dbScope = factory.Services.CreateAsyncScope();
+            var db = dbScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var history = await client.GetFromJsonAsync<JsonElement>(rule + "/overrides");
+            var skip = history.EnumerateArray().ShouldHaveSingleItem();
+            skip.GetProperty("reason").GetString().ShouldBe("hotfix, reviewed in pairing");
+            skip.GetProperty("actor").GetString().ShouldBe("bob");
+            var query = await client.GetFromJsonAsync<JsonElement>($"/api/review-triggers/decisions?repositoryId={key}&pr={pr}");
+            query.EnumerateArray().Any(row => row.TryGetProperty("overrides", out var overrides)
+                && overrides.ValueKind == JsonValueKind.Array && overrides.GetArrayLength() == 1).ShouldBeTrue();
+            if (kafka)
+                (await db.ReviewRuns.AnyAsync(run => run.GitHubRepositoryKey == identity.Key)).ShouldBeFalse();
+
+            await CommandAsync(3, "unskip");
+            var after = await client.GetFromJsonAsync<JsonElement>(rule + "/overrides");
+            after.EnumerateArray().ShouldHaveSingleItem().GetProperty("removedBy").GetString().ShouldBe("bob");
+            var run = await db.ReviewRuns.AsNoTracking().SingleAsync(run => run.GitHubRepositoryKey == identity.Key);
+
+            await CommandAsync(4, "pause");
+            var paused = await client.PostAsJsonAsync("/api/review-triggers/explain", new { repo, pr, @event = "Synchronize" });
+            paused.EnsureSuccessStatusCode();
+            (await paused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetString().ShouldBe("UpdateRun");
+            (await db.ReviewRuns.AsNoTracking().SingleAsync(row => row.Id == run.Id)).TriggerPolicyReason!
+                .ShouldContain("updates paused by bob");
+            await CommandAsync(5, "resume");
+            (await db.ReviewRuns.AsNoTracking().SingleAsync(row => row.Id == run.Id)).TriggerPolicyReason.ShouldBeNull();
+
+            foreach (var id in Enumerable.Range(1, 5))
+                subject.ConversationReplies.Count(reply => reply.Contains(ReviewCommand.AnswerTag($"{pr}{id}"))).ShouldBe(1);
+            subject.ConversationReplies.ShouldContain(reply => reply.Contains("Give a reason"));
+            subject.ConversationReplies.ShouldContain(reply => reply.Contains("Review skipped: hotfix"));
+        }
+        finally
+        {
+            await client.DeleteAsync(rule);
+            await client.PutAsJsonAsync(enrollment, new { enrolled = false });
+            factory.Host.RepositoryIdentity = original;
+            factory.Host.ContainsPullRequest = null;
+        }
+
+        async Task CommandAsync(int id, string command)
+        {
+            var body = "/antiphon " + command;
+            if (!kafka)
+            {
+                factory.Host.Comment(pr, $"{pr}{id}", "bob", "NONE", body);
+                for (var pass = 0; pass < 2; pass++)
+                    (await poller.PollRepositoryAsync(new() { Repo = repo }, "test", default)).Error.ShouldBeNull();
+                return;
+            }
+
+            var payload = JsonSerializer.SerializeToElement(new
+            {
+                repository = new { id = identity.Id, full_name = repo },
+                issue = new { number = pr, pull_request = new { } },
+                comment = new { id = pr * 10 + id, body, author_association = "NONE", user = new { login = "bob" } },
+            });
+            var evt = new ReviewWebhookEvent("issue_comment", "created", payload, $"{pr}{id}", false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+            evt = evt with { DeliveryId = $"{pr}{id}-redelivered" };
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
+        }
+    }
+
+    [Test]
+    public async Task Team_permissions_and_cache_follow_codeowners_and_webhooks()
+    {
+        const string repo = "acme/layer-team";
+        const string slug = "acme/handoffs";
+        var identity = new CodeHostRepositoryIdentity(new Uri("https://github.example/api/v3/"), 733);
+        var originalIdentity = factory.Host.RepositoryIdentity;
+        var originalCapabilities = factory.Host.Capabilities;
+        var tip = "tip-one";
+        var calls = 0;
+        var member = true;
+        factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity!(target);
+        factory.Host.Capabilities = originalCapabilities with { CanReadFiles = true, CanReadTeamMembership = true };
+        factory.Host.TemplateEvidence = (target, kind, _) => target.Repo == repo && kind == CodeHostTemplateEvidence.DefaultBranch ? ["main"] : null;
+        factory.Host.RepositoryBranch = (_, branch) => new(tip, tip, 0, 0);
+        factory.Host.FileContents[(tip, ".github/CODEOWNERS")] = "* @user\n* @acme/handoffs\n/docs @acme/docs";
+        factory.Host.TeamMembership = (org, team, login) =>
+        {
+            Interlocked.Increment(ref calls);
+            return member && org == "acme" && team == "handoffs" && login == "contributor";
+        };
+        using var ops = factory.CreateClient();
+        using var contributor = factory.CreateClient();
+        contributor.DefaultRequestHeaders.Add(ReviewViewer.HeaderName, "contributor");
+        var key = Uri.EscapeDataString(identity.Key);
+        var enrollment = $"/api/review-triggers/repos/{key}/enrollment";
+        var rule = $"/api/review-triggers/rules/team/{Uri.EscapeDataString(slug)}";
+        var layer = $"/api/review-triggers/repos/{key}/layer-team";
+        var dispatcher = factory.Services.GetRequiredService<ReviewTriggerDispatcher>();
+        try
+        {
+            (await ops.PutAsJsonAsync(enrollment, new { enrolled = true, repo })).EnsureSuccessStatusCode();
+            var snapshot = factory.Services.GetRequiredService<ReviewTriggerSnapshot>();
+            var target = new ReviewPollingRepo { Repo = repo };
+            var current = await snapshot.GetAsync(default);
+            var detected = await snapshot.LayerTeamAsync(current, target, identity.Key, default);
+            detected.ShouldBe(new ReviewTriggerSnapshot.LayerTeam(slug, ".github/CODEOWNERS"));
+            (await snapshot.RulesAsync(current, target, identity.Key, "contributor", default))
+                .ShouldNotContain(item => item.Origin.Scope == ReviewTriggerScope.Team);
+            calls.ShouldBe(0);
+            (await contributor.PutAsJsonAsync(rule, new { start = "label", appliesTo = "authors" })).EnsureSuccessStatusCode();
+            (await contributor.PutAsJsonAsync(enrollment, new { enrolled = true })).EnsureSuccessStatusCode();
+            (await contributor.PutAsJsonAsync($"/api/review-triggers/rules/repo/{key}", new { start = "auto" })).EnsureSuccessStatusCode();
+            calls.ShouldBe(1);
+
+            (await ops.PutAsJsonAsync(layer, new { team = "acme/explicit" })).EnsureSuccessStatusCode();
+            current = await snapshot.GetAsync(default);
+            (await snapshot.LayerTeamAsync(current, target, identity.Key, default)).Team.ShouldBe("acme/explicit");
+            (await snapshot.RulesAsync(current, target, identity.Key, "contributor", default))
+                .ShouldContain(item => item.Origin.Key == slug && !item.IsLayerTeam);
+            calls.ShouldBe(1);
+
+            member = false;
+            await SendAsync("membership", "removed", new { organization = new { login = "acme" },
+                team = new { slug = "handoffs" }, member = new { login = "contributor" } });
+            (await contributor.PutAsJsonAsync(rule, new { start = "off" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            calls.ShouldBe(2);
+            (await snapshot.RulesAsync(current, target, identity.Key, "contributor", default))
+                .ShouldNotContain(item => item.Origin.Key == slug);
+            calls.ShouldBe(2);
+
+            (await ops.PutAsJsonAsync(layer, new { team = (string?)null })).EnsureSuccessStatusCode();
+            tip = "tip-two";
+            factory.Host.FileContents[(tip, ".github/CODEOWNERS")] = "* @acme/next";
+            await SendAsync("push", null, new
+            {
+                repository = new { id = identity.Id, full_name = repo, default_branch = "main" },
+                @ref = "refs/heads/main", after = tip, commits = new[] { new { modified = new[] { ".github/CODEOWNERS" } } },
+            });
+            (await snapshot.LayerTeamAsync(await snapshot.GetAsync(default), target, identity.Key, default)).Team.ShouldBe("acme/next");
+        }
+        finally
+        {
+            await ops.DeleteAsync(rule);
+            await ops.DeleteAsync($"/api/review-triggers/rules/repo/{key}");
+            await ops.PutAsJsonAsync(enrollment, new { enrolled = false });
+            factory.Host.RepositoryIdentity = originalIdentity;
+            factory.Host.Capabilities = originalCapabilities;
+            factory.Host.TemplateEvidence = null;
+            factory.Host.RepositoryBranch = null;
+            factory.Host.TeamMembership = null;
+        }
+
+        async Task SendAsync(string type, string? action, object body)
+        {
+            var evt = new ReviewWebhookEvent(type, action, JsonSerializer.SerializeToElement(body), Guid.NewGuid().ToString(), false);
+            (await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, "/antiphon"), default, evt)).ShouldBeTrue();
         }
     }
 

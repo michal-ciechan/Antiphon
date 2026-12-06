@@ -6,12 +6,15 @@ public enum ReviewTriggerScope { Instance, Org, Team, Repo, User }
 public enum ReviewStartMode { Auto, Label, Command, Off }
 public enum ReviewUpdateMode { Auto, Command, Off }
 public enum ReviewBaseMovedMode { Auto, Off }
-public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Edited, Synchronize, Closed, Review, Recheck, BaseMoved, Other }
+public enum ReviewTriggerEvent { Opened, Reopened, ReadyForReview, Labeled, Unlabeled, Edited, Synchronize, Closed, Review, Recheck, BaseMoved, Other, Skip, Unskip, Pause, Resume }
 public enum ReviewTrackedState { None, Open, ClosedWithPr }
 public enum ReviewTriggerResult { StartRun, NewRound, UpdateRun, Refuse, Ignore }
 
 public sealed record ReviewTriggerRuleSettings
 {
+    public string? AppliesTo { get; init; }
+    public IReadOnlyList<string>? LockedFields { get; init; }
+    public string? Reason { get; init; }
     public ReviewStartMode? Start { get; init; }
     public ReviewUpdateMode? Updates { get; init; }
     public int? UpdateDebounceSeconds { get; init; }
@@ -30,25 +33,34 @@ public sealed record ReviewTriggerRuleSettings
 
 public sealed record ReviewRuleOrigin(ReviewTriggerScope Scope, string Key, string Source, int? Revision = null, string? DisplayName = null);
 public sealed record ReviewTriggerRule(Guid Id, ReviewRuleOrigin Origin, ReviewTriggerRuleSettings Settings,
-    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false);
+    string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null, bool Deleted = false, bool IsLayerTeam = false);
 
 public sealed record ReviewTriggerRepository(ReviewHost Host, string RepositoryId, string FullName, string Owner,
     bool Enrolled, string? EnrolledBy = null, DateTimeOffset? EnrolledAt = null, string? LayerTeam = null,
-    DateTimeOffset? LastEventAt = null, int PrEvents7d = 0, string Source = "database");
+    DateTimeOffset? LastEventAt = null, int PrEvents7d = 0, string Source = "database", string? LayerTeamSource = null);
 
 public sealed record ReviewTriggerFacts(string AuthorLogin, bool IsDraft, string BaseRef, IReadOnlyList<string> Labels,
     string HeadSha, IReadOnlyList<string>? ChangedPaths = null, string? AuthorAssociation = null);
 
 public sealed record ReviewTriggerOutcome(ReviewTriggerResult Result, string Reason, ReviewRuleOrigin? DecidingRule,
     ReviewTriggerRuleSettings Effective, IReadOnlyDictionary<string, ReviewRuleOrigin> Provenance,
-    IReadOnlyList<ReviewTriggerRule> Contributions, bool NeedsChangedPaths = false);
+    IReadOnlyList<ReviewTriggerRule> Contributions, bool NeedsChangedPaths = false,
+    IReadOnlyDictionary<string, ReviewRuleOrigin>? Locks = null, IReadOnlyList<ReviewTriggerConflict>? Conflicts = null,
+    IReadOnlyList<ReviewTriggerBlockedField>? Blocked = null, IReadOnlyList<ReviewTriggerOverride>? Overrides = null,
+    bool NeedsSkipReason = false);
+
+public sealed record ReviewTriggerConflict(string Field, string FirstTeam, string SecondTeam, string Winner);
+public sealed record ReviewTriggerBlockedField(string Field, ReviewRuleOrigin Lock, ReviewRuleOrigin? Attempt);
+public sealed record ReviewTriggerOverride(Guid Id, string RepositoryId, string Repo, int? Pr, string? UserLogin,
+    ReviewRuleOrigin Rule, IReadOnlyList<string> Fields, string Reason, string Actor, DateTimeOffset CreatedAt,
+    DateTimeOffset? RemovedAt = null, string? RemovedBy = null);
 
 public sealed record ReviewTriggerDecision(Guid Id, DateTimeOffset CreatedAt, ReviewHost Host, string RepositoryId,
     string Repo, int Pr, string HeadSha, ReviewTriggerEvent Event, ReviewTriggerOutcome Outcome);
 
 public sealed record ReviewTriggerDecisionSummary(Guid Id, DateTimeOffset CreatedAt, string RepositoryId, string Repo,
     int Pr, string HeadSha, string Event, string Result, string Reason, string? DecidingScope, string? DecidingKey,
-    string? DecidingSource, int? DecidingRevision);
+    string? DecidingSource, int? DecidingRevision, IReadOnlyList<ReviewTriggerOverride>? Overrides = null);
 
 public sealed record ReviewTrackedPr(string RepositoryId, int Pr, ReviewTrackedState State, Guid RunId, string Repo, string BaseRef, string HeadSha, string AuthorLogin);
 

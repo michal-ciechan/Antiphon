@@ -10,6 +10,11 @@ public interface IReviewTriggerStore
     Task<IReadOnlyList<ReviewTriggerRule>> RevisionsAsync(ReviewTriggerScope scope, string key, CancellationToken ct);
     Task<ReviewTriggerRule?> WriteRuleAsync(ReviewTriggerScope scope, string key, ReviewTriggerRuleSettings? settings,
         string actor, DateTimeOffset now, CancellationToken ct);
+    Task SetLayerTeamAsync(ReviewTriggerRepository repository, string? team, string actor, CancellationToken ct);
+    Task<IReadOnlyList<ReviewTriggerOverride>> OverridesAsync(ReviewTriggerScope scope, string key, CancellationToken ct);
+    Task<IReadOnlyList<ReviewTriggerOverride>> ActiveOverridesAsync(string repositoryId, int pr, CancellationToken ct);
+    Task<IReadOnlyList<ReviewTriggerOverride>> ChangePrOverrideAsync(string repositoryId, int pr, string field,
+        ReviewTriggerOverride? replacement, string actor, DateTimeOffset now, CancellationToken ct);
     Task SetEnrollmentAsync(ReviewTriggerRepository repository, CancellationToken ct);
     Task<IReadOnlyList<ReviewTriggerDecisionSummary>> DecisionsAsync(ReviewRunScope scope, string? repositoryId,
         int? pr, Guid? runId, int limit, CancellationToken ct);

@@ -15163,10 +15163,11 @@
     },
     {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "ReviewSignInApiTests",
         "TaskPlatformDispatchTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
@@ -15178,6 +15179,7 @@
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
         "GrokRulesLiveMappedDispatchTests",
+        "ReviewSignInApiTests",
         "TaskPlatformDispatchTests"
       ]
     },
@@ -24981,7 +24983,8 @@
       "classes": [
         "ReviewReadScopeTests",
         "ReviewStoreTests",
-        "ReviewTraceSessionSpansTests"
+        "ReviewTraceSessionSpansTests",
+        "ReviewTriggerStoreTests"
       ]
     },
     {
@@ -25821,6 +25824,16 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewPoller.PolicyCommands.cs",
+      "classes": [
+        "ReviewKafkaTriggerTests",
+        "ReviewPollingApiTests",
+        "ReviewPollingPathMatchTests",
+        "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewPoller.TriggerEvents.cs",
       "classes": [
         "ReviewKafkaTriggerTests",
@@ -26065,7 +26078,8 @@
       "path": "server/Application/Review/ReviewTriggerDispatcher.cs",
       "classes": [
         "ReviewKafkaTriggerTests",
-        "ReviewPollingApiTests"
+        "ReviewPollingApiTests",
+        "ReviewTriggerPolicyApiTests"
       ]
     },
     {
@@ -26084,9 +26098,18 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewTriggerSnapshot.Teams.cs",
+      "classes": [
+        "ReviewPollingApiTests",
+        "ReviewTriggerPolicyApiTests",
+        "ReviewTriggerResolverTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTriggerSnapshot.cs",
       "classes": [
         "ReviewPollingApiTests",
+        "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
     },
@@ -26114,7 +26137,8 @@
       "path": "server/Application/Review/ReviewWebhookEvents.cs",
       "classes": [
         "ReviewKafkaTriggerTests",
-        "ReviewPollingApiTests"
+        "ReviewPollingApiTests",
+        "ReviewTriggerPolicyApiTests"
       ]
     },
     {
@@ -33009,6 +33033,7 @@
         "ReviewEventWireTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPollingApiTests",
+        "ReviewSignInApiTests",
         "ReviewTriggerStoreTests"
       ]
     },
@@ -33064,6 +33089,7 @@
         "ReviewPollingPathMatchTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
+        "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowSaveGuardApiTests",
@@ -33111,7 +33137,8 @@
       "path": "server/Application/Settings/ReviewTriggerSettings.cs",
       "classes": [
         "ReviewKafkaTriggerTests",
-        "ReviewPollingApiTests"
+        "ReviewPollingApiTests",
+        "ReviewSignInApiTests"
       ]
     },
     {
@@ -37248,6 +37275,12 @@
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Data/ReviewTriggerStore.Overrides.cs",
+      "classes": [
+        "ReviewTriggerStoreTests"
       ]
     },
     {

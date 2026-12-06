@@ -65,6 +65,7 @@ public sealed class ReviewRun
     /// </summary>
     public string? BehindHeadSha { get; set; }
     public DateTime? BehindSince { get; set; }
+    public string? TriggerPolicyReason { get; set; }
 
     public string? GitHubRepositoryKey { get; set; }
 

@@ -21,6 +21,9 @@ public interface ICodeHost
 
     CodeHostCapabilities Capabilities { get; }
 
+    Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
+        Task.FromResult(false);
+
     /// <summary>
     /// The PR, or on a local host the commit pair, with its base and head resolved to SHAs. Throws
     /// <see cref="CodeHostException"/> for every failure.
@@ -277,7 +280,8 @@ public sealed record CodeHostCapabilities(
     bool CanReadFiles = false,
     bool CanListPullRequests = false,
     bool CanPostConversation = false,
-    bool CanMerge = false);
+    bool CanMerge = false,
+    bool CanReadTeamMembership = false);
 
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(

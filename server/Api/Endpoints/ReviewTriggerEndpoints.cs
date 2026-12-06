@@ -22,13 +22,18 @@ public static class ReviewTriggerEndpoints
                 throw new BadRequestException("State must be enrolled or seen.");
             var snapshot = await policy.GetAsync(ct);
             await policy.DiscoverConfiguredAsync(ct);
-            return Results.Ok(policy.Repositories(snapshot).Where(r => r.Enrolled == (state != "seen")).Select(r =>
+            var repos = new List<object>();
+            foreach (var r in policy.Repositories(snapshot).Where(r => r.Enrolled == (state != "seen")))
             {
+                var layer = r.Enrolled ? await policy.LayerTeamAsync(snapshot, new() { Host = r.Host, Repo = r.FullName }, r.RepositoryId, ct)
+                    : policy.EffectiveLayerTeam(snapshot, r.RepositoryId);
                 var effective = r.Enrolled
                     ? policy.EffectiveSettings(snapshot, new() { Host = r.Host, Repo = r.FullName }, r.RepositoryId) : null;
-                return new { r.Host, r.RepositoryId, r.FullName, r.Owner, r.Enrolled, r.LayerTeam, r.Source, r.EnrolledBy, r.EnrolledAt,
-                    r.LastEventAt, r.PrEvents7d, Start = effective?.Start, Updates = effective?.Updates };
-            }));
+                repos.Add(new { r.Host, r.RepositoryId, r.FullName, r.Owner, r.Enrolled, LayerTeam = layer.Team,
+                    LayerTeamSource = layer.Source, r.Source, r.EnrolledBy, r.EnrolledAt, r.LastEventAt, r.PrEvents7d,
+                    Start = effective?.Start, Updates = effective?.Updates });
+            }
+            return Results.Ok(repos);
         });
 
         group.MapPut("/repos/{repositoryId}/enrollment", async (string repositoryId, EnrollmentRequest request,
@@ -51,11 +56,30 @@ public static class ReviewTriggerEndpoints
             }
             if (repo is null)
                 throw new NotFoundException("Review repository", repositoryId);
-            await RequireRepoWriteAsync(repo, reads, viewer, settings.Value, access, ct);
+            await RequireRepoWriteAsync(repo, policy, reads, viewer, settings.Value, access, ct);
             var change = repo with { Enrolled = enrolled, EnrolledBy = viewer.Login, EnrolledAt = time.GetUtcNow(), Source = "database" };
             await store.SetEnrollmentAsync(change, ct);
             await policy.ReloadAsync(ct);
             return Results.Ok(change);
+        });
+
+        group.MapPut("/repos/{repositoryId}/layer-team", async (string repositoryId, LayerTeamRequest request,
+            ReviewTriggerSnapshot policy, IReviewTriggerStore store, ReviewReadScope reads, ReviewViewer viewer,
+            IOptions<ReviewSettings> settings, IReviewRepoAccess access, CancellationToken ct) =>
+        {
+            repositoryId = Uri.UnescapeDataString(repositoryId);
+            var snapshot = await policy.GetAsync(ct);
+            await policy.DiscoverConfiguredAsync(ct);
+            var repo = policy.Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == repositoryId)
+                ?? throw new NotFoundException("Review repository", repositoryId);
+            // Assigning authority to another team requires the repository's existing write permission.
+            await RequireRepoWriteAsync(repo, policy, reads, viewer, settings.Value, access, ct, allowLayerTeam: false);
+            var team = request.Team is null ? null : ReviewTriggerSnapshot.NormalizeTeam(request.Team)
+                ?? throw new BadRequestException("Team must be org/team or null.");
+            await store.SetLayerTeamAsync(repo, team, viewer.Login, ct);
+            snapshot = await policy.ReloadAsync(ct);
+            var layer = await policy.LayerTeamAsync(snapshot, new() { Host = repo.Host, Repo = repo.FullName }, repositoryId, ct);
+            return Results.Ok(new { repo.RepositoryId, LayerTeam = layer.Team, LayerTeamSource = layer.Source });
         });
 
         group.MapGet("/decisions", async (string? repositoryId, int? pr, Guid? runId, int? limit,
@@ -75,9 +99,14 @@ public static class ReviewTriggerEndpoints
             var ruleScope = ParseScope(scope, ref key);
             var snapshot = await policy.GetAsync(ct);
             if (ruleScope == ReviewTriggerScope.Repo)
+            {
                 await policy.DiscoverConfiguredAsync(ct);
+                var repo = policy.Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == key);
+                if (repo is not null)
+                    await policy.LayerTeamAsync(snapshot, new() { Host = repo.Host, Repo = repo.FullName }, key, ct);
+            }
             var inherited = policy.InheritedSettings(snapshot, ruleScope, key);
-            return Results.Ok(new { inherited.Effective, inherited.Provenance });
+            return Results.Ok(new { inherited.Effective, inherited.Provenance, inherited.Locks });
         });
 
         group.MapGet("/rules/{scope}/{key}", async (string scope, string key, ReviewTriggerSnapshot policy, CancellationToken ct) =>
@@ -94,6 +123,9 @@ public static class ReviewTriggerEndpoints
         group.MapGet("/rules/{scope}/{key}/revisions", async (string scope, string key, IReviewTriggerStore store, CancellationToken ct) =>
             Results.Ok(await store.RevisionsAsync(ParseScope(scope, ref key), key, ct)));
 
+        group.MapGet("/rules/{scope}/{key}/overrides", async (string scope, string key, IReviewTriggerStore store, CancellationToken ct) =>
+            Results.Ok(await store.OverridesAsync(ParseScope(scope, ref key), key, ct)));
+
         group.MapPut("/rules/{scope}/{key}", async (string scope, string key, ReviewTriggerRuleSettings request,
             ReviewTriggerSnapshot policy, IReviewTriggerStore store, ReviewReadScope reads, ReviewViewer viewer,
             IOptions<ReviewSettings> settings, IReviewRepoAccess access, TimeProvider time, CancellationToken ct) =>
@@ -101,6 +133,8 @@ public static class ReviewTriggerEndpoints
             var ruleScope = ParseScope(scope, ref key);
             ValidateSettings(ruleScope, request);
             await RequireRuleWriteAsync(ruleScope, key, policy, reads, viewer, settings.Value, access, ct);
+            if (ruleScope == ReviewTriggerScope.User && string.IsNullOrWhiteSpace(request.Reason))
+                await ValidateUserReasonAsync(policy, key, request, ct);
             var rule = await store.WriteRuleAsync(ruleScope, key, request, viewer.Login, time.GetUtcNow(), ct);
             await policy.ReloadAsync(ct);
             return Results.Ok(rule);
@@ -118,7 +152,7 @@ public static class ReviewTriggerEndpoints
         });
 
         group.MapPost("/explain", async (ExplainRequest request, ReviewTriggerSnapshot policy,
-            CodeHostRouter router, CancellationToken ct) =>
+            CodeHostRouter router, IReviewTriggerStore store, CancellationToken ct) =>
         {
             RequireRepositoryName(request.Repo);
             if ((request.Pr is null) == (request.Facts is null) || request.Pr <= 0 || (request.Event is { } requestedEvent && !Enum.IsDefined(requestedEvent)))
@@ -146,17 +180,18 @@ public static class ReviewTriggerEndpoints
                 throw new BadRequestException("Facts require an author login, base ref, head SHA and labels.");
 
             var tracked = snapshot.Tracked.GetValueOrDefault((id, request.Pr ?? 0));
-            var rules = policy.Rules(snapshot, repo, id, facts.AuthorLogin);
+            var rules = await policy.RulesAsync(snapshot, repo, id, facts.AuthorLogin, ct);
+            var overrides = request.Pr is { } number ? await store.ActiveOverridesAsync(id, number, ct) : [];
             var enrolled = policy.IsEnrolled(snapshot, id, repo);
             var trigger = request.Event ?? (pullRequest?.State is CodeHostPullRequestState.Closed or CodeHostPullRequestState.Merged
                 ? ReviewTriggerEvent.Closed : ReviewTriggerEvent.Opened);
-            var decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules);
+            var decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
             if (decision.NeedsChangedPaths && binding is not null && pullRequest is not null)
             {
                 var files = await binding.Host.ListChangedFilesAsync(binding.Target with { Repository = pullRequest.Repository },
                     new CodeHostRange(pullRequest.BaseSha, pullRequest.HeadSha), ct);
                 facts = facts with { ChangedPaths = files.SelectMany(f => f.PreviousPath is { } previous ? [f.Path, previous] : new[] { f.Path }).ToArray() };
-                decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules);
+                decision = ReviewTriggerResolver.Decide(enrolled, tracked, facts, trigger, rules, overrides: overrides);
             }
             return Results.Ok(decision);
         });
@@ -171,10 +206,14 @@ public static class ReviewTriggerEndpoints
     private static ReviewTriggerScope ParseScope(string scope, ref string key)
     {
         if (!Enum.TryParse<ReviewTriggerScope>(scope, true, out var parsed) || !Enum.IsDefined(parsed)
-            || !parsed.ToString().Equals(scope, StringComparison.OrdinalIgnoreCase) || parsed == ReviewTriggerScope.Team
+            || !parsed.ToString().Equals(scope, StringComparison.OrdinalIgnoreCase)
             || string.IsNullOrWhiteSpace(key))
-            throw new BadRequestException("Scope must be instance, org, repo or user, with a key.");
-        key = parsed == ReviewTriggerScope.Repo ? Uri.UnescapeDataString(key) : key.Trim().ToLowerInvariant();
+            throw new BadRequestException("Scope must be instance, org, team, repo or user, with a key.");
+        key = Uri.UnescapeDataString(key);
+        if (parsed == ReviewTriggerScope.Team)
+            key = ReviewTriggerSnapshot.NormalizeTeam(key) ?? throw new BadRequestException("Team key must be org/team.");
+        else if (parsed != ReviewTriggerScope.Repo)
+            key = key.Trim().ToLowerInvariant();
         if (parsed == ReviewTriggerScope.Instance && key != "default")
             throw new BadRequestException("The instance rule key is default.");
         return parsed;
@@ -182,7 +221,12 @@ public static class ReviewTriggerEndpoints
 
     private static void ValidateSettings(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
     {
-        if ((settings.Start is { } start && !Enum.IsDefined(start))
+        if ((settings.AppliesTo is not null && (scope != ReviewTriggerScope.Team || settings.AppliesTo != "authors"))
+            || (settings.LockedFields is { Count: > 0 } locks && (scope == ReviewTriggerScope.User
+                || locks.Distinct(StringComparer.Ordinal).Count() != locks.Count
+                || locks.Any(field => !SetFields(scope, settings).Contains(field))))
+            || (settings.Reason is not null && scope != ReviewTriggerScope.User)
+            || (settings.Start is { } start && !Enum.IsDefined(start))
             || (settings.Updates is { } updates && !Enum.IsDefined(updates))
             || (settings.BaseMoved is { } moved && !Enum.IsDefined(moved))
             || settings.UpdateDebounceSeconds < 0
@@ -191,6 +235,45 @@ public static class ReviewTriggerEndpoints
             || (settings.CommandsOnUnenrolledRepos is not null && scope != ReviewTriggerScope.Instance))
             throw new BadRequestException("Invalid review trigger settings. Commands on unenrolled repos is an instance setting.");
     }
+
+    private static IReadOnlyCollection<string> SetFields(ReviewTriggerScope scope, ReviewTriggerRuleSettings settings)
+    {
+        var origin = new ReviewRuleOrigin(scope, "candidate", "database");
+        var outcome = Resolve([new(Guid.Empty, origin, settings)]);
+        return outcome.Provenance.Where(pair => pair.Value == origin).Select(pair => pair.Key).ToArray();
+    }
+
+    private static async Task ValidateUserReasonAsync(ReviewTriggerSnapshot policy, string login,
+        ReviewTriggerRuleSettings settings, CancellationToken ct)
+    {
+        var current = await policy.GetAsync(ct);
+        var candidate = new ReviewTriggerRule(Guid.Empty, new(ReviewTriggerScope.User, login, "candidate"), settings);
+        Check(policy.Rules(current, new ReviewPollingRepo(), "", ""));
+        foreach (var repo in policy.Repositories(current))
+        {
+            var rules = await policy.RulesAsync(current, new() { Host = repo.Host, Repo = repo.FullName }, repo.RepositoryId, login, ct);
+            Check(rules);
+        }
+        foreach (var rule in current.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Org))
+            Check([rule]);
+        foreach (var rule in current.Rules.Where(rule => rule.Origin.Scope == ReviewTriggerScope.Team
+                     && rule.Settings.AppliesTo == "authors" && rule.Settings.LockedFields is { Count: > 0 }))
+        {
+            if (await policy.IsTeamMemberAsync(new() { Repo = rule.Origin.Key }, rule.Origin.Key, login, ct))
+                Check([rule]);
+        }
+
+        void Check(IEnumerable<ReviewTriggerRule> rules)
+        {
+            var outcome = Resolve(rules.Where(rule => rule.Origin.Scope != ReviewTriggerScope.User).Append(candidate));
+            if (outcome.Blocked?.FirstOrDefault(field => field.Attempt == candidate.Origin) is { } blocked)
+                throw new BadRequestException($"A reason is required to override {blocked.Field}, locked by "
+                    + $"{blocked.Lock.Scope} {blocked.Lock.Key}.");
+        }
+    }
+
+    private static ReviewTriggerOutcome Resolve(IEnumerable<ReviewTriggerRule> rules) =>
+        ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""), ReviewTriggerEvent.Other, rules);
 
     private static bool IsOperator(ReviewReadScope reads, ReviewViewer viewer) =>
         reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer)
@@ -201,7 +284,10 @@ public static class ReviewTriggerEndpoints
     {
         if (scope == ReviewTriggerScope.User && key.Equals(viewer.Login, StringComparison.OrdinalIgnoreCase))
             return;
-        if (scope is ReviewTriggerScope.Instance or ReviewTriggerScope.Org && IsOperator(reads, viewer))
+        if (scope is ReviewTriggerScope.Instance or ReviewTriggerScope.Org or ReviewTriggerScope.Team && IsOperator(reads, viewer))
+            return;
+        if (scope == ReviewTriggerScope.Team && viewer.ByoaKeyId is null
+            && await policy.IsTeamMemberAsync(new() { Repo = key }, key, viewer.Login, ct))
             return;
         if (scope == ReviewTriggerScope.Repo)
         {
@@ -209,23 +295,31 @@ public static class ReviewTriggerEndpoints
             await policy.DiscoverConfiguredAsync(ct);
             var repo = policy.Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == key)
                 ?? throw new NotFoundException("Review repository", key);
-            await RequireRepoWriteAsync(repo, reads, viewer, settings, access, ct);
+            await RequireRepoWriteAsync(repo, policy, reads, viewer, settings, access, ct);
             return;
         }
         throw new ForbiddenException("This viewer cannot edit the review trigger rule.");
     }
 
-    private static async Task RequireRepoWriteAsync(ReviewTriggerRepository repo, ReviewReadScope reads, ReviewViewer viewer,
-        ReviewSettings settings, IReviewRepoAccess access, CancellationToken ct)
+    private static async Task RequireRepoWriteAsync(ReviewTriggerRepository repo, ReviewTriggerSnapshot policy, ReviewReadScope reads,
+        ReviewViewer viewer, ReviewSettings settings, IReviewRepoAccess access, CancellationToken ct, bool allowLayerTeam = true)
     {
         if (IsOperator(reads, viewer) || viewer.WritableRepositoryKeys?.Contains(repo.RepositoryId) == true)
             return;
         if (!settings.Auth.IsGitHub && viewer.ByoaKeyId is null && repo.Host == ReviewHost.GitHub
             && ReviewAuthSettings.Rank(await access.GetLoginPermissionAsync(repo.FullName, repo.RepositoryId, viewer.Login, ct)) >= ReviewAuthSettings.Rank("write"))
             return;
-        throw new ForbiddenException("Repository enrollment and rules require write access.");
+        if (allowLayerTeam && viewer.ByoaKeyId is null)
+        {
+            var target = new ReviewPollingRepo { Host = repo.Host, Repo = repo.FullName };
+            var layer = await policy.LayerTeamAsync(await policy.GetAsync(ct), target, repo.RepositoryId, ct);
+            if (layer.Team is { } team && await policy.IsTeamMemberAsync(target, team, viewer.Login, ct))
+                return;
+        }
+        throw new ForbiddenException("Repository enrollment and rules require write access or layer-team membership.");
     }
 
+    internal sealed record LayerTeamRequest([property: System.Text.Json.Serialization.JsonRequired] string? Team);
     internal sealed record EnrollmentRequest(bool? Enrolled, string? Repo = null);
     internal sealed record ExplainRequest(string Repo, int? Pr = null, ReviewTriggerFacts? Facts = null,
         ReviewTriggerEvent? Event = null);

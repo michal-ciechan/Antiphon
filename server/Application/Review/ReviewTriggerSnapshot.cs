@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-public sealed class ReviewTriggerSnapshot(
+public sealed partial class ReviewTriggerSnapshot(
     IServiceScopeFactory scopes, IOptions<ReviewPollingSettings> polling, IOptions<ReviewTriggerRuleSettings> defaults,
     TimeProvider time, ILogger<ReviewTriggerSnapshot> logger) : BackgroundService
 {
@@ -159,6 +159,7 @@ public sealed class ReviewTriggerSnapshot(
     public IReadOnlyList<ReviewTriggerRule> Rules(Snapshot snapshot, ReviewPollingRepo repo, string repositoryId, string author)
     {
         var owner = Owner(repo.Repo);
+        var layerTeam = EffectiveLayerTeam(snapshot, repositoryId).Team;
         var rules = new List<ReviewTriggerRule>
         {
             new(Guid.Empty, new(ReviewTriggerScope.Instance, "default", "configuration"), defaults.Value),
@@ -169,11 +170,13 @@ public sealed class ReviewTriggerSnapshot(
         {
             ReviewTriggerScope.Instance => true,
             ReviewTriggerScope.Org => r.Origin.Key.Equals(owner, StringComparison.OrdinalIgnoreCase),
+            ReviewTriggerScope.Team => r.Origin.Key == layerTeam,
             ReviewTriggerScope.Repo => r.Origin.Key == repositoryId,
             ReviewTriggerScope.User => r.Origin.Key.Equals(author, StringComparison.OrdinalIgnoreCase),
             _ => false,
         }).Select(r => r.Origin.Scope == ReviewTriggerScope.Repo
-            ? r with { Origin = r.Origin with { DisplayName = repo.Repo } } : r));
+            ? r with { Origin = r.Origin with { DisplayName = repo.Repo } }
+            : r.Origin.Scope == ReviewTriggerScope.Team ? r with { IsLayerTeam = true } : r));
         return rules;
     }
 
@@ -184,7 +187,7 @@ public sealed class ReviewTriggerSnapshot(
     {
         var repository = scope == ReviewTriggerScope.Repo ? Repositories(snapshot).FirstOrDefault(r => r.RepositoryId == key) : null;
         var repo = repository is null
-            ? new ReviewPollingRepo { Repo = scope == ReviewTriggerScope.Org ? key + "/" : "" }
+            ? new ReviewPollingRepo { Repo = scope is ReviewTriggerScope.Org or ReviewTriggerScope.Team ? Owner(key) + "/" : "" }
             : new ReviewPollingRepo { Host = repository.Host, Repo = repository.FullName };
         return ResolveSettings(Rules(snapshot, repo, repository?.RepositoryId ?? "", "")
             .Where(r => r.Origin.Scope < scope || (r.Origin.Scope == scope && r.Origin.Source == "configuration"
@@ -236,7 +239,7 @@ public sealed class ReviewTriggerSnapshot(
 
     private static ReviewTriggerRepository WithConfigurationEnrollment(ReviewTriggerRepository? seen, ReviewPollingRepo repo, string id) =>
         new(repo.Host, id, repo.Repo.Trim(), Owner(repo.Repo), true, LastEventAt: seen?.LastEventAt,
-            PrEvents7d: seen?.PrEvents7d ?? 0, Source: "configuration");
+            PrEvents7d: seen?.PrEvents7d ?? 0, Source: "configuration", LayerTeam: seen?.LayerTeam);
 
     internal static ReviewTriggerRule ConfigRule(ReviewPollingRepo repo, string id) =>
         new(Guid.Empty, new(ReviewTriggerScope.Repo, id, "configuration", DisplayName: repo.Repo), new()
@@ -261,6 +264,9 @@ public sealed class ReviewTriggerSnapshot(
                 await ReloadAsync(stoppingToken);
                 await DiscoverConfiguredAsync(stoppingToken);
                 var now = time.GetUtcNow();
+                var current = await GetAsync(stoppingToken);
+                foreach (var repo in Repositories(current).Where(r => r.Enrolled))
+                    await LayerTeamAsync(current, new() { Host = repo.Host, Repo = repo.FullName }, repo.RepositoryId, stoppingToken);
                 if (now - _prunedAt >= TimeSpan.FromHours(1))
                 {
                     await using var scope = scopes.CreateAsyncScope();

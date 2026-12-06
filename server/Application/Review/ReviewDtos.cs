@@ -52,6 +52,7 @@ public class ReviewRunSummaryDto
 {
     public string? BehindHeadSha { get; init; }
     public DateTime? BehindSince { get; init; }
+    public string? TriggerPolicyReason { get; init; }
 
     public required Guid Id { get; init; }
     public required ReviewSubjectDto Subject { get; init; }

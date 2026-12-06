@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-public sealed class ReviewTriggerStore(AppDbContext db,
+public sealed partial class ReviewTriggerStore(AppDbContext db,
     Microsoft.Extensions.Options.IOptions<ReviewKafkaEventSettings> kafka) : IReviewTriggerStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -19,11 +19,20 @@ public sealed class ReviewTriggerStore(AppDbContext db,
 
     public async Task<IReadOnlyList<ReviewTriggerRepository>> RepositoriesAsync(CancellationToken ct) =>
         await db.Set<RepositoryRow>().AsNoTracking().Select(r => new ReviewTriggerRepository(r.Host, r.RepositoryId, r.FullName,
-            r.Owner, r.Enrolled, r.EnrolledBy, r.EnrolledAt, r.LayerTeam, r.LastEventAt, r.PrEvents7d, "database")).ToListAsync(ct);
+            r.Owner, r.Enrolled, r.EnrolledBy, r.EnrolledAt, r.LayerTeam, r.LastEventAt, r.PrEvents7d, "database", r.LayerTeam == null ? null : "explicit")).ToListAsync(ct);
 
     public async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(CancellationToken ct) =>
         (await db.Set<RuleRow>().AsNoTracking().Where(r => !r.Deleted).ToListAsync(ct))
-        .Select(r => Materialize(r, r.Settings, r.Revision, r.UpdatedBy, r.UpdatedAt, r.Deleted)).ToArray();
+        .Select(r =>
+        {
+            var rule = Materialize(r, r.Settings, r.Revision, r.UpdatedBy, r.UpdatedAt, r.Deleted);
+            var locked = JsonSerializer.Deserialize<string[]>(r.LockedFields, Json);
+            return rule with { Settings = rule.Settings with
+            {
+                LockedFields = locked is { Length: > 0 } ? locked : rule.Settings.LockedFields,
+                Reason = r.Reason ?? rule.Settings.Reason,
+            } };
+        }).ToArray();
 
     public async Task<IReadOnlyList<ReviewTrackedPr>> TrackedAsync(DateTimeOffset floor, CancellationToken ct)
     {
@@ -71,6 +80,8 @@ public sealed class ReviewTriggerStore(AppDbContext db,
             db.Add(rule);
         }
         rule.Settings = JsonSerializer.Serialize(settings ?? new ReviewTriggerRuleSettings(), Json);
+        rule.LockedFields = JsonSerializer.Serialize(settings?.LockedFields ?? [], Json);
+        rule.Reason = settings?.Reason;
         rule.Revision++;
         rule.Deleted = settings is null;
         rule.UpdatedBy = actor;
@@ -82,6 +93,10 @@ public sealed class ReviewTriggerStore(AppDbContext db,
         });
         var result = Materialize(rule, rule.Settings, rule.Revision, actor, now, rule.Deleted);
         Enqueue("review.settings.changed", JsonSerializer.SerializeToElement(result, Json), scope == ReviewTriggerScope.Repo ? "repo:" + key : "review:instance");
+        if (scope == ReviewTriggerScope.User)
+            await db.Set<OverrideRow>().Where(row => row.UserLogin == key && row.RemovedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.RemovedAt, now)
+                    .SetProperty(row => row.RemovedBy, actor), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return result;
@@ -106,12 +121,22 @@ public sealed class ReviewTriggerStore(AppDbContext db,
         int? pr, Guid? runId, int limit, CancellationToken ct)
     {
         var decisions = db.Set<DecisionRow>().AsNoTracking();
+        var audit = db.Set<AuditDecisionRow>().AsNoTracking();
         if (scope.RepositoryKeys is { } grants)
+        {
             decisions = decisions.Where(d => grants.Contains(d.RepositoryId));
+            audit = audit.Where(d => grants.Contains(d.RepositoryId));
+        }
         if (repositoryId is not null)
+        {
             decisions = decisions.Where(d => d.RepositoryId == repositoryId);
+            audit = audit.Where(d => d.RepositoryId == repositoryId);
+        }
         if (pr is not null)
+        {
             decisions = decisions.Where(d => d.Pr == pr);
+            audit = audit.Where(d => d.Pr == pr);
+        }
         if (runId is { } id)
         {
             var run = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == id && !r.DryRun)
@@ -121,32 +146,49 @@ public sealed class ReviewTriggerStore(AppDbContext db,
                     Trigger = r.Iterations.OrderBy(i => i.Iteration).Select(i => i.Trigger).FirstOrDefault(),
                     Head = r.Iterations.OrderBy(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault() ?? r.Subject.HeadSha,
                 }).SingleOrDefaultAsync(ct);
-            if (run?.GitHubRepositoryKey is not { } key || run.GitHubPrNumber is not { } number || run.Trigger is "manual")
+            if (run?.GitHubRepositoryKey is not { } key || run.GitHubPrNumber is not { } number)
                 return [];
             var started = new DateTimeOffset(run.StartedAt, TimeSpan.Zero);
             decisions = decisions.Where(d => d.CreatedAt >= started && d.RepositoryId == key && d.Pr == number && d.HeadSha == run.Head
-                && d.Result == nameof(ReviewTriggerResult.StartRun));
+                && d.Result == nameof(ReviewTriggerResult.StartRun) && run.Trigger != "manual");
+            audit = audit.Where(d => d.CreatedAt >= started && d.RepositoryId == key && d.Pr == number);
         }
-        return await decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit)
-            .Select(d => new ReviewTriggerDecisionSummary(d.Id, d.CreatedAt, d.RepositoryId, d.Repo, d.Pr, d.HeadSha,
+        var rows = await decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToListAsync(ct);
+        var auditRows = await audit.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToListAsync(ct);
+        return rows.Select(d => new ReviewTriggerDecisionSummary(d.Id, d.CreatedAt, d.RepositoryId, d.Repo, d.Pr, d.HeadSha,
                 d.Event, d.Result, d.Reason, d.DecidingScope, d.DecidingKey, d.DecidingSource, d.DecidingRevision))
-            .ToListAsync(ct);
+            .Concat(auditRows.Select(d => JsonSerializer.Deserialize<ReviewTriggerDecisionSummary>(d.Decision, Json)!))
+            .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Take(limit).ToArray();
     }
 
     public async Task RecordAsync(ReviewTriggerDecision decision, CancellationToken ct)
     {
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var origin = decision.Outcome.DecidingRule;
+        var overrides = await RecordUserOverridesAsync(decision, ct);
         var details = JsonSerializer.Serialize(decision.Outcome.Provenance, Json);
+        var auditKey = overrides.Count == 0 ? "" : string.Join(",", overrides.Select(item =>
+            item.Id.ToString("N") + (item.RemovedAt is null ? "" : "-removed")).Order(StringComparer.Ordinal));
+        if (decision.Event is ReviewTriggerEvent.Skip or ReviewTriggerEvent.Unskip or ReviewTriggerEvent.Pause or ReviewTriggerEvent.Resume)
+            auditKey = decision.Id.ToString("N");
         var result = decision.Outcome.Result.ToString();
-        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var inserted = auditKey.Length == 0
+            ? await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO review_trigger_decision (id, created_at, host, repository_id, repo, pr, head_sha, event, result,
                 reason, deciding_scope, deciding_key, deciding_source, deciding_revision, details)
             VALUES ({decision.Id}, {decision.CreatedAt}, {decision.Host.ToString()}, {decision.RepositoryId}, {decision.Repo},
                 {decision.Pr}, {decision.HeadSha}, {decision.Event.ToString()}, {result}, {decision.Outcome.Reason},
                 {origin?.Scope.ToString()}, {origin?.Key}, {origin?.Source}, {origin?.Revision}, CAST({details} AS jsonb))
             ON CONFLICT (repository_id, pr, head_sha, result) DO NOTHING
-            """, ct);
+            """, ct)
+            : await RecordAuditDecisionAsync(decision, origin, overrides, auditKey, ct);
+        var active = overrides.Where(item => item.RemovedAt is null).ToArray();
+        if (active.Length > 0 || decision.Event is ReviewTriggerEvent.Unskip or ReviewTriggerEvent.Resume)
+            await SetRunPolicyReasonAsync(decision.RepositoryId, decision.Pr, active.Length == 0 ? null :
+                string.Join("\n", active.Select(item => item.Pr is null
+                    ? $"Trigger override by {item.Actor}: {item.Reason}"
+                    : item.Fields.Contains("allowSkipLabel") ? $"Review skipped by {item.Actor}: {item.Reason}"
+                    : $"Review updates paused by {item.Actor}")), ct);
         if (inserted != 0)
         {
             Enqueue("review.trigger.decided", new
@@ -155,6 +197,7 @@ public sealed class ReviewTriggerStore(AppDbContext db,
                 decision.Pr, decision.HeadSha, @event = decision.Event.ToString(), result, decision.Outcome.Reason,
                 decidingRule = origin is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(origin, Json),
                 details = JsonSerializer.SerializeToElement(decision.Outcome.Provenance, Json),
+                overrides, locks = decision.Outcome.Locks, conflicts = decision.Outcome.Conflicts, blocked = decision.Outcome.Blocked,
             }, "repo:" + decision.RepositoryId, decision.Repo, decision.Pr);
             await db.SaveChangesAsync(ct);
         }
@@ -199,9 +242,15 @@ public sealed class ReviewTriggerStore(AppDbContext db,
         await tx.CommitAsync(ct);
     }
 
-    public Task<int> PruneAsync(DateTimeOffset floor, CancellationToken ct) =>
-        db.Set<DecisionRow>().Where(r => db.Set<DecisionRow>().Where(d => d.CreatedAt < floor)
-            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct);
+    public async Task<int> PruneAsync(DateTimeOffset floor, CancellationToken ct)
+    {
+        var ordinary = db.Set<DecisionRow>();
+        var audit = db.Set<AuditDecisionRow>();
+        return await ordinary.Where(r => ordinary.Where(d => d.CreatedAt < floor)
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct)
+            + await audit.Where(r => audit.Where(d => d.CreatedAt < floor)
+                .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(1000).Select(d => d.Id).Contains(r.Id)).ExecuteDeleteAsync(ct);
+    }
 
     private void Enqueue(string type, object data, string key, string? repo = null, int? pr = null)
     {

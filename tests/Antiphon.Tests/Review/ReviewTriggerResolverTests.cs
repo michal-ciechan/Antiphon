@@ -117,6 +117,46 @@ public sealed class ReviewTriggerResolverTests
             .Result.ShouldBe(ReviewTriggerResult.NewRound);
     }
 
+    [Test]
+    public void Layer_team_wins_a_conflict_and_its_lock_blocks_repo_and_plain_skip()
+    {
+        var authors = Rule(ReviewTriggerScope.Team, "acme/authors", new() { AppliesTo = "authors", AllowSkipLabel = true });
+        var layer = Rule(ReviewTriggerScope.Team, "acme/payments",
+            new() { AllowSkipLabel = false, LockedFields = ["allowSkipLabel"] }) with { IsLayerTeam = true };
+        var repo = Rule(ReviewTriggerScope.Repo, "1", new() { AllowSkipLabel = true });
+        var facts = Bob with { Labels = ["antiphon:skip"] };
+        var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, ReviewTriggerEvent.Opened, [layer, repo, authors]);
+        outcome.Result.ShouldBe(ReviewTriggerResult.StartRun);
+        outcome.NeedsSkipReason.ShouldBeTrue();
+        outcome.Conflicts!.ShouldHaveSingleItem().ShouldBe(new("allowSkipLabel", "acme/authors", "acme/payments", "acme/payments"));
+        outcome.Blocked!.ShouldContain(block => block.Lock == layer.Origin && block.Attempt == repo.Origin);
+
+        var item = new ReviewTriggerOverride(Guid.NewGuid(), "1", "acme/widget", 1, null, layer.Origin,
+            ["allowSkipLabel"], "hotfix, reviewed in pairing", "bob", DateTimeOffset.UtcNow);
+        var skipped = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, ReviewTriggerEvent.Opened,
+            [layer, repo, authors], overrides: [item]);
+        skipped.Result.ShouldBe(ReviewTriggerResult.Ignore);
+        skipped.NeedsSkipReason.ShouldBeFalse();
+        skipped.Overrides!.ShouldHaveSingleItem().ShouldBe(item);
+    }
+
+    [Test]
+    public void Broader_lock_blocks_team_but_user_reason_bypasses_it()
+    {
+        var instance = Rule(ReviewTriggerScope.Instance, "default", new() { Updates = ReviewUpdateMode.Auto, LockedFields = ["updates"] });
+        var team = Rule(ReviewTriggerScope.Team, "acme/payments", new() { Updates = ReviewUpdateMode.Off });
+        var user = Rule(ReviewTriggerScope.User, "bob", new() { Updates = ReviewUpdateMode.Command, Reason = "  " });
+        var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Synchronize, [team, user, instance]);
+        outcome.Result.ShouldBe(ReviewTriggerResult.NewRound);
+        outcome.Blocked!.Select(item => item.Attempt).ShouldBe([team.Origin, user.Origin]);
+
+        user = user with { Settings = user.Settings with { Reason = "Updates reviewed outside Antiphon" } };
+        outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Bob, ReviewTriggerEvent.Synchronize, [team, user, instance]);
+        outcome.Result.ShouldBe(ReviewTriggerResult.UpdateRun);
+        outcome.Provenance["updates"].ShouldBe(user.Origin);
+        outcome.Locks!["updates"].ShouldBe(instance.Origin);
+    }
+
     private static ReviewTriggerRule Rule(ReviewTriggerScope scope, string key, ReviewTriggerRuleSettings settings,
         string source = "database") => new(Guid.NewGuid(), new(scope, key, source, 2), settings);
 }

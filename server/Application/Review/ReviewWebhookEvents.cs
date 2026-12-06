@@ -21,6 +21,7 @@ public enum ReviewTriggerKind
 
     /// <summary>A branch moved: refresh the open runs whose base it is.</summary>
     BaseMoved,
+    TeamMembershipChanged,
 }
 
 /// <summary>What an event asks for (GitHub #100). Events are hints: every action re-reads the code host.</summary>
@@ -147,6 +148,18 @@ public static class ReviewWebhookEvents
         if (evt.Redacted)
             return Ignore("redacted event");
         ReviewTriggerAction Unknown(string reason) => Act(ReviewTriggerKind.Unrecognised, number, null, reason, "");
+        if (evt.EventType is "membership" or "team")
+        {
+            if (evt.EventType == "membership" && evt.Action is not ("added" or "removed")
+                || evt.EventType == "team" && evt.Action is not ("edited" or "deleted"))
+                return Ignore("action is not used");
+            var org = Str(p, "organization", "login") ?? Str(p, "team", "organization", "login");
+            var team = Str(p, "team", "slug");
+            if (org is null || team is null)
+                return Unknown("no team");
+            return Act(ReviewTriggerKind.TeamMembershipChanged, null, null, "team membership cache changed",
+                $"{org}/{team}|{Str(p, "member", "login")}|{Str(p, "team", "id")}");
+        }
         if (!IrrelevantActions.TryGetValue(evt.EventType, out var irrelevant))
             return Ignore("event type is not used");
         if (irrelevant.Contains(evt.Action, StringComparer.Ordinal))
@@ -280,6 +293,18 @@ public static class ReviewWebhookEvents
         DateTimeOffset.TryParse(Str(evt.Payload, "comment", "created_at"), out var created);
         return new(id, number, Str(evt.Payload, "comment", "user", "login") ?? "",
             Str(evt.Payload, "comment", "author_association") ?? "", body, created.UtcDateTime);
+    }
+
+    internal static bool TouchesCodeOwners(JsonElement payload)
+    {
+        return (payload.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Array
+                && commits.EnumerateArray().Any(Touches))
+            || (payload.TryGetProperty("head_commit", out var head) && Touches(head));
+
+        static bool Touches(JsonElement commit) => commit.ValueKind == JsonValueKind.Object
+            && new[] { "added", "modified", "removed" }.Any(kind => commit.TryGetProperty(kind, out var paths)
+                && paths.ValueKind == JsonValueKind.Array && paths.EnumerateArray().Any(path =>
+                    path.ValueKind == JsonValueKind.String && ReviewCodeOwners.Locations.Contains(path.GetString())));
     }
 
     internal static string? Str(JsonElement e, params string[] path)

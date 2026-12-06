@@ -30,7 +30,21 @@ public partial class AppDbContext
         decisions.HasIndex(r => new { r.RepositoryId, r.Pr, r.HeadSha, r.Result }).IsUnique();
         decisions.Property(r => r.Details).HasColumnType("jsonb");
 
-        foreach (var entity in new[] { repos.Metadata, rules.Metadata, history.Metadata, decisions.Metadata })
+        var overrides = model.Entity<ReviewTriggerStore.OverrideRow>().ToTable("review_trigger_override");
+        overrides.HasKey(r => r.Id);
+        overrides.HasIndex(r => new { r.RuleScope, r.RuleKey, r.CreatedAt });
+        overrides.HasIndex(r => new { r.RepositoryId, r.Pr, r.RemovedAt });
+        overrides.HasIndex(r => r.UserLogin);
+        overrides.Property(r => r.RuleScope).HasConversion<string>();
+
+        var audit = model.Entity<ReviewTriggerStore.AuditDecisionRow>().ToTable("review_trigger_override_decision");
+        audit.HasKey(r => r.Id);
+        audit.HasIndex(r => new { r.RepositoryId, r.Pr, r.CreatedAt });
+        audit.HasIndex(r => r.CreatedAt);
+        audit.HasIndex(r => new { r.RepositoryId, r.Pr, r.HeadSha, r.Result, r.AuditKey }).IsUnique();
+        audit.Property(r => r.Decision).HasColumnType("jsonb");
+
+        foreach (var entity in new[] { repos.Metadata, rules.Metadata, history.Metadata, decisions.Metadata, overrides.Metadata, audit.Metadata })
             foreach (var property in entity.GetProperties())
                 property.SetColumnName(property.Name == nameof(ReviewTriggerStore.RepositoryRow.PrEvents7d)
                     ? "pr_events_7d" : System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name));

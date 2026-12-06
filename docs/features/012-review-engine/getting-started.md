@@ -338,9 +338,35 @@ How it works:
 `updates: auto`, `updateDebounceSeconds: 120`, and `commandsOnUnenrolledRepos: true`.
 `Review:Polling:Repos` enrolls the configured repositories and supplies their existing filters as
 read-only repo rules. A database enrollment can turn polling off for a configured repository.
-Rules inherit field by field from instance, org, repo and PR author. Database values take
-precedence over configuration values at the same scope. `requireLabel` sets `start: label` and the
-label to require. The default opt-in label is `antiphon:review`.
+Rules inherit field by field from instance, org, team, repo, PR author and PR overrides.
+Database values take precedence over configuration values at the same scope. `requireLabel`
+sets `start: label` and the label to require. The default opt-in label is `antiphon:review`.
+
+The layer team applies to every PR in its repository. Set it explicitly or let the server use the
+team owner from the last `*` line in the active CODEOWNERS file on the default branch. The default
+is cached for a day and refreshed when a default-branch push reports a CODEOWNERS change. A team
+rule with `"appliesTo":"authors"` also applies when the PR author is an active member. Author teams
+apply in slug order, then the layer team applies last. Explain reports conflicting fields and
+which team won. The configured GitHub credential needs permission to read team memberships.
+Membership results expire after six hours and membership or team webhooks invalidate cached results.
+
+Use `"lockedFields":["allowSkipLabel"]` with `"allowSkipLabel":false` on an instance, org, team or
+repository rule to require a reason for a skip. A more specific rule cannot change a locked value
+unless it is the PR author's user rule with a non-empty `reason`. A plain `antiphon:skip` label still
+works when allowed. With the skip label locked off, Antiphon asks for a reason and evaluates the
+PR normally.
+
+The PR author or a trusted commenter can use these commands.
+
+| Command | Effect |
+|---|---|
+| `/antiphon skip <reason>` | Stops new reviews and rounds on this PR. An existing run keeps its current state and shows the skip reason. The command works with or without the skip label. |
+| `/antiphon unskip` | Removes the skip override and re-evaluates the PR under its normal policy. |
+| `/antiphon pause` | Sets automatic updates off for this PR. Pushes still update a tracked run and can mark it behind. |
+| `/antiphon resume` | Removes the per-PR pause and restores the inherited updates setting. |
+
+Antiphon acknowledges these commands in the PR conversation. Overrides record the affected rule
+revision, fields, reason and actor. The rule's override history includes removed overrides.
 
 Use the same review sign-in or header/default viewer as the other review endpoints.
 
@@ -348,18 +374,20 @@ Use the same review sign-in or header/default viewer as the other review endpoin
 |---|---|
 | `GET /api/review-triggers/repos?state=enrolled\|seen` | Lists enrolled or recorded unenrolled repositories. Event-based discovery arrives in Phase 1b. |
 | `PUT /api/review-triggers/repos/{repositoryId}/enrollment` | Sets `{"enrolled":true}` or `{"enrolled":false}`. For a repo absent from the catalogue, include `"repo":"owner/name"`; the server verifies that name against the supplied identity. |
+| `PUT /api/review-triggers/repos/{repositoryId}/layer-team` | Sets `{"team":"org/team"}` or restores the CODEOWNERS default with `{"team":null}`. |
+| `GET /api/review-triggers/rules/{scope}/{key}/overrides` | Lists active and removed overrides in newest-first order. |
 | `GET /api/review-triggers/rules/{scope}/{key}` | Reads the database rule or configuration rule at the requested scope. |
 | `PUT /api/review-triggers/rules/{scope}/{key}` | Replaces the scope's database settings with the supplied fields, for example `{"start":"label","optInLabel":"review-me"}`. |
 | `DELETE /api/review-triggers/rules/{scope}/{key}` | Removes the database settings at this scope and retains the revision history. |
 | `GET /api/review-triggers/rules/{scope}/{key}/revisions` | Lists database revisions with actor and timestamp. |
 | `POST /api/review-triggers/explain` | Evaluates `{"repo":"owner/name","pr":42}` or hypothetical `facts` with author login, draft flag, base ref, labels, head SHA and optional changed paths. Returns the decision, reason, effective values and field provenance. |
 
-Use `default` for the `instance` key, the owner for `org`, the code-host login for `user`, and
-the URL-encoded repository ID returned by the repos endpoint for `repo`. Instance and org writes
-require instance review operator access. Enrollment and repo rules also accept a repository grant
-of write, maintain or admin. Users can write their own rule. Polling uses trigger policy for
-starting reviews and accepting commands. Updates to existing runs continue through their current
-refresh path. Decisions are retained for 30 days.
+Use `default` for the `instance` key, the owner for `org`, the URL-encoded `org/team` for `team`,
+the code-host login for `user`, and the URL-encoded repository ID returned by the repos endpoint
+for `repo`. Instance and org writes require an instance review operator. Team members and instance
+operators can edit team rules. Repository writers, layer-team members and instance operators can
+change enrollment and repo rules. Repository write access or instance review operator access can
+assign the layer team. Users can write their own rule. Decisions are retained for 30 days.
 
 **`Review:Polling`**
 

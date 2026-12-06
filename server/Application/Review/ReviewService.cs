@@ -2535,6 +2535,7 @@ public sealed class ReviewService(
         ModelCache = run.ModelCache,
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
+        TriggerPolicyReason = run.TriggerPolicyReason,
     };
 
     private ReviewRunDetailDto ToDetail(
@@ -2568,6 +2569,7 @@ public sealed class ReviewService(
             ModelCache = summary.ModelCache,
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
+            TriggerPolicyReason = summary.TriggerPolicyReason,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,

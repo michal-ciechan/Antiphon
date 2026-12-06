@@ -161,6 +161,7 @@ public sealed record ReviewTriggerRoute(ReviewPollingRepo Repo, string Repositor
 
 public interface IReviewTriggerActions
 {
+    void MembershipChanged(ReviewWebhookEvent evt) { }
     Task<ReviewTriggerRoute?> RouteAsync(ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct);
     Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct);
     Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct);
@@ -197,6 +198,12 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
 
         try
         {
+            if (action.Kind == ReviewTriggerKind.TeamMembershipChanged && evt is not null)
+            {
+                actions.MembershipChanged(evt);
+                health.Count(action, true);
+                return true;
+            }
             var route = await actions.RouteAsync(action, evt, ct);
             if (route is null && (action.Repo is not null || action.RepositoryId is not null))
             {
@@ -307,8 +314,14 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         return null;
     }
 
-    public Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct) =>
-        poller.ApplyEventAsync(route, action, evt, ct);
+    public void MembershipChanged(ReviewWebhookEvent evt) => snapshot.MembershipChanged(evt);
+
+    public async Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct)
+    {
+        if (action.EventType == "push" && evt is not null)
+            await snapshot.RefreshLayerTeamAsync(route, action, evt, ct);
+        await poller.ApplyEventAsync(route, action, evt, ct);
+    }
 
     public Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct) =>
         poller.PollRepositoryAsync(repo, "fallback", ct);

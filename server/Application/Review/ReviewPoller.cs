@@ -252,8 +252,11 @@ public sealed partial class ReviewPoller(
                     if (pr.State != CodeHostPullRequestState.Open)
                         return;
                     var outcome = ReviewTriggerResolver.Decide(true, closed.State, Facts(pr), ReviewTriggerEvent.Reopened,
-                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct));
+                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct),
+                        overrides: await ActiveOverridesAsync(decisions, repositoryKey, closed.Pr, ct));
                     await RecordDecisionAsync(decisions, repo, repositoryKey, closed.Pr, pr.HeadSha, ReviewTriggerEvent.Reopened, outcome, ct);
+                    if (outcome.Result != ReviewTriggerResult.NewRound)
+                        return;
                     await WithServiceAsync(PollerActor, s => s.RequestRoundAsync(closed.RunId, null, PollerActor, null, ct, pr, reopen: true));
                     tally.Refreshed++;
                 }, ct);
@@ -268,7 +271,10 @@ public sealed partial class ReviewPoller(
                 var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
                 var facts = Facts(pr);
                 const ReviewTriggerEvent trigger = ReviewTriggerEvent.Opened;
-                var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, trigger, rules);
+                var overrides = await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct);
+                var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, trigger, rules, overrides: overrides);
+                if (outcome.NeedsSkipReason)
+                    await RequestSkipReasonAsync(store, work, binding, repositoryKey, pr.Number, pr.HeadSha, outcome, ct);
                 if (outcome.NeedsChangedPaths)
                 {
                     var filter = new ReviewPollingRepo
@@ -278,7 +284,7 @@ public sealed partial class ReviewPoller(
                         PathMatch = outcome.Effective.PathMatch!,
                     };
                     var passes = await PassesPathFilterAsync(binding, filter, repositoryState, pr, ct);
-                    outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, trigger, rules, passes);
+                    outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.None, facts, trigger, rules, passes, overrides);
                     if (!passes)
                         tally.PathSkipped++;
                 }
@@ -312,6 +318,18 @@ public sealed partial class ReviewPoller(
         // yet (live, 2026-11-23: the bot's base-only rebase was refreshed as a push and started a
         // new round). The next pass sees the settled run.
         var current = await store.LatestRunsAsync(repo.Host, repositoryKey, ct);
+        foreach (var listed in open.Values.Where(pr => current.ContainsKey(pr.Number)
+                     && pr.Labels.Contains(ReviewPollingRepo.DefaultSkipLabel, StringComparer.OrdinalIgnoreCase)))
+        {
+            await ActAsync(tally, $"#{listed.Number} skip label", async () =>
+            {
+                var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Facts(listed), ReviewTriggerEvent.Other,
+                    await RulesAsync(repo, repositoryKey, listed.AuthorLogin, ct),
+                    overrides: await ActiveOverridesAsync(decisions, repositoryKey, listed.Number, ct));
+                if (outcome.NeedsSkipReason)
+                    await RequestSkipReasonAsync(store, work, binding, repositoryKey, listed.Number, listed.HeadSha, outcome, ct);
+            }, ct);
+        }
         foreach (var run in current.Values.Where(r => r.Walked
                      && r.Status is not (ReviewRunStatus.Closed or ReviewRunStatus.Merged or ReviewRunStatus.Queued or ReviewRunStatus.Running)))
         {
@@ -344,7 +362,8 @@ public sealed partial class ReviewPoller(
                     var pr = await ReadPrAsync(binding, repositoryKey, run.PrNumber, ct);
                     var evt = pr.State == CodeHostPullRequestState.Open ? ReviewTriggerEvent.Synchronize : ReviewTriggerEvent.Closed;
                     var outcome = ReviewTriggerResolver.Decide(true, ReviewTrackedState.Open, Facts(pr), evt,
-                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct));
+                        await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct),
+                        overrides: await ActiveOverridesAsync(decisions, repositoryKey, run.PrNumber, ct));
                     await RecordDecisionAsync(decisions, repo, repositoryKey, run.PrNumber, pr.HeadSha, evt, outcome, ct);
                     await ApplyTrackedAsync(s, run.Id, run.PrNumber, pr, evt, outcome, tally, fromEvent: false, ct);
                     return true;
@@ -374,7 +393,7 @@ public sealed partial class ReviewPoller(
             if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
                 continue;
             var marker = ReviewCommand.Marker(comment.Id);
-            if (!TrustedAssociations.Contains(comment.AuthorAssociation))
+            if (!command.IsPolicyCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
             {
                 logger.LogInformation("Ignored {Verb} on {Repo}#{Pr} from {Login} ({Association}).", command.Verb, name, comment.PrNumber,
                     comment.AuthorLogin, comment.AuthorAssociation);
@@ -414,7 +433,11 @@ public sealed partial class ReviewPoller(
         CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally, CancellationToken ct,
         bool enrolled = true, CodeHostPullRequest? fresh = null)
     {
-        var headSha = open.GetValueOrDefault(comment.PrNumber)?.HeadSha;
+        var subject = open.GetValueOrDefault(comment.PrNumber);
+        if (command.IsPolicyCommand && !TrustedAssociations.Contains(comment.AuthorAssociation)
+            && !string.Equals(subject?.AuthorLogin, comment.AuthorLogin, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var headSha = subject?.HeadSha;
         var target = binding.Target with { PrNumber = comment.PrNumber, HeadRef = headSha };
         var conversation = binding.Host.Capabilities.CanPostConversation;
         // One transaction holds the claim, the review write (ActOnCommandAsync joins it) and the reply
@@ -435,7 +458,7 @@ public sealed partial class ReviewPoller(
                 return false;
             }
 
-            var (text, queuedRun) = await ActOnCommandAsync(store, decisions, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
+            var (text, queuedRun) = await ActOnCommandAsync(store, decisions, binding, repo, name, repositoryKey, open, comment, command, marker, tally, ct, enrolled, fresh);
             reply = conversation ? $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}" : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
@@ -529,7 +552,7 @@ public sealed partial class ReviewPoller(
     /// Starts a run or asks for a round inside the claim transaction, returning the queued run. A
     /// finished, gated or busy run returns a refusal and no run.
     /// </summary>
-    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, ReviewPollingRepo repo, string name, string repositoryKey,
+    private async Task<(string Reply, Guid? QueuedRun)> ActOnCommandAsync(IReviewPollingStore store, IReviewTriggerStore? decisions, CodeHostBinding binding, ReviewPollingRepo repo, string name, string repositoryKey,
         IReadOnlyDictionary<int, CodeHostOpenPullRequest> open, CodeHostConversationComment comment, ReviewCommand command, string marker, Tally tally,
         CancellationToken ct, bool enrolled, CodeHostPullRequest? fresh)
     {
@@ -545,10 +568,14 @@ public sealed partial class ReviewPoller(
             ReviewRunStatus.Closed => ReviewTrackedState.None,
             _ => ReviewTrackedState.Open,
         };
+        if (command.IsPolicyCommand)
+            return decisions is null ? ("PR trigger overrides are unavailable.", null)
+                : await ChangePrPolicyAsync(store, decisions, binding, repo, repositoryKey, pr, tracked, latest?.Id,
+                    comment, command, enrolled, fresh, ct);
         var trigger = command.Verb == ReviewCommand.Recheck ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
         var outcome = ReviewTriggerResolver.Decide(enrolled, tracked, Facts(pr),
-            trigger, rules);
+            trigger, rules, overrides: await ActiveOverridesAsync(decisions, repositoryKey, pr.Number, ct));
         if (outcome.Result is ReviewTriggerResult.Refuse or ReviewTriggerResult.Ignore)
         {
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
@@ -579,7 +606,7 @@ public sealed partial class ReviewPoller(
     }
 
     private async Task<IReadOnlyList<ReviewTriggerRule>> RulesAsync(ReviewPollingRepo repo, string id, string author, CancellationToken ct) =>
-        policy is null ? [ReviewTriggerSnapshot.ConfigRule(repo, id)] : policy.Rules(await policy.GetAsync(ct), repo, id, author);
+        policy is null ? [ReviewTriggerSnapshot.ConfigRule(repo, id)] : await policy.RulesAsync(await policy.GetAsync(ct), repo, id, author, ct);
 
     private static ReviewTriggerFacts Facts(CodeHostOpenPullRequest pr) =>
         new(pr.AuthorLogin, pr.IsDraft, pr.BaseRef, pr.Labels, pr.HeadSha, AuthorAssociation: pr.AuthorAssociation);
@@ -861,6 +888,12 @@ public sealed record ReviewCommand(string Verb, string? Steer)
 {
     public const string Review = "review";
     public const string Recheck = "recheck";
+    public const string Skip = "skip";
+    public const string Unskip = "unskip";
+    public const string Pause = "pause";
+    public const string Resume = "resume";
+
+    public bool IsPolicyCommand => Verb is Skip or Unskip or Pause or Resume;
 
     private const string AnswerPrefix = "<!-- antiphon:comment:";
 
@@ -882,7 +915,8 @@ public sealed record ReviewCommand(string Verb, string? Steer)
             steer = steer[..ReviewService.MaxSteerPromptLength];
         return verb switch
         {
-            Review => new ReviewCommand(Review, steer.Length == 0 ? null : steer),
+            Review or Skip => new ReviewCommand(verb, steer.Length == 0 ? null : steer),
+            Unskip or Pause or Resume => new ReviewCommand(verb, null),
             Recheck => new ReviewCommand(Recheck, null),
             _ => null,
         };

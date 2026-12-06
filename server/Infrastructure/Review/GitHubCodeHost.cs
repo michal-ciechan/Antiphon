@@ -49,7 +49,7 @@ public sealed class GitHubCodeHost(
     public CodeHostCapabilities Capabilities { get; } = new(
         SupportsCheckRuns: false, CanResolveThreads: true, ApprovalCountsForMerge: true, SupportsAutoMerge: true,
         CanPostReviews: true, CanReplyToThreads: true, SupportsCommitStatuses: true, CanApprove: true, CanUpdateBranch: true,
-        CanReadFiles: true, CanListPullRequests: true, CanPostConversation: true, CanMerge: true);
+        CanReadFiles: true, CanListPullRequests: true, CanPostConversation: true, CanMerge: true, CanReadTeamMembership: true);
 
     /// <summary>A polling listing reads at most this many pages (1,000 open PRs or comments).</summary>
     public const int MaxListingPages = 10;
@@ -162,6 +162,21 @@ public sealed class GitHubCodeHost(
                 }
             default:
                 return null;
+        }
+    }
+
+    public async Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct)
+    {
+        var path = $"orgs/{Uri.EscapeDataString(organization)}/teams/{Uri.EscapeDataString(team)}/memberships/{Uri.EscapeDataString(login)}";
+        try
+        {
+            using var result = Parse(await GetAsync(target, path, JsonMediaType, ct, issuer: ApiRoot(Host(target)),
+                requireExactEndpoint: true, organization: organization), "team membership");
+            return Text(result.RootElement, "state") == "active";
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
+        {
+            return false;
         }
     }
 
@@ -1080,7 +1095,7 @@ public sealed class GitHubCodeHost(
 
     /// <summary>One conditional GET. A 304 returns the cached body; any other non-2xx throws <see cref="CodeHostException"/>.</summary>
     private async Task<string> GetAsync(CodeHostTarget target, string path, string accept, CancellationToken ct,
-        Uri? issuer = null, bool requireExactEndpoint = false)
+        Uri? issuer = null, bool requireExactEndpoint = false, string? organization = null)
     {
         var host = Host(target);
         issuer ??= target.Repository?.Issuer;
@@ -1093,7 +1108,7 @@ public sealed class GitHubCodeHost(
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
-        await AuthorizeAsync(request, target, host, ct);
+        await AuthorizeAsync(request, target, host, ct, organization);
         if (cached is not null)
             request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
 
@@ -1194,11 +1209,14 @@ public sealed class GitHubCodeHost(
     }
 
     /// <summary>The bearer: an installation token when the host signs in as a GitHub App, else its PAT.</summary>
-    private async Task AuthorizeAsync(HttpRequestMessage request, CodeHostTarget target, ReviewCodeHost host, CancellationToken ct)
+    private async Task AuthorizeAsync(HttpRequestMessage request, CodeHostTarget target, ReviewCodeHost host, CancellationToken ct,
+        string? organization = null)
     {
-        var token = host.App is { IsConfigured: true }
-            ? await _appTokens.GetTokenAsync(http, target.HostId, host, ApiRoot(host), target.Repo, ct)
-            : host.Token;
+        var token = host.Token;
+        if (host.App is { IsConfigured: true })
+            token = organization is null
+                ? await _appTokens.GetTokenAsync(http, target.HostId, host, ApiRoot(host), target.Repo, ct)
+                : await _appTokens.GetOrganizationTokenAsync(http, target.HostId, host, ApiRoot(host), organization, ct);
         if (!string.IsNullOrEmpty(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }

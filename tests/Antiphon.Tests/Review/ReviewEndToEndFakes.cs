@@ -47,6 +47,11 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Func<CodeHostTarget, CodeHostRepositoryIdentity?>? RepositoryIdentity { get; set; }
     public Func<CodeHostTarget, int, bool>? ContainsPullRequest { get; set; }
+    public Func<string, string, string, bool>? TeamMembership { get; set; }
+    public Func<CodeHostTarget, string, CodeHostBranchState>? RepositoryBranch { get; set; }
+
+    public Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
+        Task.FromResult(TeamMembership?.Invoke(organization, team, login) == true);
 
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(RepositoryIdentity?.Invoke(target));
@@ -193,6 +198,8 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public Task<CodeHostBranchState> GetBranchStateAsync(CodeHostTarget target, string baseRef, string headSha, CancellationToken ct)
     {
+        if (target.PrNumber is null && RepositoryBranch is { } branch)
+            return Task.FromResult(branch(target, baseRef));
         var pr = Of(target);
         lock (pr)
             return Task.FromResult(new CodeHostBranchState(pr.BaseTip, pr.MergeBase, pr.BaseTip == pr.MergeBase ? 0 : 1, 1));
