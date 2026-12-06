@@ -1,8 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -14,6 +11,7 @@ namespace Antiphon.Server.Infrastructure.GitHub;
 /// Background service that polls GitHub PRs for comments, review feedback,
 /// and build status (FR61, FR62). Feeds PR feedback to the AI agent via
 /// WorkflowEngine re-execution. Polling interval from GitSettings.
+/// CARD-1729 Phase 9: each poll reads through its own scope's <see cref="IGitHubMonitorStore"/>.
 /// </summary>
 public class GitHubMonitorService : BackgroundService
 {
@@ -71,19 +69,15 @@ public class GitHubMonitorService : BackgroundService
         _logger.LogInformation("GitHubMonitorService stopped");
     }
 
-    private async Task PollAllActivePullRequestsAsync(CancellationToken ct)
+    internal async Task PollAllActivePullRequestsAsync(CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IGitHubMonitorStore>();
         var gitHubService = scope.ServiceProvider.GetRequiredService<IGitHubService>();
         var eventBus = scope.ServiceProvider.GetRequiredService<IEventBus>();
 
         // Find workflows that are active (Running or GateWaiting) and belong to projects with GitHub enabled
-        var activeWorkflows = await db.Workflows
-            .Include(w => w.Project)
-            .Where(w => w.Project.GitHubIntegrationEnabled
-                && (w.Status == WorkflowStatus.Running || w.Status == WorkflowStatus.GateWaiting))
-            .ToListAsync(ct);
+        var activeWorkflows = await store.ListActiveWorkflowsAsync(ct);
 
         foreach (var workflow in activeWorkflows)
         {
@@ -96,14 +90,14 @@ public class GitHubMonitorService : BackgroundService
             // Check for PRs associated with this workflow's branches
             // Convention: PRs are created from stage branches or workflow master
             await MonitorWorkflowPullRequestsAsync(
-                gitHubService, eventBus, db, workflow.Id, owner, repo, ct);
+                gitHubService, eventBus, store, workflow.Id, owner, repo, ct);
         }
     }
 
     private async Task MonitorWorkflowPullRequestsAsync(
         IGitHubService gitHubService,
         IEventBus eventBus,
-        AppDbContext db,
+        IGitHubMonitorStore store,
         Guid workflowId,
         string owner,
         string repo,
@@ -111,11 +105,7 @@ public class GitHubMonitorService : BackgroundService
     {
         // Look for stage executions with associated PR numbers (stored as git tags with PR info)
         // For now, we monitor known PRs by checking recent stage executions
-        var recentExecutions = await db.StageExecutions
-            .Where(se => se.WorkflowId == workflowId && se.Status == StageStatus.Completed)
-            .OrderByDescending(se => se.CompletedAt)
-            .Take(5)
-            .ToListAsync(ct);
+        var recentExecutions = await store.ListRecentCompletedExecutionsAsync(workflowId, ct);
 
         foreach (var execution in recentExecutions)
         {
