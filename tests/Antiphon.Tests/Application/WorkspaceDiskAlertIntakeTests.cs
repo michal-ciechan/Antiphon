@@ -10,14 +10,17 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Supervision;
+using Antiphon.Server.Migrations;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -257,6 +260,19 @@ public sealed class WorkspaceDiskAlertIntakeTests
         var cutoff = world.Time.GetUtcNow().UtcDateTime.AddDays(-30);
         await using (var db = world.OpenDb())
         {
+            var down = new AddWorkspaceDiskAlertStates().DownOperations;
+            var guard = down[0].ShouldBeOfType<SqlOperation>();
+            down[1].ShouldBeOfType<DropTableOperation>().Name.ShouldBe("WorkspaceDiskAlertStates");
+            await using (var transaction = await db.Database.BeginTransactionAsync(world.Ct))
+            {
+                var refused = await Should.ThrowAsync<PostgresException>(
+                    () => db.Database.ExecuteSqlRawAsync(guard.Sql, world.Ct));
+                refused.SqlState.ShouldBe("55000");
+                await transaction.RollbackAsync(world.Ct);
+            }
+            (await db.WorkspaceDiskAlertStates.SingleAsync(state => state.PendingAlertId == first.Id, world.Ct))
+                .PendingAlertId.ShouldBe(first.Id);
+
             (await AlertDigestFlushHostedService.PruneExpiredAsync(db, cutoff, world.Ct)).ShouldBe(1);
             (await db.Alerts.SingleAsync(world.Ct)).Id.ShouldBe(first.Id);
             // Model the old server's retention during a rollback.
