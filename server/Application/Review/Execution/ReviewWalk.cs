@@ -9,6 +9,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Logging;
@@ -120,8 +121,6 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
 public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IReadOnlyList<CodeHostChangedFile> Files, string Description,
     string? Note);
 
-internal sealed record CodexReviewCharge(decimal CostUsd, string? Answer);
-
 /// <summary>
 /// One run's walk: its tracked rows, the iteration being walked, and per-walk caches (the delta
 /// scope, the diffs, the check catalogue). Node steps read and write through it.
@@ -164,57 +163,94 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
 
-    internal async Task<bool> SaveReviewerIfCurrentAsync(ReviewNodeExecution child, ReviewerOutput? pendingCliAttempt,
-        CancellationToken ct, CodexReviewCharge? codexCharge = null)
+    internal ReviewNodeExecution CopyReviewer(ReviewNodeExecution child) =>
+        (ReviewNodeExecution)Db.Entry(child).CurrentValues.ToObject();
+
+    internal async Task<bool> SaveReviewerIfCurrentAsync(ReviewNodeExecution child, ReviewNodeExecution update,
+        ReviewerOutput? expected, decimal codexCharge, CancellationToken ct)
     {
-        await using var transaction = await Db.Database.BeginTransactionAsync(ct);
-        await LockIterationWriteAsync(Db, Run.Id, ct);
-        var current = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id
+        // A shutdown release saves the walk's tracker. Stage the receipt in a separate context
+        // and mirror its committed values only after both the child and run delta are durable.
+        var options = (DbContextOptions<AppDbContext>)Db.GetService<IDbContextOptions>();
+        await using var ledger = new AppDbContext(options);
+        await using var transaction = await ledger.Database.BeginTransactionAsync(ct);
+        await LockIterationWriteAsync(ledger, Run.Id, ct);
+        var current = await ledger.ReviewRuns.AsTracking().SingleOrDefaultAsync(row => row.Id == Run.Id
             && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
-            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration)
-            .Select(row => new { row.CostUsd }).SingleOrDefaultAsync(ct);
+            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
+        var tracked = Db.Entry(child);
         if (current is null)
+            return Reject();
+
+        if (tracked.State == EntityState.Added)
         {
-            if (pendingCliAttempt is not null)
-                await Db.Entry(child).ReloadAsync(ct);
-            return false;
+            if (await ledger.ReviewNodeExecutions.AnyAsync(row => row.RunId == child.RunId && row.Iteration == child.Iteration
+                && row.NodeId == child.NodeId && row.ItemKey == child.ItemKey, ct))
+                return Reject();
+            ledger.ReviewNodeExecutions.Add(update);
         }
-        if (pendingCliAttempt is not null)
+        else
         {
-            var stored = await Db.ReviewNodeExecutions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == child.Id, ct);
+            // Lock the attempt row through the identity check and its replacement.
+            var rows = await ledger.ReviewNodeExecutions.FromSqlInterpolated(
+                $"SELECT * FROM \"ReviewNodeExecutions\" WHERE \"Id\" = {child.Id} FOR NO KEY UPDATE").AsTracking().ToListAsync(ct);
+            var stored = rows.SingleOrDefault();
             var pending = Output<ReviewerOutput>(stored);
-            if (stored?.Status is not (ReviewNodeStatus.Waiting or ReviewNodeStatus.Running)
-                || pending?.Handle != pendingCliAttempt.Handle || pending?.Attempts != pendingCliAttempt.Attempts)
-            {
-                // A later save by the executor must not flush the refused receipt.
-                await Db.Entry(child).ReloadAsync(ct);
-                return false;
-            }
+            if (stored?.Status is not (ReviewNodeStatus.Pending or ReviewNodeStatus.Waiting or ReviewNodeStatus.Running)
+                || pending?.Handle != expected?.Handle || pending?.Attempts != expected?.Attempts
+                || pending?.RetryReserved != expected?.RetryReserved)
+                return Reject();
+
+            ledger.Entry(stored).CurrentValues.SetValues(update);
+            update = stored;
         }
 
-        if (codexCharge is not null)
+        if (codexCharge > 0m)
         {
-            var total = current.CostUsd + codexCharge.CostUsd;
-            if (total <= CliReviewAgentRunner.MaxStoredCostUsd && child.CostUsd <= CliReviewAgentRunner.MaxStoredCostUsd)
+            if (update.CostUsd > ReviewRunUsage.MaxStoredCostUsd)
             {
-                var cost = Db.Entry(Run).Property(row => row.CostUsd);
-                cost.OriginalValue = current.CostUsd;
-                cost.CurrentValue = total;
+                update.CostUsd = ReviewRunUsage.MaxStoredCostUsd;
+                RecordCostClamp(update, "Reviewer cost reached the storage limit; the total was capped.");
             }
-            else
-            {
-                child.CostUsd -= codexCharge.CostUsd;
-                if (child.CostUsd == 0m)
-                    child.CostBasis = CliReviewAgentRunner.UnpricedBasis;
-                Cache.ReviewModelCacheScope.Discard(codexCharge.Answer);
-                Services.GetRequiredService<ILogger<ReviewWalkLog>>().LogInformation(
-                    "Review run {RunId} reviewer {Group}: {Model} cost recorded as {CostUsd} ({CostBasis}; {UnpricedReason})",
-                    Run.Id, child.ItemKey, child.Model, 0m, CliReviewAgentRunner.UnpricedBasis, "ledger-out-of-range");
-            }
+            current.CostUsd = ReviewRunUsage.AddRunCost(current.CostUsd, codexCharge, out var clamped);
+            if (clamped)
+                RecordCostClamp(update, RunCostClamped);
         }
-        await Db.SaveChangesAsync(ct);
+
+        await ledger.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+
+        tracked.CurrentValues.SetValues(update);
+        tracked.OriginalValues.SetValues(update);
+        tracked.State = EntityState.Unchanged;
+        var cost = Db.Entry(Run).Property(row => row.CostUsd);
+        cost.OriginalValue = current.CostUsd;
+        cost.CurrentValue = current.CostUsd;
+        cost.IsModified = false;
         return true;
+
+        bool Reject()
+        {
+            if (tracked.State == EntityState.Added)
+            {
+                tracked.State = EntityState.Detached;
+                Run.Nodes.Remove(child);
+            }
+            return false;
+        }
+    }
+
+    internal const string RunCostClamped = "Review run cost reached the storage limit; the total was capped.";
+
+    private void RecordCostClamp(ReviewNodeExecution node, string warning)
+    {
+        if (node.Warnings?.Contains(warning) != true)
+        {
+            node.Warnings = [.. node.Warnings ?? [], warning];
+            node.Summary = string.IsNullOrEmpty(node.Summary) ? warning : $"{node.Summary}\n{warning}";
+        }
+        Services.GetRequiredService<ILogger<ReviewWalkLog>>().LogWarning(
+            "Review run {RunId} node {NodeId}: {CostWarning}", Run.Id, node.Id, warning);
     }
 
     /// <summary>
@@ -222,15 +258,27 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// re-read under the run's write lock, so a close that committed first is never overwritten: the
     /// walk's changes are discarded and false is returned. A close after this commit waits on the lock.
     /// </summary>
-    internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
+    internal Task<bool> SaveIfOpenAsync(CancellationToken ct) => SaveIfOpenAsync(null, ct);
+
+    internal async Task<bool> SaveIfOpenAsync(ReviewNodeExecution? billedNode, CancellationToken ct)
     {
         await using var transaction = Db.Database.CurrentTransaction is null ? await Db.Database.BeginTransactionAsync(ct) : null;
         await LockIterationWriteAsync(Db, Run.Id, ct);
-        var status = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id).Select(row => row.Status).SingleAsync(ct);
-        if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
+        var current = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id)
+            .Select(row => new { row.Status, row.CostUsd }).SingleAsync(ct);
+        if (current.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
         {
             Db.ChangeTracker.Clear();
             return false;
+        }
+
+        if (billedNode is not null)
+        {
+            var cost = Db.Entry(Run).Property(row => row.CostUsd);
+            cost.OriginalValue = current.CostUsd;
+            cost.CurrentValue = ReviewRunUsage.AddRunCost(current.CostUsd, billedNode.CostUsd, out var clamped);
+            if (clamped)
+                RecordCostClamp(billedNode, RunCostClamped);
         }
 
         await Db.SaveChangesAsync(ct);

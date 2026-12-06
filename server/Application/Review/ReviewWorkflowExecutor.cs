@@ -418,7 +418,6 @@ public sealed class ReviewWorkflowExecutor(
             execution.OutputTokens = usage.OutputTokens;
             execution.CostUsd = usage.CostUsd;
             execution.CostBasis = usage.CostBasis;
-            walk.Run.CostUsd += usage.CostUsd;
         }
 
         walk.Run.UpdatedAt = now;
@@ -462,7 +461,7 @@ public sealed class ReviewWorkflowExecutor(
         if (walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true)
             CaptureNodeEffects(walk.Db, execution, result.Output);
 
-        await SaveAndPublishAsync(walk, ct);
+        await SaveAndPublishAsync(walk, result.Usage is null ? null : execution, ct);
         return proceed;
     }
 
@@ -745,9 +744,11 @@ public sealed class ReviewWorkflowExecutor(
     /// changes are discarded and the walk stops (GH-56 D-6), so no further node, and no code host
     /// write, starts after a close.
     /// </summary>
-    private async Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct)
+    private Task SaveAndPublishAsync(ReviewWalk walk, CancellationToken ct) => SaveAndPublishAsync(walk, null, ct);
+
+    private async Task SaveAndPublishAsync(ReviewWalk walk, ReviewNodeExecution? billedNode, CancellationToken ct)
     {
-        if (!await walk.SaveIfOpenAsync(ct))
+        if (!await walk.SaveIfOpenAsync(billedNode, ct))
             throw new RunFinishedUnderWalkException();
         if (walk.Run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
             triggers?.TrackingChanged();

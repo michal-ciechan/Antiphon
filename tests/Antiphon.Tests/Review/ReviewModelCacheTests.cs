@@ -281,7 +281,7 @@ public class ReviewModelCacheTests
         var runner = harness.Cache.Wrap(inner);
         var request = Reviewer();
 
-        // A miss starts the reviewer; its poll completes and the answer is queued, then stored at the commit.
+        // A miss starts the reviewer; its answer is queued only when the workflow accepts the receipt.
         var context = new ReviewModelCacheContext(Guid.NewGuid(), false, null);
         using (ReviewModelCacheScope.Enter(context))
         {
@@ -289,6 +289,8 @@ public class ReviewModelCacheTests
             var done = await runner.RunAsync(request with { Handle = "h1" }, CancellationToken.None);
             done.Status.ShouldBe(ReviewAgentStatus.Completed);
             done.Cache!.Status.ShouldBe(ReviewModelCacheOutcome.Miss);
+            context.Pending.ShouldBeEmpty();
+            done.AcceptCacheEntry.ShouldNotBeNull()();
         }
 
         await harness.Cache.CommitAsync(context, CancellationToken.None);
@@ -450,6 +452,7 @@ public class ReviewModelCacheTests
         {
             await runner.RunAsync(request, CancellationToken.None);
             done = await runner.RunAsync(request with { Handle = "h1" }, CancellationToken.None);
+            done.AcceptCacheEntry.ShouldNotBeNull()();
         }
         await harness.Cache.CommitAsync(context, CancellationToken.None);
 

@@ -49,7 +49,11 @@ public sealed record ReviewAgentRequest(
     ReviewArtifactLocation? ArtifactLocation = null,
     IReadOnlyList<ReviewPromptSpan>? PackSpans = null,
     string? Chain = null,
-    string? ModelProfile = null);
+    string? ModelProfile = null)
+{
+    /// <summary>The workflow durably reserved this CLI retry before asking the runner to launch it.</summary>
+    internal bool StartReservedRetry { get; init; }
+}
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 
@@ -79,6 +83,9 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
 
     /// <summary>GitHub #136: the keyed lookup behind <see cref="Cache"/>, with its key manifest; null when the answer was not keyed.</summary>
     public ReviewModelCacheLookup? CacheLookup { get; init; }
+
+    /// <summary>Queues this answer for cache publication once the workflow accepts its receipt.</summary>
+    internal Action? AcceptCacheEntry { get; init; }
 }
 
 /// <summary>

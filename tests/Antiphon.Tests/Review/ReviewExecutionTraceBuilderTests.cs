@@ -99,7 +99,13 @@ public sealed class ReviewExecutionTraceBuilderTests
             var store = new FileReviewArtifactStore(Options.Create(new ReviewArtifactSettings { Path = root.FullName }),
                 TimeProvider.System, NullLogger<FileReviewArtifactStore>.Instance);
             var invocation = 0;
-            var cli = new RecordingCli(request => Task.FromResult(ParseCodex(request, CodexAnswer("fixture answer", usage[invocation++]))));
+            var cli = new RecordingCli(async request =>
+            {
+                var jsonl = CodexAnswer("fixture answer", usage[invocation++]);
+                foreach (var line in jsonl.Split('\n'))
+                    await request.CaptureEventLineAsync.ShouldNotBeNull()(line);
+                return ParseCodex(request, jsonl);
+            });
             await using var runner = new CliReviewAgentRunner(cli, new RecordingCheckout(), CodexSettings(model, model),
                 TimeProvider.System, NullLogger<CliReviewAgentRunner>.Instance, root.FullName, store);
             var attempts = new List<ReviewRetainedAttempt>();
@@ -110,7 +116,11 @@ public sealed class ReviewExecutionTraceBuilderTests
                 var started = await runner.RunAsync(request, CancellationToken.None);
                 await runner.Completion(started.Handle.ShouldNotBeNull()).ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(6));
                 var output = await store.ReadAsync(location, attempt, "output", CancellationToken.None);
-                attempts.Add(new ReviewRetainedAttempt(attempt, null, output.ShouldNotBeNull(), []));
+                var stream = await store.ReadAsync(location, attempt, ReviewArtifactParts.Transcript, CancellationToken.None);
+                var header = output.ShouldNotBeNull();
+                header.ShouldNotContain("Reported cost USD");
+                attempts.Add(new ReviewRetainedAttempt(attempt, null, header,
+                    [new ReviewRetainedTranscript(ReviewArtifactParts.Transcript, stream.ShouldNotBeNull())]));
             }
 
             var now = T0.AddMinutes(5);

@@ -58,6 +58,8 @@ public sealed partial class C2297CodexReviewerLedgerTests
             var resumed = await fixture.ReadAsync(id, ct);
             (resumed.Status, Child(resumed).Status).ShouldBe((ReviewRunStatus.AtGate, ReviewNodeStatus.Succeeded));
             (Child(resumed).CostUsd, resumed.CostUsd).ShouldBe((RetrySpend, 0.045761m));
+            (Child(released).Status, Child(released).CostUsd, released.CostUsd)
+                .ShouldBe((ReviewNodeStatus.Succeeded, RetrySpend, 0.045761m), "the receipt was already durable at release");
             fixture.Cli.Requests.Count.ShouldBe(2);
         }, malformedFirst: true);
 
@@ -80,6 +82,7 @@ public sealed partial class C2297CodexReviewerLedgerTests
 
             await Task.WhenAll(fixture.PollAsync(id, ct), fixture.PollAsync(id, ct));
             readers.ShouldBe(2, "both database contexts must poll the same completed handle");
+            fixture.RetryRequests.ShouldBe(1, "only the winning walker may ask the runner to launch a retry");
             var retryHandle = await fixture.WaitForAttemptAsync(id, 2, ct);
             retryHandle.ShouldNotBe(firstHandle);
             fixture.Cli.Requests.Count.ShouldBe(2, "only the accepted first receipt may launch a retry");
@@ -126,12 +129,14 @@ public sealed partial class C2297CodexReviewerLedgerTests
             (await fixture.Executor.RunPendingAsync(ct)).ShouldBe(1);
 
             var run = await fixture.ReadAsync(id, ct);
-            run.Status.ShouldBe(ReviewRunStatus.AtGate);
             Child(run).CostUsd.ShouldBe(999_999_999_999.974999m);
+            fixture.Paid.Calls.ShouldBe(1);
+            run.Status.ShouldBe(ReviewRunStatus.AtGate);
             var paid = run.Nodes.Single(node => node.NodeId == PaidNode);
             (paid.Status, paid.CostUsd).ShouldBe((ReviewNodeStatus.Succeeded, 0.000001m));
             run.CostUsd.ShouldBe(StorageLimit);
             paid.Warnings.ShouldNotBeNull().ShouldContain(ReviewCostClampWarning);
+            fixture.Log.Warnings.ShouldContain(warning => warning.Contains(ReviewCostClampWarning, StringComparison.Ordinal));
         }, boundary: true);
 
     private const string ReviewCostClampWarning = "Review run cost reached the storage limit; the total was capped.";
@@ -160,10 +165,14 @@ public sealed partial class C2297CodexReviewerLedgerTests
         private readonly ServiceProvider _services;
         private readonly ScriptedPr _pr;
         private int _invocations;
+        private int _retryRequests;
 
         public AppDbContext Db { get; }
         public CancelAtReceiptLock ReceiptLock { get; } = new();
         public RecordingCli Cli { get; }
+        public PaidCompletion Paid { get; } = new();
+        public ReviewTestLog Log { get; } = new();
+        public int RetryRequests => _retryRequests;
         public ReviewWorkflowExecutor Executor => _services.GetRequiredService<ReviewWorkflowExecutor>();
         public Func<ReviewAgentRequest, CancellationToken, Task>? OnCompletion { get; set; }
         public string? RetryHandleAtLaunch { get; private set; }
@@ -201,7 +210,7 @@ public sealed partial class C2297CodexReviewerLedgerTests
                 Chains = { [Chain] = [new ReviewDecisionChainEntry { Provider = "scripted" }] },
             });
             _services = new ServiceCollection()
-                .AddLogging()
+                .AddLogging(logging => logging.AddProvider(Log))
                 .AddScoped(_ => new AppDbContext(_dbOptions))
                 .AddSingleton(TimeProvider.System)
                 .AddSingleton<ICodeHost>(host)
@@ -217,7 +226,7 @@ public sealed partial class C2297CodexReviewerLedgerTests
                 .AddSingleton<ReviewWorkflowService>()
                 .AddSingleton<ReviewWorkflowExecutor>()
                 .AddSingleton<ReviewExecutorSignal>()
-                .AddSingleton(new CompletionChain([new PaidCompletion()], completions, NullLogger<CompletionChain>.Instance))
+                .AddSingleton(new CompletionChain([Paid], completions, NullLogger<CompletionChain>.Instance))
                 .AddSingleton(new ReviewModelCachePruneGate())
                 .AddSingleton(Options.Create(new ReviewModelCacheSettings { Mode = ReviewModelCacheModes.Always }))
                 .AddSingleton<IClaudeCliVersionProbe, CodexVersionProbe>()
@@ -308,6 +317,8 @@ public sealed partial class C2297CodexReviewerLedgerTests
         {
             public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
             {
+                if (request.Attempt == 2)
+                    Interlocked.Increment(ref fixture._retryRequests);
                 var result = await fixture._runner.RunAsync(request, ct);
                 if (result.Status == ReviewAgentStatus.Completed && fixture.OnCompletion is { } observe)
                     await observe(request, ct);
@@ -336,10 +347,15 @@ public sealed partial class C2297CodexReviewerLedgerTests
 
     private sealed class PaidCompletion : ICompletionModel
     {
+        public int Calls { get; private set; }
+
         public bool Serves(string dialect) => dialect == "paid-fixture";
 
-        public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct) =>
-            Task.FromResult(new CompletionResult("""{"summary":"Review finished."}""", new DecisionUsage(1, 1), 0.000001m,
+        public Task<CompletionResult> CompleteAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new CompletionResult("""{"summary":"Review finished."}""", new DecisionUsage(1, 1), 0.000001m,
                 "actual", new DecisionServedBy(options.ProviderId, nameof(ReviewTransport.OneShot), options.Model)));
+        }
     }
 }

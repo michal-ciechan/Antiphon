@@ -1,7 +1,9 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -10,7 +12,8 @@ namespace Antiphon.Server.Application.Review;
 /// <c>Review:DemoSeedEnabled</c>): ten runs across every status, with node executions, findings,
 /// responses and gates. Each call adds a fresh set.
 /// </summary>
-public sealed class ReviewDemoSeeder(AppDbContext db, IEventBus events, TimeProvider time, ReviewWorkflowService workflows, ReviewService reviews)
+public sealed class ReviewDemoSeeder(AppDbContext db, IEventBus events, TimeProvider time, ReviewWorkflowService workflows, ReviewService reviews,
+    ILogger<ReviewDemoSeeder> logger)
 {
     private const string Jev = "jev-1.14.0";
     private const string Luna = "gpt-5.6-luna";
@@ -41,7 +44,15 @@ public sealed class ReviewDemoSeeder(AppDbContext db, IEventBus events, TimeProv
         };
         foreach (var run in runs)
         {
-            run.CostUsd = run.Nodes.Sum(n => n.CostUsd);
+            foreach (var node in run.Nodes)
+            {
+                run.CostUsd = ReviewRunUsage.AddRunCost(run.CostUsd, node.CostUsd, out var clamped);
+                if (clamped)
+                {
+                    node.Warnings = [.. node.Warnings ?? [], ReviewWalk.RunCostClamped];
+                    logger.LogWarning("Review run {RunId} node {NodeId}: {CostWarning}", run.Id, node.Id, ReviewWalk.RunCostClamped);
+                }
+            }
             db.ReviewSubjects.Add(run.Subject);
             db.ReviewRuns.Add(run);
         }

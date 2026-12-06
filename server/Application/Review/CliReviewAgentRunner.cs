@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Review.Decisions;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Numerics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
@@ -33,8 +34,6 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     public const string HandlePrefix = "cli:";
     public const string Provider = "claude-cli";
     internal const string UnpricedBasis = "unpriced";
-    // Review run, node and cache amounts use numeric(18,6).
-    internal const decimal MaxStoredCostUsd = 999_999_999_999.999999m;
 
     /// <summary>The reviewer's tools: read the checkout, nothing else.</summary>
     public static readonly IReadOnlyList<string> ReviewerTools = ["Read", "Grep", "Glob"];
@@ -78,8 +77,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Forget();
+        string id;
         if (request.Handle is { Length: > 0 } handle)
-            return Task.FromResult(Poll(request, handle));
+        {
+            var separator = handle.LastIndexOf(':');
+            if (_runs.ContainsKey(handle) || !request.StartReservedRetry || separator <= HandlePrefix.Length
+                || !Guid.TryParseExact(handle[(separator + 1)..], "N", out var retryId) || !_runs.ContainsKey(handle[..separator]))
+                return Task.FromResult(Poll(request, handle));
+
+            // Only the server that still holds the preceding attempt can start the reserved retry.
+            id = retryId.ToString("N");
+        }
+        else
+        {
+            id = Guid.NewGuid().ToString("N");
+        }
 
         // GitHub #120: an unknown profile, or one that cannot keep the reviewer read-only, is refused here, before a
         // checkout or a process: the node fails with the reason.
@@ -94,18 +106,20 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} was not started ({source} CLI profile): {ex.Message}");
         }
 
-        var id = Guid.NewGuid().ToString("N");
         // GitHub #143: a tier the profile has no row for takes the nearest more capable tier's row, and the log says so.
         var model = _settings.Value.CliModelFor(profile, request.Tier);
         var run = new Run(model.Value);
-        var key = HandlePrefix + id;
-        _runs[key] = run;
+        var key = string.IsNullOrEmpty(request.Handle) ? HandlePrefix + id : request.Handle;
+        if (!_runs.TryAdd(key, run))
+            return Task.FromResult(Poll(request, key));
         run.Work = Task.Run(() => ExecuteAsync(request, profile, id, run, _stopping.Token), CancellationToken.None);
         _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Cli} ({Model}, {Source} profile {Profile}, tier {Tier}{Fallback}) as {Handle} at {HeadSha}",
             request.RunId, request.GroupKey, profile.Label, model.Value, source, profile.Name, request.Tier,
             model.FallbackNote is { } note ? $", fell back {note}" : "", key, request.HeadSha);
         return Task.FromResult(ReviewAgentResult.Pending(key));
     }
+
+    internal static string ReserveRetryHandle(string previousHandle) => $"{previousHandle}:{Guid.NewGuid():N}";
 
     /// <summary>The run behind <paramref name="handle"/>, for tests that wait on it; null when unknown.</summary>
     public Task? Completion(string handle) => _runs.TryGetValue(handle, out var run) ? run.Work : null;
@@ -176,17 +190,23 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             || input < 0 || cached < 0 || output < 0 || cached > input || (input == 0 && output == 0))
             return (0m, UnpricedBasis, "usage-invalid");
 
-        try
+        // In microdollars these are integer token counts times the exact per-million rates.
+        // Align the decimal coefficients before multiplying or adding so neither operation can
+        // round a value just below half a microdollar onto the midpoint.
+        var total = (input - cached) * RateCoefficient(inputRate) + cached * RateCoefficient(cachedRate)
+            + output * RateCoefficient(outputRate);
+        var scale = BigInteger.Pow(10, 28);
+        var roundedMicrodollars = (total + scale / 2) / scale;
+        return roundedMicrodollars <= (BigInteger)(ReviewRunUsage.MaxStoredCostUsd * 1_000_000m)
+            ? ((decimal)roundedMicrodollars / 1_000_000m, ReviewRunUsage.EstimatedBasis, null)
+            : (0m, UnpricedBasis, "price-out-of-range");
+
+        static BigInteger RateCoefficient(decimal rate)
         {
-            var cost = Math.Round(((input - cached) * inputRate + cached * cachedRate + output * outputRate) / 1_000_000m,
-                6, MidpointRounding.AwayFromZero);
-            return cost <= MaxStoredCostUsd
-                ? (cost, ReviewRunUsage.EstimatedBasis, null)
-                : (0m, UnpricedBasis, "price-out-of-range");
-        }
-        catch (OverflowException)
-        {
-            return (0m, UnpricedBasis, "price-out-of-range");
+            Span<int> bits = stackalloc int[4];
+            decimal.GetBits(rate, bits);
+            var coefficient = ((BigInteger)(uint)bits[2] << 64) | ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+            return coefficient * BigInteger.Pow(10, 28 - ((bits[3] >> 16) & 0xff));
         }
     }
 
@@ -222,12 +242,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
                 var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
-                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
-                    packStart!.Value, profile, run, stopping);
-                var (cost, basis, unpricedReason) = profile.Name == ReviewCliProfiles.CodexName
-                    ? PriceCodex(options.Cli, model, answer)
-                    : (ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
-                        ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), null);
+                var (answer, cost, basis, unpricedReason) = await CallAsync(request,
+                    new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
+                    packStart!.Value, profile, run, options.Cli, stopping);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, cost, basis, answer.CliName, answer.CliVersion), null);
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${CostUsd}; {CostBasis}; {UnpricedReason}; {CliName} {CliVersion})",
@@ -271,9 +288,19 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
-    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run,
+    private async Task<(ClaudeCliResult Answer, decimal Cost, string Basis, string? UnpricedReason)> CallAsync(
+        ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run, ReviewAgentCliSettings settings,
         CancellationToken ct)
     {
+        async Task<(ClaudeCliResult Answer, decimal Cost, string Basis, string? UnpricedReason)> CallAndPriceAsync(ClaudeCliRequest invocation)
+        {
+            var result = await _cli.RunAsync(invocation, ct);
+            var (cost, basis, reason) = profile.Name == ReviewCliProfiles.CodexName
+                ? PriceCodex(settings, invocation.Model, result)
+                : (ClaudeCliCostBasis.Price(result.CostUsd, settings.PriceMultiplier), ClaudeCliCostBasis.Resolve(settings.CostBasis), null);
+            return (result, cost, basis, reason);
+        }
+
         call = call with
         {
             CaptureEventLineAsync = line =>
@@ -287,7 +314,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         if (artifactLocation is null && request.NodeExecutionId is { } id && request.NodeStartedAt is { } date)
             artifactLocation = new(request.RunId, id, request.Iteration, date);
         if (_artifacts is not { Enabled: true } || artifactLocation is not { } location)
-            return await _cli.RunAsync(call, ct);
+            return await CallAndPriceAsync(call);
 
         int lastRetained;
         try
@@ -298,7 +325,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             _logger.LogWarning("Could not list artifacts for review execution {ExecutionId}: {ErrorType}",
                 location.ExecutionId, ex.GetType().Name);
-            return await _cli.RunAsync(call, ct);
+            return await CallAndPriceAsync(call);
         }
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
         await ReviewPromptArtifacts.WriteAsync(_artifacts, location, attempt, call.Prompt,
@@ -309,12 +336,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var snapshots = transcript?.PublishPartialAsync(snapshotStop.Token) ?? Task.CompletedTask;
         var start = Stopwatch.GetTimestamp();
         ClaudeCliRawOutput? raw = null;
-        ClaudeCliResult? answer = null;
+        (ClaudeCliResult Answer, decimal Cost, string Basis, string? UnpricedReason)? completion = null;
         string? error = null;
         var timedOut = false;
         try
         {
-            answer = await _cli.RunAsync(call with
+            completion = await CallAndPriceAsync(call with
             {
                 CaptureOutput = output => raw = output,
                 CaptureNativeEventLineAsync = _excludePullRequestText ? null : (id, line) =>
@@ -328,8 +355,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     await call.CaptureEventLineAsync!(line);
                     if (transcript is not null) await transcript.CaptureAsync(line);
                 },
-            }, ct);
-            return answer;
+            });
+            return completion.Value;
         }
         catch (ClaudeCliException ex)
         {
@@ -341,14 +368,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             await snapshotStop.CancelAsync();
             await snapshots;
+            var answer = completion?.Answer;
             var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
             if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
             if (native is not null)
                 await native.FinishAsync(status, CancellationToken.None);
+            var costMetadata = profile.Name == ReviewCliProfiles.CodexName && completion is { } priced
+                ? FormattableString.Invariant($"Recorded cost USD: {priced.Cost}\nCost basis: {priced.Basis}")
+                : $"Reported cost USD: {answer?.CostUsd}";
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
-                $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
+                $"{costMetadata}\nStatus: {status}";
             var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
             await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
             await ReviewModelCallArtifacts.RecordRetainedAsync(_artifacts, location, attempt, _excludePullRequestText,

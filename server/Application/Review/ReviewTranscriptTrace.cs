@@ -132,6 +132,7 @@ public static class ReviewExecutionTraceBuilder
             {
                 span.Set("gen_ai.usage.cost", cost);
                 span.Set("antiphon.cost_usd", cost);
+                span.Set("antiphon.cost_basis", header.CostBasis);
             }
             ctx.Content(span, TranscriptTraceKeys.Stderr, header.Stderr);
             ctx.Content(span, TranscriptTraceKeys.Error, header.Error);

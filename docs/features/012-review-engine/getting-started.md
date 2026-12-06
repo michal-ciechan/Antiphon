@@ -704,8 +704,11 @@ the first rate is `Review__Agents__Cli__Profiles__codex__Prices__gpt-6.2-sol__In
 The table starts empty. A complete row applies to an explicitly requested model ID, matched
 case-insensitively. A call prices the uncached input, cached input and output from its final
 usage snapshot and records an `api-equivalent` estimate. Missing rates or unusable usage
-record zero with `unpriced` and a pricing diagnostic. Each completed reviewer attempt
-contributes to the stored run total. That total feeds the eval `maxCostUsd` score after the run.
+record zero with `unpriced` and a pricing diagnostic. Each accepted Codex attempt contributes
+to the stored run total, including a malformed answer that triggers a retry. Retained attempt
+traces carry the individual estimate and its basis. The run total feeds the eval `maxCostUsd`
+score after the run and caps at $999,999,999,999.999999 with a warning on the node that reaches
+the storage limit.
 
 **The read-only refusal.** A profile that is unknown or cannot enforce read-only is refused:
 

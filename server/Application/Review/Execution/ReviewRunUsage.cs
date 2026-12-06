@@ -115,6 +115,27 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public IReadOnlyList<ReviewReviewerUsage> Reviewers { get; init; } = [];
 
+    // Review run, node and cache amounts use numeric(18,6).
+    internal const decimal MaxStoredCostUsd = 999_999_999_999.999999m;
+
+    // Compare against the remaining range before adding, even if delta is decimal.MaxValue.
+    internal static decimal AddRunCost(decimal total, decimal delta, out bool clamped)
+    {
+        if (delta > MaxStoredCostUsd - total)
+        {
+            clamped = true;
+            return MaxStoredCostUsd;
+        }
+        if (delta < -MaxStoredCostUsd - total)
+        {
+            clamped = true;
+            return -MaxStoredCostUsd;
+        }
+
+        clamped = false;
+        return total + delta;
+    }
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";

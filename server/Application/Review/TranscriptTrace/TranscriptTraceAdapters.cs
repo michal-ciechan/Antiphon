@@ -46,7 +46,7 @@ public sealed record TranscriptSnapshotHeader(
 /// GitHub #147: the metadata Antiphon keeps beside a one-shot call's output (the <c>output</c> or <c>output-metadata</c>
 /// artifact). Two shapes are read: a CLI reviewer's header lines (<c>Provider:</c>, <c>Transport:</c>, <c>Model:</c>,
 /// <c>CLI:</c>, <c>Duration: N ms</c>, <c>Exit code:</c>, <c>Tokens: N in, M out</c>, <c>Reported cost USD:</c>,
-/// <c>Status:</c>, <c>Error:</c>, then <c>Stderr:</c> and <c>Parsed answer:</c> sections), and a decision or completion
+/// <c>Recorded cost USD:</c>, <c>Cost basis:</c>, <c>Status:</c>, <c>Error:</c>, then <c>Stderr:</c> and <c>Parsed answer:</c> sections), and a decision or completion
 /// call's JSON line (<c>kind</c>, <c>provider</c>, <c>transport</c>, <c>model</c>, <c>durationMs</c>, <c>httpStatus</c>,
 /// <c>exitCode</c>, <c>cliVersion</c>) followed by <c>HTTP body</c>, <c>stdout</c>, <c>stderr</c>, <c>Parsed result</c> and
 /// <c>Error</c> sections. Any other text is a plain answer (a delegated reviewer's report).
@@ -65,6 +65,7 @@ public sealed record OneShotOutputHeader
     public long? InputTokens { get; init; }
     public long? OutputTokens { get; init; }
     public double? CostUsd { get; init; }
+    public string? CostBasis { get; init; }
     public string? Status { get; init; }
     public string? Error { get; init; }
     public string? Stderr { get; init; }
@@ -135,7 +136,8 @@ public sealed record OneShotOutputHeader
             ExitCode = Number(Field(fields, "Exit code")),
             InputTokens = input,
             OutputTokens = output,
-            CostUsd = Real(Field(fields, "Reported cost USD")),
+            CostUsd = Real(Field(fields, "Recorded cost USD")) ?? Real(Field(fields, "Reported cost USD")),
+            CostBasis = Field(fields, "Cost basis"),
             Status = Field(fields, "Status"),
             Error = Field(fields, "Error"),
             Stderr = Blank(stderr?.TrimEnd('\n')),

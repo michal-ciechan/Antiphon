@@ -397,8 +397,8 @@ internal sealed class CachingCompletionModel(ICompletionModel inner, ReviewModel
 
 /// <summary>
 /// The reviewer runner behind the cache: the whole reviewer session is one unit, keyed on its initial input and the
-/// repository commit. A hit completes at once; a miss starts the reviewer as usual, and its answer is queued when a
-/// later poll completes. The reviewer step rejects an answer that does not parse with <see cref="ReviewModelCacheScope.Discard"/>.
+/// repository commit. A hit completes at once; a miss starts the reviewer as usual. The answer can be queued
+/// when the reviewer step accepts the completed receipt.
 /// </summary>
 internal sealed class CachingReviewAgentRunner(IReviewAgentRunner inner, ReviewModelCache cache) : IReviewAgentRunner
 {
@@ -428,18 +428,21 @@ internal sealed class CachingReviewAgentRunner(IReviewAgentRunner inner, ReviewM
         if (keyed is null || key is null)
             return result with { Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Bypassed, null, 0m) };
 
+        Action? acceptCacheEntry = null;
         if (!string.IsNullOrWhiteSpace(result.Text))
         {
             var usage = result.Usage;
             // The reviewer's own execution is the origin: the step's context belongs to the fan-out node.
             var origin = new ReviewModelCacheOrigin(context.RunId, request.NodeExecutionId, null, request.GroupKey, request.Iteration);
-            context.Queue(cache.Entry(key, ReviewModelCacheKey.ReviewerKind, JsonSerializer.Serialize(new Stored(result.Text), ReviewModelCache.Json),
+            var entry = cache.Entry(key, ReviewModelCacheKey.ReviewerKind, JsonSerializer.Serialize(new Stored(result.Text), ReviewModelCache.Json),
                 usage?.Provider, usage?.Model, usage?.Transport.ToString(), usage?.InputTokens ?? 0, usage?.OutputTokens ?? 0, usage?.CostUsd ?? 0m,
-                usage?.CostBasis, usage?.CliName, usage?.CliVersion, keyed.Manifest, origin), result.Text);
+                usage?.CostBasis, usage?.CliName, usage?.CliVersion, keyed.Manifest, origin);
+            acceptCacheEntry = () => context.Queue(entry, result.Text);
         }
 
         return result with
         {
+            AcceptCacheEntry = acceptCacheEntry,
             Cache = new ReviewModelCacheOutcome(ReviewModelCacheOutcome.Miss, key, 0m),
             CacheLookup = new ReviewModelCacheLookup(keyed.Kind, ReviewModelCacheOutcome.Miss, key, keyed.Manifest),
         };

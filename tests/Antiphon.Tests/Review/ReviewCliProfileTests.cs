@@ -252,6 +252,7 @@ public class ReviewCliProfileTests
         var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
 
         done.Status.ShouldBe(ReviewAgentStatus.Completed);
+        done.Text.ShouldBe(Findings, "an empty rate table preserves the answer byte for byte");
         var usage = done.Usage.ShouldNotBeNull();
         usage.ShouldBe(new ReviewAgentUsage("codex-cli", "gpt-5.6-codex", ReviewTransport.OneShot, 2000, 100, 0m, usage.CostBasis, "codex", "0.172.0"));
         var sent = cli.Requests.ShouldHaveSingleItem();

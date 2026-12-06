@@ -28,6 +28,10 @@ public sealed record ReviewerOutput(
 
     /// <summary>GitHub #143: the model this reviewer was given and why; null in outputs stored before it existed.</summary>
     public ReviewerModel? Model { get; init; }
+
+    /// <summary>The previous attempt was consumed and this handle is authorized to launch its retry.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RetryReserved { get; init; }
 }
 
 /// <summary>
@@ -168,25 +172,30 @@ public static class ReviewReviewSteps
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
         foreach (var group in groups)
         {
-            var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
-            if (child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
+            var tracked = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
+            if (tracked.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
                 continue;
+
+            var child = walk.CopyReviewer(tracked);
+            var previous = ReviewWalk.Output<ReviewerOutput>(child);
             if (!packs.TryGetValue(group.Key, out var pack))
             {
                 Complete(walk, child, ReviewNodeStatus.Failed, $"No context pack for group {group.Key}", null);
+                if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, previous, 0m, ct))
+                    return NodeResult.Poll("The reviewer attempt is no longer current.");
                 continue;
             }
 
-            var previous = ReviewWalk.Output<ReviewerOutput>(child);
-            var pendingCliAttempt = previous?.Handle?.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal) == true
-                ? previous : null;
             child.Status = ReviewNodeStatus.Running;
             child.StartedAt ??= walk.Now();
-            if (!await walk.SaveReviewerIfCurrentAsync(child, pendingCliAttempt, ct))
+            if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, previous, 0m, ct))
                 return NodeResult.Poll("The reviewer attempt is no longer current.");
+            var expected = previous;
             var attempt = previous?.Attempts ?? 1;
             var unchanged = false;
-            CodexReviewCharge? codexCharge = null;
+            var completed = false;
+            var codexCharge = 0m;
+            Action? acceptCacheEntry = null;
             ReviewModelCacheLookup? cacheLookup = null;
             // GitHub #143: the model this group runs on and why, kept on every output the child stores.
             var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo);
@@ -194,18 +203,24 @@ public static class ReviewReviewSteps
             {
                 while (true)
                 {
-                    var result = await runner.RunAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
+                    var request = new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                         pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile), ct);
+                        group.Chain, group.Profile)
+                    {
+                        StartReservedRetry = previous?.RetryReserved == true,
+                    };
+                    var result = await runner.RunAsync(request, ct);
                     Usage(child, result.Usage);
+                    completed |= result.Status == ReviewAgentStatus.Completed;
+                    var cliHandle = previous?.Handle is { } handle && handle.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal)
+                        ? handle : null;
                     if (result is { Status: ReviewAgentStatus.Completed,
-                            Usage: { Transport: ReviewTransport.OneShot, CliName: ReviewCliProfiles.CodexName, CostUsd: > 0m } codexUsage }
-                        && pendingCliAttempt is not null && ReferenceEquals(previous, pendingCliAttempt)
-                        && result.Cache?.Status != ReviewModelCacheOutcome.Hit)
-                        codexCharge = new(codexUsage.CostUsd, result.Text);
+                            Usage: { Transport: ReviewTransport.OneShot, CliName: ReviewCliProfiles.CodexName } codexUsage }
+                        && cliHandle is not null && result.Cache?.Status != ReviewModelCacheOutcome.Hit)
+                        codexCharge = codexUsage.CostUsd;
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
@@ -220,17 +235,15 @@ public static class ReviewReviewSteps
                     if (result.Status == ReviewAgentStatus.Pending)
                     {
                         // A reviewer still running under the same handle changes nothing on the code host.
-                        unchanged = previous?.Handle is { } polled && polled == result.Handle;
-                        child.Status = ReviewNodeStatus.Waiting;
-                        child.Summary = $"reviewer running ({result.Handle})";
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], result.Handle, attempt) { Model = model });
+                        unchanged = previous is { Handle: { } polled, RetryReserved: false } && polled == result.Handle;
+                        SetPending(result.Handle, attempt);
                         break;
                     }
 
                     var parsed = AbfParser.ParseReviewFindings(result.Text, AbfMode.Tolerant, group.CheckIds);
                     if (parsed.HasErrors || parsed.Value is null)
                     {
-                        // GitHub #118: an answer that does not parse is never cached (and a cached one is dropped).
+                        // A malformed hit must be evicted so an immediate retry calls the model.
                         Cache.ReviewModelCacheScope.Discard(result.Text);
                         var errors = string.Join(", ", parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Error)
                             .Select(d => d.Name is null ? d.Code : $"{d.Code} ({d.Name})").Distinct().Take(8));
@@ -240,6 +253,18 @@ public static class ReviewReviewSteps
                                 walk.Run.Id, group.Key, errors);
                             attempt++;
                             previous = null;
+                            if (cliHandle is not null)
+                            {
+                                // The run lock makes consumption and reservation one conditional transition.
+                                // A walker that loses the old handle cannot launch a second paid retry.
+                                var retry = SetPending(CliReviewAgentRunner.ReserveRetryHandle(cliHandle), attempt, reserved: true);
+                                if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, expected, codexCharge, CancellationToken.None))
+                                    return NodeResult.Poll("The reviewer attempt is no longer current.");
+                                child = walk.CopyReviewer(tracked);
+                                previous = expected = retry;
+                                codexCharge = 0m;
+                                ct.ThrowIfCancellationRequested();
+                            }
                             continue;
                         }
 
@@ -260,6 +285,7 @@ public static class ReviewReviewSteps
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
                             Model = model,
                         });
+                    acceptCacheEntry = result.AcceptCacheEntry;
                     break;
                 }
             }
@@ -268,15 +294,23 @@ public static class ReviewReviewSteps
                 Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
             }
 
+            var saveToken = completed ? CancellationToken.None : ct;
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
-                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
+                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, saveToken);
 
-            if (!await walk.SaveReviewerIfCurrentAsync(child, pendingCliAttempt, ct, codexCharge))
-            {
-                if (codexCharge is not null)
-                    Cache.ReviewModelCacheScope.Discard(codexCharge.Answer);
+            if (!await walk.SaveReviewerIfCurrentAsync(tracked, child, expected, codexCharge, saveToken))
                 return NodeResult.Poll("The reviewer attempt is no longer current.");
+            acceptCacheEntry?.Invoke();
+            ct.ThrowIfCancellationRequested();
+
+            ReviewerOutput SetPending(string? handle, int number, bool reserved = false)
+            {
+                child.Status = ReviewNodeStatus.Waiting;
+                child.Summary = $"reviewer running ({handle})";
+                var pending = new ReviewerOutput([], [], null, [], handle, number) { Model = model, RetryReserved = reserved };
+                child.OutputJson = ReviewWalk.ToJson(pending);
+                return pending;
             }
             if (unchanged)
                 continue;
