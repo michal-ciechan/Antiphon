@@ -161,16 +161,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/HostStatsAntiphonCounters.cs` | open |
 | `server/Application/Services/IncidentPageNotifier.cs` | open |
 | `server/Application/Services/LandApproval.cs` | open |
-| `server/Application/Services/LandCompletionFacts.cs` | open |
-| `server/Application/Services/LandFailureDiagnostic.cs` | open |
-| `server/Application/Services/LandNoteExpirySweepService.cs` | open |
-| `server/Application/Services/LandRecoveryWitness.cs` | open |
-| `server/Application/Services/LateFailedReportForwarder.cs` | open |
-| `server/Application/Services/LlmProviderService.cs` | open |
-| `server/Application/Services/MergeHelperOutcome.cs` | open |
-| `server/Application/Services/OperatorShutdownCoordinator.cs` | open |
-| `server/Application/Services/OrchestratorInstructionsService.cs` | open |
-| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | open |
+| `server/Application/Services/LandCompletionFacts.cs` | claimed: bottom z07 |
+| `server/Application/Services/LandFailureDiagnostic.cs` | claimed: bottom z07 |
+| `server/Application/Services/LandNoteExpirySweepService.cs` | claimed: bottom z07 |
+| `server/Application/Services/LandRecoveryWitness.cs` | claimed: bottom z07 |
+| `server/Application/Services/LateFailedReportForwarder.cs` | claimed: bottom z07 |
+| `server/Application/Services/LlmProviderService.cs` | claimed: bottom z07 |
+| `server/Application/Services/MergeHelperOutcome.cs` | claimed: bottom z07 |
+| `server/Application/Services/OperatorShutdownCoordinator.cs` | claimed: bottom z07 |
+| `server/Application/Services/OrchestratorInstructionsService.cs` | claimed: bottom z07 |
+| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | claimed: bottom z07 |
 | `server/Application/Services/OrchestratorInvestigationSweepService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/ParkedMessageSweepService.cs` | done: e56b85003b (bottom z06) |

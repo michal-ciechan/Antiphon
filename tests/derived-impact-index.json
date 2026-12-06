@@ -18788,9 +18788,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 677,
+      "classes": 678,
       "reason": "cap",
-      "owed": 652,
+      "owed": 653,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionRunnerHttpClientHerdrWireTests",
