@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Antiphon.Server.Domain.Entities;
 
 public sealed class ReviewTriggerCoverageEntry
@@ -13,5 +11,7 @@ public sealed class ReviewTriggerCoverageEntry
     public int? Pr { get; init; }
     public required string Reason { get; init; }
     public string? DeliveryId { get; init; }
-    public JsonElement Details { get; init; }
+    // jsonb text, like the other JSON columns: a JsonElement property cannot be written into the compiled model
+    // (EF has no code literal for its default), which broke the channel-outbound probe's model bake.
+    public required string Details { get; init; }
 }

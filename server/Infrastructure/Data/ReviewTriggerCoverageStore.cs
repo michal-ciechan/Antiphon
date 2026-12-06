@@ -13,7 +13,7 @@ public sealed class ReviewTriggerCoverageStore(AppDbContext db) : IReviewTrigger
         {
             Id = note.Id, CreatedAt = note.CreatedAt.ToUniversalTime(), Kind = note.Kind, EventType = note.EventType,
             Action = note.Action, Repo = note.Repo, Pr = note.Pr, Reason = note.Reason, DeliveryId = note.DeliveryId,
-            Details = note.Details,
+            Details = note.Details.ValueKind == JsonValueKind.Undefined ? "{}" : note.Details.GetRawText(),
         });
         await db.SaveChangesAsync(ct);
     }

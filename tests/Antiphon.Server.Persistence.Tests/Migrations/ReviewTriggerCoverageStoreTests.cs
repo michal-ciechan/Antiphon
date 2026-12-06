@@ -37,7 +37,8 @@ public sealed class ReviewTriggerCoverageStoreTests
         var loaded = await db.ReviewTriggerCoverageNotes.SingleAsync(row => row.Id == note.Id);
         (loaded.CreatedAt, loaded.Kind, loaded.Repo, loaded.Pr, loaded.DeliveryId)
             .ShouldBe((note.CreatedAt, note.Kind, note.Repo, note.Pr, note.DeliveryId));
-        loaded.Details.GetProperty("changed").GetBoolean().ShouldBeTrue();
+        using (var details = JsonDocument.Parse(loaded.Details))
+            details.RootElement.GetProperty("changed").GetBoolean().ShouldBeTrue();
         var report = (await store.ReportAsync(older, "fallback_poll", default)).ShouldHaveSingleItem();
         (report.Count, report.FirstSeen, report.LastSeen, report.FallbackChangedShare)
             .ShouldBe((2, end.AddMinutes(-1), end, (double?)0.5));
