@@ -8,8 +8,26 @@ namespace Antiphon.TestSupport;
 
 internal readonly record struct FixtureProcessIdentity(int Pid, long StartTime, string? BootId = null)
 {
+    private static readonly AsyncLocal<bool> PidLookupsForbidden = new();
+
+    // Scope the witness to its own cleanup flow so other fixture owners can still launch.
+    internal static async Task ForbidPidLookupsAsync(Func<Task> action)
+    {
+        var previous = PidLookupsForbidden.Value;
+        PidLookupsForbidden.Value = true;
+        try { await action(); }
+        finally { PidLookupsForbidden.Value = previous; }
+    }
+
+    internal static void RequirePidLookupAllowed(int pid)
+    {
+        if (PidLookupsForbidden.Value)
+            throw new InvalidOperationException($"Numeric PID lookup for fixture holder {pid} is forbidden during cleanup.");
+    }
+
     public static FixtureProcessIdentity? Read(int pid)
     {
+        RequirePidLookupAllowed(pid);
         if (OperatingSystem.IsLinux())
         {
             var identity = LinuxProcessIdentity.TryRead(pid);

@@ -72,30 +72,61 @@ public sealed class OwnedFixtureProcessTests
         var clock = new FakeTimeProvider();
         var pid = Environment.ProcessId;
         var identity = FixtureProcessIdentity.Read(pid).ShouldNotBeNull();
-        var lookupAvailable = true;
-        var lookups = 0;
+        RecordingProcStat? stat = null;
+        var readsAtStopRequest = 0;
         var stopRequests = 0;
         var owner = new FixtureProcessOwner(Nonce, candidate => FixtureProcessHandles.OpenLinux(candidate, _ =>
         {
             stopRequests++;
+            readsAtStopRequest = stat.ShouldNotBeNull().ReadCount;
             clock.Advance(FixtureProcessOwner.CleanupBudget);
             return Task.CompletedTask;
-        }, _ => (-1, 38), candidate =>
-        {
-            lookups++;
-            return lookupAvailable ? FixtureProcessIdentity.Read(candidate) : null;
-        }), clock);
+        }, _ => (-1, 38), openStat: holderPid => stat = new RecordingProcStat(holderPid)), clock);
 
         var admitted = await owner.BindAsync(new(Nonce, identity), (challenge, _) =>
             Task.FromResult<FixtureHolderProtocol.Reply?>(new(Nonce, challenge, identity)), ct);
         admitted.ShouldNotBeNull().Backend.ShouldBe("linux-procfs/control");
-        lookupAvailable = false;
+        var admittedStat = stat.ShouldNotBeNull();
+        var admissionReads = admittedStat.ReadCount;
 
-        var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await owner.StopAsync().WaitAsync(ct));
-        failure.Message.ShouldContain(identity.ToString());
-        failure.InnerException.ShouldBeAssignableTo<OperationCanceledException>();
+        await FixtureProcessIdentity.ForbidPidLookupsAsync(async () =>
+        {
+            var stopping = owner.StopAsync();
+            var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await stopping.WaitAsync(ct));
+            failure.Message.ShouldContain(identity.ToString());
+            failure.InnerException.ShouldBeAssignableTo<OperationCanceledException>(
+                $"cleanup must reach the deadline for the live holder, observed {failure.InnerException?.Message}");
+            stopping.IsFaulted.ShouldBeTrue("cleanup must issue no exit receipt for a holder still alive at the deadline");
+
+            var forbiddenLookup = $"Numeric PID lookup for fixture holder {pid} is forbidden during cleanup.";
+            Should.Throw<InvalidOperationException>(() => FixtureProcessIdentity.Read(pid))
+                .Message.ShouldBe(forbiddenLookup);
+            Should.Throw<InvalidOperationException>(() =>
+            {
+                using var reopened = FixtureProcessHandles.Open(pid, _ => Task.CompletedTask);
+            }).Message.ShouldBe(forbiddenLookup);
+            Should.Throw<InvalidOperationException>(() =>
+            {
+                using var reopened = new FixtureProcessHandles.LinuxProcStat(pid);
+            }).Message.ShouldBe(forbiddenLookup);
+        });
+
         stopRequests.ShouldBe(1);
-        lookups.ShouldBe(1, "cleanup must observe the retained procfs descriptor");
+        admissionReads.ShouldBeGreaterThan(0, "admission must read the original holder's procfs descriptor");
+        readsAtStopRequest.ShouldBeGreaterThan(admissionReads, "cleanup must read the admitted descriptor before requesting stop");
+        admittedStat.ReadCount.ShouldBeGreaterThan(readsAtStopRequest, "cleanup must also join through the admitted descriptor");
+    }
+
+    private sealed class RecordingProcStat(int pid) : FixtureProcessHandles.LinuxProcStat(pid)
+    {
+        public int ReadCount { get; private set; }
+
+        public override (int Count, int Error) Read(byte[] buffer)
+        {
+            var result = base.Read(buffer);
+            if (result.Count > 0) ReadCount++;
+            return result;
+        }
     }
 
     private static async Task StopBeforeBind(CancellationToken ct)

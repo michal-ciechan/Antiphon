@@ -23,8 +23,10 @@ internal static class FixtureProcessHandles
     }
 
     internal static OwnedFixtureProcess? OpenLinux(int pid, Func<CancellationToken, Task> stopPeer,
-        Func<int, (int Fd, int Error)> pidFdOpen, Func<int, FixtureProcessIdentity?>? readIdentity = null)
+        Func<int, (int Fd, int Error)> pidFdOpen, Func<int, FixtureProcessIdentity?>? readIdentity = null,
+        Func<int, LinuxProcStat>? openStat = null)
     {
+        FixtureProcessIdentity.RequirePidLookupAllowed(pid);
         readIdentity ??= FixtureProcessIdentity.Read;
         var (fd, error) = pidFdOpen(pid);
         if (fd >= 0)
@@ -46,7 +48,7 @@ internal static class FixtureProcessHandles
         if (original is null) return null;
         try
         {
-            var stat = File.OpenHandle($"/proc/{pid}/stat", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var stat = openStat?.Invoke(pid) ?? new LinuxProcStat(pid);
             return new LinuxProcFile(original.Value, stat, stopPeer);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -66,6 +68,7 @@ internal static class FixtureProcessHandles
 
     private static OwnedFixtureProcess? OpenWindows(int pid)
     {
+        FixtureProcessIdentity.RequirePidLookupAllowed(pid);
         const uint access = 0x00100000 | 0x1000 | 0x0001; // synchronize, query limited information, terminate
         var handle = OpenProcess(access, false, pid);
         if (handle.IsInvalid)
@@ -138,7 +141,26 @@ internal static class FixtureProcessHandles
         public override void Dispose() => handle.Dispose();
     }
 
-    private sealed class LinuxProcFile(FixtureProcessIdentity identity, SafeFileHandle stat,
+    internal class LinuxProcStat : IDisposable
+    {
+        private readonly SafeFileHandle _handle;
+
+        public LinuxProcStat(int pid)
+        {
+            FixtureProcessIdentity.RequirePidLookupAllowed(pid);
+            _handle = File.OpenHandle($"/proc/{pid}/stat", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        }
+
+        public virtual (int Count, int Error) Read(byte[] buffer)
+        {
+            var count = (int)ReadAt(_handle, buffer, (nuint)buffer.Length, 0);
+            return (count, count < 0 ? Marshal.GetLastPInvokeError() : 0);
+        }
+
+        public void Dispose() => _handle.Dispose();
+    }
+
+    private sealed class LinuxProcFile(FixtureProcessIdentity identity, LinuxProcStat stat,
         Func<CancellationToken, Task> stopPeer) : OwnedFixtureProcess(identity, "linux-procfs/control")
     {
         private readonly byte[] _buffer = new byte[4096];
@@ -147,10 +169,9 @@ internal static class FixtureProcessHandles
         {
             get
             {
-                var read = (int)ReadAt(stat, _buffer, (nuint)_buffer.Length, 0);
+                var (read, error) = stat.Read(_buffer);
                 if (read < 0)
                 {
-                    var error = Marshal.GetLastPInvokeError();
                     if (error == NoSuchProcess) return true;
                     throw new Win32Exception(error, "Could not read the original holder's procfs descriptor.");
                 }
