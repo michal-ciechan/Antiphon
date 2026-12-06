@@ -265,6 +265,13 @@ export interface NodeExecutionDto {
    * recorded tokens), 'mixed' or 'unpriced' (no figure at all). Absent or null when not recorded.
    */
   costSource?: string | null
+  /**
+   * GitHub #162: the provider prompt cache's part in the execution's calls: input tokens read from the cache, written to it and
+   * sent uncached (each part of inputTokens). Absent or null when not recorded.
+   */
+  promptCacheReadTokens?: number | null
+  promptCacheWriteTokens?: number | null
+  uncachedInputTokens?: number | null
   /** GitHub #157: the credential profile this execution's model calls used; absent or null is 'Default' */
   credentialProfile?: string | null
   /**

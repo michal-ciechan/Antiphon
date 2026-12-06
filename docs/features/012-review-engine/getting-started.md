@@ -272,6 +272,8 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
 | `Paths:...:Fallback`, `Categories:...:Fallback` | GitHub #153: with `Chain` only, the tier whose reviewer answers when the chain gives no usable answer. |
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
+| `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
+| `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
 
@@ -639,6 +641,12 @@ picks checks.
   `Cli:Models:standard` (`sonnet`), unless its checks chose another model
   ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once. Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
+  GitHub #162: the reviewers of one iteration share one working folder (`antiphon-review-cli/<run>-<iteration>`), and the brief
+  puts the reviewer group, attempt, assigned checks and pack hash after the context pack, so everything up to the end of the
+  pack's shared prefix is the same bytes for every reviewer and can be read from the provider's prompt cache
+  (`Review:Reviewers:PrefixWarmup` orders the starts so the first one's prefix is cached before the others send theirs). Each
+  reviewer node records its prompt-cache read, write and uncached input tokens; the node panel shows them under the tokens, and
+  the `ShowCost` footer adds `prompt cache: N read, N written, N uncached` once any call recorded them.
 - **`delegation`** runs each reviewer as a read-only Antiphon agent task on a session runner, with
   Claude Code, Codex or Grok. It needs two things:
   - an Antiphon project whose `GitRepositoryUrl` ends in `owner/name`, or a `Repos` row naming the

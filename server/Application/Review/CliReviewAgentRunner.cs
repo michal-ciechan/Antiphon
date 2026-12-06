@@ -26,6 +26,12 @@ namespace Antiphon.Server.Application.Review;
 /// GitHub #120: the CLI is a profile (<see cref="ReviewCliProfiles"/>; <c>claude-code</c> by default), chosen per run,
 /// reviewer group, repo row or instance (<see cref="ReviewAgentSettings.CliProfileFor"/>). A profile that cannot keep
 /// the reviewer read-only is refused at the first call, before a checkout. The usage records the profile and its version.
+/// GitHub #162: the reviewers of one run iteration share one working folder (<c>{root}/{run}-{iteration}</c>, cut once and
+/// removed when the last of them ends), so the CLI's system prompt, which names the working directory, is the same for each of
+/// them and the brief plus the pack's shared prefix stay one byte-identical, cacheable prompt prefix. With
+/// <c>Review:Reviewers:PrefixWarmup</c> = <c>auto</c> the first reviewer per CLI profile and model starts alone and the others
+/// follow its first output event (<see cref="ReviewReviewerSettings.PrefixWarmup"/>). The usage records the call's prompt-cache
+/// read, write and uncached input tokens.
 /// </summary>
 public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsyncDisposable
 {
@@ -53,16 +59,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
     private readonly bool _excludePullRequestText;
     private readonly IOptions<ReviewSettings>? _review;
+    private readonly IOptions<ReviewReviewerSettings>? _reviewers;
+    private readonly Dictionary<string, SharedFolder> _folders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Warmup> _warmups = new(StringComparer.Ordinal);
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     /// <param name="review">GitHub #152: the <c>Review:Providers</c> price tables; null (or no row) keeps the CLI's own cost figure.</param>
+    /// <param name="reviewers">GitHub #162: <c>Review:Reviewers</c> for the prefix warm-up; null is its default (<c>auto</c>).</param>
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
         ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
         IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null,
-        IOptions<ReviewSettings>? review = null)
+        IOptions<ReviewSettings>? review = null, IOptions<ReviewReviewerSettings>? reviewers = null)
     {
         _review = review;
+        _reviewers = reviewers;
         _cli = cli;
         _checkout = checkout;
         _settings = settings;
@@ -100,7 +111,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var run = new Run(model.Value);
         var key = HandlePrefix + id;
         _runs[key] = run;
-        run.Work = Task.Run(() => ExecuteAsync(request, profile, id, run, _stopping.Token), CancellationToken.None);
+        var (lead, follow) = JoinWarmup(request, profile, model.Value);
+        run.Lead = lead;
+        run.Work = Task.Run(() => ExecuteAsync(request, profile, run, follow, _stopping.Token), CancellationToken.None);
         _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Cli} ({Model}, {Source} profile {Profile}, tier {Tier}{Fallback}) as {Handle} at {HeadSha}",
             request.RunId, request.GroupKey, profile.Label, model.Value, source, profile.Name, request.Tier,
             model.FallbackNote is { } note ? $", fell back {note}" : "", key, request.HeadSha);
@@ -159,7 +172,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
-    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, string id, Run run, CancellationToken stopping)
+    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, Run run, Warmup? follow, CancellationToken stopping)
     {
         var options = _settings.Value;
         var model = run.Model;
@@ -170,19 +183,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var acquired = false;
         try
         {
+            if (follow is not null)
+                await FollowWarmupAsync(request, follow, stopping);
             await _slots.WaitAsync(stopping);
             acquired = true;
             lock (run)
                 run.StartedAt = _time.GetUtcNow().UtcDateTime;
-            var directory = Path.Combine(_root, id);
+            // GitHub #162: one folder per run iteration, shared by its reviewers, so the working directory in the CLI's system
+            // prompt is the same for each of them.
+            var directory = FolderFor(request);
             var repoPath = RepoPath(request, options);
             var remote = request.Host == ReviewHost.GitHub
                 ? new ReviewCheckoutRemote(request.Repo, CreateMirror: repoPath is not null && repoPath == MirrorPath(options.MirrorRoot, request.Repo))
                 : null;
-            if (repoPath is not null)
-                await _checkout.AddAsync(repoPath, remote, request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, stopping);
-            else
-                Directory.CreateDirectory(directory);
+            await AcquireFolderAsync(directory, repoPath, ct => _checkout.AddAsync(repoPath!, remote,
+                request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, ct), stopping);
 
             try
             {
@@ -200,19 +215,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 var credentialEnvironment = ReviewCredentialEnvironment.ForCurrent(profile);
                 var basis = ClaudeCliCostBasis.Resolve(options.Cli.CostBasis,
                     name => credentialEnvironment.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name));
+                var promptCache = PromptCache(answer);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
-                    cost.Source) { CredentialFingerprint = answer.CredentialFingerprint }, null);
-                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
-                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, cost.CostUsd, cost.Source,
-                    answer.CostUsd, answer.CliName, answer.CliVersion);
+                    cost.Source)
+                {
+                    CredentialFingerprint = answer.CredentialFingerprint,
+                    CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
+                }, null);
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, prompt cache {CacheRead} read, {CacheWrite} written, {Uncached} uncached; ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
+                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, promptCache?.Read,
+                    promptCache?.Write, promptCache?.Uncached, cost.CostUsd, cost.Source, answer.CostUsd, answer.CliName, answer.CliVersion);
             }
             finally
             {
-                using var cleanup = new CancellationTokenSource(CleanupBudget);
-                if (repoPath is not null)
-                    await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
-                TryDelete(directory);
+                await ReleaseFolderAsync(directory, repoPath);
             }
         }
         catch (ClaudeCliException ex) when (ex.TimedOut)
@@ -239,9 +256,144 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
         finally
         {
+            // GitHub #162: a first reviewer that ends (or fails) before any output lets the others start.
+            run.Lead?.Open();
             if (acquired)
                 _slots.Release();
         }
+    }
+
+    /// <summary>GitHub #162: the prompt cache's part in a call, summed over its models; null when the CLI reported no token split.</summary>
+    internal static (long Read, long Write, long Uncached)? PromptCache(ClaudeCliResult answer) =>
+        answer.Models is { Count: > 0 } models
+            ? (models.Sum(m => m.CacheReadTokens), models.Sum(m => m.CacheWriteTokens), models.Sum(m => m.InputTokens))
+            : null;
+
+    /// <summary>GitHub #162: the working folder every reviewer of the request's run iteration shares.</summary>
+    internal string FolderFor(ReviewAgentRequest request) => Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}");
+
+    /// <summary>
+    /// GitHub #162: the first prefix warm-up per run iteration, CLI profile and model leads; a later reviewer of the same key follows
+    /// it. Both are null with <c>Review:Reviewers:PrefixWarmup</c> = <c>off</c>.
+    /// </summary>
+    private (Warmup? Lead, Warmup? Follow) JoinWarmup(ReviewAgentRequest request, ReviewCliProfile profile, string model)
+    {
+        if (_reviewers?.Value is { WarmsPrefix: false })
+            return (null, null);
+        var mine = new Warmup(_time.GetUtcNow());
+        var current = _warmups.GetOrAdd($"{request.RunId:N}/{request.Iteration}/{profile.Name}/{model}", mine);
+        return ReferenceEquals(current, mine) ? (mine, null) : (null, current);
+    }
+
+    /// <summary>GitHub #162: waits for the first reviewer's first output event, its end, or the warm-up's longest wait.</summary>
+    private async Task FollowWarmupAsync(ReviewAgentRequest request, Warmup follow, CancellationToken stopping)
+    {
+        if (follow.Opened.IsCompleted)
+            return;
+        var limit = TimeSpan.FromSeconds(Math.Max(0, _reviewers?.Value.PrefixWarmupMaxWaitSeconds ?? new ReviewReviewerSettings().PrefixWarmupMaxWaitSeconds));
+        var waited = Stopwatch.GetTimestamp();
+        try
+        {
+            await follow.Opened.WaitAsync(limit, _time, stopping);
+            _logger.LogInformation("Review run {RunId} reviewer {Group}: starts after the first reviewer's first output ({Seconds:0.0}s; prefix warm-up)",
+                request.RunId, request.GroupKey, Stopwatch.GetElapsedTime(waited).TotalSeconds);
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogInformation("Review run {RunId} reviewer {Group}: starts without the first reviewer's output after {Seconds}s " +
+                "(Review:Reviewers:PrefixWarmupMaxWaitSeconds)", request.RunId, request.GroupKey, limit.TotalSeconds);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #162: joins the shared folder <paramref name="directory"/>, cutting it first when no reviewer holds it (the checkout, or
+    /// an empty folder without a repo; a folder left behind by a lost run is removed first). Reviewers only read, so they share it.
+    /// </summary>
+    private async Task AcquireFolderAsync(string directory, string? repoPath, Func<CancellationToken, Task> add, CancellationToken ct)
+    {
+        SharedFolder folder;
+        lock (_folders)
+        {
+            if (!_folders.TryGetValue(directory, out folder!))
+                _folders[directory] = folder = new SharedFolder();
+            folder.References++;
+        }
+
+        var joined = false;
+        try
+        {
+            await folder.Gate.WaitAsync(ct);
+            try
+            {
+                if (folder.Users == 0)
+                {
+                    if (Directory.Exists(directory))
+                        await RemoveFolderAsync(directory, repoPath);
+                    try
+                    {
+                        if (repoPath is not null)
+                            await add(ct);
+                        else
+                            Directory.CreateDirectory(directory);
+                    }
+                    catch
+                    {
+                        TryDelete(directory);
+                        throw;
+                    }
+                }
+
+                folder.Users++;
+                joined = true;
+            }
+            finally
+            {
+                folder.Gate.Release();
+            }
+        }
+        finally
+        {
+            if (!joined)
+                Unreference(directory, folder);
+        }
+    }
+
+    /// <summary>GitHub #162: leaves the shared folder; the last reviewer to leave removes it.</summary>
+    private async Task ReleaseFolderAsync(string directory, string? repoPath)
+    {
+        SharedFolder? folder;
+        lock (_folders)
+            _folders.TryGetValue(directory, out folder);
+        if (folder is null)
+            return;
+        await folder.Gate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (--folder.Users == 0)
+                await RemoveFolderAsync(directory, repoPath);
+        }
+        finally
+        {
+            folder.Gate.Release();
+            Unreference(directory, folder);
+        }
+    }
+
+    private void Unreference(string directory, SharedFolder folder)
+    {
+        lock (_folders)
+        {
+            if (--folder.References == 0)
+                _folders.Remove(directory);
+        }
+    }
+
+    private async Task RemoveFolderAsync(string directory, string? repoPath)
+    {
+        using var cleanup = new CancellationTokenSource(CleanupBudget);
+        if (repoPath is not null)
+            await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
+        TryDelete(directory);
     }
 
     private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run,
@@ -251,8 +403,16 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             CaptureEventLineAsync = line =>
             {
+                bool output;
                 lock (run)
+                {
                     run.LiveUsage.Capture(line);
+                    output = run.LiveUsage.HasOutput;
+                }
+
+                // GitHub #162: the provider has the prompt, so its prefix is cached: the other reviewers may start.
+                if (output)
+                    run.Lead?.Open();
                 return Task.CompletedTask;
             },
         };
@@ -321,6 +481,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
+                (answer is not null && PromptCache(answer) is { } promptCache
+                    ? $"Prompt cache: {promptCache.Read} read, {promptCache.Write} written, {promptCache.Uncached} uncached\n"
+                    : "") +
                 $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
             var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
             await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
@@ -410,6 +573,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             if (run.FinishedAt is { } finished && finished < cutoff)
                 _runs.TryRemove(key, out _);
         }
+
+        foreach (var (key, warmup) in _warmups)
+        {
+            if (warmup.Created < cutoff)
+                _warmups.TryRemove(key, out _);
+        }
     }
 
     private static void TryDelete(string directory)
@@ -424,9 +593,29 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
+    /// <summary>GitHub #162: one prefix warm-up: opened by the first reviewer's first output event, or by its end.</summary>
+    private sealed class Warmup(DateTimeOffset created)
+    {
+        private readonly TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public DateTimeOffset Created { get; } = created;
+        public Task Opened => _opened.Task;
+
+        public void Open() => _opened.TrySetResult();
+    }
+
+    /// <summary>GitHub #162: one shared working folder: its holders, and everyone holding or waiting for it.</summary>
+    private sealed class SharedFolder
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public int Users { get; set; }
+        public int References { get; set; }
+    }
+
     private sealed class Run(string model)
     {
         public string Model { get; } = model;
+        public Warmup? Lead { get; set; }
         public DateTime? StartedAt { get; set; }
         public ReviewCliLiveUsage LiveUsage { get; } = new();
         public Task? Work { get; set; }

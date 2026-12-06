@@ -25,6 +25,29 @@ public sealed class ReviewReviewerSettings
     /// own. Null (the default) keeps today's behaviour: the reviewer fails.
     /// </summary>
     public string? ChainFallback { get; set; }
+
+    public const string PrefixWarmupAuto = "auto";
+    public const string PrefixWarmupOff = "off";
+
+    /// <summary>
+    /// GitHub #162: <c>auto</c> (the default) or <c>off</c>. With <c>auto</c>, the one-shot CLI reviewers (<c>Review:Agents:Transport</c>
+    /// = <c>cli</c>) of one iteration that share a CLI profile and model start one at a time at first: the first starts, and the others
+    /// wait until it has produced its first output event (the provider then holds the shared prompt prefix in its prompt cache), or
+    /// for at most <see cref="PrefixWarmupMaxWaitSeconds"/>, or until it ends. <c>off</c> starts them all at once, as before.
+    /// Delegated reviewers (long-running sessions) are not affected.
+    /// </summary>
+    public string PrefixWarmup { get; set; } = PrefixWarmupAuto;
+
+    /// <summary>GitHub #162: the longest the other reviewers wait on the first one's output; a slow first call never stalls them longer.</summary>
+    public int PrefixWarmupMaxWaitSeconds { get; set; } = 20;
+
+    /// <summary>GitHub #162: true for <c>auto</c> (or no value); false for <c>off</c>.</summary>
+    public bool WarmsPrefix => !string.Equals(PrefixWarmup?.Trim(), PrefixWarmupOff, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #162: true for <c>auto</c>, <c>off</c> or no value (case-insensitive).</summary>
+    public static bool IsKnownPrefixWarmup(string? value) => string.IsNullOrWhiteSpace(value)
+        || value.Trim().Equals(PrefixWarmupAuto, StringComparison.OrdinalIgnoreCase)
+        || value.Trim().Equals(PrefixWarmupOff, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>One model choice: exactly one of <see cref="Tier"/>, <see cref="Chain"/> or <see cref="Profile"/>.</summary>
@@ -59,6 +82,12 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
     public static IReadOnlyList<string> Problems(ReviewReviewerSettings options, ReviewAgentSettings agents)
     {
         var problems = new List<string>();
+        // GitHub #162: the prefix warm-up is auto or off, and its wait is not negative.
+        if (!ReviewReviewerSettings.IsKnownPrefixWarmup(options.PrefixWarmup))
+            problems.Add($"{ReviewReviewerSettings.SectionName}:PrefixWarmup '{options.PrefixWarmup!.Trim()}' is not known; use " +
+                $"'{ReviewReviewerSettings.PrefixWarmupAuto}' (the default) or '{ReviewReviewerSettings.PrefixWarmupOff}'.");
+        if (options.PrefixWarmupMaxWaitSeconds < 0)
+            problems.Add($"{ReviewReviewerSettings.SectionName}:PrefixWarmupMaxWaitSeconds must not be negative.");
         if (agents.Tiers is { } tiers && tiers.Any(string.IsNullOrWhiteSpace))
             problems.Add($"{ReviewAgentSettings.SectionName}:Tiers has a blank entry; list tier names, least capable first.");
         // GitHub #153: a chain fallback names a configured tier.

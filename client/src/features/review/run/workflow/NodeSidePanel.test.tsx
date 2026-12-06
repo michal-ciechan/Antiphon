@@ -312,6 +312,20 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getByTestId('credential-fingerprint-fp').textContent).toBe('...0001 sha256:1a2b3c4d')
     expect(screen.queryByTestId('credential-fingerprint-none')).toBeNull()
   })
+
+  it('shows the prompt cache read, write and uncached input under the tokens (GitHub #162), and nothing when not recorded', () => {
+    renderFor(
+      reviewerDef,
+      execution({
+        id: 'warm', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', inputTokens: 90_000, outputTokens: 2_000,
+        promptCacheReadTokens: 84_000, promptCacheWriteTokens: 5_000, uncachedInputTokens: 1_000,
+      }),
+      execution({ id: 'older', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', inputTokens: 900, outputTokens: 20 }),
+    )
+
+    expect(screen.getByTestId('prompt-cache-warm').textContent).toBe('cache 84.0k read · 5.0k write · 1.0k uncached')
+    expect(screen.queryByTestId('prompt-cache-older')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {

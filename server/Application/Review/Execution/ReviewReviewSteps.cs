@@ -1130,6 +1130,13 @@ public static class ReviewReviewSteps
         child.CredentialFingerprint = ReviewKeyFingerprint.Append(child.CredentialFingerprint, usage.CredentialFingerprint);
         child.InputTokens += usage.InputTokens;
         child.OutputTokens += usage.OutputTokens;
+        // GitHub #162: the provider prompt cache's part, summed over the attempts that reported it.
+        if (usage.CacheReadTokens is { } cacheRead)
+            child.PromptCacheReadTokens = (child.PromptCacheReadTokens ?? 0) + cacheRead;
+        if (usage.CacheWriteTokens is { } cacheWrite)
+            child.PromptCacheWriteTokens = (child.PromptCacheWriteTokens ?? 0) + cacheWrite;
+        if (usage.UncachedInputTokens is { } uncached)
+            child.UncachedInputTokens = (child.UncachedInputTokens ?? 0) + uncached;
         child.CostUsd += usage.CostUsd;
         child.CostBasis = usage.CostBasis;
         // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.

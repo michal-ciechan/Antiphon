@@ -44,6 +44,12 @@ function costSourceText(source: string | null | undefined): { label: string; tit
   return COST_SOURCE_TEXT[source] ?? { label: source, title: `Cost source: ${source}` }
 }
 
+/** GitHub #162: 'cache 84k read · 5k write · 1k uncached', or null when the execution recorded no prompt cache use. */
+function promptCacheText(e: Pick<NodeExecutionDto, 'promptCacheReadTokens' | 'promptCacheWriteTokens' | 'uncachedInputTokens'>): string | null {
+  if (e.promptCacheReadTokens == null && e.promptCacheWriteTokens == null && e.uncachedInputTokens == null) return null
+  return `cache ${fmtTokens(e.promptCacheReadTokens ?? 0)} read · ${fmtTokens(e.promptCacheWriteTokens ?? 0)} write · ${fmtTokens(e.uncachedInputTokens ?? 0)} uncached`
+}
+
 /** GitHub #136: where an execution's cache details (key manifest, nearest entries, a hit's origin) are read. */
 function cacheDetailsPath(runId: string, executionId: string): string {
   return `/api/review-runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(executionId)}/cache`
@@ -70,6 +76,7 @@ function CacheReason({ e, runId }: { e: NodeExecutionDto; runId?: string }) {
 function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExecutionDto; runId?: string; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
   const meta = workflowStatusMeta(e.status, e.kind)
   const costSource = costSourceText(e.costSource)
+  const promptCache = promptCacheText(e)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
@@ -119,6 +126,17 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
         <Text size="xs" ff="monospace" c="dimmed">
           {e.inputTokens || e.outputTokens ? `${fmtTokens(e.inputTokens)}/${fmtTokens(e.outputTokens)}` : '—'}
         </Text>
+        {promptCache && (
+          <Text
+            size="xs"
+            ff="monospace"
+            c="dimmed"
+            title="Provider prompt cache: input tokens read from the cache, written to it, and sent uncached"
+            data-testid={`prompt-cache-${e.id}`}
+          >
+            {promptCache}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td ta="right">
         <CostText usd={e.costUsd} split={e.transport === 'Http' ? { actual: e.costUsd, estimate: 0 } : { actual: 0, estimate: e.costUsd }} />

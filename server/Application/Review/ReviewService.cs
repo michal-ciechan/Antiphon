@@ -2772,6 +2772,9 @@ public sealed class ReviewService(
         {
             CacheReason = CacheReason(n),
             CostSource = n.CostSource,
+            PromptCacheReadTokens = n.PromptCacheReadTokens,
+            PromptCacheWriteTokens = n.PromptCacheWriteTokens,
+            UncachedInputTokens = n.UncachedInputTokens,
             CredentialProfile = n.CredentialProfile,
             CredentialFingerprint = n.CredentialFingerprint,
         };

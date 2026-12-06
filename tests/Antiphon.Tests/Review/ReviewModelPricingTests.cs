@@ -147,7 +147,11 @@ public class ReviewModelPricingTests
         var usage = await RunReviewerAsync(answer, agents, review);
 
         usage.ShouldBe(new ReviewAgentUsage("claude-cli", "gateway-strong", ReviewTransport.OneShot, 1_000_000, 10_000, 3.15m, "actual",
-            "claude-code", "2.1.3", ReviewModelPricing.PriceTable));
+            "claude-code", "2.1.3", ReviewModelPricing.PriceTable)
+        {
+            // GitHub #162: the token split also records the prompt cache's part.
+            CacheReadTokens = 0, CacheWriteTokens = 0, UncachedInputTokens = 1_000_000,
+        });
         (await RunReviewerAsync(answer, agents, null)).ShouldBe(usage with { CostUsd = 30m, CostSource = ReviewModelPricing.Cli },
             "without a price table the CLI's figure is kept and recorded as such");
     }

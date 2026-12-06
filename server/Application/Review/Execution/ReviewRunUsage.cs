@@ -66,6 +66,9 @@ internal sealed record ReviewCostDisplay(string Mode, string CurrencySymbol, str
 /// </summary>
 internal sealed record ReviewReviewerUsage(string Group, string? UsedModel, ReviewerModel Model);
 
+/// <summary>GitHub #162: input tokens read from the provider's prompt cache, written to it, and sent uncached.</summary>
+internal sealed record ReviewPromptCacheUsage(long Read, long Write, long Uncached);
+
 /// <summary>One row of the by-stage or by-model view: actual (billed) and estimated (api-equivalent) cost apart.</summary>
 internal sealed record ReviewUsageRow(string Name, decimal Actual, decimal Estimated, long InputTokens, long OutputTokens, int Calls,
     IReadOnlyList<string> Models)
@@ -121,6 +124,12 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public IReadOnlyDictionary<string, int> CostSources { get; init; } = new Dictionary<string, int>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in the run's calls (input tokens read from the cache, written to it, sent
+    /// uncached), over the executions that recorded it; null when none did, so the footer is unchanged.
+    /// </summary>
+    public ReviewPromptCacheUsage? PromptCache { get; init; }
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -145,8 +154,24 @@ internal sealed record ReviewRunUsage(
             Reviewers = ReviewersOf(run),
             CostSources = used.Where(n => n.CacheStatus != CacheHit && n.CostSource is not null)
                 .GroupBy(n => n.CostSource!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
+            PromptCache = PromptCacheOf(used),
         };
     }
+
+    /// <summary>GitHub #162: see <see cref="PromptCache"/>.</summary>
+    private static ReviewPromptCacheUsage? PromptCacheOf(IReadOnlyList<ReviewNodeExecution> used)
+    {
+        var recorded = used.Where(n => n.PromptCacheReadTokens is not null || n.PromptCacheWriteTokens is not null || n.UncachedInputTokens is not null)
+            .ToList();
+        return recorded.Count == 0
+            ? null
+            : new(recorded.Sum(n => n.PromptCacheReadTokens ?? 0), recorded.Sum(n => n.PromptCacheWriteTokens ?? 0),
+                recorded.Sum(n => n.UncachedInputTokens ?? 0));
+    }
+
+    /// <summary>GitHub #162: <c>120,000 read, 90,000 written, 3,000 uncached</c>.</summary>
+    internal static string PromptCacheText(ReviewPromptCacheUsage cache) =>
+        $"{Count(cache.Read)} read, {Count(cache.Write)} written, {Count(cache.Uncached)} uncached";
 
     private static readonly IReadOnlyList<(string Source, string Label)> CostSourceLabels =
     [
@@ -290,6 +315,9 @@ internal sealed record ReviewRunUsage(
         // GitHub #152: where the figures came from, once any call was priced from the price table or could not be priced.
         if (CostSourceText() is { } sources)
             text.Append(" · priced: ").Append(sources);
+        // GitHub #162: the prompt cache's part in the input tokens, once any call recorded it, so a cache regression shows.
+        if (PromptCache is { } promptCache)
+            text.Append(" · prompt cache: ").Append(PromptCacheText(promptCache));
         if (Escalations.Count > 0)
         {
             text.Append(" · ").Append(EscalationCount(Escalations.Count));

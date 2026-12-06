@@ -11,13 +11,23 @@ internal sealed class ReviewCliLiveUsage
     public long InputTokens { get; private set; }
     public long OutputTokens { get; private set; }
 
+    /// <summary>
+    /// GitHub #162: the process has produced its first output event: any event but the start-up ones (Claude Code's
+    /// <c>system</c>, Codex's <c>thread.started</c> and <c>turn.started</c>), which come before the provider has the request.
+    /// From then on the provider has processed the prompt, so its prefix is in the provider's prompt cache.
+    /// </summary>
+    public bool HasOutput { get; private set; }
+
     public void Capture(string line)
     {
         try
         {
             using var document = JsonDocument.Parse(line);
             var entry = document.RootElement;
-            switch (String(entry, "type"))
+            var type = String(entry, "type");
+            if (type is not (null or "system" or "thread.started" or "turn.started"))
+                HasOutput = true;
+            switch (type)
             {
                 case "assistant":
                     var message = Property(entry, "message");

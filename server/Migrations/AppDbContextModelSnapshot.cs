@@ -8750,6 +8750,12 @@ namespace Antiphon.Server.Migrations
                     b.Property<long>("OutputTokens")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("PromptCacheReadTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("PromptCacheWriteTokens")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Provider")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -8774,6 +8780,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Transport")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<long?>("UncachedInputTokens")
+                        .HasColumnType("bigint");
 
                     b.PrimitiveCollection<string[]>("Warnings")
                         .HasColumnType("text[]");

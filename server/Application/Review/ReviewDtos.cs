@@ -197,6 +197,18 @@ public sealed record NodeExecutionDto(
     /// </summary>
     public string? CostSource { get; init; }
 
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in this execution's calls: input tokens read from the cache, written to it and
+    /// sent uncached (each part of <see cref="InputTokens"/>); null when not recorded.
+    /// </summary>
+    public long? PromptCacheReadTokens { get; init; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? PromptCacheWriteTokens { get; init; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? UncachedInputTokens { get; init; }
+
     /// <summary>GitHub #157: the credential profile this execution's model calls used; null is <c>Default</c>.</summary>
     public string? CredentialProfile { get; init; }
 

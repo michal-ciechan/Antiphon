@@ -253,6 +253,20 @@ public sealed class ReviewNodeExecution
     public ReviewTransport? Transport { get; set; }
     public long InputTokens { get; set; }
     public long OutputTokens { get; set; }
+
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in this execution's calls: input tokens read from the cache, written to it, and
+    /// sent uncached (each part of <see cref="InputTokens"/>), summed over its attempts. Null when no call reported a token split
+    /// (other transports, a model-call cache hit, and every row written before GitHub #162).
+    /// </summary>
+    public long? PromptCacheReadTokens { get; set; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? PromptCacheWriteTokens { get; set; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? UncachedInputTokens { get; set; }
+
     public decimal CostUsd { get; set; }
 
     /// <summary><c>actual</c> or <c>api-equivalent</c> (D-20).</summary>

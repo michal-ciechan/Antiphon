@@ -104,6 +104,18 @@ public sealed record ReviewAgentUsage(
 {
     /// <summary>GitHub #158: the fingerprint of the credential profile key the reviewer's process was launched with; null when none.</summary>
     public string? CredentialFingerprint { get; init; }
+
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in the call, summed over its models: input tokens read from the cache, written
+    /// to it, and sent uncached. Each is part of <see cref="InputTokens"/>. Null when the CLI reported no token split.
+    /// </summary>
+    public long? CacheReadTokens { get; init; }
+
+    /// <inheritdoc cref="CacheReadTokens"/>
+    public long? CacheWriteTokens { get; init; }
+
+    /// <inheritdoc cref="CacheReadTokens"/>
+    public long? UncachedInputTokens { get; init; }
 }
 
 /// <summary>
