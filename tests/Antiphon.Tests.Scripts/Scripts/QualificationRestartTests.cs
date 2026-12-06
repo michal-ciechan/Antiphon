@@ -124,7 +124,7 @@ public sealed class QualificationRestartTests
         var negative = new List<(string Variant, PlanResult Result)>();
         foreach (var variant in new[] { "tied-times", "overlap", "invalid-time", "invalid-finish", "no-offset", "unexpected-path",
                      "missing-expected-path", "later-launch", "open-trx", "changed-trx", "bound-no-offset", "path-only-mismatch",
-                     "reversed-time", "nonzero-offset", "bound-overlap" })
+                     "reversed-time", "nonzero-offset", "bound-overlap", "legacy-finish-only-failure" })
         {
             var run = world.ReaderRun(variant, world.B);
             var trx = variant switch
@@ -132,8 +132,15 @@ public sealed class QualificationRestartTests
                 "bound-no-offset" => World.ReaderTrx(run, FirstAttempt, "Passed", startText: "2026-12-06T00:41:39.472", finishText: "2026-12-06T00:42:39.472"),
                 "reversed-time" => World.ReaderTrx(run, FirstAttempt, "Passed", finishText: "2026-12-06T00:40:39.472Z"),
                 "nonzero-offset" => World.ReaderTrx(run, FirstAttempt, "Passed", startText: "2026-12-06T02:41:39.472+02:00", finishText: "2026-12-05T19:42:39.472-05:00"),
+                "legacy-finish-only-failure" => World.ReaderTrx(run, FirstAttempt, "Failed"),
                 _ => World.ReaderTrx(run, FirstAttempt, "Passed"),
             };
+            if (variant == "legacy-finish-only-failure")
+            {
+                var report = XDocument.Load(trx);
+                report.Root!.Element(report.Root.Name.Namespace + "Times")!.Attribute("start")!.Remove();
+                report.Save(trx);
+            }
             var timing = World.BindTimingRoot(run, world.B);
             if (variant is "missing-expected-path" or "path-only-mismatch" or "bound-overlap")
             {
@@ -193,6 +200,13 @@ public sealed class QualificationRestartTests
                 var result = world.Plan(run, world.B, world.D, impact, carry);
                 if (variant == "nonzero-offset") AssertReaderSkipped(result, world.B, world.D);
                 else negative.Add((variant, result));
+                if (variant == "legacy-finish-only-failure")
+                {
+                    result.Code.ShouldBe(0, result.Err);
+                    var history = result.SeedPayload()["failedTests"]!.AsArray().Single();
+                    (Field(history, "method"), Field(history, "outcome")).ShouldBe(("Read", "Failed"));
+                    negative.Add((variant + "-replay", world.Plan(result.SeedPath, world.B, world.D, impact, carry, fromSeed: true)));
+                }
             }
             finally { StoppedSeedFiles.ReadBarrier = null; }
         }
