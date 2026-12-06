@@ -3450,8 +3450,8 @@ public sealed class AgentTaskService
         {
             if (!ComplexityRoutingService.IsListGoverned(task))
                 await _modelAvailability.RequireAsync(
-                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_db, task, task.ModelLevel, ct), ct);
-            else if (await DispatchModelAlias.StandingAgentModelAsync(_db, task, task.AgentKind, ct) is { } agentModel)
+                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, task.ModelLevel, ct), ct);
+            else if (await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, task.AgentKind, ct) is { } agentModel)
                 await _modelAvailability.RequireAsync(task.AgentKind, agentModel, ct);
         }
 
@@ -3630,7 +3630,7 @@ public sealed class AgentTaskService
             // launches its own model on any candidate. A held agent model is Blocked for a human
             // instead of requeued onto the hold.
             if (_modelAvailability is not null
-                && await DispatchModelAlias.StandingAgentModelAsync(_db, task, chosen.Kind, ct) is { } agentModel
+                && await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, chosen.Kind, ct) is { } agentModel
                 && await _modelAvailability.GetActiveHoldAsync(chosen.Kind, agentModel, ct) is { } hold)
             {
                 return await BlockOnWallAsync(task, walk, ct, cascadeExhausted: false, reroutedCount,
@@ -3674,7 +3674,7 @@ public sealed class AgentTaskService
         // alias is the one the tick will launch (a pinned agent's ModelId, a specialist's alias).
         if (_modelAvailability is not null)
             await _modelAvailability.RequireAsync(
-                task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_db, task, target.Value, ct), ct);
+                task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, target.Value, ct), ct);
 
         task.EscalatedFrom = from;
         task.ModelLevel = target.Value;

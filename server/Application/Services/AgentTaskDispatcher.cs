@@ -981,7 +981,7 @@ public sealed partial class AgentTaskDispatcher
             // task Queued with a model-hold event.
             if (_modelAvailability is not null)
             {
-                var alias = await DispatchModelAlias.ForTaskAsync(_db, task, task.ModelLevel, task.AgentId, ct);
+                var alias = await DispatchModelAlias.ForTaskAsync(new DispatchModelAliasStore(_db), task, task.ModelLevel, task.AgentId, ct);
                 var modelHeld = await _modelAvailability.IsHeldAsync(task.AgentKind, alias, ct);
 
                 if (modelHeld)
@@ -1975,7 +1975,7 @@ public sealed partial class AgentTaskDispatcher
         // model. Block for a human with no kind/level change and no Rerouted event. An ephemeral
         // agent is not this case: StandingAgentModelAsync returns null and the requeue retires it.
         if (_modelAvailability is not null
-            && await DispatchModelAlias.StandingAgentModelAsync(_db, task, chosen.Kind, ct) is { } agentModel
+            && await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, chosen.Kind, ct) is { } agentModel
             && await _modelAvailability.GetActiveHoldAsync(chosen.Kind, agentModel, ct) is { } hold)
         {
             await BlockHeldStandingAgentAsync(task, currentAlias, chosen, agentModel, hold, ct);
@@ -2498,7 +2498,7 @@ public sealed partial class AgentTaskDispatcher
             // behind the hold. Leave it running; the clock fires again once the hold clears.
             if (_modelAvailability is not null
                 && await _modelAvailability.IsHeldAsync(
-                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_db, task, policy.EscalateTo!.Value, ct), ct))
+                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, policy.EscalateTo!.Value, ct), ct))
                 continue;
 
             try
