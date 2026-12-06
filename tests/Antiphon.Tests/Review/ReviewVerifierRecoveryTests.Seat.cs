@@ -136,8 +136,15 @@ public sealed partial class ReviewVerifierRecoveryTests
                     .SingleAsync(entry => entry.AgentSessionId == recovered.SessionId && entry.Kind == TranscriptKinds.UserPrompt, ct);
                 TypedBodySpill.TryReadOpeningTaskMarker(prompt.Text).ShouldBe(DelegationReportFormatter.TaskMarker(task.Id));
                 PromptSubmissionMatch.IsCompleteIn(receipt.Body, prompt.Text!).ShouldBeTrue("the recipient received the complete queued brief");
-                (prompt.Text?.Contains(task.Goal.TrimEnd(), StringComparison.Ordinal) == true)
-                    .ShouldBeTrue("the delivered brief contains the original verifier request");
+                var deliveredBrief = prompt.Text!;
+                if (DispatchBriefEvidence.AbsoluteSpillPath(deliveredBrief) is { } spill)
+                {
+                    var expected = Path.Combine(root, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
+                    spill.ShouldBe(expected);
+                    deliveredBrief = await File.ReadAllTextAsync(expected, ct);
+                }
+                PromptSubmissionMatch.IsCompleteIn(task.Goal, deliveredBrief)
+                    .ShouldBeTrue("the task-bound brief contains the original verifier request");
             });
 
             var answer = $"""

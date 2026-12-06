@@ -57,25 +57,29 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
         using (response)
         {
-            var choice = root["choices"] is JsonArray { Count: > 0 } choices ? choices[0] as JsonObject : null;
-            if (choice is null)
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response has no choices.");
-            var text = Content(choice["message"]?["content"]);
-            if (string.Equals(choice["finish_reason"]?.GetValue<string>(), "length", StringComparison.Ordinal))
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer was cut off at the output limit.");
-            if (string.IsNullOrWhiteSpace(text))
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer is empty.");
-
-            var usage = new DecisionUsage(CompletionHttp.Long(root["usage"], "prompt_tokens"), CompletionHttp.Long(root["usage"], "completion_tokens"));
+            var reportedUsage = root["usage"] as JsonObject;
+            var usage = new DecisionUsage(CompletionHttp.Long(reportedUsage, "prompt_tokens"), CompletionHttp.Long(reportedUsage, "completion_tokens"));
             var cost = response.Headers.TryGetValues(CostHeader, out var values)
                 && decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var header)
                     ? header
                     : CompletionHttp.PriceTable(usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
+            var choice = root["choices"] is JsonArray { Count: > 0 } choices ? choices[0] as JsonObject : null;
+            if (choice is null)
+                throw SchemaFailure("The response has no choices.");
+            if (choice["finish_reason"] is JsonValue finish && finish.TryGetValue<string>(out var reason) && reason == "length")
+                throw SchemaFailure("The answer was cut off at the output limit.");
+            var text = Content((choice["message"] as JsonObject)?["content"]);
+            if (string.IsNullOrWhiteSpace(text))
+                throw SchemaFailure("The answer is empty.");
+
             return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
             {
                 TokenConfidence = requestLogprobs ? TokenConfidence(choice) : null,
             };
+
+            CompletionProviderException SchemaFailure(string reason) =>
+                new(DecisionFailureKind.SchemaFailure, reason) { Usage = usage, CostUsd = cost, ResolvedModel = resolved };
         }
     }
 

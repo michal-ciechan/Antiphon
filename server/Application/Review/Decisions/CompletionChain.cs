@@ -62,6 +62,9 @@ public sealed class CompletionChain(
         string[] asked = [request.Expect];
         for (var index = 0; index < entries.Count; index++)
         {
+            if (ct.IsCancellationRequested)
+                throw new CompletionChainCanceledException(calls, new OperationCanceledException(ct), ct);
+
             var entry = entries[index];
             if (!options.Providers.TryGetValue(entry.Provider, out var provider)
                 || _models.FirstOrDefault(m => m.Serves(provider.Dialect)) is not { } model)
@@ -111,7 +114,8 @@ public sealed class CompletionChain(
             }
             catch (CompletionProviderException ex)
             {
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
+                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, ex.ResolvedModel, ex.Kind.ToString(), asked,
+                    ex.Usage?.InputTokens ?? 0, ex.Usage?.OutputTokens ?? 0, ex.CostUsd, "actual",
                     Stopwatch.GetElapsedTime(started)) { PublicDiagnostic = ex.PublicDiagnostic, StartedAt = startedAt });
                 if (ex.Kind == DecisionFailureKind.Rejected)
                 {

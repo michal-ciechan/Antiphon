@@ -39,7 +39,7 @@ internal static class AbfLines
         "^(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>[0-9]+)(?:\\.(?<minor>[0-9]+))?$", Options);
 
     private static readonly Regex HeaderPattern = new(
-        "^@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
+        "^@abf\\s+(?<syntax>\\S+)\\s+(?<type>[A-Za-z][A-Za-z0-9-]*)/(?<major>-?[0-9]+)(?:\\.(?<minor>[0-9]+))?\\s*$",
         Options | RegexOptions.IgnoreCase);
 
     private static readonly Regex RecordPattern = new(
@@ -93,18 +93,21 @@ internal static class AbfLines
 
     public static bool IsBlank(string line) => string.IsNullOrWhiteSpace(line);
 
-    public readonly record struct Header(string Syntax, string Type, int Major, int Minor);
+    public readonly record struct Header(string Syntax, string Type, string Version, int? Major, int? Minor);
 
     public static bool TryHeader(string line, out Header header)
     {
         header = default;
         var match = HeaderPattern.Match(line);
-        if (!match.Success || !int.TryParse(match.Groups["major"].Value, out var major))
+        if (!match.Success)
             return false;
-        var minor = 0;
-        if (match.Groups["minor"].Success && !int.TryParse(match.Groups["minor"].Value, out minor))
-            return false;
-        header = new Header(match.Groups["syntax"].Value, match.Groups["type"].Value.ToLowerInvariant(), major, minor);
+
+        var rawMajor = match.Groups["major"].Value;
+        var rawMinor = match.Groups["minor"].Success ? match.Groups["minor"].Value : "0";
+        int? major = int.TryParse(rawMajor, out var parsedMajor) ? parsedMajor : null;
+        int? minor = int.TryParse(rawMinor, out var parsedMinor) ? parsedMinor : null;
+        var version = $"{major?.ToString() ?? rawMajor}.{minor?.ToString() ?? rawMinor}";
+        header = new Header(match.Groups["syntax"].Value, match.Groups["type"].Value.ToLowerInvariant(), version, major, minor);
         return true;
     }
 

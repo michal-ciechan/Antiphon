@@ -5,7 +5,8 @@ using Antiphon.Server.Application.Interfaces;
 namespace Antiphon.Server.Application.Review.Decisions;
 
 /// <summary>Numbers actual transport calls within the current workflow execution.</summary>
-internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude, Func<Guid?, object, Task>? record) : IDisposable
+internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude,
+    Func<Guid?, object, Task>? record, CancellationToken retentionDeadline) : IDisposable
 {
     private static readonly AsyncLocal<ReviewModelCallArtifacts?> Scope = new();
     private readonly ReviewModelCallArtifacts? _previous = Scope.Value;
@@ -13,7 +14,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     {
         try
         {
-            return (await store.ListAsync(location, CancellationToken.None)).Select(part => part.Attempt).DefaultIfEmpty().Max();
+            return (await store.ListAsync(location, retentionDeadline)).Select(part => part.Attempt).DefaultIfEmpty().Max();
         }
         catch (Exception)
         {
@@ -24,15 +25,16 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     private readonly ReviewArtifactLocation Location = location;
     private readonly IReviewArtifactStore Store = store;
     private readonly bool Exclude = exclude;
+    private readonly CancellationToken RetentionDeadline = retentionDeadline;
     private readonly Func<Guid?, object, Task>? Record = record;
     private int _attempt;
 
     public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location, bool exclude = false,
-        Func<Guid?, object, Task>? record = null)
+        Func<Guid?, object, Task>? record = null, CancellationToken retentionDeadline = default)
     {
         if (store is not { Enabled: true })
             return null;
-        return Scope.Value = new(store, location, exclude, record);
+        return Scope.Value = new(store, location, exclude, record, retentionDeadline);
     }
 
     public void Dispose() => Scope.Value = _previous;
@@ -84,37 +86,44 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
         finally
         {
             ReviewModelCallCapture.Slot.Value = previous;
-            if (transcript is not null)
+            try
             {
-                await snapshotStop.CancelAsync();
-                await snapshots!;
-                await transcript.FinishAsync(status, CancellationToken.None);
-            }
-            if (native is not null)
-                await native.FinishAsync(status, CancellationToken.None);
-            if (capture.Input is { } input && await attempt.Value is { } number)
-            {
-                var metadata = JsonSerializer.Serialize(new
+                if (transcript is not null)
                 {
-                    kind, provider, transport, model, durationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                    capture.HttpStatus, exitCode = capture.CliOutput?.ExitCode, capture.CliVersion,
-                });
-                var output = ReviewPromptArtifacts.Redact(metadata, capture.Credential);
-                if (!scope.Exclude && capture.HttpBody is { } body)
-                    output += "\n\nHTTP body\n" + ReviewPromptArtifacts.Redact(body, capture.Credential);
-                if (!scope.Exclude && capture.CliOutput is { } cli)
-                    output += "\n\nstdout\n" + (transcript is null ? ReviewPromptArtifacts.Redact(cli.Stdout, capture.Credential) : "See transcript artifact.")
-                        + "\n\nstderr\n" + ReviewPromptArtifacts.Redact(cli.Stderr, capture.Credential);
-                if (!scope.Exclude && result is not null)
-                    output += "\n\nParsed result\n" + ReviewPromptArtifacts.Redact(JsonSerializer.Serialize(result), capture.Credential);
-                if (!scope.Exclude && error is not null)
-                    output += "\n\nError\n" + ReviewPromptArtifacts.Redact(error, capture.Credential);
-                // Preserve calls even when the provider or workflow cancellation token has fired.
-                await ReviewPromptArtifacts.WriteAsync(scope.Store, scope.Location, number, input,
-                    SourceSpans(input, completion, kind), scope.Exclude, capture.Credential, CancellationToken.None);
-                var outputPart = scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output;
-                await scope.WriteAsync(number, outputPart, output);
-                await RecordRetainedAsync(scope.Store, scope.Location, number, scope.Exclude, kind, provider, transport, model, status);
+                    await snapshotStop.CancelAsync();
+                    await snapshots!;
+                    await transcript.FinishAsync(status, scope.RetentionDeadline);
+                }
+                if (native is not null)
+                    await native.FinishAsync(status, scope.RetentionDeadline);
+                if (capture.Input is { } input && await attempt.Value is { } number)
+                {
+                    var metadata = JsonSerializer.Serialize(new
+                    {
+                        kind, provider, transport, model, durationMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                        capture.HttpStatus, exitCode = capture.CliOutput?.ExitCode, capture.CliVersion,
+                    });
+                    var output = ReviewPromptArtifacts.Redact(metadata, capture.Credential);
+                    if (!scope.Exclude && capture.HttpBody is { } body)
+                        output += "\n\nHTTP body\n" + ReviewPromptArtifacts.Redact(body, capture.Credential);
+                    if (!scope.Exclude && capture.CliOutput is { } cli)
+                        output += "\n\nstdout\n" + (transcript is null ? ReviewPromptArtifacts.Redact(cli.Stdout, capture.Credential) : "See transcript artifact.")
+                            + "\n\nstderr\n" + ReviewPromptArtifacts.Redact(cli.Stderr, capture.Credential);
+                    if (!scope.Exclude && result is not null)
+                        output += "\n\nParsed result\n" + ReviewPromptArtifacts.Redact(JsonSerializer.Serialize(result), capture.Credential);
+                    if (!scope.Exclude && error is not null)
+                        output += "\n\nError\n" + ReviewPromptArtifacts.Redact(error, capture.Credential);
+                    // Preserve calls even when the provider or workflow cancellation token has fired.
+                    await ReviewPromptArtifacts.WriteAsync(scope.Store, scope.Location, number, input,
+                        SourceSpans(input, completion, kind), scope.Exclude, capture.Credential, scope.RetentionDeadline);
+                    var outputPart = scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output;
+                    await scope.WriteAsync(number, outputPart, output);
+                    await RecordRetainedAsync(scope.Store, scope.Location, number, scope.Exclude, kind, provider, transport, model, status);
+                }
+            }
+            catch (OperationCanceledException) when (scope.RetentionDeadline.IsCancellationRequested)
+            {
+                // Preserve the provider's outcome and spend when the Verify lease budget cuts retention short.
             }
         }
 
@@ -124,7 +133,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 native = new ReviewCliTranscript(scope.Store, scope.Location, number, TimeProvider.System,
                     ReviewArtifactParts.NativeTranscript, nativeConversationId: id.ToString("D"), publishFirst: false);
             if (native is not null)
-                await native.CaptureAsync(line);
+                await native.CaptureAsync(line, scope.RetentionDeadline);
         }
 
         async Task CaptureEventAsync(string line)
@@ -135,14 +144,15 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 snapshots = transcript.PublishPartialAsync(snapshotStop.Token);
             }
             if (transcript is not null)
-                await transcript.CaptureAsync(line);
+                await transcript.CaptureAsync(line, scope.RetentionDeadline);
         }
     }
 
     internal static async Task RecordRetainedAsync(IReviewArtifactStore store, ReviewArtifactLocation location,
         int attempt, bool exclude, string kind, string provider, string transport, string? model, string status, Guid? callId = null)
     {
-        if (Scope.Value?.Record is not { } emit)
+        var scope = Scope.Value;
+        if (scope?.Record is not { } emit)
             return;
 
         var artifacts = new List<object>();
@@ -150,7 +160,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
         foreach (var part in new[] { ReviewExecutionArtifactReadService.Input, outputPart })
         {
             // A provider can log and return on a failed write. Hash what was actually retained.
-            if (await store.ReadAsync(location, attempt, part, CancellationToken.None) is { } retained)
+            if (await store.ReadAsync(location, attempt, part, scope.RetentionDeadline) is { } retained)
             {
                 var id = $"{location.RunId}/{location.ExecutionId}/{attempt}/{part}";
                 var routePart = part == ReviewArtifactParts.OutputMetadata ? ReviewExecutionArtifactReadService.Output : part;
@@ -168,7 +178,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     private ReviewCliTranscript CreateTranscript(int attempt) => new(store, location, attempt, TimeProvider.System);
 
     private Task WriteAsync(int attempt, string part, string text) =>
-        store.WriteAsync(location, attempt, part, text, CancellationToken.None);
+        store.WriteAsync(location, attempt, part, text, RetentionDeadline);
 
     internal static IReadOnlyList<ReviewPromptSpan> SourceSpans(string input, CompletionRequest? completion, string kind)
     {

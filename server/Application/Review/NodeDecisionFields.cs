@@ -37,14 +37,14 @@ public static class NodeDecisionFields
     /// chain call behind <paramref name="usage"/>, as a Prompt execution keeps its attempts. A step that produced no output and
     /// no answer traces keeps no calls either, so a row's "has output" reads stay as they were.
     /// </summary>
-    internal static string? StoredOutput(ReviewNodeKind kind, object? output, NodeUsage? usage)
+    internal static string? StoredOutput(ReviewNodeKind kind, object? output, NodeUsage? usage, ReviewNodeExecution? resumed = null)
     {
         var answers = usage?.AnswerTraces ?? [];
         IReadOnlyList<DecisionCall> calls = kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion && (output is not null || answers.Count > 0)
             ? usage?.Calls ?? []
             : [];
-        if (answers.Count > 0 || calls.Count > 0)
-            return Write(output, answers, calls);
+        if (answers.Count > 0 || calls.Count > 0 || resumed?.OutputJson is not null)
+            return Write(output, answers, calls, resumed);
         return output is null ? null : ReviewWalk.ToJson(output);
     }
 
@@ -54,18 +54,22 @@ public static class NodeDecisionFields
     /// The step's output with the GitHub #104 answer traces (when any) and the GitHub #128 call list (when any, bounded)
     /// beside its own fields. An output that is not a JSON object is stored as it is, with neither.
     /// </summary>
-    internal static string Write(object? output, IReadOnlyList<DecisionAnswerTrace> answers, IReadOnlyList<DecisionCall> calls)
+    internal static string Write(object? output, IReadOnlyList<DecisionAnswerTrace> answers, IReadOnlyList<DecisionCall> calls,
+        ReviewNodeExecution? resumed = null)
     {
         if ((output is null ? new JsonObject() : JsonSerializer.SerializeToNode(output, ReviewWalk.Json)) is not JsonObject root)
             return ReviewWalk.ToJson(output!);
 
         if (answers.Count > 0)
             root[AnswersKey] = JsonSerializer.SerializeToNode(answers, ReviewWalk.Json);
-        if (calls.Count > 0)
+        var (previous, omitted) = resumed is null ? (Array.Empty<DecisionCallTrace>(), 0) : ReadCalls(resumed);
+        if (calls.Count > 0 || previous.Count > 0)
         {
-            root[CallsKey] = JsonSerializer.SerializeToNode(Bound(calls), ReviewWalk.Json);
-            if (calls.Count > MaxStoredCalls)
-                root[CallsOmittedKey] = calls.Count - MaxStoredCalls;
+            var kept = previous.Concat(Bound(calls)).Take(MaxStoredCalls).ToArray();
+            root[CallsKey] = JsonSerializer.SerializeToNode(kept, ReviewWalk.Json);
+            var omittedTotal = omitted + previous.Count + calls.Count - kept.Length;
+            if (omittedTotal > 0)
+                root[CallsOmittedKey] = omittedTotal;
         }
         return ReviewWalk.ToJson(root);
     }

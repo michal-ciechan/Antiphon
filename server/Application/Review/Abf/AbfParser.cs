@@ -101,7 +101,7 @@ public static class AbfParser
         if (raw.Header is { } header)
         {
             type = header.Type;
-            version = $"{header.Major}.{header.Minor}";
+            version = header.Version;
             syntax = int.TryParse(header.Syntax, out var s) ? s : null;
             var document = new AbfDocument(syntax, type, version, raw.HeaderLine);
             if (header.Syntax != "1")
@@ -110,13 +110,13 @@ public static class AbfParser
                 return document;
             }
 
-            if (consumer is { } c && header.Major != c.Major)
+            if (header.Major is null or < 0 || consumer is { } c && header.Major != c.Major)
             {
                 document.Diagnostics.Add(new(raw.HeaderLine, AbfCodes.UnsupportedVersion, AbfSeverity.Error));
                 return document;
             }
 
-            newerMinor = consumer is { } k && header.Minor > k.Minor;
+            newerMinor = consumer is { } k && (header.Minor is null || header.Minor > k.Minor);
             Fill(document, raw, consumer is null ? null : AbfSchemas.Find(consumer.Value.Type), newerMinor, options);
             return document;
         }

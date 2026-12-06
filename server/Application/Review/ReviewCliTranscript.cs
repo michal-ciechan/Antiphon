@@ -34,9 +34,9 @@ internal sealed class ReviewCliTranscript(
 
     internal void MarkTruncated() => _truncated = true;
 
-    public async Task CaptureAsync(string line)
+    public async Task CaptureAsync(string line, CancellationToken ct = default)
     {
-        await _gate.WaitAsync();
+        await _gate.WaitAsync(ct);
         try
         {
             if (_finished || !TryReadEvent(line, out var entry))
@@ -50,7 +50,7 @@ internal sealed class ReviewCliTranscript(
             RetainToolSummaries(entry);
 
             if (publishFirst && _offset == 1)
-                await SaveAsync("partial", CancellationToken.None);
+                await SaveAsync("partial", ct);
         }
         finally
         {

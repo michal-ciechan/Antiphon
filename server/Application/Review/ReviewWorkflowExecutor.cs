@@ -330,6 +330,9 @@ public sealed class ReviewWorkflowExecutor(
         walk.Run.UpdatedAt = now;
         await SaveAndPublishAsync(walk, ct);
 
+        var isVerify = node.Run == ReviewPublishConfiguration.VerifyStep;
+        using var verifyDeadline = isVerify ? StartVerifyDeadline(now + Lease) : null;
+        walk.VerifyDeadline = verifyDeadline?.Token ?? default;
         NodeResult result;
         walk.Warnings.Clear();
         walk.TemplateRender = null;
@@ -343,13 +346,15 @@ public sealed class ReviewWorkflowExecutor(
             using (ReviewModelCallArtifacts.Enter(walk.Services.GetService<IReviewArtifactStore>(),
                 ReviewArtifactLocation.For(walk.Run, execution),
                 walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true,
-                walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null))
+                walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true ? RecordModelCallAsync : null,
+                walk.VerifyDeadline))
             using (Cache.ReviewModelCacheScope.Enter(cacheContext))
                 result = await RunNodeAsync(walk, node, execution, ct);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
-            await ReleaseAsync(walk, execution);
+            var interruptedCalls = isVerify && ex is CompletionChainCanceledException chain ? chain.Calls : [];
+            await ReleaseAsync(walk, execution, interruptedCalls);
             throw;
         }
         catch (Exception ex)
@@ -363,11 +368,12 @@ public sealed class ReviewWorkflowExecutor(
         {
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>()
-                .CaptureModelCallAsync(runId, callId, data, CancellationToken.None);
+                .CaptureModelCallAsync(runId, callId, data, walk.VerifyDeadline);
         }
 
+        using var evidenceBudget = isVerify ? CancellationTokenSource.CreateLinkedTokenSource(ct, walk.VerifyDeadline) : null;
         if (walk.Services.GetService<Cache.ReviewModelCache>() is { } modelCache)
-            await modelCache.CommitAsync(cacheContext, ct);
+            await RetainOptionalEvidenceAsync(token => modelCache.CommitAsync(cacheContext, token));
         if (cacheContext.Summary() is { } cached)
         {
             execution.CacheStatus = cached.Status;
@@ -383,7 +389,8 @@ public sealed class ReviewWorkflowExecutor(
         {
             var snapshot = ReviewWalk.ToJson(render);
             if (System.Text.Encoding.UTF8.GetByteCount(snapshot) <= artifactStore.MaxBytes)
-                await artifactStore.WriteAsync(ReviewArtifactLocation.For(walk.Run, execution), 1, ReviewArtifactParts.TemplateRender, snapshot, ct);
+                await RetainOptionalEvidenceAsync(token => artifactStore.WriteAsync(
+                    ReviewArtifactLocation.For(walk.Run, execution), 1, ReviewArtifactParts.TemplateRender, snapshot, token));
         }
 
         // onFailure: continue (Review:Policy:OnFailure or the workflow) turns a failure into a fallback:
@@ -404,22 +411,14 @@ public sealed class ReviewWorkflowExecutor(
         if (execution.Warnings is { } warnings)
             execution.Summary = $"{execution.Summary}\n{string.Join("\n", warnings)}";
         // GitHub #104 answer traces and GitHub #128 chain calls (Decision and Completion only) ride beside the step's output.
-        if (NodeDecisionFields.StoredOutput(execution.Kind, result.Output, result.Usage) is { } stored)
+        if (NodeDecisionFields.StoredOutput(execution.Kind, result.Output, result.Usage, isVerify ? execution : null) is { } stored)
             execution.OutputJson = stored;
         // GitHub #136: the step's cache lookups (key manifests) and the reason for a miss or hit ride beside the output too.
         if (cacheContext.Lookups is { Count: > 0 } lookups)
-            await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, walk.Run.Subject, execution, lookups, now, logger, ct);
+            await RetainOptionalEvidenceAsync(token =>
+                Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, walk.Run.Subject, execution, lookups, now, logger, token));
         if (result.Usage is { } usage)
-        {
-            execution.Provider = usage.Provider;
-            execution.Model = usage.Model;
-            execution.Transport = usage.Transport;
-            execution.InputTokens = usage.InputTokens;
-            execution.OutputTokens = usage.OutputTokens;
-            execution.CostUsd = usage.CostUsd;
-            execution.CostBasis = usage.CostBasis;
-            walk.Run.CostUsd += usage.CostUsd;
-        }
+            RecordUsage(walk, execution, usage, append: isVerify);
 
         walk.Run.UpdatedAt = now;
         var proceed = false;
@@ -464,6 +463,21 @@ public sealed class ReviewWorkflowExecutor(
 
         await SaveAndPublishAsync(walk, ct);
         return proceed;
+
+        async Task RetainOptionalEvidenceAsync(Func<CancellationToken, Task> retain)
+        {
+            if (walk.VerifyDeadline.IsCancellationRequested && !ct.IsCancellationRequested)
+                return;
+
+            try
+            {
+                await retain(evidenceBudget?.Token ?? ct);
+            }
+            catch (OperationCanceledException) when (walk.VerifyDeadline.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                // Spend and the terminal result still have to be committed inside the remaining lease.
+            }
+        }
     }
 
     internal static void CaptureNodeEffects(AppDbContext db, ReviewNodeExecution execution, object? output)
@@ -708,12 +722,45 @@ public sealed class ReviewWorkflowExecutor(
         return true;
     }
 
-    /// <summary>On shutdown, hands the node and run back (Pending, Queued) so the next start resumes at once.</summary>
-    private async Task ReleaseAsync(ReviewWalk walk, ReviewNodeExecution execution)
+    private CancellationTokenSource StartVerifyDeadline(DateTime leaseExpiry)
+    {
+        // Reserve time for the seat's bounded cancellation and the final database write.
+        var remaining = leaseExpiry - Now() - TimeSpan.FromSeconds(15);
+        if (remaining > TimeSpan.Zero)
+            return new CancellationTokenSource(remaining, time);
+
+        var expired = new CancellationTokenSource();
+        expired.Cancel();
+        return expired;
+    }
+
+    private static void RecordUsage(ReviewWalk walk, ReviewNodeExecution execution, NodeUsage usage, bool append)
+    {
+        execution.Provider = usage.Provider;
+        execution.Model = usage.Model;
+        execution.Transport = usage.Transport;
+        execution.InputTokens = (append ? execution.InputTokens : 0) + usage.InputTokens;
+        execution.OutputTokens = (append ? execution.OutputTokens : 0) + usage.OutputTokens;
+        execution.CostUsd = (append ? execution.CostUsd : 0m) + usage.CostUsd;
+        execution.CostBasis = usage.CostBasis;
+        walk.Run.CostUsd += usage.CostUsd;
+    }
+
+    /// <summary>Commits interrupted Verify charges together with the Pending/Queued handoff.</summary>
+    private async Task ReleaseAsync(ReviewWalk walk, ReviewNodeExecution execution, IReadOnlyList<DecisionCall> interruptedCalls)
     {
         try
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            if (interruptedCalls.Count > 0)
+            {
+                var usage = NodeUsage.From(interruptedCalls, interruptedCalls.Sum(call => call.CostUsd)) with
+                {
+                    Provider = null, Model = null, Transport = null, CostBasis = "actual",
+                };
+                execution.OutputJson = NodeDecisionFields.Write(null, [], interruptedCalls, execution);
+                RecordUsage(walk, execution, usage, append: true);
+            }
             execution.Status = ReviewNodeStatus.Pending;
             walk.Run.Status = ReviewRunStatus.Queued;
             await walk.SaveIfOpenAsync(budget.Token);

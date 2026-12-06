@@ -201,6 +201,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
     public DateTime Now() => time.GetUtcNow().UtcDateTime;
 
+    internal CancellationToken VerifyDeadline { get; set; }
+
     /// <summary>Problems this node noted without failing (a refused commit status); the executor adds them to its summary.</summary>
     public List<string> Warnings { get; } = [];
     internal bool PinTemplates { get; init; }
