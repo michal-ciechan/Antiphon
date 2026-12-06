@@ -3124,7 +3124,7 @@ public sealed partial class AgentTaskReplyService
             : null;
         var localOutcome = settlementDb is null ? null : SettlementOutcome(settlementDb, task);
         var review = settlementDb is null
-            ? await LandCompletionFacts.LoadReviewAsync(factsDb, task, ct)
+            ? await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(factsDb), task, ct)
             : localOutcome is { Outcome: StageOutcomeKind.Clean, SubjectTaskId: { } subject, ReviewedSourceSha: { } sha }
                 ? new ReviewEvidenceFacts(localOutcome.Id, subject, sha) : null;
         var scopeOutcome = localOutcome ?? (task.VerificationProfileVersion is null ? null
@@ -3137,7 +3137,7 @@ public sealed partial class AgentTaskReplyService
             ReportEvidenceHeader(task.ReportEvidence), git,
             DescribeDeliverable(task),
             PipelineHandoff.HeaderBit(task.Role, SettledHandoff(task, report)),
-            await LandCompletionFacts.LoadAsync(factsDb, task, ct),
+            await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(factsDb), task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
     }

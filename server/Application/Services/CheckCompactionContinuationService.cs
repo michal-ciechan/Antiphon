@@ -688,7 +688,7 @@ public sealed class CheckCompactionContinuationService
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(
-                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
             _db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
             {
                 Id = Guid.NewGuid(),

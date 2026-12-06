@@ -3248,7 +3248,7 @@ public sealed class AgentTaskService
 
     private async Task<ReviewEvidenceDto?> LoadReviewEvidenceAsync(AgentTask task, CancellationToken ct)
     {
-        var facts = await LandCompletionFacts.LoadReviewAsync(_db, task, ct);
+        var facts = await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(_db), task, ct);
         if (facts is null) return null;
         var row = await _db.StageOutcomes.AsNoTracking().SingleAsync(o => o.Id == facts.Id, ct);
         return new ReviewEvidenceDto(row.Id, facts.SubjectTaskId, facts.ReviewedSourceSha,
@@ -5573,7 +5573,7 @@ public sealed class AgentTaskService
         if (!await _db.AgentSessions.AnyAsync(s => s.Id == parentSession, ct))
             return;
 
-        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
         var nextSequence = (await _db.SessionQueuedMessages
             .Where(m => m.AgentSessionId == parentSession)
             .MaxAsync(m => (long?)m.Sequence, ct) ?? 0) + 1;
