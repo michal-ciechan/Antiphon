@@ -520,7 +520,8 @@ namespace Antiphon.Nightly
                 var projected = _projectedChunks[key].ToArray();
                 var reasons = new List<string>();
                 var timings = ReadTimings(suite, chunk, key, reasons, ref observed, out var timingSeen);
-                var started = timingSeen || projected.Length > 0 || _trxByLeaf.Contains(leaf) || _receipts[key].Any();
+                var started = timingSeen || projected.Length > 0 || _trxByLeaf.Contains(leaf) || _receipts[key].Any()
+                    || Directory.Exists(Path.Combine(_root, leaf));
                 var last = timings.Select(timing => HistoricalTime(Field(timing, "startedAt"))).Max();
                 var completed = false;
                 chunkFailed = new List<OrderedDictionary>();
@@ -564,7 +565,7 @@ namespace Antiphon.Nightly
                         AddReason(reasons, "timing-conflict");
 
                     // Older history retains identifiable failures even if its timing sidecar is unreadable.
-                    var decidingFailure = reasons.All(reason => reason == "trx-result-open" || reason == "timing-unreadable" || reason == "timing-identity");
+                    var decidingFailure = closed && reasons.All(reason => reason == "timing-unreadable" || reason == "timing-identity");
                     if (decidingFailure && !MissingProjectedResult(projected, attempts, attemptId))
                     {
                         foreach (var row in latest.Cases.Where(row => FailedOutcomes.Contains(row.Outcome)))
@@ -692,10 +693,8 @@ namespace Antiphon.Nightly
                 if (Conflicts(timing, "runId", SourceRunId) || Conflicts(timing, "attempt", attemptId)
                     || Conflicts(timing, "sha", SourceSha) || Conflicts(timing, "sourceSha", SourceSha))
                     return true;
-                var rawStart = Field(timing, "startedAt");
-                var start = ExplicitTime(rawStart);
-                if (rawStart.Length != 0 && !start.HasValue) return true;
-                if (start > (latest.Start ?? latest.Finish)) return true;
+                var start = ExplicitTime(Field(timing, "startedAt"));
+                if (!start.HasValue || start > (latest.Start ?? latest.Finish)) return true;
                 var path = Field(timing, "trx");
                 return path.Length > 0 && !attempts.Any(attempt => SameRunPath(path, attempt.Path));
             }
@@ -891,7 +890,7 @@ namespace Antiphon.Nightly
 
             private bool InputUnchanged(string path)
             {
-                try { return Sha(path) == _inputs[path]; }
+                try { return TestPhaseFiles.Kind(path, out _) == "regular" && Sha(path) == _inputs[path]; }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
             }
 
@@ -928,11 +927,13 @@ namespace Antiphon.Nightly
                 T value;
                 try
                 {
+                    if (TestPhaseFiles.Kind(full, out _) != "regular") throw new IOException("seed input is not a regular file");
                     digest = Sha(full);
                     value = read(full);
                     _barrier?.Invoke(full);
                     NoLink(_links, full, _force);
-                    if (!string.Equals(Sha(full), digest, StringComparison.Ordinal)) throw new NightlyRefusal("seed-source-changed");
+                    if (TestPhaseFiles.Kind(full, out _) != "regular" || !string.Equals(Sha(full), digest, StringComparison.Ordinal))
+                        throw new NightlyRefusal("seed-source-changed");
                 }
                 catch (Exception e)
                 {

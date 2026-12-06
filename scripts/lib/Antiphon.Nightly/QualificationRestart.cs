@@ -236,14 +236,15 @@ namespace Antiphon.Nightly
             try
             {
                 var trx = Path.Combine(runDirectory, suite + "-" + chunk + ".trx");
-                if (File.Exists(trx))
+                if (TestPhaseFiles.Kind(trx, out _) == "regular")
                 {
                     var xml = new XmlDocument { XmlResolver = null };
                     using (var reader = XmlReader.Create(trx, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null })) xml.Load(reader);
                     if (xml.SelectSingleNode("//*[local-name()='Times']") is XmlElement times && Span(times.GetAttribute("start"), times.GetAttribute("finish")) is double s) return s;
                 }
                 var timing = Path.Combine(runDirectory, suite + "-" + chunk + ".timing.json");
-                if (File.Exists(timing) && JsonNode.Parse(File.ReadAllText(timing)) is JsonObject record) return Span(Text(record["startedAt"]), Text(record["completedAt"]));
+                if (TestPhaseFiles.Kind(timing, out _) == "regular" && JsonNode.Parse(File.ReadAllText(timing)) is JsonObject record)
+                    return Span(Text(record["startedAt"]), Text(record["completedAt"]));
             }
             catch (Exception e) when (e is IOException || e is XmlException || e is JsonException || e is UnauthorizedAccessException) { }
             return null;
