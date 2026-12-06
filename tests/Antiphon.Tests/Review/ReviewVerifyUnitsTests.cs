@@ -566,6 +566,76 @@ public class ReviewVerifyUnitsTests
         handOff.Reason.ShouldBe(usage.Calls[0].Reason);
     }
 
+    [Test]
+    [Arguments("", "2.0", null, "\n", false)]
+    [Arguments(" ", "2.0", "@abf 1 decision-response/1.0\n", "\n", false)]
+    [Arguments("\t", "2", null, "\r\n", false)]
+    [Arguments("\uFEFF", "2.0", "@abf 1 decision-response/1.0\n", "\r\n", false)]
+    [Arguments("", "99999999999", null, "\n", false)]
+    [Arguments(" ", "-1", null, "\n", false)]
+    [Arguments("", "2.0", "", "\n", false)]
+    [Arguments("", "2.0", "@abf 1 decision-response/1.0\n", "\n", true)]
+    public async Task Unsupported_declarations_cannot_drop_a_finding(
+        string indent, string version, string? openHeader, string newline, bool laterSupportedDocument)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
+        var open = openHeader is null ? "" : $"{openHeader}{VerifyAnswer("0.9")}\n";
+        var primary = $"{open}{indent}@abf 1 decision-response/{version}\n{VerifyAnswer("0.1")}\n=== end";
+        if (laterSupportedDocument)
+            primary += $"\n@abf 1 decision-response/1.0\n{VerifyAnswer("0.1")}\n=== end";
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(options.ProviderId == "fake"
+            ? new(primary.ReplaceLineEndings(newline), new DecisionUsage(10, 10), 0.0001m, "actual",
+                new DecisionServedBy("fake", "Http", "cheap-1"))
+            : null);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Kept.ShouldBe(["C1"]);
+        output.Dropped.ShouldBeEmpty();
+        output.Verified.ShouldBeTrue();
+        output.Assessments.ShouldNotBeNull()["C1"].Facts.ShouldBe(0.9);
+        world.Model.Requests.Count.ShouldBe(2);
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.Calls.Select(c => (c.Entry, c.Provider, c.Outcome)).ShouldBe([(0, "fake", "SchemaFailure"), (1, "strong", "ok")]);
+        usage.Calls[0].Reason.ShouldNotBeNull().ShouldContain("unsupported-version");
+        usage.CostUsd.ShouldBe(0.0011m);
+    }
+
+    [Test]
+    [Arguments("", "```text\n@abf 1 decision-response/2.0\n```", "\n")]
+    [Arguments("@abf 1 decision-response/1.0\n", "```text\n@abf 1 decision-response/2.0\n```", "\n")]
+    [Arguments("Verifier reply follows.\n\uFEFF\t@abf 1 decision-response/01\n", "~~~\n@abf 1 decision-response/-1\n~~~", "\r\n")]
+    [Arguments("", "Evidence from the diff.", "\n")]
+    public async Task Quoted_declarations_remain_reason_text(string preamble, string reason, string newline)
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
+        var primary = $"{preamble}{VerifyAnswer("0.9")}\n--- reason\n{reason}\n=== end";
+        world.Model.Prompted = (_, options, _) => Task.FromResult<CompletionResult?>(options.ProviderId == "fake"
+            ? new(primary.ReplaceLineEndings(newline), new DecisionUsage(10, 10), 0.0001m, "actual",
+                new DecisionServedBy("fake", "Http", "cheap-1"))
+            : null);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        output.Verified.ShouldBeTrue();
+        output.Kept.ShouldBe(["C1"]);
+        output.Assessments.ShouldNotBeNull()["C1"].ShouldBe(new ReviewVerification(0.9, null, reason, null));
+        world.Model.Requests.ShouldHaveSingleItem();
+        var call = result.Usage.ShouldNotBeNull().Calls.ShouldHaveSingleItem();
+        (call.Provider, call.Outcome, call.CostUsd).ShouldBe(("fake", "ok", 0.0001m));
+    }
+
+    private static string VerifyAnswer(string probability) => $"""
+        === response {ReviewReviewSteps.VerifyRequestId}
+        === answer facts_c1
+        value: {probability}
+        confidence: 0.8
+        """;
+
     /// <summary>
     /// GitHub #151: a partial answer is kept; only the findings it left unanswered are asked of the next entry, in a request
     /// that names only those findings.

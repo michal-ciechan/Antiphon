@@ -50,7 +50,10 @@ public class AbfConformanceTests
                 AssertDocument(Parse(name, input, $"{expected["type"]}/{expected["version"]}", AbfMode.Strict), expected);
                 break;
             case "tolerant":
-                AssertDocument(Parse(name, input, $"{expected["type"]}/{expected["version"]}", AbfMode.Tolerant), expected);
+                var document = Parse(name, input, $"{expected["type"]}/{expected["version"]}", AbfMode.Tolerant);
+                AssertDocument(document, expected);
+                if (name == "tolerant/006-headerless")
+                    AbfCanonicalJson.ToJson(document).ToJsonString().ShouldBe(expected.ToJsonString());
                 break;
             case "invalid":
                 AssertErrors(Parse(name, input, expected["expect"]!.GetValue<string>(), AbfMode.Strict), expected["errors"]!.AsArray());
