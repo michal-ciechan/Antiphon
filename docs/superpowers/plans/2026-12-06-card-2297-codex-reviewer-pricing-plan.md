@@ -62,23 +62,25 @@ CP-1 is the closed green Code manifest. The lane is portable server Review (Unit
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2297-review-green/` | portable-review-accounting | `/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)\|(C2297CodexReviewerLedgerTests*)/*` | V-1, V-2, V-3, V-4, V-5 | 31 passed, 0 failed/skipped (18 existing profile results + 12 added profile results + 1 ledger result) | 31 | 13 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2297-review-green/` | portable-review-accounting | `/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)\|(C2297CodexReviewerLedgerTests*)/*` | V-1 through V-9, R-1 through R-8 | 41 passed, 0 failed/skipped (18 existing profile results, 22 added profile results and one ledger result) | 41 | 30 |
 
-Use the single-row launcher when the plan launcher refuses the assignment with HTTP 422. Run the witness command on the pushed test-only commit and CP-1 on the pushed fix commit. Keep the original checkpoint lines and matching TRX. Red requires the named pricing assertion, with no credit for build or fixture failures, zero execution, or slot timeout. Exit 4 reports the row as unrun. Use the phase and timeout budget below until TestDesign records comparable evidence.
+totalTimeoutMinutes: 70
+
+Use the single-row launcher when the plan launcher refuses the assignment with HTTP 422. TestDesign ran the first command on the pushed test-only commit and recorded the decisive predecessor failures below. Code runs CP-1 on the pushed fix commit with a fresh isolated output. Keep the original checkpoint line and matching TRX with the exact class counts. Exit 4 reports the row as unrun. The independent slot wait is 10 minutes. The leased row deadline is 30 minutes, about twice the single comparable wall observation. When using the plan launcher, pass the explicit `--row-timeout 30m` to match the single-row deadline.
 
 ```sh
 scripts/antiphon checkpoints row --name CP-1-base --project tests/Antiphon.Tests \
-  --output-path bin-c2297-review-base/ \
-  --filter '/*/Antiphon.Tests.Review/C2297CodexReviewerLedgerTests/Codex_reviewer_retry_counts_each_completed_invocation_once' \
-  --min-executed 1 --expect C2297CodexReviewerLedgerTests.Codex_reviewer_retry_counts_each_completed_invocation_once \
-  --slot-wait-minutes 10 --row-timeout 26m --results-root .antiphon/checkpoints/c2297-base \
+  --output-path bin-c2297-review-base-proof/ \
+  --filter '/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)|(C2297CodexReviewerLedgerTests*)/*' \
+  --min-executed 41 --expect ReviewCliProfileTests,C2297CodexReviewerLedgerTests.Codex_reviewer_retry_counts_each_completed_invocation_once \
+  --slot-wait-minutes 10 --row-timeout 26m --results-root .antiphon/checkpoints/c2297-base-proof \
   --expected-source-sha "$(git rev-parse HEAD)"
 
 scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests \
   --output-path bin-c2297-review-green/ \
   --filter '/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)|(C2297CodexReviewerLedgerTests*)/*' \
-  --min-executed 31 --expect ReviewCliProfileTests,C2297CodexReviewerLedgerTests \
-  --slot-wait-minutes 10 --row-timeout 26m --results-root .antiphon/checkpoints/c2297-green \
+  --min-executed 41 --expect ReviewCliProfileTests,C2297CodexReviewerLedgerTests \
+  --slot-wait-minutes 10 --row-timeout 30m --results-root .antiphon/checkpoints/c2297-green \
   --expected-source-sha "$(git rev-parse HEAD)"
 ```
 
@@ -102,7 +104,7 @@ Antiphon.Tests already references Antiphon.Server and its test support, runner a
 | Admission and compile | Record lease wait separately. The historical Linux proxy has median 45 s, p90 421 s wait, and median 507 s, p90 784 s for 105 Antiphon.Tests builds under mixed load at varying November source pins. Estimate about 9 min build and 2 min checkpoint overhead per cold row. Keep the finite 10 min slot wait distinct from the 26 min leased row deadline. |
 | Container and data | Budget up to 60 s for the shared test container start/readiness, 30 s for template data prep and migrations, and 5 s for the single test database clone, overlapping setup only as the existing fixture permits. Reuse the assembly-owned `TestDbFixture` and migrated template once per row. Isolate V-5 with its own clone and drop it during teardown. The Unit cases use in-memory inputs and a per-case temporary directory. No fresh web host, AppHost, production runner, or live provider is needed. |
 | Host, test body and teardown | Prior small Review selection host startup/test wall/teardown was 8.57/1.50/0.82 s. Budget 15 s test-host startup, up to 3 s per Unit result including scratch I/O, up to 15 s for the integration body including DB round trips and deterministic completion, and 15 s for clone/container disposal and TRX finalization. The runner's fixture completion wait is bounded provisionally at 6 s, derived from twice the 3 s provisional case budget. Keep cancellation on database and runner operations. |
-| Batch and row deadline | Estimate 13 min per committed red and green row, about 26 min combined active work plus separate admission. The 26 min per-row deadline is provisionally about 2x the expected 13 min row. The adjacent Linux Review precedent measured 725.18 s row wall and 1.27 s per-result p95 at `5e75db73b8f4c97634c639a595487658a0df1cd8` (24 cores, load 18.92/27.98/28.75, SDK 10.0.404, 66 results, no DB). Its 626.52 s parity row is a second adjacent wall observation. These samples are proxies and the DB adds a phase. There is no comparable CARD-2297 p95 yet. |
+| Batch and row deadline | The plan-stage proxy estimated 13 minutes per row. The adjacent Linux Review precedent measured 725.18 s row wall and 1.27 s per-result p95 at `5e75db73b8f4c97634c639a595487658a0df1cd8` (24 cores, load 18.92/27.98/28.75, SDK 10.0.404, 66 results, no DB). Its parity row measured 626.52 s. TestDesign measured one comparable CARD-2297 row at 890.57 s wall, including the DB fixture. Use about 15 min for expected work, a 30 min leased deadline and conservative table budget, and the separate 10 min admission cap. A single observation establishes no row p95. See Cost below. |
 
 Retain the first authorized red and green receipts and take up to five comparable observations across authorized CARD-2297 and scheduled qualification runs. Use the measured case and row p95s when the sample is adequate and use deadlines near 2x those figures. Until then identify the sample and provisional assumption on CARD-2297. Capture per-result durations, exact groups/categories, source SHA, host/platform, load and run ID in ignored `.antiphon/checkpoints/c2297-*/` receipts, TRX and phase timing. Record build and slot wait separately, DB readiness, migration, clone and teardown phases, and DB, filesystem, process and fake-provider time by call kind. Record unavailable phases as unknown and the unattributed remainder separately from wall time. Use existing timing hooks. For any selection or run expected or observed over 30 minutes, commission Debug with the exact selection, timings, load, source and run identity. [Linux timing census](../../investigations/2026-11-30-dev-loop-speed.md) [Phase timing](../../testing-and-build.md#opt-in-per-test-phase-timing-card-1514)
 
@@ -110,3 +112,147 @@ Retain the first authorized red and green receipts and take up to five comparabl
 
 - Outside this slice are Claude gateway pricing from the other part of #152, Codex delegates and resumed sessions, Codex decision/completion-chain pricing, live rate discovery, cache invalidation or repricing, historical backfill, and new billing or spend-admission gates. Existing cache hits and historical rows retain their stored basis and amounts.
 - The operator owns the authoritative rate source, the first model IDs and three USD rates to seed, and the server activation window. The plan assumes an empty default table and test-only example prices. Before enabling a row, decide whether any configured eval spend expectation should be revised after observing the new estimate. Those decisions can follow TestDesign and require no production-rate assumption for the implementation.
+
+## Verification design
+
+### Inspection
+
+| Bodies read | Boundary and evidence |
+|---|---|
+| `CodexCliAdapter.Parse`, `ClaudeCliProcess.RunAsync`, `ReviewAgentSettings.CliModelFor`, `CliReviewAgentRunner.RunAsync/Poll/ExecuteAsync`, `ClaudeCliCostBasis` | V-1 through V-4, V-6, V-7 and V-9 use configured options, production event names and the real adapter/runner. The CLI invocation and binary version discovery are scripted. |
+| `ReviewReviewSteps.FanOutAsync/Usage`, `ReviewWalk.SaveReviewerIfCurrentAsync`, `ReviewWorkflowExecutor` usage handling, `ReviewModelCache` hit usage, `ReviewEngineModel` cost mapping | V-5 exercises actual child/run persistence and R-5, R-6 and R-7 cover duplicate or stale writes at that boundary. Cache and chain provenance have separately specified controls below. |
+| `ReviewEvalArtifactReplay.Project`, `ReviewEvals.Score` | V-8 uses the persisted counter and the actual YAML expectation and score. Live admission is excluded. |
+| `ReviewCliProfileTests`, `C2297CodexReviewerLedgerTests`, nearest `ReviewCliFailureWorkflowTests` and `TestDbFixture`, `ScriptedCodeHost`, `TestLaneCategoryGuardTests`, `TestFixtureCleanupGuardTests`, `PlanCheckpointClassSelectionGuardTests` and `HistoricalCheckpointCaseSelectionTests` | CP-1 uses the shared PostgreSQL clone and per-case scratch. Repository readers qualify separately. CI scanners use the class names and namespace in the manifest. |
+
+### Delivery inventory
+
+The slice adds accounting on an existing in-process completion path. The runner produces a result by CLI handle and the fan-out consumes it into a persisted review child and run. V-5 checks the durable run ID, child ID and group, both distinct persisted handles, and the final durable child output with attempt count and accepted check. It observes the same handle twice while busy, both eligible completions after their tasks finish, and stale and fresh replay. The fixture supplies the eval's gate status so scoring reaches the completed branch. The fixture scripts the CLI process and GitHub adapter. It exercises the real runner, parser, fan-out, PostgreSQL and grader. The existing CLI handle remains memory-only across process loss, and no new queue delivery boundary is introduced.
+
+### Proves it works now
+
+| ID | Recipe and variant | Layer and classification | Oracle |
+|---|---|---|---|
+| V-1 | `Configured_codex_reviewer_records_exact_estimated_cost` submits a trimmed Astra request with an upper-case key, 2,000 ordinary input tokens, 100 output tokens and a Claude multiplier of 9. | Runner and JSONL Unit, red at the predecessor. | Explicit model, unchanged counters, $0.006000 and `api-equivalent`. |
+| V-2 | `Codex_prices_the_cached_subset_and_final_snapshot_once` sends two synthetic cumulative snapshots. Final Sol usage is 17,343/14,208/6 with an extra reasoning count. | Adapter and runner Unit, red. | Last message and counters only, $0.013581 from the hand-computed $0.0135807. |
+| V-3 | `Unmatched_codex_model_records_unpriced_zero` and `A_run_profile_reaches_the_cli_with_its_model_and_the_usage_records_the_cli_name_and_version` exercise an explicit lookup miss, an omitted model with a key literally named `unknown`, and the empty table. | Runner Unit, red. | Zero, `unpriced`, usable counters, completed answer, and CLI provenance. |
+| V-4 | `Unusable_codex_usage_records_unpriced_zero` exercises cached usage greater than total, a negative value in each counter, fractional cached usage, each field missing, Int64 overflow, omitted usage, JSON null and explicit zero. | Adapter and runner Unit, red. | Completed answer, exact display counts, zero, and `unpriced`. |
+| V-5 | `Codex_reviewer_retry_counts_each_completed_invocation_once` completes invalid ABF, persists a pending new handle, then accepts valid ABF on retry. Another writer increments the stored run before the second consume. Two walkers capture the same pending attempt. | PostgreSQL Integration with real fan-out, red. | First child/run $0.013581/$0.038581, final child/run $0.016761/$0.045761, 18,543 input, 66 output, exactly two invocations, a single accepted child output, zero parent usage, and replay adds nothing. |
+| V-6 | `Unusable_codex_rates_record_unpriced_zero` exercises a missing cached rate, a negative rate, storage overflow and decimal overflow. | Typed config through runner Unit, red. | Same answer and counters, zero USD, and `unpriced`. |
+| V-7 | `With_no_profile_configured_the_reviewer_request_names_none` and `The_codex_profile_runs_codex_exec_read_only_with_the_prompt_on_stdin_and_reads_its_events`. | CLI contract Unit, predecessor parity. | Claude retains $0.01 and the default model/profile contract. Codex adapter retains raw $0 and reported counters. V-3 also checks pinned $0 through the run with an empty table before it checks the basis. |
+| V-8 | V-5 projects the persisted run through the actual eval grader with YAML `maxCostUsd: 0.045760`. | PostgreSQL Integration, red. | Exactly one scored check. Persisted $0.045761 fails that cap. Predecessor $0.029000 passes it. |
+| V-9 | `Configured_codex_receipt_remains_priced_at_the_microdollar_boundary` requests Luna with one cached token and a $0.50 or $0.00 cached rate. | Runner Unit, red. | $0.000001 for an exact positive midpoint. The intentional zero rate records $0 and `api-equivalent`. |
+
+### Guards the regression
+
+- R-1 uses V-1 and V-2 to catch wrong model lookup, Claude multiplier leakage, a double-charged cached prefix and cumulative snapshot accumulation. The expected decimals are literal.
+- R-2 uses V-3 and V-6 to distinguish absent or unusable prices from a genuinely priced zero.
+- R-3 uses V-4 to catch silent acceptance of suspect usage and loss of valid display counts.
+- R-4 uses V-9 to catch banker's rounding and to keep an intentional free call classified as priced.
+- R-5 uses V-5 to catch dropping a completed malformed answer, aggregating its cost twice, charging a pending poll, or adding reviewer spend through the parent.
+- R-6 uses V-5 to catch overwriting an independently updated run cost and charging the same persisted handle twice.
+- R-7 uses V-8 to catch a missing projected run delta leaving `maxCostUsd` spuriously satisfied.
+- R-8 uses V-7 and the empty-table assertion in V-3 to guard the predecessor cost behavior.
+
+### Guard inventory
+
+| Guard | Plan assertion | Positive control |
+|---|---|---|
+| G-1 | D-1 and D-2 resolve the trimmed exact model key case-insensitively. | PC-1 |
+| G-2 | D-2 never prices an omitted/unknown model or lookup miss. | PC-2 |
+| G-3 | D-1 rejects an incomplete or negative rate row. | PC-3 |
+| G-4 | D-3 refuses arithmetic and storage overflow without losing the answer. | PC-4 |
+| G-5 | D-3 prices only the final cumulative snapshot. | PC-5 |
+| G-6 | D-3 subtracts cached input from total before charging the ordinary rate. | PC-6 |
+| G-7 | D-3 rounds each receipt once, midpoint away from zero. | PC-7 |
+| G-8 | D-4 requires a complete integer, nonnegative, nonzero snapshot with cached input within total. | PC-8 |
+| G-9 | D-4 preserves only valid display counters even when the price is unusable. | PC-9 |
+| G-10 | D-5 records a real configured zero as `api-equivalent` even when the total is zero. | PC-10 |
+| G-11 | D-6 charges each completed invocation once, including one rejected as malformed ABF. | PC-11 |
+| G-12 | D-6 keeps fan-out parent usage empty so the executor cannot charge child usage again. | PC-12 |
+| G-13 | D-6 adds the delta to the currently persisted run total under its lock. | PC-13 |
+| G-14 | D-6 does not charge a stale attempt consumption or charge again after settlement. | PC-14 |
+| G-15 | D-6 refuses superseded or closed/advanced iterations. Unbound for same-attempt supersession. | PC-15 |
+| G-16 | D-6 restricts the new run delta to a completed direct Codex CLI attempt and excludes chain/cache provenance. Unbound. | PC-16 |
+| G-17 | D-6 keeps positive accumulated estimates classified as `api-equivalent` after an unpriced retry. All-zero attempted usage can retain `unpriced`. Unbound for mixed receipts. | PC-17 |
+| G-18 | D-5 emits a structured unpriced-completion diagnostic without logging prompt or output. Unbound. | PC-18 |
+| G-19 | Stored run cost reaches the post-execution eval cap. | PC-19 |
+| G-20 | D-6 charges no new delta on a pending poll. | PC-20 |
+| G-21 | D-6 saves the child and run atomically. Unbound for rollback injection. | PC-21 |
+
+### Positive controls
+
+These are specifications for optional operator-authorized Mutation after land. Testing policy v2 sets zero mutation runs in TestDesign, Code and Review. A control must first bind its compiling edit to the actual landed body and exact method. Select only the named method with `/*/*/ClassName/ExactTestMethod` for the broken and restored runs. Match the named assertion and rerun green after restoration. Unbound controls require source and method binding after Code before any claim of execution. All names below are in the two CP-1 Review classes unless named otherwise.
+
+- PC-1 changes the rate comparison to ordinal case-sensitive. `Configured_codex_reviewer_records_exact_estimated_cost` fails at $0.006000.
+- PC-2 lets the result model `unknown` select its explicit table key when the request omits `-m`. `Unmatched_codex_model_records_unpriced_zero` fails at zero in the omitted-model case.
+- PC-3 treats a null cached rate as 0. `Unusable_codex_rates_record_unpriced_zero` fails at zero in the incomplete-row case.
+- PC-4 removes the storage bound while retaining the decimal overflow catch. `Unusable_codex_rates_record_unpriced_zero` fails at zero in the storage-overflow case.
+- PC-5 retains the first parsed completion snapshot. `Codex_prices_the_cached_subset_and_final_snapshot_once` fails at the literal final token counts.
+- PC-6 uses total input in the ordinary input bucket. `Codex_prices_the_cached_subset_and_final_snapshot_once` fails at $0.013581.
+- PC-7 changes midpoint rounding to even. `Configured_codex_receipt_remains_priced_at_the_microdollar_boundary` fails at $0.000001.
+- PC-8 removes the cached-within-total check. `Unusable_codex_usage_records_unpriced_zero` fails at the `unpriced` basis for cached greater than total.
+- PC-9 preserves the raw negative input display counter. `Unusable_codex_usage_records_unpriced_zero` fails at the exact `(0, 100)` display pair.
+- PC-10 chooses `unpriced` whenever the computed amount is zero. `Configured_codex_receipt_remains_priced_at_the_microdollar_boundary` fails at `api-equivalent` for the explicit zero rate.
+- PC-11 adds the delta only after successful ABF parsing. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the first persisted $0.038581 run total.
+- PC-12 returns accumulated child USD as fan-out parent usage. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the null parent usage assertion.
+- PC-13 reads the tracked run total before the separate writer's commit. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at $0.045761.
+- PC-14 bypasses the stored attempt/handle check while retaining the iteration guard. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the unchanged replayed run total.
+- PC-15 unbound `C2297CodexReviewerLedgerTests.Superseded_codex_receipt_does_not_change_reviewer_or_run_spend`. In a fresh PostgreSQL fixture, pause receipt consumption with a scripted completion, commit supersession or a new iteration from a second context before consuming, and verify the old child and stored run from a clean context. Allowing the prior iteration after advancement must make the no-delta assertion red for the iteration variant.
+- PC-16 unbound `C2297CodexReviewerLedgerTests.Non_direct_codex_usage_does_not_increment_run_spend`. Drive fan-out with positive chain usage and a true model-cache hit in fixture variants, plus a direct Codex completion to reach the eligible branch. Removing the completed direct CLI provenance check must make the unchanged persisted run-cost assertion red for the chain variant.
+- PC-17 unbound `C2297CodexReviewerLedgerTests.Priced_codex_retry_retains_estimate_basis_after_unpriced_completion`. Complete a priced malformed answer, then a valid unpriced retry, and inspect the persisted child. Overwrite its basis with the last attempt's basis. Expect the child basis assertion to fail at `api-equivalent`.
+- PC-18 unbound `ReviewCliProfileTests.Unpriced_codex_completion_logs_reason_without_answer_or_prompt`. Capture the structured event for a real unmatched adapter response with synthetic prompt/output markers. Remove the unpriced reason field. Expect the exact reason field assertion to fail while delivery succeeds.
+- PC-19 substitutes zero for projected stored cost. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the scored $0.045761.
+- PC-20 adds the child's already recorded first-attempt amount to the current run delta when repolling the still-pending retry. `Codex_reviewer_retry_counts_each_completed_invocation_once` fails at the unchanged run cost during a pending poll.
+- PC-21 unbound `C2297CodexReviewerLedgerTests.Failed_codex_ledger_save_leaves_child_and_run_unchanged`. Force a statement failure on the run-delta write after child usage is staged using a fixture-owned database interceptor, then read both rows from a clean context. Splitting child persistence into an earlier committed transaction must fail the unchanged-child assertion.
+
+Count 21 guards, 21 distinct mapped controls, zero missing IDs and zero duplicate maps. Sixteen controls have concrete test entry points. Five controls need the additional witnesses specified above. Controls executed 0 by policy.
+
+### Out of scope
+
+- Shell launches, live providers, production billing, authoritative seeded rates, historical repricing, GitHub changes, CLI restart/recovery and actual Git checkout. The test substitutes preserve the existing argument, parser and handle contracts.
+- A live PR admission run because the slice changes no admission inputs or gates. The eval uses a fixture-supplied later status and the actual scorer reaches its cost comparison.
+- The RC lane handles wider platform and guard coverage. The guard receipts below cover the TestDesign request.
+
+### Existing tests affected
+
+`ReviewCliProfileTests` retains the direct CLI metadata, parser, profile-selection, Claude/Grok and decision contract checks. The old Codex usage record equality is now an assertion of its existing fields so a new result member can be appended without software changes in TestDesign. The direct no-rate runner case makes the new basis an independent assertion. CARD-1782 names `TestLaneCategoryGuardTests` and `TestFixtureCleanupGuardTests` for source changes. `PlanCheckpointClassSelectionGuardTests` and `HistoricalCheckpointCaseSelectionTests` cover plan/reader routing. No migrations, public DTOs/routes, operation labels, remote script functions or statement budgets change.
+
+### Predecessor evidence
+
+The product source at `d7daff085f3f81b2ce6c5c164697e00d48b20db6` matches the pushed Plan SHA `1215b739da9880abd208165881a1a5c60cee3e27`. The clean, leased Linux row executed 41 results. Of those, 17 passed, 24 failed at the targeted assertions, and none skipped. The first attempt at `cddb8395ec47cd3807dd892bc79aed695db14afc` executed zero tests because the fixture addressed the ABF check as `Id`. The second test-only commit corrected it to `CheckId`. Only the second attempt supplies red evidence.
+
+| Result | Observed predecessor oracle |
+|---|---|
+| Priced Astra and Sol | Expected $0.006000 and $0.013581, observed $0 in both cases. Final snapshot counters and answer assertions passed before the cost assertion. |
+| Microdollar boundary | Midpoint expected $0.000001 and observed $0. The intentional $0 case reported `actual` with `api-equivalent` expected. |
+| Invalid and absent prices | The empty table, distinct-model miss, omitted request model and four unusable rate cases reached zero USD and then failed on expected `unpriced`, observed `actual`. |
+| Invalid usage | All 12 cases reached the grouped usage assertions and failed on expected `unpriced`, observed `actual`. Negative and overflowed display counters also failed their exact counter oracle. |
+| Retry ledger and eval | The first receipt expected child $0.013581 and run $0.038581, observed $0 and $0.025000. The final child expected $0.016761, observed $0. The stored run and projected score expected $0.045761, observed $0.029000. The cap check expected false, observed true. Both invocations, correct persisted child identity, accepted check, counters, retry output and replay setup were reached. |
+| Parity | Claude retained its pinned $0.01, the captured Codex adapter reported raw $0, the empty-table Codex runner reached its $0 assertion, and the other existing profile/adapter contract results passed. |
+
+```text
+CHECKPOINT CP-1-base commit=d7daff085f3f81b2ce6c5c164697e00d48b20db6 build=ok filter=/*/Antiphon.Tests.Review/(ReviewCliProfileTests*)|(C2297CodexReviewerLedgerTests*)/* executed=41 passed=17 failed=24 skipped=0 trx=/work/worktrees/ws-03-d6/.antiphon/checkpoints/c2297-base-proof/CP-1-base-20261206-084150-996a/run.trx slot=granted waited=0s dirty=0 source=d7daff085f3f81b2ce6c5c164697e00d48b20db6 sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT CP-1-base EXIT CODE: 1
+```
+
+### Repository guards
+
+The clean TestDesign receipts used the test-only predecessor SHA. The selection ran two lane-category results, six plan-selection results including `C2082_Repository_readers_belong_to_the_invariant_namespace`, one historical CARD-2082 result and one fixture cleanup result. Each passed. The final plan retains the same CP-1 class operands used by the selection audit.
+
+```text
+CHECKPOINT TD-review-guards commit=d7daff085f3f81b2ce6c5c164697e00d48b20db6 build=ok filter=/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)|(PlanCheckpointClassSelectionGuardTests*)|(HistoricalCheckpointCaseSelectionTests*)/* executed=9 passed=9 failed=0 skipped=0 trx=/work/worktrees/ws-03-d6/.antiphon/checkpoints/c2297-guards-fresh/TD-review-guards-20261206-090129-56fe/run.trx slot=granted waited=0s dirty=0 source=d7daff085f3f81b2ce6c5c164697e00d48b20db6 sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT TD-review-guards EXIT CODE: 0
+CHECKPOINT TD-fixture-guard commit=d7daff085f3f81b2ce6c5c164697e00d48b20db6 build=ok filter=/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/Git_fixtures_use_read_only_safe_directory_cleanup executed=1 passed=1 failed=0 skipped=0 trx=/work/worktrees/ws-03-d6/.antiphon/checkpoints/c2297-fixture-guard/TD-fixture-guard-20261206-085729-0df2/run.trx slot=granted waited=75s dirty=0 source=d7daff085f3f81b2ce6c5c164697e00d48b20db6 sourceState=clean buildSource=verified sourceMode=head
+CHECKPOINT TD-fixture-guard EXIT CODE: 0
+```
+
+### Cost
+
+- Measured predecessor row `CP-1-base-20261206-084150-996a` took 14.84 min wall. MSBuild took 10.54 min, the slot wait was 0 s, the test host took 33.93 s, and 224.31 s remain unattributed. Host startup, selected test wall time and teardown took 22.63, 3.23 and 8.07 s respectively. All 41 TRX durations give in-row p95 0.445 s and max 3.227 s. The row ran on Debian 12 on server2 with 24 cores, load 23.21/25.30/25.49 and SDK 10.0.404. Testcontainers reported ready at 12.44 s on its own clock. Migration and clone durations remain unknown. The assembly uses one store and the witness owns one clone.
+- Ordinary V/R planning floor for CP-1 is 30 min including its single build and exact two-class filter. Expected elapsed is about 15 min on the measured lane. Allowance derives to 70 min with an independent 10 min slot wait. Setup plus ordinary plus mutation is about 30.72 min budgeted using one measured 43 s cold checkpoint-tool bootstrap, 30 min for CP-1, and 0 min for PC execution under testing policy v2. Existing initialized launchers avoid the bootstrap. TestDesign also incurred one rejected compile-only row of 5.75 min wall.
+- Combining the profile and integration filters avoids a second isolated Antiphon.Tests build, about 10.54 min based on the observed compile alone. TestDesign guard verification is outside CP-1. A reused-output guard attempt spent 3.66 min wall and was refused at custody after TUnit passed its nine tests. The fresh main guard row took 15.60 min wall and the server-free guard took 2.13 min wall (75 s admission).
+- Ran the class-cost refresh and roster export owners against ignored Linux sample files, yielding 40 profile results / 10.7 s and one ledger result / 3.2 s. The Windows-table preview produced no entries for either class. Its owner accepts Linux timing only as a secondary sample for a class with an existing Windows row. Current tracked roster and policy have no entries for these classes. Windows qualification supplies the primary measurements for any future pins.
+
+### Code handoff
+
+Use the confirmed test-only predecessor in the TestDesign history as the red evidence. Implement S1 and D-1 through D-6 exactly as written, including direct CLI provenance, the stored attempt guard, and atomic addition to the current run cost. Preserve the diagnostic and mixed-basis rules. Run CP-1 once against the pushed fix using the command above and require 41 passed, zero failures or skips. Inspect the fresh TRX for the ledger method and both exact class names. Use the failure values above as the pre-fix reference. The five unbound controls require method and source payload binding after Code before any separately authorized Mutation. Server is the restart designation on activation.
