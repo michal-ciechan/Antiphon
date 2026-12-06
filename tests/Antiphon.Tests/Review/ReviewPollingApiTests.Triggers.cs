@@ -158,7 +158,7 @@ public partial class ReviewPollingApiTests
 
     private async Task VerifyDebouncedTriggerRefreshAsync(int number, int firstDelay, int replacementAfter, int replacementDelay)
     {
-        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate is number;
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.2);
         factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)

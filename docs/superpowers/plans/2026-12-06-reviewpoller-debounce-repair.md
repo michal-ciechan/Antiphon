@@ -26,7 +26,7 @@ On Linux, set `Review__Auth__KeyRingPath` to an owner-only test scratch folder f
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-f1146f83-red/` | shorter-deadline-witness | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/Shorter_debounce_replaces_an_armed_week_slice_and_refreshes_once` | V-4 | one failure because the second round is missing at fake second 12 | 1 | 11 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-f1146f83-red2/` | shorter-deadline-witness | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/Shorter_debounce_replaces_an_armed_week_slice_and_refreshes_once` | V-4 | one failure because the second round is missing at fake second 12 | 1 | 11 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-652816f2-green/` | direct-classes | `/*/Antiphon.Tests.Review/(ReviewPollerDebounceTests*)\|(ReviewTriggerPolicyApiTests*)/*` | V-1, V-2, V-3 | both classes, 0 failed or skipped | 11 | 7 |
 | CP-3 | S2 | `tests/Antiphon.Tests.Invariants -> bin-652816f2-invariants/` | hosted-pump-census | `/*/Antiphon.Tests.Invariants/HostedPumpCancellationGuardTests/*` | R-1 | all 10 cases, 0 failed or skipped | 10 | 2 |
 | CP-4 | S2 | CP-3 | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | class passes | 1 | 1 |
