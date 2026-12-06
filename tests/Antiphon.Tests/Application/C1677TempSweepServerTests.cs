@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -35,12 +36,13 @@ public sealed class C1677TempSweepServerTests
 {
     private sealed class World : IAsyncDisposable
     {
+        public const string DebugEvidenceCapability = "debugEvidenceRetentionV1";
         public Rig Rig { get; private init; } = null!;
         public RunnerWorktreeRetentionSettings Settings { get; private init; } = null!;
         public PhoneHomeTempSweepResponse Reply { get; set; } = new(TempSweepModes.DryRun, [], []);
 
         public static async Task<World> StartAsync(bool tempSweepV1 = true, bool evidenceRetentionV1 = false,
-            RunnerWorktreeRetentionSettings? bound = null)
+            RunnerWorktreeRetentionSettings? bound = null, bool debugEvidence = false)
         {
             var settings = bound ?? new RunnerWorktreeRetentionSettings();
             settings.PauseBetweenSeconds = 0;
@@ -52,6 +54,8 @@ public sealed class C1677TempSweepServerTests
             }
             if (evidenceRetentionV1)
                 features.Add(RunnerCapabilityFeatures.EvidenceRetentionV1);
+            if (debugEvidence)
+                features.Add(DebugEvidenceCapability);
             var rig = await Rig.StartAsync(
                 capabilities: new("InboxConhost", "inbox", "test", false,
                     Features: features,
@@ -125,6 +129,193 @@ public sealed class C1677TempSweepServerTests
         public RunnerWorktreeRetentionSettings CurrentValue => value;
         public RunnerWorktreeRetentionSettings Get(string? name) => value;
         public IDisposable? OnChange(Action<RunnerWorktreeRetentionSettings, string?> listener) => null;
+    }
+
+    [Test]
+    public async Task Debug_evidence_authority_rechecks_task_card_and_dependency_holds(CancellationToken ct)
+    {
+        await using var world = await World.StartAsync(evidenceRetentionV1: true, debugEvidence: true);
+        world.Settings.TempSweep.Enabled = true;
+        world.Settings.TempSweep.EvidenceEnabled = true;
+        world.Settings.TempSweep.Execute.ShouldBeFalse();
+        var rig = world.Rig;
+        var old = rig.Now.AddDays(-10);
+        const string family = "debug-task-evidence";
+        const long bytes = 73;
+        Task<Guid> SeedOwnerAsync(Action<AgentTask>? change = null) => rig.SeedAsync(task =>
+        {
+            task.Role = AgentTaskRole.Debug;
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = old;
+            change?.Invoke(task);
+        });
+
+        var eligible = await SeedOwnerAsync();
+        var removable = await SeedOwnerAsync();
+        await SeedOwnerAsync(task => task.Status = AgentTaskStatus.Working);
+        await SeedOwnerAsync(task => task.CompletedAt = rig.Now.AddDays(-2));
+        await SeedOwnerAsync(task => task.Role = AgentTaskRole.Code);
+        await SeedOwnerAsync(task =>
+        {
+            task.Status = AgentTaskStatus.Failed;
+            task.NextCheckAt = rig.Now;
+        });
+        var cardId = await SeedNeedsDecisionCardAsync(rig, ct);
+        await SeedOwnerAsync(task => task.CardId = cardId);
+        var repairHeld = await SeedOwnerAsync();
+        await rig.SeedAsync(task =>
+        {
+            task.Role = AgentTaskRole.Code;
+            task.RunnerId = "other-fixture-runner";
+            task.RepairSourceTaskId = repairHeld;
+        });
+        var colliding = Guid.Parse("22690bad-0000-4000-8000-000000000001");
+        await SeedOwnerAsync(task => task.RootTaskId = task.Id = colliding);
+        await SeedOwnerAsync(task =>
+        {
+            task.RootTaskId = task.Id = Guid.Parse("22690bad-0000-4000-8000-000000000002");
+            task.Status = AgentTaskStatus.Working;
+        });
+
+        string Name(Guid id) => "task-" + id.ToString("N")[..8];
+        var reportRoot = "/fixture/debug-evidence";
+        world.Reply = new(TempSweepModes.DryRun,
+            [new(Name(eligible), family, TempSweepCodes.WouldRemove, Bytes: bytes, NewestWriteUtc: old, Root: reportRoot)], []);
+        await world.TickAsync(ct: ct);
+        world.Sweeps().ShouldHaveSingleItem().Mode.ShouldBe(TempSweepModes.DryRun);
+        var frame = rig.Peer.Incoming.ToArray().Where(f => f.Kind == PhoneHomeFrameKind.Request
+            && f.Operation == PhoneHomeOperation.TempSweep).ShouldHaveSingleItem();
+        var evidence = frame.Payload!.Value.GetProperty("evidence");
+        evidence.TryGetProperty("debug", out var debug).ShouldBeTrue(
+            "a compatible runner must receive the separate Debug evidence policy");
+        debug.GetProperty("ageDays").GetInt32().ShouldBe(3);
+        debug.GetProperty("owners").EnumerateArray().Select(id => id.GetGuid()).ShouldBe([eligible, removable], ignoreOrder: true);
+        var preview = (await world.TempRowsAsync()).ShouldHaveSingleItem();
+        (preview.Path, preview.Outcome).ShouldBe((reportRoot + "/" + Name(eligible), "Preview"));
+
+        var ticks = rig.Provider.GetRequiredService<RunnerWorktreeRetentionTicks>();
+        await using var server = await PhoneHomeTestHost.StartAsync(rig.Clock, connectionString: rig.Schema.ConnectionString,
+            configureServices: services =>
+            {
+                services.AddSingleton<ISessionRunnerDirectory>(rig.Host.Directory);
+                services.AddSingleton(ticks);
+                services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(new Monitor(world.Settings));
+                services.AddScoped<IRunnerWorktreeRetentionStore, RunnerWorktreeRetentionStore>();
+                services.AddScoped<RunnerWorktreeRetentionService>();
+            });
+        async Task<HttpResponseMessage> PostAsync<T>(string operation, T payload)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/session-runners/{rig.RunnerId}/{operation}");
+            request.Content = JsonContent.Create(payload);
+            request.Headers.Add(PhoneHomeProtocol.SecretHeader, server.Secret);
+            return await server.Http.SendAsync(request, ct);
+        }
+
+        var dispositionId = Guid.NewGuid();
+        var generation = (await rig.ReadTaskAsync(eligible)).ConcurrencyToken;
+        var removedPath = reportRoot + "/" + Name(removable);
+        JsonElement replay = default;
+        TempSweepAuthorityStatus? beforeHold = null;
+        TempSweepAuthorityStatus? afterHold = null;
+        TempSweepAuthorityStatus? independent = null;
+        world.Settings.TempSweep.Execute = true;
+        rig.Peer.ReplyAsync = async requestFrame =>
+        {
+            if (requestFrame.Operation != PhoneHomeOperation.TempSweep)
+                return null;
+            var sweep = requestFrame.Payload!.Value.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
+            var authority = sweep.Execution!;
+            async Task<TempSweepAuthorityStatus> CheckAsync(Guid id)
+            {
+                using var result = await PostAsync("temp-sweep-authority", new
+                {
+                    runId = authority.RunId, batchId = sweep.RequestId, owner = id,
+                    generation = authority.OwnerGenerations[id], family,
+                });
+                result.EnsureSuccessStatusCode();
+                return (await result.Content.ReadFromJsonAsync<TempSweepAuthorityStatus>(ct))!;
+            }
+
+            beforeHold = await CheckAsync(eligible);
+            await rig.SeedAsync(task =>
+            {
+                task.Role = AgentTaskRole.Code;
+                task.Status = AgentTaskStatus.Blocked;
+                task.RunnerId = "other-fixture-runner";
+                task.RepairSourceTaskId = eligible;
+            });
+            afterHold = await CheckAsync(eligible);
+            independent = await CheckAsync(removable);
+            replay = JsonSerializer.SerializeToElement(new
+            {
+                id = dispositionId, runId = authority.RunId, batchId = sweep.RequestId,
+                identity = "1:2", path = removedPath, family, bytes, outcome = "removed",
+                taskId = removable, completedAtUtc = rig.Now,
+            }, PhoneHomeFraming.Json);
+            return World.Result(requestFrame, new
+            {
+                mode = TempSweepModes.Execute,
+                candidates = new object[]
+                {
+                    new { name = Name(eligible), family, verdict = "kept", reason = "owner_not_terminal", root = reportRoot },
+                    new { name = Name(removable), family, verdict = "removed", bytes, newestWriteUtc = old,
+                        root = reportRoot, taskId = removable, dispositionId },
+                },
+                unregistered = Array.Empty<object>(),
+                removed = 1, removedBytes = bytes,
+            });
+        };
+        await world.TickAsync(ct: ct);
+        beforeHold.ShouldBe(new TempSweepAuthorityStatus(true, true));
+        afterHold.ShouldBe(new TempSweepAuthorityStatus(true, false));
+        independent.ShouldBe(new TempSweepAuthorityStatus(true, true));
+        (await rig.ReadTaskAsync(eligible)).ConcurrencyToken.ShouldBe(generation);
+
+        var first = (await world.TempRowsAsync()).Where(row => row.Path == removedPath).ShouldHaveSingleItem();
+        (first.TargetId, first.TaskId, first.Outcome).ShouldBe(((Guid?)dispositionId, (Guid?)removable, "Removed"));
+        first.Branch.ShouldNotBeNull().ShouldContain("bytes=" + bytes);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var result = await PostAsync("temp-sweep-disposition", replay);
+            result.EnsureSuccessStatusCode();
+        }
+        var stored = (await world.TempRowsAsync()).Where(row => row.Path == removedPath).ShouldHaveSingleItem();
+        (stored.Id, stored.TargetId, stored.TaskId).ShouldBe((first.Id, first.TargetId, first.TaskId));
+    }
+
+    private static async Task<Guid> SeedNeedsDecisionCardAsync(Rig rig, CancellationToken ct)
+    {
+        var now = rig.Now;
+        var projectId = Guid.NewGuid();
+        var boardId = Guid.NewGuid();
+        var columnId = Guid.NewGuid();
+        var cardId = Guid.NewGuid();
+        await using var db = rig.NewDb();
+        db.Projects.Add(new Project
+        {
+            Id = projectId, Name = "Debug evidence project", GitRepositoryUrl = "https://example.test/retention.git",
+            LocalRepositoryPath = rig.WorkspacePath, BaseBranch = "master", CreatedAt = now, UpdatedAt = now,
+        });
+        db.Boards.Add(new Board { Id = boardId, ProjectId = projectId, Name = "Debug evidence board", CreatedAt = now, UpdatedAt = now });
+        db.BoardColumns.Add(new BoardColumn
+        {
+            Id = columnId, BoardId = boardId, StateKey = "needs-decision", Name = "Needs decision",
+            CardStatus = CardStatus.NeedsDecision, CreatedAt = now, UpdatedAt = now,
+        });
+        db.Cards.Add(new Card
+        {
+            Id = cardId, BoardId = boardId, BoardColumnId = columnId, Identifier = "CARD-2269",
+            Title = "Retain the Debug evidence until review", Status = CardStatus.NeedsDecision,
+            RevisionCount = 1, CreatedAt = now, UpdatedAt = now,
+        });
+        db.CardRevisions.Add(new CardRevision
+        {
+            Id = Guid.NewGuid(), CardId = cardId, RevisionNumber = 1, Kind = CardRevisionKind.Move,
+            FromStatus = CardStatus.Backlog, ToStatus = CardStatus.NeedsDecision, ToColumnId = columnId,
+            Reason = "Fixture evidence needs a decision", CreatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        return cardId;
     }
 
     [Test]
