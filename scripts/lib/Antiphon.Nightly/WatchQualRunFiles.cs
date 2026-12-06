@@ -58,8 +58,15 @@ namespace Antiphon.Nightly
         private enum LegacyOrigin { RunSummary, SupervisorCopy }
         private sealed record LegacySnapshot(JsonElement? Record, bool IsCandidate, string? Fault = null, LegacyOrigin? Origin = null);
         private sealed record TimingObservation(bool IsTerminal, bool HasTerminalHint, bool Bound, string? FailureReason, RunningChunk? Running);
+        internal sealed record SupervisorIdentity(int Pid, DateTime StartedAt)
+        {
+            internal static SupervisorIdentity? Read(JsonElement? record) =>
+                WatchQualVerdict.Integer(Member(record, "pid")) is { } pid && pid > 0
+                && Time(Member(record, "processStartedAt")) is { } started ? new(pid, started) : null;
+        }
+
         internal sealed record VerdictSlot(WatchQualVerdict? Verdict = null, string? ClaimPath = null, string? Fault = null,
-            string? Digest = null)
+            string? Digest = null, SupervisorIdentity? Claimant = null)
         {
             internal bool HasVerdict => Verdict != null || Fault != null;
         }
@@ -125,6 +132,27 @@ namespace Antiphon.Nightly
 
         internal static string ChunkReceiptsDigest(Schedule schedule, Dictionary<string, VerdictSlot> slots) =>
             WatchQualVerdict.Digest(string.Join("\n", schedule.Chunks.Keys.Select(name => BoundChunk(schedule, slots[name]).Digest ?? "-")));
+
+        internal static string? ChunkArtifactsDigest(IFileSystem files, string logDir, Schedule schedule,
+            Dictionary<string, VerdictSlot> slots)
+        {
+            var digests = new List<string>(schedule.Chunks.Count);
+            foreach (var chunk in schedule.Chunks.Values)
+            {
+                var verdict = BoundChunk(schedule, slots[chunk.Name]).Verdict;
+                var (extension, expected) = verdict?.TrxSha256 is { } trx ? (".trx", trx) : (".json", verdict?.ClientSha256);
+                if (expected == null)
+                {
+                    digests.Add("-");
+                    continue;
+                }
+                var artifact = files.Path.Combine(logDir, chunk.Name + extension);
+                var observed = WatchQualVerdict.FileDigest(files, artifact);
+                if (!string.Equals(expected, observed, StringComparison.OrdinalIgnoreCase)) return null;
+                digests.Add(observed!);
+            }
+            return WatchQualVerdict.Digest(string.Join("\n", digests));
+        }
 
         private static VerdictSlot BoundChunk(Schedule schedule, VerdictSlot slot)
         {
@@ -199,10 +227,10 @@ namespace Antiphon.Nightly
                        .Any(leaf => OperatorRcStatus.SamePath(files, path, files.Path.Combine(_taskDir, leaf)));
         }
 
-        private ChunkObservation? ObserveTrx(Chunk chunk, DateTime now, int minAgeSeconds, string? expectedDigest = null, string? nonce = null)
+        private ChunkObservation? ObserveTrx(Chunk chunk, DateTime now, int minAgeSeconds, string? expectedDigest = null)
         {
             var leaf = chunk.Name + ".trx";
-            var path = nonce == null ? files.Path.Combine(logDir, leaf) : WatchQualVerdict.ArtifactPath(files, logDir, nonce, leaf);
+            var path = files.Path.Combine(logDir, leaf);
             var stamp = StampIfPresent(files, path);
             if (stamp == null)
             {
@@ -222,7 +250,8 @@ namespace Antiphon.Nightly
             if (hashing != null)
             {
                 hashing.CopyTo(Stream.Null);
-                if (!string.Equals(Convert.ToHexString(sha!.Hash!), expectedDigest, StringComparison.OrdinalIgnoreCase))
+                if (StampIfPresent(files, path) != stamp
+                    || !string.Equals(Convert.ToHexString(sha!.Hash!), expectedDigest, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(path + ": TRX digest differs from the qualification verdict.");
             }
 
@@ -394,10 +423,10 @@ namespace Antiphon.Nightly
 
             ChunkObservation? trx = null;
             if (verdict.TrxSha256 is { } digest)
-                trx = Observe(() => ObserveTrx(chunk, now, 0, digest, verdict.Nonce), chunk.Name + ".trx", errors);
+                trx = Observe(() => ObserveTrx(chunk, now, 0, digest), chunk.Name + ".trx", errors);
             if (verdict.ClientSha256 is { } clientDigest)
             {
-                var path = WatchQualVerdict.ArtifactPath(files, logDir, verdict.Nonce!, chunk.Name + ".json");
+                var path = files.Path.Combine(logDir, chunk.Name + ".json");
                 var observed = Observe(() => WatchQualVerdict.FileDigest(files, path), chunk.Name + ".json", errors);
                 if (!string.Equals(clientDigest, observed, StringComparison.OrdinalIgnoreCase))
                     return ChunkObservation.Unverified("unverified-client-json");
@@ -493,7 +522,8 @@ namespace Antiphon.Nightly
                     && StringField(claim.Record, "suite") == key.Suite && StringField(claim.Record, "chunk") == key.Chunk
                     ? StringField(claim.Record, "nonce") : null;
                 var verdict = WatchQualVerdict.Parse(key, receipt.Record!.Value, nonce);
-                return verdict != null ? new(verdict, Digest: WatchQualVerdict.Digest(receipt.Record.Value.GetRawText()))
+                return verdict != null ? new(verdict, Digest: WatchQualVerdict.Digest(receipt.Record.Value.GetRawText()),
+                        Claimant: key.Scope == "run" ? SupervisorIdentity.Read(claim.Record) : null)
                     : new(Fault: "invalid-verdict");
             }
             if (receipt.Status != "missing") return new(Fault: "unreadable-verdict");
@@ -504,13 +534,13 @@ namespace Antiphon.Nightly
             Lazy<Dictionary<string, VerdictSlot>> slots, Lazy<LegacySnapshot> legacy)
         {
             var slot = ReadSlot(files, key, _taskDir);
-            if (slot.HasVerdict) return TerminalFromReceipt(slot, schedule, slots);
+            if (slot.HasVerdict) return TerminalFromReceipt(slot, heartbeat, schedule, slots);
 
             if (slot.ClaimPath == null) _ = legacy.Value;
             var marker = Read(files, files.Path.Combine(_taskDir, CommissionExit)).Status != "missing";
             var child = Read(files, files.Path.Combine(_taskDir, LaunchChild));
             slot = ReadSlot(files, key, _taskDir);
-            if (slot.HasVerdict) return TerminalFromReceipt(slot, schedule, slots);
+            if (slot.HasVerdict) return TerminalFromReceipt(slot, heartbeat, schedule, slots);
 
             if (slot.ClaimPath != null)
             {
@@ -546,15 +576,26 @@ namespace Antiphon.Nightly
             return outcome == null ? Terminal.Unverified("incomplete-run-verdict") : Terminal.From(outcome);
         }
 
-        private Terminal TerminalFromReceipt(VerdictSlot slot, Schedule schedule, Lazy<Dictionary<string, VerdictSlot>> slots)
+        private Terminal TerminalFromReceipt(VerdictSlot slot, Heartbeat heartbeat, Schedule schedule, Lazy<Dictionary<string, VerdictSlot>> slots)
         {
             if (slot.Verdict is not { } verdict) return Terminal.Unverified(slot.Fault!);
             if (verdict.LogDir != null && !MatchesLogDir(verdict.LogDir))
                 return Terminal.Unverified("foreign-verdict-log-directory");
             if (verdict.Disposition == WatchQualDisposition.Unverified) return Terminal.From(verdict);
+            if (slot.Claimant == null || slot.Claimant != SupervisorIdentity.Read(heartbeat.Supervisor))
+                return Terminal.Unverified("unbound-supervisor-identity");
             if (schedule.LaunchGeneration != verdict.Nonce || schedule.Digest != verdict.ScheduleSha256
                 || ChunkReceiptsDigest(schedule, slots.Value) != verdict.ChunkReceiptsSha256)
                 return Terminal.Unverified("unbound-wrapper-seal");
+            try
+            {
+                if (ChunkArtifactsDigest(files, logDir, schedule, slots.Value) != verdict.ChunkArtifactsSha256)
+                    return Terminal.Unverified("unverified-chunk-artifact");
+            }
+            catch (Exception error) when (WatchQualVerdict.StorageError(error))
+            {
+                return Terminal.Unverified("unverified-chunk-artifact");
+            }
             return Terminal.From(verdict) with { Sealed = true };
         }
 

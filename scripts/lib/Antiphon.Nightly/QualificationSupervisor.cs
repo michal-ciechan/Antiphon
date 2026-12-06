@@ -52,6 +52,33 @@ namespace Antiphon.Nightly
             if (files.File.Exists(path)) files.File.Delete(path);
             files.File.Move(temp, path);
         }
+
+        internal static bool TryCreateRecord(IFileSystem files, string path, string text)
+        {
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var created = false;
+            try
+            {
+                using (var stream = files.FileStream.New(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    created = true;
+                    stream.Write(Utf8NoBom.GetBytes(text));
+                    stream.Flush(true);
+                }
+                files.File.Move(temp, path, overwrite: false);
+                created = false;
+                return true;
+            }
+            catch (IOException) when (files.File.Exists(path)) { return false; }
+            finally
+            {
+                if (created)
+                {
+                    try { files.File.Delete(temp); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                }
+            }
+        }
     }
 
     /// <summary>A supervision verdict: completed, running, supervisor-lost-run-alive, run-lost, not-started, launch-failed or unknown, and why.</summary>
@@ -642,13 +669,14 @@ namespace Antiphon.Nightly
             }
             var platform = QualificationSupervision.Platform(host);
             var self = host.Processes.CurrentPid;
+            var processStartedAt = host.Processes.StartTimeUtc(self)?.ToUniversalTime();
             var cli = seams.Cli;
             var session = seams.SessionId();
             var consoles = seams.ConsoleProcessIds() ?? Array.Empty<int>();
             var identity = new JsonObject
             {
                 ["pid"] = self,
-                ["processStartedAt"] = host.Processes.StartTimeUtc(self)?.ToString("o", CultureInfo.InvariantCulture),
+                ["processStartedAt"] = processStartedAt?.ToString("o", CultureInfo.InvariantCulture),
                 ["runId"] = options.RunId,
                 ["cli"] = string.Join(" ", cli),
                 ["launchRecord"] = options.LaunchRecord,
@@ -657,12 +685,23 @@ namespace Antiphon.Nightly
                 ["sessionId"] = session,
                 ["consoleProcessIds"] = new JsonArray(consoles.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()),
             };
-            QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "supervisor-identity.json"), RcQualificationRecords.Compact(identity));
+            // The starter's check is advisory. Only the supervisor that creates the identity owns this task.
+            var identityPath = files.Path.Combine(options.TaskRoot, "supervisor-identity.json");
+            if (!QualificationFiles.TryCreateRecord(files, identityPath, RcQualificationRecords.Compact(identity)))
+            {
+                host.Error.WriteLine("qualification-supervise: a supervisor identity already exists.");
+                return 1;
+            }
             Line("START supervisor pid=" + self.ToString(CultureInfo.InvariantCulture) + " run=" + options.RunId + " platform=" + platform + " detach=" + options.Detach
                 + " session=" + (session?.ToString(CultureInfo.InvariantCulture) ?? "") + " console=[" + string.Join(",", consoles.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]");
             try
             {
-                var publisher = QualificationLaunch.ClaimWatchVerdict(options, host, files, out var finalState);
+                var publisher = QualificationLaunch.ClaimWatchVerdict(options, host, files, processStartedAt, out var finalState, out var alreadyClaimed);
+                if (alreadyClaimed)
+                {
+                    host.Error.WriteLine("qualification-supervise: a launch already owns the watch claim.");
+                    return 1;
+                }
                 var arguments = cli.Skip(1).Concat(new[] { "qualification-launch", "--config", options.LaunchRecord, "--powershell-path", options.PowerShellPath }).ToArray();
                 using var child = seams.Start(new QualificationStart(cli[0], arguments, files.Path.Combine(options.TaskRoot, "commission-console.log"),
                     files.Path.Combine(options.TaskRoot, "commission-stderr.log"), SameSession: true,

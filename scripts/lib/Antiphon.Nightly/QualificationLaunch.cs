@@ -195,9 +195,10 @@ namespace Antiphon.Nightly
         }
 
         internal static WatchQualPublisher ClaimWatchVerdict(QualificationSuperviseOptions options,
-            NightlyHost host, IFileSystem files, out string finalState)
+            NightlyHost host, IFileSystem files, DateTime? supervisorStart, out string finalState, out bool alreadyClaimed)
         {
             finalState = null;
+            alreadyClaimed = false;
             var launch = RcQualificationRecords.Read(files, options.LaunchRecord);
             if (!launch.Ok) return null;
             var arguments = Arguments(RcQualificationRecords.Member(launch.Record, "nightlyArguments"));
@@ -213,7 +214,8 @@ namespace Antiphon.Nightly
                 var stateRoot = ArgumentValue(arguments, "StateRoot");
                 if (string.IsNullOrWhiteSpace(stateRoot)) stateRoot = DefaultStateRoot;
                 finalState = files.Path.Combine(files.Path.GetFullPath(stateRoot), "last-run.json");
-                return WatchQualPublisher.Claim(files, options.TaskRoot, new WatchQualKey(options.RunId, attempt, "run"), host);
+                return WatchQualPublisher.Claim(files, options.TaskRoot, new WatchQualKey(options.RunId, attempt, "run"), host,
+                    out alreadyClaimed, supervisorStart);
             }
             catch (Exception error) when (WatchQualVerdict.StorageError(error))
             {

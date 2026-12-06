@@ -313,6 +313,16 @@ namespace Antiphon.Nightly
             if (string.IsNullOrWhiteSpace(logRoot)) logRoot = Path.Combine(DefaultLogParent, startedAt.ToString("yyyy-MM-dd-HHmm", CultureInfo.InvariantCulture));
             logRoot = NightlyPaths.Canonical(logRoot);
             Directory.CreateDirectory(logRoot);
+            // Chunk artifacts keep their historical names. Hold one writer for the actual output root
+            // through dispatch, child cleanup and summary publication, regardless of the run or attempt ID.
+            FileStream logWriter;
+            try { logWriter = File.Open(Path.Combine(logRoot, ".nightly-tests-writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                error.WriteLine("nightly-tests: cannot acquire the log-root writer: " + exception.Message);
+                return new NightlyTestsResult { ExitCode = 2, Error = "log-root-writer-unavailable", LaunchCount = 0 };
+            }
+            using var ownedLogRoot = logWriter;
             var dispatchInput = PriorFailureHistory.InitializeDispatch(options.PriorFailuresPath, options.PriorFailuresDigest, logRoot, sha,
                 options.AcceptCrossCandidateSeed, options.SeedSourceCandidateId, host.UtcNow);
             var dispatchWarning = PsValue.Str(PsValue.Prop(dispatchInput, "Warning"));

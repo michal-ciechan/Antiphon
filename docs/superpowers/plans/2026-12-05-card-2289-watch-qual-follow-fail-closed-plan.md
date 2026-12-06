@@ -131,6 +131,46 @@ coverage. Group the main project rows on one build and retain the existing
 row is provisional. The default total budget for the repair group covers the
 sequential builds and each narrow test run.
 
+## Round 3 legacy output paths
+
+Review 0428b933 found that the round-two output layout broke the restart planner
+and prior-failure history, duplicated heartbeat TRX counts, and let unavailable
+observer storage stop qualification. Native and client artifacts, execution
+diagnostics and discovery return to the legacy paths. The supervisor creates its
+identity without overwrite before launching. The follower checks the claim's PID
+and start time against that identity. The test dispatcher holds an exclusive
+writer for the actual log directory. After the child exits, the supervisor reads
+the legacy artifacts and seals their digests against the bound chunk receipts.
+The follower checks those bytes again.
+
+I-34 keeps the previous claim, schedule and seal intact while replacing the
+supervisor identity with a new generation of the same PID. I-35 replaces the
+legacy TRX after a valid seal. Both must emit `UNVERIFIED`. I-22 now drives a
+second supervisor into the winner's task directory before the winner publishes a
+seal. I-32 drives two live dispatches at the same legacy output directory and
+checks that only the winner reaches the child launcher. The supervisor exit
+witness also replaces the output before sealing and checks that restoring it
+cannot turn the refusal into success. Native and client producer cases exercise
+refused observer storage.
+
+Run CP-10 on the round-three witness commit and CP-11 through CP-16 on the
+round-three repair. Run CP-17 against a detached scratch merge with the fetched
+master to use its refreshed goldens. CP-1 through CP-9 retain their earlier
+commit groups. The invariant is one owned supervisor and one writer for each
+legacy output root, with the observed artifact bytes required for terminal
+success. The named evidence readers are bounded by CP-16, and no unbounded
+classes require an assembly run. Budget about 15 minutes for each cold main
+assembly build, with reuse for its other rows, and 10 minutes for the separate
+invariant project. Slot wait and evidence validation are recorded separately.
+
+Compare the compiled restart planner, qualification observer, history export and
+heartbeat on the mixed fixture from Review 0428b933 and a normal single-result
+fixture. Use the same input paths for both revisions and a fixed observation
+clock when supplying the supervisor host. The compatibility witness must
+distinguish the old pass beside the private failed TRX from a failed TRX at the
+legacy path. Preserve raw output, including live timestamps and generated
+digests, with the comparison.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -144,6 +184,14 @@ sequential builds and each narrow test run.
 | CP-7 | S1-round2 | `tests/Antiphon.Tests -> bin-c2289-watch-r2-green/` | portable named repository guards | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)/*` | Lane category, plan classes and C2082 reader namespace | Named classes execute with zero failures | 2 | 15 |
 | CP-8 | S1-round2 | `tests/Antiphon.Tests.Invariants -> bin-c2289-watch-r2-guards/` | portable named repository guard | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | Test fixture cleanup | Named classes execute with zero failures | 1 | 10 |
 | CP-9 | S1-round2 | `tests/Antiphon.Tests -> bin-c2289-watch-r2-green/` | portable real-process witness | `/*/Antiphon.Tests.Scripts/QualificationSupervisorTests/DetachedStartWritesItsOwnFilesAndExitCode` | Production detached child wait and exit | Named classes execute with zero failures | 1 | 5 |
+| CP-10 | S1-round3-red | `tests/Antiphon.Tests -> bin-c2289-watch-r3-red/` | portable red witness | `/*/Antiphon.Tests.Scripts/WatchQualTests/FollowRejectsSupersededSupervisorOrReplacedLegacyOutput` | I-34 and I-35 | Both reproduce false completion | 2 | 15 |
+| CP-11 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable direct class | `/*/Antiphon.Tests.Scripts/WatchQualTests/*` | Watcher, launch ownership and artifact digest | Zero failed or skipped | 81 | 15 |
+| CP-12 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable producer | `/*/Antiphon.Tests.Scripts.Nightly/NightlyChunkRunnerTests/*` | Legacy paths, refused observer storage and custody | Zero failures | 1 | 5 |
+| CP-13 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable named impact | `/*/Antiphon.Tests.Scripts/LiveLaneRunnerTests/*` | Nightly live-lane contract | Zero failures | 1 | 5 |
+| CP-14 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable repository invariants | `/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)/*` | Lane category, plan class selection and C2082 reader namespace | Both classes including C2082, zero failures | 2 | 5 |
+| CP-15 | S1-round3 | `tests/Antiphon.Tests.Invariants -> bin-c2289-watch-r3-guards/` | portable repository invariant | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | Fixture cleanup | Zero failures | 1 | 10 |
+| CP-16 | S1-round3 | `tests/Antiphon.Tests -> bin-c2289-watch-r3-green/` | portable compatibility readers | `/*/*/(QualificationSupervisorTests*)\|(RcStoppedRunSeedTests*)\|(NightlyTestsParityTests*)/*` | Supervisor, restart planner and history export | All three classes, zero failures | 3 | 10 |
+| CP-17 | S1-round3-scratch-merge | `tests/Antiphon.Tests -> bin-c2289-watch-r3-golden/` | portable named impact | `/*/Antiphon.Tests.Scripts/NightlyCoreGoldenTests/*` | Goldens with refreshed master fixtures | Four executed, zero failed or skipped | 4 | 15 |
 
 Run each committed group through the checkpoint tool. Set `CARD2289_CHECKPOINT` to `CP-1` on the red SHA and `CP-2` on the repair SHA, then await the receipt. The class name is unique in the pinned and parked test sources, and neither filter uses a class or method suffix pattern. Inspect the fresh TRX names and counts. Zero discovery, fixture failures, or failure to build do not satisfy CP-1. The Code report retains unedited CHECKPOINT lines and provenance. The round-two
 red row (CP-3) requires all five assertions to fail with the old false success.

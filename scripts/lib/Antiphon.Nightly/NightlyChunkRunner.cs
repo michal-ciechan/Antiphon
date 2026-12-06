@@ -430,7 +430,6 @@ namespace Antiphon.Nightly
         {
             public WatchQualPublisher Publisher { get; } = publisher;
             public IFileSystem Files { get; } = files;
-            public string ArtifactNonce { get; } = publisher?.Nonce ?? Guid.NewGuid().ToString("N");
             public WatchQualArtifactStamp Before { get; set; }
             public int? ExitCode { get; set; }
             public WatchQualVerdict Verdict { get; set; }
@@ -452,7 +451,7 @@ namespace Antiphon.Nightly
             var chunkId = PsValue.Str(PsValue.Prop(chunk, "id"));
             var files = new FileSystem();
             var key = new WatchQualKey(context.InvocationId, context.Attempt, "chunk", suite.SuiteId, chunkId);
-            var observer = new ChunkPublication(WatchQualPublisher.Claim(files, context.LogRoot, key, context.Host), files);
+            var observer = new ChunkPublication(WatchQualPublisher.Claim(files, context.LogRoot, key, context.Host, out _), files);
             try
             {
                 RunChunk(context, suite, chunk, chunkId, outcome, observer);
@@ -504,11 +503,8 @@ namespace Antiphon.Nightly
             var chunkStartedAt = Stamp(host.UtcNow);
             var queueStart = host.Clock.GetTimestamp();
             var logPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-tests.log");
-            // A second launch in this log root receives a different output directory, including on claim refusal.
-            var artifactRoot = s.IsNative || isClient
-                ? WatchQualPublisher.CreateArtifactDirectory(observer.Files, c.LogRoot, observer.ArtifactNonce) : c.LogRoot;
-            var trxPath = Path.Combine(artifactRoot, suiteId + "-" + chunkId + ".trx");
-            var jsonPath = Path.Combine(artifactRoot, suiteId + "-" + chunkId + ".json");
+            var trxPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".trx");
+            var jsonPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".json");
             var envMap = NightlyPolicy.SafeChildEnvironment(c.Policy, suiteId, null);
             RemovePhaseVariables(envMap);
             envMap["C487_INVOCATION"] = c.InvocationId;
@@ -570,7 +566,7 @@ namespace Antiphon.Nightly
             if (isClient)
             {
                 // The client suite is the CLI's test-client command on the checkout under test (its gates, then Vitest).
-                var clientTraceDirectory = Path.Combine(artifactRoot, "execution");
+                var clientTraceDirectory = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-execution");
                 CreateChunkDirectory(host, clientTraceDirectory);
                 envMap["ANTIPHON_TEST_TRACE_DIR"] = clientTraceDirectory;
                 var cli = string.IsNullOrWhiteSpace(c.CliPath) ? System.Reflection.Assembly.GetEntryAssembly()?.Location ?? "" : c.CliPath;
@@ -600,7 +596,7 @@ namespace Antiphon.Nightly
                     if (string.IsNullOrWhiteSpace(exeName)) exeName = s.Label;
                     s.Host = NightlyTestsPlan.TestHost(c.RepoRoot, exeName);
                 }
-                execDiagDir = Path.Combine(artifactRoot, "execution");
+                execDiagDir = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-execution");
                 CreateChunkDirectory(host, execDiagDir);
                 var chunkClasses = new string[0];
                 var classesValue = PsValue.Prop(chunk, "classes");
@@ -643,9 +639,7 @@ namespace Antiphon.Nightly
                 idleHang = run.TimedOut && !string.IsNullOrEmpty(run.Owner?.IdleHangReason);
                 var hostWallSeconds = host.Clock.GetElapsedTime(phaseStart).TotalSeconds;
                 recordNativeChunk = true;
-                var legacyTrxPath = Path.Combine(c.LogRoot, Path.GetFileName(trxPath));
-                var observationPath = ProjectTrx(trxPath, legacyTrxPath) ? legacyTrxPath : trxPath;
-                try { Publish(c, run, observationPath, suiteId, chunkId, hostWallSeconds, o.CoverageComplete && !idleHang, o.TestsPassed && !idleHang); }
+                try { Publish(c, run, trxPath, suiteId, chunkId, hostWallSeconds, o.CoverageComplete && !idleHang, o.TestsPassed && !idleHang); }
                 catch (Exception) { WriteFailureMarker(c, "phase-summary-failed"); }
             }
             var runWallSeconds = Math.Round(host.Clock.GetElapsedTime(runStart).TotalSeconds, 3);
@@ -679,14 +673,14 @@ namespace Antiphon.Nightly
             WatchQualTrxSnapshot trxSnapshot = null;
             if (s.IsNative)
             {
-                var discPath = Path.ChangeExtension(trxPath, ".discovery.json");
+                var discPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + ".discovery.json");
                 if (PsValue.IsTrue(s.ProfileDiscovery))
                 {
                     discPath = s.ProfileDiscoveryPath;
                     if (PsValue.IsTrue(PsValue.Prop(chunk, "exactFilter")) || (Has(chunk, "methodFilter") && PsValue.IsTrue(PsValue.Prop(chunk, "methodFilter"))))
                     {
                         // The full discovery remains the suite union authority; the leaf verdict checks just this chunk's method expansions.
-                        discPath = Path.Combine(artifactRoot, "selection.discovery.json");
+                        discPath = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-selection.discovery.json");
                         var leafNodes = PsValue.Prop(chunk, "nodes");
                         var leaf = NightlyDiagnosticLog.NewDiscoveryDocument(leafNodes == null ? null : PsValue.AsArray(leafNodes), PsValue.Str(PsValue.Prop(s.ProfileDiscovery, "assemblyHash")));
                         NightlyDiagnosticLog.WriteDiscoveryDocument(discPath, leaf);
@@ -696,7 +690,7 @@ namespace Antiphon.Nightly
                 {
                     try
                     {
-                        var diagDir = Path.Combine(artifactRoot, "discovery");
+                        var diagDir = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-discovery");
                         var discLog = Path.Combine(c.LogRoot, suiteId + "-" + chunkId + "-discovery.log");
                         var discStart = host.Clock.GetTimestamp();
                         var produce = c.ProduceDiscovery ?? throw new NightlyRefusal("discovery-producer-unavailable");
@@ -957,19 +951,6 @@ namespace Antiphon.Nightly
             }
             o.Row = suiteRow;
 
-        }
-
-        // The historical watcher and timing report use top-level TRX files.
-        // Qualification and follow receipts use the producer's private path.
-        private static bool ProjectTrx(string source, string destination)
-        {
-            if (!Exists(source)) return false;
-            try
-            {
-                File.Copy(source, destination, overwrite: false);
-                return true;
-            }
-            catch (Exception error) when (WatchQualVerdict.StorageError(error)) { return false; }
         }
 
         // ---- the owned launch, the observation and the measured phases ---------------------------------------------

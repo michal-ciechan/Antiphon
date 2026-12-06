@@ -1,0 +1,9 @@
+# CARD-2289 legacy log-root ownership
+
+Two supervisors entering the same task root now contend for one atomic identity publication. The loser exits before publishing a heartbeat or starting a wrapper. A supervisor that finds an intact prior watch claim also exits before starting a wrapper. When observer storage alone is unavailable, the supervisor can still start qualification.
+
+Two current test dispatchers entering the same actual run log directory contend for one file lease. The lease covers dispatch, chunk launch and cleanup, and summary publication. It is independent of the observer receipt directory and releases when the dispatcher exits. Retain the empty lock file so an arriving dispatcher always contends for the same file. Separate task roots, state roots and attempt numbers do not bypass the log directory lease.
+
+An older binary or an external producer can still write into an active run's legacy log directory without taking the lease. If it writes a matching chunk file after the current dispatcher's pre-launch snapshot and before that dispatcher reads its child's result, the current dispatcher can attribute those bytes to the wrong child. If the bytes are unchanged through sealing and following, the digests cannot distinguish their producer. Once a chunk verdict has captured its digest, a later different file causes the supervisor or follower to withhold completion. An older mixed-layout run directory also retains any existing private TRX files, so master and this branch can both see the old top-level result in the restart planner and count both files in the heartbeat.
+
+Commission a Plan slice for launch-owned output paths, with a layout version and coordinated updates to restart planning, prior-failure history, observation and heartbeat counting. Use distinct legacy log directories for older or external producers in the meantime.

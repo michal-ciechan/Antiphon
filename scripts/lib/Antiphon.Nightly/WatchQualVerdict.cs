@@ -69,9 +69,9 @@ namespace Antiphon.Nightly
     internal sealed record WatchQualVerdict(WatchQualDisposition Disposition, string Reason, int? ExitCode = null,
         string? TrxSha256 = null, string? LogDir = null, int? WrapperExit = null, bool? TestsPassed = null, bool? CoverageComplete = null,
         string? Nonce = null, string? LaunchGeneration = null, string? ClientSha256 = null,
-        string? ScheduleSha256 = null, string? ChunkReceiptsSha256 = null)
+        string? ScheduleSha256 = null, string? ChunkReceiptsSha256 = null, string? ChunkArtifactsSha256 = null)
     {
-        internal const string Format = "antiphon-watch-qual-verdict-v2";
+        internal const string Format = "antiphon-watch-qual-verdict-v3";
         internal const string NonceVariable = "ANTIPHON_WATCH_QUAL_LAUNCH_NONCE";
         private static readonly Regex ReasonCode = new(@"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\z", RegexOptions.CultureInvariant);
 
@@ -97,9 +97,6 @@ namespace Antiphon.Nightly
             var nonce = host?.Variables(NonceVariable);
             return Guid.TryParseExact(nonce, "N", out _) ? nonce : null;
         }
-
-        internal static string ArtifactPath(IFileSystem files, string root, string nonce, string leaf) =>
-            files.Path.Combine(root, WatchQualKey.DirectoryName, nonce, leaf);
 
         internal static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
@@ -139,12 +136,13 @@ namespace Antiphon.Nightly
             var clientDigest = Str(clientField);
             var scheduleField = Member(record, "scheduleSha256");
             var receiptsField = Member(record, "chunkReceiptsSha256");
+            var artifactsField = Member(record, "chunkArtifactsSha256");
             if (key.Scope == "chunk")
             {
                 if (Str(Member(record, "suite")) != key.Suite || Str(Member(record, "chunk")) != key.Chunk
                     || Member(record, "wrapperExit") != null || Member(record, "logDir") != null
                     || Member(record, "testsPassed") != null || Member(record, "coverageComplete") != null
-                    || scheduleField != null || receiptsField != null
+                    || scheduleField != null || receiptsField != null || artifactsField != null
                     || launchField != null && !Guid.TryParseExact(launchGeneration, "N", out _)
                     || clientField != null && (key.Suite != "client" || !IsDigest(clientDigest)))
                     return null;
@@ -176,7 +174,9 @@ namespace Antiphon.Nightly
                 || (testsField != null && tests == null) || (coverageField != null && coverage == null)) return null;
             var scheduleDigest = Str(scheduleField);
             var receiptsDigest = Str(receiptsField);
-            if (disposition is "completed" or "aborted" && (!IsDigest(scheduleDigest) || !IsDigest(receiptsDigest)))
+            var artifactsDigest = Str(artifactsField);
+            if (disposition is "completed" or "aborted"
+                && (!IsDigest(scheduleDigest) || !IsDigest(receiptsDigest) || !IsDigest(artifactsDigest)))
                 return null;
             WatchQualVerdict? runVerdict = disposition switch
             {
@@ -190,6 +190,7 @@ namespace Antiphon.Nightly
             return runVerdict == null ? null : runVerdict with
             {
                 Nonce = claimNonce, ScheduleSha256 = scheduleDigest, ChunkReceiptsSha256 = receiptsDigest,
+                ChunkArtifactsSha256 = artifactsDigest,
             };
         }
 
@@ -234,8 +235,12 @@ namespace Antiphon.Nightly
 
         internal string Nonce { get; } = Guid.NewGuid().ToString("N");
 
-        internal static WatchQualPublisher? Claim(IFileSystem files, string root, WatchQualKey key, NightlyHost host)
+        internal static WatchQualPublisher? Claim(IFileSystem files, string root, WatchQualKey key, NightlyHost host,
+            out bool alreadyClaimed, DateTime? supervisorStart = null)
         {
+            alreadyClaimed = false;
+            string? claimPath = null;
+            var created = false;
             try
             {
                 if (!key.Valid || !files.Directory.Exists(root))
@@ -247,18 +252,21 @@ namespace Antiphon.Nightly
                 RequireOwnedDirectory(files, files.Path.GetFullPath(directory));
 
                 var publisher = new WatchQualPublisher(files, key, stem);
-                using var claim = files.FileStream.New(stem + ".claim", FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                claimPath = stem + ".claim";
+                using var claim = files.FileStream.New(claimPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                created = true;
                 var pid = key.Scope == "run" ? host.Processes.CurrentPid : (int?)null;
                 JsonSerializer.Serialize(claim, new
                 {
                     key.RunId, key.Attempt, key.Scope, key.Suite, key.Chunk, publisher.Nonce, pid,
-                    processStartedAt = pid == null ? null : host.Processes.StartTimeUtc(pid.Value)?.ToUniversalTime(),
+                    processStartedAt = supervisorStart,
                 }, Json);
                 claim.Flush();
                 return publisher;
             }
             catch (Exception error) when (WatchQualVerdict.StorageError(error) || error is InvalidOperationException)
             {
+                alreadyClaimed = !created && claimPath != null && files.File.Exists(claimPath);
                 Diagnose(host, "claim-withheld");
                 return null;
             }
@@ -283,10 +291,12 @@ namespace Antiphon.Nightly
                             && schedule.LaunchGeneration == Nonce)
                         {
                             var slots = WatchQualRunFiles.ReadChunkSlots(_files, logDir, schedule);
-                            verdict = outcome with
+                            var artifacts = WatchQualRunFiles.ChunkArtifactsDigest(_files, logDir, schedule, slots);
+                            verdict = artifacts == null ? unverified with { LogDir = logDir, Reason = "unverified-chunk-artifact" } : outcome with
                             {
                                 ScheduleSha256 = schedule.Digest,
                                 ChunkReceiptsSha256 = WatchQualRunFiles.ChunkReceiptsDigest(schedule, slots),
+                                ChunkArtifactsSha256 = artifacts,
                             };
                         }
                         else verdict = unverified with { LogDir = logDir, Reason = "unbound-wrapper-schedule" };
@@ -324,7 +334,7 @@ namespace Antiphon.Nightly
                         },
                         verdict.Reason, verdict.ExitCode, verdict.TrxSha256, verdict.LogDir, verdict.WrapperExit,
                         verdict.TestsPassed, verdict.CoverageComplete, verdict.ClientSha256,
-                        verdict.ScheduleSha256, verdict.ChunkReceiptsSha256,
+                        verdict.ScheduleSha256, verdict.ChunkReceiptsSha256, verdict.ChunkArtifactsSha256,
                         LaunchGeneration = _key.Scope == "chunk" ? WatchQualVerdict.LaunchNonce(host) : null,
                     }, Json);
                     stream.Flush();
@@ -348,19 +358,6 @@ namespace Antiphon.Nightly
                     catch (Exception error) when (WatchQualVerdict.StorageError(error)) { Diagnose(host, "temp-cleanup-withheld"); }
                 }
             }
-        }
-
-        internal static string CreateArtifactDirectory(IFileSystem files, string root, string nonce)
-        {
-            var fullRoot = files.Path.GetFullPath(root);
-            RequireOwnedDirectory(files, fullRoot);
-            var evidence = files.Path.Combine(fullRoot, WatchQualKey.DirectoryName);
-            files.Directory.CreateDirectory(evidence);
-            RequireOwnedDirectory(files, evidence);
-            var directory = files.Path.Combine(evidence, nonce);
-            files.Directory.CreateDirectory(directory);
-            RequireOwnedDirectory(files, directory);
-            return directory;
         }
 
         private static void RequireOwnedDirectory(IFileSystem files, string directory)
