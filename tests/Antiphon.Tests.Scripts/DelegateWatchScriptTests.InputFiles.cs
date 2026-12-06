@@ -68,7 +68,8 @@ public sealed partial class DelegateWatchScriptTests
 
         exit.ShouldBe(releaseBeforeExpiry ? 0 : 4);
         watch.Delays.ShouldNotBeEmpty();
-        watch.Delays.ShouldAllBe(delay => delay > TimeSpan.Zero && delay <= TimeSpan.FromMilliseconds(500));
+        var maximumBackoff = TimeSpan.FromMilliseconds(500);
+        watch.Delays.ShouldAllBe(delay => delay > TimeSpan.Zero && delay <= maximumBackoff);
         if (releaseBeforeExpiry)
         {
             watch.Requests.ShouldBe([First]);
