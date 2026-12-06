@@ -406,9 +406,32 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         if (_checks is not null)
             return _checks;
         var overrides = Overrides;
+        // GitHub #174: the run's layer bundles (org, team, facets, repo) add, replace and patch checks between the instance and the repo.
+        var bundles = await BundlesAsync(ct);
         var set = await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct,
-            overrides?.ChecksFolder);
+            overrides?.ChecksFolder, bundles.Count == 0 ? null : bundles);
+        if (BundleProblems.Count > 0)
+            set = set with { Problems = [.. set.Problems, .. BundleProblems] };
         return _checks = overrides is null ? set : overrides.Apply(set);
+    }
+
+    private IReadOnlyList<Layers.ReviewBundle>? _bundles;
+
+    /// <summary>GitHub #174: what reading the run's stamped bundles reported (a bundle left out, a hash that changed); empty for none.</summary>
+    internal List<string> BundleProblems { get; } = [];
+
+    /// <summary>
+    /// GitHub #174: the layer bundles stamped on the run at intake (<c>ReviewRuns.ConfigBundles</c>), read once per walk at the stamped
+    /// commits; the repo bundle at the iteration's base SHA. Empty for a run with no stamp (no bundle configured): today's behaviour.
+    /// </summary>
+    public async Task<IReadOnlyList<Layers.ReviewBundle>> BundlesAsync(CancellationToken ct)
+    {
+        if (_bundles is not null)
+            return _bundles;
+        if (Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { Bundles.Count: > 0 } stamp
+            || Services.GetService<Layers.ReviewLayerResolver>() is not { } resolver)
+            return _bundles = [];
+        return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct);
     }
 
     private StrongBox<ReviewRunOverrides?>? _overrides;
@@ -419,10 +442,22 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// <summary>GitHub #165: the chain <paramref name="node"/> runs: the run's own chain for the step's family when set, else the step's.</summary>
     internal string ChainName(WorkflowNode node) => ReviewWorkflowSteps.ChainName(node, Overrides);
 
-    /// <summary>GitHub #165: <c>Review:Reviewers</c> with the run's own reviewer routes laid over it.</summary>
-    internal ReviewReviewerSettings? ReviewerSettings()
+    /// <summary>
+    /// GitHub #165: <c>Review:Reviewers</c> with the run's own reviewer routes laid over it. GitHub #174: each layer bundle's
+    /// <c>models.yaml</c> lies over the instance's routes first, in layer order; a bundle's invalid routes are left out with a warning.
+    /// </summary>
+    internal async Task<ReviewReviewerSettings?> ReviewerSettingsAsync(CancellationToken ct)
     {
         var instance = Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value;
+        var bundles = await BundlesAsync(ct);
+        if (bundles.Count > 0)
+        {
+            var problems = new List<string>();
+            instance = Layers.ReviewBundleModels.Over(instance, bundles,
+                Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings(), problems);
+            Warnings.AddRange(problems);
+        }
+
         return Overrides is { Reviewers: not null } overrides ? overrides.ReviewersOver(instance) : instance;
     }
 

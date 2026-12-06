@@ -424,6 +424,14 @@ public sealed class ReviewCompletionProvider
 
     public decimal OutputPricePerMillionUsd { get; set; }
 
+    /// <summary>
+    /// GitHub #173: the price-table rates for prompt-cache reads and writes (USD per million tokens). Absent, they are priced at
+    /// <see cref="InputPricePerMillionUsd"/>, as before.
+    /// </summary>
+    public decimal? CacheReadPricePerMillionUsd { get; set; }
+
+    public decimal? CacheWritePricePerMillionUsd { get; set; }
+
     /// <summary><c>delegation</c>: the agent program of the answering task.</summary>
     public Domain.Enums.AgentKind? AgentKind { get; set; }
 
@@ -547,6 +555,12 @@ public sealed class ReviewSettings
     public List<ReviewRepoInstructionsSettings> RepoReviewerInstructions { get; set; } = [];
 
     /// <summary>
+    /// GitHub #174: layered configuration bundles (org, team, facet and repo) for prompts, checks, workflow, models and policy.
+    /// Nothing is configured by default.
+    /// </summary>
+    public ReviewLayerSettings Layers { get; set; } = new();
+
+    /// <summary>
     /// GitHub #154: the trust context (threat model) every reviewer applies, for instance "a private network with known
     /// users, so treat read-side isolation findings as notes". It joins the reviewer instructions as their "Trust context"
     /// layer. Empty, the default: reviewers are told no trust context and review the code on its own terms.
@@ -600,6 +614,8 @@ public sealed class ReviewSettings
                 problems.Add($"{SectionName}:RepoReviewerInstructions:{i} ('{entry.Name}') needs a Path and at least one entry in Repos.");
         }
 
+        // GitHub #174: the layer bundle sources.
+        problems.AddRange(Layers?.Problems() ?? []);
         return problems;
     }
 

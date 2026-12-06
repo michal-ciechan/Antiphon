@@ -32,9 +32,12 @@ public static class ReviewReviewerInstructions
     /// <summary>The layer name of the configured trust context (GitHub #154).</summary>
     public const string TrustContextLayer = "trust context";
 
+    /// <param name="bundleLayers">GitHub #174: each layer bundle's <c>prompts/reviewer.md</c> (org, team, facets, in layer order),
+    /// after the instance's layers and before the repo's own file.</param>
     public static async Task<ReviewerInstructions> LoadAsync(string? instancePath, ICodeHost host, CodeHostTarget target, string baseSha,
         CancellationToken ct, IReadOnlyList<(string Name, string Text)>? sourceLayers = null,
-        IReadOnlyList<ReviewRepoInstructionsSettings>? repoInstructions = null, string? trustContext = null)
+        IReadOnlyList<ReviewRepoInstructionsSettings>? repoInstructions = null, string? trustContext = null,
+        IReadOnlyList<(string Name, string Text)>? bundleLayers = null)
     {
         // GitHub #67: instructions from pinned external sources come first, under the instance and repo layers.
         var layers = new List<(string Name, string Text)>(sourceLayers ?? []);
@@ -57,6 +60,9 @@ public static class ReviewReviewerInstructions
             if (!string.IsNullOrWhiteSpace(text))
                 layers.Add((InstanceRepoPrefix + (string.IsNullOrWhiteSpace(entry.Name) ? target.Repo : entry.Name.Trim()), text));
         }
+
+        // GitHub #174: the org, team and facet bundles' reviewer prompts, appended in layer order (anchored patches are GitHub #176).
+        layers.AddRange((bundleLayers ?? []).Where(l => !string.IsNullOrWhiteSpace(l.Text)));
 
         if (host.Capabilities.CanReadFiles && baseSha.Length > 0)
         {
@@ -102,5 +108,9 @@ public static class ReviewReviewerInstructions
         : name == "instance" ? "Instance"
         : name == TrustContextLayer ? "Trust context (threat model)"
         : name.StartsWith(InstanceRepoPrefix, StringComparison.Ordinal) ? "Instance, for " + name[InstanceRepoPrefix.Length..]
+        : name.StartsWith(BundlePrefix, StringComparison.Ordinal) ? "Layer " + name[BundlePrefix.Length..]
         : name;
+
+    /// <summary>GitHub #174: the layer name of a bundle's reviewer prompt: this prefix and the bundle's label.</summary>
+    public const string BundlePrefix = "layer ";
 }

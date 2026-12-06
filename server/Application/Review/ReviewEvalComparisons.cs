@@ -18,6 +18,13 @@ public sealed record ReviewEvalComparisonRun(Guid? RunId, int Repeat, string Sta
 {
     /// <summary>GitHub #172: the run's reads, plan quality and pack and cache tokens; null when not computed.</summary>
     public ReviewEvalContextUse? Context { get; init; }
+
+    /// <summary>GitHub #173: the findings the run raised, its must-find expectations it missed, and its reviewers' wall time.</summary>
+    public int Findings { get; init; }
+
+    public int MissedMustFinds { get; init; }
+
+    public double? LatencySeconds { get; init; }
 }
 
 /// <summary>GitHub #165: one expectation's outcome in one run: whether it held, the scorer's detail, and the finding it matched.</summary>
@@ -30,7 +37,15 @@ public sealed record ReviewEvalComparisonExpectation(string Expectation, IReadOn
 
 /// <summary>GitHub #165: one eval's runs of one case: recall, must-not-post failures, noise and cost as mean and range over repeats.</summary>
 public sealed record ReviewEvalComparisonCell(string EvalId, IReadOnlyList<ReviewEvalComparisonRun> Runs, int Passed, ReviewEvalStat Recall,
-    ReviewEvalStat MustNotPostFailures, ReviewEvalStat Noise, ReviewEvalStat CostUsd);
+    ReviewEvalStat MustNotPostFailures, ReviewEvalStat Noise, ReviewEvalStat CostUsd)
+{
+    /// <summary>GitHub #173: findings raised, must-finds missed and reviewer wall time (seconds), over repeats.</summary>
+    public ReviewEvalStat Findings { get; init; } = ReviewEvalStat.Of([]);
+
+    public ReviewEvalStat MissedMustFinds { get; init; } = ReviewEvalStat.Of([]);
+
+    public ReviewEvalStat LatencySeconds { get; init; } = ReviewEvalStat.Of([]);
+}
 
 public sealed record ReviewEvalComparisonCase(string Case, IReadOnlyList<ReviewEvalComparisonCell> Cells,
     IReadOnlyList<ReviewEvalComparisonExpectation> Expectations);
@@ -67,6 +82,15 @@ public sealed record ReviewEvalComparisonColumn(string EvalId, string Label, str
 
     /// <summary>GitHub #172: every node's input and output tokens, per repeat.</summary>
     public ReviewEvalStat TotalTokens { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #173: findings raised per repeat (summed over the cases).</summary>
+    public ReviewEvalStat Findings { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #173: must-find expectations missed per repeat (summed over the scored cases).</summary>
+    public ReviewEvalStat MissedMustFinds { get; init; } = ReviewEvalStat.Of([]);
+
+    /// <summary>GitHub #173: the reviewers' wall time per case (seconds), the mean over a repeat's cases.</summary>
+    public ReviewEvalStat LatencySeconds { get; init; } = ReviewEvalStat.Of([]);
 }
 
 /// <summary>GitHub #165: N evals of one suite, variants by case.</summary>
@@ -82,8 +106,15 @@ public static class ReviewEvalComparisons
 {
     public const string MustNotPostPrefix = "must not post ";
 
+    /// <summary>GitHub #173: the prefix of a must-find expectation's check.</summary>
+    public const string MustFindPrefix = "must find ";
+
     public static int MustNotPostFailures(ReviewEvalCaseScore score) =>
         score.Checks.Count(c => !c.Passed && c.Expectation.StartsWith(MustNotPostPrefix, StringComparison.Ordinal));
+
+    /// <summary>GitHub #173: the must-find expectations the run missed.</summary>
+    public static int MissedMustFinds(ReviewEvalCaseScore score) =>
+        score.Checks.Count(c => !c.Passed && c.Expectation.StartsWith(MustFindPrefix, StringComparison.Ordinal));
 
     public static ReviewEvalComparison Build(string suite, IReadOnlyList<string> cases, IReadOnlyList<ReviewEvalComparisonInput> evals)
     {
@@ -117,6 +148,9 @@ public static class ReviewEvalComparisons
             run.Score.CostUsd)
         {
             Context = run.Score.Context,
+            Findings = run.Score.Findings,
+            MissedMustFinds = MissedMustFinds(run.Score),
+            LatencySeconds = run.Score.LatencySeconds,
         };
 
     private static ReviewEvalComparisonCell Cell(string evalId, IReadOnlyList<ReviewEvalScoredRun> runs)
@@ -127,7 +161,12 @@ public static class ReviewEvalComparisons
             ReviewEvalStat.Of(scored.Select(r => r.Recall)),
             ReviewEvalStat.Of(scored.Select(r => (double?)r.MustNotPostFailures)),
             ReviewEvalStat.Of(scored.Select(r => (double?)r.Noise)),
-            ReviewEvalStat.Of(all.Where(r => r.State != "missing").Select(r => (double?)r.CostUsd)));
+            ReviewEvalStat.Of(all.Where(r => r.State != "missing").Select(r => (double?)r.CostUsd)))
+        {
+            Findings = ReviewEvalStat.Of(scored.Select(r => (double?)r.Findings)),
+            MissedMustFinds = ReviewEvalStat.Of(scored.Select(r => (double?)r.MissedMustFinds)),
+            LatencySeconds = ReviewEvalStat.Of(scored.Select(r => r.LatencySeconds)),
+        };
     }
 
     private static ReviewEvalComparisonColumn Column(ReviewEvalComparisonInput eval)
@@ -142,7 +181,12 @@ public static class ReviewEvalComparisons
                 MustNotPost: scored.Count == 0 ? (double?)null : scored.Sum(r => MustNotPostFailures(r.Score)),
                 Noise: scored.Count == 0 ? (double?)null : scored.Sum(r => r.Score.Noise),
                 Cost: (double?)g.Sum(r => r.Score.CostUsd),
-                Context: context, Reads: context is { ReadsRecorded: true });
+                Context: context, Reads: context is { ReadsRecorded: true },
+                // GitHub #173: findings and missed must-finds summed over the scored cases; latency the mean per case.
+                Findings: scored.Count == 0 ? (double?)null : scored.Sum(r => r.Score.Findings),
+                Missed: scored.Count == 0 ? (double?)null : scored.Sum(r => MissedMustFinds(r.Score)),
+                Latency: scored.Where(r => r.Score.LatencySeconds is not null).Select(r => r.Score.LatencySeconds!.Value).ToList() is { Count: > 0 } times
+                    ? (double?)Math.Round(times.Average(), 1) : null);
         }).ToList();
         var label = eval.Variant ?? (eval.Imported ? $"import {eval.Source ?? eval.EvalId}" : eval.EvalId);
         return new ReviewEvalComparisonColumn(eval.EvalId, label, eval.Variant, eval.Imported, eval.Source, eval.Runs.Count, repeats.Count,
@@ -158,6 +202,9 @@ public static class ReviewEvalComparisons
             CacheReadTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.CacheReadTokens)),
             CacheWriteTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.CacheWriteTokens)),
             TotalTokens = ReviewEvalStat.Of(repeats.Select(r => (double?)r.Context?.TotalTokens)),
+            Findings = ReviewEvalStat.Of(repeats.Select(r => r.Findings)),
+            MissedMustFinds = ReviewEvalStat.Of(repeats.Select(r => r.Missed)),
+            LatencySeconds = ReviewEvalStat.Of(repeats.Select(r => r.Latency)),
         };
     }
 }

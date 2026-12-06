@@ -48,10 +48,24 @@ public sealed record ReviewCheck(
     /// </summary>
     public ReviewModelChoice? Model { get; init; }
 
-    /// <summary>Where the check came from (GitHub #73): <c>seed</c>, <c>instance</c> or <c>repo</c>, from <see cref="Source"/>.</summary>
+    /// <summary>
+    /// GitHub #174: the layers whose <c>checks.patch.yaml</c> disabled this check or changed its fields (<c>changed by team x@sha</c>);
+    /// null for a check no layer patched.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? PatchedBy { get; init; }
+
+    /// <summary>GitHub #174: the source prefix of a check read from a layer bundle (<c>layer:&lt;bundle label&gt;:&lt;path&gt;</c>).</summary>
+    public const string BundlePrefix = "layer:";
+
+    /// <summary>
+    /// Where the check came from (GitHub #73): <c>seed</c>, <c>instance</c> or <c>repo</c>, from <see cref="Source"/>; GitHub #174: a
+    /// layer bundle's label (<c>team acme/payments@sha12</c>).
+    /// </summary>
     public string Layer => Source.StartsWith("seed:", StringComparison.Ordinal) ? "seed"
         : Source.StartsWith("instance:", StringComparison.Ordinal) ? "instance"
         : Source.StartsWith(ReviewSources.SourcePrefix, StringComparison.Ordinal) ? "source " + Source[ReviewSources.SourcePrefix.Length..Source.LastIndexOf(':')]
+        : Source.StartsWith(BundlePrefix, StringComparison.Ordinal) ? Source[BundlePrefix.Length..Source.LastIndexOf(':')]
         : "repo";
 
     public const string ModelAudience = "model";

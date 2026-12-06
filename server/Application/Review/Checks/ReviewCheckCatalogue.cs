@@ -23,7 +23,9 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     public const string SeedResourcePrefix = "Antiphon.Server.Review.Checks.Seed/";
 
     /// <param name="instanceChecksPath">GitHub #165: a run's own instance checks folder, read in place of <c>Review:InstanceChecksPath</c>.</param>
-    public async Task<ReviewCheckSet> LoadAsync(CodeHostBinding binding, string baseSha, CancellationToken ct, string? instanceChecksPath = null)
+    /// <param name="bundles">GitHub #174: the run's layer bundles in layer order (org, team, facets, repo); none keeps today's layers exactly.</param>
+    public async Task<ReviewCheckSet> LoadAsync(CodeHostBinding binding, string baseSha, CancellationToken ct, string? instanceChecksPath = null,
+        IReadOnlyList<Layers.ReviewBundle>? bundles = null)
     {
         var problems = new List<string>();
         var instance = LoadInstance(problems, instanceChecksPath);
@@ -49,9 +51,17 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         var external = router is not null && configured.Count > 0
             ? await ReviewSources.LoadChecksAsync(router, configured, problems, Add, ct, effective)
             : [];
+        // GitHub #174: each layer bundle's checks (new or replacing by id) and checks.patch.yaml, between the instance and the repo;
+        // the repo bundle's patch applies last, over the repo's own checks.
+        var bundleLayers = BundleLayers(bundles ?? [], problems);
+        var repoPatch = bundles?.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo) is { } repoBundle
+            ? Layers.ReviewChecksPatch.Parse(repoBundle.File(Layers.ReviewBundleLayout.ChecksPatchFile), repoBundle.Label, problems)
+            : null;
         var includeSeeds = settings.Value.IncludeSeeds;
-        var seeds = includeSeeds || instance.Count + repo.Count + external.Count == 0 ? LoadSeeds(problems) : [];
-        var (checks, sources) = Layer(seeds, external, instance, repo);
+        var seeds = includeSeeds || instance.Count + repo.Count + external.Count + bundleLayers.Sum(l => l.Checks.Count) == 0 ? LoadSeeds(problems) : [];
+        var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null
+            ? Layer(seeds, external, instance, repo)
+            : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems);
         if (configEvents is { Enabled: true })
         {
             var target = binding.Target;
@@ -121,6 +131,67 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         foreach (var source in checks.Where(c => c.Layer.StartsWith("source ", StringComparison.Ordinal)).GroupBy(c => c.Layer))
             sources += (sources.Length > 0 ? ", " : "") + $"{source.Count()} from {source.Key}";
         return (checks, sources.Length == 0 ? "no checks" : sources);
+    }
+
+    /// <summary>GitHub #174: one layer bundle's checks and its <c>checks.patch.yaml</c>, as the catalogue layers them.</summary>
+    internal sealed record BundleCheckLayer(string Label, IReadOnlyList<ReviewCheck> Checks, Layers.ReviewChecksPatch? Patch);
+
+    /// <summary>GitHub #174: the org, team and facet bundles' checks (source <c>layer:&lt;label&gt;:&lt;path&gt;</c>) and patches, in layer order.</summary>
+    internal List<BundleCheckLayer> BundleLayers(IReadOnlyList<Layers.ReviewBundle> bundles, List<string> problems)
+    {
+        var layers = new List<BundleCheckLayer>();
+        foreach (var bundle in bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo))
+        {
+            var checks = new List<ReviewCheck>();
+            foreach (var (relative, text) in bundle.CheckFiles)
+            {
+                if (Add(ReviewCheckParser.Parse(text, $"{ReviewCheck.BundlePrefix}{bundle.Label}:{relative}", CategoryOf(relative)), problems) is { } check)
+                    checks.Add(check);
+            }
+
+            var patch = Layers.ReviewChecksPatch.Parse(bundle.File(Layers.ReviewBundleLayout.ChecksPatchFile), bundle.Label, problems);
+            if (checks.Count > 0 || patch is not null)
+                layers.Add(new BundleCheckLayer(bundle.Label, checks, patch));
+        }
+
+        return layers;
+    }
+
+    /// <summary>
+    /// GitHub #174: the catalogue with layer bundles: seeds, external sources and instance checks as before, then each bundle in
+    /// layer order (its checks add or replace by id, then its patch disables or changes inherited checks), then the repo's checks
+    /// and the repo bundle's patch. Patch ids no lower layer defines are added to <paramref name="problems"/>.
+    /// </summary>
+    internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> external,
+        IReadOnlyList<ReviewCheck> instance, IReadOnlyList<BundleCheckLayer> bundles, IReadOnlyList<ReviewCheck> repo, Layers.ReviewChecksPatch? repoPatch,
+        List<string> problems)
+    {
+        var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
+        foreach (var check in seeds.Concat(external).Concat(instance))
+            byId[check.Id] = check;
+        foreach (var layer in bundles)
+        {
+            foreach (var check in layer.Checks)
+                byId[check.Id] = check;
+            layer.Patch?.Apply(byId, problems);
+        }
+
+        foreach (var check in repo)
+            byId[check.Id] = check;
+        repoPatch?.Apply(byId, problems);
+
+        var (checks, sources) = Layer([], [], byId.Values.ToList(), []);
+        // Layer() above counts seed, instance, repo and source checks; bundle checks are counted per bundle here.
+        var parts = sources == "no checks" ? new List<string>() : [sources];
+        parts.AddRange(checks.Where(c => c.Source.StartsWith(ReviewCheck.BundlePrefix, StringComparison.Ordinal))
+            .GroupBy(c => c.Layer).Select(g => $"{g.Count()} from {g.Key}"));
+        sources = parts.Count == 0 ? "no checks" : string.Join(", ", parts);
+
+        var disabled = checks.Count(c => c.Status == Layers.ReviewChecksPatch.DisabledStatus);
+        var patched = checks.Count(c => c.PatchedBy is { Count: > 0 });
+        if (patched > 0)
+            sources += $"; {patched} patched by layers ({disabled} disabled)";
+        return (checks, sources);
     }
 
     private List<ReviewCheck> LoadInstance(List<string> problems, string? instanceChecksPath = null)

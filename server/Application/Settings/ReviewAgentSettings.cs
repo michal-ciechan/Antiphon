@@ -24,6 +24,89 @@ public sealed class ReviewAgentSettings
     /// <summary>The one-shot <c>claude -p</c> transport, section <c>Review:Agents:Cli</c>.</summary>
     public ReviewAgentCliSettings Cli { get; set; } = new();
 
+    /// <summary>GitHub #173: the direct model API transport (<c>api</c>), section <c>Review:Agents:Api</c>.</summary>
+    public ReviewAgentApiSettings Api { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #173: the transport (<c>delegation</c>, <c>cli</c> or <c>api</c>) per reviewer group key, over the repo row, tier and
+    /// instance. A group split off by its model (<c>security@cheap</c>) or a numbered split (<c>security-2</c>) takes its base key's row.
+    /// </summary>
+    public Dictionary<string, string> GroupTransports { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #173: the transport per group tier (<c>cheap</c>, <c>standard</c>, <c>deep</c>), over the instance's.</summary>
+    public Dictionary<string, string> TierTransports { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #173: the transport one reviewer runs on, and where it came from (<c>run</c>, <c>group</c>, <c>repo</c>, <c>tier</c>,
+    /// <c>instance</c>). Precedence, most specific first, like the CLI profile (GitHub #120): the run's own (an eval variant's
+    /// <c>reviewerTransport</c>), the group's row in <see cref="GroupTransports"/>, the repo row's <see cref="ReviewAgentRepo.Transport"/>,
+    /// the tier's row in <see cref="TierTransports"/>, else <see cref="Transport"/>.
+    /// </summary>
+    public (string Transport, string Source) TransportFor(string? runTransport, string? groupKey, string? repo, string? tier)
+    {
+        if (ReviewAgentTransports.Normalize(runTransport) is { } run)
+            return (run, "run");
+        if (GroupRow(GroupTransports, groupKey) is { } group && ReviewAgentTransports.Normalize(group) is { } byGroup)
+            return (byGroup, "group");
+        if (repo is not null && ReviewAgentTransports.Normalize(FindRepo(repo)?.Transport) is { } byRepo)
+            return (byRepo, "repo");
+        if (!string.IsNullOrWhiteSpace(tier) && TierTransports.TryGetValue(tier.Trim(), out var row)
+            && ReviewAgentTransports.Normalize(row) is { } byTier)
+            return (byTier, "tier");
+        return (ReviewAgentTransports.Normalize(Transport) ?? ReviewAgentTransports.Delegation, "instance");
+    }
+
+    /// <summary>GitHub #173: true when any reviewer can run on the <c>api</c> transport (instance, group, repo or tier).</summary>
+    public bool UsesApi => ReviewAgentTransports.IsApi(Transport)
+        || GroupTransports.Values.Concat(TierTransports.Values).Concat(Repos.Select(r => r.Transport)).Any(ReviewAgentTransports.IsApi);
+
+    /// <summary>GitHub #173: every transport route that names no known transport, and an <c>api</c> transport that cannot call, as startup errors.</summary>
+    public IReadOnlyList<string> TransportProblems()
+    {
+        var problems = new List<string>();
+        void Check(string where, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value) && !ReviewAgentTransports.IsKnown(value))
+                problems.Add($"{where} '{value.Trim()}' is not a reviewer transport; use '{ReviewAgentTransports.Delegation}', "
+                    + $"'{ReviewAgentTransports.Cli}' or '{ReviewAgentTransports.Api}'.");
+        }
+
+        foreach (var (group, value) in GroupTransports)
+            Check($"{SectionName}:GroupTransports:{group}", value);
+        foreach (var (tier, value) in TierTransports)
+        {
+            Check($"{SectionName}:TierTransports:{tier}", value);
+            if (!IsKnownTier(tier))
+                problems.Add($"{SectionName}:TierTransports:{tier}: '{tier}' is not a configured tier; use one of {string.Join(", ", EffectiveTiers)}.");
+        }
+        for (var i = 0; i < Repos.Count; i++)
+            Check($"{SectionName}:Repos:{i} ({Repos[i].Repo}):Transport", Repos[i].Transport);
+        if (UsesApi)
+            problems.AddRange(Api.Problems($"{SectionName}:Api"));
+        return problems;
+    }
+
+    /// <summary>The row for <paramref name="groupKey"/>: exact, then the key before <c>@</c>, then the key without a <c>-N</c> split suffix.</summary>
+    private static string? GroupRow(Dictionary<string, string> rows, string? groupKey)
+    {
+        if (string.IsNullOrWhiteSpace(groupKey) || rows.Count == 0)
+            return null;
+        var key = groupKey.Trim();
+        if (rows.TryGetValue(key, out var routed) && !string.IsNullOrWhiteSpace(routed))
+            return routed.Trim();
+        // GitHub #143: a group split off by its model (security@cheap) takes its base key's row.
+        var at = key.IndexOf('@');
+        if (at > 0)
+            key = key[..at];
+        if (rows.TryGetValue(key, out var exact) && !string.IsNullOrWhiteSpace(exact))
+            return exact.Trim();
+        var dash = key.LastIndexOf('-');
+        if (dash > 0 && dash < key.Length - 1 && key[(dash + 1)..].All(char.IsAsciiDigit)
+            && rows.TryGetValue(key[..dash], out var split) && !string.IsNullOrWhiteSpace(split))
+            return split.Trim();
+        return null;
+    }
+
     /// <summary>The agent program every reviewer runs. Only the delegatable kinds (ClaudeCode, Codex, Grok) are accepted.</summary>
     public AgentKind Kind { get; set; } = AgentKind.ClaudeCode;
 
@@ -164,25 +247,7 @@ public sealed class ReviewAgentSettings
         return (ReviewCliProfiles.Default.Name, ReviewCliProfileSource.Default);
     }
 
-    private string? GroupProfile(string? groupKey)
-    {
-        if (string.IsNullOrWhiteSpace(groupKey) || Cli.GroupProfiles.Count == 0)
-            return null;
-        var key = groupKey.Trim();
-        if (Cli.GroupProfiles.TryGetValue(key, out var routed) && !string.IsNullOrWhiteSpace(routed))
-            return routed.Trim();
-        // GitHub #143: a group split off by its model (security@cheap) takes its base key's row.
-        var at = key.IndexOf('@');
-        if (at > 0)
-            key = key[..at];
-        if (Cli.GroupProfiles.TryGetValue(key, out var exact) && !string.IsNullOrWhiteSpace(exact))
-            return exact.Trim();
-        var dash = key.LastIndexOf('-');
-        if (dash > 0 && dash < key.Length - 1 && key[(dash + 1)..].All(char.IsAsciiDigit)
-            && Cli.GroupProfiles.TryGetValue(key[..dash], out var split) && !string.IsNullOrWhiteSpace(split))
-            return split.Trim();
-        return null;
-    }
+    private string? GroupProfile(string? groupKey) => GroupRow(Cli.GroupProfiles, groupKey);
 
     /// <summary>
     /// GitHub #120: every configured CLI profile name that is unknown or cannot keep a reviewer read-only, as startup
@@ -214,19 +279,135 @@ public static class ReviewAgentTransports
     public const string Delegation = "delegation";
     public const string Cli = "cli";
 
-    /// <summary>True for <c>delegation</c>, <c>cli</c> or no value (case-insensitive). Program.cs validates it at startup.</summary>
+    /// <summary>GitHub #173: a direct model API call (<c>Review:Agents:Api</c>), with an optional Antiphon-run tool loop.</summary>
+    public const string Api = "api";
+
+    /// <summary>True for <c>delegation</c>, <c>cli</c>, <c>api</c> or no value (case-insensitive). Program.cs validates it at startup.</summary>
     public static bool IsKnown(string? transport) =>
         string.IsNullOrWhiteSpace(transport)
         || transport.Trim().Equals(Delegation, StringComparison.OrdinalIgnoreCase)
-        || transport.Trim().Equals(Cli, StringComparison.OrdinalIgnoreCase);
+        || transport.Trim().Equals(Cli, StringComparison.OrdinalIgnoreCase)
+        || transport.Trim().Equals(Api, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>True for <c>cli</c>, false for <c>delegation</c> or no value; throws for anything else, so a typo never runs the wrong transport.</summary>
+    /// <summary>True for <c>cli</c>, false for <c>delegation</c>, <c>api</c> or no value; throws for anything else, so a typo never runs the wrong transport.</summary>
     public static bool IsCli(string? transport)
     {
         if (!IsKnown(transport))
             throw new InvalidOperationException(
-                $"{ReviewAgentSettings.SectionName}:Transport is '{transport}'; it must be '{Delegation}' (the default) or '{Cli}'.");
+                $"{ReviewAgentSettings.SectionName}:Transport is '{transport}'; it must be '{Delegation}' (the default), '{Cli}' or '{Api}'.");
         return !string.IsNullOrWhiteSpace(transport) && transport.Trim().Equals(Cli, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>GitHub #173: true for <c>api</c> (case-insensitive).</summary>
+    public static bool IsApi(string? transport) =>
+        !string.IsNullOrWhiteSpace(transport) && transport.Trim().Equals(Api, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #173: the canonical name of a known transport; null for no value or an unknown one.</summary>
+    public static string? Normalize(string? transport) =>
+        string.IsNullOrWhiteSpace(transport) ? null
+        : transport.Trim().Equals(Cli, StringComparison.OrdinalIgnoreCase) ? Cli
+        : transport.Trim().Equals(Api, StringComparison.OrdinalIgnoreCase) ? Api
+        : transport.Trim().Equals(Delegation, StringComparison.OrdinalIgnoreCase) ? Delegation
+        : null;
+}
+
+/// <summary>
+/// GitHub #173: the <c>api</c> reviewer transport, section <c>Review:Agents:Api</c>: the reviewer group is answered by direct calls
+/// to a model API (<see cref="Dialect"/> <c>anthropic-messages</c> or <c>openai-chat</c>, through the LLM proxy or the vendor),
+/// with the brief and pack as one prompt whose shared prefix carries prompt-cache breakpoints. With <see cref="Tools"/> on, the
+/// model may call <c>Read</c> and <c>Grep</c>, which Antiphon runs read-only in the reviewed checkout (the same worktree the
+/// <c>cli</c> reviewers read), under the per-call caps (<c>Review:Reviewers:Limits</c>). Off by default: the pack alone.
+/// </summary>
+public sealed class ReviewAgentApiSettings
+{
+    /// <summary>The endpoint's name in records and logs, and the key a credential profile's <c>Providers</c> entry uses (GitHub #157).</summary>
+    public string Provider { get; set; } = "review-api";
+
+    /// <summary><c>anthropic-messages</c> (the default) or <c>openai-chat</c>.</summary>
+    public string Dialect { get; set; } = ReviewCompletionDialects.AnthropicMessages;
+
+    /// <summary>The API root (the LLM proxy); <c>anthropic-messages</c> defaults to the vendor's, <c>openai-chat</c> needs one.</summary>
+    public string? BaseUrl { get; set; }
+
+    /// <summary>The model when the group's tier has no <see cref="Models"/> row.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>The model per group tier; a tier with no row takes the nearest more capable tier's row, else <see cref="Model"/>.</summary>
+    public Dictionary<string, string> Models { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The configuration key holding the API key, read when each call starts. Never the key itself.</summary>
+    public string? ApiKeyConfigKey { get; set; }
+
+    /// <summary>A key resolved by the host (tests, or a startup resolver); the last resort after the credential profile and <see cref="ApiKeyConfigKey"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ApiKey { get; set; }
+
+    /// <summary><c>anthropic-messages</c>: <c>x-api-key</c> (default) or <c>bearer</c> for a gateway.</summary>
+    public string? AuthScheme { get; set; }
+
+    /// <summary><c>anthropic-messages</c>: the <c>anthropic-version</c> header.</summary>
+    public string? ApiVersion { get; set; }
+
+    /// <summary>The output cap per call; 0 is the dialect's default (16,000 for <c>anthropic-messages</c>).</summary>
+    public int MaxOutputTokens { get; set; } = 16_000;
+
+    /// <summary><c>output_config.effort</c> (<c>anthropic-messages</c>) or <c>reasoning_effort</c> (<c>openai-chat</c>); absent sends none.</summary>
+    public string? Effort { get; set; }
+
+    /// <summary>GitHub #171: also send the call ids in the body's <c>metadata</c> (see <c>Review:Completions:Providers</c>).</summary>
+    public bool? ProxyMetadata { get; set; }
+
+    /// <summary>The price table when the response carries no proxy cost header (USD per million tokens).</summary>
+    public decimal InputPricePerMillionUsd { get; set; }
+
+    public decimal OutputPricePerMillionUsd { get; set; }
+
+    /// <summary>Cache read and cache write rates; absent, the input rate.</summary>
+    public decimal? CacheReadPricePerMillionUsd { get; set; }
+
+    public decimal? CacheWritePricePerMillionUsd { get; set; }
+
+    /// <summary>The Antiphon-run tool loop (<c>Read</c>, <c>Grep</c> over the reviewed checkout). Off by default.</summary>
+    public bool Tools { get; set; }
+
+    /// <summary>The most characters one tool result returns; the rest is cut with a note.</summary>
+    public int MaxToolOutputChars { get; set; } = 20_000;
+
+    /// <summary>At most this many <c>api</c> reviewers run at once.</summary>
+    public int MaxParallel { get; set; } = 4;
+
+    /// <summary>
+    /// The model for <paramref name="tier"/>: the first tier of <paramref name="ladder"/> (the tier, then the more capable ones) with a
+    /// <see cref="Models"/> row, else <see cref="Model"/>; empty when neither is set.
+    /// </summary>
+    public ReviewTierResolution<string> ModelFor(string? tier, IReadOnlyList<string> ladder)
+    {
+        foreach (var candidate in ladder)
+        {
+            if (Models.TryGetValue(candidate, out var model) && !string.IsNullOrWhiteSpace(model))
+                return new(model.Trim(), candidate, tier);
+        }
+
+        return new(Model?.Trim() ?? "", null, tier);
+    }
+
+    /// <summary>Why the transport cannot call, one line per problem; empty when it can.</summary>
+    public IReadOnlyList<string> Problems(string section)
+    {
+        var problems = new List<string>();
+        var anthropic = Dialect?.Trim().Equals(ReviewCompletionDialects.AnthropicMessages, StringComparison.OrdinalIgnoreCase) == true;
+        var openAi = Dialect?.Trim().Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase) == true;
+        if (!anthropic && !openAi)
+            problems.Add($"{section}:Dialect '{Dialect}' is not '{ReviewCompletionDialects.AnthropicMessages}' or '{ReviewCompletionDialects.OpenAiChat}'.");
+        if (openAi && string.IsNullOrWhiteSpace(BaseUrl))
+            problems.Add($"{section}:BaseUrl is required for '{ReviewCompletionDialects.OpenAiChat}'.");
+        if (string.IsNullOrWhiteSpace(Model) && !Models.Values.Any(m => !string.IsNullOrWhiteSpace(m)))
+            problems.Add($"{section}: set Model (or Models per tier).");
+        if (string.IsNullOrWhiteSpace(Provider))
+            problems.Add($"{section}:Provider must not be blank.");
+        if (MaxOutputTokens < 0 || MaxToolOutputChars < 1 || MaxParallel < 1)
+            problems.Add($"{section}: MaxOutputTokens must not be negative, and MaxToolOutputChars and MaxParallel must be 1 or more.");
+        return problems;
     }
 }
 
@@ -392,4 +573,7 @@ public sealed class ReviewAgentRepo
 
     /// <summary>GitHub #120: the CLI profile for this repo's reviewers on the <c>cli</c> transport; a group or run profile wins.</summary>
     public string? CliProfile { get; set; }
+
+    /// <summary>GitHub #173: the transport for this repo's reviewers (<c>delegation</c>, <c>cli</c>, <c>api</c>); a group or run choice wins.</summary>
+    public string? Transport { get; set; }
 }

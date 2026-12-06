@@ -255,7 +255,10 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 
 | Key | Meaning |
 |---|---|
-| `Transport` (`delegation`) | `cli` or `delegation`. Any other value stops the server at startup. |
+| `Transport` (`delegation`) | `cli`, `api` or `delegation`. Any other value stops the server at startup. |
+| `GroupTransports:<group>`, `Repos:<n>:Transport`, `TierTransports:<tier>` | GitHub #173: the transport per reviewer group, repo or tier, over `Transport`. Precedence: the run's own (an eval variant's `reviewerTransport`), group, repo, tier, instance. |
+| `Api:Dialect` (`anthropic-messages`), `Api:BaseUrl`, `Api:Model`, `Api:Models:<tier>`, `Api:ApiKeyConfigKey`, `Api:Provider` (`review-api`), `Api:MaxOutputTokens` (16000), `Api:Effort`, `Api:*PricePerMillionUsd`, `Api:MaxParallel` (4) | GitHub #173: the `api` transport: each reviewer group is a direct model API call (`anthropic-messages` or `openai-chat`, through the LLM proxy) with the same brief and pack. `anthropic-messages` puts `cache_control` breakpoints after the pack's shared section and after the group's checks, and `PrefixWarmup` lets the first group write the cache before the rest start. The key is read per call from a credential profile's `Providers:<Provider>` entry, else `ApiKeyConfigKey`. Usage keeps the split (uncached, cache write, cache read, output, thinking), the cost is the proxy's `x-litellm-response-cost` header, else the price table, and each call has its own record. |
+| `Api:Tools` (false), `Api:MaxToolOutputChars` (20000) | GitHub #173: the Antiphon-run tool loop: the model may call `Read(path, start_line, end_line)` and `Grep(pattern, glob)`, run read-only in a checkout of the head (as `cli` reviewers get it; `..`, absolute paths, `.git` and links refused, output capped), under `Review:Reviewers:Limits`. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
 | `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
@@ -272,7 +275,7 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
 | `Paths:...:Fallback`, `Categories:...:Fallback` | GitHub #153: with `Chain` only, the tier whose reviewer answers when the chain gives no usable answer. |
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
-| `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
+| `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` (and GitHub #173 `api`, until the first answer) reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
 | `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
 | `Limits:MaxTurns`, `Limits:MaxInputTokens`, `Limits:MaxCostUsd`, `Limits:MaxMinutes` | GitHub #164: per-call caps on one reviewer call. Defaults: 100 turns and 30 minutes, no token or cost cap (about 3x the p95 of normal calls, which take 8 to 32 turns and a few minutes, so they never touch one). 0 turns a cap off. Overrides, most specific first: `Limits:Groups:<group>` (the key, or its name before `@`), `Limits:Chains:<chain>`, `Limits:Models:<model>`, `Limits:Tiers:<tier>`. Claude Code gets `--max-turns` and `--max-budget-usd`; other caps stop the call on the stream's running totals (input tokens; cost when a `Review:Providers` price row prices the model; Codex tool calls as turns) or the clock, killing the process tree as the timeout does. A capped call is not a failure: the findings its partial output holds are kept, the reviewer node is `capped` with the reason and the call's totals (node panel, `ShowCost` footer, eval report), and the fan-out warns. A chain-routed group gets `MaxMinutes` only (a chain entry is one completion with no tools) and goes to its fallback tier when capped. Delegated reviewers are not capped. |
 
@@ -2270,7 +2273,9 @@ two layers conflict, the later one wins:
    broadest come first: `*`, then `owner/*`, then the repo by name, and entries of the same breadth keep their
    configuration order. Each entry is its own layer, titled `Instance, for <name>`. Use one entry per team, listing
    that team's repos, for guidance scoped to a team.
-5. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+5. **Layer bundles** (GitHub #174): each org, team and facet bundle's `prompts/reviewer.md`, in layer order, titled
+   `Layer <kind> <name>@<sha12>` (see "Layered configuration bundles" below). None unless `Review:Layers` is set.
+6. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
 
 ```json
 "Review": {
@@ -2287,6 +2292,118 @@ two layers conflict, the later one wins:
 
 The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
 records the section's hash.
+
+### Layered configuration bundles (GitHub #174)
+
+A team can customise the review engine as a **bundle** instead of a fork: one folder in a team repo, or one folder of a
+shared prompts repo, holding its prompts, checks, workflow overlay, model routing and policy. Antiphon reads the bundles
+that apply to a run, layers them, and stamps exactly what it read on the run. Nothing is configured by default, and then
+every run is configured exactly as before.
+
+**Layers, lowest first.** System defaults; the org/instance layer (today's instance settings and files, then the
+`Org` bundle); the repo's **layer team** (the team policy layers and trigger rules use: the repo's catch-all code owner
+unless set) from `Teams`; language/framework **facets** (none are selected yet: the selection rules are GitHub #175); the
+repo's own `.antiphon/review/` at the base SHA (D-8: never the head's), with its `policyPaths`; then the run's own and an
+eval variant's overrides.
+
+**One layout for every bundle:**
+
+```
+<bundle>/
+  layer.yaml          # name, parent, selectors (globs, languages), guards (GitHub #179), pins of the parent
+  policy.yaml         # the repo file's shape: policy: {...} and policyPaths: [...]
+  workflow.yaml       # an overlay (extends + ops), never a full copy
+  models.yaml         # reviewer routing in the shape of Review:Reviewers: categories, paths, chainFallback
+  checks/             # new checks, or checks that replace one below by id
+  checks.patch.yaml   # disable inherited checks, or change some of their fields
+  prompts/            # reviewer.md (appended to the reviewer instructions)
+  facets/<name>/      # optional nested facet bundles
+  sources.lock        # written by Antiphon (the re-merge proposal), never by hand
+```
+
+**Sources** are settings. A `Sha` pins a bundle (a run reads exactly that commit); a `Ref` alone floats and is resolved
+to a commit at intake. A team's own entry (by `org/team` or by the team's name) wins over `default`, whose path takes
+`{team}` (the team's name) and `{org}`; the facet path takes `{facet}`. A bundle is read through the code host's file
+reads, so the code host must be able to read files.
+
+```json
+"Review": {
+  "Layers": {
+    "Org":    { "repo": "acme/review-config", "path": "company", "sha": "<pinned commit>" },
+    "Teams": {
+      "default":  { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" },
+      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>" }
+    },
+    "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
+    "MergeChain": "completions-deep",
+    "MergeMinConfidence": 0.8
+  }
+}
+```
+
+`RepoBundle: true` reads the repo's own bundle files (`workflow.yaml`, `models.yaml`, `checks.patch.yaml`, `layer.yaml`
+under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
+repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
+
+**How each kind resolves:**
+
+- **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
+  team bundle after the stored team layer, facets after the team, before the graph layers and the repo file. A layer
+  that breaks an instance guard or the schema is left out with a warning, like a stored layer.
+- **Checks**: seeds, pinned sources and instance checks, then each bundle in layer order (its `checks/` add or replace by
+  id, then its `checks.patch.yaml` patches everything below it), then the repo's checks and the repo bundle's patch. A
+  patched check records the layer (`changed by team acme/payments@<sha12>`); a disabled one has status `disabled` and is
+  never a candidate. An id no lower layer defines is reported in the select summary, never ignored.
+
+  ```yaml
+  disable: [ SEED-0006 ]
+  change:
+    SEED-0001: { severity: minor, requiresHuman: true, status: shadow, model: { tier: deep }, triggers: { globs: ["src/**"] } }
+  ```
+- **Prompts**: each bundle's `prompts/reviewer.md` joins the reviewer instructions after the instance's layers and
+  before the repo's own file. Anchored patches of a section (`*.patch.md`) are GitHub #176.
+- **Models**: each bundle's `models.yaml` lies over `Review:Reviewers` by key, in layer order, under a run's or eval
+  variant's own routes. A bundle whose routes name an unknown tier or an unsafe profile is left out with a warning.
+
+  ```yaml
+  categories: { security: { tier: deep } }
+  paths: { "style/**": cheap }        # a plain name is a tier
+  chainFallback: deep
+  ```
+- **Workflow**: each bundle's `workflow.yaml` is an overlay, stacked in layer order on the effective default (the
+  upstream graph with the instance overlay). Besides the instance overlay's operations it takes `set`, `skip`, `replace`
+  and a sub-path `insert` (see "An instance overlay" in section 10). A layer whose overlay conflicts is left out with the
+  layers after it; the run uses the graph of the layers before it and says so. A saved revision, or a run started on a
+  named revision, still wins: the overlays are then not applied, and the stamp says so.
+
+**On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,
+pinned or the floating ref, content hash, file count, why it applies, whether it is an eval candidate), the team and
+facets chosen, what was left out, the overlays' outcome, and one hash over them all. The run's later steps read its
+bundles again at the stamped commits (the repo bundle at the iteration's base SHA), so a run is reproducible. Checks
+from a bundle show their layer in the select summary (`1 from org org@<sha12>`).
+
+**Upstream moves and the agent re-merge.** A team (or org) bundle records the parent it overrides and the commit it was
+written against: `sources.lock` `parents: { org: { repo, path, ref, sha } }`, else `layer.yaml` `pins`. With
+`Review:SourceWatchMinutes` set, the source watcher (GitHub #68) watches each such parent as the source
+`layer-<kind>-<name>-from-<parent>`, listed by `GET /api/review-sources` with mode `layer`. When the parent's ref moves,
+an agent does a three-way re-merge (base: the parent at the old commit; theirs: the parent at the new one; ours: the
+layer's files) through the completion chain `Review:Layers:MergeChain` (by default `completions-deep`: name your top-tier
+chain so). The proposal is the source's draft (as #119 conversion drafts are): the layer's changed files plus a
+`sources.lock` with the new parent pin and the merge recorded, its confidence and conflicts. With no conflict and at
+least `MergeMinConfidence` it is approved without a person: an accepted decision by `antiphon:agent-remerge` keeps the
+proposal in the source's history (`GET /api/review-sources/{name}/history`). Otherwise the gate stays open: accept or
+reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask again with `POST .../draft`. Antiphon does
+not open the PR against the bundle repo yet: take the proposed files from the draft.
+
+**Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
+`"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
+candidate to that team and names a facet). Run the suite with that variant and with one without it, and compare the two
+as any variants. The case runs' stamps mark the candidate bundle.
+
+**Not built yet:** facet selection (GitHub #175), anchored prompt patches and `*.tpl` templates from bundles (#176),
+per-item lock hashes and drift states (#177), the effective configuration view (#178), guards for checks, workflow,
+models and prompts and guards declared by lower layers (#179), tiers and reviewer counts in `models.yaml`, and the PR
+against the bundle repo.
 
 ### Review prompt templates (GitHub #102)
 
@@ -3175,6 +3292,23 @@ override:                          # the keys given replace the node's; the rest
   `pr-review+overlay <overlay hash> on <default hash>`, so both hashes are on record. Runs pin it
   like any revision. Nodes the overlay adds, inserts or overrides carry `overlay: added`, `inserted`
   or `overridden`, which the Workflow tab shows with their other parameters.
+- GitHub #174 adds four operations, for the instance overlay and the layer bundles' `workflow.yaml` alike:
+
+  ```yaml
+  set:                              # one field of a node: a param, or description / run / kind
+    "verify.onFailure": stop
+  skip: [ conventions ]             # bypassed: its incoming edges go to its one successor
+  replace:                          # the node's whole definition, keeping its id and edges
+    verify: { kind: completion, run: VerifyFindings, chain: completions-deep }
+  insert:                           # a sub-path on one edge: packs -> lint-a -> lint-b -> review
+    - nodes: [ lint-a, lint-b ]
+      between: "packs -> review"
+      section: intake
+      definitions: { lint-a: { kind: code, run: RecordBaseDrift }, lint-b: { kind: code, run: RecordBaseDrift } }
+  ```
+
+  Only a node with exactly one outgoing edge can be skipped. In a layer stack, changed nodes also carry
+  `overlayLayer: <layer>`, the layer that changed them last, and an unknown operation is a conflict.
 - A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81). Static analysis is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
 
   Keep `onFailure: continue` on the `AnalyseSarif` node. The step does not tolerate malformed SARIF: bad JSON, a non-numeric `region.startLine` or a non-string `ruleId` throws while the file is parsed, and the node fails at once (it does not hang). With `onFailure: continue` the node ends `FailedContinued`, the packs carry no static-analysis section, and the model review goes on and posts as usual. Without it, one broken SARIF file from CI fails the whole run. A missing file, an empty code scanning listing, or a code scanning answer of 404 or 403 is not a failure: the step notes "Not run".

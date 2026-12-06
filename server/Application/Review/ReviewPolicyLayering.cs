@@ -57,6 +57,9 @@ public static class ReviewPolicyLayering
     public const string InstanceLayer = "instance";
     public const string OrgLayer = "org";
     public const string TeamLayer = "team";
+
+    /// <summary>GitHub #174: a language/framework facet bundle's policy, between the team and the graph layers.</summary>
+    public const string FacetLayer = "facet";
     public const string GraphLayer = "graph";
     public const string RepoLayer = "repo";
     public const string RunLayer = "run";

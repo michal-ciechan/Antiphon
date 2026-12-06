@@ -48,8 +48,14 @@ public sealed record ReviewSourceOutputsDto(IReadOnlyList<string> Checks, IReadO
     public IReadOnlyList<string> Lines() => Checks.Select(c => "check:" + c).Concat(Instructions.Select(i => "instructions:" + i)).ToList();
 }
 
-/// <summary>GitHub #119: a drafted conversion of an upstream move into the instance's checks and reviewer instructions.</summary>
-public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, string Chain, string? Model, decimal CostUsd, DateTime At);
+/// <summary>
+/// GitHub #119: a drafted conversion of an upstream move into the instance's checks and reviewer instructions. GitHub #174: for a
+/// watched layer upstream, the agent re-merge proposal: <see cref="Method"/> <c>agent-remerge</c>, its confidence and conflicts, the
+/// gate (<c>auto-approved</c> or <c>human</c>) and the proposed files for the layer's bundle repo (with Antiphon's <c>sources.lock</c>).
+/// </summary>
+public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, string Chain, string? Model, decimal CostUsd, DateTime At,
+    string? Method = null, double? Confidence = null, IReadOnlyList<string>? Conflicts = null, string? Gate = null,
+    IReadOnlyDictionary<string, string>? Files = null);
 
 /// <summary>
 /// GitHub #68, first slice: watches pinned sources (<c>Review:Sources</c> entries with both a <c>Sha</c> and a <c>Ref</c>)
@@ -88,6 +94,8 @@ public sealed class ReviewSourceWatcher(
             {
                 await CheckAsync(stoppingToken);
                 await DraftMovedAsync(stoppingToken);
+                // GitHub #174: a moved layer upstream gets its agent re-merge once per upstream commit.
+                await ReMergeMovedAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -103,7 +111,20 @@ public sealed class ReviewSourceWatcher(
     {
         await using var scope = scopes.CreateAsyncScope();
         var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
-        var configured = settings.Value.Sources;
+        // GitHub #174: the upstreams the configured layer bundles track are watched like sources (mode layer).
+        if (settings.Value.Layers is { IsConfigured: true } layers)
+        {
+            var problems = new List<string>();
+            _layerSources = await Layers.ReviewLayerWatch.SourcesAsync(router, layers, problems, ct);
+            foreach (var problem in problems.Where(p => _reported.TryAdd("layers|" + p, 0)))
+                logger.LogWarning("Review layer upstream watch: {Problem}", problem);
+        }
+        else
+        {
+            _layerSources = [];
+        }
+
+        var configured = settings.Value.Sources.Concat(_layerSources.Select(l => l.Source)).ToList();
         // GitHub #68: accepted and rejected upstream commits.
         var names = configured.Select(s => s.Name).ToList();
         var events = scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins && names.Count > 0
@@ -114,6 +135,81 @@ public sealed class ReviewSourceWatcher(
         foreach (var source in configured.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
             _status[source.Name] = await CheckOneAsync(router, source, events, ct);
         return Status;
+    }
+
+    private IReadOnlyList<Layers.ReviewLayerWatch.ParentSource> _layerSources = [];
+
+    /// <summary>GitHub #174: the layer upstreams the last check watched.</summary>
+    public IReadOnlyList<Layers.ReviewLayerWatch.ParentSource> LayerSources => _layerSources;
+
+    /// <summary>A configured source, or (GitHub #174) a watched layer upstream, by name; null for neither.</summary>
+    public ReviewSourceSettings? Find(string name) =>
+        settings.Value.Sources.FirstOrDefault(s => s.Name == name) ?? _layerSources.FirstOrDefault(l => l.Source.Name == name)?.Source;
+
+    /// <summary>
+    /// GitHub #174: re-merges, once per upstream commit, every moved layer upstream that has no proposal yet (see
+    /// <see cref="ReMergeAsync"/>). A failed re-merge is logged; the gate works without it.
+    /// </summary>
+    public async Task<int> ReMergeMovedAsync(CancellationToken ct)
+    {
+        var merged = 0;
+        foreach (var status in Status.Where(s => s is { State: "moved", Draft: null, UpstreamSha: not null, Mode: Layers.ReviewLayerWatch.LayerMode }))
+        {
+            try
+            {
+                await ReMergeAsync(status.Name, ct);
+                merged++;
+            }
+            catch (Exception ex) when (ex is DecisionChainException or CodeHostException or InvalidOperationException)
+            {
+                logger.LogWarning("Re-merging review layer upstream {Source} at {Upstream} failed: {Message}", status.Name, status.UpstreamSha, ex.Message);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// GitHub #174 point 5: the agent three-way re-merge of a moved layer upstream (<see cref="Layers.ReviewLayerReMerge"/>), kept as
+    /// the source's draft. A proposal with no conflict and enough confidence is approved without a person: an accepted pin event by
+    /// <see cref="Layers.ReviewLayerReMerge.Actor"/> records it with the proposal, and the upstream reads as current again.
+    /// </summary>
+    public async Task<ReviewSourceDraftDto> ReMergeAsync(string name, CancellationToken ct)
+    {
+        var layer = _layerSources.FirstOrDefault(l => l.Source.Name == name)
+            ?? throw new InvalidOperationException($"{name} is not a watched layer upstream.");
+        var status = _status.GetValueOrDefault(name);
+        if (status is not { State: "moved" or "rejected", UpstreamSha: not null })
+            throw new InvalidOperationException($"{name} has not moved upstream.");
+        await using var scope = scopes.CreateAsyncScope();
+        var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+        var agent = scope.ServiceProvider.GetService<Interfaces.IReviewLayerMergeAgent>()
+            ?? throw new InvalidOperationException("No review layer merge agent is registered.");
+        var draft = await Layers.ReviewLayerReMerge.DraftAsync(router, agent, layer, status, settings.Value.Layers, time, ct);
+        KeepDraft(name, draft);
+        if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved && status.State == "moved"
+            && scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins)
+        {
+            await pins.AddAsync(new Domain.Entities.ReviewSourcePinEvent
+            {
+                Id = Guid.NewGuid(),
+                SourceName = name,
+                ConfigSha = layer.Source.Sha!.Trim(),
+                FromSha = status.PinnedSha ?? layer.Source.Sha.Trim(),
+                ToSha = status.UpstreamSha!,
+                Action = ReviewSourcePins.Accepted,
+                Actor = Layers.ReviewLayerReMerge.Actor,
+                Note = $"Agent re-merge approved without a person (confidence {draft.Confidence:0.00}, no conflicts); the proposal is for the bundle repo.",
+                ChangedPaths = status.ChangedPaths.ToList(),
+                At = time.GetUtcNow().UtcDateTime,
+                FlaggedOutputs = draft.Files?.Keys.ToList(),
+                Draft = draft.Text,
+                DraftOrigin = Layers.ReviewLayerReMerge.DraftOrigin,
+            }, ct);
+            await CheckAsync(ct);
+        }
+
+        return draft;
     }
 
     /// <summary>GitHub #119: the conversion drafted for a source's upstream commit, if any.</summary>

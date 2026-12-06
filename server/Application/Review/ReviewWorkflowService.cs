@@ -107,6 +107,29 @@ public sealed class ReviewWorkflowService
         return (result.Effective, name, result);
     }
 
+    /// <summary>GitHub #174: the revision name of a graph built from the layers' overlay stack.</summary>
+    public string LayersRevisionPrefix => Default.Name + "+layers";
+
+    /// <summary>
+    /// GitHub #174: the layers' workflow overlays (org, team, facets, repo), applied in layer order over <paramref name="baseline"/>
+    /// (the effective default: the upstream graph with the instance overlay). A layer that conflicts or makes the graph invalid is
+    /// left out with the layers after it (logged once), and the graph of the layers before it is used. The notes say, per layer,
+    /// what happened.
+    /// </summary>
+    public (WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes) ResolveLayered(WorkflowDefinition baseline,
+        IReadOnlyList<(string Layer, string Yaml)> overlays)
+    {
+        var stack = ReviewWorkflowOverlay.ApplyStack(baseline, overlays, graph => ReviewWorkflowValidator.Validate(graph,
+                name => ReviewWorkflowSteps.Find(name)?.Contract, resolveExtensionKind: ResolveExtensionKind).Diagnostics
+            .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message).ToList());
+        if (stack.StoppedAt is { } stopped)
+            Report($"layers:{stopped}:{stack.Layers[^1].Result.OverlayHash}:{stack.Layers[^1].Result.BaseHash}",
+                "The workflow overlay of layer {Layer} does not apply: {Conflicts}. Runs use the graph without it until it is fixed",
+                stopped, string.Join("; ", stack.Layers[^1].Result.Conflicts));
+        var hash = stack.Effective.Hash();
+        return (stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes);
+    }
+
     private void Report(string key, string template, params object[] args)
     {
         if (_reported.TryAdd(key, 0))

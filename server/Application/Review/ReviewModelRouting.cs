@@ -142,7 +142,7 @@ public static class ReviewModelRouting
         string relative;
         if (source.StartsWith(ReviewCheckCatalogue.RepoChecksDirectory + "/", StringComparison.Ordinal))
             relative = source[(ReviewCheckCatalogue.RepoChecksDirectory.Length + 1)..];
-        else if (source.StartsWith(ReviewSources.SourcePrefix, StringComparison.Ordinal))
+        else if (source.StartsWith(ReviewSources.SourcePrefix, StringComparison.Ordinal) || source.StartsWith(ReviewCheck.BundlePrefix, StringComparison.Ordinal))
             relative = source[(source.LastIndexOf(':') + 1)..];
         else if (source.StartsWith("seed:", StringComparison.Ordinal) || source.StartsWith("instance:", StringComparison.Ordinal))
             relative = source[(source.IndexOf(':') + 1)..];

@@ -160,6 +160,13 @@ public sealed class ReviewRun
     /// </summary>
     public string? RunOverrides { get; set; }
 
+    /// <summary>
+    /// GitHub #174: the layer bundles resolved at intake (jsonb): each org, team, facet and repo bundle read (repo, folder, commit,
+    /// pinned or floating, content hash), the team and facets chosen and why, and what was left out. The run reads its bundles at
+    /// these commits for its whole life; null when no bundle is configured (the run reads its configuration exactly as before).
+    /// </summary>
+    public string? ConfigBundles { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 

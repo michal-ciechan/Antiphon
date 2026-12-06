@@ -48,7 +48,8 @@ public sealed class ReviewService(
     IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
     ReviewCredentialKeys? credentialKeys = null,
     IReviewStoredCredentialStore? storedCredentials = null,
-    ReviewPolicyResolver? policyResolver = null)
+    ReviewPolicyResolver? policyResolver = null,
+    Layers.ReviewLayerResolver? layerResolver = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -231,9 +232,19 @@ public sealed class ReviewService(
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
+        // GitHub #174: the layer bundles (org, team, facets, the repo's at the base SHA, an eval variant's candidates), resolved now
+        // and stamped on the run; with none configured nothing is read and the run is configured exactly as before.
+        var layers = layerResolver is null ? Layers.ReviewResolvedLayers.None
+            : await layerResolver.ResolveAsync(new Layers.ReviewLayerResolver.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber,
+                request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
+                Overrides: evalLabel?.Overrides?.Bundles), ct);
+        var workflowNotes = new List<string>();
+        if (request.WorkflowRevisionId is not null && layers.WorkflowOverlays.Count > 0)
+            workflowNotes.Add($"The layers' workflow overlays ({string.Join(", ", layers.WorkflowOverlays.Select(o => o.Layer))}) were not applied: "
+                + "the run was started on a named revision.");
         var workflow = request.WorkflowRevisionId is { } chosen
             ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct)
-            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes);
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -256,7 +267,8 @@ public sealed class ReviewService(
         {
             resolvedPolicy = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, pr.Repository?.Key,
                 request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
-                workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer)), ct);
+                workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
+                Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
             // A layer can make the run dry (never live when the request or the instance made it dry); a dry run is never the PR's open run.
             if (!dryRun && resolvedPolicy.Layered && ReviewPolicyLayering.ToSettings(resolvedPolicy.Policy).IsDryRunAt(now))
             {
@@ -301,6 +313,7 @@ public sealed class ReviewService(
             EvalVariant = evalLabel?.Variant,
             EvalRepeat = evalLabel?.Repeat,
             RunOverrides = evalLabel?.Overrides is { IsEmpty: false } runOverrides ? runOverrides.ToJson() : null,
+            ConfigBundles = layers.Stamp is { } stamp ? (stamp with { Workflow = workflowNotes }).ToJson() : null,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -1880,7 +1893,10 @@ public sealed class ReviewService(
         return (revision.Id, revision.Name, revision.Hash);
     }
 
-    private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct)
+    /// <param name="overlays">GitHub #174: the layers' workflow overlays, stacked in layer order over the effective default; a saved
+    /// revision (a full graph, not an overlay) still wins, and <paramref name="notes"/> then says the overlays were not applied.</param>
+    private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct,
+        IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null)
     {
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
             .Where(w => w.Scope == ReviewWorkflowScope.Instance
@@ -1890,8 +1906,24 @@ public sealed class ReviewService(
             .Select(w => new { w.Id, w.Name, w.Hash })
             .FirstOrDefaultAsync(ct);
         if (saved is not null)
+        {
+            if (overlays is { Count: > 0 })
+                notes?.Add($"The layers' workflow overlays ({string.Join(", ", overlays.Select(o => o.Layer))}) were not applied: "
+                    + $"the run uses the saved revision {saved.Name}.");
             return (saved.Id, saved.Name, saved.Hash);
+        }
+
         var effective = await EnsureEffectiveRevisionAsync(ct);
+        if (overlays is { Count: > 0 })
+        {
+            var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(db, effective.Id, ct);
+            var (graph, name, layerNotes) = workflows.ResolveLayered(baseline, overlays);
+            notes?.AddRange(layerNotes);
+            var hash = graph.Hash();
+            if (hash != effective.Hash && hash != baseline.Hash())
+                return (await EnsureRevisionAsync(graph, name, hash, ct), workflows.Default.Name, hash);
+        }
+
         return (effective.Id, workflows.Default.Name, effective.Hash);
     }
 
@@ -2758,6 +2790,7 @@ public sealed class ReviewService(
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
+            ConfigBundles = Layers.ReviewConfigBundleStamp.Read(run.ConfigBundles),
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
             Existing = existing,

@@ -20,7 +20,15 @@ import { fmtStat } from './evalFormat'
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const num = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1))
 
-function Measures({ s }: { s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd'> }) {
+const secs = (v: number) => (v >= 60 ? `${(v / 60).toFixed(1)}m` : `${Math.round(v)}s`)
+
+function Measures({
+  s,
+}: {
+  s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd' | 'findings' | 'missedMustFinds' | 'latencySeconds'>
+}) {
+  const hasFindings = (s.findings?.n ?? 0) > 0
+  const hasLatency = (s.latencySeconds?.n ?? 0) > 0
   return (
     <Stack gap={0}>
       <Text size="xs" ff="monospace">
@@ -32,6 +40,16 @@ function Measures({ s }: { s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'must
       <Text size="xs" ff="monospace" c="dimmed">
         noise {fmtStat(s.noise, num)} · {fmtStat(s.costUsd, fmtCost)}
       </Text>
+      {/* GitHub #173: the A/B columns: findings raised, must-finds missed and the reviewers' wall time. */}
+      {(hasFindings || hasLatency) && (
+        <Text size="xs" ff="monospace" c="dimmed" data-testid="comparison-ab">
+          {hasFindings && s.findings && s.missedMustFinds
+            ? `findings ${fmtStat(s.findings, num)} · missed ${fmtStat(s.missedMustFinds, num)}`
+            : ''}
+          {hasFindings && hasLatency ? ' · ' : ''}
+          {hasLatency && s.latencySeconds ? `latency ${fmtStat(s.latencySeconds, secs)}` : ''}
+        </Text>
+      )}
     </Stack>
   )
 }

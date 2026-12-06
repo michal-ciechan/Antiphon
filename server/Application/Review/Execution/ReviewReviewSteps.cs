@@ -83,15 +83,24 @@ public sealed record ReviewerModel(string Kind, string Name, string Source, stri
     /// The fan-out's resolution for <paramref name="group"/>: the chain, else the CLI profile and its model on the <c>cli</c>
     /// transport, else the delegation kind and level.
     /// </summary>
-    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo) =>
-        Resolve(group, settings, runProfile, repo) with { RoutedFrom = group.RoutedFrom };
+    /// <param name="runTransport">GitHub #173: the run's own reviewer transport (an eval variant's), ahead of the group, repo, tier and instance.</param>
+    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo, string? runTransport = null) =>
+        Resolve(group, settings, runProfile, repo, runTransport) with { RoutedFrom = group.RoutedFrom };
 
-    private static ReviewerModel Resolve(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo)
+    private static ReviewerModel Resolve(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo, string? runTransport)
     {
         var route = group.EffectiveRoute;
         if (group.Chain is not null)
             return new(route.Kind, route.Name, route.Source, group.Tier, null, null);
-        if (ReviewAgentTransports.IsKnown(settings.Transport) && ReviewAgentTransports.IsCli(settings.Transport))
+        var transport = settings.TransportFor(runTransport, group.Key, repo, group.Tier).Transport;
+        if (transport == ReviewAgentTransports.Api)
+        {
+            // GitHub #173: the api transport's endpoint dialect and the model the group's tier resolved to.
+            var api = settings.Api.ModelFor(group.Tier, settings.TierLadder(group.Tier));
+            return new(route.Kind, route.Name, route.Source, group.Tier, $"api {settings.Api.Dialect} {api.Value}", api.FallbackNote);
+        }
+
+        if (transport == ReviewAgentTransports.Cli)
         {
             var (name, _) = settings.CliProfileFor(runProfile, group.Key, repo, group.Profile);
             var profile = ReviewCliProfiles.Find(name) ?? ReviewCliProfiles.Default;
@@ -222,6 +231,8 @@ public static class ReviewReviewSteps
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
+        // GitHub #173: an eval variant's reviewer transport (cli or api) for this run's groups.
+        var runTransport = walk.Overrides?.ReviewerTransport;
         foreach (var group in groups)
         {
             var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
@@ -243,7 +254,7 @@ public static class ReviewReviewSteps
             ReviewModelCacheLookup? cacheLookup = null;
             // GitHub #143: the model this group runs on and why, kept on every output the child stores. GitHub #153: a chain
             // fallback taken on an earlier pass, and its answer trace, stay on the outputs of later passes.
-            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo) with
+            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport) with
             {
                 ChainFallback = previous?.Model?.ChainFallback,
                 ChainFallbackReason = previous?.Model?.ChainFallbackReason,
@@ -258,7 +269,7 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback), ct);
+                        group.Chain, group.Profile, group.ChainFallback, runTransport), ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
                     {
@@ -377,7 +388,7 @@ public static class ReviewReviewSteps
 
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
         // GitHub #153: one record per group (routed-from categories, resolved and used model, cost), kept on the fan-out.
-        var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo)).ToList());
+        var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport)).ToList());
         // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
         foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
             walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
@@ -390,7 +401,8 @@ public static class ReviewReviewSteps
     }
 
     /// <summary>GitHub #153: what <paramref name="group"/>'s latest reviewer execution recorded: its model, its cost and any chain fallback.</summary>
-    internal static ReviewGroupRecord GroupRecord(ReviewGroup group, ReviewNodeExecution child, ReviewAgentSettings settings, string? runProfile, string repo)
+    internal static ReviewGroupRecord GroupRecord(ReviewGroup group, ReviewNodeExecution child, ReviewAgentSettings settings, string? runProfile, string repo,
+        string? runTransport = null)
     {
         ReviewerOutput? output = null;
         try
@@ -401,7 +413,7 @@ public static class ReviewReviewSteps
         {
         }
 
-        var model = output?.Model ?? ReviewerModel.For(group, settings, runProfile, repo);
+        var model = output?.Model ?? ReviewerModel.For(group, settings, runProfile, repo, runTransport);
         return new ReviewGroupRecord(group.Key, group.CheckIds.Count, group.RoutedFrom, group.EffectiveRoute.Describe(), model.Model, child.Model,
             child.CostUsd, child.Status.ToString())
         {

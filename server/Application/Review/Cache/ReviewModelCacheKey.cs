@@ -127,7 +127,18 @@ public static class ReviewModelCacheKey
     {
         var material = Envelope(ReviewerKind, epoch);
         var neutral = Neutral(request);
-        material["agent"] = agent.Cli is { } cli
+        material["agent"] = agent.Api is { } api
+            ? new JsonObject
+            {
+                ["transport"] = ReviewAgentTransports.Api,
+                ["dialect"] = api.Dialect,
+                ["provider"] = api.Provider,
+                ["model"] = api.Model,
+                ["effort"] = Trimmed(api.Effort),
+                ["maxOutputTokens"] = api.MaxOutputTokens,
+                ["tools"] = api.Tools ? new JsonArray(ReviewApiTools.Definitions.Select(t => (JsonNode)JsonValue.Create(t.Name)!).ToArray()) : new JsonArray(),
+            }
+            : agent.Cli is { } cli
             ? new JsonObject
             {
                 ["transport"] = ReviewAgentTransports.Cli,
@@ -142,7 +153,7 @@ public static class ReviewModelCacheKey
                 ["role"] = settings.Role.ToString(),
                 ["runner"] = Trimmed(settings.Runner),
             };
-        var brief = agent.Cli is not null
+        var brief = agent.Cli is not null || agent.Api is not null
             ? DelegationReviewAgentRunner.Brief(neutral, settings, inlineLimit: int.MaxValue, hasCheckout: agent.HasCheckout)
             : DelegationReviewAgentRunner.BuildCreateRequest(neutral, settings).Goal;
         material["request"] = new JsonObject
@@ -250,7 +261,14 @@ public static class ReviewModelCacheKey
 /// The reviewer agent a request will run on, as the cache keys it: <see cref="Cli"/> for the <c>cli</c> transport (null
 /// for delegation), and whether the reviewer gets a checkout of the repository.
 /// </summary>
-public sealed record ReviewerAgent(ReviewerCliAgent? Cli, bool HasCheckout);
+public sealed record ReviewerAgent(ReviewerCliAgent? Cli, bool HasCheckout)
+{
+    /// <summary>GitHub #173: the <c>api</c> reviewer's endpoint, model and tool loop; null for the other transports.</summary>
+    public ReviewerApiAgent? Api { get; init; }
+}
+
+/// <summary>GitHub #173: the <c>api</c> reviewer as the cache keys it.</summary>
+public sealed record ReviewerApiAgent(string Dialect, string Provider, string Model, string? Effort, int MaxOutputTokens, bool Tools);
 
 /// <summary>The <c>cli</c> reviewer's resolved profile, its executable's version and the model for the group's tier.</summary>
 public sealed record ReviewerCliAgent(string Profile, string? Version, string Model);

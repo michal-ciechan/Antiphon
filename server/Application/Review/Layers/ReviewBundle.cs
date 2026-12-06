@@ -1,0 +1,367 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Enums;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
+namespace Antiphon.Server.Application.Review.Layers;
+
+/// <summary>GitHub #174: the layer kinds of the resolution stack, lowest first (system defaults and the instance sit below them).</summary>
+public static class ReviewLayerKinds
+{
+    public const string Org = "org";
+    public const string Team = "team";
+    public const string Facet = "facet";
+    public const string Repo = "repo";
+
+    public static readonly IReadOnlyList<string> All = [Org, Team, Facet, Repo];
+
+    /// <summary>The layers an eval variant may point at a candidate ref (the repo layer is the case's own base SHA).</summary>
+    public static readonly IReadOnlyList<string> Overridable = [Org, Team, Facet];
+}
+
+/// <summary>GitHub #174: one bundle's layout: the files a bundle folder may hold, relative to the folder.</summary>
+public static class ReviewBundleLayout
+{
+    public const string LayerFile = "layer.yaml";
+    public const string PolicyFile = "policy.yaml";
+    public const string WorkflowFile = "workflow.yaml";
+    public const string ModelsFile = "models.yaml";
+    public const string ChecksPatchFile = "checks.patch.yaml";
+    public const string LockFile = "sources.lock";
+    public const string ChecksFolder = "checks/";
+    public const string PromptsFolder = "prompts/";
+    public const string FacetsFolder = "facets/";
+    public const string ReviewerPrompt = "prompts/reviewer.md";
+
+    /// <summary>The repo layer's folder at the base SHA.</summary>
+    public const string RepoRoot = ".antiphon/review";
+
+    public static readonly IReadOnlyList<string> RootFiles = [LayerFile, PolicyFile, WorkflowFile, ModelsFile, ChecksPatchFile, LockFile];
+
+    /// <summary>
+    /// The repo layer's files that only layering reads: its checks, <c>prompts/reviewer.md</c> and <c>policy.yaml</c> are read by
+    /// the catalogue (#73), the reviewer instructions (#72) and the policy resolver (#160) as before.
+    /// </summary>
+    public static readonly IReadOnlyList<string> RepoOnlyFiles = [LayerFile, WorkflowFile, ModelsFile, ChecksPatchFile, LockFile];
+
+    public static bool InLayout(string relative) =>
+        RootFiles.Contains(relative, StringComparer.Ordinal)
+        || (relative.StartsWith(ChecksFolder, StringComparison.Ordinal) && relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        || (relative.StartsWith(PromptsFolder, StringComparison.Ordinal)
+            && (relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || relative.EndsWith(".tpl", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>A bundle folder as given in settings: no surrounding slashes; <c>.</c> is the repo root.</summary>
+    public static string Root(string? path)
+    {
+        var root = (path ?? "").Trim().Trim('/');
+        return root == "." ? "" : root;
+    }
+}
+
+/// <summary>GitHub #174: a parent pin in <c>layer.yaml</c> or <c>sources.lock</c>: where the upstream lives and the commit this layer was written against.</summary>
+public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, string? Sha);
+
+/// <summary>
+/// GitHub #174: a bundle's <c>layer.yaml</c>: its name, the layer it overrides (<c>parent</c>), its selectors (globs and languages,
+/// read by facet selection in GitHub #175), whether it declares guards (enforced by GitHub #179), and its parent pins.
+/// </summary>
+public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOnlyList<string> Globs, IReadOnlyList<string> Languages,
+    IReadOnlyDictionary<string, ReviewBundlePin> Pins, bool HasGuards)
+{
+    public static readonly ReviewBundleLayerFile Empty = new(null, null, [], [], new Dictionary<string, ReviewBundlePin>(), false);
+
+    public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return Empty;
+        try
+        {
+            if (ReviewBundleYaml.Root(text) is not { } root)
+                return Empty;
+            var selectors = ReviewBundleYaml.Child(root, "selectors") as YamlMappingNode;
+            return new ReviewBundleLayerFile(ReviewBundleYaml.Scalar(root, "name"), ReviewBundleYaml.Scalar(root, "parent"),
+                selectors is null ? [] : ReviewBundleYaml.List(selectors, "globs"), selectors is null ? [] : ReviewBundleYaml.List(selectors, "languages"),
+                ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "pins")), ReviewBundleYaml.Child(root, "guards") is not null);
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} was left out: {ex.Message}");
+            return Empty;
+        }
+    }
+}
+
+/// <summary>
+/// GitHub #174: <c>sources.lock</c>, written by Antiphon (the re-merge proposal) and never by hand: per parent, where it lives and
+/// the commit the layer was written against, plus the merges recorded so far. Per-item hashes and drift states are GitHub #177.
+/// </summary>
+public static class ReviewBundleLock
+{
+    public static IReadOnlyDictionary<string, ReviewBundlePin> Parents(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new Dictionary<string, ReviewBundlePin>();
+        try
+        {
+            return ReviewBundleYaml.Root(text) is { } root ? ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "parents")) : new Dictionary<string, ReviewBundlePin>();
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            return new Dictionary<string, ReviewBundlePin>();
+        }
+    }
+
+    /// <summary>The lock after a merge: <paramref name="parent"/> moved to <paramref name="toSha"/> and the merge appended to <c>merges</c>.</summary>
+    public static string Write(IReadOnlyDictionary<string, ReviewBundlePin> parents, string parent, string fromSha, string toSha, string method,
+        string? model, double confidence, string approvedBy)
+    {
+        var text = new StringBuilder().AppendLine("# Written by Antiphon (GitHub #174); do not edit by hand.").AppendLine("parents:");
+        foreach (var (name, pin) in parents.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            var sha = name == parent ? toSha : pin.Sha;
+            text.Append("  ").Append(name).Append(": {");
+            var fields = new List<string>();
+            if (pin.Repo is { Length: > 0 } repo) fields.Add($" repo: {repo}");
+            if (pin.Path is { } path) fields.Add($" path: \"{path}\"");
+            if (pin.Ref is { Length: > 0 } reference) fields.Add($" ref: {reference}");
+            if (sha is { Length: > 0 }) fields.Add($" sha: {sha}");
+            text.Append(string.Join(",", fields)).AppendLine(" }");
+        }
+
+        text.AppendLine("merges:")
+            .Append("  - { parent: ").Append(parent).Append(", from: ").Append(fromSha).Append(", to: ").Append(toSha).Append(", method: ").Append(method)
+            .Append(model is null ? "" : $", model: \"{model}\"")
+            .Append(", confidence: ").Append(confidence.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
+            .Append(", approvedBy: \"").Append(approvedBy).AppendLine("\" }");
+        return text.ToString();
+    }
+}
+
+/// <summary>GitHub #174: one bundle read at one commit: its layer, where it came from, and its files by path inside the bundle.</summary>
+public sealed record ReviewBundle(
+    string Kind,
+    string Name,
+    ReviewHost Host,
+    string Repo,
+    string Root,
+    string Sha,
+    bool Pinned,
+    string? Ref,
+    IReadOnlyDictionary<string, string> Files,
+    IReadOnlyList<string> FacetNames)
+{
+    /// <summary>An eval variant pointed this layer at a candidate ref (GitHub #174 point 8).</summary>
+    public bool Candidate { get; init; }
+
+    /// <summary>Why this bundle applies to the run (the repo's layer team, a facet choice, the org layer).</summary>
+    public string? Selected { get; init; }
+
+    /// <summary><c>team acme/payments@0123456789ab</c>; the repo layer is <c>repo@sha12</c>.</summary>
+    public string Label => Kind == ReviewLayerKinds.Repo ? $"repo@{Short(Sha)}" : $"{Kind} {Name}@{Short(Sha)}";
+
+    public string? File(string relative) => Files.TryGetValue(relative, out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+
+    /// <summary>The bundle's check files (<c>checks/**/*.md</c>), by path inside <c>checks/</c>.</summary>
+    public IEnumerable<(string Relative, string Text)> CheckFiles => Files
+        .Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(f => f.Key, StringComparer.Ordinal)
+        .Select(f => (f.Key[ReviewBundleLayout.ChecksFolder.Length..], f.Value));
+
+    private string? _hash;
+
+    /// <summary>SHA-256 over the bundle's files (path and text, in path order): what the run read from it.</summary>
+    public string Hash => _hash ??= HashOf(Files);
+
+    public static string HashOf(IReadOnlyDictionary<string, string> files)
+    {
+        var canonical = new StringBuilder();
+        foreach (var (path, text) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
+            canonical.Append(path).Append('\0').Append(text.ReplaceLineEndings("\n")).Append('\0');
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));
+    }
+
+    public ReviewBundleLayerFile Layer(List<string>? problems = null) => ReviewBundleLayerFile.Parse(File(ReviewBundleLayout.LayerFile), Label, problems);
+
+    public ReviewConfigBundleEntry Entry() =>
+        new(Kind, Name, Host, Repo, Root, Sha, Pinned, Ref, Hash, Files.Count, Candidate ? true : null, Selected);
+
+    internal static string Short(string sha) => sha.Length > 12 ? sha[..12] : sha;
+}
+
+/// <summary>GitHub #174: reads bundle folders through the code host's file reads (fakes in tests).</summary>
+public static class ReviewBundleReader
+{
+    public const int MaxFiles = 400;
+    public const int MaxFileChars = 200_000;
+
+    /// <summary>Lists <paramref name="root"/> at <paramref name="sha"/> and reads every file of the layout; nested facet folders are named, not read.</summary>
+    public static async Task<(IReadOnlyDictionary<string, string> Files, IReadOnlyList<string> Facets)> ReadAsync(ICodeHost host, CodeHostTarget target,
+        string sha, string root, string label, List<string> problems, CancellationToken ct)
+    {
+        var listed = await host.ListFilesAsync(target, sha, root, ct);
+        var prefix = root.Length == 0 ? "" : root + "/";
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var facets = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var path in listed.Order(StringComparer.Ordinal))
+        {
+            if (!path.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
+            var relative = path[prefix.Length..];
+            if (relative.StartsWith(ReviewBundleLayout.FacetsFolder, StringComparison.Ordinal))
+            {
+                var rest = relative[ReviewBundleLayout.FacetsFolder.Length..];
+                if (rest.IndexOf('/') is > 0 and var slash)
+                    facets.Add(rest[..slash]);
+                continue;
+            }
+
+            if (!ReviewBundleLayout.InLayout(relative))
+                continue;
+            if (files.Count >= MaxFiles)
+            {
+                problems.Add($"{label}: more than {MaxFiles} bundle files; the rest were left out.");
+                break;
+            }
+
+            var text = await ReadOrNullAsync(host, target, sha, path, ct);
+            if (text is null)
+                continue;
+            if (text.Length > MaxFileChars)
+            {
+                problems.Add($"{label}: {relative} is over {MaxFileChars} characters and was left out.");
+                continue;
+            }
+
+            files[relative] = text;
+        }
+
+        return (files, facets.ToList());
+    }
+
+    /// <summary>Reads the named files under <paramref name="root"/> directly, with no listing (the repo layer); a missing file is left out.</summary>
+    public static async Task<IReadOnlyDictionary<string, string>> ReadNamedAsync(ICodeHost host, CodeHostTarget target, string sha, string root,
+        IEnumerable<string> names, CancellationToken ct)
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (await ReadOrNullAsync(host, target, sha, root.Length == 0 ? name : $"{root}/{name}", ct) is { } text && text.Length <= MaxFileChars)
+                files[name] = text;
+        }
+
+        return files;
+    }
+
+    private static async Task<string?> ReadOrNullAsync(ICodeHost host, CodeHostTarget target, string sha, string path, CancellationToken ct)
+    {
+        try
+        {
+            return await host.ReadFileAsync(target, sha, path, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported or CodeHostFailureKind.TooLarge)
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>GitHub #174: one bundle a run read: its layer, source, commit (pinned or the floating ref it resolved), content hash and file count.</summary>
+public sealed record ReviewConfigBundleEntry(
+    string Kind,
+    string Name,
+    ReviewHost Host,
+    string Repo,
+    string Path,
+    string Sha,
+    bool Pinned,
+    string? Ref,
+    string Hash,
+    int Files,
+    bool? Candidate = null,
+    string? Selected = null);
+
+/// <summary>
+/// GitHub #174: the resolved bundle set stamped on a run (<c>ReviewRuns.ConfigBundles</c>): every bundle read, in layer order, the
+/// team and facets chosen and why, what was left out, and one hash over the bundles' hashes. The run reads its bundles at these
+/// commits for its whole life.
+/// </summary>
+public sealed record ReviewConfigBundleStamp(
+    IReadOnlyList<ReviewConfigBundleEntry> Bundles,
+    string? Team,
+    IReadOnlyList<ReviewFacetChoice> Facets,
+    IReadOnlyList<string> Problems,
+    string Hash)
+{
+    /// <summary>What happened to the layers' workflow overlays at intake (applied, conflicted, or not used under a saved revision).</summary>
+    public IReadOnlyList<string> Workflow { get; init; } = [];
+
+    public static ReviewConfigBundleStamp Of(IReadOnlyList<ReviewBundle> bundles, string? team, IReadOnlyList<ReviewFacetChoice> facets,
+        IReadOnlyList<string> problems)
+    {
+        var entries = bundles.Select(b => b.Entry()).ToList();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.Join("\n", entries.Select(e => $"{e.Kind}|{e.Name}|{e.Repo}|{e.Path}|{e.Sha}|{e.Hash}")))));
+        return new ReviewConfigBundleStamp(entries, team, facets, problems, hash);
+    }
+
+    public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
+
+    /// <summary>The stamp stored on a run, or null (no stamp, or one that no longer reads).</summary>
+    public static ReviewConfigBundleStamp? Read(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewConfigBundleStamp>(json, ReviewWalk.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>GitHub #174: small YAML readers shared by the bundle files.</summary>
+internal static class ReviewBundleYaml
+{
+    public static YamlMappingNode? Root(string text)
+    {
+        var docs = SafeYaml.Load(text, maxDepth: 32, maxNodes: 10_000).Documents;
+        if (docs.Count == 0 || docs[0].RootNode is YamlScalarNode { Value: null or "" })
+            return null;
+        return docs.Count == 1 && docs[0].RootNode is YamlMappingNode root ? root : throw new FormatException("The file must be one YAML mapping.");
+    }
+
+    public static YamlNode? Child(YamlMappingNode node, string key) =>
+        node.Children.TryGetValue(new YamlScalarNode(key), out var value) ? value : null;
+
+    public static string? Scalar(YamlMappingNode node, string key) => Child(node, key) is YamlScalarNode { Value: { } value } ? value.Trim() : null;
+
+    public static IReadOnlyList<string> List(YamlMappingNode node, string key) => Child(node, key) switch
+    {
+        YamlSequenceNode sequence => sequence.Children.OfType<YamlScalarNode>().Select(s => (s.Value ?? "").Trim()).Where(v => v.Length > 0).ToList(),
+        YamlScalarNode { Value: { Length: > 0 } single } => [single.Trim()],
+        _ => [],
+    };
+
+    public static IReadOnlyDictionary<string, ReviewBundlePin> Pins(YamlNode? node)
+    {
+        var pins = new Dictionary<string, ReviewBundlePin>(StringComparer.Ordinal);
+        if (node is not YamlMappingNode mapping)
+            return pins;
+        foreach (var (key, value) in mapping.Children)
+        {
+            if (key is not YamlScalarNode { Value: { Length: > 0 } name } || value is not YamlMappingNode pin)
+                continue;
+            pins[name.Trim()] = new ReviewBundlePin(Scalar(pin, "repo"), Scalar(pin, "path"), Scalar(pin, "ref"), Scalar(pin, "sha"));
+        }
+
+        return pins;
+    }
+}

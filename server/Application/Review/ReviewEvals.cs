@@ -169,6 +169,12 @@ public sealed record ReviewEvalCaseScore(
 
     /// <summary>GitHub #172: what the run's reviewers read and what its packs cost; null when not computed (an imported run).</summary>
     public ReviewEvalContextUse? Context { get; init; }
+
+    /// <summary>GitHub #173: the findings the run raised (posted or not), for the A/B comparison.</summary>
+    public int Findings { get; init; }
+
+    /// <summary>GitHub #173: the reviewers' wall time in seconds (the latest reviewer fan-out, start to end); null when not known.</summary>
+    public double? LatencySeconds { get; init; }
 }
 
 /// <summary>
@@ -465,7 +471,7 @@ public static partial class ReviewEvals
         var noise = posted.Count(f => !matched.Contains(f.Key));
         return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd)
         {
-            SavedUsd = run.SavedUsd, PackMode = run.PackMode,
+            SavedUsd = run.SavedUsd, PackMode = run.PackMode, Findings = run.Findings.Count,
             Placement = placementExpected == 0 ? null : new(placementExpected, placementCorrect, placementByFacts),
             Flips = run.ScoreFlips.Count == 0 ? null : run.ScoreFlips,
         };

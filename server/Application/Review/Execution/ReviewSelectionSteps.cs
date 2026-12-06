@@ -168,7 +168,8 @@ public static class ReviewSelectionSteps
         var selected = await SelectedChecksAsync(walk, ct);
         // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
         // GitHub #165: a run's own reviewer routes (an eval variant's) lie over Review:Reviewers.
-        var routes = ReviewModelRouting.ResolveAll(selected, walk.ReviewerSettings());
+        // GitHub #174: the layer bundles' models.yaml lie over the instance's routes, under the run's own.
+        var routes = ReviewModelRouting.ResolveAll(selected, await walk.ReviewerSettingsAsync(ct));
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         if (routes.Count > 0)
         {
@@ -261,10 +262,14 @@ public static class ReviewSelectionSteps
             : [];
         // GitHub #119: the instance's per-repo instructions sit between the instance-wide file and the repo's own.
         // GitHub #154: the repo's configured trust context (none by default) is a layer too, not part of the brief.
+        // GitHub #174: each org, team and facet bundle's prompts/reviewer.md follows the instance's layers, in layer order.
+        var bundlePrompts = (await walk.BundlesAsync(ct))
+            .Where(b => b.Kind != Layers.ReviewLayerKinds.Repo && b.File(Layers.ReviewBundleLayout.ReviewerPrompt) is not null)
+            .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(Layers.ReviewBundleLayout.ReviewerPrompt)!)).ToList();
         var instructions = await ReviewReviewerInstructions.LoadAsync(
             reviewSettings.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
             walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers, reviewSettings.RepoReviewerInstructions,
-            reviewSettings.TrustContextFor(walk.Binding.Target.Repo));
+            reviewSettings.TrustContextFor(walk.Binding.Target.Repo), bundlePrompts);
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;
