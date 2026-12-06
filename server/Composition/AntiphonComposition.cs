@@ -1321,6 +1321,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<BlockedTaskNotifier>();
         builder.Services.AddScoped<BlockedSeatEscalationNotifier>();
         builder.Services.AddScoped<DecisionCardNotifier>();
+        builder.Services.AddScoped<IIncidentPageStore, IncidentPageStore>();
         builder.Services.AddScoped<IncidentPageNotifier>();
         builder.Services.AddScoped<HerdrPaneDisposalService>();
         builder.Services.AddOptions<HerdrLabelFollowSettings>().Bind(builder.Configuration.GetSection("HerdrLabelFollow"))

@@ -323,7 +323,7 @@ public class IncidentPageNotifierTests
         }
 
         private IncidentPageNotifier BuildNotifier() =>
-            new(Db, _channels, Options.Create(_settings), Clock, NullLogger<IncidentPageNotifier>.Instance);
+            new(new IncidentPageStore(Db), new EfUnitOfWork(Db), _channels, Options.Create(_settings), Clock, NullLogger<IncidentPageNotifier>.Instance);
 
         private AppDbContext NewDb() =>
             new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));

@@ -166,7 +166,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 };
                 db.AgentIncidents.Add(incident);
                 await db.SaveChangesAsync();
-                var notifier = new IncidentPageNotifier(db, channels,
+                var notifier = new IncidentPageNotifier(new Antiphon.Server.Infrastructure.Data.IncidentPageStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), channels,
                     Options.Create(new DigestSettings
                     {
                         WakeOnIncidentKinds = [AgentIncidentKind.ChannelReplyLost],
