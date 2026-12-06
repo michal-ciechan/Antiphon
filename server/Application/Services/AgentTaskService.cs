@@ -3153,7 +3153,7 @@ public sealed class AgentTaskService
                         or SessionStatus.Running or SessionStatus.Stopping)
                 {
                     var owners = await FailedTaskSessionOwnership.CurrentOwnersAsync(
-                        _db,
+                        new FailedTaskSessionOwnershipStore(_db),
                         new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>
                         {
                             [session.Id] = (session.Status, session.StartedAt),

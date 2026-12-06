@@ -285,7 +285,7 @@ public sealed partial class AgentTaskDispatcher
                     || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
                     || t.Status == AgentTaskStatus.Blocked), ct))
                 continue;
-            var currentOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_db,
+            var currentOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db),
                 new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>
                 {
                     [sessionId] = (session.Status, session.StartedAt),
