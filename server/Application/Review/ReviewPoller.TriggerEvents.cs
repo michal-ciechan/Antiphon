@@ -363,23 +363,28 @@ public sealed partial class ReviewPoller
     {
         try
         {
-            PendingRefresh pending;
-            while (true)
+            while (!ct.IsCancellationRequested)
             {
+                PendingRefresh pending;
                 TimeSpan delay;
                 lock (_debounceGate)
                 {
                     pending = _pendingRefreshes[id];
                     delay = pending.Due - time.GetUtcNow();
                     if (delay <= TimeSpan.Zero)
-                    {
                         _pendingRefreshes.Remove(id);
-                        break;
-                    }
                 }
-                await Task.Delay(delay, time, ct);
+
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, time, ct);
+                    continue;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                await pending.Refresh(ct);
+                return;
             }
-            await pending.Refresh(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
