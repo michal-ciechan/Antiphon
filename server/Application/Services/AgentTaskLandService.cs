@@ -249,7 +249,7 @@ public sealed class AgentTaskLandService
                                 "adopt_source_foreign_repository");
                     }
                     source ??= task;
-                    await LandApproval.LoadRecoveryEvidenceAsync(_db, evidenceId.Value, expected!, source, ct,
+                    await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(_db), evidenceId.Value, expected!, source, ct,
                         recoveryMode == LandRecoveryMode.AdoptReviewedSource
                             ? LandApproval.EvidenceIdentity.AdoptionSource
                             : LandApproval.EvidenceIdentity.RecoveryOwner);
@@ -263,7 +263,7 @@ public sealed class AgentTaskLandService
                 var kind = LandApprovalKind.ExplicitCaller;
                 if (evidenceId is { } eid && recoveryMode == LandRecoveryMode.None)
                 {
-                    var evidence = await LandApproval.LoadUsableEvidenceAsync(_db, eid, expected!, task, ct);
+                    var evidence = await LandApproval.LoadUsableEvidenceAsync(new LandApprovalStore(_db), eid, expected!, task, ct);
                     evidenceId = evidence.Id;
                     kind = LandApprovalKind.ReviewEvidence;
                 }
