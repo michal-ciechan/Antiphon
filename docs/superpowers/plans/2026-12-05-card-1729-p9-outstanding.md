@@ -121,56 +121,56 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/CardDoneArtifactRoots.cs` | open |
 | `server/Application/Services/CardLifecycleTransitions.cs` | open |
 | `server/Application/Services/CardReviewService.cs` | open |
-| `server/Application/Services/CardSiblingInspectionQueue.cs` | claimed: bottom z11 |
-| `server/Application/Services/CardSiblingInspectionService.cs` | claimed: bottom z11 |
-| `server/Application/Services/CardSiblingInventory.cs` | claimed: bottom z11 |
-| `server/Application/Services/CardTaskSettlement.cs` | claimed: bottom z11 |
-| `server/Application/Services/CardWorkTransitionService.cs` | claimed: bottom z11 |
-| `server/Application/Services/CascadeService.cs` | claimed: bottom z11 |
-| `server/Application/Services/CeilingHoldFacts.cs` | claimed: bottom z11 |
-| `server/Application/Services/ChannelBridgeService.cs` | claimed: bottom z11 |
-| `server/Application/Services/ChannelBridgeService.WithheldIncident.cs` | claimed: bottom z11 |
-| `server/Application/Services/ChannelOutboundDiscoveryService.cs` | claimed: bottom z11 |
-| `server/Application/Services/ChannelOutboundTerminalTranscript.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/ChannelReplyDispatcher.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/CheckCompactionContinuationService.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/CommitRecoveryObligations.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/ContextCompactionService.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/CostTrackingService.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/DecisionCardNotifier.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/DelegateBindRefusalRecovery.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/DelegateCheckProbe.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/DelegationCapabilityService.cs` | done: b37153afe0 (bottom z10) |
-| `server/Application/Services/DelegationWorktreeService.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/DeliverableBundleService.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/DiagnosticsBundleService.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/DispatchModelAlias.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/EntityArchive.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/ExpectationSnapshotReader.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/ExpectationWatchdogStatusService.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/ExternalTrackerSyncService.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/FailedTaskSessionOwnership.cs` | done: 8f5867755f (bottom z09) |
-| `server/Application/Services/FeatureStatusService.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/GitHubMonitorService.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/HerdrLane.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/HerdrLaunchContextResolver.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/HerdrStatusCorroborationService.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/HomeTaskService.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/HostCleanupAttentionService.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/HostStatsAntiphonCounters.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/IncidentPageNotifier.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/LandApproval.cs` | done: d1bfe2ca5c (bottom z08) |
-| `server/Application/Services/LandCompletionFacts.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/LandFailureDiagnostic.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/LandNoteExpirySweepService.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/LandRecoveryWitness.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/LateFailedReportForwarder.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/LlmProviderService.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/MergeHelperOutcome.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/OperatorShutdownCoordinator.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/OrchestratorInstructionsService.cs` | done: a75a6d5764 (bottom z07) |
-| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | done: a75a6d5764 (bottom z07) |
+| `server/Application/Services/CardSiblingInspectionQueue.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/CardSiblingInspectionService.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/CardSiblingInventory.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/CardTaskSettlement.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/CardWorkTransitionService.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/CascadeService.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/CeilingHoldFacts.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/ChannelBridgeService.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/ChannelBridgeService.WithheldIncident.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/ChannelOutboundDiscoveryService.cs` | done: 18a340b580 (bottom z11) |
+| `server/Application/Services/ChannelOutboundTerminalTranscript.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/ChannelReplyDispatcher.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/CheckCompactionContinuationService.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/CommitRecoveryObligations.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/ContextCompactionService.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/CostTrackingService.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/DecisionCardNotifier.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/DelegateBindRefusalRecovery.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/DelegateCheckProbe.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/DelegationCapabilityService.cs` | done: dd16fcef22 (bottom z10) |
+| `server/Application/Services/DelegationWorktreeService.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/DeliverableBundleService.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/DesktopLegacyReleasePolicyService.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/DiagnosticsBundleService.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/DispatchModelAlias.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/EntityArchive.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/ExpectationSnapshotReader.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/ExpectationWatchdogStatusService.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/ExternalTrackerSyncService.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/FailedTaskSessionOwnership.cs` | done: c81ef721eb (bottom z09) |
+| `server/Application/Services/FeatureStatusService.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/GitHubMonitorService.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/HerdrLane.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/HerdrLaunchContextResolver.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/HerdrStatusCorroborationService.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/HomeTaskService.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/HostCleanupAttentionService.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/HostStatsAntiphonCounters.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/IncidentPageNotifier.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/LandApproval.cs` | done: 1ce49e61be (bottom z08) |
+| `server/Application/Services/LandCompletionFacts.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/LandFailureDiagnostic.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/LandNoteExpirySweepService.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/LandRecoveryWitness.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/LateFailedReportForwarder.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/LlmProviderService.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/MergeHelperOutcome.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/OperatorShutdownCoordinator.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/OrchestratorInstructionsService.cs` | done: 04875d09dc (bottom z07) |
+| `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | done: 04875d09dc (bottom z07) |
 | `server/Application/Services/OrchestratorInvestigationSweepService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/ParkedMessageSweepService.cs` | done: e56b85003b (bottom z06) |
