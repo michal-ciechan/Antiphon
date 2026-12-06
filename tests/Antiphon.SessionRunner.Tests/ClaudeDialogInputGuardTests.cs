@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Agents.Pty;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,6 +14,11 @@ public class ClaudeDialogInputGuardTests
     private const string Clear = "────────────────────\n❯ \n────────────────────\n? for shortcuts";
     private const string Modal = "Do you want to proceed?\n❯ 1. Yes\n2. No\nEnter to confirm · Esc to cancel";
     private const string RemoteControl = "/remote-control";
+    private const string NativeVersion = "2.1.327";
+    private const string CommandTag = "<command-name>/remote-control</command-name>";
+    private const string CommandWrapper = CommandTag + "\n            <command-message>remote-control</command-message>"
+        + "\n            <command-args></command-args>";
+    private const string StdoutWrapper = "<local-command-stdout></local-command-stdout>";
     private static readonly string ArmDraft = Clear.Replace("❯ ", "❯ " + RemoteControl, StringComparison.Ordinal);
 
     [Test, Timeout(10_000)]
@@ -23,6 +30,38 @@ public class ClaudeDialogInputGuardTests
     [Arguments("enter-floor-unready")]
     [Arguments("later-page-receipt")]
     [Arguments("oversized-row-before-receipt")]
+    [Arguments("oversized-row-native-pair")]
+    [Arguments("receiptless-enter")]
+    [Arguments("command-only")]
+    [Arguments("stdout-only")]
+    [Arguments("missing-parent")]
+    [Arguments("wrong-parent")]
+    [Arguments("invalid-uuid")]
+    [Arguments("identical-uuids")]
+    [Arguments("wrong-command-run")]
+    [Arguments("missing-command-run")]
+    [Arguments("wrong-subtype")]
+    [Arguments("contradictory-command-name")]
+    [Arguments("nonempty-command-args")]
+    [Arguments("nonempty-stdout-args")]
+    [Arguments("incomplete-command-wrapper")]
+    [Arguments("incomplete-stdout-wrapper")]
+    [Arguments("ambiguous-type")]
+    [Arguments("reversed-pair")]
+    [Arguments("prefloor-pair")]
+    [Arguments("pair-crosses-floor")]
+    [Arguments("replayed-prefloor-pair")]
+    [Arguments("reused-stdout-uuid")]
+    [Arguments("legacy-user-wrapper")]
+    [Arguments("older-native-version")]
+    [Arguments("unknown-native-version")]
+    [Arguments("missing-native-version")]
+    [Arguments("mixed-native-versions")]
+    [Arguments("other-transcript-binding")]
+    [Arguments("partial-suffix")]
+    [Arguments("malformed-suffix")]
+    [Arguments("command-candidate-overflow")]
+    [Arguments("receipt-identity-overflow")]
     [Arguments("enter-uses-sequence-metadata")]
     [Arguments("replacement")]
     [Arguments("readoption")]
@@ -36,14 +75,11 @@ public class ClaudeDialogInputGuardTests
             case "busy-writer": await AssertBusyFenceAsync(ct); break;
             case "operator-erase": await AssertOperatorInputAsync(ComposerInputProbe.KillLine, ct); break;
             case "unrelated-input": await AssertOperatorInputAsync("unrelated", ct); break;
-            case "enter-receipt": await AssertArmEnterAsync(transition, ct); break;
-            case "enter-floor-unready": await AssertArmEnterAsync(transition, ct); break;
-            case "later-page-receipt": await AssertArmEnterAsync(transition, ct); break;
-            case "oversized-row-before-receipt": await AssertOversizedRowBeforeReceiptAsync(ct); break;
-            case "enter-uses-sequence-metadata": await AssertArmEnterAsync(transition, ct); break;
+            case "enter-floor-unready": await AssertEnterFloorAsync(ct); break;
+            case "enter-uses-sequence-metadata": await AssertBoundedEnterAsync(ct); break;
             case "replacement": await AssertReplacementRefusesOldCustodyAsync(adopted: false, ct); break;
             case "readoption": await AssertReplacementRefusesOldCustodyAsync(adopted: true, ct); break;
-            default: throw new ArgumentOutOfRangeException(nameof(transition), transition, null);
+            default: await AssertNativeReceiptAsync(transition, ct); break;
         }
     }
 
@@ -175,99 +211,308 @@ public class ClaudeDialogInputGuardTests
         clear.InputRevision.ShouldBe(observed.Dialog.InputRevision + 1);
     }
 
-    private static async Task AssertArmEnterAsync(string transition, CancellationToken ct)
+    private static async Task AssertEnterFloorAsync(CancellationToken ct)
     {
         await using var f = new Fixture();
         var tailer = new Tailer(f.Id);
         f.Session.AttachTailerForTest(tailer);
-        var (fence, body) = await CreateArmAsync(f, ct);
-        (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-        tailer.AppendPrompt("<command-name>/remote-control</command-name>");
-        f.Session.RenderDialogScreenForTest(ArmDraft);
-        var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
-        if (transition == "enter-floor-unready")
+        var (_, enter) = await PrepareEnterAsync(f, ct);
+        foreach (var status in new[] { "Behind", "Unknown" })
         {
-            tailer.SetReadiness("Behind");
+            tailer.SetReadiness(status);
             (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome
                 .ShouldBe(ConditionalInputOutcomes.ObservationUnknown, "Enter needs a current bound floor");
             f.Child.Inputs.ShouldBe([RemoteControl]);
             (await f.Runtime.GetSnapshotAsync(f.Id, ct)).Dialog!.InputRevision.ShouldBe(enter.ExpectedInputRevision!.Value);
-            tailer.SetReadiness("Ready");
         }
-        var snapshotsBeforeEnter = tailer.SnapshotCount;
-        var sequenceReadsBeforeEnter = tailer.SequenceReads;
+        tailer.SetReadiness("Ready");
         (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-        if (transition == "enter-uses-sequence-metadata")
-        {
-            tailer.SnapshotCount.ShouldBe(snapshotsBeforeEnter, "Enter must reach the backend without a full transcript read");
-            tailer.SequenceReads.ShouldBe(sequenceReadsBeforeEnter + 1, "the common handoff must read the tailer sequence");
-        }
-        f.Session.RenderDialogScreenForTest(Clear);
-        tailer.AppendPrompt(RemoteControl, transition == "later-page-receipt" ? TranscriptPage.MaxRows : 1);
-        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
-        f.Clock.Now += TimeSpan.FromMilliseconds(500);
-        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
-        tailer.AppendPrompt("<command-name>/remote-control</command-name>");
-        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("composer-settling");
-        f.Clock.Now += TimeSpan.FromMilliseconds(500);
-        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
         f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
-        if (transition == "enter-floor-unready")
-        {
-            tailer.ReplaceReadinessBinding();
-            tailer.AppendPrompt("<command-name>/remote-control</command-name>");
-            (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
-        }
     }
 
-    private static async Task AssertOversizedRowBeforeReceiptAsync(CancellationToken ct)
+    private static async Task AssertBoundedEnterAsync(CancellationToken ct)
     {
-        const string wrapper = "<command-name>/remote-control</command-name>";
         await using var f = new Fixture();
-        var path = f.WriteTranscript(TranscriptLine("before-enter", wrapper));
-        var tailer = new TranscriptTailer(f.Id, Path.GetDirectoryName(path)!, new SessionRunnerEventHub(),
-            NullLogger.Instance, knownTranscriptPath: path);
+        var tailer = new Tailer(f.Id);
         f.Session.AttachTailerForTest(tailer);
-        tailer.Start();
-        await AwaitReadyAsync(1);
+        var (_, enter) = await PrepareEnterAsync(f, ct);
+        var snapshots = tailer.SnapshotCount;
+        var pages = tailer.PageReads;
+        var sequenceReads = tailer.SequenceReads;
+        var nativeReads = tailer.NativeReads;
+        (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        tailer.SnapshotCount.ShouldBe(snapshots, "Enter must reach the backend without a full transcript read");
+        tailer.PageReads.ShouldBe(pages, "Enter must not read transcript pages");
+        tailer.NativeReads.ShouldBe(nativeReads + 1, "Enter pins one bound receipt floor");
+        tailer.SequenceReads.ShouldBe(sequenceReads + 1, "the common handoff must read the tailer sequence");
+        f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
+    }
+
+    private static async Task<(RunnerConditionalInputFenceRequest Fence, RunnerConditionalInputRequest Enter)>
+        PrepareEnterAsync(Fixture f, CancellationToken ct)
+    {
         var (fence, body) = await CreateArmAsync(f, ct);
         (await f.Runtime.SendConditionalInputAsync(f.Id, body, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
         f.Session.RenderDialogScreenForTest(ArmDraft);
         var enter = (await f.RequestAsync("\r")) with { AutomaticArm = body.AutomaticArm };
-        (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-        f.Session.RenderDialogScreenForTest(Clear);
+        return (fence, enter);
+    }
 
-        // The old wrapper at the Enter floor has no authority.
-        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
-        await File.AppendAllTextAsync(path,
-            TranscriptLine("oversized-unrelated", new string('x', TranscriptPage.MaxBytes + 1))
-            + TranscriptLine("after-enter", wrapper), ct);
-        await AwaitReadyAsync(3);
+    private static async Task AssertNativeReceiptAsync(string transition, CancellationToken ct)
+    {
+        await using var f = new Fixture();
+        var commandId = Guid.NewGuid().ToString();
+        var stdoutId = Guid.NewGuid().ToString();
+        var command = NativeCommand(commandId);
+        var stdout = NativeStdout(stdoutId, commandId);
+        var pair = command + stdout;
 
-        var wirePage = tailer.SnapshotPage(1, default);
-        wirePage.PageRefusal.ShouldBe(TranscriptPage.TooLarge);
-        wirePage.Entries.ShouldBeEmpty();
-        tailer.SnapshotAfter(2).Entries.Single().Uuid.ShouldBe("after-enter");
-
-        var first = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
-        f.Clock.Now += TimeSpan.FromMilliseconds(500);
-        var second = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
-        first.Reason.ShouldBe("composer-settling", $"the native receipt must be found despite wire refusal on both polls ({first.Reason}, {second.Reason})");
-        second.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
-        f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
-
-        async Task AwaitReadyAsync(long sequence)
+        // This normalized row identifies the public wire floor. Native rows do not advance it.
+        var before = UserTranscriptLine(Guid.NewGuid().ToString(), "earlier prompt");
+        before += transition switch
         {
-            while (true)
+            "enter-receipt" or "prefloor-pair" or "replayed-prefloor-pair" or "reused-stdout-uuid" => pair,
+            "pair-crosses-floor" => command,
+            _ => "",
+        };
+        var path = f.WriteTranscript(before);
+        var tailer = OpenTailer(f.Id, path);
+        f.Session.AttachTailerForTest(tailer);
+        var ready = await AwaitIngestionAsync(tailer, path, "Ready", ct);
+        var wireFloor = tailer.LastSequence;
+        wireFloor.ShouldBe(1);
+
+        var (fence, enter) = await PrepareEnterAsync(f, ct);
+        (await f.Runtime.SendConditionalInputAsync(f.Id, enter, ct)).Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+        if (transition == "other-transcript-binding")
+        {
+            var otherPath = f.WriteTranscript(UserTranscriptLine(Guid.NewGuid().ToString(), "another conversation"),
+                "other-conversation.jsonl");
+            await using var other = OpenTailer(f.Id, otherPath);
+            await AwaitIngestionAsync(other, otherPath, "Ready", ct);
+            f.Session.AttachTailerForTest(other);
+            try
             {
-                var metadata = tailer.SnapshotPage(long.MaxValue, default);
-                if (metadata.LastSequence == sequence && metadata.Readiness?.Status == "Ready") return;
-                await Task.Delay(20, ct);
+                await File.AppendAllTextAsync(otherPath, pair, ct);
+                var otherReady = await AwaitIngestionAsync(other, otherPath, "Ready", ct);
+                otherReady.BindingId.ShouldNotBe(ready.BindingId);
+                await AssertHeldAcrossEmptyFramesAsync(f, fence, "input-history-unknown", ct);
             }
+            finally
+            {
+                f.Session.AttachTailerForTest(tailer);
+            }
+            return;
         }
 
-        static string TranscriptLine(string uuid, string text) =>
-            "{\"type\":\"user\",\"uuid\":\"" + uuid + "\",\"message\":{\"role\":\"user\",\"content\":\"" + text + "\"}}\n";
+        if (transition == "enter-receipt")
+            await AssertHeldAcrossEmptyFramesAsync(f, fence, "arm-consumption-unproven", ct);
+
+        var rows = transition switch
+        {
+            "enter-receipt" => NativePair(),
+            "later-page-receipt" => string.Concat(Enumerable.Range(0, TranscriptPage.MaxRows)
+                .Select(_ => UserTranscriptLine(Guid.NewGuid().ToString(), "unrelated"))) + pair,
+            "oversized-row-before-receipt" => OversizedRow()
+                + UserTranscriptLine(Guid.NewGuid().ToString(), CommandTag + " is the tag I want to discuss."),
+            "oversized-row-native-pair" => OversizedRow() + pair,
+            "receiptless-enter" or "prefloor-pair" => "",
+            "command-only" => command,
+            "stdout-only" => stdout,
+            "missing-parent" => command + NativeStdout(stdoutId, null),
+            "wrong-parent" => command + NativeStdout(stdoutId, Guid.NewGuid().ToString()),
+            "invalid-uuid" => command + NativeStdout("invalid", commandId),
+            "identical-uuids" => command + NativeStdout(commandId, commandId),
+            "wrong-command-run" => command + NativeStdout(stdoutId, commandId, command: "other"),
+            "missing-command-run" => command + ChangeNativeRow(stdout, row => row.Remove("commandRun")),
+            "wrong-subtype" => command + ChangeNativeRow(stdout, row => row["subtype"] = "other"),
+            "contradictory-command-name" => ChangeNativeRow(command, row =>
+                row["commandRun"] = new JsonObject { ["command"] = "other", ["args"] = "" }) + stdout,
+            "nonempty-command-args" => ChangeNativeRow(command, row => row["content"] =
+                CommandWrapper.Replace("<command-args></command-args>", "<command-args>extra</command-args>",
+                    StringComparison.Ordinal)) + stdout,
+            "nonempty-stdout-args" => command + ChangeNativeRow(stdout, row => row["commandRun"]!["args"] = "extra"),
+            "incomplete-command-wrapper" => ChangeNativeRow(command, row => row["content"] = CommandTag) + stdout,
+            "incomplete-stdout-wrapper" => command + ChangeNativeRow(stdout, row => row["content"] = "<local-command-stdout>"),
+            "ambiguous-type" => command + stdout.Replace("\"type\":\"system\"", "\"type\":\"user\",\"type\":\"system\"", StringComparison.Ordinal),
+            "reversed-pair" => stdout + command,
+            "pair-crosses-floor" => stdout,
+            "replayed-prefloor-pair" => pair,
+            "reused-stdout-uuid" => PairWithReusedStdout(stdoutId),
+            "legacy-user-wrapper" => UserTranscriptLine(Guid.NewGuid().ToString(), "local command caveat",
+                    version: "2.1.228", isMeta: true)
+                + UserTranscriptLine(commandId, CommandWrapper, version: "2.1.228")
+                + UserTranscriptLine(stdoutId, StdoutWrapper, version: "2.1.228", parent: commandId),
+            "older-native-version" => NativePair("2.1.280"),
+            "unknown-native-version" => NativePair("2.1.999"),
+            "missing-native-version" => NativePair(null),
+            "mixed-native-versions" => command + NativeStdout(stdoutId, commandId, version: "2.1.280"),
+            "partial-suffix" => pair + "{\"type\":",
+            "malformed-suffix" => pair + "{bad json}\n",
+            "command-candidate-overflow" => string.Concat(Enumerable.Range(0, 65)
+                .Select(_ => NativeCommand(Guid.NewGuid().ToString()))) + pair,
+            "receipt-identity-overflow" => string.Concat(Enumerable.Range(0, 129).Select(_ => NativePair())) + pair,
+            _ => throw new ArgumentOutOfRangeException(nameof(transition), transition, null),
+        };
+        if (rows.Length > 0)
+            await File.AppendAllTextAsync(path, rows, ct);
+        var status = transition is "partial-suffix" or "malformed-suffix" ? "Unknown" : "Ready";
+        var after = await AwaitIngestionAsync(tailer, path, status, ct);
+        after.BindingId.ShouldBe(ready.BindingId);
+
+        if (transition == "later-page-receipt")
+            tailer.SnapshotPage(wireFloor, default).Entries.Count.ShouldBe(TranscriptPage.MaxRows);
+        if (transition is "oversized-row-before-receipt" or "oversized-row-native-pair")
+        {
+            var wirePage = tailer.SnapshotPage(wireFloor, default);
+            wirePage.PageRefusal.ShouldBe(TranscriptPage.TooLarge);
+            wirePage.Entries.ShouldBeEmpty();
+            var expectedSequence = wireFloor + (transition == "oversized-row-before-receipt" ? 2 : 1);
+            tailer.LastSequence.ShouldBe(expectedSequence);
+        }
+
+        switch (transition)
+        {
+            case "enter-receipt":
+            case "later-page-receipt":
+            case "oversized-row-native-pair":
+                // A receipt paired during ingestion still needs output after Enter.
+                if (transition != "enter-receipt")
+                    (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("arm-consumption-unproven");
+                await AssertClearAfterFreshFramesAsync(f, fence, ct);
+                break;
+            case "oversized-row-before-receipt":
+                await AssertHeldAcrossEmptyFramesAsync(f, fence, "arm-consumption-unproven", ct);
+                await File.AppendAllTextAsync(path, pair, ct);
+                await AwaitIngestionAsync(tailer, path, "Ready", ct);
+                await AssertClearAfterFreshFramesAsync(f, fence, ct);
+                break;
+            case "partial-suffix":
+                after.Reason.ShouldBe("partial_record");
+                await AssertHeldAcrossEmptyFramesAsync(f, fence, "arm-consumption-unproven", ct);
+                await File.AppendAllTextAsync(path, "\"unrelated\"}\n", ct);
+                await AwaitIngestionAsync(tailer, path, "Ready", ct);
+                await AssertClearAfterFreshFramesAsync(f, fence, ct);
+                break;
+            default:
+                if (transition == "malformed-suffix") after.Reason.ShouldBe("parse_failed");
+                await AssertHeldAcrossEmptyFramesAsync(f, fence, "arm-consumption-unproven", ct);
+                break;
+        }
+        f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
+    }
+
+    private static async Task AssertHeldAcrossEmptyFramesAsync(Fixture f, RunnerConditionalInputFenceRequest fence,
+        string reason, CancellationToken ct)
+    {
+        f.Session.RenderDialogScreenForTest(Clear);
+        var first = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        f.Clock.Now += TimeSpan.FromMilliseconds(500);
+        f.Session.RenderDialogScreenForTest(Clear);
+        var second = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        second.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held,
+            "the decision at 500 ms requires attributable arm consumption");
+        second.Reason.ShouldBe(reason);
+        first.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        first.Reason.ShouldBe(reason);
+        f.Clock.Now += TimeSpan.FromMilliseconds(501);
+        f.Session.RenderDialogScreenForTest(Clear);
+        var later = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        later.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        later.Reason.ShouldBe(reason);
+        later.FenceInputRevision.ShouldBeNull();
+        f.Child.Inputs.ShouldBe([RemoteControl, "\r"]);
+    }
+
+    private static async Task AssertClearAfterFreshFramesAsync(Fixture f, RunnerConditionalInputFenceRequest fence,
+        CancellationToken ct)
+    {
+        f.Session.RenderDialogScreenForTest(Clear);
+        var first = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        first.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Held);
+        first.Reason.ShouldBe("composer-settling", "the linked native pair must qualify before a new settle interval");
+        f.Clock.Now += TimeSpan.FromMilliseconds(499);
+        (await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct)).Reason.ShouldBe("composer-settling");
+        f.Clock.Now += TimeSpan.FromMilliseconds(1);
+        f.Session.RenderDialogScreenForTest(Clear);
+        var second = await f.Runtime.FenceConditionalInputAsync(f.Id, fence, ct);
+        second.Outcome.ShouldBe(ConditionalInputFenceOutcomes.Clear);
+        second.FenceInputRevision!.Value.ShouldBeGreaterThan(fence.ClaimInputRevision);
+    }
+
+    private static TranscriptTailer OpenTailer(Guid sessionId, string path)
+    {
+        var tailer = new TranscriptTailer(sessionId, Path.GetDirectoryName(path)!, new SessionRunnerEventHub(),
+            NullLogger.Instance, knownTranscriptPath: path);
+        tailer.Start();
+        return tailer;
+    }
+
+    private static async Task<RunnerTranscriptReadiness> AwaitIngestionAsync(TranscriptTailer tailer, string path,
+        string status, CancellationToken ct)
+    {
+        var length = new FileInfo(path).Length;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var readiness = tailer.ObserveNativeArmTranscript().Readiness;
+            if (readiness.Status == status && readiness.ParsedThrough == length && readiness.ObservedLength == length)
+                return readiness;
+            await Task.Delay(20, ct);
+        }
+    }
+
+    private static string OversizedRow() =>
+        UserTranscriptLine(Guid.NewGuid().ToString(), new string('x', TranscriptPage.MaxBytes + 1));
+
+    private static string UserTranscriptLine(string uuid, string text, string? version = null,
+        string? parent = null, bool isMeta = false) =>
+        JsonSerializer.Serialize(new
+        {
+            type = "user", uuid, version, parentUuid = parent, isMeta,
+            message = new { role = "user", content = text },
+        }) + "\n";
+
+    private static string NativePair(string? version = NativeVersion)
+    {
+        var commandId = Guid.NewGuid().ToString();
+        return NativeCommand(commandId, version) + NativeStdout(Guid.NewGuid().ToString(), commandId, version);
+    }
+
+    private static string PairWithReusedStdout(string stdoutId)
+    {
+        var commandId = Guid.NewGuid().ToString();
+        return NativeCommand(commandId) + NativeStdout(stdoutId, commandId);
+    }
+
+    private static string ChangeNativeRow(string json, Action<JsonObject> change)
+    {
+        var row = JsonNode.Parse(json)!.AsObject();
+        change(row);
+        return row.ToJsonString() + "\n";
+    }
+
+    private static string NativeCommand(string uuid, string? version = NativeVersion) =>
+        NativeRow(uuid, CommandWrapper, version).ToJsonString() + "\n";
+
+    private static string NativeStdout(string uuid, string? parent, string? version = NativeVersion,
+        string command = "remote-control")
+    {
+        var row = NativeRow(uuid, StdoutWrapper, version);
+        if (parent is not null) row["parentUuid"] = parent;
+        row["commandRun"] = new JsonObject { ["command"] = command, ["args"] = "" };
+        return row.ToJsonString() + "\n";
+    }
+
+    private static JsonObject NativeRow(string uuid, string content, string? version)
+    {
+        var row = new JsonObject
+        {
+            ["type"] = "system", ["subtype"] = "local_command", ["uuid"] = uuid,
+            ["level"] = "info", ["isMeta"] = false, ["content"] = content,
+        };
+        if (version is not null) row["version"] = version;
+        return row;
     }
 
     private static async Task AssertReplacementRefusesOldCustodyAsync(bool adopted, CancellationToken ct)
@@ -650,10 +895,10 @@ public class ClaudeDialogInputGuardTests
         }
         public async Task<RunnerConditionalInputResult> SendAsync(string input) =>
             await Runtime.SendConditionalInputAsync(Id, await RequestAsync(input), CancellationToken.None);
-        public string WriteTranscript(string content)
+        public string WriteTranscript(string content, string name = "transcript.jsonl")
         {
             Directory.CreateDirectory(_root);
-            var path = Path.Combine(_root, "transcript.jsonl");
+            var path = Path.Combine(_root, name);
             File.WriteAllText(path, content);
             return path;
         }
@@ -688,22 +933,13 @@ public class ClaudeDialogInputGuardTests
             _snapshot = _snapshot with { Entries = [CreatePrompt(1, text)], LastSequence = 1 };
         public void SetReadiness(string status) =>
             _snapshot = _snapshot with { Readiness = _snapshot.Readiness! with { Status = status } };
-        public void ReplaceReadinessBinding() =>
-            _snapshot = _snapshot with { Readiness = _snapshot.Readiness! with { BindingId = Guid.NewGuid().ToString("N") } };
-        public void AppendPrompt(string text, int count = 1)
-        {
-            var sequence = _snapshot.LastSequence + 1;
-            _snapshot = _snapshot with
-            {
-                Entries = [.. _snapshot.Entries, .. Enumerable.Range(0, count).Select(offset => CreatePrompt(sequence + offset, text))],
-                LastSequence = _snapshot.LastSequence + count
-            };
-        }
         private RunnerTranscriptEvent CreatePrompt(long sequence, string text) =>
             new(id, sequence, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("N"), null, DateTimeOffset.UtcNow,
                 "user", text, null, null, null, null, null);
         public int SnapshotCount { get; private set; }
         public int SequenceReads { get; private set; }
+        public int PageReads { get; private set; }
+        public int NativeReads { get; private set; }
         public long LastSequence
         {
             get
@@ -714,17 +950,19 @@ public class ClaudeDialogInputGuardTests
         }
         public NativeArmTranscriptObservation ObserveNativeArmTranscript()
         {
-            var receipt = _snapshot.Entries.LastOrDefault(entry => !string.IsNullOrEmpty(entry.Uuid)
-                && TranscriptKinds.TryReadLocalCommandName(entry.Kind, entry.Text) == RemoteControl);
-            return new(id, _snapshot.LastSequence, receipt?.Sequence, _snapshot.Readiness!);
+            NativeReads++;
+            return new(id, _snapshot.LastSequence, null, _snapshot.Readiness!);
         }
         public RunnerTranscriptDto Snapshot()
         {
             SnapshotCount++;
             return _snapshot;
         }
-        public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format) =>
-            TranscriptEntries.Page(_snapshot, _snapshot.Entries, since, format);
+        public RunnerTranscriptDto SnapshotPage(long since, TranscriptPageFormat format)
+        {
+            PageReads++;
+            return TranscriptEntries.Page(_snapshot, _snapshot.Entries, since, format);
+        }
         public void Start() { }
         public void NotifyChildExited() { }
         public void NotifyClaimRevoked(string path, Guid newOwner) { }
