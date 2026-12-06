@@ -470,7 +470,7 @@ namespace Antiphon.Nightly
                 foreach (var path in _inputs.Keys.ToArray())
                 {
                     NoLink(_links, path, _force);
-                    if (File.Exists(path) && string.Equals(Sha(path), _inputs[path], StringComparison.Ordinal)) continue;
+                    if (MatchesInput(path, _inputs[path])) continue;
                     if (!_chunkInputs.TryGetValue(path, out var changedKey)) throw new NightlyRefusal("seed-source-changed");
                     _inputs.Remove(path);
                     _changed.Add(changedKey);
@@ -553,6 +553,12 @@ namespace Antiphon.Nightly
                     stream.Flush(true);
                 }
                 return output;
+            }
+
+            private static bool MatchesInput(string path, string digest)
+            {
+                try { return string.Equals(Sha(path), digest, StringComparison.Ordinal); }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { return false; }
             }
 
             private bool LegacyChunkInput(string path) => Path.GetDirectoryName(path) == _root

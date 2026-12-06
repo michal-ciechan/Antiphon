@@ -276,6 +276,7 @@ namespace Antiphon.Nightly
 
             // Launch the owed chunks not launched yet (a resume never launches one twice).
             var journalPath = Path.Combine(attemptDirectory, "incremental-launches.jsonl");
+            var ledgerPath = Path.Combine(attemptDirectory, "rc-chunk-receipts.json");
             var journalText = File.Exists(journalPath) ? File.ReadAllText(journalPath) : "";
             var executed = ChunkEvidenceResolver.JournalRows(journalText);
             var missingSeparator = journalText.Length > 0 && journalText[journalText.Length - 1] != '\n';
@@ -297,13 +298,16 @@ namespace Antiphon.Nightly
                 }
                 var resume = executed.TryGetValue(id, out var prior);
                 var row = resume ? (IDictionary)RcChunkReceipt.FromJson(prior) : null;
-                if (resume && chunk.Suite.Length > 0 && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, prior))
+                if (resume && chunk.Suite.Length > 0 && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, scope, prior))
                     resume = false;
                 if (resume && chunk.RequiresFreshInvariantExecution
                     && !RcChunkReceipt.FreshInvariant(row, run, chunk, scope, attemptDirectory).Reusable)
                     resume = false;
                 if (!resume)
                 {
+                    // A sealed ledger is published evidence for this attempt. A contradiction opens
+                    // work for a fresh attempt, before the launcher can replace its fixed TRX path.
+                    if (File.Exists(ledgerPath)) return Refuse(answer, "incremental-ledger-closed:" + id);
                     row = launch(chunk) ?? throw new NightlyRefusal("incremental-launch-no-row:" + id);
                     if (chunk.RequiresFreshInvariantExecution)
                     {
@@ -327,7 +331,7 @@ namespace Antiphon.Nightly
             answer.Reconciled = accounted.Length == roster.Count && accounted.Distinct(StringComparer.Ordinal).Count() == accounted.Length
                 && roster.All(c => accounted.Contains(c.Id, StringComparer.Ordinal));
             answer.AllGreen = answer.Reconciled && ledger.All(r => PsValue.Str(r["result"]) == "pass");
-            answer.LedgerDigest = RcChunkReceipt.Seal(Path.Combine(attemptDirectory, "rc-chunk-receipts.json"), run.ExpectedSha, run.Attempt, ledger);
+            answer.LedgerDigest = RcChunkReceipt.Seal(ledgerPath, run.ExpectedSha, run.Attempt, ledger);
             answer.Receipts.AddRange(ledger);
             answer.CoverageScope = "Incremental";
             return answer;

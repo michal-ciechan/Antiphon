@@ -616,20 +616,34 @@ public sealed class QualificationRestartTests
             }
             if (variant == "incremental-stale-row")
             {
-                var first = RcIncrementalCut.Execute(options, [roster], run, _ => Launch(0), "windows");
-                first.Launched.ShouldBe([roster.Id], first.Refusal);
+                var secondChunk = new RcPlannedChunk { Id = "scripts/final-chunk" };
+                RcPlannedChunk[] entries = [roster, secondChunk];
+                var interruptedAfterAppend = Should.Throw<InvalidOperationException>(() =>
+                    RcIncrementalCut.Execute(options, entries, run, chunk =>
+                        chunk.Id == roster.Id ? Launch(0) : throw new InvalidOperationException("before ledger seal"), "windows"));
+                interruptedAfterAppend.Message.ShouldBe("before ledger seal");
+                var ledger = Path.Combine(run, "rc-chunk-receipts.json");
+                File.Exists(ledger).ShouldBeFalse();
                 File.ReadLines(journal).Count().ShouldBe(1);
                 var oldJournal = File.ReadAllBytes(journal);
                 Launch(5);
                 File.ReadAllBytes(journal).ShouldBe(oldJournal, "the retained journal precedes the second generation");
                 var stale = Plan(run);
-                var repaired = RcIncrementalCut.Execute(options, [roster], run, _ => Launch(10), "windows");
-                repaired.Launched.ShouldBe([roster.Id], repaired.Refusal);
-                File.ReadLines(journal).Count().ShouldBe(2);
+                var repaired = RcIncrementalCut.Execute(options, entries, run, chunk => chunk.Id == roster.Id
+                    ? Launch(10) : new OrderedDictionary { ["result"] = "pass" }, "windows");
+                repaired.Launched.ShouldBe([roster.Id, secondChunk.Id], repaired.Refusal);
+                File.ReadLines(journal).Count().ShouldBe(3);
                 AssertCredit(Plan(run), "skip", "");
-                var reused = RcIncrementalCut.Execute(options, [roster], run, _ => throw new InvalidOperationException("duplicate launch"), "windows");
+                var reused = RcIncrementalCut.Execute(options, entries, run, _ => throw new InvalidOperationException("duplicate launch"), "windows");
                 reused.AllGreen.ShouldBeTrue(reused.Refusal);
                 reused.Launched.ShouldBeEmpty();
+
+                var sealedLedger = File.ReadAllBytes(ledger);
+                Launch(15);
+                var closed = RcIncrementalCut.Execute(options, entries, run,
+                    _ => throw new InvalidOperationException("launched into a sealed attempt"), "windows");
+                closed.Refusal.ShouldBe("incremental-ledger-closed:" + roster.Id);
+                File.ReadAllBytes(ledger).ShouldBe(sealedLedger);
                 return stale;
             }
 

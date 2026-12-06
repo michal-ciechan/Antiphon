@@ -72,7 +72,8 @@ namespace Antiphon.Nightly
             journal = JournalRows(journalText);
             if (planDigest != null && planDigest == expectedDigest && Text(plan, "format") == RcIncrementalCut.PlanFormat
                 && Text(plan, "candidateSha") == sourceSha)
-                incremental = Items(plan, "entries").GroupBy(row => Text(row, "chunk"), StringComparer.Ordinal)
+                incremental = Items(plan, "entries").Where(row => Text(row, "decision") == "execute")
+                    .GroupBy(row => Text(row, "chunk"), StringComparer.Ordinal)
                     .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => Text(group.Single(), "contentDigest"), StringComparer.Ordinal);
         }
 
@@ -337,7 +338,7 @@ namespace Antiphon.Nightly
         }
 
         // Re-entry uses the same launch and result identity as stopped-read journal attribution.
-        internal static bool ResumeNative(string root, NightlyRunOptions run, RcPlannedChunk chunk, JsonElement receipt)
+        internal static bool ResumeNative(string root, NightlyRunOptions run, RcPlannedChunk chunk, RcReceiptScope scope, JsonElement receipt)
         {
             var name = chunk.Id.Replace('/', '-');
             var trxName = name + ".trx";
@@ -356,6 +357,8 @@ namespace Antiphon.Nightly
                 var launched = Time(timing, "startedAt");
                 var result = Text(receipt, "result");
                 if (Text(receipt, "contentDigest") != chunk.ContentDigest || result.Length == 0
+                    || Text(receipt, "platform") != scope.Platform || Text(receipt, "architecture") != scope.Architecture
+                    || Text(receipt, "profile") != scope.Profile
                     || digest.Length > 0 && !ReceiptPath(receipt, root, trx)) return false;
                 if (marker.ValueKind != JsonValueKind.Undefined)
                 {
