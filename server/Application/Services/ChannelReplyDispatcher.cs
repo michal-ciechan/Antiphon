@@ -424,7 +424,7 @@ public sealed class ChannelReplyDispatcher
             return null;
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var terminalProof = await ChannelOutboundTerminalTranscript.CatchUpAsync(
-            scope.ServiceProvider, source.AgentSessionId, ct);
+            new ChannelOutboundTerminalTranscriptStore(db), scope.ServiceProvider, source.AgentSessionId, ct);
         var prompts = await db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == source.AgentSessionId && t.Sequence > afterPrompt
                 && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
@@ -1385,7 +1385,7 @@ public sealed class ChannelReplyDispatcher
         if (root is not { RootDeliveryId: null, CaptureJson: not null, TailClosedAt: null,
                 ReservedThroughSequence: long cursor }) return;
         var terminalProof = await ChannelOutboundTerminalTranscript.CatchUpAsync(
-            scope.ServiceProvider, root.SourceSessionId, ct);
+            new ChannelOutboundTerminalTranscriptStore(db), scope.ServiceProvider, root.SourceSessionId, ct);
         var terminalGeneration = terminalProof?.StoredSequences.Contains(root.PromptSequence) == true
             ? terminalProof.Generation : (DateTime?)null;
         var (next, late) = await QueryTurnWindowAsync(db, root.SourceSessionId, root.PromptSequence, cursor, ct);
@@ -1447,7 +1447,7 @@ public sealed class ChannelReplyDispatcher
             .Distinct().OrderBy(m => m.Prompt).ThenBy(m => m.Conversation)
             .Take(SessionRuntimeActionCoordinator.PageSize).ToListAsync(ct);
         var terminalProof = roots.Count == 0 ? null
-            : await ChannelOutboundTerminalTranscript.CatchUpAsync(scope.ServiceProvider, sessionId, ct);
+            : await ChannelOutboundTerminalTranscript.CatchUpAsync(new ChannelOutboundTerminalTranscriptStore(db), scope.ServiceProvider, sessionId, ct);
         foreach (var root in roots)
         {
             if (root.Pending != null || root.Through is not long through)
