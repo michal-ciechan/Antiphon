@@ -58,6 +58,120 @@ public sealed class ReviewPollerDebounceTests
         }
     }
 
+    [Test]
+    [Arguments(2, 1)]
+    [Arguments(1, 1)]
+    [Arguments(2, 2)]
+    public async Task Timer_registration_failure_preserves_the_latest_replacement_deadline(
+        int firstFailedAttempt, int replacementCount)
+    {
+        const int replacementSeconds = 11;
+        var clock = new DebounceClock();
+        using var poller = CreatePoller(clock);
+        var run = Guid.NewGuid();
+        var replacementWorkers = new List<Task?>();
+        var refreshed = new List<(int Event, DateTimeOffset At)>();
+        DateTimeOffset deadline = default;
+        var finalTimer = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        clock.RegisteringTimer = attempt =>
+        {
+            var replacement = attempt - firstFailedAttempt + 1;
+            if (replacement < 1 || replacement > replacementCount)
+                return;
+
+            deadline = clock.GetUtcNow().AddSeconds(replacementSeconds);
+            replacementWorkers.Add(poller.QueueRefresh(run, "new-head", replacementSeconds, fromEvent: true,
+                _ => Refresh(replacement)));
+            // Registration fails after some of the replacement's debounce has already elapsed.
+            clock.Advance(TimeSpan.FromSeconds(3));
+            clock.FailNextTimer = true;
+        };
+        clock.TimerRegistered = dueTime =>
+        {
+            if (clock.TimerAttempts == firstFailedAttempt + replacementCount)
+                finalTimer.TrySetResult(dueTime);
+        };
+
+        var worker = poller.QueueRefresh(run, "old-head", 8 * 24 * 60 * 60, fromEvent: true,
+            _ => Refresh(0)).ShouldNotBeNull();
+        if (firstFailedAttempt == 2)
+            clock.Advance(TimeSpan.FromDays(7));
+
+        await Task.WhenAny(worker, finalTimer.Task);
+        if (finalTimer.Task.IsCompletedSuccessfully)
+            (await finalTimer.Task).ShouldBe(TimeSpan.FromSeconds(8), "the replacement keeps its original deadline");
+
+        clock.Advance(TimeSpan.FromSeconds(7));
+        refreshed.ShouldBeEmpty("no event can refresh before the replacement deadline");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await worker;
+
+        refreshed.ShouldBe([(replacementCount, deadline)], "only the latest accepted event must refresh, once at its deadline");
+        replacementWorkers.Count.ShouldBe(replacementCount);
+        replacementWorkers.ShouldAllBe(task => task == null);
+        clock.TimerAttempts.ShouldBe(firstFailedAttempt + replacementCount);
+
+        Task Refresh(int @event)
+        {
+            refreshed.Add((@event, clock.GetUtcNow()));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Test]
+    public async Task Disposing_during_a_wait_cancels_the_pending_replacement()
+    {
+        var clock = new DebounceClock();
+        var poller = CreatePoller(clock);
+        var run = Guid.NewGuid();
+        var refreshed = 0;
+        var worker = poller.QueueRefresh(run, "old-head", 10, fromEvent: true, Refresh).ShouldNotBeNull();
+        poller.QueueRefresh(run, "new-head", 20, fromEvent: true, Refresh).ShouldBeNull();
+
+        poller.Dispose();
+        await worker;
+        clock.Advance(TimeSpan.FromSeconds(20));
+
+        refreshed.ShouldBe(0);
+        clock.TimerAttempts.ShouldBe(1);
+
+        Task Refresh(CancellationToken _)
+        {
+            refreshed++;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Test]
+    public async Task Refresh_failure_leaves_a_newly_admitted_worker_alone()
+    {
+        var clock = new DebounceClock();
+        using var poller = CreatePoller(clock);
+        var run = Guid.NewGuid();
+        var refreshed = 0;
+        Task? replacement = null;
+        var worker = poller.QueueRefresh(run, "old-head", 10, fromEvent: true, _ =>
+        {
+            replacement = poller.QueueRefresh(run, "new-head", 20, fromEvent: true, _ =>
+            {
+                refreshed++;
+                return Task.CompletedTask;
+            });
+            throw new InvalidOperationException("Test refresh failed after admitting the replacement.");
+        }).ShouldNotBeNull();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await worker;
+        refreshed.ShouldBe(0);
+        var replacementWorker = replacement.ShouldNotBeNull();
+        clock.Advance(TimeSpan.FromSeconds(20));
+        await replacementWorker;
+
+        refreshed.ShouldBe(1);
+        clock.TimerAttempts.ShouldBe(2);
+    }
+
     private static ReviewPoller CreatePoller(TimeProvider clock) => new(
         null!, new ReviewPollingState(), Options.Create(new ReviewPollingSettings()), clock, NullLogger<ReviewPoller>.Instance);
 
@@ -66,10 +180,13 @@ public sealed class ReviewPollerDebounceTests
         public bool FailNextTimer { get; set; }
         public int TimerAttempts { get; private set; }
         public TimeSpan LastTimer { get; private set; }
+        public Action<int>? RegisteringTimer { get; set; }
+        public Action<TimeSpan>? TimerRegistered { get; set; }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             TimerAttempts++;
+            RegisteringTimer?.Invoke(TimerAttempts);
             if (FailNextTimer)
             {
                 FailNextTimer = false;
@@ -77,7 +194,9 @@ public sealed class ReviewPollerDebounceTests
             }
 
             LastTimer = dueTime;
-            return base.CreateTimer(callback, state, dueTime, period);
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            TimerRegistered?.Invoke(dueTime);
+            return timer;
         }
     }
 }
