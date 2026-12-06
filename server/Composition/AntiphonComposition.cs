@@ -1344,6 +1344,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<HerdrLabelFollowService>();
         builder.Services.AddHostedService<HerdrLabelFollowHostedService>();
         builder.Services.AddScoped<IHerdrPaneDisposalOwnership, HerdrPaneDisposalOwnership>();
+        builder.Services.AddScoped<ICostTrackingStore, CostTrackingStore>();
         builder.Services.AddScoped<CostTrackingService>();
         builder.Services.AddScoped<IFeatureStatusStore, FeatureStatusStore>();
         builder.Services.AddScoped<FeatureStatusService>();
