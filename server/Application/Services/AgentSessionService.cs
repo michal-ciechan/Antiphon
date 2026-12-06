@@ -113,7 +113,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         _eventBus = eventBus;
         _messageQueue = messageQueue;
         _channelInboundWake = channelInboundWake;
-        _herdr = herdrLane ?? HerdrLane.ForContext(db);
+        _herdr = herdrLane ?? HerdrLane.ForContext(new HerdrLaneStore(db));
         _scopeFactory = scopeFactory;
         _settings = settings.Value;
         _verification = supervision.Value.DeliveryVerification;

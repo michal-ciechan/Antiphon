@@ -835,7 +835,7 @@ public class AgentSessionLaunchFailureTests
                 var reconciliationDb = sweep.ServiceProvider.GetRequiredService<AppDbContext>();
                 var reconciliation = new SessionReconciliationService(
                     new SessionReconciliationStore(reconciliationDb), new EfUnitOfWork(reconciliationDb),
-                    new EfRowLocks(reconciliationDb), HerdrLane.ForContext(reconciliationDb), host.Local,
+                    new EfRowLocks(reconciliationDb), HerdrLane.ForContext(new HerdrLaneStore(reconciliationDb)), host.Local,
                     sweep.ServiceProvider.GetRequiredService<IEventBus>(), sweep.ServiceProvider.GetRequiredService<IAlertService>(),
                     new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
                     new PtyHostCensusProbe(), new PtyHostCensusAlertState(),

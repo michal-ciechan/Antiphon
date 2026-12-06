@@ -115,7 +115,7 @@ public sealed class WorktreeRetirementRaceTests
             await using var db = world.CreateDb();
             var reconciliation = new SessionReconciliationService(
                 new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
-                HerdrLane.ForContext(db), new BridgeQueueHarness.EmptyRunnerClient(),
+                HerdrLane.ForContext(new HerdrLaneStore(db)), new BridgeQueueHarness.EmptyRunnerClient(),
                 world.Provider.GetRequiredService<IEventBus>(), scope.ServiceProvider.GetRequiredService<IAlertService>(),
                 new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
                 new PtyHostCensusProbe(), new PtyHostCensusAlertState(),

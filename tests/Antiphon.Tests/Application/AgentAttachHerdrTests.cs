@@ -708,7 +708,10 @@ public class AgentAttachHerdrTests
         // The attach workspace-key resolver now lives in the lane (Herdr boundary slice 5); this
         // harness keeps resolving it, as it did when AgentControlService took the resolver itself.
         services.AddScoped<IHerdrLane>(sp => HerdrLane.Create(
-            sp.GetRequiredService<AppDbContext>(),
+            new HerdrLaneStore(sp.GetRequiredService<AppDbContext>()),
+            new HerdrSupervisionStateStore(sp.GetRequiredService<AppDbContext>()),
+            sp.GetRequiredService<IUnitOfWork>(),
+            sp.GetRequiredService<IRowLocks>(),
             sp.GetRequiredService<IOptions<SupervisionSettings>>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<AgentSessionLaunchQueue>(),

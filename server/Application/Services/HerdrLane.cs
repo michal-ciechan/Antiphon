@@ -4,7 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
@@ -13,13 +12,15 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// In-process <see cref="IHerdrLane"/>: delegates to the Herdr services and policies without
 /// changing their behaviour. Scoped, because the supervision hold, launch-option resolution and
-/// the placement row lock share the caller's <see cref="AppDbContext"/> and transaction. The
+/// the placement row lock share the caller's database context and transaction. The
 /// pending-alert clock and status corroboration are singletons injected here: a scoped service
 /// may depend on a singleton, and the clock must outlive the per-sweep reconciliation scope.
+/// CARD-1729 Phase 9: the launch-option project reads and the placement row lock go through
+/// <see cref="IHerdrLaneStore"/>, on the caller's context.
 /// </summary>
 public sealed class HerdrLane : IHerdrLane
 {
-    private readonly AppDbContext? _db;
+    private readonly IHerdrLaneStore? _store;
     private readonly HerdrSupervisionStateService? _supervision;
     private readonly HerdrPendingAlertState? _pendingAlerts;
     // The sweep itself stays in the server (Application services); the lane reaches it by port.
@@ -32,14 +33,14 @@ public sealed class HerdrLane : IHerdrLane
     private readonly IAgentKindIntegrations _kindIntegrations = AgentKindIntegrations.Default;
 
     public HerdrLane(
-        AppDbContext db,
+        IHerdrLaneStore store,
         HerdrSupervisionStateService supervision,
         HerdrPendingAlertState pendingAlerts,
         IHerdrStatusCorroboration? corroboration = null,
         HerdrLaunchContextResolver? attachContext = null,
         IAgentKindIntegrations? kindIntegrations = null)
     {
-        _db = db;
+        _store = store;
         _supervision = supervision;
         _pendingAlerts = pendingAlerts;
         _corroboration = corroboration;
@@ -47,9 +48,9 @@ public sealed class HerdrLane : IHerdrLane
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
     }
 
-    private HerdrLane(AppDbContext db, HerdrPendingAlertState pendingAlerts) : this(pendingAlerts)
+    private HerdrLane(IHerdrLaneStore store, HerdrPendingAlertState pendingAlerts) : this(pendingAlerts)
     {
-        _db = db;
+        _store = store;
     }
 
     internal HerdrLane(HerdrPendingAlertState pendingAlerts)
@@ -68,26 +69,28 @@ public sealed class HerdrLane : IHerdrLane
     public static IHerdrLane PolicyOnly { get; } = new HerdrLane();
 
     /// <summary>
-    /// A full lane over the caller's own context, for services built without DI.
+    /// A full lane over the caller's own context, for services built without DI: the lane store, the
+    /// supervision-state store, unit of work and row locks all over that one context.
     /// <paramref name="attachContext"/> is the optional attach workspace-key resolver.
     /// </summary>
     public static IHerdrLane Create(
-        AppDbContext db, IOptions<SupervisionSettings> settings, TimeProvider clock,
+        IHerdrLaneStore store, IHerdrSupervisionStateStore supervisionStore, IUnitOfWork work, IRowLocks rowLocks,
+        IOptions<SupervisionSettings> settings, TimeProvider clock,
         ILaunchOwnership launchQueue, IEventBus? eventBus = null,
         HerdrLaunchContextResolver? attachContext = null) =>
         new HerdrLane(
-            db, new HerdrSupervisionStateService(
-                new HerdrSupervisionStateStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+            store, new HerdrSupervisionStateService(
+                supervisionStore, work, rowLocks,
                 settings, clock, launchQueue, eventBus),
             new HerdrPendingAlertState(), attachContext: attachContext);
 
     /// <summary>
-    /// A lane over the caller's own context without the supervision hold, for services built
-    /// without DI. <paramref name="pendingAlerts"/> defaults to a fresh clock owned by this lane;
+    /// A lane over the caller's own context (through <paramref name="store"/>) without the supervision hold, for
+    /// services built without DI. <paramref name="pendingAlerts"/> defaults to a fresh clock owned by this lane;
     /// pass a shared one when several hand-built sweeps must see the same pending episode.
     /// </summary>
-    public static IHerdrLane ForContext(AppDbContext db, HerdrPendingAlertState? pendingAlerts = null) =>
-        new HerdrLane(db, pendingAlerts ?? new HerdrPendingAlertState());
+    public static IHerdrLane ForContext(IHerdrLaneStore store, HerdrPendingAlertState? pendingAlerts = null) =>
+        new HerdrLane(store, pendingAlerts ?? new HerdrPendingAlertState());
 
     public bool SupportsKind(AgentKind kind) => HerdrAgentKindMap.TryMap(kind, out _);
 
@@ -132,7 +135,7 @@ public sealed class HerdrLane : IHerdrLane
 
     public Task<HerdrLaunchOptions> ResolveLaunchOptionsAsync(
         AgentSession session, Agent? agent, CancellationToken cancellationToken) =>
-        new HerdrLaunchContextResolver(new HerdrLaunchContextStore(Db))
+        new HerdrLaunchContextResolver(Store)
             .ResolveAsync(session, agent, HerdrLaunchContextResolver.PaneTitleFor(agent, session), cancellationToken);
 
     public async Task<HerdrLaunchOptions> ResolveRunnerLaunchOptionsAsync(
@@ -173,7 +176,7 @@ public sealed class HerdrLane : IHerdrLane
                 ReusePaneOfSessionId: previousSessionId);
 
     public Task<Agent?> LoadForPlacementEditAsync(Guid agentId, CancellationToken cancellationToken) =>
-        HerdrPlacementLock.LoadAsync(Db, agentId, cancellationToken);
+        Store.LoadForPlacementEditAsync(agentId, cancellationToken);
 
     public async Task PreflightNamedPlacementAsync(
         ISessionRunnerClient runner, HerdrLaunchOptions? options, Guid sessionId, CancellationToken cancellationToken)
@@ -287,7 +290,7 @@ public sealed class HerdrLane : IHerdrLane
         ?? throw new InvalidOperationException(
             "This Herdr lane has no supervision state; resolve IHerdrLane from the request scope.");
 
-    private AppDbContext Db => _db
+    private IHerdrLaneStore Store => _store
         ?? throw new InvalidOperationException(
             "This Herdr lane has no database context; resolve IHerdrLane from the request scope or use HerdrLane.ForContext.");
 
