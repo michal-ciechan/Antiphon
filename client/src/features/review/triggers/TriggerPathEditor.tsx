@@ -1,25 +1,6 @@
 import { Alert, Button, Group, NativeSelect, Paper, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
 import { useState } from 'react'
-import type { TriggerPathRule } from '../../../api/reviewEngine'
-import { matchingPathEntry, pathOwners, pathPatterns } from './triggerPaths'
-
-export interface PathEntryDraft {
-  id: number
-  patterns: string
-  owners: string
-  behavior: Omit<TriggerPathRule, 'match' | 'owners'>
-}
-
-export function pathEntryDraft(rule: TriggerPathRule, id: number): PathEntryDraft {
-  const { match, owners, ...behavior } = rule
-  return { id, patterns: match?.join('\n') ?? '', owners: owners?.join(', ') ?? '', behavior }
-}
-
-export function pathEntrySettings({ patterns, owners, behavior }: PathEntryDraft): TriggerPathRule {
-  const match = pathPatterns(patterns)
-  const ownerList = pathOwners(owners)
-  return { ...behavior, ...(match.length && { match }), ...(ownerList.length && { owners: ownerList }) }
-}
+import { matchingPathEntry, pathEntryDraft, pathEntrySettings, pathOwners, type PathEntryDraft } from './triggerPaths'
 
 const inherit = { value: '', label: 'Inherit' }
 const behaviorFields = [

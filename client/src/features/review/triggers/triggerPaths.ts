@@ -2,13 +2,31 @@ import { ApiError } from '../../../api/client'
 import type { TriggerPathRule } from '../../../api/reviewEngine'
 import { triggerError } from './useTriggerPolicy'
 
-export const pathPatterns = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+const pathPatterns = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
 export const pathOwners = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+
+export interface PathEntryDraft {
+  id: number
+  patterns: string
+  owners: string
+  behavior: Omit<TriggerPathRule, 'match' | 'owners'>
+}
+
+export function pathEntryDraft(rule: TriggerPathRule, id: number): PathEntryDraft {
+  const { match, owners, ...behavior } = rule
+  return { id, patterns: match?.join('\n') ?? '', owners: owners?.join(', ') ?? '', behavior }
+}
+
+export function pathEntrySettings({ patterns, owners, behavior }: PathEntryDraft): TriggerPathRule {
+  const match = pathPatterns(patterns)
+  const ownerList = pathOwners(owners)
+  return { ...behavior, ...(match.length && { match }), ...(ownerList.length && { owners: ownerList }) }
+}
 
 // Mirror ReviewCodeOwners.ToRegex with reachable path offsets to avoid wildcard backtracking.
 function matchesPattern(pattern: string, file: string) {
   const body = pattern.replace(/^\/+|\/+$/g, '')
-  if (!body || /^[!#]|[\s\[\]\\]/.test(pattern)) return false
+  if (!body || /^[!#]|[\s[\]\\]/.test(pattern)) return false
   const anchored = pattern.startsWith('/') || pattern.replace(/\/+$/, '').includes('/')
   const tokens: string[] = body.match(/\*\*\/|\*\*|[\s\S]/g) ?? []
   if (!anchored) tokens.unshift('**/')

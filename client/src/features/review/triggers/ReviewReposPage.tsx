@@ -2,15 +2,12 @@ import { Alert, Anchor, Button, Code, Group, Loader, NumberInput, Pagination, Pa
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { reviewTriggerApi, type TriggerExplanation, type TriggerPathBehavior, type TriggerRepository, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerExplanation, type TriggerPathBehavior, type TriggerRepository, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { TriggerOverridesTable } from './TriggerOverridesTable'
 import { ReviewRunsLink } from './RunTriggerDetails'
+import { teamRuleLink, triggerRuleLink } from './triggerRuleLinks'
 import { decidingRule, isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery } from './useTriggerPolicy'
-
-export function triggerRuleLink(scope: TriggerRuleScope, key: string) {
-  return `/reviews/rules/${scope}?${new URLSearchParams({ key })}`
-}
 
 function ExplainPr({ repo }: { repo: string }) {
   const [pr, setPr] = useState<number | string>('')
@@ -157,10 +154,6 @@ function RepoDetails({ repo }: { repo: TriggerRepository }) {
       <ExplainPr repo={repo.fullName} />
     </Stack>
   )
-}
-
-export function teamRuleLink(team: string) {
-  return `/reviews/teams/${team.split('/').map(encodeURIComponent).join('/')}`
 }
 
 function LayerTeamEditor({ repo }: { repo: TriggerRepository }) {
