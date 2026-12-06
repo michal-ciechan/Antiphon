@@ -217,6 +217,8 @@ Count 21 guards, 21 distinct mapped controls, zero missing IDs and zero duplicat
 
 `ReviewCliProfileTests` retains the direct CLI metadata, parser, profile-selection, Claude/Grok and decision contract checks. The old Codex usage record equality is now an assertion of its existing fields so a new result member can be appended without software changes in TestDesign. The direct no-rate runner case makes the new basis an independent assertion. CARD-1782 names `TestLaneCategoryGuardTests` and `TestFixtureCleanupGuardTests` for source changes. `PlanCheckpointClassSelectionGuardTests` and `HistoricalCheckpointCaseSelectionTests` cover plan/reader routing. No migrations, public DTOs/routes, operation labels, remote script functions or statement budgets change.
 
+`ReviewCliProfileProcessTests.A_codex_profile_runs_its_executable_parses_the_events_and_records_the_version` also consumes the result record. Its parity assertion includes the new raw snapshot so the test keeps checking every result field through `ClaudeCliProcess`. This adjacent check runs with the named Code guards. CP-1 keeps its two original classes.
+
 ### Predecessor evidence
 
 The product source at `d7daff085f3f81b2ce6c5c164697e00d48b20db6` matches the pushed Plan SHA `1215b739da9880abd208165881a1a5c60cee3e27`. The clean, leased Linux row executed 41 results. Of those, 17 passed, 24 failed at the targeted assertions, and none skipped. The first attempt at `cddb8395ec47cd3807dd892bc79aed695db14afc` executed zero tests because the fixture addressed the ABF check as `Id`. The second test-only commit corrected it to `CheckId`. Only the second attempt supplies red evidence.

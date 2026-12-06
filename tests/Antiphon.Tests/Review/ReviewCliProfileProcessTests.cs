@@ -49,7 +49,10 @@ public sealed class ReviewCliProfileProcessTests
             var result = await cli.RunAsync(request, CancellationToken.None);
             var again = await cli.RunAsync(request with { CaptureEventLineAsync = null }, CancellationToken.None);
 
-            result.ShouldBe(new ClaudeCliResult("pong", "gpt-5.6-mini", 120, 4, 0m, "codex", "0.172.0"));
+            result.ShouldBe(new ClaudeCliResult("pong", "gpt-5.6-mini", 120, 4, 0m, "codex", "0.172.0")
+            {
+                CodexUsage = new CodexCliUsage(120, 100, 4),
+            });
             again.CliVersion.ShouldBe("0.172.0");
             lines.ShouldBe(Events.ReplaceLineEndings("\n").Split('\n'));
             File.ReadAllLines(Path.Combine(directory, "calls.txt")).Count(l => l.Trim() == "version").ShouldBe(1,
