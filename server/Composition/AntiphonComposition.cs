@@ -1256,6 +1256,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ChannelOutboundFailureRecorder>();
         builder.Services.AddHostedService<ChannelOutboundHostedService>();
         builder.Services.AddSingleton<IChannelOutboundFileStore, Antiphon.Server.Infrastructure.Files.ChannelOutboundFileStore>();
+        builder.Services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
         builder.Services.AddSingleton<ChannelReplyDispatcher>();
     }
 

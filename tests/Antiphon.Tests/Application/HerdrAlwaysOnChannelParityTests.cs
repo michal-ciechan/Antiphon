@@ -931,6 +931,7 @@ public partial class HerdrAlwaysOnChannelParityTests
 
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
+        services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
         services.AddSingleton<ChannelReplyDispatcher>();
         services.AddSingleton<IOptions<ChannelOutboundSettings>>(Options.Create(new ChannelOutboundSettings
         {
