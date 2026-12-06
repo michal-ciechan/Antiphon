@@ -776,6 +776,30 @@ Getting a first cut of many features working is worth more right now than polish
 later."
 
 ---
+
+## 2026-12-06 - Land shared branches quickly; the rc run finds the failures
+
+**Context:** The agent was landing `card-1729-p9` (88 commits from another agent's Phase 9 batches) on master. Its first
+full impact check took over an hour and found real failures, which it fixed. By then master and the branch had both
+moved, so it rebased and started a second impact check of the changed parts.
+
+**What the agent did:** It ran the wide impact selection before every landing attempt and planned to push only once
+every failure was explained.
+
+**What the owner preferred:** "Make it land quicker, and then let main rc run find issues." Land with fetch, rebase,
+build and push; the main rc run on master reports what broke.
+
+**Principle (the agent's reading):** A pre-land check that takes longer than the branch stays still never ends, and it
+duplicates what the rc run already does on master. The rc run is the safety net, so landing should be cheap and
+frequent.
+
+**Candidate guidance:** "Land shared branches fast (rebase, build, push) and fix what the rc run reports; don't hold a
+landing for a full pre-land run."
+
+The same day the owner also moved code changes from Codex (local session runner) back to Opus subagents in the
+operator's own session ("Make the code changes in local opus rather than in codex").
+
+---
 ## Where the agent's recommendation matched (for contrast)
 
 These were offered as multiple-choice questions and the owner chose the agent's recommendation. They show the
