@@ -84,6 +84,9 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
 /// <summary>
 /// What the reviewer cost: a seat is <c>api-equivalent</c> (D-20). <see cref="CliName"/> and <see cref="CliVersion"/> are the
 /// one-shot CLI profile and its executable's version (GitHub #120); null for other transports or when not known.
+/// <see cref="CostSource"/> (GitHub #152) is where <see cref="CostUsd"/> came from: <c>cli</c> (the CLI's own figure),
+/// <c>price-table</c> (<c>Review:Providers:&lt;id&gt;:Prices</c> over the recorded tokens), <c>mixed</c> (some models each way)
+/// or <c>unpriced</c> (the CLI reports no cost and no price row matched); null when not known (other transports, a cache hit).
 /// </summary>
 public sealed record ReviewAgentUsage(
     string Provider,
@@ -94,7 +97,8 @@ public sealed record ReviewAgentUsage(
     decimal CostUsd,
     string CostBasis,
     string? CliName = null,
-    string? CliVersion = null);
+    string? CliVersion = null,
+    string? CostSource = null);
 
 /// <summary>
 /// GitHub #118: what the model-call cache did for one call: <see cref="Status"/> is <c>hit</c>, <c>miss</c> or

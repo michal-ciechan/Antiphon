@@ -258,6 +258,11 @@ export interface NodeExecutionDto {
   inputTokens: number
   outputTokens: number
   costUsd: number
+  /**
+   * GitHub #152: where costUsd came from: 'cli' (the CLI's own figure), 'price-table' (Review:Providers price row over the
+   * recorded tokens), 'mixed' or 'unpriced' (no figure at all). Absent or null when not recorded.
+   */
+  costSource?: string | null
   startedAt: string | null
   completedAt: string | null
   summary: string | null

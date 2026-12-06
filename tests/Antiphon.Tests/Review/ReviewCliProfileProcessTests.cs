@@ -49,7 +49,9 @@ public sealed class ReviewCliProfileProcessTests
             var result = await cli.RunAsync(request, CancellationToken.None);
             var again = await cli.RunAsync(request with { CaptureEventLineAsync = null }, CancellationToken.None);
 
-            result.ShouldBe(new ClaudeCliResult("pong", "gpt-5.6-mini", 120, 4, 0m, "codex", "0.172.0"));
+            result.ShouldBe(new ClaudeCliResult("pong", "gpt-5.6-mini", 120, 4, 0m, "codex", "0.172.0") { Models = result.Models });
+            result.Models.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(new ClaudeCliModelUsage("gpt-5.6-mini", 20, 4, 100, 0),
+                "GitHub #152: the token split a price table prices");
             again.CliVersion.ShouldBe("0.172.0");
             lines.ShouldBe(Events.ReplaceLineEndings("\n").Split('\n'));
             File.ReadAllLines(Path.Combine(directory, "calls.txt")).Count(l => l.Trim() == "version").ShouldBe(1,

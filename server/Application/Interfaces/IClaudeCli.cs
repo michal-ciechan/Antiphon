@@ -61,7 +61,22 @@ public sealed record ClaudeCliRawOutput(int ExitCode, string Stdout, string Stde
 /// the version its executable reported (GitHub #120); both null when not known.
 /// </summary>
 public sealed record ClaudeCliResult(string Text, string Model, long InputTokens, long OutputTokens, decimal CostUsd,
-    string? CliName = null, string? CliVersion = null);
+    string? CliName = null, string? CliVersion = null)
+{
+    /// <summary>
+    /// GitHub #152: the call's tokens per model, split the way a price table prices them (<c>Review:Providers:&lt;id&gt;:Prices</c>):
+    /// Claude Code's <c>modelUsage</c> (or its <c>usage</c> when there is none), Codex's <c>turn.completed</c> usage. Null when
+    /// the CLI reported no token split (Grok).
+    /// </summary>
+    public IReadOnlyList<ClaudeCliModelUsage>? Models { get; init; }
+}
+
+/// <summary>
+/// GitHub #152: one model's share of a call. <see cref="InputTokens"/> are fresh (uncached) input tokens; cache reads and
+/// cache writes are apart. <see cref="CostUsd"/> is the CLI's own figure for the model, null when the CLI reports none (Codex).
+/// </summary>
+public sealed record ClaudeCliModelUsage(string Model, long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens,
+    decimal? CostUsd = null);
 
 public enum ClaudeCliFailureKind
 {

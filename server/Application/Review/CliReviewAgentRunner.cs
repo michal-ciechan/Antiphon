@@ -52,13 +52,17 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly IReviewArtifactStore? _artifacts;
     private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
     private readonly bool _excludePullRequestText;
+    private readonly IOptions<ReviewSettings>? _review;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
+    /// <param name="review">GitHub #152: the <c>Review:Providers</c> price tables; null (or no row) keeps the CLI's own cost figure.</param>
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
         ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
-        IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null)
+        IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null,
+        IOptions<ReviewSettings>? review = null)
     {
+        _review = review;
         _cli = cli;
         _checkout = checkout;
         _settings = settings;
@@ -189,12 +193,15 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
                 var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
                     packStart!.Value, profile, run, stopping);
+                // GitHub #152: a Review:Providers price row overrides the CLI's own figure (wrong for a gateway model the CLI does
+                // not know, absent for Codex); the usage records which one it is.
+                var cost = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, answer, options.Cli.PriceMultiplier);
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
-                    answer.OutputTokens, ClaudeCliCostBasis.Price(answer.CostUsd, options.Cli.PriceMultiplier),
-                    ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion), null);
-                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost}; {CliName} {CliVersion})",
-                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, answer.CostUsd,
-                    answer.CliName, answer.CliVersion);
+                    answer.OutputTokens, cost.CostUsd, ClaudeCliCostBasis.Resolve(options.Cli.CostBasis), answer.CliName, answer.CliVersion,
+                    cost.Source), null);
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
+                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, cost.CostUsd, cost.Source,
+                    answer.CostUsd, answer.CliName, answer.CliVersion);
             }
             finally
             {

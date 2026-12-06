@@ -163,6 +163,7 @@ public partial class AppDbContext
             e.Property(n => n.Model).HasMaxLength(200);
             e.Property(n => n.CostUsd).HasPrecision(18, 6);
             e.Property(n => n.CostBasis).HasMaxLength(32);
+            e.Property(n => n.CostSource).HasMaxLength(16);
             e.Property(n => n.CliName).HasMaxLength(64);
             e.Property(n => n.CliVersion).HasMaxLength(100);
             e.Property(n => n.CacheStatus).HasMaxLength(16);

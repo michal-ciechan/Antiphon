@@ -252,6 +252,21 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getByText('cli codex 0.172.0')).toBeTruthy()
     expect(screen.getAllByText(/^cli /)).toHaveLength(1)
   })
+
+  it('shows where each execution cost came from under its cost (GitHub #152), and nothing for rows without a source', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'table', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', costUsd: 3.15, costSource: 'price-table' }),
+      execution({ id: 'codex', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', costSource: 'unpriced' }),
+      execution({ id: 'own', nodeId: 'reviewer', kind: 'Agent', iteration: 3, itemKey: 'docs', costUsd: 0.4, costSource: 'cli' }),
+      execution({ id: 'plain', nodeId: 'reviewer', kind: 'Agent', iteration: 4, itemKey: 'correctness' }),
+    )
+
+    expect(screen.getByTestId('cost-source-table').textContent).toBe('price table')
+    expect(screen.getByTestId('cost-source-codex').textContent).toBe('unpriced')
+    expect(screen.getByTestId('cost-source-own').textContent).toBe('CLI figure')
+    expect(screen.queryByTestId('cost-source-plain')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {

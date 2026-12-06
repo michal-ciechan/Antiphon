@@ -209,8 +209,17 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
         var input = Long(usage, "input_tokens") + Long(usage, "cache_creation_input_tokens") + Long(usage, "cache_read_input_tokens");
         var output = Long(usage, "output_tokens");
         string? model = null;
+        // GitHub #152: each model's tokens split as a price table prices them (fresh input, output, cache read, cache write).
+        var split = new List<ClaudeCliModelUsage>();
         if (root["modelUsage"] is JsonObject models && models.Count > 0)
         {
+            foreach (var (name, node) in models)
+            {
+                if (node is JsonObject entry)
+                    split.Add(new(name, Long(entry, "inputTokens"), Long(entry, "outputTokens"), Long(entry, "cacheReadInputTokens"),
+                        Long(entry, "cacheCreationInputTokens"), Decimal(entry["costUSD"])));
+            }
+
             var main = models.Where(m => m.Value is JsonObject)
                 .OrderByDescending(m => Decimal(m.Value!["costUSD"]))
                 .ThenByDescending(m => Long(m.Value as JsonObject, "outputTokens"))
@@ -227,7 +236,11 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
             }
         }
 
-        return new ClaudeCliResult(text, model ?? "unknown", input, output, Decimal(root["total_cost_usd"]));
+        var cost = Decimal(root["total_cost_usd"]);
+        if (split.Count == 0 && usage is not null)
+            split.Add(new(model ?? "unknown", Long(usage, "input_tokens"), output, Long(usage, "cache_read_input_tokens"),
+                Long(usage, "cache_creation_input_tokens"), cost));
+        return new ClaudeCliResult(text, model ?? "unknown", input, output, cost) { Models = split.Count == 0 ? null : split };
     }
 
     private static JsonObject? ReadResult(string stdout)

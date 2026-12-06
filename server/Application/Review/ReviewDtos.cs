@@ -187,6 +187,12 @@ public sealed record NodeExecutionDto(
     /// equal</c>, <c>hit: served from an entry cached …</c>), as worked out when the step ran; null when none was kept.
     /// </summary>
     public string? CacheReason { get; init; }
+
+    /// <summary>
+    /// GitHub #152: where <see cref="CostUsd"/> came from: <c>cli</c>, <c>price-table</c>, <c>mixed</c> or <c>unpriced</c>; null
+    /// when not recorded.
+    /// </summary>
+    public string? CostSource { get; init; }
 }
 
 /// <summary>

@@ -1024,6 +1024,8 @@ public static class ReviewReviewSteps
         child.OutputTokens += usage.OutputTokens;
         child.CostUsd += usage.CostUsd;
         child.CostBasis = usage.CostBasis;
+        // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.
+        child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }

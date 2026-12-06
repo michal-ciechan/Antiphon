@@ -235,6 +235,13 @@ public sealed class ReviewNodeExecution
     /// <summary><c>actual</c> or <c>api-equivalent</c> (D-20).</summary>
     public string? CostBasis { get; set; }
 
+    /// <summary>
+    /// GitHub #152: where <see cref="CostUsd"/> came from: <c>cli</c> (the CLI's own figure), <c>price-table</c>
+    /// (<c>Review:Providers:&lt;id&gt;:Prices</c> over the recorded tokens), <c>mixed</c>, or <c>unpriced</c> (no figure at all).
+    /// Null when not recorded (other transports, a cache hit, older rows).
+    /// </summary>
+    public string? CostSource { get; set; }
+
     /// <summary>GitHub #120: the one-shot CLI profile that ran this execution (<c>claude-code</c>, <c>codex</c>); null otherwise.</summary>
     public string? CliName { get; set; }
 

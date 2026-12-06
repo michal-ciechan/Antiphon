@@ -47,6 +47,12 @@ public sealed record ReviewCliProfile(
     string? ReadOnlyGap = null)
 {
     public bool CanRun => ReadOnly != CliReadOnlyEnforcement.None;
+
+    /// <summary>
+    /// GitHub #152: the CLI prints its own cost figure (Claude Code's <c>total_cost_usd</c>). A profile that does not (Codex,
+    /// Grok) is priced only from <c>Review:Providers:&lt;provider&gt;:Prices</c>, else recorded as <c>unpriced</c>.
+    /// </summary>
+    public bool ReportsCost { get; init; }
 }
 
 /// <summary>
@@ -60,7 +66,7 @@ public static class ReviewCliProfiles
     public const string GrokName = "grok";
 
     public static readonly ReviewCliProfile ClaudeCode = new(ClaudeCodeName, "claude -p", "claude-cli", "claude",
-        CliOutputMode.Json, CliReadOnlyEnforcement.ToolAllowlist);
+        CliOutputMode.Json, CliReadOnlyEnforcement.ToolAllowlist) { ReportsCost = true };
 
     public static readonly ReviewCliProfile Codex = new(CodexName, "codex exec", "codex-cli", "codex",
         CliOutputMode.StreamJson, CliReadOnlyEnforcement.ReadOnlySandbox);

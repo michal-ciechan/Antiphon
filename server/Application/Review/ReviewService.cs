@@ -2603,6 +2603,7 @@ public sealed class ReviewService(
             NodeApprovalFields.Read(n))
         {
             CacheReason = CacheReason(n),
+            CostSource = n.CostSource,
         };
     }
 

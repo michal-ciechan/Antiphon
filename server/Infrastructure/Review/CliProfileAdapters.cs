@@ -118,7 +118,8 @@ internal sealed class ClaudeCodeCliAdapter : ICliProfileAdapter
 /// isolates the user's Codex configuration (<c>CODEX_HOME</c>) or the checkout's <c>AGENTS.md</c>. The output is one
 /// JSON event per line: the answer is the last <c>item.completed</c> <c>agent_message</c>, the usage is
 /// <c>turn.completed</c>'s (<c>cached_input_tokens</c> is a subset of <c>input_tokens</c>), and <c>turn.failed</c> or
-/// <c>error</c> is a failure. Codex reports no cost and no model, so the cost is 0 and the model is the requested one.
+/// <c>error</c> is a failure. Codex reports no cost and no model, so the cost is 0 and the model is the requested one;
+/// GitHub #152: the token split rides on <see cref="ClaudeCliResult.Models"/> so a <c>Review:Providers:codex-cli</c> price row can price it.
 /// </summary>
 internal sealed class CodexCliAdapter : ICliProfileAdapter
 {
@@ -181,7 +182,14 @@ internal sealed class CodexCliAdapter : ICliProfileAdapter
         if (string.IsNullOrWhiteSpace(message))
             throw new ClaudeCliException("codex exec answered with no agent message.");
         var model = string.IsNullOrWhiteSpace(request.Model) ? "unknown" : request.Model.Trim();
-        return new ClaudeCliResult(message, model, CliProfileAdapters.Long(usage, "input_tokens"), CliProfileAdapters.Long(usage, "output_tokens"), 0m);
+        // GitHub #152: the token split a price table prices. cached_input_tokens (and cache_write_input_tokens, when reported)
+        // are part of input_tokens; output_tokens already counts the reasoning tokens. Codex reports no cost of its own.
+        var input = CliProfileAdapters.Long(usage, "input_tokens");
+        var output = CliProfileAdapters.Long(usage, "output_tokens");
+        var cacheRead = CliProfileAdapters.Long(usage, "cached_input_tokens");
+        var cacheWrite = CliProfileAdapters.Long(usage, "cache_write_input_tokens");
+        var split = new ClaudeCliModelUsage(model, Math.Max(0, input - cacheRead - cacheWrite), output, cacheRead, cacheWrite);
+        return new ClaudeCliResult(message, model, input, output, 0m) { Models = [split] };
     }
 
     private static bool IsAuthenticationError(string? text) => text is not null

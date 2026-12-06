@@ -150,8 +150,9 @@ public class ReviewCliProfileTests
         adapter.Environment.ShouldBeEmpty();
 
         var parsed = adapter.Parse(0, CodexTurn.ReplaceLineEndings("\n"), "", request);
-        parsed.ShouldBe(new ClaudeCliResult("@abf 1 review-findings/1.0\n=== end", "gpt-5.6-codex", 17343, 6, 0m),
+        parsed.ShouldBe(new ClaudeCliResult("@abf 1 review-findings/1.0\n=== end", "gpt-5.6-codex", 17343, 6, 0m) { Models = parsed.Models },
             "the last agent message; cached input is a subset of input_tokens; Codex reports no cost");
+        parsed.Models.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(new ClaudeCliModelUsage("gpt-5.6-codex", 3135, 6, 14208, 0));
         adapter.Parse(0, CodexTurn.ReplaceLineEndings("\r\n"), "", request with { Model = "" }).Model.ShouldBe("unknown");
 
         var failed = Should.Throw<ClaudeCliException>(() => adapter.Parse(1,
@@ -247,7 +248,8 @@ public class ReviewCliProfileTests
         var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
 
         done.Status.ShouldBe(ReviewAgentStatus.Completed);
-        done.Usage.ShouldBe(new ReviewAgentUsage("codex-cli", "gpt-5.6-codex", ReviewTransport.OneShot, 2000, 100, 0m, "actual", "codex", "0.172.0"));
+        done.Usage.ShouldBe(new ReviewAgentUsage("codex-cli", "gpt-5.6-codex", ReviewTransport.OneShot, 2000, 100, 0m, "actual", "codex", "0.172.0",
+            ReviewModelPricing.Unpriced), "GitHub #152: Codex reports no cost and no price row is configured");
         var sent = cli.Requests.ShouldHaveSingleItem();
         sent.Profile.ShouldBe("codex");
         sent.Model.ShouldBe("gpt-5.6-codex");

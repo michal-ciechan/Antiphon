@@ -31,6 +31,19 @@ function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cache
   return `cache ${e.cacheStatus}${key}${saved}`
 }
 
+/** GitHub #152: where an execution's cost came from, as shown under its cost. */
+const COST_SOURCE_TEXT: Record<string, { label: string; title: string }> = {
+  cli: { label: 'CLI figure', title: "The CLI's own cost figure (no Review:Providers price row matched the model)" },
+  'price-table': { label: 'price table', title: 'Priced from the Review:Providers price table over the recorded tokens' },
+  mixed: { label: 'price table + CLI', title: "Some models priced from the Review:Providers price table, the rest by the CLI's own figure" },
+  unpriced: { label: 'unpriced', title: 'The CLI reports no cost and no Review:Providers price row matched: the cost is not known' },
+}
+
+function costSourceText(source: string | null | undefined): { label: string; title: string } | null {
+  if (!source) return null
+  return COST_SOURCE_TEXT[source] ?? { label: source, title: `Cost source: ${source}` }
+}
+
 /** GitHub #136: where an execution's cache details (key manifest, nearest entries, a hit's origin) are read. */
 function cacheDetailsPath(runId: string, executionId: string): string {
   return `/api/review-runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(executionId)}/cache`
@@ -56,6 +69,7 @@ function CacheReason({ e, runId }: { e: NodeExecutionDto; runId?: string }) {
 
 function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExecutionDto; runId?: string; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
   const meta = workflowStatusMeta(e.status, e.kind)
+  const costSource = costSourceText(e.costSource)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
@@ -108,6 +122,11 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
       </Table.Td>
       <Table.Td ta="right">
         <CostText usd={e.costUsd} split={e.transport === 'Http' ? { actual: e.costUsd, estimate: 0 } : { actual: 0, estimate: e.costUsd }} />
+        {costSource && (
+          <Text size="xs" ff="monospace" c="dimmed" title={costSource.title} data-testid={`cost-source-${e.id}`}>
+            {costSource.label}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td ta="right">
         <Text size="xs" c="dimmed">

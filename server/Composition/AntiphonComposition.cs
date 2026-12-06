@@ -133,6 +133,8 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewSourceSettingsValidator>();
         // GitHub #116: a negative Review:RunsList:FailedActiveDays refuses to start.
         builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewRunsListSettingsValidator>();
+        // GitHub #152: a negative Review:Providers:<id>:Prices rate refuses to start.
+        builder.Services.AddSingleton<IValidateOptions<ReviewSettings>, ReviewProviderPriceSettingsValidator>();
         // Sign-in (Review:Auth): a session cookie, read on every request. It only matters with Mode GitHub;
         // with Mode None nothing issues the cookie and ReviewSignInGateMiddleware lets everything through.
         builder.Services.AddAuthentication(ReviewViewer.AuthScheme)

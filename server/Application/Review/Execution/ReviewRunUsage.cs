@@ -115,6 +115,12 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public IReadOnlyList<ReviewReviewerUsage> Reviewers { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #152: how many model calls took their cost from each source (<c>cli</c>, <c>price-table</c>, <c>mixed</c>,
+    /// <c>unpriced</c>); executions that recorded none are left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> CostSources { get; init; } = new Dictionary<string, int>(StringComparer.Ordinal);
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -137,7 +143,31 @@ internal sealed record ReviewRunUsage(
             Escalations = EscalationsOf(run),
             EscalationCostUsd = EscalationCostOf(run),
             Reviewers = ReviewersOf(run),
+            CostSources = used.Where(n => n.CacheStatus != CacheHit && n.CostSource is not null)
+                .GroupBy(n => n.CostSource!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
         };
+    }
+
+    private static readonly IReadOnlyList<(string Source, string Label)> CostSourceLabels =
+    [
+        (ReviewModelPricing.PriceTable, "price table"),
+        (ReviewModelPricing.Mixed, "mixed"),
+        (ReviewModelPricing.Cli, "CLI"),
+        (ReviewModelPricing.Unpriced, "unpriced"),
+    ];
+
+    /// <summary>
+    /// GitHub #152: <c>2 price table, 1 CLI, 1 unpriced</c>, or null when every recorded source is the CLI's own figure (the
+    /// default, so a run with no price table keeps today's footer).
+    /// </summary>
+    internal string? CostSourceText()
+    {
+        if (CostSources.Keys.All(source => source == ReviewModelPricing.Cli))
+            return null;
+        var known = CostSourceLabels.Where(l => CostSources.ContainsKey(l.Source)).Select(l => $"{Count(CostSources[l.Source])} {l.Label}");
+        var other = CostSources.Keys.Where(k => CostSourceLabels.All(l => l.Source != k)).Order(StringComparer.Ordinal)
+            .Select(k => $"{Count(CostSources[k])} {ReviewSummaryRenderer.Literal(k)}");
+        return string.Join(", ", known.Concat(other));
     }
 
     /// <summary>GitHub #143: the latest stored <see cref="ReviewerModel"/> per reviewer group, with the model its usage recorded.</summary>
@@ -257,6 +287,9 @@ internal sealed record ReviewRunUsage(
             .Append(Money(Run.Actual, display)).Append(" actual · ")
             .Append(Money(Run.Estimated, display)).Append(" estimated · ")
             .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models));
+        // GitHub #152: where the figures came from, once any call was priced from the price table or could not be priced.
+        if (CostSourceText() is { } sources)
+            text.Append(" · priced: ").Append(sources);
         if (Escalations.Count > 0)
         {
             text.Append(" · ").Append(EscalationCount(Escalations.Count));

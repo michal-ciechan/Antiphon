@@ -902,6 +902,27 @@ provider under `Review:Decisions:Providers` and `Review:Completions:Providers`, 
 `Review:Agents:Cli` for the reviewers. Each step's calls show their basis in the node panel. Rows
 recorded before this change keep the basis they were stored with.
 
+**A price table for one-shot reviewers (GitHub #152).** The CLI's own figure can be wrong: Claude Code
+prices a model it does not know (a gateway id passed with `--model`) at its default rate, and Codex
+reports no cost at all. A price row under `Review:Providers:<provider>:Prices:<model>` prices a
+reviewer from its recorded tokens instead, in USD per million tokens. `<provider>` is the usage's
+provider (`claude-cli` for Claude Code, `codex-cli` for Codex). The model is matched as the call
+recorded it, then as it was requested (main model only), then a `*` row. A cache rate left unset is
+priced at `Input`. `PriceMultiplier` does not scale the table. A negative rate refuses to start.
+
+```json
+"Review": { "Providers": { "claude-cli": { "Prices": {
+  "gateway-strong": { "Input": 3, "Output": 15, "CacheRead": 0.3, "CacheWrite": 3.75 } } },
+  "codex-cli": { "Prices": { "*": { "Input": 1.25, "Output": 10, "CacheRead": 0.125 } } } } }
+```
+
+Each reviewer execution records where its cost came from: `cli` (the CLI's figure), `price-table`,
+`mixed` (some models each way) or `unpriced` (Codex with no row: the recorded $0 is not a real
+figure). The node panel shows it under the cost. Once any call is not `cli`, the ShowCost footer adds
+`priced: 2 price table, 1 unpriced`. With no row configured, costs are recorded exactly as before.
+The price table covers the one-shot reviewers only; the `claude-cli` decision and completion
+dialects still use the CLI's figure and `PriceMultiplier`.
+
 ### 5.3 Jev
 
 Jev ("Jev System One", from TypeSafe) is a typed-decision model. You send it a state and a list of

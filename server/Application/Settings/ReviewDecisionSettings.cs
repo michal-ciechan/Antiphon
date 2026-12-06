@@ -509,6 +509,13 @@ public sealed class ReviewSettings
 
     /// <summary>GitHub #116: the runs list (<c>Review:RunsList</c>): which runs count as active.</summary>
     public ReviewRunsListSettings RunsList { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #152: per-provider price tables (<c>Review:Providers:&lt;id&gt;:Prices:&lt;model&gt;</c>), keyed by the usage's
+    /// provider (<c>claude-cli</c>, <c>codex-cli</c>). A configured row prices a one-shot reviewer from its recorded tokens and
+    /// overrides the CLI's own figure; with none the CLI's figure is kept, as before.
+    /// </summary>
+    public Dictionary<string, ReviewProviderPriceSettings> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>GitHub #116: the runs list's settings, section <c>Review:RunsList</c>.</summary>
