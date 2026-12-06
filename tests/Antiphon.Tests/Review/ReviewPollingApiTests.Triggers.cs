@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Antiphon.Server.Application.Core;
@@ -8,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Confluent.Kafka;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -157,6 +160,150 @@ public partial class ReviewPollingApiTests
     [Test]
     public Task Shorter_debounce_replaces_an_armed_week_slice_and_refreshes_once() =>
         VerifyDebouncedTriggerRefreshAsync(334, firstDelay: 8 * 24 * 60 * 60, replacementAfter: 1, replacementDelay: 11);
+
+    [Test]
+    [Arguments(336, true, false)]
+    [Arguments(337, false, false)]
+    [Arguments(338, true, true)]
+    public Task Polling_an_overdue_head_during_another_debounce_refreshes_each_required_round_once(
+        int number, bool firing, bool sameHead) =>
+        WithDebouncedRunAsync(number, async (client, id, poller, actions, _, clock, pr, ct) =>
+        {
+            var firstHead = new string('d', 40);
+            pr.Push(firstHead, FixFiles, FixDiff);
+            var captured = await factory.Host.GetPullRequestAsync(
+                new CodeHostTarget(ReviewCodeHostSettings.DefaultGitHubHostId, ReviewHost.GitHub, Repo, number), ct);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var worker = poller.QueueRefresh(Guid.Parse(id), firstHead, 10, fromEvent: false, async token =>
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+                await using var scope = factory.Services.CreateAsyncScope();
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider,
+                    new ReviewViewer(ReviewPoller.PollerActor, null, []));
+                await service.RefreshAsync(Guid.Parse(id), null, token, fresh: captured);
+            }).ShouldNotBeNull();
+
+            (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(10));
+            try
+            {
+                if (firing)
+                {
+                    clock.Advance(TimeSpan.FromSeconds(10));
+                    await entered.Task.WaitAsync(ct);
+                }
+                if (!sameHead)
+                    pr.Push(FixedHeadSha, FixFiles, FixDiff);
+                pr.UpdatedAt = clock.GetUtcNow().UtcDateTime.AddSeconds(-10);
+                var pass = await actions.PollFallbackAsync(new ReviewPollingRepo { Repo = Repo }, ct);
+                pass.Error.ShouldBeNull();
+                pass.RunsRefreshed.ShouldBe(1);
+                (await HeadsAsync()).ShouldBe([HeadSha], "the poll must leave the overdue refresh with the existing worker");
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+            if (!firing)
+                clock.Advance(TimeSpan.FromSeconds(10));
+            await worker.WaitAsync(ct);
+
+            string[] expected = sameHead ? [HeadSha, firstHead]
+                : firing ? [HeadSha, firstHead, FixedHeadSha] : [HeadSha, FixedHeadSha];
+            (await HeadsAsync()).ShouldBe(expected, "the overdue head must refresh exactly once without another poll");
+            entered.Task.IsCompleted.ShouldBe(firing);
+
+            async Task<string?[]> HeadsAsync()
+            {
+                var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}", ct);
+                return run.GetProperty("iterations").EnumerateArray().OrderBy(i => i.GetProperty("iteration").GetInt32())
+                    .Select(i => i.GetProperty("headSha").GetString()).ToArray();
+            }
+        });
+
+    [Test]
+    public Task Kafka_leaves_the_offset_uncommitted_when_the_poller_has_stopped() =>
+        WithDebouncedRunAsync(339, async (_, _, poller, _, dispatcher, clock, pr, ct) =>
+        {
+            using var consumer = new ReviewKafkaTriggerConsumer(Options.Create(new ReviewTriggerSettings()),
+                factory.Services.GetRequiredService<IOptions<ReviewPollingSettings>>(), new ConfigurationBuilder().Build(),
+                dispatcher, factory.Services.GetRequiredService<ReviewTriggerHealth>(), NullLogger<ReviewKafkaTriggerConsumer>.Instance);
+            var committed = 0;
+            pr.Push(FixedHeadSha, FixFiles, FixDiff);
+            await consumer.HandleMessageAsync(SynchronizeMessage(Repo, DefaultIdentity.Id, 339, FixedHeadSha, "accepted"),
+                new ReviewKafkaEnvelopeSettings(), null, () => committed++, ct);
+            (await clock.Timers.Reader.ReadAsync(ct)).ShouldBe(TimeSpan.FromSeconds(10));
+            committed.ShouldBe(1, "an admitted enqueue commits its Kafka message");
+
+            await poller.StopAsync(ct);
+            var rejectedHead = new string('d', 40);
+            var rejected = SynchronizeMessage(Repo, DefaultIdentity.Id, 339, rejectedHead, "rejected");
+            pr.Push(rejectedHead, FixFiles, FixDiff);
+            var stopped = false;
+            try
+            {
+                await consumer.HandleMessageAsync(rejected, new ReviewKafkaEnvelopeSettings(), null, () => committed++, ct);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                stopped = true;
+            }
+            committed.ShouldBe(1, "a rejected enqueue must leave its Kafka offset uncommitted");
+            stopped.ShouldBeTrue("the rejection must leave the consume loop");
+        });
+
+    private async Task WithDebouncedRunAsync(int number,
+        Func<HttpClient, string, ReviewPoller, ReviewTriggerActions, ReviewTriggerDispatcher, PollingDebounceClock,
+            ScriptedPr, CancellationToken, Task> exercise)
+    {
+        using var client = factory.CreateClient();
+        var services = factory.Services;
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        var polling = services.GetRequiredService<IOptions<ReviewPollingSettings>>();
+        var clock = new PollingDebounceClock(DateTimeOffset.UtcNow);
+        using var snapshot = new ReviewTriggerSnapshot(scopes, polling, Options.Create(new ReviewTriggerRuleSettings()),
+            clock, NullLogger<ReviewTriggerSnapshot>.Instance);
+        using var poller = new ReviewPoller(scopes, new ReviewPollingState(), polling, clock,
+            services.GetRequiredService<ILogger<ReviewPoller>>(), policy: snapshot);
+        var actions = new ReviewTriggerActions(poller, snapshot, services.GetRequiredService<IOptions<ReviewCodeHostSettings>>());
+        var dispatcher = new ReviewTriggerDispatcher(actions, services.GetRequiredService<ReviewTriggerHealth>(),
+            NullLogger<ReviewTriggerDispatcher>.Instance);
+        await using var scope = scopes.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var pr = factory.Host.Open(number, "Debounced heads", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.ContainsPullRequest = (target, candidate) => target.Repo == Repo && candidate == number;
+        factory.Decisions.Categorise(externalContract: 0.2);
+        factory.Decisions.Yes("applies_seed_0001", 0.9).Yes("applies_seed_0002", 0.6).Yes("applies_seed_0003", 0.05)
+            .Yes("applies_seed_0004", 0.8).Yes("applies_seed_0005", 0.2).Yes("applies_seed_0006", 0.7).Yes("applies_seed_0007", 0.1);
+        factory.Reviewer.Script(number, 1, MixedGroup,
+            new ScriptedFinding("SEED-0004", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Incomplete flush",
+                "The release runs while the save's flush is still pending."));
+        string? id = null;
+        try
+        {
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key,
+                new() { Updates = ReviewUpdateMode.Auto, UpdateDebounceSeconds = 10 }, "ops", clock.GetUtcNow(), default);
+            snapshot.Identify(new ReviewPollingRepo { Repo = Repo }, DefaultIdentity.Key);
+            (await dispatcher.HandleAsync(Synchronize(Repo, DefaultIdentity.Id, number, HeadSha, $"initial-{number}"), default)).ShouldBeTrue();
+            id = (await RunsByPrAsync(client, number))[number];
+            await WaitForAsync(client, id, "AwaitingFixes", iterations: 1);
+            using var deadline = new CancellationTokenSource(StepTimeout);
+            await exercise(client, id, poller, actions, dispatcher, clock, pr, deadline.Token);
+        }
+        finally
+        {
+            await poller.StopAsync(default);
+            await store.WriteRuleAsync(ReviewTriggerScope.Repo, DefaultIdentity.Key, null, "ops", clock.GetUtcNow(), default);
+            factory.Host.ContainsPullRequest = null;
+            pr.Close();
+            if (id is not null)
+            {
+                using var closed = await client.PostAsJsonAsync($"/api/review-runs/{id}/close", new { reason = "test done" });
+                closed.EnsureSuccessStatusCode();
+            }
+        }
+    }
 
     private async Task VerifyDebouncedTriggerRefreshAsync(int number, int firstDelay, int replacementAfter, int replacementDelay)
     {
@@ -521,17 +668,23 @@ public partial class ReviewPollingApiTests
 
     private static ReviewTriggerAction Synchronize(string repo, long repositoryId, int number, string head, string delivery)
     {
-        var body = JsonSerializer.Serialize(new
-        {
-            action = "synchronize",
-            number,
-            pull_request = new { number, state = "open", head = new { sha = head } },
-            repository = new { id = repositoryId, full_name = repo },
-        });
-        var (evt, error) = ReviewWebhookEvents.Decode(null,
-            new Dictionary<string, string> { ["X-GitHub-Event"] = "pull_request", ["X-GitHub-Delivery"] = delivery }, body,
-            new Antiphon.Server.Application.Settings.ReviewKafkaEnvelopeSettings());
+        var message = SynchronizeMessage(repo, repositoryId, number, head, delivery);
+        var headers = message.Headers.ToDictionary(header => header.Key, header => Encoding.UTF8.GetString(header.GetValueBytes()));
+        var (evt, error) = ReviewWebhookEvents.Decode(null, headers, message.Value, new ReviewKafkaEnvelopeSettings());
         evt.ShouldNotBeNull(error);
         return ReviewWebhookEvents.Map(evt, "/antiphon");
     }
+
+    private static Message<string, string> SynchronizeMessage(string repo, long repositoryId, int number, string head, string delivery) =>
+        new()
+        {
+            Headers = new Headers { { "X-GitHub-Event", "pull_request"u8.ToArray() }, { "X-GitHub-Delivery", Encoding.UTF8.GetBytes(delivery) } },
+            Value = JsonSerializer.Serialize(new
+            {
+                action = "synchronize",
+                number,
+                pull_request = new { number, state = "open", head = new { sha = head } },
+                repository = new { id = repositoryId, full_name = repo },
+            }),
+        };
 }

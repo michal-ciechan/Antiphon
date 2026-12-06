@@ -203,6 +203,56 @@ public sealed class ReviewPollerDebounceTests
     }
 
     [Test]
+    public async Task Rapid_replacements_do_not_accelerate_registration_attempts_or_warnings()
+    {
+        var clock = new DebounceClock();
+        var logger = new RecordingLogger<ReviewPoller>();
+        using var poller = CreatePoller(clock, logger);
+        var run = Guid.NewGuid();
+        var attempts = new List<long>();
+        var refreshed = new List<int>();
+        var recovered = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        DateTimeOffset deadline = default;
+        clock.RegisteringTimer = attempt =>
+        {
+            attempts.Add(Stopwatch.GetTimestamp());
+            if (attempt > 3)
+                return;
+
+            for (var i = 1; i <= 50; i++)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(1));
+                var replacement = (attempt - 1) * 50 + i;
+                deadline = clock.GetUtcNow().AddSeconds(10);
+                poller.QueueRefresh(run, $"head-{replacement}", 10, fromEvent: true, _ => Refresh(replacement));
+            }
+            clock.FailNextTimer = true;
+        };
+        clock.TimerRegistered = delay => recovered.TrySetResult(delay);
+
+        var worker = poller.QueueRefresh(run, "initial-head", 10, fromEvent: true, _ => Refresh(0)).ShouldNotBeNull();
+        (await recovered.Task.WaitAsync(SignalTimeout)).ShouldBe(TimeSpan.FromSeconds(10));
+        attempts.Count.ShouldBe(4);
+        for (var i = 1; i < attempts.Count; i++)
+            Stopwatch.GetElapsedTime(attempts[i - 1], attempts[i]).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1),
+                "replacement traffic must not accelerate registration retries");
+        logger.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("timer registration failed"))
+            .ShouldBe(3, "each failed registration emits one warning");
+
+        clock.Advance(deadline - clock.GetUtcNow() - TimeSpan.FromMilliseconds(1));
+        refreshed.ShouldBeEmpty();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await worker.WaitAsync(SignalTimeout);
+        refreshed.ShouldBe([150], "only the final replacement refreshes at its deadline");
+
+        Task Refresh(int number)
+        {
+            refreshed.Add(number);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Disposing_or_stopping_during_a_wait_cancels_the_pending_replacement(bool stop)

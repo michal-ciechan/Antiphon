@@ -96,33 +96,39 @@ public sealed class ReviewKafkaTriggerConsumer(
                 var timestamp = result.Message.Timestamp.Type == TimestampType.NotAvailable
                     ? (DateTime?)null : result.Message.Timestamp.UtcDateTime;
                 health.Consumed(timestamp, Lag(consumer));
-                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (result.Message.Headers is { } sourceHeaders)
-                {
-                    foreach (var header in sourceHeaders)
-                    {
-                        if (header.GetValueBytes() is { } bytes)
-                            headers[header.Key] = Encoding.UTF8.GetString(bytes);
-                    }
-                }
-                var (evt, error) = ReviewWebhookEvents.Decode(result.Message.Key, headers, result.Message.Value, kafka.Envelope, out var partial);
-                if (evt is null)
-                {
-                    await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);
-                }
-                else
-                {
-                    await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
-                        evt with { ProducedAt = timestamp });
-                }
-
-                consumer.Commit(result);
+                await HandleMessageAsync(result.Message, kafka.Envelope, timestamp, () => consumer.Commit(result), ct);
             }
         }
         finally
         {
             consumer.Close();
         }
+    }
+
+    internal async Task HandleMessageAsync(Message<string, string> message, ReviewKafkaEnvelopeSettings envelope,
+        DateTime? timestamp, Action commit, CancellationToken ct)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (message.Headers is { } sourceHeaders)
+        {
+            foreach (var header in sourceHeaders)
+            {
+                if (header.GetValueBytes() is { } bytes)
+                    headers[header.Key] = Encoding.UTF8.GetString(bytes);
+            }
+        }
+        var (evt, error) = ReviewWebhookEvents.Decode(message.Key, headers, message.Value, envelope, out var partial);
+        if (evt is null)
+        {
+            await dispatcher.DecodeFailedAsync(error ?? "decode failed", partial, ct);
+        }
+        else
+        {
+            await dispatcher.HandleAsync(ReviewWebhookEvents.Map(evt, polling.Value.Prefix), ct,
+                evt with { ProducedAt = timestamp });
+        }
+
+        commit();
     }
 
     /// <summary>Messages waiting across the assigned partitions (high watermark minus position), from cached watermarks.</summary>

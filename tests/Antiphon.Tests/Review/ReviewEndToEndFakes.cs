@@ -83,7 +83,7 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             return new CodeHostPullRequest(pr.Number, pr.Title, "Keeps the lease until the save completes.", pr.Author, null,
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
-                RepositoryIdentity?.Invoke(target));
+                RepositoryIdentity?.Invoke(target)) { UpdatedAt = pr.UpdatedAt };
         }
     }
 
@@ -457,6 +457,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<string> BranchUpdates { get; } = [];
     public List<(string HeadSha, string Method)> Merges { get; } = [];
     public bool IsDraft { get; set; }
+    public DateTime? UpdatedAt { get; set; }
     public List<string> Labels { get; } = [];
     public List<string> ConversationReplies { get; } = [];
     public List<(string CommentId, string Reaction)> Reactions { get; } = [];
