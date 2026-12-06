@@ -171,16 +171,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/OperatorShutdownCoordinator.cs` | open |
 | `server/Application/Services/OrchestratorInstructionsService.cs` | open |
 | `server/Application/Services/OrchestratorInstructionsSnapshotBuilder.cs` | open |
-| `server/Application/Services/OrchestratorInvestigationSweepService.cs` | claimed: bottom z06 |
-| `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | claimed: bottom z06 |
-| `server/Application/Services/ParkedMessageSweepService.cs` | claimed: bottom z06 |
-| `server/Application/Services/PipelineResolution.cs` | claimed: bottom z06 |
-| `server/Application/Services/PolicyRefreshService.cs` | claimed: bottom z06 |
-| `server/Application/Services/PoolDelegateRelease.cs` | claimed: bottom z06 |
-| `server/Application/Services/ProjectCascade.cs` | claimed: bottom z06 |
-| `server/Application/Services/ProviderEndpointSettings.cs` | claimed: bottom z06 |
-| `server/Application/Services/PublishedBranchDeletionDependents.cs` | claimed: bottom z06 |
-| `server/Application/Services/PublishedBranchDeletionService.cs` | claimed: bottom z06 |
+| `server/Application/Services/OrchestratorInvestigationSweepService.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/OrchestratorWorkspaceWarningService.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/ParkedMessageSweepService.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/PipelineResolution.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/PolicyRefreshService.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/PoolDelegateRelease.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/ProjectCascade.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/ProviderEndpointSettings.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/PublishedBranchDeletionDependents.cs` | done: e56b85003b (bottom z06) |
+| `server/Application/Services/PublishedBranchDeletionService.cs` | done: e56b85003b (bottom z06) |
 | `server/Application/Services/PublishedCardCompletion.cs` | done: 6b46653a57 (bottom z05) |
 | `server/Application/Services/QueuedInputWatchdogService.cs` | done: 6b46653a57 (bottom z05) |
 | `server/Application/Services/RemoteControlModalWatchService.cs` | done: 6b46653a57 (bottom z05) |
