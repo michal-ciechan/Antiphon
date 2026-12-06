@@ -945,6 +945,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<SessionHealthService>();
         builder.Services.AddScoped<IRemoteControlRecoveryStore, RemoteControlRecoveryStore>();
         builder.Services.AddScoped<RemoteControlRecoveryService>();
+        builder.Services.AddScoped<IRemoteControlModalWatchStore, RemoteControlModalWatchStore>();
         builder.Services.AddScoped<RemoteControlModalWatchService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ISessionHealthActions,
             Antiphon.Server.Infrastructure.Supervision.SessionHealthActions>();

@@ -3,9 +3,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -13,14 +11,12 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-0514 D-4: passive rendered-screen sweep for live RC-capable sessions, independent of
-/// connection-watch enablement. Global supervision shutdown still stops the hosted caller.
+/// connection-watch enablement. Global supervision shutdown still stops the hosted caller. CARD-1729 Phase 9: the
+/// candidate sessions are read through <see cref="IRemoteControlModalWatchStore"/> on the tick's scope.
 /// </summary>
 public sealed class RemoteControlModalWatchService
 {
-    private static readonly SessionStatus[] LiveStatuses =
-        [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
-
-    private readonly AppDbContext _db;
+    private readonly IRemoteControlModalWatchStore _store;
     private readonly ISessionRunnerClient _runner;
     private readonly RemoteControlRecoveryService _recovery;
     private readonly SessionMessageQueueService _queue;
@@ -28,14 +24,14 @@ public sealed class RemoteControlModalWatchService
     private readonly ILogger<RemoteControlModalWatchService> _logger;
 
     public RemoteControlModalWatchService(
-        AppDbContext db,
+        IRemoteControlModalWatchStore store,
         ISessionRunnerClient runner,
         RemoteControlRecoveryService recovery,
         SessionMessageQueueService queue,
         IOptions<SupervisionSettings> settings,
         ILogger<RemoteControlModalWatchService> logger)
     {
-        _db = db;
+        _store = store;
         _runner = runner;
         _recovery = recovery;
         _queue = queue;
@@ -60,9 +56,7 @@ public sealed class RemoteControlModalWatchService
         }
 
         var liveIds = runnerSessions.Select(s => s.SessionId).ToHashSet();
-        var candidates = await _db.AgentSessions.AsNoTracking()
-            .Where(s => liveIds.Contains(s.Id) && LiveStatuses.Contains(s.Status))
-            .ToListAsync(ct);
+        var candidates = await _store.ListLiveSessionsAsync(liveIds, ct);
         var observed = 0;
         foreach (var session in candidates)
         {
