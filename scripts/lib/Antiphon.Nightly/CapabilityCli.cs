@@ -112,9 +112,12 @@ namespace Antiphon.Nightly
         private const string RefusedCredential = "Operator credential was refused. Verify ANTIPHON_API and refresh the operator credential file from the server.";
         private const string CheckGrant = "Check the grant with capability list before retrying.";
         private const string RecoverBearer = "Check the grant with capability list, then rotate or revoke it to recover.";
+        private const string InvalidStoreName = "Capability name is invalid for the DPAPI store.";
         private const string StoreCollision = "Capability name collides with an installed DPAPI filename.";
 
         private static readonly DateTimeOffset EarliestRevocation = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        // Allow five minutes of client/server clock skew around an active lookup and the revoke response.
+        private static readonly TimeSpan RevocationClockSkew = TimeSpan.FromMinutes(5);
 
         private sealed record Grant(string Id, string Name, string[] Roots, DateTimeOffset? CreatedAt, DateTimeOffset? RevokedAt, bool Rotated)
         {
@@ -170,7 +173,7 @@ namespace Antiphon.Nightly
                 case "issue":
                 {
                     var name = options.Name.Trim();
-                    if (!CheckDestination(host, files, options.Store, name)) return 1;
+                    if (!IsStoreName(name)) return BoardCli.Refuse(host, InvalidStoreName);
                     var posixRoots = NormalizeSubmittedRoots(options.Roots, posix: true);
                     var windowsRoots = NormalizeSubmittedRoots(options.Roots, posix: false);
                     if (posixRoots == null && windowsRoots == null)
@@ -178,6 +181,8 @@ namespace Antiphon.Nightly
                     var body = new JsonObject { ["name"] = name, ["roots"] = new JsonArray(options.Roots.Select(root => (JsonNode)JsonValue.Create(root)).ToArray()) };
                     if (!string.IsNullOrWhiteSpace(options.BoardId)) body["boardId"] = options.BoardId;
                     if (!string.IsNullOrWhiteSpace(options.ProjectId)) body["projectId"] = options.ProjectId;
+                    using var publication = AcquireStoreLock(host, files, options.Store);
+                    if (publication == null || !CheckDestination(host, files, options.Store, name)) return 1;
                     if (!Send(http, options.Api, options.Verb, "POST", Collection, headers, OperatorApi.Json(body), out answer, out failure)) return BoardCli.Refuse(host, failure);
                     var issued = ReadGrant(answer.Payload);
                     if (issued == null || !string.Equals(issued.Name, name, StringComparison.Ordinal)
@@ -194,10 +199,11 @@ namespace Antiphon.Nightly
                 {
                     var target = ResolveTarget(options, host, http);
                     if (target == null) return 1;
+                    var lookupObservedAt = DateTimeOffset.UtcNow;
                     var rotating = options.Verb == "rotate";
-                    if (rotating && !CheckDestination(host, files, options.Store, target.Name)) return 1;
-                    using var rotation = rotating ? AcquireRotationLock(host, files, options.Store, target.Id) : null;
-                    if (rotating && rotation == null) return 1;
+                    if (rotating && !IsStoreName(target.Name)) return BoardCli.Refuse(host, InvalidStoreName);
+                    using var publication = rotating ? AcquireStoreLock(host, files, options.Store) : null;
+                    if (rotating && (publication == null || !CheckDestination(host, files, options.Store, target.Name))) return 1;
                     var route = Collection + "/" + target.Id + "/" + options.Verb;
                     if (!Send(http, options.Api, options.Verb, "POST", route, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
                     var result = ReadGrant(answer.Payload);
@@ -209,7 +215,8 @@ namespace Antiphon.Nightly
                     {
                         if (result.RevokedAt is not { } revokedAt || revokedAt < EarliestRevocation
                             || revokedAt < result.CreatedAt || revokedAt < target.CreatedAt
-                            || revokedAt > DateTimeOffset.UtcNow.AddMinutes(5))
+                            || (!target.Revoked && revokedAt < lookupObservedAt - RevocationClockSkew)
+                            || revokedAt > DateTimeOffset.UtcNow + RevocationClockSkew)
                             return BoardCli.Refuse(host, "The server did not report the grant revoked. " + CheckGrant);
                         host.Out.WriteLine("Revoked capability '" + target.Name + "'");
                         return 0;
@@ -461,14 +468,9 @@ namespace Antiphon.Nightly
 
         private static bool CheckDestination(NightlyHost host, IFileSystem files, string store, string name)
         {
-            if (!IsStoreName(name))
-            {
-                BoardCli.Refuse(host, "Capability name is invalid for the DPAPI store.");
-                return false;
-            }
             try
             {
-                if (!files.Directory.Exists(store) || !HasCaseCollision(files, store, name + ".dpapi")) return true;
+                if (!HasCaseCollision(files, store, name + ".dpapi")) return true;
                 BoardCli.Refuse(host, StoreCollision);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -482,13 +484,14 @@ namespace Antiphon.Nightly
             .Select(Path.GetFileName).Any(existing => string.Equals(existing, filename, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(existing, filename, StringComparison.Ordinal));
 
-        private static Stream AcquireRotationLock(NightlyHost host, IFileSystem files, string store, string id)
+        private static Stream AcquireStoreLock(NightlyHost host, IFileSystem files, string store)
         {
             try
             {
                 files.Directory.CreateDirectory(store);
+                // Issue learns its grant ID from POST, so both writers use one lock per store.
                 // Keep the lock file after close so all contenders serialize on one file.
-                var path = Path.Combine(store, "." + Guid.Parse(id).ToString("D") + ".rotation.lock");
+                var path = Path.Combine(store, ".capability-store.lock");
                 var elapsed = Stopwatch.StartNew();
                 while (true)
                 {
@@ -500,7 +503,7 @@ namespace Antiphon.Nightly
                     {
                         if (elapsed.Elapsed >= TimeSpan.FromSeconds(5))
                         {
-                            host.Error.WriteLine("Could not acquire the capability rotation lock within 5 seconds.");
+                            host.Error.WriteLine("Could not acquire the capability store lock within 5 seconds.");
                             return null;
                         }
                         Thread.Sleep(50);
@@ -509,7 +512,7 @@ namespace Antiphon.Nightly
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                host.Error.WriteLine("Could not open the capability rotation lock.");
+                host.Error.WriteLine("Could not open the capability store lock.");
             }
             return null;
         }

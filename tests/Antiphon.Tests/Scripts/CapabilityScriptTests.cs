@@ -32,6 +32,7 @@ public sealed class CapabilityScriptTests
     private const string OtherId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
     private const string ThirdId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
     private const string Collection = "/api/delegation-capabilities";
+    private const string StoreLockFile = ".capability-store.lock";
 
     [Test]
     [Arguments("oversized")]
@@ -106,10 +107,9 @@ public sealed class CapabilityScriptTests
         writes.ShouldBe(0, "validate before calling DPAPI");
         http.Calls.Count(call => call.Method == "POST").ShouldBe(variant == "case-collision" ? 0 : 1);
         File.ReadAllBytes(blob).ShouldBe(previous);
-        var expectedFiles = new List<string> { "unused-fixture.dpapi", existing + ".dpapi" };
-        if (variant != "case-collision") expectedFiles.Add("." + Id + ".rotation.lock");
+        var expectedFiles = new[] { "unused-fixture.dpapi", existing + ".dpapi", StoreLockFile };
         Directory.EnumerateFiles(fixture.Store).Select(Path.GetFileName).Order().ShouldBe(expectedFiles.Order(),
-            "only the existing blobs and the credential-free rotation lock may remain");
+            "only the existing blobs and the credential-free store lock may remain");
     }
 
     [Test]
@@ -140,7 +140,8 @@ public sealed class CapabilityScriptTests
         fixture.AssertSafeOutput(result, canary);
         result.Exit.ShouldBe(1);
         result.Output.ShouldBeEmpty();
-        Directory.EnumerateFiles(fixture.Store).Count().ShouldBe(1, "only the fixture blob may remain");
+        Directory.EnumerateFileSystemEntries(fixture.Store).Select(Path.GetFileName).Order()
+            .ShouldBe([StoreLockFile, "unused-fixture.dpapi"], "invalid responses must not publish a bearer or leave temporary files");
     }
 
     [Test]
@@ -179,14 +180,16 @@ public sealed class CapabilityScriptTests
 
         using var writeFailure = LoopbackHttpStub.Start((Collection, new LoopbackHttpStub.Response(201,
             Issued(issued, name, fixture.Root), Collection + "/" + Id)));
-        var occupied = Path.Combine(fixture.Root, "occupied");
-        File.WriteAllText(occupied, "fixture");
-        var storeFailure = await fixture.RunAsync(writeFailure, ["issue", "--name", name, "--roots", fixture.Root], occupied);
+        var failureStore = Directory.CreateDirectory(Path.Combine(fixture.Root, "failed-store")).FullName;
+        var occupied = Directory.CreateDirectory(Path.Combine(failureStore, name + ".dpapi")).FullName;
+        var marker = Path.Combine(occupied, "fixture-marker");
+        File.WriteAllText(marker, "fixture");
+        var storeFailure = await fixture.RunAsync(writeFailure, ["issue", "--name", name, "--roots", fixture.Root], failureStore);
         storeFailure.Exit.ShouldBe(1, "a local DPAPI store failure must be a safe refusal");
         fixture.AssertSafeOutput(storeFailure, issued, rotated, occupied);
         storeFailure.Error.Contains("rotate", StringComparison.OrdinalIgnoreCase).ShouldBeTrue("offer explicit recovery after a successful POST");
         writeFailure.RequestHeaders.Count.ShouldBe(1, "a failed local store write must never replay issuance");
-        File.ReadAllText(occupied).ShouldBe("fixture");
+        File.ReadAllText(marker).ShouldBe("fixture");
     }
 
     [Test]
@@ -194,7 +197,7 @@ public sealed class CapabilityScriptTests
     {
         using var fixture = new AdminCliFixture();
         var grant = Metadata("script-cap", fixture.Root);
-        var revoked = Metadata("script-cap", fixture.Root, revokedAt: DateTimeOffset.UtcNow);
+        var revoked = Metadata("script-cap", fixture.Root, revokedAt: DateTimeOffset.UtcNow.AddMinutes(-1));
         using var revoke = LoopbackHttpStub.Start(($"/{Id}", grant), ($"/{Id}/revoke", revoked));
         var run = await fixture.RunAsync(revoke, "revoke", "--id", Id);
         run.Exit.ShouldBe(0, "portable revoke must reach its configured origin");
@@ -306,7 +309,7 @@ public sealed class CapabilityScriptTests
         fixture.AssertSafeOutput(run, canary);
         run.All.ShouldNotContain("AllowedRoots");
         run.Error.Trim().ShouldBe("Capability issue failed (HTTP 422).");
-        Directory.EnumerateFileSystemEntries(store.Path).ShouldBeEmpty();
+        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe([StoreLockFile]);
 
         var tokenless = new RecordingOperatorHttp(_ => new(201, Issued("", "err-cap", root.Path)) { Location = Collection + "/" + Id });
         var missing = Run(tokenless, store.Path, fixture.OperatorPath, _ => throw new InvalidOperationException("nothing to seal"), args);
@@ -323,7 +326,7 @@ public sealed class CapabilityScriptTests
         (attempt.Method == "POST" && attempt.Headers.Count == 1
             && attempt.Headers.TryGetValue(OperatorApi.OperatorTokenHeader, out var value) && value == fixture.OperatorToken)
             .ShouldBeTrue("the failing transport must receive the operator credential once");
-        Directory.EnumerateFileSystemEntries(store.Path).ShouldBeEmpty();
+        Directory.EnumerateFileSystemEntries(store.Path).Select(Path.GetFileName).ShouldBe([StoreLockFile]);
     }
 
     /// <summary>
