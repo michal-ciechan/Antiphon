@@ -191,16 +191,16 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/ReviewThreadService.cs` | open |
 | `server/Application/Services/RoutingPinService.cs` | open |
 | `server/Application/Services/RunAttemptStallDetector.cs` | open |
-| `server/Application/Services/RunnerAlarmCoordinator.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerRetireJob.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerRetireService.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerSlotReconcileJob.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerSlotService.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerSlotService.Custody.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerStateService.cs` | claimed: bottom z04 |
-| `server/Application/Services/RunnerWorktreeRetentionService.cs` | claimed: bottom z04 |
-| `server/Application/Services/ScheduledDelegates.cs` | claimed: bottom z04 |
-| `server/Application/Services/SessionContextUsage.cs` | claimed: bottom z04 |
+| `server/Application/Services/RunnerAlarmCoordinator.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerRetireJob.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerRetireService.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerSlotReconcileJob.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerSlotService.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerSlotService.Custody.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerStateService.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/RunnerWorktreeRetentionService.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/ScheduledDelegates.cs` | done: 3163a5a6c1 (bottom z04) |
+| `server/Application/Services/SessionContextUsage.cs` | done: 3163a5a6c1 (bottom z04) |
 | `server/Application/Services/SessionDeliveryProfile.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionHealthService.cs` | done: c46b8021fb (bottom z03) |
 | `server/Application/Services/SessionMessageQueueService.Abandon.cs` | open |
