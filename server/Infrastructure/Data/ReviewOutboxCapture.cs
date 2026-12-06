@@ -40,7 +40,14 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
             switch (entry.Entity)
             {
                 case ReviewRun run:
-                    var state = new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun };
+                    // GitHub #165: an eval case run's events carry its labels; every other run's state is unchanged.
+                    object state = run.EvalId is null
+                        ? new { status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun }
+                        : new
+                        {
+                            status = run.Status.ToString(), stage = run.Stage.ToString(), run.Round, run.DryRun,
+                            eval = new { id = run.EvalId, suite = run.EvalSuite, @case = run.EvalCase, variant = run.EvalVariant, repeat = run.EvalRepeat ?? 1 },
+                        };
                     if (added)
                         Enqueue(db, run.Id, "review.run.created", state);
                     var pollingRequeue = run.Status == ReviewRunStatus.Queued

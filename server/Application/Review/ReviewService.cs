@@ -103,12 +103,13 @@ public sealed class ReviewService(
     /// <paramref name="activeOnly"/> the finished runs (<see cref="ReviewRunActivityRule"/>) are left out there too, before
     /// anything is loaded. One count query gives how many finished runs match the other filters.
     /// </summary>
+    /// <param name="eval">GitHub #165: only eval case runs with these labels (eval id, suite, case, variant); null: any run.</param>
     public async Task<ReviewRunListDto> ListRunsAsync(
         IReadOnlyCollection<ReviewRunStatus>? statuses, string? repo, ReviewStage? stage, string? q, ReviewGateKind? gate, bool activeOnly,
-        CancellationToken ct)
+        CancellationToken ct, ReviewRunEvalFilter? eval = null)
     {
         var days = settings.Value.RunsList.FailedActiveDays;
-        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days));
+        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days)) { Eval = eval };
         var runs = await store.ListRunsAsync(Scope, activeOnly ? filter with { Activity = ReviewRunActivity.Active } : filter, ct);
         var finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
         var summaries = await SummariesAsync(runs, ct);
@@ -162,9 +163,10 @@ public sealed class ReviewService(
 
     /// <param name="triggerSource">GitHub #157: <c>polling</c>, <c>kafka</c>, <c>comment</c> or <c>schedule</c> for a run a trigger
     /// starts, whose <c>Review:Credentials:Triggers</c> profile applies when the request names none; null for a manual or eval run.</param>
+    /// <param name="evalLabel">GitHub #165: an eval case run's labels and its variant's run overrides (check set, chains, reviewer routing).</param>
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
         CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
-        CodeHostPullRequest? fresh = null, string? triggerSource = null)
+        CodeHostPullRequest? fresh = null, string? triggerSource = null, ReviewRunEvalLabel? evalLabel = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -293,6 +295,12 @@ public sealed class ReviewService(
             StartedBy = startedBy,
             PolicyHash = resolvedPolicy?.Hash,
             EffectivePolicy = resolvedPolicy is null ? null : ReviewPolicyLayering.StampOf(resolvedPolicy),
+            EvalId = evalLabel?.EvalId,
+            EvalSuite = evalLabel?.Suite,
+            EvalCase = evalLabel?.Case,
+            EvalVariant = evalLabel?.Variant,
+            EvalRepeat = evalLabel?.Repeat,
+            RunOverrides = evalLabel?.Overrides is { IsEmpty: false } runOverrides ? runOverrides.ToJson() : null,
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -2700,6 +2708,7 @@ public sealed class ReviewService(
         DryRun = run.DryRun,
         ModelCache = run.ModelCache,
         CredentialProfile = run.CredentialProfile,
+        Eval = ReviewRunEvalDto.Of(run),
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         TriggerPolicyReason = run.TriggerPolicyReason,
@@ -2735,6 +2744,7 @@ public sealed class ReviewService(
             DryRun = summary.DryRun,
             ModelCache = summary.ModelCache,
             CredentialProfile = summary.CredentialProfile,
+            Eval = summary.Eval,
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,

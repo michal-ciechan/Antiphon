@@ -48,7 +48,7 @@ public static class ReviewFixVerifySteps
                     ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
         };
         var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Db.ReviewFindingEvents.Add(e),
-            node.StringParam("chain"), ct);
+            walk.Overrides?.DecisionChain is { Length: > 0 } runChain ? runChain : node.StringParam("chain"), ct);
         var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;
         var report = result.Report;
         var summary = report.Describe();

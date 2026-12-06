@@ -625,7 +625,7 @@ public static class ReviewReviewSteps
                 Decisions = candidates.Select(c => new VerifyDecision(c.File, c.Line, c.Title, "unverified")).ToList(),
             };
 
-        var chain = ReviewWorkflowSteps.ChainName(node);
+        var chain = walk.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         if (!completions.IsConfigured(chain))
         {

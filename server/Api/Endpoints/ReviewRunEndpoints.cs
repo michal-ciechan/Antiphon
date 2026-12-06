@@ -115,8 +115,42 @@ public static class ReviewRunEndpoints
             Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
         evals.MapPost("/suites/{suite}/import", async (string suite, ReviewEvalImportRequest request, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ImportRunAsync(suite, request, ct))).AllowRepositoryReview();
+        // GitHub #165: the eval list (local and imported), newest first, by suite and variant.
+        evals.MapGet("/runs", async (string? suite, string? variant, int? limit, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.ListAsync(suite, variant, limit, ct));
+        }).AllowRepositoryReview();
         evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
             Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
+        // GitHub #165: N evals of one suite, variants by case, and their traces aligned node by node.
+        evals.MapGet("/compare", async (string? evals, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.CompareAsync(evals, ct));
+        }).AllowRepositoryReview();
+        evals.MapGet("/compare/trace-diff", async (string? evals, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.TraceDiffManyAsync(evals, ct));
+        }).AllowRepositoryReview();
+        // GitHub #165: named variants (stored, versioned by revision) and runs imported from elsewhere.
+        evals.MapGet("/variants", async (ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.ListVariantsAsync(ct))).AllowRepositoryReview();
+        evals.MapGet("/variants/{name}", async (string name, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.GetVariantAsync(name, ct))).AllowRepositoryReview();
+        evals.MapPost("/variants", async (ReviewEvalVariantRequest request, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.SaveVariantAsync(null, request, ct))).AllowRepositoryReview();
+        evals.MapPut("/variants/{name}", async (string name, ReviewEvalVariantRequest request, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.SaveVariantAsync(name, request, ct))).AllowRepositoryReview();
+        evals.MapDelete("/variants/{name}", async (string name, ReviewEvalService service, CancellationToken ct) =>
+        {
+            await service.DeleteVariantAsync(name, ct);
+            return Results.NoContent();
+        }).AllowRepositoryReview();
+        evals.MapPost("/imports", async (ReviewEvalImportBundleRequest request, ReviewEvalService service, CancellationToken ct) =>
+                Results.Ok(await service.ImportBundleAsync(request, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32 * 1024 * 1024)).AllowRepositoryReview();
         // GitHub #130: each case's run against the baseline eval's run, node by node, from the runs' traces (#112).
         evals.MapGet("/runs/{evalId}/trace-diff", async (string evalId, string? baseline, HttpContext http, ReviewEvalService service,
             CancellationToken ct) =>
@@ -157,10 +191,14 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
 
         // GitHub #116: `status` is one status or a list (comma-separated or repeated); `active=true` leaves finished runs out.
-        runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active, ReviewService service,
+        // GitHub #165: `eval`, `suite`, `case` and `variant` keep the list to eval case runs with those labels.
+        runs.MapGet("/", async (string[]? status, string? repo, string? stage, string? q, string? gate, string? active,
+                [Microsoft.AspNetCore.Mvc.FromQuery(Name = "eval")] string? evalId, string? suite,
+                [Microsoft.AspNetCore.Mvc.FromQuery(Name = "case")] string? evalCase, string? variant, ReviewService service,
                 CancellationToken ct) =>
             Results.Ok(await service.ListRunsAsync(ParseStatuses(status), repo, ParseEnum<ReviewStage>("stage", stage), q,
-                ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct)))
+                ParseEnum<ReviewGateKind>("gate", gate), ParseBool("active", active), ct,
+                new ReviewRunEvalFilter(evalId, suite, evalCase, variant) is { Any: true } eval ? eval : null)))
             .AllowRepositoryReview();
 
         runs.MapGet("/kpis", async (ReviewService service, CancellationToken ct) => Results.Ok(await service.GetKpisAsync(ct)))

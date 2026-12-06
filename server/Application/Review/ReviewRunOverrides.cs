@@ -1,0 +1,104 @@
+using System.Text.Json;
+using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>
+/// GitHub #165: reviewer routing for one run, over <c>Review:Reviewers</c>: each category or path route replaces the instance's
+/// route of the same key, and <see cref="ChainFallback"/> replaces the instance's when set. Limits and the prefix warm-up stay the
+/// instance's.
+/// </summary>
+public sealed class ReviewRunReviewerOverrides
+{
+    public Dictionary<string, ReviewModelRouteSettings> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, ReviewModelRouteSettings> Paths { get; set; } = new(StringComparer.Ordinal);
+
+    public string? ChainFallback { get; set; }
+
+    public bool IsEmpty => Categories.Count == 0 && Paths.Count == 0 && string.IsNullOrWhiteSpace(ChainFallback);
+}
+
+/// <summary>
+/// GitHub #165: a run's own layers outside <c>Review:Policy</c>, stored on the run (<c>ReviewRuns.RunOverrides</c>) and applied to
+/// that run alone: the check set (another instance checks folder in place of <c>Review:InstanceChecksPath</c>, and/or only the
+/// listed check ids), one decision chain and one completion chain for every step of that family (in place of the step's own or
+/// its workflow node's), and reviewer routing over <c>Review:Reviewers</c>. An eval variant sets them; every other run has none.
+/// </summary>
+public sealed record ReviewRunOverrides
+{
+    public string? ChecksFolder { get; init; }
+
+    public IReadOnlyList<string>? CheckIds { get; init; }
+
+    public string? DecisionChain { get; init; }
+
+    public string? CompletionChain { get; init; }
+
+    public ReviewRunReviewerOverrides? Reviewers { get; init; }
+
+    public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
+        && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false };
+
+    public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
+
+    /// <summary>The overrides stored on a run, or null for none (and for a stored value that no longer reads).</summary>
+    public static ReviewRunOverrides? Read(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewRunOverrides>(json, ReviewWalk.Json) is { IsEmpty: false } overrides ? overrides : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The chain a step of <paramref name="decision"/> family runs: this run's chain for the family when set, else <paramref name="resolved"/>.</summary>
+    public string ChainFor(bool decision, string resolved) =>
+        (decision ? DecisionChain : CompletionChain) is { } chain && !string.IsNullOrWhiteSpace(chain) ? chain.Trim() : resolved;
+
+    /// <summary>The check set limited to <see cref="CheckIds"/> (case-insensitive); an id the catalogue lacks is reported as a problem.</summary>
+    public ReviewCheckSet Apply(ReviewCheckSet set)
+    {
+        if (CheckIds is not { Count: > 0 } ids)
+            return string.IsNullOrWhiteSpace(ChecksFolder) ? set : set with { Sources = $"{set.Sources}; run checks folder" };
+        var wanted = ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var kept = set.Checks.Where(c => wanted.Contains(c.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+        var missing = wanted.Where(id => !set.Checks.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))).ToList();
+        var problems = missing.Count == 0 ? set.Problems
+            : [.. set.Problems, $"Run check set: {string.Join(", ", missing)} not in the catalogue."];
+        return new ReviewCheckSet(kept, $"{set.Sources}; run check set {kept.Count} of {set.Checks.Count}", problems);
+    }
+
+    /// <summary><paramref name="instance"/> with this run's reviewer routes laid over it; the instance object itself when there are none.</summary>
+    public ReviewReviewerSettings ReviewersOver(ReviewReviewerSettings? instance)
+    {
+        instance ??= new ReviewReviewerSettings();
+        if (Reviewers is not { IsEmpty: false } own)
+            return instance;
+        var merged = new ReviewReviewerSettings
+        {
+            Categories = new(instance.Categories, StringComparer.OrdinalIgnoreCase),
+            Paths = new(instance.Paths, StringComparer.Ordinal),
+            ChainFallback = string.IsNullOrWhiteSpace(own.ChainFallback) ? instance.ChainFallback : own.ChainFallback.Trim(),
+            PrefixWarmup = instance.PrefixWarmup,
+            PrefixWarmupMaxWaitSeconds = instance.PrefixWarmupMaxWaitSeconds,
+            Limits = instance.Limits,
+        };
+        foreach (var (key, route) in own.Categories)
+            merged.Categories[key] = route;
+        foreach (var (key, route) in own.Paths)
+            merged.Paths[key] = route;
+        return merged;
+    }
+}
+
+/// <summary>GitHub #165: the eval labels (and the variant's run overrides) a case run is created with.</summary>
+public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null);

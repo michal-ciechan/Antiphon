@@ -198,6 +198,11 @@ public static class ByoaGuides
             | One eval run, optionally against a baseline | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}?baseline=<evalId>` | experiments.read |
             | Start an eval run | `POST {{BASE_URL}}/api/review-evals/runs` | experiments.run |
             | Import cases into a suite | `POST {{BASE_URL}}/api/review-evals/suites/{suite}/import` | experiments.write |
+            | List evals by suite and variant | `GET {{BASE_URL}}/api/review-evals/runs?suite=&variant=` | experiments.read |
+            | Compare evals, variants by case | `GET {{BASE_URL}}/api/review-evals/compare?evals=a,b,c` | experiments.read |
+            | List or create named variants | `GET` or `POST {{BASE_URL}}/api/review-evals/variants` | experiments.read (GET), experiments.write |
+            | Change a named variant | `PUT {{BASE_URL}}/api/review-evals/variants/{name}` | experiments.write |
+            | Import a run made elsewhere into an eval | `POST {{BASE_URL}}/api/review-evals/imports` | experiments.write |
             | Validate a workflow graph before running it | `POST {{BASE_URL}}/api/review-workflows/validate` | reviews.dryrun |
 
             An eval run costs model calls. Say which suite and variant you are about to run, and wait for a yes. Do not raise

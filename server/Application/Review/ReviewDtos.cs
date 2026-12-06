@@ -92,6 +92,17 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #157: the credential profile the run's model calls use; null is <c>Default</c>.</summary>
     public string? CredentialProfile { get; init; }
+
+    /// <summary>GitHub #165: the eval this run is a case run of (eval id, suite, case, variant, repeat); null for any other run.</summary>
+    public ReviewRunEvalDto? Eval { get; init; }
+}
+
+/// <summary>GitHub #165: a case run's eval labels.</summary>
+public sealed record ReviewRunEvalDto(string EvalId, string Suite, string Case, string? Variant, int Repeat)
+{
+    public static ReviewRunEvalDto? Of(ReviewRun run) => run.EvalId is { } id
+        ? new ReviewRunEvalDto(id, run.EvalSuite ?? "", run.EvalCase ?? "", run.EvalVariant, run.EvalRepeat ?? 1)
+        : null;
 }
 
 public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, DateTime? StartedAt);

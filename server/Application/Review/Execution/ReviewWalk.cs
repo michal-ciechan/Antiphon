@@ -397,9 +397,34 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public static T? Output<T>(ReviewNodeExecution? execution) where T : class =>
         execution?.OutputJson is { Length: > 0 } json ? JsonSerializer.Deserialize<T>(json, Json) : null;
 
-    /// <summary>The iteration's checks, loaded once per walk at the base SHA (design 9, D-8).</summary>
-    public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct) =>
-        _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
+    /// <summary>
+    /// The iteration's checks, loaded once per walk at the base SHA (design 9, D-8). GitHub #165: a run with its own check set
+    /// (<see cref="Overrides"/>) reads its checks folder in place of the instance one and keeps only its check ids.
+    /// </summary>
+    public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct)
+    {
+        if (_checks is not null)
+            return _checks;
+        var overrides = Overrides;
+        var set = await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct,
+            overrides?.ChecksFolder);
+        return _checks = overrides is null ? set : overrides.Apply(set);
+    }
+
+    private StrongBox<ReviewRunOverrides?>? _overrides;
+
+    /// <summary>GitHub #165: this run's own layers outside the policy (an eval variant's check set, chains and reviewer routing); null for none.</summary>
+    public ReviewRunOverrides? Overrides => (_overrides ??= new(ReviewRunOverrides.Read(Run.RunOverrides))).Value;
+
+    /// <summary>GitHub #165: the chain <paramref name="node"/> runs: the run's own chain for the step's family when set, else the step's.</summary>
+    internal string ChainName(WorkflowNode node) => ReviewWorkflowSteps.ChainName(node, Overrides);
+
+    /// <summary>GitHub #165: <c>Review:Reviewers</c> with the run's own reviewer routes laid over it.</summary>
+    internal ReviewReviewerSettings? ReviewerSettings()
+    {
+        var instance = Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value;
+        return Overrides is { Reviewers: not null } overrides ? overrides.ReviewersOver(instance) : instance;
+    }
 
     internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
         ReadReviewFileAsync(WholeRange.BaseSha, path, ct);

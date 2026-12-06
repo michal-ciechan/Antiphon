@@ -1415,6 +1415,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
         builder.Services.AddScoped<ReviewEvalService>();
+        // GitHub #165: named eval variants, eval case runs by their labels, and imported runs. A host without a database resolves no store.
+        builder.Services.AddScoped<IReviewEvalStore>(sp =>
+            sp.GetService<AppDbContext>() is { } evalDb ? new ReviewEvalStore(evalDb) : null!);
         // GitHub #157: each workflow step's credential profile (spend cap, stored keys, gateway metadata).
         builder.Services.AddScoped<ReviewCredentialResolver>();
         // GitHub #158: the live key reader (key files, configuration as it currently stands, fingerprints) shared by every step.

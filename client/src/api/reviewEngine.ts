@@ -152,6 +152,17 @@ export interface ReviewRunSummaryDto {
   modelCache?: ModelCacheDirective | null
   /** GitHub #157: the credential profile the run's model calls use; absent or null is 'Default' */
   credentialProfile?: string | null
+  /** GitHub #165: the eval this run is a case run of; absent or null for any other run */
+  eval?: ReviewRunEvalDto | null
+}
+
+/** GitHub #165: a case run's eval labels. */
+export interface ReviewRunEvalDto {
+  evalId: string
+  suite: string
+  case: string
+  variant: string | null
+  repeat: number
 }
 
 /** GitHub #118: how a run uses an active model-call cache. */
@@ -864,6 +875,11 @@ export interface ReviewRunFilter {
   q?: string
   /** GitHub #90: only runs with an open gate of this kind */
   gate?: GateKind
+  /** GitHub #165: only the case runs of this eval, suite, case or variant */
+  eval?: string
+  suite?: string
+  evalCase?: string
+  variant?: string
 }
 
 export interface CreateReviewRunRequest {
@@ -1158,6 +1174,10 @@ export const httpReviewApi: ReviewApi = {
         stage: filter.stage,
         q: filter.q,
         gate: filter.gate,
+        eval: filter.eval,
+        suite: filter.suite,
+        case: filter.evalCase,
+        variant: filter.variant,
       })}`,
     ),
   getKpis: () => apiGet('/review-runs/kpis'),

@@ -56,6 +56,11 @@ public static class ByoaRouteScopes
         new("GET", "/api/review-evals/**", ByoaScopes.ExperimentsRead),
         new("POST", "/api/review-evals/runs", ByoaScopes.ExperimentsRun),
         new("POST", "/api/review-evals/suites/{suite}/import", ByoaScopes.ExperimentsWrite),
+        // GitHub #165: named variants and runs imported from elsewhere.
+        new("POST", "/api/review-evals/variants", ByoaScopes.ExperimentsWrite),
+        new("PUT", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
+        new("DELETE", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
+        new("POST", "/api/review-evals/imports", ByoaScopes.ExperimentsWrite),
 
         // Reviews.
         new("POST", "/api/review-gates/{id}/decision", ByoaScopes.ReviewsApprove),

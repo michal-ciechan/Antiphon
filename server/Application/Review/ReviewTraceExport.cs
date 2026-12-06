@@ -245,6 +245,15 @@ public static partial class ReviewTraceMapper
         attributes.AddRange(Optional("antiphon.workflow.hash", run.WorkflowHash));
         attributes.AddRange(Optional("antiphon.run.cli_profile", run.CliProfile));
         attributes.AddRange(Optional("antiphon.run.model_cache", run.ModelCache));
+        // GitHub #165: an eval case run's labels, so a trace backend can group and filter evals by suite, case, variant and repeat.
+        if (run.EvalId is { } evalId)
+        {
+            attributes.Add(new("antiphon.eval.id", evalId));
+            attributes.AddRange(Optional("antiphon.eval.suite", run.EvalSuite));
+            attributes.AddRange(Optional("antiphon.eval.case", run.EvalCase));
+            attributes.AddRange(Optional("antiphon.eval.variant", run.EvalVariant));
+            attributes.Add(new("antiphon.eval.repeat", (long)(run.EvalRepeat ?? 1)));
+        }
         if (subject is not null)
         {
             attributes.Add(new("antiphon.subject.host", subject.Host.ToString()));

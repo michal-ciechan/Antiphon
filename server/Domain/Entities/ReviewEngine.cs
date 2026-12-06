@@ -136,6 +136,30 @@ public sealed class ReviewRun
     /// </summary>
     public string? EffectivePolicy { get; set; }
 
+    /// <summary>
+    /// GitHub #165: the eval this run is a case run of (its 12-character id); null for a run no eval started. With
+    /// <see cref="EvalSuite"/>, <see cref="EvalCase"/>, <see cref="EvalVariant"/> and <see cref="EvalRepeat"/> it labels the run on
+    /// the runs list, in its trace and in its events.
+    /// </summary>
+    public string? EvalId { get; set; }
+
+    public string? EvalSuite { get; set; }
+
+    public string? EvalCase { get; set; }
+
+    /// <summary>GitHub #165: the named eval variant the case ran under; null for an eval without one.</summary>
+    public string? EvalVariant { get; set; }
+
+    /// <summary>GitHub #165: which repeat of the case this run is (1 for the first).</summary>
+    public int? EvalRepeat { get; set; }
+
+    /// <summary>
+    /// GitHub #165: this run's own layers outside <c>Review:Policy</c> (jsonb): a check set (an instance checks folder or check ids),
+    /// a decision and completion chain for every step, and reviewer routing over <c>Review:Reviewers</c>. Set by an eval variant;
+    /// null (every other run) reads the instance configuration exactly as before.
+    /// </summary>
+    public string? RunOverrides { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 

@@ -108,7 +108,7 @@ public static class ReviewSelectionSteps
         {
             try
             {
-            var chain = ReviewWorkflowSteps.ChainName(node);
+            var chain = walk.ChainName(node);
             var state = await ReviewStateTemplate.BuildAsync(walk, "select", scope, async token =>
             {
                 window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
@@ -167,7 +167,8 @@ public static class ReviewSelectionSteps
     {
         var selected = await SelectedChecksAsync(walk, ct);
         // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
-        var routes = ReviewModelRouting.ResolveAll(selected, walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value);
+        // GitHub #165: a run's own reviewer routes (an eval variant's) lie over Review:Reviewers.
+        var routes = ReviewModelRouting.ResolveAll(selected, walk.ReviewerSettings());
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         if (routes.Count > 0)
         {

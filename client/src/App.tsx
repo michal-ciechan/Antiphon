@@ -81,6 +81,13 @@ const ReviewQueuePage = lazy(() =>
 const ReviewEvalPage = lazy(() =>
   import('./features/review/evals/ReviewEvalPage').then((m) => ({ default: m.ReviewEvalPage })),
 )
+// GitHub #165: the eval list and the N-way comparison.
+const ReviewEvalsPage = lazy(() =>
+  import('./features/review/evals/ReviewEvalsPage').then((m) => ({ default: m.ReviewEvalsPage })),
+)
+const ReviewEvalComparePage = lazy(() =>
+  import('./features/review/evals/ReviewEvalComparePage').then((m) => ({ default: m.ReviewEvalComparePage })),
+)
 const ReviewRoutingPage = lazy(() =>
   import('./features/review/evals/ReviewRoutingPage').then((m) => ({ default: m.ReviewRoutingPage })),
 )
@@ -232,6 +239,26 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Reviews error">
                       <SuspenseBoundary variant="page">
                         <ReviewRunsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/evals"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review evals error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewEvalsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/evals/compare"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review eval comparison error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewEvalComparePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

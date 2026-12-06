@@ -124,7 +124,11 @@ public sealed record ReviewEvalRunState(
     public IReadOnlyList<string> ScoreFlips { get; init; } = [];
 }
 
-public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
+public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail)
+{
+    /// <summary>GitHub #165: the finding the check matched (a must-find's hit, a must-not-post's posted finding), for a drill-down to it.</summary>
+    public string? FindingKey { get; init; }
+}
 
 public sealed record ReviewEvalCaseScore(
     string Case,
@@ -363,7 +367,7 @@ public static partial class ReviewEvals
             }
 
             checks.Add(new($"must find {expected}", hit is not null,
-                hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}"));
+                hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
             if (expected.Placement is not { } placement)
                 continue;
 
@@ -372,13 +376,13 @@ public static partial class ReviewEvals
             placementExpected++;
             placementCorrect += placed ? 1 : 0;
             placementByFacts += hit?.PlacedBy == ReviewPlacementScore.Facts ? 1 : 0;
-            checks.Add(new($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit)));
+            checks.Add(new($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit)) { FindingKey = hit?.Key });
         }
 
         foreach (var forbidden in @case.Expect.MustNotPost)
         {
             var hit = run.Findings.FirstOrDefault(f => f.Posted && Matches(forbidden, f));
-            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}"));
+            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
         }
 
         foreach (var category in @case.Expect.Categories)

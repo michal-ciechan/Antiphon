@@ -22,10 +22,11 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     public const string RepoChecksDirectory = ".antiphon/review/checks";
     public const string SeedResourcePrefix = "Antiphon.Server.Review.Checks.Seed/";
 
-    public async Task<ReviewCheckSet> LoadAsync(CodeHostBinding binding, string baseSha, CancellationToken ct)
+    /// <param name="instanceChecksPath">GitHub #165: a run's own instance checks folder, read in place of <c>Review:InstanceChecksPath</c>.</param>
+    public async Task<ReviewCheckSet> LoadAsync(CodeHostBinding binding, string baseSha, CancellationToken ct, string? instanceChecksPath = null)
     {
         var problems = new List<string>();
-        var instance = LoadInstance(problems);
+        var instance = LoadInstance(problems, instanceChecksPath);
 
         var repo = new List<ReviewCheck>();
         if (binding.Host.Capabilities.CanReadFiles)
@@ -122,9 +123,9 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         return (checks, sources.Length == 0 ? "no checks" : sources);
     }
 
-    private List<ReviewCheck> LoadInstance(List<string> problems)
+    private List<ReviewCheck> LoadInstance(List<string> problems, string? instanceChecksPath = null)
     {
-        var root = settings.Value.InstanceChecksPath;
+        var root = string.IsNullOrWhiteSpace(instanceChecksPath) ? settings.Value.InstanceChecksPath : instanceChecksPath;
         if (string.IsNullOrWhiteSpace(root))
             return [];
         if (!Directory.Exists(root))

@@ -87,7 +87,7 @@ public static class ReviewIntakeSteps
                     $"Is finding {f.Key} ({f.Title}, at {f.FilePath}: `{f.Anchor.Trim()}`) still present after the change below?")).ToList();
                 var state = StillPresentState(asked, diff, walk.Policy.DiffWindowChars);
                 var decided = await walk.Services.GetRequiredService<DecisionChain>()
-                    .DecideAsync(ReviewWorkflowSteps.ChainName(node), new DecisionRequest(state, questions), ct);
+                    .DecideAsync(walk.ChainName(node), new DecisionRequest(state, questions), ct);
                 usage = NodeUsage.From(decided);
                 foreach (var finding in asked)
                 {
@@ -141,7 +141,7 @@ public static class ReviewIntakeSteps
             window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
             return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
         }, ct);
-        var chain = ReviewWorkflowSteps.ChainName(node);
+        var chain = walk.ChainName(node);
         var chains = walk.Services.GetRequiredService<DecisionChain>();
         var request = new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings));
         var first = await chains.DecideAsync(chain, request, ct);

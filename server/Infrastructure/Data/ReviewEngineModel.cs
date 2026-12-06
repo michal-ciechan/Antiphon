@@ -41,9 +41,39 @@ public partial class AppDbContext
 
     public DbSet<ReviewPolicyLayerRevision> ReviewPolicyLayerRevisions => Set<ReviewPolicyLayerRevision>();
 
+    /// <summary>GitHub #165: named eval variants and runs imported into evals.</summary>
+    public DbSet<ReviewEvalVariant> ReviewEvalVariants => Set<ReviewEvalVariant>();
+
+    public DbSet<ReviewEvalImport> ReviewEvalImports => Set<ReviewEvalImport>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
+        model.Entity<ReviewEvalVariant>(e =>
+        {
+            e.ToTable("ReviewEvalVariants");
+            e.HasKey(v => v.Id);
+            e.Property(v => v.Name).HasMaxLength(64);
+            e.Property(v => v.Description).HasMaxLength(1000);
+            e.Property(v => v.DefinitionJson).HasColumnType("jsonb");
+            e.Property(v => v.UpdatedBy).HasMaxLength(200);
+            e.HasIndex(v => v.Name).IsUnique();
+        });
+        model.Entity<ReviewEvalImport>(e =>
+        {
+            e.ToTable("ReviewEvalImports");
+            e.HasKey(i => i.Id);
+            e.Property(i => i.EvalId).HasMaxLength(32);
+            e.Property(i => i.Suite).HasMaxLength(64);
+            e.Property(i => i.Variant).HasMaxLength(64);
+            e.Property(i => i.Source).HasMaxLength(200);
+            e.Property(i => i.SourceEvalId).HasMaxLength(64);
+            e.Property(i => i.BundleJson).HasColumnType("jsonb");
+            e.Property(i => i.CostUsd).HasPrecision(18, 6);
+            e.Property(i => i.ImportedBy).HasMaxLength(200);
+            e.HasIndex(i => i.EvalId).IsUnique();
+            e.HasIndex(i => new { i.Suite, i.Variant });
+        });
         model.Entity<ReviewPolicyLayer>(e =>
         {
             e.ToTable("ReviewPolicyLayers");
@@ -202,6 +232,14 @@ public partial class AppDbContext
             e.Property(r => r.StartedBy).HasMaxLength(200);
             e.Property(r => r.PolicyHash).HasMaxLength(64);
             e.Property(r => r.EffectivePolicy).HasColumnType("jsonb");
+            // GitHub #165: eval labels and the run's own non-policy layers.
+            e.Property(r => r.EvalId).HasMaxLength(32);
+            e.Property(r => r.EvalSuite).HasMaxLength(64);
+            e.Property(r => r.EvalCase).HasMaxLength(64);
+            e.Property(r => r.EvalVariant).HasMaxLength(64);
+            e.Property(r => r.RunOverrides).HasColumnType("jsonb");
+            e.HasIndex(r => r.EvalId);
+            e.HasIndex(r => new { r.EvalSuite, r.EvalVariant });
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(r => r.Iterations).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReviewWorkflowRevision>().WithMany().HasForeignKey(r => r.WorkflowRevisionId).OnDelete(DeleteBehavior.Restrict);

@@ -100,4 +100,15 @@ internal static class ReviewWorkflowSteps
     public static Registration? Resolve(WorkflowNode node) => Control(node.Kind) ?? Find(node.Run);
 
     public static string ChainName(WorkflowNode node) => Steps[node.Run!].Contract.Chain!.Resolve(node).Value;
+
+    /// <summary>
+    /// GitHub #165: the chain <paramref name="node"/> (a step or a control node) runs under a run's own overrides: the run's chain
+    /// for the step's family when set, else the step's own.
+    /// </summary>
+    public static string ChainName(WorkflowNode node, ReviewRunOverrides? overrides)
+    {
+        var chain = (Resolve(node) ?? throw new InvalidOperationException($"Node '{node.Id}' has no step.")).Contract.Chain!;
+        var resolved = chain.Resolve(node).Value;
+        return overrides is null ? resolved : overrides.ChainFor(chain.Family == ReviewChainFamily.Decision, resolved);
+    }
 }

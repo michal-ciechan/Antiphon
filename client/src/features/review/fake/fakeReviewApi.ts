@@ -29,6 +29,7 @@ import type {
   ReviewPollingDto,
   ReviewRoundRequest,
   ReviewRunDetailDto,
+  ReviewRunEvalDto,
   ReviewRunFilter,
   ReviewRunListResult,
   ReviewIterationTrigger,
@@ -606,6 +607,18 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           .filter((r) => !filter.stage || r.stage === filter.stage)
           .filter((r) => !filter.gate || openGateOf(r)?.kind === filter.gate)
           .filter((r) => !filter.repo || r.subject.repo === filter.repo || r.subject.repo.endsWith(`/${filter.repo}`))
+          // GitHub #165: the eval label filters (the fake runs carry none, so any eval filter leaves them out)
+          .filter((r) => {
+            if (!filter.eval && !filter.suite && !filter.evalCase && !filter.variant) return true
+            const e = (r as { eval?: ReviewRunEvalDto | null }).eval
+            return (
+              !!e &&
+              (!filter.eval || e.evalId === filter.eval) &&
+              (!filter.suite || e.suite === filter.suite) &&
+              (!filter.evalCase || e.case === filter.evalCase) &&
+              (!filter.variant || e.variant === filter.variant)
+            )
+          })
           .filter(
             (r) =>
               !q ||

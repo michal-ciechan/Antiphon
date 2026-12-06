@@ -41,7 +41,7 @@ internal static partial class ReviewPromptSteps
         if (!TryReadTimeout(node, out var timeout))
             return NodeResult.Fail($"The prompt node's timeout must be whole seconds from 1 to {MaxTimeoutSeconds}.");
 
-        var chain = ReviewWorkflowSteps.Control(node.Kind)!.Contract.Chain!.Resolve(node).Value;
+        var chain = walk.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         // One total budget covers the context fetch (the diff) and every chain call; each call is cut at what remains.
         var total = TotalBudget(walk, timeout);

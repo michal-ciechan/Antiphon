@@ -130,9 +130,9 @@ export function ReviewEvalPage() {
 
   return (
     <Stack gap="sm" p="md">
-      <Anchor component={Link} to="/reviews" size="xs" c="dimmed">
+      <Anchor component={Link} to="/reviews/evals" size="xs" c="dimmed">
         <Group gap={4}>
-          <TbArrowLeft size={12} /> Review runs
+          <TbArrowLeft size={12} /> Evals
         </Group>
       </Anchor>
       <Group justify="space-between" align="flex-end">

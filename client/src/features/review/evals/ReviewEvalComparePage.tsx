@@ -1,0 +1,240 @@
+import { Fragment, useState } from 'react'
+import { Anchor, Badge, Group, Paper, Skeleton, Stack, Switch, Table, Text, Title, UnstyledButton } from '@mantine/core'
+import { useQuery } from '@tanstack/react-query'
+import { TbArrowLeft, TbChevronDown, TbChevronRight } from 'react-icons/tb'
+import { Link, useSearchParams } from 'react-router'
+import {
+  compareReviewEvals,
+  getReviewEvalTraceDiffMany,
+  reviewEvalKeys,
+  type ReviewEvalComparisonCellDto,
+  type ReviewEvalComparisonColumnDto,
+  type ReviewEvalComparisonDto,
+  type ReviewEvalComparisonHitDto,
+} from '../../../api/reviewEvals'
+import { QueryErrorAlert } from '../components/ReviewProblem'
+import { fmtCost } from '../reviewFormat'
+import { EvalTraceMultiDiffTable } from './EvalTraceMultiDiffTable'
+import { fmtStat } from './evalFormat'
+
+const pct = (v: number) => `${Math.round(v * 100)}%`
+const num = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1))
+
+function Measures({ s }: { s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd'> }) {
+  return (
+    <Stack gap={0}>
+      <Text size="xs" ff="monospace">
+        recall {fmtStat(s.recall, pct)}
+      </Text>
+      <Text size="xs" ff="monospace" c={s.mustNotPostFailures.mean ? 'red' : 'dimmed'}>
+        must-not-post ✗ {fmtStat(s.mustNotPostFailures, num)}
+      </Text>
+      <Text size="xs" ff="monospace" c="dimmed">
+        noise {fmtStat(s.noise, num)} · {fmtStat(s.costUsd, fmtCost)}
+      </Text>
+    </Stack>
+  )
+}
+
+/** One expectation's outcome in one run: a link to the finding it matched and to the run's trace (its transcripts). */
+function Hit({ hit, column }: { hit: ReviewEvalComparisonHitDto; column: ReviewEvalComparisonColumnDto }) {
+  const linkable = !column.imported && !!hit.runId
+  return (
+    <Group gap={4} wrap="nowrap" title={hit.detail}>
+      <Text size="xs" c={hit.passed ? 'green' : 'red'}>
+        {hit.passed ? '✓' : '✗'}
+      </Text>
+      <Text size="xs" c="dimmed">
+        #{hit.repeat}
+      </Text>
+      {linkable && hit.findingKey ? (
+        <Anchor component={Link} to={`/reviews/${hit.runId}?finding=${encodeURIComponent(hit.findingKey)}`} size="xs" ff="monospace">
+          {hit.findingKey}
+        </Anchor>
+      ) : (
+        <Text size="xs" ff="monospace" c="dimmed" truncate maw={160}>
+          {hit.findingKey ?? hit.detail}
+        </Text>
+      )}
+      {linkable && (
+        <Anchor component={Link} to={`/reviews/${hit.runId}?tab=trace`} size="xs" c="dimmed">
+          transcript
+        </Anchor>
+      )}
+    </Group>
+  )
+}
+
+/**
+ * GitHub #165: N evals of one suite in one table, variants (columns) by case (rows): recall, must-not-post failures, noise and
+ * cost, each as the mean over repeats with the range. A case opens to its expectations, each with every eval's runs: whether
+ * it held, the finding it matched and the run's transcripts.
+ */
+export function EvalComparisonTable({ comparison }: { comparison: ReviewEvalComparisonDto }) {
+  const [open, setOpen] = useState<string[]>([])
+  const columns = comparison.columns
+  const toggle = (name: string) => setOpen((o) => (o.includes(name) ? o.filter((x) => x !== name) : [...o, name]))
+  return (
+    <Paper withBorder radius="md">
+      <Table.ScrollContainer minWidth={260 + 220 * columns.length} type="native">
+        <Table verticalSpacing={6} horizontalSpacing="sm" fz="sm" withColumnBorders aria-label="Eval comparison">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Case</Table.Th>
+              {columns.map((c) => (
+                <Table.Th key={c.evalId}>
+                  <Stack gap={0}>
+                    <Group gap={4} wrap="nowrap">
+                      <Text size="sm" fw={600}>
+                        {c.label}
+                      </Text>
+                      {c.imported && (
+                        <Badge size="xs" variant="light" color="grape">
+                          imported
+                        </Badge>
+                      )}
+                    </Group>
+                    <Anchor component={Link} to={`/reviews/evals/${c.evalId}`} size="xs" ff="monospace" c="dimmed">
+                      {c.evalId}
+                    </Anchor>
+                    <Text size="xs" c="dimmed">
+                      {c.passed}/{c.scored} passed{c.repeats > 1 ? ` · ${c.repeats} repeats` : ''}
+                    </Text>
+                  </Stack>
+                </Table.Th>
+              ))}
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            <Table.Tr data-testid="comparison-suite-row">
+              <Table.Td>
+                <Text size="sm" fw={600}>
+                  {comparison.suite} (per repeat)
+                </Text>
+              </Table.Td>
+              {columns.map((c) => (
+                <Table.Td key={c.evalId}>
+                  <Measures s={c} />
+                </Table.Td>
+              ))}
+            </Table.Tr>
+            {comparison.cases.map((row) => {
+              const expanded = open.includes(row.case)
+              return (
+                <Fragment key={row.case}>
+                  <Table.Tr data-testid="comparison-case-row">
+                    <Table.Td>
+                      <UnstyledButton onClick={() => toggle(row.case)} aria-expanded={expanded} aria-label={`Expectations of ${row.case}`}>
+                        <Group gap={4} wrap="nowrap">
+                          {expanded ? <TbChevronDown size={12} /> : <TbChevronRight size={12} />}
+                          <Text size="sm" ff="monospace">
+                            {row.case}
+                          </Text>
+                        </Group>
+                      </UnstyledButton>
+                    </Table.Td>
+                    {row.cells.map((cell) => (
+                      <Table.Td key={cell.evalId}>
+                        <Measures s={cell} />
+                        <Text size="xs" c="dimmed">
+                          {cell.passed}/{cell.runs.length} passed
+                        </Text>
+                      </Table.Td>
+                    ))}
+                  </Table.Tr>
+                  {expanded &&
+                    row.expectations.map((expectation) => (
+                      <Table.Tr key={`${row.case}:${expectation.expectation}`} data-testid="comparison-expectation-row">
+                        <Table.Td pl="lg">
+                          <Text size="xs">{expectation.expectation}</Text>
+                        </Table.Td>
+                        {expectation.outcomes.map((outcome, i) => (
+                          <Table.Td key={outcome.evalId}>
+                            <Text size="xs" c={outcome.total > 0 && outcome.passed === outcome.total ? 'green' : outcome.passed === 0 ? 'red' : 'orange'}>
+                              {outcome.total === 0 ? 'not run' : `${outcome.passed}/${outcome.total}`}
+                            </Text>
+                            {outcome.hits.map((hit) => (
+                              <Hit key={`${hit.runId}:${hit.repeat}`} hit={hit} column={columns[i]} />
+                            ))}
+                          </Table.Td>
+                        ))}
+                      </Table.Tr>
+                    ))}
+                </Fragment>
+              )
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+    </Paper>
+  )
+}
+
+/** /reviews/evals/compare?evals=a,b,c — GitHub #165: N evals of one suite, variants by case, and their traces aligned. */
+export function ReviewEvalComparePage() {
+  const [params] = useSearchParams()
+  const evals = (params.get('evals') ?? '')
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean)
+  const [showTraces, setShowTraces] = useState(false)
+  const [showSame, setShowSame] = useState(false)
+  const comparison = useQuery({
+    queryKey: reviewEvalKeys.compare(evals),
+    queryFn: () => compareReviewEvals(evals),
+    enabled: evals.length >= 2,
+    retry: false,
+  })
+  const traces = useQuery({
+    queryKey: reviewEvalKeys.traceDiffMany(evals),
+    queryFn: () => getReviewEvalTraceDiffMany(evals),
+    enabled: evals.length >= 2 && showTraces,
+    retry: false,
+  })
+  const labels = comparison.data?.columns.map((c) => c.label) ?? evals
+
+  return (
+    <Stack gap="sm" p="md">
+      <Anchor component={Link} to="/reviews/evals" size="xs" c="dimmed">
+        <Group gap={4}>
+          <TbArrowLeft size={12} /> Evals
+        </Group>
+      </Anchor>
+      <Group justify="space-between" align="flex-end">
+        <Stack gap={0}>
+          <Title order={4}>Compare evals{comparison.data ? `: ${comparison.data.suite}` : ''}</Title>
+          <Text size="xs" c="dimmed">
+            Means over repeats, with the range in brackets. Open a case for each expectation's finding per eval.
+          </Text>
+        </Stack>
+        <Group gap="xs">
+          <Switch size="xs" label="Trace diff" checked={showTraces} onChange={(e) => setShowTraces(e.currentTarget.checked)} />
+          {showTraces && <Switch size="xs" label="Show unchanged nodes" checked={showSame} onChange={(e) => setShowSame(e.currentTarget.checked)} />}
+        </Group>
+      </Group>
+
+      {evals.length < 2 && (
+        <Text size="sm" c="dimmed">
+          Pick two or more evals of one suite on the eval list.
+        </Text>
+      )}
+      {comparison.isLoading && <Skeleton h={160} />}
+      {comparison.error && (
+        <QueryErrorAlert title="Could not compare the evals" error={comparison.error} onRetry={() => void comparison.refetch()} retrying={comparison.isFetching} />
+      )}
+      {comparison.data && <EvalComparisonTable comparison={comparison.data} />}
+
+      {showTraces && traces.isLoading && <Skeleton h={120} />}
+      {traces.error && <QueryErrorAlert title="Could not load the trace diff" error={traces.error} onRetry={() => void traces.refetch()} retrying={traces.isFetching} />}
+      {showTraces &&
+        traces.data?.cases.map((c) => (
+          <Paper key={c.case} withBorder p="xs">
+            <Text size="sm" fw={600} ff="monospace" mb={4}>
+              {c.case}
+            </Text>
+            <EvalTraceMultiDiffTable diff={c.diff} labels={labels} showSame={showSame} />
+          </Paper>
+        ))}
+    </Stack>
+  )
+}
