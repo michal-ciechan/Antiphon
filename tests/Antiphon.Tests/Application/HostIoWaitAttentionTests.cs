@@ -97,6 +97,13 @@ public sealed class HostIoWaitAttentionTests
         await scenario.SeriesAsync(host, 61, 40);
         var initial = await scenario.OneItemAsync("the episode must be active before exercising recovery");
 
+        await scenario.SeriesAsync(host, 13, 15, scenario.Now.AddSeconds(5), spacingSeconds: 4);
+        (await scenario.OneItemAsync("13 low observations over 48 seconds")).ConditionKey.ShouldBe(initial.ConditionKey);
+        await scenario.SeriesAsync(host, 1, 20, scenario.Now.AddSeconds(5));
+        await scenario.SeriesAsync(host, 7, 15, scenario.Now.AddSeconds(5), spacingSeconds: 10);
+        (await scenario.OneItemAsync("60 seconds with only seven low observations")).ConditionKey.ShouldBe(initial.ConditionKey);
+        await scenario.SeriesAsync(host, 1, 20, scenario.Now.AddSeconds(5));
+
         await scenario.SeriesAsync(host, 12, 15, scenario.Now.AddSeconds(5));
         (await scenario.OneItemAsync("12 low observations over 55 seconds")).ConditionKey.ShouldBe(initial.ConditionKey);
         await scenario.SeriesAsync(host, 1, 20, scenario.Now.AddSeconds(5));
@@ -131,9 +138,21 @@ public sealed class HostIoWaitAttentionTests
             gaps: [new(host.StoreId, host.BootId, dropped, dropped, "buffer-overrun")]);
         (await scenario.ItemsAsync()).ShouldBeEmpty("a reported missing sequence with only ten seconds between timestamps");
 
-        var future = host.Point(scenario.Now.AddMinutes(1), 40);
+        await scenario.SeriesAsync(host, 1, 10, scenario.Now.AddSeconds(5));
+        await scenario.SeriesAsync(host, 60, 40, scenario.Now.AddSeconds(5));
+        await scenario.AppendAsync(host, [host.Point(scenario.Now.AddSeconds(11), 40)]);
+        (await scenario.ItemsAsync()).ShouldBeEmpty("an 11-second gap despite consecutive identities");
+
+        await scenario.SeriesAsync(host, 1, 10, scenario.Now.AddSeconds(5));
+        await scenario.SeriesAsync(host, 60, 40, scenario.Now.AddSeconds(5), spacingSeconds: 6);
+        await scenario.AppendAsync(host, [host.Point(scenario.Now, 40)]);
+        (await scenario.ItemsAsync()).ShouldBeEmpty("a new sequence at the same timestamp cannot be the 61st point");
+
+        await scenario.SeriesAsync(host, 1, 10, scenario.Now.AddSeconds(5));
+        await scenario.SeriesAsync(host, 60, 40, scenario.Now.AddSeconds(5));
+        var future = host.Point(scenario.Now.AddSeconds(5), 40);
         await scenario.AppendAsync(host, [future], moveClock: false);
-        (await scenario.ItemsAsync()).ShouldBeEmpty("a future sample");
+        (await scenario.ItemsAsync()).ShouldBeEmpty("a future sample cannot be the 61st point");
         scenario.Clock.Advance(TimeSpan.FromMinutes(2));
         await scenario.SeriesAsync(host, 60, 40, scenario.Now.AddSeconds(5));
         await scenario.SeriesAsync(host, 1, 101, scenario.Now.AddSeconds(5));
@@ -189,7 +208,7 @@ public sealed class HostIoWaitAttentionTests
         await scenario.SeriesAsync(peer, 5, 42, origin.AddSeconds(300));
         await scenario.SeriesAsync(peer, 1, 42, origin.AddSeconds(325));
         var both = await scenario.ItemsAsync();
-        both.Count.ShouldBe(2);
+        both.Length.ShouldBe(2);
         var other = both.Single(item => item.Title.Contains(peer.HostKey, StringComparison.Ordinal));
         other.ConditionKey.ShouldNotBe(first.ConditionKey);
         AssertAnchor(other, peer, 1);
@@ -350,7 +369,10 @@ public sealed class HostIoWaitAttentionTests
             services.Configure<PhoneHomeRunnerSettings>(settings => settings.Enabled = false);
             services.Configure<HostLoadHistorySettings>(settings => settings.Bindings =
                 [Server.Binding(), Peer.Binding(), Disabled.Binding(), Ambiguous.Binding(), OverlappingPrimary.Binding()]);
-            return services.BuildServiceProvider();
+            var provider = services.BuildServiceProvider();
+            using (var scope = provider.CreateScope())
+                _ = scope.ServiceProvider.GetRequiredService<HostLoadIngestService>();
+            return provider;
         }
 
         public async Task RestartServerAsync()
