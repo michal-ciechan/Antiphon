@@ -3211,7 +3211,7 @@ public sealed class AgentTaskService
                     d.ConfirmedSha, d.ReasonCode, d.Attempts, d.NextAttemptAt, d.SourceReadyAt))
                 .FirstOrDefaultAsync(ct),
             FailedSession: failedSession,
-            CeilingHold: await CeilingHoldFacts.DescribeAsync(_db, task, UtcNow(), _settings, ct),
+            CeilingHold: await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, UtcNow(), _settings, ct),
             SupervisionNotices: (await _db.TaskSupervisionNotices.AsNoTracking().Where(n => n.TaskId == task.Id)
                 .OrderByDescending(n => n.CreatedAt).ThenBy(n => n.Id).Take(32).ToListAsync(ct))
                 .Select(n => new TaskSupervisionNoticeDto(n.Id, n.Purpose.ToString(), n.State.ToString(), n.ReasonCode,

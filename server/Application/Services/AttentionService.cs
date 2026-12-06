@@ -1295,7 +1295,7 @@ public sealed partial class AttentionService
                 continue;
             }
 
-            if (await CeilingHoldFacts.DescribeAsync(_db, task, now, _delegation, ct) is { } ceilingHold)
+            if (await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, now, _delegation, ct) is { } ceilingHold)
             {
                 items.Add(new AttentionItemDto(AttentionKind.CeilingHold, AlertSeverity.Warning,
                     task.Id, task.AgentSessionId, task.AgentId, null, task.Title,

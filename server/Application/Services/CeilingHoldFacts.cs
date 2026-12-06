@@ -1,10 +1,9 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -112,13 +111,16 @@ internal static class CeilingHoldFacts
         task.CeilingOperatorExtended = false;
     }
 
-    internal static async Task<CeilingHoldDto?> DescribeAsync(AppDbContext db, AgentTask task, DateTime now,
+    /// <summary>
+    /// The active hold's facts. CARD-1729 Phase 9: the session generation check and the deadline reads go through the
+    /// caller's <see cref="ICeilingHoldFactsStore"/>.
+    /// </summary>
+    internal static async Task<CeilingHoldDto?> DescribeAsync(ICeilingHoldFactsStore store, AgentTask task, DateTime now,
         DelegationSettings settings, CancellationToken ct)
     {
         if (!Active(task) || task.AgentSessionId is not { } sessionId) return null;
-        if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
-            && s.StartedAt == task.CeilingHoldSessionStartedAt, ct)) return null;
-        var deadlines = new TaskDeadlineStore(db);
+        if (!await store.SessionGenerationMatchesAsync(sessionId, task.CeilingHoldSessionStartedAt, ct)) return null;
+        var deadlines = store.Deadlines;
         var verdict = await TaskDeadlinePolicy.EvaluateAsync(deadlines, task, now, settings, ct);
         var last = await TaskDeadlinePolicy.LoadLastEntryAsync(deadlines, sessionId, ct);
         var phase = verdict?.PhaseDeadline;
