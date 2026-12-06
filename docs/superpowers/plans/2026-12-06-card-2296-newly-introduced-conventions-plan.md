@@ -8,6 +8,7 @@
 2. When an end-of-line rule resolves, identify wrong, nonempty terminators introduced relative to the baseline. An inherited terminator kind stays inherited after a content edit or a change in line count. A conforming head produces no line-ending finding, including a corrective CRLF-to-LF conversion under an LF rule. For an actual regression from LF to CRLF, retain the current flip diagnostic and the explicit rule detail in one finding. Keep the raw-flip fallback when there is no resolved end-of-line rule.
 3. When a final-newline rule resolves, compare the last-line terminator presence at base and head against the same requested boolean. A violating head with a compliant or absent baseline produces a finding. Keep the existing removed-newline fallback for files with no resolved rule. Handle an empty baseline without indexing a missing last line. Empty heads, binary files and deletions retain their current treatment.
 4. Update the evaluator documentation with the new rule. `ReviewSimpleChange` retains the separate raw-diff check from `d90e251fc9`. A corrective rewrite can produce an empty convention result and still fail the raw-diff check alongside an allowed YAML edit.
+5. Round 2 qualifies both decoded blobs with the existing head predicate. The string must be present, at most `MaxFileChars` characters, and free of NUL across its entire length. A failing head is skipped. A failing base supplies no inherited conventions, so a readable head is evaluated as an addition. Destination rules still come from pinned base configuration. This adds no host or Git calls. Bounding reads before buffering and reporting unavailable baselines are inherited follow-ups filed separately.
 
 Restart designation is **SERVER on activation**. Master publication alone does not trigger a restart. [Activation policy](../../orchestration-loop.md#standing-operating-rules)
 
@@ -37,6 +38,7 @@ All methods below are in `ReviewFileConventionsTests` and run in CP-1.
 |---|---|---|---|
 | V-1 | Added CRLF YAML and a modified LF file rewritten to CRLF under a base LF rule | `Added_crlf_under_an_lf_rule_is_a_finding`, `A_conforming_file_rewritten_to_crlf_is_a_finding_under_an_lf_rule` | Exactly one `file-conventions/line-endings` at head line 1 for each. The rewrite retains its flip title and explicit LF detail. |
 | V-2 | Remove a required final newline or add a prohibited final newline, with a conforming base under each matching rule | `Removing_a_required_final_newline_is_a_finding`, `Adding_a_prohibited_final_newline_is_a_finding` | Exactly one `file-conventions/final-newline` at head line 2, with the corresponding title. |
+| V-3 | A binary base with incidental CRLF and no final newline is replaced by text violating both explicit rules | `A_binary_base_cannot_hide_wrong_line_endings_or_a_missing_final_newline` | Exactly `file-conventions/line-endings` at line 1 and `file-conventions/final-newline` at line 2. |
 
 ### Guards the regression
 
@@ -48,6 +50,11 @@ All methods below are in `ReviewFileConventionsTests` and run in CP-1.
 | R-4 | Rename, with the source blob only at the old path. The second case sets different source and destination rules. | `A_rename_uses_the_previous_path_to_find_the_inherited_violation` requires empty IDs. `A_rename_checks_the_original_blob_against_the_destination_rule` requires exactly one line-ending finding naming the destination rule and path. |
 | R-5 | Binary attribute over a matching editorconfig rule, empty head, deleted file | `Binary_attributes_skip_a_file_matching_the_editorconfig_rules` requires zero findings and one skip. `An_empty_head_has_no_finding_even_with_explicit_rules` requires zero findings and one checked file. `A_deleted_file_is_not_read_or_reported` requires zero findings and no read of the deleted path. |
 | R-6 | Unterminated one-line baseline acquires a wrong terminator under an LF rule | `A_new_wrong_terminator_is_a_finding_even_without_a_baseline_line_ending_style` requires one line-ending finding even though the raw flip path cannot fire. |
+| R-7 | A NUL after an 8 KiB ASCII prefix disqualifies either blob | `A_nul_past_8_kb_disqualifies_the_base_as_text` requires both findings at lines 1 and 2. `A_nul_past_8_kb_in_the_head_skips_the_file_even_with_a_text_base` requires no findings, zero checked and one skipped. |
+| R-8 | Binary base replaced by a compliant text head | `A_conforming_text_head_is_checked_after_a_binary_base` requires no findings and one checked file. |
+| R-9 | A NUL-free base is above the configured character cap while the head violates both rules | `A_base_over_the_text_size_limit_supplies_no_inherited_conventions` requires both findings at lines 1 and 2. |
+
+For manual output acceptance, compare the full serialized `ReviewerOutput` for the ordinary LF-to-CRLF regression against the pinned-master golden from Review `6f42b3e8`. The fixture checks the 828 bytes, including ID, text, line, order and check status. The expected SHA-256 is `6bd6e497fa9a70b30da999c96e3eacfc653bf605519cd3d23b31e69a6fce0994`.
 
 ### Guard inventory
 
@@ -70,6 +77,9 @@ All methods below are in `ReviewFileConventionsTests` and run in CP-1.
 | G-15 | S1.3 excludes deletions before reading blobs (R-5). | PC-15 |
 | G-16 | S1.4 retains the simple-change raw veto independently of convention findings (R-3). | PC-16 |
 | G-17 | S1.3 retains final-newline removal detection without a rule (R-3). | PC-17 |
+| G-18 | S1.5 requires a text baseline for inherited conventions (V-3). | PC-18 |
+| G-19 | S1.5 uses the configured cap when qualifying the baseline (R-9). | PC-19 |
+| G-20 | S1.5 scans both blobs for NUL across the full string (R-7). | PC-20A, PC-20B |
 
 ### Positive controls
 
@@ -90,12 +100,16 @@ The recipes are bound to the S1 production expressions. `LineEndings`, `FinalNew
 | PC-11 | In `CheckAsync`, replace `file.PreviousPath ?? file.Path` with `file.Path` in `reader.ReadAsync(range.BaseSha, ...)`. | `A_rename_uses_the_previous_path_to_find_the_inherited_violation` fails `ShouldBeEmpty` with the line-ending check ID. |
 | PC-12 | In `CheckAsync`, pass `file.PreviousPath ?? file.Path` to `reader.StandardAsync`. | `A_rename_checks_the_original_blob_against_the_destination_rule` fails `ShouldHaveSingleItem`. |
 | PC-13 | In `ReviewFileConventionSources.cs`, remove the `if (binary)` early return from `Resolve` so the matching EditorConfig rule is applied. | `Binary_attributes_skip_a_file_matching_the_editorconfig_rules` fails `ShouldBeEmpty`. |
-| PC-14 | In `CheckAsync`, add `head.Length == 0` to the unreadable-head condition after `head is null`. | `An_empty_head_has_no_finding_even_with_explicit_rules` fails the one-checked-file summary assertion. |
+| PC-14 | In `CheckAsync`, add `head.Length == 0` as a second disjunct after `!IsReviewableText(head, settings.MaxFileChars)`. | `An_empty_head_has_no_finding_even_with_explicit_rules` fails the one-checked-file summary assertion. |
 | PC-15 | In `CheckAsync`, remove `.Where(f => f.Status != CodeHostFileStatus.Deleted)` from changed-file selection. | `A_deleted_file_is_not_read_or_reported` fails `reads.ShouldNotContain(FilePath)`. |
 | PC-16 | In `ReviewSimpleChange.cs`, remove the `if (!rule.AllowFormattingChanges && RawDiffBroken(...) is { } raw)` and its `return raw`. | `A_corrective_line_ending_rewrite_with_an_allowed_tag_bump_still_requires_normal_review` fails `verdict.Simple.ShouldBeFalse()`. |
 | PC-17 | In `FinalNewline`, remove the `case null when !ends && baseEnds is true` arm, including its finding and break. | `A_missing_final_newline_is_reported_by_rule_or_when_the_base_had_one` fails the `removed` result's `ShouldHaveSingleItem`. |
+| PC-18 | In `CheckAsync`, replace the qualified baseline assignment with `var baseline = before;`. | `ReviewFileConventionsTests.A_binary_base_cannot_hide_wrong_line_endings_or_a_missing_final_newline` fails `ShouldBe` because the expected two findings are absent. |
+| PC-19 | In the baseline assignment in `CheckAsync`, replace the `settings.MaxFileChars` argument with `int.MaxValue`. | `ReviewFileConventionsTests.A_base_over_the_text_size_limit_supplies_no_inherited_conventions` fails `ShouldBe` because the expected two findings are absent. |
+| PC-20A | In `IsReviewableText`, replace `text.Contains('\0')` with `text.AsSpan(0, Math.Min(8192, text.Length)).Contains('\0')`. | `ReviewFileConventionsTests.A_nul_past_8_kb_disqualifies_the_base_as_text` fails `ShouldBe` because the expected two findings are absent. |
+| PC-20B | Apply the same replacement in `IsReviewableText` as PC-20A. | `ReviewFileConventionsTests.A_nul_past_8_kb_in_the_head_skips_the_file_even_with_a_text_base` fails `ShouldBeEmpty` because the head was checked and produced findings. |
 
-Guard audit passes with 17 guards, 17 mapped, 0 missing, 0 duplicate mappings. The red-first receipt exercises five pre-fix failure cases in ordinary tests.
+The original guard audit recorded 17 guards, 17 mapped, 0 missing, 0 duplicate mappings. The original red-first receipt exercises five pre-fix failure cases in ordinary tests.
 
 ### Pre-fix evidence
 
@@ -118,18 +132,18 @@ Snapshot/generated exclusions and finding aggregation are separate #149 slices. 
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2296-green/` | portable-server-review-conventions | `/*/Antiphon.Tests.Review/ReviewFileConventionsTests/*` | V-1, V-2, R-1 through R-6 | Exactly 27 passed, 0 failed, 0 skipped | 27 | 22 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2296-r2-green/` | portable-server-review-conventions | `/*/Antiphon.Tests.Review/ReviewFileConventionsTests/*` | V-1 through V-3, R-1 through R-9 | Exactly 32 passed, 0 failed, 0 skipped | 32 | 22 |
 
 ### Cost
 
-The ordinary Code floor is 22 minutes estimated for CP-1, including one isolated build. PC execution costs 0 minutes in this commission. The total commissioned Code verification floor is 22 minutes with the build counted once. The derived total timeout is 54 minutes. TestDesign's historical pre-fix row is 10.60 minutes measured, excluding admission and the one-time checkpoint tool bootstrap. Reusing the pre-fix witness saves one isolated red build and row in Code (10.60 minutes measured). The existing full-suite build and wall-time tail do not enter this plan.
+The original ordinary Code floor was 22 minutes estimated for CP-1, including one isolated build. PC execution cost 0 minutes in that commission. The original total commissioned Code floor was 22 minutes with the build counted once, and the derived total timeout was 54 minutes. TestDesign's historical pre-fix row took 10.60 minutes measured, excluding admission and the one-time checkpoint tool bootstrap. Reusing that original witness saved one isolated red build and row in first-round Code (10.60 minutes measured). Round 2 adds one isolated build for the exact red witness, one fresh main-project build for green and the named main-project guards, and one fixture-cleanup row in the invariant project. Neither the Unit assembly nor the full suite enters this plan.
 
 ## Code handoff
 
-Start from the pushed TestDesign tip. Use the recorded pre-fix witness on unchanged production code, then implement S1 only. Commit the fix before running CP-1 once. Bind the green receipt to committed HEAD, preserve the unedited checkpoint trailer and fresh TRX, and inspect the exact 27-case roster. Use `scripts/antiphon checkpoints row` if plan ownership still returns HTTP 422. Use a 22-minute execution timeout, separate from slot admission. Push the fix and send it to Review under testing policy v2.
+Round 1 used the recorded TestDesign witness and passed the original 27 cases on `af3fae61e7bf97cfe9f4b4b06a0031b9c9e8eea7`. Round 2 first runs V-3 on committed witness-only source, then runs the 32-case class after the fix. Use `scripts/antiphon checkpoints row` while plan ownership returns HTTP 422. The named main-project guards can produce the fresh build before CP-1 reuses it, so nested discovery in the plan guard writes its results during the producer row. Commit source before each run, bind receipts to HEAD, and preserve the unedited checkpoint trailers and fresh TRX. Keep CP-1's 22-minute timeout separate from slot admission.
 
 ```sh
-scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --output-path bin-c2296-green/ \
-  --filter '/*/Antiphon.Tests.Review/ReviewFileConventionsTests/*' --min-executed 27 --expect ReviewFileConventionsTests \
-  --row-timeout 22m --results-root .antiphon/card-2296-green-checkpoints --expected-source-sha "$(git rev-parse HEAD)"
+scripts/antiphon checkpoints row --name CP-1 --project tests/Antiphon.Tests --output-path bin-c2296-r2-green/ \
+  --filter '/*/Antiphon.Tests.Review/ReviewFileConventionsTests/*' --min-executed 32 --expect ReviewFileConventionsTests \
+  --row-timeout 22m --results-root .antiphon/card-2296-r2-checkpoints --expected-source-sha "$(git rev-parse HEAD)" --no-build
 ```

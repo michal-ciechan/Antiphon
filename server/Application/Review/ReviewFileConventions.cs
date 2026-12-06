@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Execution;
@@ -33,7 +34,7 @@ public static class ReviewFileConventions
 
     /// <summary>
     /// Newly introduced violations of <paramref name="standard"/> in <paramref name="headText"/> compared with
-    /// <paramref name="baseText"/> (null for an added file or unavailable base). Without a matching rule, report
+    /// <paramref name="baseText"/> (null for an added file or a base without readable text). Without a matching rule, report
     /// line-ending flips and final-newline removals from the base. At most one violation per rule.
     /// </summary>
     public static IReadOnlyList<ReviewConventionViolation> Evaluate(string? baseText, string headText, ReviewFileStandard standard)
@@ -283,7 +284,7 @@ public static class ReviewFileConventions
         foreach (var file in changed.Take(settings.MaxFiles))
         {
             var head = await reader.ReadAsync(range.HeadSha, file.Path, ct);
-            if (head is null || head.Length > settings.MaxFileChars || head.Contains('\0'))
+            if (!IsReviewableText(head, settings.MaxFileChars))
             {
                 skipped++;
                 continue;
@@ -299,9 +300,10 @@ public static class ReviewFileConventions
                 continue;
             }
 
+            var baseline = IsReviewableText(before, settings.MaxFileChars) ? before : null;
             checkedFiles++;
             var lines = ReviewRawText.Split(head);
-            foreach (var violation in Evaluate(before, head, standard))
+            foreach (var violation in Evaluate(baseline, head, standard))
             {
                 if (AnchorLine(lines, violation.Line) is not { } line)
                     continue;
@@ -326,6 +328,9 @@ public static class ReviewFileConventions
 
         static ReviewerOutput Empty(string why) => new([], [], why, []);
     }
+
+    private static bool IsReviewableText([NotNullWhen(true)] string? text, int maxFileChars) =>
+        text is not null && text.Length <= maxFileChars && !text.Contains('\0');
 
     private static string Lines(int count) => count == 1 ? "1 line" : $"{count} lines";
 
