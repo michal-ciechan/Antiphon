@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Services;
@@ -72,10 +71,9 @@ public sealed class RemoteSpillCourier
         if (end < 0 || !Guid.TryParse(input[start..end], out var messageId))
             return null;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var row = await db.SessionQueuedMessages
-            .Where(m => m.Id == messageId && m.AgentSessionId == sessionId)
-            .SingleOrDefaultAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IRemoteSpillCourierStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var row = await store.FindQueuedMessageAsync(messageId, sessionId, ct);
         if (row is null)
             return null;
         var relative = row.RemoteSpillRelativePath
@@ -85,8 +83,7 @@ public sealed class RemoteSpillCourier
 
         if (!string.IsNullOrEmpty(row.RemoteSpillBody))
         {
-            var storedCwd = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-                .Select(s => s.RunnerCwd).SingleOrDefaultAsync(ct);
+            var storedCwd = await store.ReadRunnerCwdAsync(sessionId, ct);
             if (string.IsNullOrWhiteSpace(storedCwd))
                 throw new InvalidOperationException("Queued remote spill has no runner cwd.");
             return new StagedSpill(storedCwd, new PhoneHomeInputSpill(relative, row.RemoteSpillBody, row.Id));
@@ -94,13 +91,13 @@ public sealed class RemoteSpillCourier
 
         // A screen-only Delivered verdict is not a receipt. Only a complete UserPrompt of
         // this pointer releases a null body; anything else is re-spilled or canceled.
-        if (await HasCompleteMatchingUserPromptAsync(db, sessionId, input, ct))
+        if (await HasCompleteMatchingUserPromptAsync(store, sessionId, input, ct))
             return null;
 
-        var frozen = await TryComposeFrozenSpillAsync(db, row, ct);
+        var frozen = await TryComposeFrozenSpillAsync(store, row, ct);
         if (frozen.Kind == FrozenSpillCompose.Incomplete)
         {
-            await CancelUndeliverableAsync(db, row, frozen.MemberIds, ct);
+            await CancelUndeliverableAsync(store, work, row, frozen.MemberIds, ct);
             throw new RemoteSpillUndeliverableException();
         }
 
@@ -118,7 +115,7 @@ public sealed class RemoteSpillCourier
             };
         if (string.IsNullOrEmpty(source))
         {
-            await CancelUndeliverableAsync(db, row, [], ct);
+            await CancelUndeliverableAsync(store, work, row, [], ct);
             throw new RemoteSpillUndeliverableException();
         }
 
@@ -126,11 +123,10 @@ public sealed class RemoteSpillCourier
         {
             row.RemoteSpillBody = source;
             row.RemoteSpillRelativePath = relative;
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
         }
 
-        var cwd = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
-            .Select(s => s.RunnerCwd).SingleOrDefaultAsync(ct);
+        var cwd = await store.ReadRunnerCwdAsync(sessionId, ct);
         if (string.IsNullOrWhiteSpace(cwd))
             throw new InvalidOperationException("Queued remote spill has no runner cwd.");
         return new StagedSpill(cwd, new PhoneHomeInputSpill(relative, source, row.Id));
@@ -186,16 +182,11 @@ public sealed class RemoteSpillCourier
     /// without that record is the screen-only fallback and must not release the bytes.
     /// </summary>
     internal static async Task<bool> HasCompleteMatchingUserPromptAsync(
-        AppDbContext db, Guid sessionId, string? typed, CancellationToken ct)
+        IRemoteSpillCourierStore store, Guid sessionId, string? typed, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(typed) || !PromptSubmissionMatch.RequiresTextMatch(typed))
             return false;
-        var prompts = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.UserPrompt
-                && t.Text != null)
-            .Select(t => t.Text!)
-            .ToListAsync(ct);
+        var prompts = await store.ListUserPromptTextsAsync(sessionId, ct);
         return prompts.Any(text => PromptSubmissionMatch.IsCompleteIn(typed, text));
     }
 
@@ -205,15 +196,12 @@ public sealed class RemoteSpillCourier
     /// Incomplete means a rendering exists and a member note cannot be read.
     /// </summary>
     internal static async Task<FrozenSpillComposition> TryComposeFrozenSpillAsync(
-        AppDbContext db, SessionQueuedMessage head, CancellationToken ct)
+        IRemoteSpillCourierStore store, SessionQueuedMessage head, CancellationToken ct)
     {
         if (head.SourceLandNotificationId is null)
             return new FrozenSpillComposition(FrozenSpillCompose.NotFrozen, null, []);
 
-        var headJson = await db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(n => n.Id == head.SourceLandNotificationId)
-            .Select(n => n.CompletionDeliveryJson)
-            .FirstOrDefaultAsync(ct);
+        var headJson = await store.ReadCompletionDeliveryJsonAsync(head.SourceLandNotificationId, ct);
         if (string.IsNullOrEmpty(headJson))
             return new FrozenSpillComposition(FrozenSpillCompose.NotFrozen, null, []);
 
@@ -222,10 +210,7 @@ public sealed class RemoteSpillCourier
             return new FrozenSpillComposition(FrozenSpillCompose.Incomplete, null, headDelivery?.MemberQueueIds ?? []);
 
         var memberIds = headDelivery.MemberQueueIds;
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => memberIds.Contains(m.Id))
-            .Select(m => new { m.Id, m.SourceLandNotificationId })
-            .ToListAsync(ct);
+        var rows = await store.ListMemberSourcesAsync(memberIds, ct);
         if (rows.Count != memberIds.Count)
             return new FrozenSpillComposition(FrozenSpillCompose.Incomplete, null, memberIds);
 
@@ -238,10 +223,7 @@ public sealed class RemoteSpillCourier
             noteIds.Add(noteId);
         }
 
-        var notes = await db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(n => noteIds.Contains(n.Id))
-            .Select(n => new { n.Id, n.CompletionDeliveryJson })
-            .ToListAsync(ct);
+        var notes = await store.ListCompletionDeliveriesAsync(noteIds, ct);
         var logicals = new List<string>(memberIds.Count);
         for (var i = 0; i < memberIds.Count; i++)
         {
@@ -260,13 +242,13 @@ public sealed class RemoteSpillCourier
     }
 
     internal static async Task CancelUndeliverableAsync(
-        AppDbContext db, SessionQueuedMessage head, IReadOnlyList<Guid> memberIds, CancellationToken ct)
+        IRemoteSpillCourierStore store, IUnitOfWork work, SessionQueuedMessage head, IReadOnlyList<Guid> memberIds, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var others = memberIds.Where(id => id != head.Id).Distinct().ToArray();
         if (others.Length > 0)
         {
-            var rows = await db.SessionQueuedMessages.Where(m => others.Contains(m.Id)).ToListAsync(ct);
+            var rows = await store.ListQueuedMessagesAsync(others, ct);
             foreach (var row in rows)
                 MarkUndeliverable(row, now);
         }
@@ -274,7 +256,7 @@ public sealed class RemoteSpillCourier
         if (head.Status != QueuedMessageStatus.Canceled
             || head.DeliveryVerdict != DeliveryVerdict.SpillBodyMissing)
             MarkUndeliverable(head, now);
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
     internal static void MarkUndeliverable(SessionQueuedMessage row, DateTime now)

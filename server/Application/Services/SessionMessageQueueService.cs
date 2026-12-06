@@ -250,10 +250,10 @@ public sealed partial class SessionMessageQueueService
     {
         if (!string.IsNullOrEmpty(row.RemoteSpillBody) || !IsOwnedSpillPointer(wire, row.Id))
             return true;
-        if (await RemoteSpillCourier.HasCompleteMatchingUserPromptAsync(db, sessionId, wire, ct))
+        if (await RemoteSpillCourier.HasCompleteMatchingUserPromptAsync(new RemoteSpillCourierStore(db), sessionId, wire, ct))
             return true;
 
-        var frozen = await RemoteSpillCourier.TryComposeFrozenSpillAsync(db, row, ct);
+        var frozen = await RemoteSpillCourier.TryComposeFrozenSpillAsync(new RemoteSpillCourierStore(db), row, ct);
         if (frozen.Kind == FrozenSpillCompose.Composed)
         {
             await PersistHeldSpillAsync(db, sessionId, row, frozen.Body!, ct);
@@ -262,7 +262,7 @@ public sealed partial class SessionMessageQueueService
 
         if (frozen.Kind == FrozenSpillCompose.Incomplete)
         {
-            await RemoteSpillCourier.CancelUndeliverableAsync(db, row, frozen.MemberIds, ct);
+            await RemoteSpillCourier.CancelUndeliverableAsync(new RemoteSpillCourierStore(db), new EfUnitOfWork(db), row, frozen.MemberIds, ct);
             return false;
         }
 
@@ -278,7 +278,7 @@ public sealed partial class SessionMessageQueueService
 
         if (repair.Kind != SpillBodyRepairKind.Undeliverable)
             return true;
-        await RemoteSpillCourier.CancelUndeliverableAsync(db, row, [], ct);
+        await RemoteSpillCourier.CancelUndeliverableAsync(new RemoteSpillCourierStore(db), new EfUnitOfWork(db), row, [], ct);
         return false;
     }
 

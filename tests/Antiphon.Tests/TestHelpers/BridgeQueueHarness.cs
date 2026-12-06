@@ -262,6 +262,8 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.TryAddScoped<ITranscriptBindingIncidentStore, TranscriptBindingIncidentStore>();
         services.AddScoped<IAlertStore, AlertStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        // CARD-1729 Phase 9: the spill courier resolves its store from the scope it was given.
+        services.TryAddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
         services.AddScoped<IGrokRulesStore, GrokRulesStore>();
         services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();

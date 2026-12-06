@@ -491,6 +491,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<OperatorDashboardSessions>();
         // CARD-0604 D-15/G-21: the remote mirror seam and the spill courier. Both singletons: the
         // courier holds a one-shot body per live session, and the workspace service is stateless.
+        builder.Services.AddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
         builder.Services.AddSingleton<RemoteSpillCourier>();
         // CARD-0824 S1c: the role allow-list for slot leases, read from the options monitor at each decision.
         builder.Services.AddSingleton<WorkspaceSlotRoleGate>();
