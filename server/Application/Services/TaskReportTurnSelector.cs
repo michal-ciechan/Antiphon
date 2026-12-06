@@ -1,8 +1,7 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -54,23 +53,15 @@ internal sealed record TaskReportSelection(
 internal static class TaskReportTurnSelector
 {
     internal static async Task<TaskReportSelection> SelectAsync(
-        AppDbContext db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
+        ITaskReportTurnStore store, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
     {
-        var sessionKind = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => (AgentKind?)s.AgentKind)
-            .FirstOrDefaultAsync(ct) ?? AgentKind.Raw;
+        var sessionKind = await store.PromptSpans.FindSessionKindAsync(sessionId, ct) ?? AgentKind.Raw;
 
-        var span = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(db), new EfUnitOfWork(db), sessionId, task.DispatchedAt, ct);
+        var span = await TranscriptPromptSpan.LoadAsync(store.PromptSpans, store.UnitOfWork, sessionId, task.DispatchedAt, ct);
         var raw = span.RawPrompts;
         // A backed rules header is housekeeping for every provider. The completion
         // envelope stays Grok-only inside the allowlist.
-        var rulesIds = (await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.System
-                && m.RulesRefreshKey != null)
-            .Select(m => m.Id)
-            .ToListAsync(ct)).ToHashSet();
+        var rulesIds = (await store.PromptSpans.ListRulesIdsAsync(sessionId, ct)).ToHashSet();
 
         var invoked = raw
             .Where(r => task.DispatchedAt is null || r.Timestamp is null || r.Timestamp > task.DispatchedAt)
@@ -80,18 +71,15 @@ internal static class TaskReportTurnSelector
 
         var realPrompts = CreateRealPromptIndex(raw, sessionKind, rulesIds, invoked);
 
-        var boundaries = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd
-                && (boundaryCeiling == null || t.Sequence <= boundaryCeiling))
-            .OrderByDescending(t => t.Sequence)
+        var boundaries = (await store.ListTurnEndsAsync(sessionId, boundaryCeiling, ct))
             .Select(t => new BoundaryRow(t.Sequence, t.Kind, t.StopReason, t.ApiCallId))
-            .ToListAsync(ct);
+            .ToList();
 
         // Stored tool rows only. A tool that has not been ingested yet is not proof.
         // CARD-1821: an end_turn is the only sibling phantom, and a tool at or before
         // the first eligible prompt is outside every owner span. The sequence floor
         // keeps the (AgentSessionId, Kind, Sequence) index.
-        var toolRows = await LoadSiblingToolsAsync(db, sessionId, raw, boundaries, task.DispatchedAt, ct);
+        var toolRows = await LoadSiblingToolsAsync(store, sessionId, raw, boundaries, task.DispatchedAt, ct);
 
         var skipped = new List<TaskReportSkip>();
         TranscriptPromptSpan.PromptRow? phantomBarrier = null;
@@ -130,7 +118,7 @@ internal static class TaskReportTurnSelector
                 && TaskReportHousekeeping.IsClaudeTaskNotification(rawPrompt.Text))
             {
                 var continuation = await TryClaudeContinuationAsync(
-                    db, sessionId, task, raw, rawPrompt, end.Sequence, olderEnd, end.StopReason, realPrompts, ct);
+                    store, sessionId, task, raw, rawPrompt, end.Sequence, olderEnd, end.StopReason, realPrompts, ct);
                 if (continuation is null)
                 {
                     skipped.Add(new TaskReportSkip(end.Sequence, "claude-notification-ack"));
@@ -233,7 +221,7 @@ internal static class TaskReportTurnSelector
     }
 
     internal static async Task<List<string>> LoadResponseTextsAsync(
-        AppDbContext db, Guid sessionId, TaskReportSelection selection, string? apiCallId, CancellationToken ct)
+        ITaskReportTurnStore store, Guid sessionId, TaskReportSelection selection, string? apiCallId, CancellationToken ct)
     {
         if (selection.RawPromptSequence is not long rawSequence)
             return [];
@@ -245,17 +233,7 @@ internal static class TaskReportTurnSelector
             ? selection.NextRawPromptSequence
             : selection.NextRealPromptSequence;
 
-        var query = db.TranscriptEntries.AsNoTracking().Where(t =>
-            t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.AssistantText
-            && t.Text != null
-            && t.Sequence > after);
-        if (before is long cap)
-            query = query.Where(t => t.Sequence < cap);
-        if (apiCallId is not null)
-            query = query.Where(t => t.ApiCallId == apiCallId);
-
-        return await query.OrderBy(t => t.Sequence).Select(t => t.Text!).ToListAsync(ct);
+        return await store.ListResponseTextsAsync(sessionId, after, before, apiCallId, ct);
     }
 
     /// <summary>
@@ -266,7 +244,7 @@ internal static class TaskReportTurnSelector
     /// its turn.
     /// </summary>
     private static async Task<TaskReportSelection?> TryClaudeContinuationAsync(
-        AppDbContext db,
+        ITaskReportTurnStore store,
         Guid sessionId,
         AgentTask task,
         IReadOnlyList<TranscriptPromptSpan.PromptRow> raw,
@@ -284,14 +262,7 @@ internal static class TaskReportTurnSelector
             return inTurnOwned;
 
         var nextRaw = NextSequence(raw, notification.Sequence, static _ => true);
-        var texts = db.TranscriptEntries.AsNoTracking().Where(t =>
-            t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.AssistantText
-            && t.Text != null
-            && t.Sequence > notification.Sequence);
-        if (nextRaw is long cap)
-            texts = texts.Where(t => t.Sequence < cap);
-        var bodies = await texts.Select(t => t.Text!).ToListAsync(ct);
+        var bodies = await store.ListAssistantTextsAsync(sessionId, notification.Sequence, nextRaw, ct);
         if (!bodies.Any(text => DelegationReportFormatter.TryFindReportToken(task.Id, text, out _)))
             return null;
 
@@ -554,7 +525,7 @@ internal static class TaskReportTurnSelector
     /// <c>(AgentSessionId, Kind, Sequence)</c>.
     /// </summary>
     private static async Task<List<ToolSiblingRow>> LoadSiblingToolsAsync(
-        AppDbContext db,
+        ITaskReportTurnStore store,
         Guid sessionId,
         IReadOnlyList<TranscriptPromptSpan.PromptRow> raw,
         IReadOnlyList<BoundaryRow> boundaries,
@@ -587,13 +558,9 @@ internal static class TaskReportTurnSelector
         if (!needed)
             return [];
 
-        return await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.ToolCall
-                && t.ApiCallId != null
-                && t.Sequence > start)
-            .Select(t => new ToolSiblingRow(t.Sequence, t.ApiCallId!))
-            .ToListAsync(ct);
+        return (await store.ListToolCallsAsync(sessionId, start, ct))
+            .Select(t => new ToolSiblingRow(t.Sequence, t.ApiCallId))
+            .ToList();
     }
 
     /// <summary>

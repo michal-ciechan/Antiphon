@@ -1515,7 +1515,7 @@ public sealed class ChannelOutboundRecoveryTests
                 .Where(e => e.AgentSessionId == sessionId).OrderBy(e => e.Sequence).ToListAsync();
             var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
             var selection = await TaskReportTurnSelector.SelectAsync(
-                db, sessionId, task, CancellationToken.None);
+                new TaskReportTurnStore(db), sessionId, task, CancellationToken.None);
             var marker = DelegationReportFormatter.TaskMarker(taskId);
             var token = DelegationReportFormatter.ReportToken(taskId, "done");
             throw new InvalidOperationException("Native task reconciliation timed out: "

@@ -5105,7 +5105,7 @@ public sealed partial class AgentTaskDispatcher
                 TaskReportSelection selection;
                 try
                 {
-                    selection = await TaskReportTurnSelector.SelectAsync(_db, sessionId, taskRow, ct);
+                    selection = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(_db), sessionId, taskRow, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -5162,7 +5162,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 var markedTexts = sweepSelection.Kind == TaskReportSelectionKind.Selected
                     ? await TaskReportTurnSelector.LoadResponseTextsAsync(
-                        _db, sessionId, sweepSelection, boundary.ApiCallId, ct)
+                        new TaskReportTurnStore(_db), sessionId, sweepSelection, boundary.ApiCallId, ct)
                     : [];
                 Guid? markedTaskId = null;
                 if (sweepTaskId is Guid selectedId)

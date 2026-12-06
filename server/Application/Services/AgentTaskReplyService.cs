@@ -3453,7 +3453,7 @@ public sealed partial class AgentTaskReplyService
         AppDbContext db, Guid sessionId, AgentTask task, CancellationToken ct, long? boundaryCeiling = null)
     {
         var taskId = task.Id;
-        var selection = await TaskReportTurnSelector.SelectAsync(db, sessionId, task, ct, boundaryCeiling);
+        var selection = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(db), sessionId, task, ct, boundaryCeiling);
         if (selection.Skipped.Count > 0 || selection.Kind != TaskReportSelectionKind.None)
         {
             _logger.LogDebug(

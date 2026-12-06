@@ -96,7 +96,7 @@ internal static class LateFailedReportForwarder
         long? cap = null;
         for (var window = 0; window < 32; window++)
         {
-            var selected = await TaskReportTurnSelector.SelectAsync(db, failure.SessionId!.Value, task, ct, cap);
+            var selected = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(db), failure.SessionId!.Value, task, ct, cap);
             if (selected.BoundarySequence is not { } end || end <= failure.ReportFloor) return null;
             cap = end - 1;
             if (selected.Kind != TaskReportSelectionKind.Selected || selected.EffectiveOwnerSequence is not { } prompt

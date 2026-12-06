@@ -786,7 +786,7 @@ public sealed class SiblingToolReportBoundaryTests
     {
         await using var db = AgentTaskReplyIntegrationTests.CreateContext();
         var stored = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
-        return await TaskReportTurnSelector.SelectAsync(db, sessionId, stored, CancellationToken.None);
+        return await TaskReportTurnSelector.SelectAsync(new Antiphon.Server.Infrastructure.Data.TaskReportTurnStore(db), sessionId, stored, CancellationToken.None);
     }
 
     private static async Task AssertNotNudgedOrSettledAsync(Guid taskId, Guid sessionId)

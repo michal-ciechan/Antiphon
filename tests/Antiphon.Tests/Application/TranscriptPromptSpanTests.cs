@@ -88,10 +88,10 @@ public class TranscriptPromptSpanTests
         {
             // Through the selector, so through PromptCache.Shared, on a fresh session id.
             var task = new AgentTask { Id = Guid.NewGuid(), DispatchedAt = seeded.DispatchedAt };
-            var before = await TaskReportTurnSelector.SelectAsync(db, seeded.SessionId, task, CancellationToken.None);
+            var before = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(db), seeded.SessionId, task, CancellationToken.None);
             counter.Rows.ShouldBe(n);
             counter.Reset();
-            var after = await TaskReportTurnSelector.SelectAsync(db, seeded.SessionId, task, CancellationToken.None);
+            var after = await TaskReportTurnSelector.SelectAsync(new TaskReportTurnStore(db), seeded.SessionId, task, CancellationToken.None);
             counter.Rows.ShouldBe(0);
             after.Kind.ShouldBe(before.Kind);
             after.NextRealPromptSequence.ShouldBe(before.NextRealPromptSequence);
