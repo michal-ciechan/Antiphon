@@ -119,12 +119,12 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         holder.HasExited.ShouldBeTrue($"a refused fresh launch tears down the host it spawned ({holder.Identity}, {holder.Backend})");
     }
 
-    public async Task AssertRepeatedCleanupAsync(FixtureProcessIdentity replacement)
+    public async Task AssertRepeatedCleanupAsync(int replacementPid)
     {
         using var deadline = new CancellationTokenSource(LaunchBudget);
         var original = await _admitted.Task.WaitAsync(deadline.Token);
         // The caller keeps the replacement generation alive through reader teardown.
-        await File.WriteAllTextAsync(Marker, replacement.Pid.ToString(CultureInfo.InvariantCulture) + "\n", deadline.Token);
+        await File.WriteAllTextAsync(Marker, replacementPid.ToString(CultureInfo.InvariantCulture) + "\n", deadline.Token);
         await FixtureProcessIdentity.ForbidPidLookupsAsync(async () =>
         {
             (await _holder.StopAsync()).ShouldBe(original.Identity);
@@ -132,30 +132,36 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         });
     }
 
-    public static async Task AssertReaderTeardownAsync(string root, Func<PtyHostFakeHost, FixtureProcessIdentity, Task> runReader)
+    public static async Task AssertReaderTeardownAsync(string root, Func<PtyHostFakeHost, int, Task> runReader)
     {
-        var decoyRoot = Directory.CreateDirectory(Path.Combine(root, "replacement")).FullName;
-        await using var decoy = new PtyHostFakeHost(decoyRoot);
-        using var deadline = new CancellationTokenSource(LaunchBudget);
-        var launcher = decoy.StartLauncher(decoy.WriteFakeHostSource(decoyRoot));
-        await decoy.FinishAsync(deadline.Token);
-        await launcher.WaitForExitAsync(deadline.Token);
-        launcher.ExitCode.ShouldBe(0, await launcher.StandardError.ReadToEndAsync(deadline.Token));
-        var heldDecoy = await decoy._admitted.Task.WaitAsync(deadline.Token);
-        var child = decoy.Child!;
-        child.HasExited.ShouldBeFalse("the fixture-owned decoy must be live before reader teardown");
+        using var decoy = Process.Start(new ProcessStartInfo("/bin/sleep", "30")
+        {
+            UseShellExecute = false,
+            WorkingDirectory = root,
+        }) ?? throw new IOException("Could not start the reader teardown decoy.");
+        try
+        {
+            decoy.HasExited.ShouldBeFalse("the fixture-owned decoy must be live before reader teardown");
+            var fixture = new PtyHostFakeHost(root);
+            await using (fixture)
+                await runReader(fixture, decoy.Id);
 
-        var fixture = new PtyHostFakeHost(root);
-        await using (fixture)
-            await runReader(fixture, heldDecoy.Identity);
-
-        var replacement = heldDecoy.Identity.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
-        (await File.ReadAllTextAsync(fixture.Marker)).ShouldBe(replacement, "reader teardown must see a marker naming the live decoy");
-        // A signal sent in a reader's finally can take time to reach the child after Kill returns.
-        using var observation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
-        try { await heldDecoy.WaitForExitAsync(observation.Token); }
-        catch (OperationCanceledException) when (observation.IsCancellationRequested) { }
-        child.HasExited.ShouldBeFalse("reader teardown must leave the fixture-owned decoy alive");
+            var replacement = decoy.Id.ToString(CultureInfo.InvariantCulture) + "\n";
+            (await File.ReadAllTextAsync(fixture.Marker)).ShouldBe(replacement, "reader teardown must see a marker naming the live decoy");
+            // A signal sent in a reader's finally can take time to reach the child after Kill returns.
+            using var observation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            try { await decoy.WaitForExitAsync(observation.Token); }
+            catch (OperationCanceledException) when (observation.IsCancellationRequested) { }
+            decoy.HasExited.ShouldBeFalse("reader teardown must leave the fixture-owned decoy alive");
+        }
+        finally
+        {
+            // Stop and join through the original direct child.
+            if (!decoy.HasExited)
+                decoy.Kill();
+            using var cleanup = new CancellationTokenSource(FixtureProcessOwner.CleanupBudget);
+            await decoy.WaitForExitAsync(cleanup.Token);
+        }
     }
 
     private async Task DriveAsync()
@@ -167,6 +173,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(launch.Token);
         var ct = launch.Token;
         Task<OwnedFixtureProcess>? accepting = null;
+        var awaitingPublicationNotice = false;
         try
         {
             var started = JsonSerializer.Deserialize<Started>(await ReceiveAsync(reader, ct))
@@ -199,17 +206,24 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
                 Require(await _decision.Task.WaitAsync(ct), Disconnect);
                 return; // Close only the publication channel. The holder still owns the admitted child.
             }
-            await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct);
+            awaitingPublicationNotice = await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct) == Report;
             Require(await ReceiveAsync(reader, ct), Published);
         }
         catch (PublicationEnded end)
         {
+            if (end.Disconnected && awaitingPublicationNotice)
+                return; // The published PID can outlive its diagnostic channel.
+
             if (end.Disconnected && !_expectDisconnect)
                 ExitedOnUnexpectedDisconnect = Child?.HasExited;
 
             await ReleaseHolderAsync(admission, accepting);
             if (!end.Disconnected)
                 await FixtureHolderProtocol.SendAsync(_control, Stopped, ct);
+        }
+        catch (Exception ex) when (awaitingPublicationNotice && ex is IOException or OperationCanceledException)
+        {
+            // The notice is optional. An explicit stop request still goes through the owner above.
         }
         catch
         {
@@ -237,7 +251,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         }
     }
 
-    private async Task ReplyAtCutAsync(Cut phase, string normal, CancellationToken ct)
+    private async Task<string> ReplyAtCutAsync(Cut phase, string normal, CancellationToken ct)
     {
         var reply = normal;
         if (_cut == phase)
@@ -247,6 +261,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         }
         _expectDisconnect = reply == Disconnect;
         await FixtureHolderProtocol.SendAsync(_control, reply, ct);
+        return reply;
     }
 
     private static async Task<string> ReceiveAsync(StreamReader reader, CancellationToken ct) =>

@@ -353,7 +353,7 @@ public class Card1653SocketDirTests
     public async Task Fresh_launch_refuses_a_foreign_peer_before_hello()
     {
         var root = NewRoot();
-        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacement) =>
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacementPid) =>
         {
             var settings = FakeHostSettings(root, fixture);
             var sessionId = Guid.NewGuid();
@@ -382,7 +382,7 @@ public class Card1653SocketDirTests
                     .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
 
                 await fixture.ObserveRefusalExitAsync();
-                await fixture.AssertRepeatedCleanupAsync(replacement);
+                await fixture.AssertRepeatedCleanupAsync(replacementPid);
             }
             finally
             {

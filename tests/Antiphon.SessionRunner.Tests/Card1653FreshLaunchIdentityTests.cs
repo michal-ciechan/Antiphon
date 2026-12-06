@@ -303,7 +303,7 @@ public class Card1653FreshLaunchIdentityTests
     public async Task Fresh_launch_refuses_an_unproven_hello_before_Launch(string shape)
     {
         var root = TestSessionLogRoot.Create("c1653-launch");
-        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacement) =>
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async (fixture, replacementPid) =>
         {
             var sessionId = Guid.NewGuid();
             var stranger = Guid.NewGuid();
@@ -348,7 +348,7 @@ public class Card1653FreshLaunchIdentityTests
                 }
 
                 await fixture.ObserveRefusalExitAsync();
-                await fixture.AssertRepeatedCleanupAsync(replacement);
+                await fixture.AssertRepeatedCleanupAsync(replacementPid);
             }
             finally
             {
