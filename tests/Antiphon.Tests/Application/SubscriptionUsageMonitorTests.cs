@@ -36,7 +36,11 @@ public sealed class SubscriptionUsageMonitorTests
     private static AppDbContext CreateContext() => BridgeQueueHarness.CreateContext();
 
     private static Task<BridgeQueueHarness> CreateHarnessAsync() =>
-        ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions { AlwaysOn = true });
+        ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
+        {
+            AlwaysOn = true,
+            ConfigureServices = s => s.AddScoped<ISubscriptionUsageMonitorStore, SubscriptionUsageMonitorStore>(),
+        });
 
     [Test]
     public async Task Standing_Codex_collects_every_slot_with_zero_live_sessions()
@@ -342,20 +346,8 @@ public sealed class SubscriptionUsageMonitorTests
         }
     }
 
-    [Test]
-    public void Disabled_by_default()
-    {
-        var settings = new SubscriptionUsageMonitoringSettings();
-        settings.Enabled.ShouldBeFalse();
-        settings.IntervalMinutes.ShouldBe(30);
-        settings.IncludeDegradedProviders.ShouldBeFalse();
-        settings.MinPollIntervalMinutes.ShouldBe(25);
-        settings.MaxSessionsPerSweep.ShouldBe(10);
-        settings.PerSessionTimeoutSeconds.ShouldBe(20);
-        settings.PanelTimeoutSeconds.ShouldBe(5);
-        settings.OverlaySettleMs.ShouldBe(400);
-        settings.ConsecutiveFailuresBeforeIncident.ShouldBe(3);
-    }
+    // Disabled_by_default and the hosted service's off switch run in SubscriptionUsageMonitorUnitTests
+    // (CARD-1729 Phase 9).
 
     [Test]
     public async Task The_sweep_does_nothing_when_disabled()
@@ -367,21 +359,6 @@ public sealed class SubscriptionUsageMonitorTests
 
         h.Adapter.Inputs.ShouldBeEmpty();
         (await SamplesAsync(h.SessionId)).ShouldBeEmpty();
-    }
-
-    [Test]
-    public async Task The_hosted_service_exits_without_ticking_when_disabled()
-    {
-        var factory = new CountingScopeFactory();
-        var hosted = new SubscriptionUsageMonitorHostedService(
-            factory,
-            Options.Create(new SubscriptionUsageMonitoringSettings()),
-            NullLogger<SubscriptionUsageMonitorHostedService>.Instance);
-
-        await ((IHostedService)hosted).StartAsync(CancellationToken.None);
-        await ((IHostedService)hosted).StopAsync(CancellationToken.None);
-
-        factory.CreateCount.ShouldBe(0);
     }
 
     [Test]

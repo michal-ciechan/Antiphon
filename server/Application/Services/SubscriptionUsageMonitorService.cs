@@ -4,8 +4,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -68,13 +66,6 @@ public sealed partial class SubscriptionUsageMonitorService
             || (includeDegraded && poll.State == AgentTuiCapabilityState.Degraded);
     }
 
-    internal static IQueryable<AgentSession> WhereEligible(
-        IQueryable<AgentSession> sessions, bool includeDegraded)
-    {
-        var eligible = EligibleKinds(includeDegraded);
-        return sessions.Where(s => s.Status == SessionStatus.Running && eligible.Contains(s.AgentKind));
-    }
-
     public async Task<int> SweepAsync(CancellationToken ct)
     {
         var standing = await SweepStandingAsync(ct);
@@ -91,18 +82,13 @@ public sealed partial class SubscriptionUsageMonitorService
         Dictionary<Guid, DateTime> newestSample;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var rows = await WhereEligible(db.AgentSessions.AsNoTracking(), _settings.IncludeDegradedProviders)
-                .Select(s => new { s.Id, s.AgentKind })
-                .ToListAsync(ct);
-            sessions = rows.Select(s => (s.Id, s.AgentKind)).ToList();
+            var store = scope.ServiceProvider.GetRequiredService<ISubscriptionUsageMonitorStore>();
+            sessions = await store.ListEligibleSessionsAsync(EligibleKinds(_settings.IncludeDegradedProviders), ct);
             if (sessions.Count == 0)
                 return 0;
 
             var idTexts = sessions.Select(s => s.Id.ToString("D")).ToList();
-            var claimed = await db.Agents.AsNoTracking()
-                .Where(a => a.PersistentSessionId != null && idTexts.Contains(a.PersistentSessionId))
-                .ToListAsync(ct);
+            var claimed = await store.ListClaimingAgentsAsync(idTexts, ct);
             owners = new Dictionary<Guid, Agent>();
             foreach (var agent in claimed)
             {
@@ -111,11 +97,7 @@ public sealed partial class SubscriptionUsageMonitorService
             }
 
             var sessionIds = sessions.Select(s => s.Id).ToList();
-            newestSample = await db.SubscriptionUsageSamples.AsNoTracking()
-                .Where(s => sessionIds.Contains(s.AgentSessionId))
-                .GroupBy(s => s.AgentSessionId)
-                .Select(g => new { SessionId = g.Key, At = g.Max(x => x.ObservedAt) })
-                .ToDictionaryAsync(x => x.SessionId, x => x.At, ct);
+            newestSample = await store.NewestSampleAtAsync(sessionIds, ct);
         }
 
         var live = _runtime.ListLiveSessions();
@@ -187,22 +169,20 @@ public sealed partial class SubscriptionUsageMonitorService
 
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (!await db.AgentSessions.AsNoTracking()
-                .AnyAsync(s => s.Id == sessionId && s.Status == SessionStatus.Running, ct))
+            var store = scope.ServiceProvider.GetRequiredService<ISubscriptionUsageMonitorStore>();
+            if (!await store.IsRunningAsync(sessionId, ct))
             {
                 _logger.LogDebug("Subscription usage sweep skipped session {SessionId}: not Running", sessionId);
                 return false;
             }
 
-            if (await SessionMessageQueueService.IsWorkingAsync(db, sessionId, ct))
+            if (await store.IsWorkingAsync(sessionId, ct))
             {
                 _logger.LogDebug("Subscription usage sweep skipped session {SessionId}: working", sessionId);
                 return false;
             }
 
-            if (await db.SessionQueuedMessages.AsNoTracking()
-                .AnyAsync(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending, ct))
+            if (await store.HasPendingMessagesAsync(sessionId, ct))
             {
                 _logger.LogDebug("Subscription usage sweep skipped session {SessionId}: pending messages", sessionId);
                 return false;
@@ -276,9 +256,8 @@ public sealed partial class SubscriptionUsageMonitorService
         };
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        db.SubscriptionUsageSamples.Add(sample);
-        await db.SaveChangesAsync(ct);
+        scope.ServiceProvider.GetRequiredService<ISubscriptionUsageMonitorStore>().AddSample(sample);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
 
         if (parsed.Status == SubscriptionUsageParseStatus.Parsed)
             NoteSuccess(sessionId);
@@ -327,8 +306,7 @@ public sealed partial class SubscriptionUsageMonitorService
                 message,
                 failureReason: reason,
                 ct: ct);
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.SaveChangesAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
             return;
         }
 
