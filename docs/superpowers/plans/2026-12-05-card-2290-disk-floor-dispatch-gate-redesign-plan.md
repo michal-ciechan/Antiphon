@@ -127,7 +127,8 @@ Use single exact method names for the red witnesses and single-class green paths
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2290-intake-red/` | intake-red | `/*/Antiphon.Tests.Application/WorkspaceDiskAlertIntakeTests/pending_crossing_keeps_its_id_after_restart` | I-1 | 1 executed, fails original ID assertion | 1 | 9 | true |
 | CP-1-R2 | S1 round-two red | `tests/Antiphon.Tests -> bin-c2290-intake-round-two-red/` | round-two-red | `/*/Antiphon.Tests.Application/WorkspaceDiskAlertIntakeTests/disk_alert_transition_preserves_crossing_custody` | I-9–I-11 | 3 executed, each fails at its transition assertion | 3 | 9 | true |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2290-intake-final/` | intake-green | `/*/Antiphon.Tests.Application/WorkspaceDiskAlertIntakeTests/*` | I-1–I-11 | 11 executed, 0 failed | 11 | 9 | true |
+| CP-1-R3 | S1 round-three red | `tests/Antiphon.Tests -> bin-c2290-intake-round-three-red/` | round-three-red | `/*/Antiphon.Tests.Application/WorkspaceDiskAlertIntakeTests/crossing_identity_survives_fallback_and_rollback` | I-12–I-14 | 3 executed, each fails at its transition assertion | 3 | 9 | true |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2290-intake-final/` | intake-green | `/*/Antiphon.Tests.Application/WorkspaceDiskAlertIntakeTests/*` | I-1–I-14 | 14 executed, 0 failed | 14 | 9 | true |
 | CP-3 | S1 | `tests/Antiphon.Migrations.Tests -> bin-c2290-intake-migration/` | intake-migration | `/*/Antiphon.Migrations.Tests/WholeMigrationHistoryTests/*` | S1 migration | 4 executed, 0 failed | 4 | 7 | true |
 
 ### S1 round-two transitions

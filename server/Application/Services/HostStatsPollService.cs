@@ -27,6 +27,9 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly IServiceScopeFactory? _scopes;
     private readonly Dictionary<WorkspaceDiskAlertVolume, PendingDiskObservations> _diskCaptures = [];
 
+    internal int BufferedDiskObservationCount(WorkspaceDiskAlertVolume volume) =>
+        _diskCaptures.TryGetValue(volume, out var pending) ? pending.Samples.Count : 0;
+
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
         TimeProvider time, ILogger<HostStatsPollService> logger,

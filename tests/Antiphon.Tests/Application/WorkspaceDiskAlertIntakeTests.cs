@@ -20,6 +20,8 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -30,6 +32,145 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class WorkspaceDiskAlertIntakeTests
 {
+    [Test]
+    [Arguments("I-12")]
+    [Arguments("I-13")]
+    [Arguments("I-14")]
+    public async Task crossing_identity_survives_fallback_and_rollback(string scenario)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        await using var world = new IntakeWorld(database.ConnectionString, deadline.Token);
+        await CreateUnpublishedLedgerAsync(world);
+        switch (scenario)
+        {
+            case "I-12": await KeepFallbackIdentityAfterRestartAsync(world, database.ConnectionString); break;
+            case "I-13": await ExpireOldStampAndQuarantineMissingAlertAsync(world, database.ConnectionString); break;
+            case "I-14": await BoundFallbackWhilePeerAdvancesAsync(world); break;
+            default: throw new ArgumentOutOfRangeException(nameof(scenario), scenario, null);
+        }
+    }
+
+    private static async Task KeepFallbackIdentityAfterRestartAsync(IntakeWorld world, string connectionString)
+    {
+        await world.StepAsync(300);
+        var healthy = await world.StateAsync(AlertSeverity.Critical);
+        await world.AddCriticalSinkAsync();
+        world.Time.Advance(TimeSpan.FromSeconds(5));
+        var capturedAt = world.Time.GetUtcNow();
+        world.Sample(80);
+        world.Fault.LedgerUnavailable = true;
+        await world.TickAsync();
+        var original = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
+        (await world.StateAsync(AlertSeverity.Critical)).Version.ShouldBe(healthy.Version);
+
+        world.Fault.LedgerUnavailable = false;
+        (await world.FlushAsync()).ShouldBe(1);
+        world.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain(original.Detail!);
+        (await world.AlertsAsync()).Single(alert => alert.Id == original.Id).RoutedAt.ShouldNotBeNull();
+
+        await using var restarted = new IntakeWorld(connectionString, world.Ct);
+        restarted.Time.Advance(capturedAt - restarted.Time.GetUtcNow());
+        restarted.Sample(80, at: capturedAt);
+        restarted.Fault.LedgerUnavailable = true;
+        using var poll = restarted.CreatePoll();
+        await poll.TickOnceAsync(world.Ct);
+        restarted.Fault.LedgerUnavailable = false;
+        await poll.TickOnceAsync(world.Ct);
+        (await restarted.FlushAsync()).ShouldBe(0, "the fallback crossing already has a broker publication");
+        restarted.Producer.Sent.ShouldBeEmpty();
+        restarted.Bus.PublishedEvents.ShouldNotContain(e => e.EventName == "AlertRaised");
+        (await restarted.AlertsAsync()).Where(alert => alert.Severity == AlertSeverity.Critical)
+            .Select(alert => alert.Id).ShouldBe(new[] { original.Id });
+        var reconciled = await restarted.StateAsync(AlertSeverity.Critical);
+        reconciled.LastSampleAt.ShouldBe(capturedAt.UtcDateTime);
+        reconciled.PendingAlertId.ShouldBeNull();
+    }
+
+    private static async Task ExpireOldStampAndQuarantineMissingAlertAsync(IntakeWorld world, string connectionString)
+    {
+        await world.StepAsync(80);
+        var original = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
+        await world.AddCriticalSinkAsync();
+        (await world.FlushLegacyAsync()).ShouldBe(1);
+        world.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain(original.Detail!);
+        (await world.AlertsAsync()).Single(alert => alert.Id == original.Id).RoutedAt.ShouldNotBeNull();
+        (await world.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBe(original.Id);
+
+        await using var restarted = new IntakeWorld(connectionString, world.Ct);
+        restarted.Time.Advance(TimeSpan.FromDays(31));
+        var now = restarted.Time.GetUtcNow().UtcDateTime;
+        var missingId = Guid.NewGuid();
+        await using (var db = restarted.OpenDb())
+        {
+            var cutoff = now.AddDays(-30);
+            // Older servers prune Alerts by age without consulting the ledger.
+            (await db.Alerts.Where(alert => alert.CreatedAt < cutoff).ExecuteDeleteAsync(world.Ct)).ShouldBe(2);
+            db.WorkspaceDiskAlertStates.Add(new WorkspaceDiskAlertState
+            {
+                RunnerId = world.RunnerId, VolumePath = "/missing", Severity = AlertSeverity.Critical,
+                PendingAlertId = missingId, PendingCreatedAt = now, PendingTitle = "Missing alert",
+                PendingDedupKey = "workspace-disk-low:missing", NextAttemptAt = now,
+            });
+            await db.SaveChangesAsync(world.Ct);
+        }
+
+        restarted.Sample(300);
+        await restarted.TickAsync();
+        (await restarted.FlushAsync()).ShouldBe(0, "an absent Alerts row must never be recreated and published");
+        restarted.Producer.Sent.ShouldBeEmpty();
+        (await restarted.AlertsAsync()).ShouldBeEmpty();
+        (await restarted.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBeNull();
+        var quarantined = await restarted.StateAsync(AlertSeverity.Critical, "/missing");
+        quarantined.PendingAlertId.ShouldBe(missingId);
+        quarantined.NextAttemptAt.ShouldBeNull();
+        restarted.StoreLogger.Entries.ShouldContain(entry => entry.Message.Contains(original.Id.ToString())
+            && entry.Message.Contains("expired"));
+        restarted.StoreLogger.Entries.ShouldContain(entry => entry.Message.Contains(missingId.ToString())
+            && entry.Message.Contains("quarantined"));
+    }
+
+    private static async Task BoundFallbackWhilePeerAdvancesAsync(IntakeWorld world)
+    {
+        const int cap = 16;
+        using var blocked = world.CreatePoll();
+        using var peer = world.CreatePoll();
+        var crossings = new List<DateTime>();
+        var peak = 0;
+        for (var i = 0; i <= cap; i++)
+        {
+            world.Fault.LedgerUnavailable = false;
+            world.Time.Advance(TimeSpan.FromSeconds(5));
+            world.Sample(300);
+            await peer.TickOnceAsync(world.Ct);
+
+            world.Fault.LedgerUnavailable = true;
+            world.Time.Advance(TimeSpan.FromSeconds(5));
+            crossings.Add(world.Time.GetUtcNow().UtcDateTime);
+            world.Sample(80);
+            await blocked.TickOnceAsync(world.Ct);
+            peak = Math.Max(peak, blocked.BufferedDiskObservationCount(new(world.RunnerId, "/work")));
+        }
+        peak.ShouldBeLessThanOrEqualTo(cap, "peer progress must not grow the blocked poller's observation buffer");
+        world.Logger.Entries.ShouldContain(entry => entry.Message.Contains("disk alert buffer full"));
+
+        // No sink was enabled, so every fallback Critical is still outstanding in Alerts.
+        var outstanding = (await world.AlertsAsync()).Where(alert => alert.Severity == AlertSeverity.Critical)
+            .OrderBy(alert => alert.CreatedAt).ToArray();
+        outstanding.Select(alert => alert.CreatedAt).ShouldBe(crossings);
+        outstanding.Select(alert => alert.Id).Distinct().Count().ShouldBe(crossings.Count);
+        outstanding.ShouldAllBe(alert => alert.RoutedAt == null);
+
+        world.Time.Advance(TimeSpan.FromSeconds(5));
+        world.Sample(79);
+        await blocked.TickOnceAsync(world.Ct);
+        world.Fault.LedgerUnavailable = false;
+        await blocked.TickOnceAsync(world.Ct);
+        (await world.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBe(outstanding[^1].Id);
+        (await world.AlertsAsync()).Where(alert => alert.Severity == AlertSeverity.Critical)
+            .Select(alert => alert.Id).ShouldBe(outstanding.Select(alert => alert.Id), ignoreOrder: true);
+    }
+
     [Test]
     [Arguments("failed-capture-then-healthy-sample")]
     [Arguments("malformed-oldest-row")]
@@ -442,6 +583,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         public AlertsSettings RoutingSettings { get; } = new();
         public MockEventBus Bus { get; } = new();
         public RecordingLogger<HostStatsPollService> Logger { get; } = new();
+        public RecordingLogger<WorkspaceDiskAlertStore> StoreLogger { get; } = new();
         public RecordingRouter Router { get; } = new();
         public BrokerProducer Producer { get; } = new();
         public TransactionFault Fault { get; } = new();
@@ -471,6 +613,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
                 .AddSingleton(Options.Create(SessionSettings))
                 .AddSingleton(Options.Create(RoutingSettings))
                 .AddLogging()
+                .AddSingleton<ILogger<WorkspaceDiskAlertStore>>(StoreLogger)
                 .BuildServiceProvider();
         }
 
@@ -556,7 +699,38 @@ public sealed class WorkspaceDiskAlertIntakeTests
             return await scope.ServiceProvider.GetRequiredService<AlertDigestFlusher>().FlushDueAsync(Ct);
         }
 
+        public async Task<int> FlushLegacyAsync()
+        {
+            await using var db = OpenDb();
+            var store = new LegacyStampStore(db);
+            var flusher = new AlertDigestFlusher(store, new AlertThrottle(), Producer,
+                Options.Create(RoutingSettings), Time, NullLogger<AlertDigestFlusher>.Instance);
+            return await flusher.FlushDueAsync(Ct);
+        }
+
         public ValueTask DisposeAsync() => Services.DisposeAsync();
+    }
+
+    private sealed class LegacyStampStore(AppDbContext db) : IChannelAlertStore
+    {
+        private readonly ChannelAlertStore _store = new(db);
+
+        public Task<Alert?> FindAlertAsync(Guid id, CancellationToken ct) => _store.FindAlertAsync(id, ct);
+        public Task<ChatChannel?> FindSinkAsync(Guid id, CancellationToken ct) => _store.FindSinkAsync(id, ct);
+        public Task<Guid[]> ListEligibleSinksAsync(AlertSeverity severity, CancellationToken ct) =>
+            _store.ListEligibleSinksAsync(severity, ct);
+
+        public Task<Alert[]> ListPendingCriticalAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct) =>
+            db.Alerts.AsNoTracking().Where(alert => alert.RoutedAt == null && alert.CreatedAt >= cut
+                && alert.Severity == AlertSeverity.Critical && alert.Source == source && alert.DedupKey.StartsWith(keyPrefix))
+                .OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id).Take(128).ToArrayAsync(ct);
+
+        public Task StampExemplarAsync(Guid id, int suppressedCount, DateTime? routedAt, CancellationToken ct) =>
+            _store.StampExemplarAsync(id, suppressedCount, routedAt, ct);
+
+        public Task StampRecoveredAsync(Guid[] ids, DateTime routedAt, CancellationToken ct) =>
+            db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt == null)
+                .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, routedAt), ct);
     }
 
     private sealed class PollRunner : ISessionRunnerDirectory, IRunnerHostPollClient
