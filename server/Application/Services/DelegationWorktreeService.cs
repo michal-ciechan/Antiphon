@@ -6,8 +6,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -21,6 +19,7 @@ namespace Antiphon.Server.Application.Services;
 /// tree, resolved by the one party (the sub-orchestrator) that knows what each child was supposed
 /// to do. A conflict never auto-resolves: the task blocks and a Merge-role delegate gets the
 /// conflict list.
+/// CARD-1729 Phase 9: the project, card and park reads go through <see cref="IDelegationWorktreeStore"/>.
 /// </summary>
 public sealed class DelegationWorktreeService
 {
@@ -33,7 +32,7 @@ public sealed class DelegationWorktreeService
     private readonly ILogger<DelegationWorktreeService> _logger;
     private readonly SourceLandingAdmission? _sourceLanding;
     private readonly GitSettings? _gitSettings;
-    private readonly AppDbContext? _db;
+    private readonly IDelegationWorktreeStore? _store;
     private readonly IVerificationWorkspaceDirectory? _verificationWorkspaces;
     private readonly ISessionRunnerDirectory? _runners;
     private readonly DelegationSettings? _delegation;
@@ -47,7 +46,7 @@ public sealed class DelegationWorktreeService
         IRepositoryMutationLease? leases = null, ILandingGit? landingGit = null,
         SourceLandingAdmission? sourceLanding = null,
         IOptions<GitSettings>? gitSettings = null,
-        AppDbContext? db = null,
+        IDelegationWorktreeStore? store = null,
         GatedCommitService? gatedCommit = null,
         IVerificationWorkspaceDirectory? verificationWorkspaces = null,
         ISessionRunnerDirectory? runners = null, IOptions<DelegationSettings>? delegationSettings = null,
@@ -65,7 +64,7 @@ public sealed class DelegationWorktreeService
         _logger = logger;
         _gitWorkspace = gitWorkspace;
         _gitSettings = gitSettings?.Value;
-        _db = db;
+        _store = store;
         _gated = gatedCommit;
     }
 
@@ -281,12 +280,9 @@ public sealed class DelegationWorktreeService
     public async Task<string> ChooseConfiguredDefaultAsync(AgentTask task, CancellationToken ct)
     {
         string? project = null;
-        if (task.ProjectId is Guid projectId && _db is not null)
+        if (task.ProjectId is Guid projectId && _store is not null)
         {
-            project = await _db.Projects.AsNoTracking()
-                .Where(p => p.Id == projectId)
-                .Select(p => p.BaseBranch)
-                .FirstOrDefaultAsync(ct);
+            project = await _store.FindProjectBaseBranchAsync(projectId, ct);
         }
 
         return WorktreeBaseResolver.ChooseConfiguredDefault(project, _gitSettings?.DefaultBranch);
@@ -318,8 +314,8 @@ public sealed class DelegationWorktreeService
     {
         var stage = task.Kind == AgentTaskKind.Orchestrator ? "orch"
             : Enum.IsDefined(task.Role) ? task.Role.ToString().ToLowerInvariant() : null;
-        var identifier = _db is not null && task.CardId is Guid cardId
-            ? await _db.Cards.AsNoTracking().Where(c => c.Id == cardId).Select(c => c.Identifier).SingleOrDefaultAsync(ct)
+        var identifier = _store is not null && task.CardId is Guid cardId
+            ? await _store.FindCardIdentifierAsync(cardId, ct)
             : null;
         return DelegateBranchName.Build(task.Id, identifier, stage);
     }
@@ -368,7 +364,7 @@ public sealed class DelegationWorktreeService
     internal async Task<RepositoryPreflight?> PreflightAsync(AgentTask task, CancellationToken ct)
     {
         if (_gitSettings is null || !IsOrdinaryPreflightTask(task)
-            || _db is not null && await _db.AgentTaskParks.AnyAsync(p => p.TaskId == task.Id, ct))
+            || _store is not null && await _store.IsParkedAsync(task.Id, ct))
             return null;
         var root = ResolveWorktreeRoot(_gitSettings);
         return RepositoryPreflight.Worktree(task.Id,

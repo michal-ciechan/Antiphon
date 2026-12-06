@@ -84,7 +84,7 @@ public partial class AgentTaskDispatchBaseGuardTests
             if (vector == "missing-db")
             {
                 var ctor = typeof(DelegationWorktreeService).GetConstructors().Single();
-                service = (DelegationWorktreeService)ctor.Invoke(ctor.GetParameters().Select(p => p.Name == "db" ? null : scope.ServiceProvider.GetService(p.ParameterType) ?? p.DefaultValue).ToArray());
+                service = (DelegationWorktreeService)ctor.Invoke(ctor.GetParameters().Select(p => p.Name == "store" ? null : scope.ServiceProvider.GetService(p.ParameterType) ?? p.DefaultValue).ToArray());
             }
             await service.CreateForTaskAsync(task, default);
             task.WorktreeBranch.ShouldBe((vector == "valid" ? "feat/card-1213-code-" : "feat/card-task-") + task.Id.ToString("N")[..8], "fallback-branch " + vector);
