@@ -161,9 +161,11 @@ public sealed class QualificationRestartTests
         world.BindResult(run, world.AlternatePath(run), passed: false);
         var bound = world.Plan(run);
 
-        Should.SatisfyAllConditions(
-            () => AssertCredit(unbound, "unrun", "attempt-ambiguous"),
-            () => AssertCredit(bound, "failed", "current-failure", failure: "Read"));
+        var restartReasons = new[] { unbound, bound }.SelectMany(plan => plan.Restart("run"))
+            .Select(row => row!["why"]!.GetValue<string>());
+        restartReasons.ShouldBe(["unrun", "failed"], unbound.Out + bound.Out);
+        AssertCredit(unbound, "unrun", "attempt-ambiguous");
+        AssertCredit(bound, "failed", "current-failure", failure: "Read");
     }
 
     [Test]
