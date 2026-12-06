@@ -478,7 +478,9 @@ namespace Antiphon.Nightly
         /// One chunk of a prepared suite (NightlyChunkRunner.Run) on the run's state: the run state goes in, the outcome
         /// comes back into it with the chunk's suite row, then the chunk's failure, if any, is thrown.
         /// </summary>
-        public void RunChunk(NightlyPreparedSuite suite, object chunk)
+        public void RunChunk(NightlyPreparedSuite suite, object chunk) => RunChunkWithSeal(suite, chunk);
+
+        internal ChunkAttempt.Seal RunChunkWithSeal(NightlyPreparedSuite suite, object chunk)
         {
             if (suite == null) throw new ArgumentNullException(nameof(suite));
             var s = State;
@@ -535,6 +537,7 @@ namespace Antiphon.Nightly
             s.TestsOutcome = outcome.TestsOutcome;
             if (outcome.Row != null) s.SuiteResults.Add(outcome.Row);
             if (outcome.Error != null) ExceptionDispatchInfo.Capture(outcome.Error).Throw();
+            return outcome.AttemptSeal;
         }
 
         /// <summary>

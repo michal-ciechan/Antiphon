@@ -1,0 +1,162 @@
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Antiphon.Nightly
+{
+    /// <summary>Owns the fixed native TRX pathname from before launch through child cleanup and terminal publication.</summary>
+    internal sealed class ChunkAttempt : IDisposable
+    {
+        internal const string FileSuffix = ".chunk-attempt.json";
+        private const string LockSuffix = ".chunk-writer.lock";
+        private static readonly Regex Stem = new("^[a-z][a-z0-9-]*-[A-Za-z0-9_-]+$");
+        internal sealed record Seal(string LaunchId, string TrxDigest);
+
+        private readonly FileStream lease;
+        private readonly string path, trx;
+        private readonly Dictionary<string, object> record;
+
+        private ChunkAttempt(FileStream lease, string path, string trx, Dictionary<string, object> record)
+        {
+            this.lease = lease;
+            this.path = path;
+            this.trx = trx;
+            this.record = record;
+        }
+
+        internal static ChunkAttempt Begin(NightlyChunkContext context, string suite, string chunk)
+        {
+            var stem = suite + "-" + chunk;
+            if (!Stem.IsMatch(stem)) throw new NightlyRefusal("chunk-writer-identity");
+            var root = context.LogRoot;
+            var path = Path.Combine(root, stem + FileSuffix);
+            var lockPath = Path.Combine(root, stem + LockSuffix);
+            var trx = Path.Combine(root, stem + ".trx");
+            FileStream handle = null;
+            try
+            {
+                CheckFile(lockPath);
+                handle = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                CheckFile(path);
+                var host = context.Host;
+                var processes = host.Processes;
+                var machine = processes.HostId();
+                var boot = processes.BootId();
+                var owned = host.Launcher is OwnedLauncher || host.Launcher is CustodyLauncher { UsesNativeJob: true };
+                if (File.Exists(path))
+                {
+                    var previous = ChunkEvidenceResolver.ParseJson(File.ReadAllText(path));
+                    if (!Binds(previous, context.InvocationId, context.Sha, context.Attempt, suite, chunk, Path.GetFileName(trx))
+                        || ChunkEvidenceResolver.Time(previous, "finishedAt") == null && !Retired(previous, host, machine, boot))
+                        throw new NightlyRefusal("chunk-writer-custody-unproven");
+                }
+                var record = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    ["version"] = 1, ["runId"] = context.InvocationId, ["sourceSha"] = context.Sha, ["attempt"] = context.Attempt,
+                    ["suite"] = suite, ["chunk"] = chunk, ["launchId"] = Guid.NewGuid().ToString("N"),
+                    ["startedAt"] = Stamp(host.UtcNow), ["hostId"] = HostDigest(machine), ["bootId"] = boot,
+                    ["pid"] = processes.CurrentPid, ["processStartedAt"] = processes.StartTimeUtc(processes.CurrentPid)?.ToString("o", CultureInfo.InvariantCulture),
+                    ["privateJob"] = owned, ["trx"] = Path.GetFileName(trx), ["baselineDigest"] = Digest(trx),
+                };
+                // A durable before-image is an admission prerequisite. No timing, Active or test-host
+                // side effects have occurred if admission is refused. Never queue this write.
+                Write(path, record);
+                return new ChunkAttempt(handle, path, trx, record);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is NightlyRefusal)
+            {
+                handle?.Dispose();
+                throw new NightlyRefusal("chunk-writer-admission: " + exception.Message);
+            }
+            catch
+            {
+                handle?.Dispose();
+                throw;
+            }
+        }
+
+        internal Seal Complete(DateTime finish, string outcome)
+        {
+            try
+            {
+                var digest = Digest(trx);
+                if (digest == (string)record["baselineDigest"]) digest = "";
+                record["finishedAt"] = Stamp(finish);
+                record["outcome"] = outcome;
+                record["trxDigest"] = digest;
+                Write(path, record);
+                return new Seal((string)record["launchId"], digest);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is NightlyRefusal)
+            {
+                // The durable launch record remains open when a terminal write is unavailable.
+                return null;
+            }
+        }
+
+        internal static bool Binds(JsonElement marker, string run, string sha, string attempt, string suite, string chunk, string trx)
+        {
+            string Get(string field) => ChunkEvidenceResolver.Text(marker, field);
+            return marker.ValueKind == JsonValueKind.Object && marker.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number
+                && version.TryGetInt32(out var number) && number == 1
+                && Get("runId") == run && Get("sourceSha") == sha && Get("attempt") == attempt && Get("suite") == suite && Get("chunk") == chunk
+                && Get("trx") == trx && Guid.TryParseExact(Get("launchId"), "N", out _) && ChunkEvidenceResolver.Time(marker, "startedAt").HasValue
+                && marker.TryGetProperty("baselineDigest", out var baseline) && baseline.ValueKind == JsonValueKind.String
+                && (Get("baselineDigest").Length == 0 || ChunkEvidenceResolver.IsDigest(Get("baselineDigest")));
+        }
+
+        private static bool Retired(JsonElement previous, NightlyHost host, string machine, string boot)
+        {
+            if (string.IsNullOrEmpty(machine) || ChunkEvidenceResolver.Text(previous, "hostId") != HostDigest(machine)
+                || !previous.TryGetProperty("privateJob", out var job) || job.ValueKind != JsonValueKind.True) return false;
+            var oldBoot = ChunkEvidenceResolver.Text(previous, "bootId");
+            if (oldBoot.Length > 0 && !string.IsNullOrEmpty(boot) && oldBoot != boot) return true;
+            var owner = RcQualificationOwner.Observe(previous, host.Processes, RcQualificationOwner.ToleranceMilliseconds(host.Probe.Platform()));
+            return owner.Status == "absent" || owner.Status == "reused";
+        }
+
+        private static string HostDigest(string machine) => string.IsNullOrEmpty(machine) ? "" : TestPhaseRecords.Sha256Text(machine);
+        private static string Stamp(DateTime utc) => utc.ToString("o", CultureInfo.InvariantCulture);
+
+        private static string Digest(string path)
+        {
+            CheckFile(path);
+            return File.Exists(path) ? StoppedSeedFiles.Sha(path) : "";
+        }
+
+        private static void CheckFile(string path)
+        {
+            var kind = TestPhaseFiles.Kind(path, out _);
+            if (kind != "regular" && kind != "missing") throw new NightlyRefusal("chunk-writer-unreadable");
+        }
+
+        private static void Write(string path, Dictionary<string, object> record)
+        {
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    JsonSerializer.Serialize(stream, record);
+                    stream.Flush(true);
+                }
+                File.Move(tmp, path, true);
+            }
+            finally
+            {
+                try { File.Delete(tmp); }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
+            }
+        }
+
+        internal static bool IsSidecar(string name) => name.EndsWith(LockSuffix, StringComparison.Ordinal)
+            || name.EndsWith(FileSuffix, StringComparison.Ordinal)
+            || name.EndsWith(".tmp", StringComparison.Ordinal) && name.Contains(FileSuffix + ".", StringComparison.Ordinal);
+
+        public void Dispose() => lease.Dispose();
+    }
+}

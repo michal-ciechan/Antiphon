@@ -371,6 +371,7 @@ namespace Antiphon.Nightly
         public string TestsOutcome { get; internal set; }
         public string HarnessHangReason { get; internal set; }
 
+        internal ChunkAttempt.Seal AttemptSeal { get; set; }
         internal List<object> ReasonList { get; set; }
         internal List<object> ToleratedSkipList { get; }
         internal List<object> WarningList { get; }
@@ -438,9 +439,12 @@ namespace Antiphon.Nightly
             if (context.Host == null) throw new ArgumentException("The chunk context needs its run's host.", nameof(context));
             var outcome = new NightlyChunkOutcome(context);
             var chunkId = PsValue.Str(PsValue.Prop(chunk, "id"));
+            ChunkAttempt attempt = null;
+            var active = false;
             try
             {
-                RunChunk(context, suite, chunk, chunkId, outcome);
+                if (suite.IsNative) attempt = ChunkAttempt.Begin(context, suite.SuiteId, chunkId);
+                RunChunk(context, suite, chunk, chunkId, outcome, attempt, ref active);
             }
             catch (Exception ex)
             {
@@ -449,16 +453,18 @@ namespace Antiphon.Nightly
             }
             finally
             {
-                if (suite.IsNative)
+                if (active)
                 {
                     try { RecordActiveChunk(context, suite.SuiteId, chunkId, "Idle"); }
                     catch (Exception ex) { if (outcome.Error == null) outcome.Error = ex; }
                 }
+                attempt?.Dispose();
             }
             return outcome;
         }
 
-        private static void RunChunk(NightlyChunkContext c, NightlySuiteState s, object chunk, string chunkId, NightlyChunkOutcome o)
+        private static void RunChunk(NightlyChunkContext c, NightlySuiteState s, object chunk, string chunkId, NightlyChunkOutcome o,
+            ChunkAttempt attempt, ref bool active)
         {
             var host = c.Host;
             var suiteId = s.SuiteId;
@@ -578,6 +584,7 @@ namespace Antiphon.Nightly
                 if (!PsValue.IsTrue(PsValue.Prop(admission, "Admitted")))
                     throw new NightlyRefusal("watchdog-admission-refused id=" + chunkId + " reason=" + PsValue.Str(PsValue.Prop(admission, "Reason")));
                 RecordActiveChunk(c, suiteId, chunkId, "Active");
+                active = true;
                 // S6b shadow: join the build seal before the timed launch. A refusal stays unproven and does not change the verdict.
                 c.RcEvidence?.Launch(c.RcEvidenceRoot, c.LogRoot, suiteId, chunkId, Path.GetDirectoryName(s.Host.AssemblyPath ?? ""), nativeArgs.ToArray(), "", c.RepoRoot, c.Sha);
                 var phaseStart = host.Clock.GetTimestamp();
@@ -867,6 +874,13 @@ namespace Antiphon.Nightly
                 suiteRow["observedInvariantUids"] = terminalNodes == null ? Array.Empty<string>()
                     : PsValue.AsArray(terminalNodes).Select(node => PsValue.Str(PsValue.Prop(node, "Uid"))).ToArray();
                 suiteRow["coverageComplete"] = chunkCoverageComplete;
+            }
+            if (attempt != null)
+            {
+                var terminalOutcome = run.TimedOut ? "timeout"
+                    : run.ExitCode != 0 && !exitTolerated || fresh.Ok && chunkCoverageComplete && !chunkTestsPassed ? "failed"
+                    : !chunkCoverageComplete || !chunkTestsPassed ? "incomplete" : "passed";
+                o.AttemptSeal = attempt.Complete(host.UtcNow, terminalOutcome);
             }
             o.Row = suiteRow;
         }

@@ -435,5 +435,7 @@ namespace Antiphon.Nightly
 
         /// <inheritdoc />
         public int NativeActiveCount => _owned.NativeActiveCount;
+
+        internal bool UsesNativeJob => _owned is OwnedLauncher;
     }
 }

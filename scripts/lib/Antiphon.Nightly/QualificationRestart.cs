@@ -31,7 +31,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Xml;
 
 namespace Antiphon.Nightly
 {
@@ -55,7 +54,7 @@ namespace Antiphon.Nightly
 
         private sealed class Row
         {
-            public string Suite = "", Chunk = "", Why = "", PassedSha = "";
+            public string Suite = "", Chunk = "", Why = "", PassedSha = "", EvidenceReason = "";
             public string[] Classes = Array.Empty<string>();
             public double? Seconds;
         }
@@ -87,22 +86,28 @@ namespace Antiphon.Nightly
 
                 Directory.CreateDirectory(outDir);
                 object seed;
+                IReadOnlyDictionary<string, double> durations = null;
                 try
                 {
-                    if (seedPath.Length == 0)
+                    var supplied = seedPath.Length == 0 ? null : StoppedSeedFiles.Read(seedPath, "");
+                    if (runDirectory.Length > 0)
                     {
                         seedPath = Path.Combine(outDir, SeedFile);
-                        StoppedSeedFiles.Export(runDirectory, seedPath, "", flags.Value("--source-candidate-id", ""), "", "");
+                        var candidate = flags.Value("--source-candidate-id", "");
+                        StoppedSeedFiles.Export(runDirectory, seedPath, "", candidate, "", "", out durations);
+                        seed = StoppedSeedFiles.Read(seedPath, "");
+                        if (supplied != null && new[] { "sourceRunId", "sourceCandidateId", "sourceSha" }
+                            .Any(field => !string.Equals(PsValue.Str(PsValue.Prop(seed, field)), PsValue.Str(PsValue.Prop(supplied, field)), StringComparison.Ordinal)))
+                            throw new NightlyRefusal("restart-seed-source-mismatch");
                     }
-                    seed = StoppedSeedFiles.Read(seedPath, "");
+                    else seed = supplied;
                 }
                 catch (NightlyRefusal e) { throw new NightlyRefusal("restart-stopped-run-unrecognised: " + e.Message); }
                 var pin = PsValue.Str(PsValue.Prop(seed, "sourceSha"));
                 if (!string.Equals(pin, oldSha, StringComparison.OrdinalIgnoreCase))
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
-                var rows = Classify(seed, impact, carry, oldSha);
-                if (runDirectory.Length > 0) foreach (var row in rows) row.Seconds = Duration(runDirectory, row.Suite, row.Chunk);
+                var rows = Classify(seed, impact, carry, oldSha, durations);
                 Write(output, outDir, seed, seedPath, impact, rows, oldSha, newSha);
                 return 0;
             }
@@ -114,7 +119,7 @@ namespace Antiphon.Nightly
         }
 
         // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
-        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha)
+        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha, IReadOnlyDictionary<string, double> durations)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
@@ -128,16 +133,30 @@ namespace Antiphon.Nightly
                     Suite = PsValue.Str(PsValue.Prop(chunk, "suite")), Chunk = PsValue.Str(PsValue.Prop(chunk, "chunk")),
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
-                if (failed.Contains(row.Suite + "/" + row.Chunk)) row.Why = "failed";
-                else if (PsValue.IsTrue(PsValue.Prop(chunk, "completed")))
+                var key = row.Suite + "/" + row.Chunk;
+                var evidence = PsValue.Prop(chunk, "verdict");
+                var state = PsValue.Str(PsValue.Prop(evidence, "state"));
+                var complete = PsValue.IsTrue(PsValue.Prop(chunk, "completed"));
+                var started = PsValue.IsTrue(PsValue.Prop(chunk, "started"));
+                row.EvidenceReason = PsValue.Str(PsValue.Prop(evidence, "reason"));
+                if (durations != null && durations.TryGetValue(key, out var seconds)) row.Seconds = seconds;
+                if (state == ChunkEvidenceResolver.Failed || failed.Contains(key)) row.Why = "failed";
+                else if (state == ChunkEvidenceResolver.Passed || durations != null && state.Length == 0 && complete)
                 {
                     if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = oldSha;
                 }
+                else if (state == ChunkEvidenceResolver.Unrun)
+                    row.Why = "unrun";
                 else
                 {
                     var carried = CarryMatch(carry, row);
-                    if (carried == null) row.Why = "unrun";
+                    if (durations == null && state.Length == 0)
+                    {
+                        row.Why = "unrun";
+                        if (complete || carried != null) row.EvidenceReason = "seed-credit-unverified";
+                    }
+                    else if (carried == null || started) row.Why = "unrun";
                     else if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = carried.PassedSha;
                 }
@@ -224,33 +243,13 @@ namespace Antiphon.Nightly
                 "LAUNCH -SelectionMode Impact -ImpactSelectionPath " + selectionPath + " -PriorFailuresPath " + seedPath + " -PriorFailuresDigest " + digest
                     + " -AcceptCrossCandidateSeed -SeedSourceCandidateId " + candidate,
             };
+            lines.InsertRange(2, run.Where(row => row.EvidenceReason.Length > 0)
+                .OrderBy(row => row.Suite, StringComparer.Ordinal).ThenBy(row => row.Chunk, StringComparer.Ordinal)
+                .Select(row => "EVIDENCE " + row.Suite + "/" + row.Chunk + " verdict=" + row.Why.ToUpperInvariant()
+                    + " reason=" + row.EvidenceReason));
             File.WriteAllText(Path.Combine(outDir, SummaryFile), string.Join("\n", lines) + "\n", Utf8);
             foreach (var line in lines) output.WriteLine(line);
         }
-
-        // A chunk's wall seconds: its TRX Times start..finish, else its timing record's startedAt..completedAt; null when unread.
-        private static double? Duration(string runDirectory, string suite, string chunk)
-        {
-            try
-            {
-                var trx = Path.Combine(runDirectory, suite + "-" + chunk + ".trx");
-                if (File.Exists(trx))
-                {
-                    var xml = new XmlDocument { XmlResolver = null };
-                    using (var reader = XmlReader.Create(trx, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null })) xml.Load(reader);
-                    if (xml.SelectSingleNode("//*[local-name()='Times']") is XmlElement times && Span(times.GetAttribute("start"), times.GetAttribute("finish")) is double s) return s;
-                }
-                var timing = Path.Combine(runDirectory, suite + "-" + chunk + ".timing.json");
-                if (File.Exists(timing) && JsonNode.Parse(File.ReadAllText(timing)) is JsonObject record) return Span(Text(record["startedAt"]), Text(record["completedAt"]));
-            }
-            catch (Exception e) when (e is IOException || e is XmlException || e is JsonException || e is UnauthorizedAccessException) { }
-            return null;
-        }
-
-        private static double? Span(string start, string finish) =>
-            DateTimeOffset.TryParse(start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var a)
-            && DateTimeOffset.TryParse(finish, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var b) && b >= a
-                ? (b - a).TotalSeconds : (double?)null;
 
         private static string Resolve(NightlyGit git, string repo, string reference)
         {

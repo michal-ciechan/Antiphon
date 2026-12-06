@@ -276,14 +276,9 @@ namespace Antiphon.Nightly
 
             // Launch the owed chunks not launched yet (a resume never launches one twice).
             var journalPath = Path.Combine(attemptDirectory, "incremental-launches.jsonl");
-            var executed = new Dictionary<string, IDictionary>(StringComparer.Ordinal);
-            if (File.Exists(journalPath))
-                foreach (var line in File.ReadAllLines(journalPath).Where(l => l.Length > 0))
-                {
-                    using var doc = JsonDocument.Parse(line);
-                    var row = (IDictionary)RcChunkReceipt.FromJson(doc.RootElement);
-                    executed[PsValue.Str(row["chunk"])] = row;
-                }
+            var journalText = File.Exists(journalPath) ? File.ReadAllText(journalPath) : "";
+            var executed = ChunkEvidenceResolver.JournalRows(journalText);
+            var missingSeparator = journalText.Length > 0 && journalText[journalText.Length - 1] != '\n';
             var ledger = new List<IDictionary>();
             var byId = roster.ToDictionary(chunk => chunk.Id, StringComparer.Ordinal);
             foreach (var entry in entries.OrderByDescending(entry => byId[PsValue.Str(entry["chunk"])].RequiresFreshInvariantExecution))
@@ -300,7 +295,10 @@ namespace Antiphon.Nightly
                     ledger.Add(carried);
                     continue;
                 }
-                var resume = executed.TryGetValue(id, out var row);
+                var resume = executed.TryGetValue(id, out var prior);
+                var row = resume ? (IDictionary)RcChunkReceipt.FromJson(prior) : null;
+                if (resume && chunk.Suite.Length > 0 && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, prior))
+                    resume = false;
                 if (resume && chunk.RequiresFreshInvariantExecution
                     && !RcChunkReceipt.FreshInvariant(row, run, chunk, scope, attemptDirectory).Reusable)
                     resume = false;
@@ -317,8 +315,8 @@ namespace Antiphon.Nightly
                         row["chunk"] = id;
                         RcChunkReceipt.Stamp(row, run.ExpectedSha, chunk.ContentDigest, scope);
                     }
-                    File.AppendAllText(journalPath, JsonSerializer.Serialize(Plain(row)) + "\n", new UTF8Encoding(false));
-                    executed[id] = row;
+                    File.AppendAllText(journalPath, (missingSeparator ? "\n" : "") + JsonSerializer.Serialize(Plain(row)) + "\n", new UTF8Encoding(false));
+                    missingSeparator = false;
                     answer.Launched.Add(id);
                 }
                 ledger.Add(row);

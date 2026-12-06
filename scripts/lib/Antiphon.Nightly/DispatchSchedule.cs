@@ -711,6 +711,7 @@ namespace Antiphon.Nightly
                 keys.Add(rowKey, row);
                 foreach (var cls in (IEnumerable)PsOps.Base(PsValue.Prop(row, "classes"))) AssertClass(cls);
                 Utc(PsValue.Prop(row, "lastRunAtUtc"));
+                ChunkEvidenceResolver.AssertPortableVerdict(row);
             }
             foreach (var test in (IEnumerable)PsOps.Base(failed))
             {
@@ -719,6 +720,9 @@ namespace Antiphon.Nightly
                 var testKey = PsValue.Str(PsValue.Prop(test, "suite")) + "/" + PsValue.Str(PsValue.Prop(test, "chunk"));
                 if (!keys.TryGetValue(testKey, out var row) || string.IsNullOrWhiteSpace(PsValue.Str(PsValue.Prop(test, "method")))
                     || !PsOps.In(PsValue.Prop(test, "outcome"), FailedOutcomes, false)) throw new NightlyRefusal("seed-schema: failed test");
+                var verdict = PsValue.Prop(row, "verdict");
+                if (verdict != null && PsValue.Str(PsValue.Prop(verdict, "state")) != ChunkEvidenceResolver.Failed)
+                    throw new NightlyRefusal("seed-schema: failed verdict");
                 if (!PsOps.Contains(PsValue.AsArray(PsValue.Prop(row, "classes")), className, false)) throw new NightlyRefusal("seed-schema: failed membership");
             }
             if (Utc(PsValue.Prop(seed, "sourceObservedAtUtc")) == null) throw new NightlyRefusal("seed-timestamp-missing");
