@@ -16,5 +16,6 @@ public interface ICardCompletionAcceptanceStore
 
 public interface ICardCompletionReviewEvidence
 {
-    Task RequireUsableAsync(Guid evidenceId, string sourceSha, AgentTask owner, CancellationToken ct);
+    /// <summary>The usable clean Review approval (CARD-1729 Phase 9: returned so a caller can read its scope); throws when unusable.</summary>
+    Task<StageOutcome> RequireUsableAsync(Guid evidenceId, string sourceSha, AgentTask owner, CancellationToken ct);
 }

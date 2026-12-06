@@ -1,22 +1,28 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using static Antiphon.Server.Application.Services.CardCompletionAcceptanceService;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>Proposes immutable coordinates; CardService owns the transaction that can act on them.</summary>
-public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTransitionSettings> settings,
+/// <summary>
+/// Proposes immutable coordinates; CardService owns the transaction that can act on them. CARD-1729 Phase 9: the evidence
+/// reads and the shadow row go through <see cref="IPublishedCardCompletionStore"/>, the acceptance and workflow reads
+/// through <see cref="ICardCompletionAcceptanceStore"/>, the locks through <see cref="IRowLocks"/>, the usable-review check
+/// through <see cref="ICardCompletionReviewEvidence"/> and the save through <see cref="IUnitOfWork"/>, all on the card
+/// transaction's scope.
+/// </summary>
+public sealed class PublishedCardCompletion(IPublishedCardCompletionStore store, ICardCompletionAcceptanceStore acceptances,
+    IRowLocks rowLocks, ICardCompletionReviewEvidence reviewEvidence, IUnitOfWork work, IOptions<CardWorkTransitionSettings> settings,
     LandDeliveryBoundary boundary, TimeProvider clock)
 {
-    private readonly CardCompletionAcceptanceStore _acceptances = new(db);
+    private readonly ICardCompletionAcceptanceStore _acceptances = acceptances;
 
-    internal bool SharesContext(object identity) => ReferenceEquals(db, identity);
+    internal bool SharesContext(object identity) => ReferenceEquals(store.ContextIdentity, identity);
     internal LandDeliveryBoundary Boundary => boundary;
 
     public async Task<PublishedCardCompletionProposal> ProposeAsync(Guid cardId, CancellationToken ct)
@@ -50,8 +56,8 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
         // Count actual retained acceptance/publication joins, never a supplied numeric count.
         foreach (var observation in observations)
         {
-            var acceptance = await db.CardCompletionAcceptances.AsNoTracking().SingleOrDefaultAsync(a => a.Id == observation.AcceptanceId, ct);
-            var operation = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == observation.OperationId, ct);
+            var acceptance = await store.ReadAcceptanceAsync(observation.AcceptanceId, ct);
+            var operation = await store.ReadLandingAsync(observation.OperationId, ct);
             if (acceptance is null || operation is null || acceptance.OperationId != operation.Id
                 || acceptance.ImplementationTaskId != operation.TaskId || acceptance.LandedSha != operation.VerifiedSourceSha
                 || acceptance.PolicyRevision != settings.Value.PublishedClosePolicyRevision
@@ -71,9 +77,7 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
     private async Task<PublishedCloseShadowObservation[]> QualifiedObservationsAsync(CancellationToken ct)
     {
         var configured = settings.Value.PublishedCloseShadowObservations.ToArray();
-        var stored = await db.CardCompletionShadowEvents.AsNoTracking()
-            .Where(e => e.ExpectedClose != null && e.AdjudicatedAt != null && e.Adjudicator != null)
-            .ToListAsync(ct);
+        var stored = await store.ListAdjudicatedShadowEventsAsync(ct);
         var merged = new List<PublishedCloseShadowObservation>(configured);
         foreach (var row in stored)
         {
@@ -98,14 +102,14 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
 
     internal async Task RecordShadowProposalAsync(CardCompletionAcceptance acceptance, string actor, CancellationToken ct)
     {
-        if (await db.CardCompletionShadowEvents.AnyAsync(e => e.AcceptanceId == acceptance.Id, ct)) return;
-        db.CardCompletionShadowEvents.Add(new CardCompletionShadowEvent
+        if (await store.HasShadowEventAsync(acceptance.Id, ct)) return;
+        store.AddShadowEvent(new CardCompletionShadowEvent
         {
             Id = Guid.NewGuid(), CardId = acceptance.CardId, AcceptanceId = acceptance.Id,
             OperationId = acceptance.OperationId!.Value, ProposedClose = true, Actor = actor,
             RecordedAt = clock.GetUtcNow().UtcDateTime,
         });
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
     }
 
     internal async Task<CardCompletionAcceptance> ValidateAsync(Card card, PublishedCardCompletionProposal proposal, CancellationToken ct)
@@ -124,35 +128,27 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
         if (acceptance.WorkflowRunId != proposal.WorkflowRunId || acceptance.PipelineDefinitionRevisionId != proposal.PipelineDefinitionRevisionId
             || acceptance.CurrentStageId != proposal.CurrentStageId || acceptance.WorkflowUpdatedAt != proposal.WorkflowUpdatedAt)
             throw Refuse("workflow_changed");
-        await RequireWorkflowAsync(_acceptances, new EfRowLocks(db), card, proposal.WorkflowRunId, proposal.PipelineDefinitionRevisionId,
+        await RequireWorkflowAsync(_acceptances, rowLocks, card, proposal.WorkflowRunId, proposal.PipelineDefinitionRevisionId,
             proposal.CurrentStageId, proposal.WorkflowUpdatedAt, ct);
-        var evidence = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == acceptance.ReviewEvidenceId, ct);
+        var evidence = await store.ReadStageOutcomeAsync(acceptance.ReviewEvidenceId, ct);
         if (evidence?.StageTaskId is not Guid reviewId) throw Refuse("review_missing");
         // Shared order: card, workflow, then sorted task/evidence locks. Finding/recovery writers use these same task locks.
-        await ReviewEvidenceRecoveryService.LockTasksAsync(new EfRowLocks(db), [acceptance.ImplementationTaskId, reviewId], ct);
+        await ReviewEvidenceRecoveryService.LockTasksAsync(rowLocks, [acceptance.ImplementationTaskId, reviewId], ct);
         await boundary.ReachedAsync("completion-review-locked", card.Id, reviewId, ct);
-        var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == acceptance.ImplementationTaskId, ct);
+        var owner = await store.ReadTaskAsync(acceptance.ImplementationTaskId, ct);
         RequireOwner(card, owner, acceptance.RepositoryPath, acceptance.SourceRef);
-        var approval = await LandApproval.LoadUsableEvidenceAsync(db, acceptance.ReviewEvidenceId, acceptance.ReviewedSourceSha, owner!, ct);
+        var approval = await reviewEvidence.RequireUsableAsync(acceptance.ReviewEvidenceId, acceptance.ReviewedSourceSha, owner!, ct);
         if (approval.CommissionedRound != VerificationRound.Final || approval.OrdinaryScopeCompleted != VerificationScope.Full)
             throw Refuse("review_not_final_full");
-        var operation = await db.AgentTaskLandings.AsNoTracking().SingleOrDefaultAsync(o => o.Id == acceptance.OperationId, ct);
+        var operation = await store.ReadLandingAsync(acceptance.OperationId, ct);
         RequirePublication(operation, owner!, acceptance.ReviewEvidenceId, acceptance.ReviewedSourceSha, acceptance.LandedSha);
         // Includes Queued. Refusing all open bound work also prevents terminal settlement from silently canceling it.
-        if (await db.AgentTasks.AsNoTracking().AnyAsync(t => t.CardId == card.Id
-            && (t.Status == AgentTaskStatus.Queued || t.Status == AgentTaskStatus.Dispatched
-                || t.Status == AgentTaskStatus.Working || t.Status == AgentTaskStatus.Blocked), ct))
+        if (await store.HasOpenTaskAsync(card.Id, ct))
             throw Refuse("open_task");
-        var siblingIds = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId == card.Id && t.Id != acceptance.ImplementationTaskId
-                && t.Role == AgentTaskRole.Code && t.Status == AgentTaskStatus.Succeeded)
-            .Select(t => t.Id)
-            .ToListAsync(ct);
+        var siblingIds = await store.ListSucceededSiblingCodeTaskIdsAsync(card.Id, acceptance.ImplementationTaskId, ct);
         if (siblingIds.Count > 0)
         {
-            var landings = await db.AgentTaskLandings.AsNoTracking()
-                .Where(l => siblingIds.Contains(l.TaskId))
-                .ToListAsync(ct);
+            var landings = await store.ListLandingsAsync(siblingIds, ct);
             var publication = new AgentTaskLandingState();
             if (siblingIds.Any(id => !landings.Any(l => l.TaskId == id && publication.HasPublication(l))))
                 throw Refuse("unlanded_sibling");
@@ -179,8 +175,7 @@ public sealed class PublishedCardCompletion(AppDbContext db, IOptions<CardWorkTr
         if (companion is null || companion.ImplementationTaskId != owner!.Id || companion.OperationId != operation!.Id)
             throw Refuse("companion_mismatch");
         if (companion.Required && (companion.CardId is not Guid companionId || companionId == card.Id
-            || !await db.Cards.AsNoTracking().AnyAsync(c => c.Id == companionId && c.BoardId == card.BoardId && c.ArchivedAt == null
-                && c.Status != CardStatus.Canceled && c.Status != CardStatus.Done, ct))) throw Refuse("companion_missing");
+            || !await store.IsOpenCompanionAsync(companionId, card.BoardId, ct))) throw Refuse("companion_missing");
         return acceptance;
     }
 }

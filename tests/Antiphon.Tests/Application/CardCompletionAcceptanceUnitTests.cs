@@ -61,8 +61,8 @@ public sealed class CardCompletionAcceptanceUnitTests
 
     private sealed class ApprovedReview : ICardCompletionReviewEvidence
     {
-        public Task RequireUsableAsync(Guid evidenceId, string sourceSha, AgentTask owner, CancellationToken ct) =>
-            Task.CompletedTask;
+        public Task<StageOutcome> RequireUsableAsync(Guid evidenceId, string sourceSha, AgentTask owner, CancellationToken ct) =>
+            Task.FromResult(new StageOutcome { Id = evidenceId });
     }
 
     private sealed class AcceptanceStore : ICardCompletionAcceptanceStore

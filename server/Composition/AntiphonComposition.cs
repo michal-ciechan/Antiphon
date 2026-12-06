@@ -1131,6 +1131,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardCompletionAcceptanceService>();
         builder.Services.AddScoped<ICardCompletionAcceptanceStore, CardCompletionAcceptanceStore>();
         builder.Services.AddScoped<ICardCompletionReviewEvidence, CardCompletionReviewEvidence>();
+        builder.Services.AddScoped<IPublishedCardCompletionStore, PublishedCardCompletionStore>();
         builder.Services.AddScoped<IStandingSpecialistSeatStore, StandingSpecialistSeatStore>();
         builder.Services.AddScoped<IStandingSpecialistSeatRuntime, StandingSpecialistSeatRuntime>();
         builder.Services.AddScoped<StandingSpecialistSeatService>();

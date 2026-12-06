@@ -548,7 +548,9 @@ public sealed class PublishedCardCompletionTests
             return await Cards(db, push, checkpoints).CompletePublishedAsync(await Completion(db).ProposeAsync(CardId, default),
                 Completion(db), "operator", default);
         }
-        private PublishedCardCompletion Completion(AppDbContext db) => new(db, Options.Create(Settings), Boundary, TimeProvider.System);
+        private PublishedCardCompletion Completion(AppDbContext db) => new(new PublishedCardCompletionStore(db),
+            new CardCompletionAcceptanceStore(db), new EfRowLocks(db), new CardCompletionReviewEvidence(db), new EfUnitOfWork(db),
+            Options.Create(Settings), Boundary, TimeProvider.System);
         public async Task<PublishedCardCompletionProposal> ProposeAsync()
         { await using var db = Db(); return await Completion(db).ProposeAsync(CardId, default); }
         public async Task<CompletePublishedCardResult> CompleteAsync(PublishedCardCompletionProposal proposal)
