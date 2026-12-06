@@ -41,8 +41,13 @@ public sealed partial class ReleaseGatePlatformTests
         var catalog = TestSelectionCatalog.Read(Path.Combine(Repo, "tests", "test-selection-policy.json"), shipped.Object.SelectionCatalog.Hash);
         var all = shipped.Object.Profiles["rc"].Exclusions;
         var inventory = all.Where(r => (r.Reason ?? "").StartsWith(LinuxOnlyCensus.Prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var censusStarted = Stopwatch.GetTimestamp();
         var census = LinuxOnlyCensus.Run(Repo, shipped.Object, catalog);
+        var censusElapsed = Stopwatch.GetElapsedTime(censusStarted);
+        var censusAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         Console.WriteLine($"C1323 Linux-only census rows={inventory.Length} markers={census.MarkerKeys.Length} problems={census.Problems.Length}");
+        Console.WriteLine($"C1323 census elapsed-ms={censusElapsed.TotalMilliseconds:F0} allocated-bytes={censusAllocated}");
         var rowProblems = census.Problems.Where(p => p.StartsWith("row-platform:", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("row-owner:", StringComparison.OrdinalIgnoreCase) || p.StartsWith("row-suite:", StringComparison.OrdinalIgnoreCase)).ToArray();
         rows.Check(inventory.Length > 0 && rowProblems.Length == 0, "C1323 every-new-row-has-linux-gate", string.Join("; ", rowProblems.Append("rows=" + inventory.Length)));
