@@ -17341,9 +17341,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 48,
+      "classes": 42,
       "reason": "cap",
-      "owed": 23,
+      "owed": 17,
       "first": [
         "PgQpsTests",
         "PostgresJitWindowTests",
@@ -17352,12 +17352,9 @@
         "RcRunEvidenceTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
-        "ReleaseGateRunTests"
+        "RepositoryChildRecoveryCommandTests"
       ],
       "owedClasses": [
-        "BuildSlotScriptTests",
-        "LandGraphCommandTests",
-        "NightlyTestHelpersTests",
         "NightlyTestsParityTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
@@ -17366,14 +17363,11 @@
         "RcRunEvidenceTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
-        "ReleaseGateRunTests",
         "RepositoryChildRecoveryCommandTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
-        "ServerTestsCommandTests",
         "StageValueReportTests",
         "TestDataPruneCommandTests",
-        "ToolchainFloorWarningTests",
         "VerifyDindRunnerScriptTests",
         "VerifyPhoneHomeGrokScriptTests",
         "WatchedTestRunTests",
@@ -47084,8 +47078,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyBoundaryTests",
         "C0824RefOnlyCleanupTests",
-        "C1708ReflogSalvageTests",
-        "GatewayTests"
+        "C1708ReflogSalvageTests"
       ]
     },
     {
@@ -49076,12 +49069,12 @@
         "LandAuditToolResolverTests",
         "LongPathsCheckoutScriptTests",
         "MeasureSessionStateCacheScriptTests",
-        "NightlyReclaimRaceTests",
         "NightlyRunTests",
         "NightlyScriptsTests",
         "NightlyVerificationContractTests",
         "OrchestrationWatcherTests",
-        "ReviewEngineScriptsTests"
+        "ReviewEngineScriptsTests",
+        "ToolchainFloorWarningTests"
       ]
     },
     {
@@ -51348,6 +51341,7 @@
         "LinuxOwnedGitProcessTests",
         "LiveLaneIsolationInvariantTests",
         "NightlyProbeSupervisorTests",
+        "OwnedFixtureProcessTests",
         "OwnedTempLeakTests",
         "PlanCheckpointClassSelectionGuardTests",
         "PostgresRollingStartupTests",
@@ -52665,6 +52659,22 @@
       ]
     },
     {
+      "path": "tests/Shared/FixtureHolderProtocol.cs",
+      "classes": [
+        "CardListSearchScriptTests",
+        "LandingGitTests",
+        "OwnedFixtureProcessTests",
+        "PtyConditionalReadClientTests",
+        "RegisteredCallerScriptTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/FixtureProcessHandles.cs",
+      "classes": [
+        "OwnedFixtureProcessTests"
+      ]
+    },
+    {
       "path": "tests/Shared/HerdrTestProcess.cs",
       "classes": [
         "FakeHerdrServerListenerTests",
@@ -52844,6 +52854,13 @@
         "NativeWindowsFixtureGateTests",
         "OutputDistillationApplyCanaryTests",
         "WorktreeLockDiagnosticsWindowsTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/OwnedFixtureProcess.cs",
+      "classes": [
+        "LandingGitTests",
+        "OwnedFixtureProcessTests"
       ]
     },
     {
