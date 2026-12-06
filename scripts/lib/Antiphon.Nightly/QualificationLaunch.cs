@@ -179,7 +179,7 @@ namespace Antiphon.Nightly
             host.Out.WriteLine(Prefix + host.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " build-slot -> nightly-run " + string.Join(" ", nightlyArguments));
             var command = new List<string> { options.PowerShellPath, "-NoProfile", "-File", System.IO.Path.Combine(checkout, "scripts", "nightly-run.ps1") };
             command.AddRange(nightlyArguments);
-            var publisher = ClaimWatchVerdict(options, nightlyArguments, runId, stateRoot, host, files, out var finalState);
+            var nonce = options.BoundRunId == runId ? WatchQualVerdict.LaunchNonce(host) : null;
             var code = buildSlot(new BuildSlotOptions
             {
                 Label = label,
@@ -187,19 +187,21 @@ namespace Antiphon.Nightly
                 Environment = new Dictionary<string, string>
                 {
                     [RcPrerequisiteBuild.Variable] = buildMode,
-                    [WatchQualVerdict.NonceVariable] = publisher?.Nonce,
+                    [WatchQualVerdict.NonceVariable] = nonce,
                 },
             }, null);
-            publisher?.PublishRun(finalState, code, host);
             host.Out.WriteLine(Prefix + host.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " exit " + code.ToString(CultureInfo.InvariantCulture));
             return code;
         }
 
-        private static WatchQualPublisher ClaimWatchVerdict(QualificationLaunchOptions options, IReadOnlyList<string> arguments,
-            string runId, string stateRoot, NightlyHost host, IFileSystem files, out string finalState)
+        internal static WatchQualPublisher ClaimWatchVerdict(QualificationSuperviseOptions options,
+            NightlyHost host, IFileSystem files, out string finalState)
         {
             finalState = null;
-            if (options.BoundRunId != runId) return null;
+            var launch = RcQualificationRecords.Read(files, options.LaunchRecord);
+            if (!launch.Ok) return null;
+            var arguments = Arguments(RcQualificationRecords.Member(launch.Record, "nightlyArguments"));
+            if (ArgumentValue(arguments, "RunId") != options.RunId) return null;
             var attemptArgument = ArgumentValue(arguments, "Attempt");
             var explicitAttempt = arguments.Any(argument => string.Equals(argument, "-Attempt", StringComparison.OrdinalIgnoreCase)
                 || argument.StartsWith("-Attempt:", StringComparison.OrdinalIgnoreCase));
@@ -208,10 +210,10 @@ namespace Antiphon.Nightly
                     ? number.ToString(CultureInfo.InvariantCulture) : null;
             try
             {
-                var root = host.Variables(WatchQualVerdict.TaskRootVariable);
-                if (string.IsNullOrEmpty(root)) root = files.Path.GetDirectoryName(files.Path.GetFullPath(options.Config));
+                var stateRoot = ArgumentValue(arguments, "StateRoot");
+                if (string.IsNullOrWhiteSpace(stateRoot)) stateRoot = DefaultStateRoot;
                 finalState = files.Path.Combine(files.Path.GetFullPath(stateRoot), "last-run.json");
-                return WatchQualPublisher.Claim(files, root, new WatchQualKey(runId, attempt, "run"), host);
+                return WatchQualPublisher.Claim(files, options.TaskRoot, new WatchQualKey(options.RunId, attempt, "run"), host);
             }
             catch (Exception error) when (WatchQualVerdict.StorageError(error))
             {

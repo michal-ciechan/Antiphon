@@ -182,6 +182,9 @@ public sealed class WatchQualTests
             Files.File.WriteAllText(path, text);
         }
 
+        public void WriteSummary(string text) =>
+            Files.File.WriteAllText(Files.Path.Combine(Logs, "summary.json"), text);
+
         public string TaskDir => Files.Path.GetDirectoryName(Heartbeat)!;
 
         public string TrxDigest(string id) => DigestTrx(Files, Logs, "server", id);
@@ -389,9 +392,11 @@ public sealed class WatchQualTests
             };
             Should.Throw<IOException>(() => QualificationLaunch.Run(launch, host, world.Files, (slot, _) =>
             {
+                var nonce = slot.Environment["ANTIPHON_WATCH_QUAL_LAUNCH_NONCE"];
+                StampSchedule(world.Files, logs, nonce);
                 File.WriteAllText(Path.Combine(state, "last-run.json"), JsonSerializer.Serialize(new
                 {
-                    runId = "fixture", attempt = 1, watchQualLaunchNonce = slot.Environment["ANTIPHON_WATCH_QUAL_LAUNCH_NONCE"],
+                    runId = "fixture", attempt = 1, watchQualLaunchNonce = nonce,
                     completedAt = Start, exitCode = 0, testsPassed = true, coverageComplete = true, logDir = logs,
                 }));
                 return 0;
@@ -410,6 +415,7 @@ public sealed class WatchQualTests
         QualificationSupervise.Run(supervisor, world.Host(), world.Files).ShouldBe(0, world.Error);
         File.ReadAllText(Path.Combine(task, "commission-exit.txt")).Trim().ShouldBe("7");
         var final = WatchChunkFollow(watch);
+        final.Lines.ShouldContain(line => line.StartsWith("COMPLETED exit=7 ", StringComparison.Ordinal));
         return ([final.Exit], [.. interim, .. final.Lines]);
     }
 
@@ -430,7 +436,7 @@ public sealed class WatchQualTests
         WriteReceipt(restored.Files, restored.TaskDir, "run", disposition: "completed", logDir: restored.Logs);
         var claim = VerdictPath(restored.Files, restored.TaskDir, "fixture", "1", "run", "", "", ".claim");
         restored.Files.File.WriteAllText(claim,
-            """{"runId":"fixture","attempt":"1","nonce":"1ff83df0b21e46f7ac1f869032a5c0fa"}""");
+            """{"runId":"fixture","attempt":"1","scope":"run","nonce":"1ff83df0b21e46f7ac1f869032a5c0fa"}""");
         var stale = restored.Follow(timing, "--once");
 
         var legacy = new World();
@@ -438,6 +444,8 @@ public sealed class WatchQualTests
         legacy.Files.File.WriteAllText(legacy.Files.Path.Combine(legacy.Logs, "summary.json"),
             LegacySummary(""", "selection":{"runId":"foreign","attempt":1}"""));
         var contradictory = legacy.Follow(timing, "--once");
+        stale.Lines.ShouldContain("UNVERIFIED scope=run reason=invalid-verdict");
+        contradictory.Lines.ShouldContain("UNVERIFIED scope=run reason=unbound-run-verdict");
         return ([stale.Exit, contradictory.Exit], [.. stale.Lines, .. contradictory.Lines]);
     }
 
@@ -473,6 +481,7 @@ public sealed class WatchQualTests
                 var options = PrepareChunkFollow(world, suite)(world.Fixture.PathOf("follow.json"));
                 var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite(suite, native), NightlyChunkWorld.Chunk());
                 outcome.Error.ShouldBeNull();
+                outcome.OverallFailed.ShouldBeTrue(string.Join(", ", outcome.Reasons));
                 File.WriteAllText(world.LogPath("summary.json"), LegacySummary(""", "attempt":1""")
                     .Replace("fixture", NightlyChunkWorld.InvocationId, StringComparison.Ordinal));
                 var observation = WatchChunkFollow(options);
@@ -498,6 +507,8 @@ public sealed class WatchQualTests
         var during = world.Follow(timing, "--until", "completed", "--timeout-minutes", "3");
         during.Lines.ShouldContain(line => line.StartsWith("FAIL chunk=server-one ", StringComparison.Ordinal));
         var rearm = world.Follow(timing, "--once");
+        during.Lines.ShouldContain("FAIL scope=run reason=chunk-failure exit=0");
+        rearm.Lines.ShouldContain("FAIL scope=run reason=chunk-failure exit=0");
         return ([during.Exit, rearm.Exit], [.. during.Lines, .. rearm.Lines]);
     }
 
@@ -516,14 +527,19 @@ public sealed class WatchQualTests
             : NightlyChunkWorld.Rows;
         var fake = FakeTestHost.NativePass(rows, NightlyChunkWorld.Nodes);
         WatchQualOptions options = null!;
+        string trxPath = null!;
         (int Exit, string[] Lines)? early = null;
         using var world = new NightlyChunkWorld(launch =>
         {
             if (scenario == 10) throw new InvalidOperationException("synthetic launch refusal");
             var directory = Path.GetDirectoryName(launch.LogPath)!;
-            var trx = Path.Combine(directory, chunk + ".trx");
+            var resultsIndex = launch.Arguments.ToList().IndexOf("--results-directory");
+            var trx = Path.Combine(resultsIndex < 0 ? directory : launch.Arguments[resultsIndex + 1], chunk + ".trx");
+            if (!client) trxPath = trx;
             if (scenario == 8)
             {
+                File.WriteAllText(trx, AllSkipTrx(identity, skipReason));
+                File.SetLastWriteTimeUtc(trx, DateTime.UtcNow.AddHours(-2));
                 var diagnostics = launch.Arguments.ToList().IndexOf("--diagnostic-output-directory");
                 NightlyFixture.WriteExecution(Path.Combine(launch.Arguments[diagnostics + 1], "log.diag"),
                     [new NightlyTestNode("uid-1", "SampleClass", "SampleMethod", "Ns", "Skipped", "Ns.SampleClass")]);
@@ -552,13 +568,7 @@ public sealed class WatchQualTests
             };
         }, "watch-qual-matrix");
         var state = world.Fixture.PathOf("follow.json");
-        var trxPath = world.LogPath(chunk + ".trx");
         options = PrepareChunkFollow(world, suite, once: scenario != 2)(state);
-        if (scenario == 8)
-        {
-            File.WriteAllText(trxPath, AllSkipTrx(identity, skipReason));
-            File.SetLastWriteTimeUtc(trxPath, DateTime.UtcNow.AddHours(-2));
-        }
 
         var context = world.Context();
         if (allSkip && scenario != 6)
@@ -625,7 +635,8 @@ public sealed class WatchQualTests
     private static void CheckWrapperPublisher(int scenario)
     {
         var label = $"I-{scenario:00}";
-        using var fixture = NightlyFixture.Create("watch-qual-wrapper");
+        using var world = QualificationWorld.Create("watch-qual-wrapper");
+        var fixture = world.Fixture;
         var logs = fixture.PathOf("logs");
         var task = fixture.PathOf("task");
         var timing = fixture.PathOf("timing");
@@ -647,39 +658,63 @@ public sealed class WatchQualTests
         var watch = WatchQualOptions.Parse(["--follow", "--once", "--log-dir", logs, "--timing-root", timing,
             "--heartbeat", heartbeat, "--state-file", fixture.PathOf("follow.json")]);
         var launch = QualificationLaunchOptions.Parse(["--config", config], "fixture", "pwsh-fake");
-        var host = fixture.Host();
-        var files = new FileSystem();
-        var wrapperExit = scenario == 24 ? 7 : 0;
-        var result = QualificationLaunch.Run(launch, host, files, (slot, _) =>
+        var files = world.Files;
+        var supervisor = new QualificationSuperviseOptions
         {
-            if (scenario == 22)
+            TaskRoot = task, LaunchRecord = config, LogRoot = logs, StateRoot = state, RunId = "fixture", PowerShellPath = "pwsh-fake",
+        };
+        var wrapperExit = scenario == 24 ? 7 : 0;
+        world.Seams.OnStart = start =>
+        {
+            var nonce = start.Environment!.GetValueOrDefault("ANTIPHON_WATCH_QUAL_LAUNCH_NONCE");
+            if (string.IsNullOrEmpty(nonce))
+                return new QualificationFakeChild(5300, Start.UtcDateTime) { Exit = 99 };
+
+            var host = new NightlyHost
             {
-                var claim = VerdictPath(files, task, "fixture", "1", "run", "", "", ".claim");
-                Directory.CreateDirectory(Path.GetDirectoryName(claim)!);
-                File.WriteAllText(claim + ".torn.tmp", "{");
-                QualificationLaunch.Run(launch, host, files, (loser, _) =>
+                Git = world.Git.Run, Clock = world.Clock, Probe = world.Probe, Error = fixture.Error,
+                Launcher = world.Launcher, Processes = world.Processes, Trace = fixture.Trace,
+                Out = fixture.Out, Variables = name => start.Environment.GetValueOrDefault(name)!,
+            };
+            var result = QualificationLaunch.Run(launch, host, files, (slot, _) =>
+            {
+                if (scenario == 22)
                 {
-                    loser.Environment.TryGetValue("ANTIPHON_WATCH_QUAL_LAUNCH_NONCE", out var losingNonce);
-                    losingNonce.ShouldBeNullOrEmpty(label);
-                    return 99;
-                }).ShouldBe(99, label);
-                WatchChunkFollow(watch).Lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), label);
-            }
-            if (scenario == 24) File.WriteAllText(fixture.PathOf("task", "commission-exit.txt"), "0");
-            slot.Environment.TryGetValue("ANTIPHON_WATCH_QUAL_LAUNCH_NONCE", out var nonce);
-            if (scenario == 26) nonce = Guid.NewGuid().ToString("N");
-            File.WriteAllText(fixture.PathOf("state", "last-run.json"), JsonSerializer.Serialize(new
-            {
-                runId = scenario == 25 ? "foreign" : "fixture", attempt = 1, watchQualLaunchNonce = nonce,
-                completedAt = Start, exitCode = 0, testsPassed = true, coverageComplete = true, logDir = logs,
-            }));
-            return wrapperExit;
-        });
-        result.ShouldBe(wrapperExit, label + " qualification exit");
+                    var claim = VerdictPath(files, task, "fixture", "1", "run", "", "", ".claim");
+                    File.WriteAllText(claim + ".torn.tmp", "{");
+                    QualificationSupervise.Run(supervisor, world.Host(), files).ShouldBe(0, label);
+                    File.ReadAllText(Path.Combine(task, "commission-exit.txt")).Trim().ShouldBe("99", label);
+                    WatchChunkFollow(watch).Lines.ShouldNotContain(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal), label);
+                }
+                if (scenario == 24) File.WriteAllText(fixture.PathOf("task", "commission-exit.txt"), "0");
+                slot.Environment["ANTIPHON_WATCH_QUAL_LAUNCH_NONCE"].ShouldBe(nonce, label);
+                StampSchedule(files, logs, nonce);
+                File.WriteAllText(fixture.PathOf("state", "last-run.json"), JsonSerializer.Serialize(new
+                {
+                    runId = scenario == 25 ? "foreign" : "fixture", attempt = 1,
+                    watchQualLaunchNonce = scenario == 26 ? Guid.NewGuid().ToString("N") : nonce,
+                    completedAt = Start, exitCode = 0, testsPassed = true, coverageComplete = true, logDir = logs,
+                }));
+                return wrapperExit;
+            });
+            result.ShouldBe(wrapperExit, label + " qualification exit");
+            return new QualificationFakeChild(5200, Start.UtcDateTime) { Exit = result };
+        };
+
+        QualificationSupervise.Run(supervisor, world.Host(), files).ShouldBe(0, world.Error);
         var (exit, lines) = WatchChunkFollow(watch);
         exit.ShouldBe(scenario == 22 ? 0 : 1, label + ": " + string.Join("\n", lines));
         if (scenario is 22 or 24)
+        {
             lines.ShouldContain(line => line.StartsWith($"COMPLETED exit={wrapperExit} ", StringComparison.Ordinal), label);
+            var path = Path.Combine(logs, "dispatch-schedule.json");
+            var replaced = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            replaced["historyDigest"] = "replacement-schedule";
+            File.WriteAllText(path, replaced.ToJsonString());
+            var afterReplacement = WatchChunkFollow(watch);
+            afterReplacement.Exit.ShouldBe(1, label);
+            afterReplacement.Lines.ShouldContain("UNVERIFIED scope=run reason=unbound-wrapper-seal", label);
+        }
         else
         {
             lines.ShouldContain(line => line.StartsWith("UNVERIFIED scope=run", StringComparison.Ordinal), label);
@@ -789,27 +824,62 @@ public sealed class WatchQualTests
         return files.Path.Combine(root, ".watch-qual-verdicts", digest + extension);
     }
 
+    private const string FixtureNonce = "29ea0d17fca2427b930af3ddce678ca0";
+
+    private static string OwnedArtifact(IFileSystem files, string root, string leaf) =>
+        files.Path.Combine(root, ".watch-qual-verdicts", FixtureNonce, leaf);
+
+    private static string SnapshotDigest(string json) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)));
+
+    private static JsonObject StampSchedule(IFileSystem files, string logDir, string nonce)
+    {
+        var path = files.Path.Combine(logDir, "dispatch-schedule.json");
+        var schedule = JsonNode.Parse(files.File.ReadAllText(path))!.AsObject();
+        schedule["watchQualLaunchNonce"] = nonce;
+        files.File.WriteAllText(path, schedule.ToJsonString());
+        return schedule;
+    }
+
     private static void WriteClaim(IFileSystem files, string root, string scope, string suite = "", string chunk = "")
     {
         var claim = VerdictPath(files, root, "fixture", "1", scope, suite, chunk, ".claim");
         files.Directory.CreateDirectory(files.Path.GetDirectoryName(claim)!);
-        using var owned = files.FileStream.New(claim, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        if (files.File.Exists(claim)) return;
+        var body = new JsonObject
+        {
+            ["runId"] = "fixture", ["attempt"] = "1", ["scope"] = scope, ["nonce"] = FixtureNonce,
+        };
+        if (scope == "chunk")
+        {
+            body["suite"] = suite;
+            body["chunk"] = chunk;
+        }
+        files.File.WriteAllText(claim, body.ToJsonString());
     }
 
     private static void WriteReceipt(IFileSystem files, string root, string scope, string suite = "", string chunk = "",
         string disposition = "passed", string? logDir = null, string? digest = null, int exit = 0, string? reason = null,
         bool coverageComplete = true)
     {
+        WriteClaim(files, root, scope, suite, chunk);
         var receipt = VerdictPath(files, root, "fixture", "1", scope, suite, chunk, ".json");
-        files.Directory.CreateDirectory(files.Path.GetDirectoryName(receipt)!);
         var body = new JsonObject
         {
-            ["format"] = "antiphon-watch-qual-verdict-v1", ["runId"] = "fixture", ["attempt"] = "1", ["scope"] = scope,
-            ["nonce"] = "29ea0d17fca2427b930af3ddce678ca0", ["terminalAtUtc"] = Start.ToString("o"),
+            ["format"] = "antiphon-watch-qual-verdict-v2", ["runId"] = "fixture", ["attempt"] = "1", ["scope"] = scope,
+            ["nonce"] = FixtureNonce, ["terminalAtUtc"] = Start.ToString("o"),
             ["disposition"] = disposition, ["reason"] = reason ?? disposition, ["exitCode"] = exit,
         };
         if (scope == "run")
         {
+            var schedule = StampSchedule(files, logDir!, FixtureNonce);
+            body["scheduleSha256"] = SnapshotDigest(schedule.ToJsonString());
+            body["chunkReceiptsSha256"] = SnapshotDigest(string.Join('\n', schedule["entries"]!.AsArray().Select(entry =>
+            {
+                var path = VerdictPath(files, logDir!, "fixture", "1", "chunk", entry!["suite"]!.GetValue<string>(),
+                    entry["chunk"]!.GetValue<string>(), ".json");
+                return files.File.Exists(path) ? SnapshotDigest(files.File.ReadAllText(path)) : "-";
+            })));
             body["logDir"] = logDir;
             body["wrapperExit"] = exit;
             body["testsPassed"] = true;
@@ -819,7 +889,15 @@ public sealed class WatchQualTests
         {
             body["suite"] = suite;
             body["chunk"] = chunk;
-            if (digest != null) body["trxSha256"] = digest;
+            body["launchGeneration"] = FixtureNonce;
+            if (digest != null)
+            {
+                var leaf = suite + "-" + chunk + ".trx";
+                var artifact = OwnedArtifact(files, root, leaf);
+                files.Directory.CreateDirectory(files.Path.GetDirectoryName(artifact)!);
+                files.File.Copy(files.Path.Combine(root, leaf), artifact, overwrite: true);
+                body["trxSha256"] = digest;
+            }
         }
         files.File.WriteAllText(receipt, body.ToJsonString());
     }
@@ -905,7 +983,7 @@ public sealed class WatchQualTests
                 world.PublishChunk("one", "passed");
             }
             else
-                world.WriteOwnerState(
+                world.WriteSummary(
                     """{"runId":"fixture","attempt":1,"completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true}""");
         };
 
@@ -929,7 +1007,7 @@ public sealed class WatchQualTests
     {
         var world = new World();
         var timing = world.PrepareFollow("one");
-        var path = world.Files.Path.Combine(world.Logs, "server-one.trx");
+        var path = OwnedArtifact(world.Files, world.Logs, "server-one.trx");
         world.WriteTrx("server-one.trx", Trx());
         world.PublishChunk("one", "failed", "timeout");
         var first = world.Follow(timing, "--until", "any-failure");
@@ -947,7 +1025,7 @@ public sealed class WatchQualTests
         world.Files.File.ReadAllText(world.State).ShouldBe(baseline);
 
         world.Files.Directory.Delete(path);
-        world.WriteTrx("server-one.trx", Trx());
+        world.Files.File.WriteAllText(path, Trx());
         var recovered = world.Follow(timing, "--once", "--until", "any-failure");
         recovered.Exit.ShouldBe(0);
         recovered.Lines.ShouldNotContain(line => line.StartsWith("CHANGED-SINCE-LAST-WATCH ", StringComparison.Ordinal)
@@ -987,7 +1065,7 @@ public sealed class WatchQualTests
         File.WriteAllText(fixture.PathOf("logs", "dispatch-schedule.json"),
             """{"format":"antiphon-nightly-dispatch-v1","runId":"fixture","attempt":"1","preparationComplete":true,"entries":[],"impact":{"whole":false,"classes":0,"suites":[]}}""");
         File.WriteAllText(heartbeat, """{"utc":"2026-11-10T12:00:00Z","runId":"fixture"}""");
-        File.WriteAllText(fixture.PathOf("task", "own-last-run.json"), JsonSerializer.Serialize(new
+        File.WriteAllText(fixture.PathOf("logs", "summary.json"), JsonSerializer.Serialize(new
         {
             runId = "fixture", attempt = 1, completedAt = Start, exitCode = rawExit, testsPassed, coverageComplete = true,
         }));
@@ -1023,7 +1101,8 @@ public sealed class WatchQualTests
         fields[1].Length.ShouldBeLessThanOrEqualTo(200);
         JsonSerializer.Deserialize<string>(fields[1])!.ShouldStartWith("line\ntab\tnext\u0085😀\"");
         JsonSerializer.Deserialize<string>(fields[2]).ShouldBe("line\nnext " + new string('m', 590));
-        fields[3].ShouldBe("\"server-one.trx\" resultIndex=2");
+        var artifact = world.Files.Path.GetRelativePath(world.Logs, OwnedArtifact(world.Files, world.Logs, "server-one.trx"));
+        fields[3].ShouldBe(JsonSerializer.Serialize(artifact) + " resultIndex=2");
         test.Any(char.IsControl).ShouldBeFalse();
     }
 
@@ -1256,6 +1335,16 @@ public sealed class WatchQualTests
         saved.RootElement.GetProperty("runId").GetString().ShouldBe("fixture");
         saved.RootElement.GetProperty("chunks").GetProperty("server-one").GetProperty("status").GetString().ShouldBe("passed");
 
+        var chunkReceipt = VerdictPath(files, logs, "fixture", "1", "chunk", "server", "one", ".json");
+        var original = File.ReadAllText(chunkReceipt);
+        var replaced = JsonNode.Parse(original)!.AsObject();
+        replaced["reason"] = "replacement-chunk-receipt";
+        File.WriteAllText(chunkReceipt, replaced.ToJsonString());
+        fixture.Out.GetStringBuilder().Clear();
+        WatchQual.Run(options, fixture.Host(clock: new FakeTimeProvider(Start)), files).ShouldBe(1);
+        Lines(fixture.Out).ShouldContain("UNVERIFIED scope=run reason=unbound-wrapper-seal");
+        File.WriteAllText(chunkReceipt, original);
+
         File.Delete(fixture.PathOf("task", "commission-exit.txt"));
         File.Delete(fixture.PathOf("logs", "summary.json"));
         File.Delete(VerdictPath(files, task, "fixture", "1", "run", "", "", ".json"));
@@ -1272,7 +1361,7 @@ public sealed class WatchQualTests
     {
         var invariant = new World();
         var timing = invariant.PrepareFollow("one");
-        invariant.WriteOwnerState("""
+        invariant.WriteSummary("""
             {"runId":"fixture","attempt":1,"completedAt":"2026-11-10T12:00:00Z","exitCode":1,"testsPassed":false,"coverageComplete":false,
              "reasons":["repository-invariant-prefix-incomplete:server/one"]}
             """);
@@ -1295,13 +1384,13 @@ public sealed class WatchQualTests
     {
         var world = new World();
         var timing = world.PrepareFollow("one");
-        world.WriteOwnerState(
+        world.WriteSummary(
             """{"runId":"foreign","completedAt":"2026-11-10T12:00:00Z","exitCode":0,"testsPassed":true,"coverageComplete":true}""");
         var foreign = world.Follow(timing, "--once");
         foreign.Lines.Any(line => line.StartsWith("COMPLETED ", StringComparison.Ordinal)).ShouldBeFalse();
         foreign.Exit.ShouldBe(1);
         foreign.Lines.ShouldContain("UNVERIFIED scope=run reason=unbound-run-verdict");
-        world.WriteOwnerState(
+        world.WriteSummary(
             """{"runId":"fixture","attempt":1,"completedAt":"2026-11-10T12:00:00Z","exitCode":7,"testsPassed":false,"coverageComplete":true}""");
         var (exit, lines) = world.Follow(timing, "--until", "never", "--heartbeat-minutes", "1", "--timeout-minutes", "3");
         exit.ShouldBe(124);

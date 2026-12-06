@@ -273,7 +273,12 @@ public sealed class NightlyChunkRunnerTests
         row["result"].ShouldBe("pass");
         row["exitCode"].ShouldBe(0);
         row["timedOut"].ShouldBe(false);
-        row["trx"].ShouldBe(world.LogPath("antiphon-all.trx"));
+        var trxPath = (string)row["trx"]!;
+        var artifactRoot = Path.GetDirectoryName(trxPath)!;
+        Path.GetDirectoryName(artifactRoot).ShouldBe(world.LogPath(".watch-qual-verdicts"));
+        Path.GetFileName(trxPath).ShouldBe("antiphon-all.trx");
+        Path.Exists(trxPath).ShouldBeTrue();
+        File.ReadAllText(world.LogPath("antiphon-all.trx")).ShouldBe(File.ReadAllText(trxPath));
         row.Contains("requiredUidCount").ShouldBeTrue();
         row.Contains("censusDigest").ShouldBeTrue();
 
@@ -284,8 +289,8 @@ public sealed class NightlyChunkRunnerTests
         launch.LogPath.ShouldBe(world.LogPath("antiphon-all-tests.log"));
         launch.Arguments.ShouldBe(new[]
         {
-            "--no-progress", "--no-ansi", "--report-trx", "--report-trx-filename", "antiphon-all.trx", "--results-directory", world.LogRoot,
-            "--diagnostic", "--diagnostic-output-directory", world.LogPath("antiphon-all-execution"),
+            "--no-progress", "--no-ansi", "--report-trx", "--report-trx-filename", "antiphon-all.trx", "--results-directory", artifactRoot,
+            "--diagnostic", "--diagnostic-output-directory", Path.Combine(artifactRoot, "execution"),
         });
         var admission = Watchdog.ResolveLaunch("antiphon", null, "default", "", null, null, NightlyChunkWorld.Policy.Object);
         launch.TimeoutMilliseconds.ShouldBe(PsValue.Prop(admission, "WatchdogMilliseconds"));
@@ -296,10 +301,11 @@ public sealed class NightlyChunkRunnerTests
         launch.Environment["ANTIPHON_TEST_PHASE_SUITE"].ShouldBe("antiphon");
         if (OperatingSystem.IsWindows())
         {
-            launch.Hooks!.TrxPath.ShouldBe(world.LogPath("antiphon-all.trx"));
-            launch.Hooks.DiagnosticDirectory.ShouldBe(world.LogPath("antiphon-all-execution"));
-            launch.Hooks.HangCapturePath.ShouldBe(world.LogPath("antiphon-all-tests.log") + ".hang.txt");
-            launch.Hooks.ExecutionGraceMilliseconds.ShouldBe(NightlyCompletionGrace.DefaultMilliseconds);
+            NativeProcessHooks hooks = launch.Hooks.ShouldNotBeNull();
+            hooks.TrxPath.ShouldBe(trxPath);
+            hooks.DiagnosticDirectory.ShouldBe(Path.Combine(artifactRoot, "execution"));
+            hooks.HangCapturePath.ShouldBe(world.LogPath("antiphon-all-tests.log") + ".hang.txt");
+            hooks.ExecutionGraceMilliseconds.ShouldBe(NightlyCompletionGrace.DefaultMilliseconds);
         }
         else launch.Hooks.ShouldBeNull();
         world.Fixture.Trace.ToString().ShouldContain(" proc " + launch.CommandText);
@@ -410,17 +416,21 @@ public sealed class NightlyChunkRunnerTests
             outcome.Error.ShouldBeNull();
             var launch = missing.Launcher.Launches.Single();
             launch.FileName.ShouldBe("dotnet");
+            var resultPath = launch.Arguments.Last();
+            var artifactRoot = Path.GetDirectoryName(resultPath)!;
+            Path.GetDirectoryName(artifactRoot).ShouldBe(missing.LogPath(".watch-qual-verdicts"));
+            Path.GetFileName(resultPath).ShouldBe("client-all.json");
             launch.Arguments.ShouldBe(new[] { "exec", System.Reflection.Assembly.GetEntryAssembly()!.Location, "test-client", "--repo-root", missing.Fixture.Root,
-                "--json-result-path", missing.LogPath("client-all.json") });
+                "--json-result-path", resultPath });
             launch.WorkingDirectory.ShouldBe(missing.Fixture.Root);
             launch.Custody.ShouldBe(NightlyCustody.Owned);
             launch.LogPath.ShouldBe(missing.LogPath("client-all-tests.log"));
-            var traceDirectory = missing.LogPath("client-all-execution");
+            var traceDirectory = Path.Combine(artifactRoot, "execution");
             launch.Environment!["ANTIPHON_TEST_TRACE_DIR"].ShouldBe(traceDirectory);
             Directory.Exists(traceDirectory).ShouldBeTrue();
             launch.TimeoutMilliseconds.ShouldBe(1200000);
             ClientTestsOptions.Parse(launch.Arguments.Skip(3).ToArray(), "cli-checkout").ShouldSatisfyAllConditions(
-                o => o.RepoRoot.ShouldBe(missing.Fixture.Root), o => o.JsonResultPath.ShouldBe(missing.LogPath("client-all.json")), o => o.Forward.ShouldBeEmpty());
+                o => o.RepoRoot.ShouldBe(missing.Fixture.Root), o => o.JsonResultPath.ShouldBe(resultPath), o => o.Forward.ShouldBeEmpty());
             outcome.Reasons.Select(PsValue.Str).ShouldBe(new[] { "missing-client-json" });
             outcome.Row!["coverageComplete"].ShouldBe(false);
             outcome.TestsOutcome.ShouldBe("TESTS");
@@ -476,8 +486,9 @@ public sealed class NightlyChunkRunnerTests
         using var world = new NightlyChunkWorld(host);
         var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
         var ask = world.Discoveries.Single();
-        ask.OutputPath.ShouldBe(world.LogPath("antiphon-all.discovery.json"));
-        ask.DiagnosticDirectory.ShouldBe(world.LogPath("antiphon-all-discovery"));
+        var trxPath = (string)outcome.Row!["trx"]!;
+        ask.OutputPath.ShouldBe(Path.ChangeExtension(trxPath, ".discovery.json"));
+        ask.DiagnosticDirectory.ShouldBe(Path.Combine(Path.GetDirectoryName(trxPath)!, "discovery"));
         ask.Environment["C487_INVOCATION"].ShouldBe(NightlyChunkWorld.InvocationId);
         // The fake producer wrote nothing: the verdict says so.
         Items(outcome.Row, "evidenceReasons").Select(PsValue.Str).ShouldContain("missing-discovery");

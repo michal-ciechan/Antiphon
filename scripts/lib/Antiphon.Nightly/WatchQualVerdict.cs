@@ -49,10 +49,12 @@ namespace Antiphon.Nightly
             if (Attempt == null || record?.ValueKind != JsonValueKind.Object) return false;
             var run = Member(record, "runId");
             var selection = Member(record, "selection");
+            var selectedRun = Member(selection, "runId");
             var top = Member(record, "attempt");
             var selected = Member(selection, "attempt");
             return (run == null ? !requireRun : Str(run) == RunId)
                 && (selection == null || selection.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Object)
+                && (selectedRun == null || Str(selectedRun) == RunId)
                 && (top != null || selected != null || !requireAttempt)
                 && (top == null || ReadAttempt(top) == Attempt)
                 && (selected == null || ReadAttempt(selected) == Attempt);
@@ -65,11 +67,12 @@ namespace Antiphon.Nightly
     }
 
     internal sealed record WatchQualVerdict(WatchQualDisposition Disposition, string Reason, int? ExitCode = null,
-        string? TrxSha256 = null, string? LogDir = null, int? WrapperExit = null, bool? TestsPassed = null, bool? CoverageComplete = null)
+        string? TrxSha256 = null, string? LogDir = null, int? WrapperExit = null, bool? TestsPassed = null, bool? CoverageComplete = null,
+        string? Nonce = null, string? LaunchGeneration = null, string? ClientSha256 = null,
+        string? ScheduleSha256 = null, string? ChunkReceiptsSha256 = null)
     {
-        internal const string Format = "antiphon-watch-qual-verdict-v1";
+        internal const string Format = "antiphon-watch-qual-verdict-v2";
         internal const string NonceVariable = "ANTIPHON_WATCH_QUAL_LAUNCH_NONCE";
-        internal const string TaskRootVariable = "ANTIPHON_WATCH_QUAL_TASK_ROOT";
         private static readonly Regex ReasonCode = new(@"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\z", RegexOptions.CultureInvariant);
 
         internal static string BoundedReason(string? text, string fallback)
@@ -89,17 +92,37 @@ namespace Antiphon.Nightly
             !string.IsNullOrEmpty(path) && files.Path.IsPathFullyQualified(path)
                 ? files.Path.TrimEndingDirectorySeparator(files.Path.GetFullPath(path)) : null;
 
+        internal static string? LaunchNonce(NightlyHost? host)
+        {
+            var nonce = host?.Variables(NonceVariable);
+            return Guid.TryParseExact(nonce, "N", out _) ? nonce : null;
+        }
+
+        internal static string ArtifactPath(IFileSystem files, string root, string nonce, string leaf) =>
+            files.Path.Combine(root, WatchQualKey.DirectoryName, nonce, leaf);
+
+        internal static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+        internal static string? FileDigest(IFileSystem files, string path)
+        {
+            var before = WatchQualRunFiles.StampIfPresent(files, path);
+            if (before == null) return null;
+            using var stream = OpenSharedRead(files, path);
+            var digest = Convert.ToHexString(SHA256.HashData(stream));
+            return WatchQualRunFiles.StampIfPresent(files, path) == before ? digest : null;
+        }
+
         private static bool UtcTimestamp(string? text) =>
             text != null && (text.EndsWith("Z", StringComparison.Ordinal) || text.EndsWith("+00:00", StringComparison.Ordinal))
             && DateTimeOffset.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var time) && time.Offset == TimeSpan.Zero;
 
-        internal static WatchQualVerdict? Parse(WatchQualKey key, JsonElement record)
+        internal static WatchQualVerdict? Parse(WatchQualKey key, JsonElement record, string? claimNonce)
         {
             if (Str(Member(record, "format")) != Format || !key.Matches(record)
                 || Member(record, "attempt") == null || Member(record, "selection") != null
                 || Str(Member(record, "scope")) != key.Scope
-                || !Guid.TryParseExact(Str(Member(record, "nonce")), "N", out _)
+                || !Guid.TryParseExact(claimNonce, "N", out _) || Str(Member(record, "nonce")) != claimNonce
                 || !UtcTimestamp(Str(Member(record, "terminalAtUtc")))
                 || Str(Member(record, "reason")) is not { } reason || !ReasonCode.IsMatch(reason))
                 return null;
@@ -110,25 +133,37 @@ namespace Antiphon.Nightly
             if ((exitField != null && exit == null) || (digestField != null && !IsDigest(digest))) return null;
 
             var disposition = Str(Member(record, "disposition"));
+            var launchField = Member(record, "launchGeneration");
+            var launchGeneration = Str(launchField);
+            var clientField = Member(record, "clientSha256");
+            var clientDigest = Str(clientField);
+            var scheduleField = Member(record, "scheduleSha256");
+            var receiptsField = Member(record, "chunkReceiptsSha256");
             if (key.Scope == "chunk")
             {
                 if (Str(Member(record, "suite")) != key.Suite || Str(Member(record, "chunk")) != key.Chunk
                     || Member(record, "wrapperExit") != null || Member(record, "logDir") != null
-                    || Member(record, "testsPassed") != null || Member(record, "coverageComplete") != null)
+                    || Member(record, "testsPassed") != null || Member(record, "coverageComplete") != null
+                    || scheduleField != null || receiptsField != null
+                    || launchField != null && !Guid.TryParseExact(launchGeneration, "N", out _)
+                    || clientField != null && (key.Suite != "client" || !IsDigest(clientDigest)))
                     return null;
                 var command = key.Chunk == "all" && key.Suite is "client" or "scripts";
-                return disposition switch
+                WatchQualVerdict? chunkVerdict = disposition switch
                 {
                     "passed" when !command && exit == 0 && digest != null => new(WatchQualDisposition.Passed, reason, exit, digest),
                     "approved-skip" when !command && exit is 0 or 8 && digest != null => new(WatchQualDisposition.ApprovedSkip, reason, exit, digest),
-                    "completed-command" when command && exit == 0 && digest == null => new(WatchQualDisposition.CompletedCommand, reason, exit),
+                    "completed-command" when command && exit == 0 && digest == null && (key.Suite != "client" || clientDigest != null) =>
+                        new(WatchQualDisposition.CompletedCommand, reason, exit, ClientSha256: clientDigest),
                     "failed" => new(WatchQualDisposition.Failed, reason, exit, digest),
                     "unverified" => new(WatchQualDisposition.Unverified, reason, exit, digest),
                     _ => null,
                 };
+                return chunkVerdict == null ? null : chunkVerdict with { Nonce = claimNonce, LaunchGeneration = launchGeneration };
             }
 
-            if (Member(record, "suite") != null || Member(record, "chunk") != null || digestField != null) return null;
+            if (Member(record, "suite") != null || Member(record, "chunk") != null || digestField != null
+                || clientField != null || launchField != null) return null;
             var logField = Member(record, "logDir");
             var wrapperField = Member(record, "wrapperExit");
             var testsField = Member(record, "testsPassed");
@@ -139,7 +174,11 @@ namespace Antiphon.Nightly
             var coverage = Boolean(coverageField);
             if ((logField != null && string.IsNullOrEmpty(logDir)) || (wrapperField != null && wrapper == null)
                 || (testsField != null && tests == null) || (coverageField != null && coverage == null)) return null;
-            return disposition switch
+            var scheduleDigest = Str(scheduleField);
+            var receiptsDigest = Str(receiptsField);
+            if (disposition is "completed" or "aborted" && (!IsDigest(scheduleDigest) || !IsDigest(receiptsDigest)))
+                return null;
+            WatchQualVerdict? runVerdict = disposition switch
             {
                 "completed" when logDir != null && wrapper != null && exit != null && tests != null && coverage != null =>
                     new(WatchQualDisposition.Completed, reason, exit, LogDir: logDir, WrapperExit: wrapper, TestsPassed: tests, CoverageComplete: coverage),
@@ -147,6 +186,10 @@ namespace Antiphon.Nightly
                     new(WatchQualDisposition.Aborted, reason, exit, LogDir: logDir, WrapperExit: wrapper),
                 "unverified" => new(WatchQualDisposition.Unverified, reason, exit, LogDir: logDir, WrapperExit: wrapper),
                 _ => null,
+            };
+            return runVerdict == null ? null : runVerdict with
+            {
+                Nonce = claimNonce, ScheduleSha256 = scheduleDigest, ChunkReceiptsSha256 = receiptsDigest,
             };
         }
 
@@ -205,16 +248,13 @@ namespace Antiphon.Nightly
 
                 var publisher = new WatchQualPublisher(files, key, stem);
                 using var claim = files.FileStream.New(stem + ".claim", FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                if (key.Scope == "run")
+                var pid = key.Scope == "run" ? host.Processes.CurrentPid : (int?)null;
+                JsonSerializer.Serialize(claim, new
                 {
-                    var pid = host.Processes.CurrentPid;
-                    JsonSerializer.Serialize(claim, new
-                    {
-                        key.RunId, key.Attempt, publisher.Nonce, pid,
-                        processStartedAt = host.Processes.StartTimeUtc(pid)?.ToUniversalTime(),
-                    }, Json);
-                    claim.Flush();
-                }
+                    key.RunId, key.Attempt, key.Scope, key.Suite, key.Chunk, publisher.Nonce, pid,
+                    processStartedAt = pid == null ? null : host.Processes.StartTimeUtc(pid.Value)?.ToUniversalTime(),
+                }, Json);
+                claim.Flush();
                 return publisher;
             }
             catch (Exception error) when (WatchQualVerdict.StorageError(error) || error is InvalidOperationException)
@@ -236,8 +276,21 @@ namespace Antiphon.Nightly
                 {
                     var logDir = WatchQualVerdict.CanonicalDirectory(_files, Str(Member(record, "logDir")));
                     if (logDir != null)
-                        verdict = WatchQualVerdict.StateOutcome(record, logDir, wrapperExit)
-                            ?? unverified with { LogDir = logDir, Reason = "incomplete-wrapper-state" };
+                    {
+                        var outcome = WatchQualVerdict.StateOutcome(record, logDir, wrapperExit);
+                        var schedule = WatchQualRunFiles.ReadSchedule(_files, logDir);
+                        if (outcome != null && schedule.RunId == _key.RunId && schedule.Attempt == _key.Attempt
+                            && schedule.LaunchGeneration == Nonce)
+                        {
+                            var slots = WatchQualRunFiles.ReadChunkSlots(_files, logDir, schedule);
+                            verdict = outcome with
+                            {
+                                ScheduleSha256 = schedule.Digest,
+                                ChunkReceiptsSha256 = WatchQualRunFiles.ChunkReceiptsDigest(schedule, slots),
+                            };
+                        }
+                        else verdict = unverified with { LogDir = logDir, Reason = "unbound-wrapper-schedule" };
+                    }
                 }
                 catch (Exception error) when (WatchQualVerdict.StorageError(error))
                 {
@@ -270,7 +323,9 @@ namespace Antiphon.Nightly
                             _ => verdict.Disposition.ToString().ToLowerInvariant(),
                         },
                         verdict.Reason, verdict.ExitCode, verdict.TrxSha256, verdict.LogDir, verdict.WrapperExit,
-                        verdict.TestsPassed, verdict.CoverageComplete,
+                        verdict.TestsPassed, verdict.CoverageComplete, verdict.ClientSha256,
+                        verdict.ScheduleSha256, verdict.ChunkReceiptsSha256,
+                        LaunchGeneration = _key.Scope == "chunk" ? WatchQualVerdict.LaunchNonce(host) : null,
                     }, Json);
                     stream.Flush();
                 }
@@ -293,6 +348,19 @@ namespace Antiphon.Nightly
                     catch (Exception error) when (WatchQualVerdict.StorageError(error)) { Diagnose(host, "temp-cleanup-withheld"); }
                 }
             }
+        }
+
+        internal static string CreateArtifactDirectory(IFileSystem files, string root, string nonce)
+        {
+            var fullRoot = files.Path.GetFullPath(root);
+            RequireOwnedDirectory(files, fullRoot);
+            var evidence = files.Path.Combine(fullRoot, WatchQualKey.DirectoryName);
+            files.Directory.CreateDirectory(evidence);
+            RequireOwnedDirectory(files, evidence);
+            var directory = files.Path.Combine(evidence, nonce);
+            files.Directory.CreateDirectory(directory);
+            RequireOwnedDirectory(files, directory);
+            return directory;
         }
 
         private static void RequireOwnedDirectory(IFileSystem files, string directory)

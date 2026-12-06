@@ -22,6 +22,7 @@ namespace Antiphon.Nightly
         private sealed record SavedState(string Format, string RunId, string? Attempt, Dictionary<string, ChunkResult> Chunks)
         {
             public string? RunDiagnostic { get; set; }
+            public string? LaunchGeneration { get; set; }
         }
 
 
@@ -79,6 +80,8 @@ namespace Antiphon.Nightly
                         var current = inputs.ReadSchedule();
                         if (current.RunId != state.RunId || current.Attempt != state.Attempt)
                             throw new InvalidDataException("dispatch-schedule.json changed runId or attempt during follow.");
+                        if (state.LaunchGeneration != null && current.LaunchGeneration != state.LaunchGeneration)
+                            throw new InvalidDataException("dispatch-schedule.json changed launch generation during follow.");
                         heartbeat = inputs.ReadHeartbeat(current);
                         schedule = current;
                     }
@@ -112,7 +115,7 @@ namespace Antiphon.Nightly
             {
                 var previous = state.Chunks.GetValueOrDefault(chunk, ChunkResult.Pending);
                 // A transient miss cannot erase a reported failure or consume its re-arm comparison.
-                if (observation.Result == ChunkResult.Pending || (observation.IsUnverified && previous.Status == "failed"))
+                if (observation.Result == ChunkResult.Pending || (previous.Status == "failed" && !observation.IsFailure))
                     continue;
                 var firstReconciliation = reconciledOnRearm?.Add(chunk) == true;
                 if (observation.Result == previous) continue;
@@ -144,14 +147,14 @@ namespace Antiphon.Nightly
                     var name = EncodeTestName(test.Name, out var nameTruncated);
                     var prefix = string.Concat(test.Message.EnumerateRunes().Take(600).Select(rune => rune.ToString()));
                     var locator = nameTruncated || prefix.Length < test.Message.Length
-                        ? FormattableString.Invariant($" trx={JsonSerializer.Serialize(chunk + ".trx")} resultIndex={test.ResultIndex}") : "";
+                        ? FormattableString.Invariant($" trx={JsonSerializer.Serialize(observation.TrxFile ?? chunk + ".trx")} resultIndex={test.ResultIndex}") : "";
                     Emit($"TEST chunk={chunk} name={name} message={JsonSerializer.Serialize(prefix)}{locator}");
                 }
             }
 
             var gap = !schedule.Prepared || schedule.Chunks.Values.Any(chunk => IsOutstanding(chunks, chunk));
-            var confirmedFailure = schedule.Chunks.Keys.Any(chunk => chunks[chunk].IsFailure
-                || (IsOutstanding(chunks, schedule.Chunks[chunk]) && state.Chunks.GetValueOrDefault(chunk)?.Status == "failed"));
+            var confirmedFailure = chunks.Values.Any(chunk => chunk.IsFailure)
+                || state.Chunks.Values.Any(result => result.Status == "failed");
             var runDiagnostic = terminal?.UnverifiedReason;
             if (terminal is { IsVerified: true, AbortReason: null, Exit: 0 } && !confirmedFailure && gap)
                 runDiagnostic = "incomplete-chunk-evidence exit=0";
@@ -225,7 +228,10 @@ namespace Antiphon.Nightly
 
             foreach (var (chunk, observation) in changes) state.Chunks[chunk] = observation.Result;
             if (diagnosticChanged) state.RunDiagnostic = runDiagnostic;
-            if ((first && reconciledOnRearm == null) || changes.Count > 0 || diagnosticChanged) SaveState(statePath, state);
+            var learnedGeneration = state.LaunchGeneration == null && schedule.LaunchGeneration != null;
+            if (learnedGeneration) state.LaunchGeneration = schedule.LaunchGeneration;
+            if ((first && reconciledOnRearm == null) || changes.Count > 0 || diagnosticChanged || learnedGeneration)
+                SaveState(statePath, state);
 
             if (options.Once && (runDiagnostic != null || chunks.Values.Any(chunk => chunk.IsUnverified))
                 && terminal?.AbortReason == null) return 1;
@@ -267,6 +273,7 @@ namespace Antiphon.Nightly
             if (record == null) return null;
             var saved = record.Value.Deserialize<SavedState>(Json);
             if (saved?.Format != StateFormat || saved.RunId != schedule.RunId || saved.Attempt != schedule.Attempt
+                || saved.LaunchGeneration != null && saved.LaunchGeneration != schedule.LaunchGeneration
                 || saved.Chunks == null || saved.Chunks.Values.Any(row => row?.Status is not ("pending" or "passed" or "completed" or "failed" or "unverified")
                     || (row.FailureDigest != null) != (row.Status is "failed" or "unverified")))
                 throw new InvalidDataException(path + ": invalid follow state or state belongs to a different runId/attempt.");

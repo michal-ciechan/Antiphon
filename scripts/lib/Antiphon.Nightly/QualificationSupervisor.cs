@@ -607,7 +607,7 @@ namespace Antiphon.Nightly
         /// output in commission-console.log and commission-stderr.log; the run id in ANTIPHON_QUALIFICATION_RUN_ID), records
         /// launch-child.json, then every PollSeconds copies its run's last-run.json (SaveOwnRunState), writes the heartbeat
         /// with the active test-host sample when available, a HANG_SUSPECTED flag and a PROGRESS line every ProgressMinutes;
-        /// at the child's exit it copies the state once more and
+        /// after waiting for the child it seals the watch verdict from the observed exit, copies the state once more and
         /// writes EXIT &lt;code&gt; and commission-exit.txt. Lines go to supervisor.log one flushed line at a time. A failed poll
         /// logs HEARTBEAT-ERROR and the next poll retries. Exit 0, or 1 after SUPERVISOR-ERROR (the message on host.Error).
         /// It never stops, signals or restarts a process and never clears a lock.
@@ -662,13 +662,14 @@ namespace Antiphon.Nightly
                 + " session=" + (session?.ToString(CultureInfo.InvariantCulture) ?? "") + " console=[" + string.Join(",", consoles.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]");
             try
             {
+                var publisher = QualificationLaunch.ClaimWatchVerdict(options, host, files, out var finalState);
                 var arguments = cli.Skip(1).Concat(new[] { "qualification-launch", "--config", options.LaunchRecord, "--powershell-path", options.PowerShellPath }).ToArray();
                 using var child = seams.Start(new QualificationStart(cli[0], arguments, files.Path.Combine(options.TaskRoot, "commission-console.log"),
                     files.Path.Combine(options.TaskRoot, "commission-stderr.log"), SameSession: true,
                     Environment: new Dictionary<string, string>
                     {
                         [RunIdVariable] = options.RunId,
-                        [WatchQualVerdict.TaskRootVariable] = options.TaskRoot,
+                        [WatchQualVerdict.NonceVariable] = publisher?.Nonce ?? "",
                         [HangMinutesVariable] = options.HangMinutes.ToString(CultureInfo.InvariantCulture),
                         [RcPrerequisiteBuild.Variable] = buildMode,
                     }));
@@ -738,6 +739,7 @@ namespace Antiphon.Nightly
                     }
                 }
                 var exitCode = child.ExitCode;
+                publisher?.PublishRun(finalState, exitCode, host);
                 SaveOwn();
                 Line("EXIT " + exitCode.ToString(CultureInfo.InvariantCulture));
                 QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "commission-exit.txt"), exitCode.ToString(CultureInfo.InvariantCulture));

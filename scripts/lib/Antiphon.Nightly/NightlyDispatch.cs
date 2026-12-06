@@ -65,7 +65,7 @@ namespace Antiphon.Nightly
         public static void WriteSchedule(object schedule, string directory) =>
             WriteSchedule(schedule, directory, requireDurableWrite: false);
 
-        private static void WriteSchedule(object schedule, string directory, bool requireDurableWrite)
+        private static void WriteSchedule(object schedule, string directory, bool requireDurableWrite, string launchNonce = null)
         {
             var document = new OrderedDictionary(StringComparer.OrdinalIgnoreCase);
             foreach (var field in new[] { "format", "runId", "attempt", "historyDigest", "canonicalPlanDigest", "preparationComplete", "unresolved" })
@@ -81,6 +81,7 @@ namespace Antiphon.Nightly
                 entries.Add(row);
             }
             document["entries"] = entries.ToArray();
+            if (launchNonce != null) document["watchQualLaunchNonce"] = launchNonce;
             var path = Path.Combine(directory ?? "", "dispatch-schedule.json");
             var text = JsonText(document);
             WriteAtomic(path, text, requireDurableWrite);
@@ -243,7 +244,7 @@ namespace Antiphon.Nightly
                     {
                         PsValue.AddMemberForce(schedule, "invariantPrefix", PsValue.Record(("complete", true),
                             ("executedGroups", finishedPrefix.Count)));
-                        try { WriteSchedule(schedule, state.LogRoot, requireDurableWrite: true); }
+                        try { WriteSchedule(schedule, state.LogRoot, requireDurableWrite: true, WatchQualVerdict.LaunchNonce(state.Host)); }
                         catch (Exception ex)
                         {
                             state.Warn(InvariantPrefixWriteFailed + ": " + ex.Message);
@@ -476,7 +477,7 @@ namespace Antiphon.Nightly
         // Write-NightlyDispatchSchedule -BestEffort: a failure is a warning and the marker.
         private static void WriteBestEffort(NightlyRunState state, object schedule)
         {
-            try { WriteSchedule(schedule, state.LogRoot); }
+            try { WriteSchedule(schedule, state.LogRoot, requireDurableWrite: false, WatchQualVerdict.LaunchNonce(state.Host)); }
             catch (Exception ex) { WriteFailed(state, ex); }
         }
 
