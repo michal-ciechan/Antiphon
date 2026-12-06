@@ -733,6 +733,9 @@ public sealed class ScheduleService
         if (row.ConcurrencyToken != request.ConcurrencyToken)
             throw new ConflictException("The schedule was modified; refresh and retry.");
 
+        if (row.Kind == ScheduleKind.Delegate)
+            ScheduledDelegates.ValidateForSave(request.Delegate ?? DelegateRequestOf(row));
+
         var now = UtcNow();
         var recurrenceChanged = false;
         if (request.Name is not null)
@@ -875,6 +878,8 @@ public sealed class ScheduleService
                 await ApplyCardFieldsAsync(row, request, persist, ct);
                 break;
             case ScheduleKind.Delegate:
+                if (persist)
+                    ScheduledDelegates.ValidateForSave(request.Delegate);
                 ApplyDelegateFields(row, request.Delegate, request.SkipIfPreviousOpen);
                 if (request.AcceptSpend)
                 {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -9,7 +10,7 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>What a Delegate schedule needs from task creation (GitHub #98): create a task, and ask whether one is still open.</summary>
 public interface IScheduledDelegates
 {
-    /// <summary>Creates the task as <c>POST /api/agent-tasks</c> does for a manual caller; a refusal throws as it would there.</summary>
+    /// <summary>Creates the task through ordinary admission with manual overrides disabled.</summary>
     Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct);
 
     /// <summary>Whether the task is neither Succeeded, Failed nor Canceled.</summary>
@@ -17,7 +18,7 @@ public interface IScheduledDelegates
 }
 
 /// <summary>
-/// Delegate schedules over <see cref="AgentTaskService"/>: a fire is a manual (operator) creation, with every cap and refusal.
+/// Delegate schedules over <see cref="AgentTaskService"/> honor ordinary task admission and its refusals.
 /// CARD-2194: each create runs in its own scope and database context. On the schedule service's context, a create whose save
 /// failed left its task rows queued there, and the Failed fire record's own save then wrote them, outside the admission
 /// transaction and with no <c>CreatedTaskId</c>. CARD-1729 Phase 9: the open-task read goes through
@@ -31,8 +32,35 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, IScheduledDe
         Converters = { new JsonStringEnumConverter() },
     };
 
+    internal static void ValidateForSave(CreateAgentTaskRequest? request)
+    {
+        var field = request switch
+        {
+            { IgnoreConcurrencyLimit: true } => nameof(CreateAgentTaskRequest.IgnoreConcurrencyLimit),
+            { IgnoreSubscriptionQuota: true } => nameof(CreateAgentTaskRequest.IgnoreSubscriptionQuota),
+            { IgnoreModelDisabled: true } => nameof(CreateAgentTaskRequest.IgnoreModelDisabled),
+            { IgnoreRoutingPin: true } => nameof(CreateAgentTaskRequest.IgnoreRoutingPin),
+            { AllowUnauthenticatedProvider: true } => nameof(CreateAgentTaskRequest.AllowUnauthenticatedProvider),
+            _ => null,
+        };
+        if (field is null)
+            return;
+
+        var path = $"delegate.{JsonNamingPolicy.CamelCase.ConvertName(field)}";
+        throw new ValidationException(path, $"{path} must be false for a Delegate schedule.");
+    }
+
     public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
     {
+        // Previously stored schedules can still carry manual admission overrides.
+        request = request with
+        {
+            IgnoreConcurrencyLimit = false,
+            IgnoreSubscriptionQuota = false,
+            IgnoreModelDisabled = false,
+            IgnoreRoutingPin = false,
+            AllowUnauthenticatedProvider = false,
+        };
         await using var scope = scopes.CreateAsyncScope();
         var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
         return (await tasks.CreateAsync(request, new AgentTaskService.Caller(null, null, string.Empty), ct)).Id;
