@@ -138,7 +138,7 @@ public class DiagnosticsBundleServiceTests
             TimeProvider.System,
             NullLogger<AttentionService>.Instance);
         return new DiagnosticsBundleService(
-            db,
+            new DiagnosticsBundleStore(db),
             agents,
             attention,
             runner,

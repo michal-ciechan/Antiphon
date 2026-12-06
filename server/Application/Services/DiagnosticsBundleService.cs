@@ -7,19 +7,19 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using System.Runtime.CompilerServices;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Builds the CARD-0179 Report-bug zip. Every member is best-effort: a throwing section
 /// writes an <c>errors.txt</c> line and the rest of the archive still returns.
+/// CARD-1729 Phase 9: the database reads go through <see cref="IDiagnosticsBundleStore"/>.
 /// </summary>
 public sealed class DiagnosticsBundleService
 {
@@ -32,7 +32,7 @@ public sealed class DiagnosticsBundleService
         Converters = { new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false) }
     };
 
-    private readonly AppDbContext _db;
+    private readonly IDiagnosticsBundleStore _store;
     private readonly AgentService _agents;
     private readonly AttentionService _attention;
     private readonly ISessionRunnerClient _runner;
@@ -43,7 +43,7 @@ public sealed class DiagnosticsBundleService
     private readonly ILogger<DiagnosticsBundleService> _logger;
 
     public DiagnosticsBundleService(
-        AppDbContext db,
+        IDiagnosticsBundleStore store,
         AgentService agents,
         AttentionService attention,
         ISessionRunnerClient runner,
@@ -53,7 +53,7 @@ public sealed class DiagnosticsBundleService
         IHostEnvironment? env = null,
         HealthCheckService? health = null)
     {
-        _db = db;
+        _store = store;
         _agents = agents;
         _attention = attention;
         _runner = runner;
@@ -168,29 +168,12 @@ public sealed class DiagnosticsBundleService
             {
                 await TrySection(errors, "session", async () =>
                 {
-                    var session = await _db.AgentSessions.AsNoTracking()
-                        .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+                    var session = await _store.FindSessionAsync(sessionId, ct)
                         ?? throw new InvalidOperationException($"Session {sessionId} was not found.");
 
-                    var working = await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct);
-                    var queue = await _db.SessionQueuedMessages.AsNoTracking()
-                        .Where(m => m.AgentSessionId == sessionId)
-                        .OrderBy(m => m.Sequence)
-                        .ToListAsync(ct);
-                    var incidentQuery = _db.AgentIncidents.AsNoTracking()
-                        .Where(i => i.SessionId == sessionId
-                            || (request.AgentId != null && i.AgentId == request.AgentId));
-                    var incidents = await incidentQuery
-                        .OrderByDescending(i => i.CreatedAt)
-                        .Take(50)
-                        .Select(i => new
-                        {
-                            i.Id, i.AgentId, i.SessionId,
-                            kind = i.Kind.ToString(),
-                            severity = i.Severity.ToString(),
-                            i.Message, i.ExitCode, i.ExitSignal, i.FailureReason, i.CreatedAt
-                        })
-                        .ToListAsync(ct);
+                    var working = await _store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
+                    var queue = await _store.ListQueuedMessagesAsync(sessionId, ct);
+                    var incidents = await _store.ListIncidentsAsync(sessionId, request.AgentId, ct);
 
                     WriteText(zip, redactor, "session.json", JsonSerializer.Serialize(new
                     {
@@ -228,19 +211,7 @@ public sealed class DiagnosticsBundleService
 
                 await TrySection(errors, "transcript-kinds", async () =>
                 {
-                    var entries = await _db.TranscriptEntries.AsNoTracking()
-                        .Where(t => t.AgentSessionId == sessionId)
-                        .OrderByDescending(t => t.Sequence)
-                        .Take(200)
-                        .Select(t => new
-                        {
-                            seq = t.Sequence,
-                            ts = t.Timestamp,
-                            kind = t.Kind,
-                            role = t.Role,
-                            len = t.Text == null ? 0 : t.Text.Length
-                        })
-                        .ToListAsync(ct);
+                    var entries = await _store.ListTranscriptKindsAsync(sessionId, ct);
                     entries.Reverse();
                     var sb = new StringBuilder();
                     foreach (var e in entries)
@@ -338,22 +309,25 @@ public sealed class DiagnosticsBundleService
 
     private async Task<IReadOnlyList<string>> LoadProjectDirectoriesAsync(Guid? agentId, CancellationToken ct)
     {
-        var dirs = await _db.Projects.AsNoTracking()
-            .Where(p => p.LocalRepositoryPath != null && p.LocalRepositoryPath != "")
-            .Select(p => p.LocalRepositoryPath!)
-            .ToListAsync(ct);
+        var dirs = await _store.ListProjectDirectoriesAsync(ct);
         if (agentId is Guid id)
         {
-            var cwd = await _db.Agents.AsNoTracking()
-                .Where(a => a.Id == id)
-                .Select(a => a.WorkingDirectory)
-                .FirstOrDefaultAsync(ct);
+            var cwd = await _store.FindAgentWorkingDirectoryAsync(id, ct);
             if (!string.IsNullOrWhiteSpace(cwd))
                 dirs.Add(cwd);
         }
 
         return dirs;
     }
+
+    /// <summary>
+    /// The working read's diagnostics tag: the same <c>file.member</c> suffix the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from this file's <c>BuildAsync</c> (the session section's
+    /// lambda reports its enclosing method).
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
 
     private string ResolveLogDirectory(string configured)
     {
