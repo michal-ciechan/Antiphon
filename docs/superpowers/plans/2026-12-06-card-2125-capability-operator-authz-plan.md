@@ -72,21 +72,21 @@ Use the real HTTP route pipeline and isolated database for the API, and the exis
 
 ### Checkpoints
 
-Proposed manifest for TestDesign. Counts are the intended direct TUnit results per row. S1 adds three to eight existing cases and S2 adds six executed cases to four existing (the task-token witness has two cases). TestDesign binds the exact roster and timings before Code. Portable denotes the default lane, with Linux eligible. Native Windows is required for the S1 green row's DPAPI case.
+Code's closed list selects the portable portions of the two changed classes. The pinned Linux CLI roster is 10 cases. The native Windows rc roster is 11 cases, including the existing DPAPI method, which the rc Linux policy excludes by name. The API roster is 10 executed cases on either platform, including both task-board arguments. All direct cases are Integration.
 
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | EstimatedMinutesWindows | Serial |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CP-1 | S1-witness | `tests/Antiphon.Tests -> bin-c2125-cli-red/` | portable-cli-red | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/Mutations_send_only_the_operator_file_credential` | V-1 | 1 executed, fails at the missing operator header assertion | 1 | 10 | 10 | true |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2125-cli-green/` | windows-native-cli-green | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/*` | V-1, V-2 | Native Windows, 11 pass, 0 fail, 0 skip, includes DPAPI round trip | 11 | 10 | 10 | true |
-| CP-3 | S2-witness | `tests/Antiphon.Tests -> bin-c2125-api-red/` | portable-api-red | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/Capability_holder_cannot_rotate_itself_or_administer_grants` | V-3 | 1 executed, fails at the HTTP 403 assertion | 1 | 10 | 10 | true |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2125-api-green/` | portable-api-green | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/*` | V-3, V-4, V-5, V-6 | 10 pass, 0 fail, 0 skip | 10 | 10 | 10 | true |
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CP-1 | S1-witness | `tests/Antiphon.Tests -> bin-c2125-cli-red/` | cli-red | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/Mutations_send_only_the_operator_file_credential` | V-1, R-5 | 1 executed, 1 failed at the operator-file header assertion | 1 | 15 | true |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2125-cli-green/` | cli-green | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/(Mutations_send_only_the_operator_file_credential*)\|(Missing_operator_file_refuses_before_lookup_or_mutation*)\|(Credential_bearing_failures_omit_bearers*)\|(error_paths_never_contain_the_token*)\|(C1811_Dpapi_case_is_windows_required_and_linux_excluded*)\|(Without_a_protector_issue_and_rotate_refuse_before_any_request*)\|(List_prints_each_capability_with_its_state_and_roots*)\|(Rotate_by_name_resolves_the_unrevoked_one_and_rewrites_the_blob*)\|(Revoke_by_id_posts_once_and_an_unknown_or_ambiguous_name_is_refused*)\|(A_malformed_command_line_is_a_usage_error*)` | V-1, V-2, R-5, R-6 | 10 pass, 0 fail, 0 skip | 10 | 15 | true |
+| CP-3 | S2-witness | `tests/Antiphon.Tests -> bin-c2125-api-red/` | api-red | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/Capability_holder_cannot_rotate_itself_or_administer_grants` | V-3, R-1 | 1 executed, 1 failed at the HTTP 403 assertion | 1 | 15 | true |
+| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2125-api-green/` | api-green | `/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/*` | V-3–V-6, R-1–R-4, R-8 | 10 pass, 0 fail, 0 skip | 10 | 15 | true |
 
 Use the single-row `scripts/antiphon checkpoints row ...` form for the brief's plan-launcher HTTP 422 case. Each row needs its own committed SHA, isolated output and fresh result directory. Run only rows belonging to the current committed slice, and do not broaden the filter or rerun a rejected lease outside the slot gate. A red row requires the named assertion in fresh TRX. Green requires exact roster and counts, the unedited `CHECKPOINT` line, source SHA and verified provenance. Example for S2 green, after timing refinement if needed:
 
 ```sh
 scripts/antiphon checkpoints row --name CP-4 --project tests/Antiphon.Tests \
   --output-path bin-c2125-api-green/ --filter '/*/Antiphon.Tests.ApiKeys/DelegationCapabilityApiTests/*' \
-  --min-executed 10 --expect DelegationCapabilityApiTests --row-timeout 20m --slot-wait-minutes 10 \
+  --min-executed 10 --expect DelegationCapabilityApiTests --row-timeout 30m --slot-wait-minutes 10 \
   --results-root .antiphon/c2125-checkpoints/api-green --expected-source-sha "$(git rev-parse HEAD)"
 ```
 
@@ -102,15 +102,16 @@ The brief requests these guards by name. Record them here for rc qualification. 
 | Portable fixture cleanup | `tests/Antiphon.Tests.Invariants` | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/Git_fixtures_use_read_only_safe_directory_cleanup` | 1 pass | 3 min with build, <=30 s test host |
 | Portable C2082 reader census | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Invariants/PlanCheckpointClassSelectionGuardTests/C2082_Repository_readers_belong_to_the_invariant_namespace` | 1 pass | 11 min with build, <=1 min test host |
 | Portable plan selection | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Invariants/PlanCheckpointClassSelectionGuardTests/Plan_checkpoint_rows_select_declared_test_classes_or_are_retired` | 1 pass | 10 min with build, <=30 s test host |
+| Native Windows rc DPAPI | `tests/Antiphon.Tests` | `/*/Antiphon.Tests.Scripts/CapabilityScriptTests/issue_does_not_print_the_token_and_dpapi_round_trips` | 1 pass in the Windows `antiphon` suite, platform-required by CARD-1811 | Run within the native qualification build |
 
 ## Performance budget
 
-Apply the [performance standards](../../testing-and-build.md#performance-standards). No build or test is commissioned in Plan. Ordinary Code scope is the four direct red/green rows above, in two independently verified slice groups. Each group estimates 20 min excluding separate admission and finalization. Target execution excludes broad guards and platform-independent reruns of the Windows DPAPI class. Review reads the diff and runs at most one new direct class. Qualification owns broader cases. If a selection, batch or run is expected or observed over 30 min, preserve its exact timings and send it for Debug under CARD-2125 before repeating it.
+Apply the [performance standards](../../testing-and-build.md#performance-standards). No build or test is commissioned in Plan. Ordinary Code scope is the four direct red/green rows above, in two independently verified slice groups. Each slice has two separately committed checkpoints at a provisional 15 minutes per invocation, excluding separate admission and finalization. Target execution excludes broad guards and platform-independent reruns of the Windows DPAPI class. Review reads the diff and runs at most one new direct class. Qualification owns broader cases. If a selection, batch or run is expected or observed over 30 min, preserve its exact timings and send it for Debug under CARD-2125 before repeating it.
 
 - **Measurement basis.** `tests/Shared/expected-duration-roster.json` records 5 s for `DelegationCapabilityApiTests`, 2 s for `CapabilityScriptTests`, and 1 s for `TestLaneCategoryGuardTests`. Those historical whole-class figures have no run ID, SHA, platform, load or percentiles. The [Nov 30 build investigation](../../investigations/2026-11-30-dev-loop-speed.md) records one 491 s cold desktop build at `14f6931eb` (4 cores / 8 threads, `maxcpucount=4`, no slot wait), and server receipt history of 507 s median, 784 s p90, n=105 builds. The reported independent slot-wait figures are 45 s median and 421 s p90. These are estimates for this workload, not measured p95s at the card SHA.
 - **API phase estimates.** Per invocation allow 15 s for shared PostgreSQL startup/readiness if required, 5 s for initial seed preparation, 10 s for TestServer startup, 10 s for schema/migrations and snapshot preparation, 10 s total for per-test reset/clone, 10 s for test bodies (roughly <=2 s per case), and 5 s for cleanup. These are planning estimates. Reuse the shared PostgreSQL fixture and one `AntiphonWebAppFactory`/host for the selected class in each invocation. Retain `ResetAsync` and isolated schema/test rows, and reuse one fixture state snapshot per case. Do not add per-case web hosts or migrations. Record which setup occurred in each run.
 - **CLI phase estimates.** Allow 12 s for test discovery/host startup, 5 s for test bodies (roughly <=1 s per case), and 3 s for temporary files and teardown. This row uses one in-process class selection, a recording transport and scoped fixture paths. It starts no CLI children or database containers. The Windows case uses the real platform DPAPI protect/unprotect calls. For both projects report actual uncovered time as remainder, with unavailable phases marked unknown.
-- **Timeouts and admission.** The example 20 min row and 10 min slot cap are provisional CARD-2125 ceilings, with the execution ceiling about 2x the 10 min expected row including its cold build. Target per-case body budgets of 4 s API and 2 s CLI are diagnostic estimates, not wall-time assertions or new timeouts. Keep existing cancellation for in-process calls and existing bounded CLI HTTP transport (2 min per request). Separate restore/build, slot wait, discovery, fixture phases, body, teardown and finalization. Time local HTTP, data access, filesystem and DPAPI independently without credential payloads. Set any new test/call timeout and final row timeout to about 2x measured p95 and record the reason and card for exceptions. Report slot exit 4 as not run.
+- **Timeouts and admission.** The 30 min row and 10 min slot cap are provisional CARD-2125 ceilings, with the execution ceiling about 2x the 15 min expected invocation including its isolated build. Target per-case body budgets of 4 s API and 2 s CLI are diagnostic estimates, not wall-time assertions or new timeouts. Keep existing cancellation for in-process calls and existing bounded CLI HTTP transport (2 min per request). Separate restore/build, slot wait, discovery, fixture phases, body, teardown and finalization. Time local HTTP, data access, filesystem and DPAPI independently without credential payloads. Set any new test/call timeout and final row timeout to about 2x measured p95 and record the reason and card for exceptions. Report slot exit 4 as not run.
 - **Refinement.** TestDesign should first use comparable SHA-bound receipts, separately for Windows and portable work and with host/load/sample count. Under CARD-2125 retain the ordinary red and green samples, and use the next qualification evidence for additional samples (up to five comparable receipts per lane before revisiting the budget). With too few observations retain provisional limits, record missing phases and the observed sample range, and avoid repeats of the Code rows solely for timing. Record actual run/test/method IDs, source SHA, host/platform/load, category, per-test and phase timings, slot wait and exact group membership beside the ignored `.antiphon/c2125-checkpoints/` TRX and row receipts. Keep prior outcomes and costs.
 - **Dependencies.** The portable server HTTP Integration class selects the `Antiphon.Server` downstream `Antiphon.Tests` graph. The CLI Integration class selects `Antiphon.Nightly` (command) and `Antiphon.Scripts` (wiring) in that same build graph. The fixture cleanup guard lives in the server-free `Antiphon.Tests.Invariants` project and needs no DB. Record direct project references and transitive graph with the build evidence. Messaging, runner binaries, pty, git operations and frontend behavior have no changed implementation here. End-to-end API snapshots and other affected callers run at qualification.
 
@@ -129,3 +130,161 @@ Restart designation **SERVER on activation**. Master publication requires no res
 - No operator decision is required to design the tests for D-1 through D-5. The operator owns activation sequencing and custody of the current credential copy.
 - If an operator still has external automation invoking a historical `capability.ps1` or credential-less raw HTTP, it must adopt the supported command or existing operator-header contract before activation. Direct PowerShell filename compatibility would be a separate operator decision. The tracked checkout and current docs use the CLI successor.
 - TestDesign should bind V-1 and V-3 as the two exact red witnesses, then bind V-2 and V-4 through V-6 to the two narrow green classes. Confirm factory setup/read-only guard placement, verify roster counts against the pinned class definitions, refine the timing budget, and preserve native Windows DPAPI evidence. Existing GitHub sign-in and BYOA gate behavior remains the upstream contract. This card's new direct API matrix is for requests admitted by those gates.
+
+## Verification design
+
+### Inspection
+
+| Bodies read | Boundaries and coverage |
+| --- | --- |
+| `DelegationCapabilityEndpoints.MapDelegationCapabilityEndpoints`, `DelegationCapabilityService`, `OperatorCredential`, `OperatorTokenFile`, `ExceptionMiddleware` | Three writes through the real routed pipeline, read-existing credential, problem response, and EF capability/audit state (V-3–V-6, R-1–R-4). |
+| `DelegationCapabilityApiTests`, `AntiphonWebAppFactory.ConfigureWebHost` and `ResetAsync`, nearby `C0747ExpireSeed` and `CardFilePolicyApiTests` | One in-process host, one cloned PostgreSQL schema, per-case cache reset, separately named fixture rows, and a refusing runner. Read the factory-owned token file only. Authenticate real seeded credentials where the test depends on their validity. |
+| `BoardCommands.RunCapability`, `CapabilityCli.Run`, `OperatorApi.ReadToken`, `CapabilityScriptTests`, `RecordingOperatorHttp`, `BoardCommandRun`, `LoopbackHttpStub` | Staged command env/header/redirect wiring, recorded command behavior, gated native DPAPI readback and cleanup (V-1, V-2, R-5–R-8). |
+| `AgentTaskService.AuthenticateAsync`, `AgentPinnedInstructionEndpointTests.SeedCapabilityTokenAsync`, existing `DelegationCapabilityTests` and `DelegateScriptCapabilityTests` | Real authentication entry point and the seed caller that needs a request-local operator header. Existing dispatch/board-scope integration and unchanged DPAPI consumer run at qualification. |
+
+### Delivery inventory
+
+There are zero new or changed asynchronous delivery paths. API administration returns synchronously after the database save. CLI issue/rotate return synchronously after the store write, with a native current-user reader checking the persisted blob by the capability name. Dispatch, queues, recipient sessions, and recovery workers retain their existing contracts. V-6 substitutes the real `AgentTaskService.AuthenticateAsync` using the same database for starting any dispatch. It proves token validity, scope as resolved by that service, and invalidation, with no claimed dispatch or recipient delivery.
+
+### Proves it works now
+
+Both direct classes remain Integration. The API runs on Linux or Windows. The staged CLI runs with a private work directory, loopback-only HTTP and a process limiter. The baseline tests use only generated credentials and never put an HTTP body, header value, or unredacted output in a failing assertion.
+
+| ID | Behavior | Recipe and decisive observation |
+| --- | --- | --- |
+| V-1 | The operator file supplies the only mutation credential | `CapabilityScriptTests.Mutations_send_only_the_operator_file_credential` drives the staged command on Linux and Windows. Revoke by ID and name sends the trimmed fixture-file value in the sole Antiphon header. Name resolution and standalone list send no credentials. Remove the file before standalone list. Request header matching uses booleans and a fixed assertion. The portable pre-fix witness reaches POST and fails on the header. `issue_does_not_print_the_token_and_dpapi_round_trips` applies the same oracle to native issue and rotate. |
+| V-2 | Missing credentials and transport/store failures refuse safely | `Missing_operator_file_refuses_before_lookup_or_mutation` runs portable revoke with missing, empty and locked files, and native issue/rotate with a missing file. Assert zero HTTP and a one-line recovery hint without the private path. `Credential_bearing_failures_omit_bearers` reaches the actual configured transport with a fixture-owned 307 destination, 403 body, malformed 2xx and failed name lookup. Assert no redirected request, no retry, safe output and only the initial fixture blob. The native DPAPI case makes the store path a regular file after a successful server response and verifies an explicit recovery hint with no second mutation. **Binding required after Code** for the exception-canary variant at the existing recording transport seam, when the CLI has the explicit file input. |
+| V-3 | A valid capability cannot administer its own grant | `DelegationCapabilityApiTests.Capability_holder_cannot_rotate_itself_or_administer_grants` first resolves ownership through real `AuthenticateAsync`. Its first denial oracle expects 403 on self-rotation of an active ID before inspecting the response body. It then exercises all remaining POST and GET variants through the same client. The isolated database snapshot includes hash, all timestamps including `LastUsedAt`, and every capability event. |
+| V-4 | Anonymous, same-board and other-board principals receive the same policy | `Anonymous_cannot_administer_grants` and both arguments of `Task_token_cannot_administer_grants` use the same HTTP oracle as V-3. Both task variants persist a real card and task and resolve the token to that task before sending it. Each covers issue with duplicate/fresh name, rotate and revoke for active/revoked/missing ID, and GET list and detail including missing detail. Assert the same six response fields with per-request correlation, 200 metadata on allowed reads, 404 on missing detail, and no database differences. |
+| V-5 | The route guard precedes JSON binding and never provisions a credential | `Refusals_omit_bearer_material_and_do_not_bind_issue_body` checks 403 on a malformed body and wrong header, and on a valid issue with a capability bearer in the operator header. Authorized malformed input still returns 400. A fixture-owned Serilog sink checks the real exception warning and captured log fields. `Missing_operator_file_fails_closed_without_creating_a_credential` moves the factory file after startup, submits its former value, verifies the path remains absent and sees the fixed 403. Restore the original file in `finally`. |
+| V-6 | Authorized administration preserves the public lifecycle | The four existing API methods issue with the factory credential on the request only, preserve Location, token shape, metadata, Attention severity and no server-side DPAPI writes. The lifecycle case rotates with both credentials present, authenticates the first and replacement bearers through the real service in separate DI scopes, rejects the old and revoked bearers, and repeats revoke with exactly one revoke event. Operator GET list and detail use the same metadata oracle as the non-operator matrix. |
+
+### Guards the regression
+
+- R-1. A request admitted by the upstream middleware cannot use a task or capability bearer to mint, rotate or revoke. V-3 and V-4 assert 403 first on each denied POST before checking its body.
+- R-2. A denied request cannot disclose grant existence, state or submitted values. V-3 through V-5 pin the fixed ProblemDetails shape and compare the database snapshot before and after denial. The authorized malformed-body case proves the route and validation seam are reachable.
+- R-3. Refusal cannot lazily create the operator file. The missing-file witness asserts filesystem state separately from 403.
+- R-4. GET, revoke and Attention are metadata-only. V-4 and V-6 inspect raw bodies for key names, canaries and hashes. V-5 verifies the captured warning excludes submitted values.
+- R-5. Mutation credentials come exclusively from the operator file. V-1 asserts a credential-free GET and exactly one application credential on POST while a fake task value and named blob are present.
+- R-6. Failure during file read or transport must leave the origin, redirect target and recipient store in the expected state. V-2 checks zero requests for preflight failures, zero requests to a redirect target, and one request for each post-send failure.
+- R-7. Successful issue and rotation leave a readable CurrentUser DPAPI blob. The original Windows method is still the only native DPAPI witness in this class. It opens both new blobs with `ProtectedData.Unprotect` and the existing consumer and checks that output excludes the raw value and operator file path. The successful CLI output still includes the DPAPI **destination** path per D-5.
+- R-8. The token can be used once issued, survives only until its grant is rotated or revoked, and repeat revoke adds no event. V-6 authenticates each asserted bearer in a separate real service scope.
+
+### Guard inventory
+
+| Guard | Plan ref and assertion boundary | Control |
+| --- | --- | --- |
+| G-1 | D-1, issue POST requires the operator | PC-1 |
+| G-2 | D-1, rotate POST requires the operator | PC-2 |
+| G-3 | D-1, revoke POST requires the operator | PC-3 |
+| G-4 | D-2, read-existing path fails closed without provisioning | PC-4 |
+| G-5 | D-2/D-3, valid non-operator credentials still fail the operator comparison | PC-5 |
+| G-6 | D-2/D-3, authorized check executes before JSON binding | PC-6 |
+| G-7 | D-3, generic refusal omits looked-up state and raw submitted values | PC-7 |
+| G-8 | D-3, request diagnostics omit raw credentials | PC-8 |
+| G-9 | D-1/D-3, public metadata omits the bearer hash and token | PC-9 |
+| G-10 | D-4, mutation reads the supplied file and sends only its operator value | PC-10 |
+| G-11 | D-4, lookups and list are credential-free | PC-11 |
+| G-12 | D-4, unreadable operator file stops the mutation before lookup | PC-12 |
+| G-13 | D-5, credential-bearing HTTP transport refuses redirects | PC-13 |
+| G-14 | D-5, failure diagnostics omit the remote payload and private operator path | PC-14 |
+| G-15 | D-4, Windows store protects the bearer under CurrentUser | PC-15 |
+| G-16 | D-5, a successful mutation with failed local store writes is not retried | PC-16 |
+| G-17 | D-1/D-3 lifecycle, rotation replaces the hash and invalidates the first bearer | PC-17 |
+| G-18 | D-1/D-3 lifecycle, revocation invalidates the current bearer | PC-18 |
+| G-19 | D-1/D-3 lifecycle, repeated revoke does not duplicate the audit event | PC-19 |
+| G-20 | D-2, refusal does not authenticate or stamp the capability's use time | PC-20 |
+| G-21 | D-5, transport exceptions cannot emit raw diagnostic values | PC-21 |
+| G-22 | D-5, malformed success data enters safe recovery instead of reporting success | PC-22 |
+| G-23 | D-4/D-5, successful Windows output omits the issued bearer | PC-23 |
+
+`CapabilityScriptTests` keeps its original owner and both platforms. The new staged command cases need the real CLI entry point to check environment and redirect handling without changing the test host's environment. They start at most ten short CLI children on Linux and fifteen on Windows across the class, sequentially under its process limiter. Existing recording-transport cases remain in process.
+
+### Positive controls
+
+Each row names the exact test method. All controls are designed for a separately authorized post-land runner, which binds the production statements after Code and runs each control break/red/restore/green with a method-scoped filter. TestDesign, Code and Review run ordinary checks for this card under the no-mutants brief.
+
+| PC | Compiling defect, exact witness, and expected red |
+| --- | --- |
+| PC-1 | Omit only the issue route's required marker. `DelegationCapabilityApiTests.Anonymous_cannot_administer_grants` reaches issue and reports 409 versus 403 for the duplicate name. |
+| PC-2 | Omit only rotate's marker. `DelegationCapabilityApiTests.Capability_holder_cannot_rotate_itself_or_administer_grants` reports 200 versus 403 on self-rotation. |
+| PC-3 | Omit only revoke's marker. `DelegationCapabilityApiTests.Anonymous_cannot_administer_grants` reports 200 versus 403 for active revoke. |
+| PC-4 | Use the existing read-or-create credential verification in administration. `DelegationCapabilityApiTests.Missing_operator_file_fails_closed_without_creating_a_credential` reports that the credential file exists. |
+| PC-5 | Admit a nonempty value as a match in the operator-header check, keeping missing headers denied. `DelegationCapabilityApiTests.Refusals_omit_bearer_material_and_do_not_bind_issue_body` reports 400 versus 403 for the malformed issue. |
+| PC-6 | Move only the issue guard to an endpoint filter after binding. `DelegationCapabilityApiTests.Refusals_omit_bearer_material_and_do_not_bind_issue_body` reports 400 versus 403. |
+| PC-7 | Add the submitted operator header to an otherwise identical refusal detail. `DelegationCapabilityApiTests.Refusals_omit_bearer_material_and_do_not_bind_issue_body` fails `credential or fixture canary leaked`. |
+| PC-8 | Add the incorrect operator header as a structured warning property in the refusal branch. `DelegationCapabilityApiTests.Refusals_omit_bearer_material_and_do_not_bind_issue_body` fails `credential or fixture canary leaked` on the captured log. |
+| PC-9 | Add the persisted token hash to GET metadata, preserving successful status and other fields. `DelegationCapabilityApiTests.get_list_and_detail_keep_canary_and_hash_out_of_the_json` fails its raw-body containment check. |
+| PC-10 | Send an empty header collection on POST after the operator file is read. `CapabilityScriptTests.Mutations_send_only_the_operator_file_credential` fails `POST must send only the credential read from the operator file`. |
+| PC-11 | Pass mutation headers through the name lookup GET. `CapabilityScriptTests.Mutations_send_only_the_operator_file_credential` fails `metadata requests must be credential-free`. |
+| PC-12 | Resolve mutation names over HTTP before reading the file. `CapabilityScriptTests.Missing_operator_file_refuses_before_lookup_or_mutation` fails the zero-request assertion. |
+| PC-13 | Enable redirect following on the production capability HTTP transport. `CapabilityScriptTests.Credential_bearing_failures_omit_bearers` sees a request at the fixture redirect target. |
+| PC-14 | Pass the 403 remote problem detail through to stderr. `CapabilityScriptTests.Credential_bearing_failures_omit_bearers` fails the safe-output containment assertion. |
+| PC-15 | Write UTF-8 bearer bytes instead of sealed bytes to the DPAPI destination. Native Windows `CapabilityScriptTests.issue_does_not_print_the_token_and_dpapi_round_trips` fails its plaintext blob assertion. |
+| PC-16 | Replay issue once before returning the local store error. Native Windows `CapabilityScriptTests.issue_does_not_print_the_token_and_dpapi_round_trips` sees a second POST on the store-failure path. |
+| PC-17 | Keep the old hash on rotation but still return the new bearer. `DelegationCapabilityApiTests.issue_and_rotate_http_include_token_revoke_and_gets_do_not` is red when authenticating the new bearer with the service. |
+| PC-18 | Remove the revoked-row check from the capability authentication arm. `DelegationCapabilityApiTests.issue_and_rotate_http_include_token_revoke_and_gets_do_not` reports that authenticating the revoked bearer did not throw `ForbiddenException`. |
+| PC-19 | Persist a second revoke event for an already revoked row. `DelegationCapabilityApiTests.issue_and_rotate_http_include_token_revoke_and_gets_do_not` reports two revoke events versus one. |
+| PC-20 | Resolve the capability bearer through the real auth service before returning 403. `DelegationCapabilityApiTests.Capability_holder_cannot_rotate_itself_or_administer_grants` fails its unchanged credential snapshot on `LastUsedAt`. |
+| PC-21 | Echo the transport exception message on stderr after catching it. Bind the exception-canary case in `CapabilityScriptTests.error_paths_never_contain_the_token` after Code and require red at the output containment assertion. |
+| PC-22 | Treat the malformed 2xx response as successful. `CapabilityScriptTests.Credential_bearing_failures_omit_bearers` reports exit 0 versus 1 on that response. |
+| PC-23 | Print the issued bearer after storing the encrypted blob. Native Windows `CapabilityScriptTests.issue_does_not_print_the_token_and_dpapi_round_trips` fails the safe-output containment assertion. |
+
+Guards=23, mapped=23, missing=0, duplicate PC maps=0. All 23 controls are specified. Post-land execution is outside the current no-mutants authorization.
+
+### Out of scope
+
+- GitHub sign-in and BYOA gate changes, scoped dispatch delivery, production credentials and live mutation calls. Existing upstream and dispatch tests own those unchanged paths.
+- Additional Windows-only tests or policy exclusions. The existing CARD-1811 runtime gate and `rc` Linux exclusion cover the one native method. The `antiphon` suite on native Windows runs that exact method under the `dpapi-protected-data` row.
+- E2E snapshots, migration and broad service suites. See the existing impacted-class inventory. Neither public DTO shape nor route texts change.
+
+### Existing tests affected
+
+`CapabilityScriptTests`, `DelegationCapabilityApiTests` and shared test fixture `LoopbackHttpStub` changed in TestDesign. Code also updates only the seed helper in `AgentPinnedInstructionEndpointTests`. Qualification selections include `DelegateScriptCapabilityTests`, `DelegationCapabilityContractTests`, `DelegationCapabilityTests`, `ContractSnapshotTests`, `TestLaneCategoryGuardTests`, `TestFixtureCleanupGuardTests` `ProcessSpawnLimitTests`, and `PlanCheckpointClassSelectionGuardTests` including its C2082 method. Existing loopback fixture consumers are `RunnerRestartOsTests`, `NightlyReportTests`, `NightlyHealthTests` and `AntiphonCliLauncherTests`. No migration, new public DTO/route, operation label, remote script function or statement budget change.
+
+### Code handoff
+
+1. Preserve the published witness-only commit as pre-fix provenance. Apply S1 and S2 in the order above. Add the planned explicit operator path input to the CLI and make the existing in-process `CapabilityScriptTests.Run` helper supply a fixture file for supported mutations. Update `error_paths_never_contain_the_token` to assert the new safe diagnostics, including the existing tokenless response. Inject a recording transport exception with canaries and assert refusal and no output echo. Keep the list and unsupported-platform cases independent of the file.
+2. Wire only the capability CLI's transport to disable redirects. Preserve the established successful DPAPI destination output and test current-user custody on the existing native Windows qualification row. Confirm the test carries no real credential or shared production setting.
+3. Add the post-routing operator guard for the three POSTs after the existing global gates and before audit/body binding. The API witnesses and fixture already use request-local operator headers for authorized writes. Update the pinned-instruction seed and the specified CLI/API docs.
+4. Run CP-1 before the CLI fix and CP-3 before the server fix. Run CP-2 and CP-4 after their respective fixes. Bind each row to the current committed HEAD. Use the single-row launcher when the plan launcher fails with current-assignment HTTP 422. Keep every fresh TRX and unedited checkpoint trailer under the ignored evidence root. Run no PC cycles in Code. On activation the updated CLI and current operator file must be present before the SERVER change.
+
+### Baseline evidence and timing
+
+The server2 Linux baseline row ran the two changed classes and two repository invariant classes from one isolated build. It used test PostgreSQL and the staged CLI with fixture-only credentials. The expected failures establish the pre-fix boundary. They do not qualify Code's green rows.
+
+| Selection | Passed | Expected failed | Skipped |
+| --- | ---: | ---: | ---: |
+| `CapabilityScriptTests` | 7 | 3 | 1, native DPAPI |
+| `DelegationCapabilityApiTests` | 4 | 6 | 0 |
+| `TestLaneCategoryGuardTests` | 2 | 0 | 0 |
+| `PlanCheckpointClassSelectionGuardTests` | 6, including C2082 | 0 | 0 |
+
+- The CLI POST witness failed at `POST must send only the credential read from the operator file` (expected true, actual false). The two sibling failures were a request arriving at the fixture redirect target and requests sent with the local operator file absent.
+- The API self-rotation witness failed at `response.StatusCode should be HttpStatusCode.Forbidden but was HttpStatusCode.OK`. The same 200-for-403 failure occurred for anonymous, same-board task and other-board task callers. Missing operator file produced 201 instead of 403. Malformed issue without a correct operator credential produced 400 instead of 403.
+- The Linux row started on Debian 12 with a reported 24 cores, load average 16.95 / 22.88 / 27.07, and a six-node slot with no wait. Wall time was 15m 53s, including MSBuild's 10m 16s and TUnit's 2m 14s. The remaining 3m 23s includes preflight, discovery outside the TUnit summary, and receipt work. The CLI launcher separately built the checkpoint tool in 41s on first use. The warm-image PostgreSQL bootstrap reported 4.011s for the cache image path. Per-case phases, test IDs and exact outcomes are in the phase journals and TRX alongside the receipt. Direct dependencies are `Antiphon.Server`, `Antiphon.Nightly` and the staged `Antiphon.Scripts` CLI. The build log records the transitive graph, including server, persistence, runner contracts, and the staged invariant and test helpers.
+- One cold Linux sample with four classes establishes the build cost, not per-platform p95 or post-fix body cost. The provisional per-row estimate is 15 minutes including its isolated build, with a 30-minute row allowance. The two Code slices are each two separate invocations. This retains comparable evidence for the next qualification and leaves the native Windows body/DPAPI timing open. Record up to five comparable receipts per lane, including Windows rc. Use the signed-off row phases when available to revisit the budget.
+
+```text
+CHECKPOINT TD-2125 commit=cd1b3eb1884a1a6dea1a651ee6a0c2086e4bd0e6 build=ok filter=/*/*/(CapabilityScriptTests*)|(DelegationCapabilityApiTests*)|(TestLaneCategoryGuardTests*)|(PlanCheckpointClassSelectionGuardTests*)/* executed=28 passed=19 failed=9 skipped=1 trx=/work/worktrees/ws-03-d6/.antiphon/c2125-checkpoints/baseline/TD-2125-20261206-093045-28a5/run.trx slot=granted waited=0s dirty=0 source=cd1b3eb1884a1a6dea1a651ee6a0c2086e4bd0e6 sourceState=clean buildSource=verified sourceMode=head
+```
+
+The follow-up four-case run verified the Serilog sink against actual authorized lifecycle logs. The log-capture case passed. The three expected reds reproduced the missing operator header, self-rotation 200 and malformed-body 400. Wall time was 12m 46s with 7m 55s of build and 54s in the TUnit summary. This narrower selection is a separate sample and establishes log reachability on the revised fixture.
+
+```text
+CHECKPOINT TD-2125-log-sink commit=497fbfed33eb8f20e5233cae5272bf11ecc54faf build=ok filter=/*/*/(CapabilityScriptTests*)|(DelegationCapabilityApiTests*)/(Mutations_send_only_the_operator_file_credential*)|(Capability_holder_cannot_rotate_itself_or_administer_grants*)|(attention_issue_info_revoke_warning_without_secret*)|(Refusals_omit_bearer_material_and_do_not_bind_issue_body*) executed=4 passed=1 failed=3 skipped=0 trx=/work/worktrees/ws-03-d6/.antiphon/c2125-checkpoints/log-sink/TD-2125-log-sink-20261206-094713-8131/run.trx slot=granted waited=0s dirty=0 source=497fbfed33eb8f20e5233cae5272bf11ecc54faf sourceState=clean buildSource=verified sourceMode=head
+```
+
+The separate server-free fixture cleanup row passed its one case in 64 seconds wall time.
+
+```text
+CHECKPOINT TD-2125-fixture-cleanup commit=497fbfed33eb8f20e5233cae5272bf11ecc54faf build=ok filter=/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/Git_fixtures_use_read_only_safe_directory_cleanup executed=1 passed=1 failed=0 skipped=0 trx=/work/worktrees/ws-03-d6/.antiphon/c2125-checkpoints/fixture-cleanup/TD-2125-fixture-cleanup-20261206-100004-6f83/run.trx slot=granted waited=0s dirty=0 source=497fbfed33eb8f20e5233cae5272bf11ecc54faf sourceState=clean buildSource=verified sourceMode=head
+```
+
+The class-cost owner command `refresh-nightly-class-costs` recorded the pre-fix Linux TRX as `otherSample` for the two capability classes and lane classification. It measured 1.1s for the CLI class and 10.3s for the API class as sums of TRX case durations. The CLI sample includes the recorded skip. Both samples contain expected reds and stop at their first failing assertions. The Windows cost entries and the exported expected-duration roster retain their prior values pending native green evidence.
+
+### Cost
+
+- **Ordinary Code V/R floor.** Allow 15 minutes each for CP-1 exact CLI red, CP-2 portable CLI roster, CP-3 exact API red and CP-4 full API roster. Total 60m including builds. Default full manifest execution allowance is `max(30, 2 * 60 + 10) = 130` minutes. Each row is limited to 30 minutes through the single-row launcher or an explicit row timeout.
+- **Estimated post-land PC floor with separate authorization.** 20 portable controls and 3 native Windows controls. At an initial 5m each for a method-scoped warm build and red/restore/green pair, budget 115m, plus 10m for setup and evidence, in batches of at most four controls. A combined planning floor for ordinary checks and post-land PCs is 185m. There is no measured PC time on the no-mutants brief.
+- **Build reuse.** The baseline selected both direct classes and both same-project invariant classes with one build. Three avoided cold builds equate to about 31 minutes at the observed 10m 16s compiler time. The fixtures use one test host and schema per API invocation, cache reset per case, and no real dispatch or external runner. Windows DPAPI coverage shares the native rc build.
