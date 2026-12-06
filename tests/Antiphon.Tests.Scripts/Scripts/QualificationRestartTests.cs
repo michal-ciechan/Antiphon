@@ -200,6 +200,7 @@ public sealed class QualificationRestartTests
             return result;
         });
         var context = writer.Context();
+        if (scenario == "sibling-timing-only") context.InvocationId = "abcdef21";
         var started = clock.GetUtcNow();
         var timingRoot = writer.Fixture.PathOf("timing-" + context.InvocationId);
         var scope = new TestPhasePublicationScope { QualificationTimingRoot = timingRoot };
@@ -228,7 +229,7 @@ public sealed class QualificationRestartTests
         {
             LogRoot = writer.LogRoot, Suite = "antiphon", RunId = context.InvocationId, Attempt = context.Attempt,
             SourceDigest = context.Sha, DiscoveryNodes = nodes.ToArray(), Groups = groups.ToArray(),
-        }, scenario is "timing-only" or "conflicting-timing-key"
+        }, scenario is "timing-only" or "conflicting-timing-key" or "conflicting-completed-timing" or "torn-summary-header"
             ? new TestPhasePublicationScope { QualificationTimingRoot = writer.LogRoot }
             : scope);
         File.WriteAllText(writer.LogPath("owner.json"), new JsonObject
@@ -316,6 +317,12 @@ public sealed class QualificationRestartTests
         }
 
         var impact = world.Impacted();
+        var runDirectory = writer.LogRoot;
+        if (scenario == "sibling-timing-only")
+        {
+            runDirectory = writer.Fixture.PathOf("logs-abcdef21");
+            Directory.Move(writer.LogRoot, runDirectory);
+        }
         int AssertSelection(PlanResult plan)
         {
             plan.Code.ShouldBe(0, plan.Err);
@@ -327,14 +334,22 @@ public sealed class QualificationRestartTests
                 plan.Out.ShouldContain("UNRUN antiphon/g-target reason=terminal-timing-identity");
             return executions;
         }
-        var directoryExecutions = AssertSelection(world.Plan(writer.LogRoot, world.A, world.B, impact, carry, compiled: true));
-        if (carry != null) AssertSelection(world.Plan(writer.LogRoot, world.A, world.B, impact, compiled: true));
+        var directoryExecutions = AssertSelection(world.Plan(runDirectory, world.A, world.B, impact, carry, compiled: true));
+        if (carry != null) AssertSelection(world.Plan(runDirectory, world.A, world.B, impact, compiled: true));
         if (scenario is "seed-replay" or "sibling-timing-only" or "conflicting-completed-timing" or "summary-closure-after-suites" or "torn-summary-header")
         {
             var seed = Path.Combine(world.Root, "exported-seed.json");
-            StoppedSeedFiles.Export(writer.LogRoot, seed, "", "", "", "");
+            StoppedSeedFiles.Export(runDirectory, seed, "", "", "", "");
             AssertSelection(world.Plan(null, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
-            AssertSelection(world.Plan(writer.LogRoot, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
+            AssertSelection(world.Plan(runDirectory, world.A, world.B, impact, carry, compiled: true, seed: seed)).ShouldBe(directoryExecutions);
+        }
+        if (scenario == "torn-summary-header")
+        {
+            File.WriteAllText(writer.LogPath("summary.json"), "{\"runId\":\"foreign-run\",\"startedAt\":\"2026-12");
+            var conflict = world.Plan(runDirectory, world.A, world.B, impact, compiled: true);
+            conflict.Code.ShouldBe(1);
+            conflict.Err.ShouldContain("seed-summary-run-mismatch");
+            File.Exists(Path.Combine(conflict.Directory, QualificationRestart.SelectionFile)).ShouldBeFalse();
         }
     }
 
