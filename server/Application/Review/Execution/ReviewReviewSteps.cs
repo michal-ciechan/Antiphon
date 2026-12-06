@@ -737,7 +737,9 @@ public static class ReviewReviewSteps
             AnswerTraces = calls.Count > 1 ? VerifyAnswerTraces(candidates, asks, answers) : [],
         }, selectionUsage);
         if (!answers.Values.Any(a => a.Answered))
-            return Unverified($"No verifier answered {correlationId}: {chainFailure ?? "the completion chain has no entry left"}", usage);
+            // The correlation id stays on the calls' records; the message is cut to fit a status, so the chain's
+            // reason (e.g. a CLI exit code) comes first.
+            return Unverified($"No verifier answered: {chainFailure ?? "the completion chain has no entry left"}", usage);
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var keptIds = new List<string>(deterministic);
