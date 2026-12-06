@@ -8,8 +8,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -26,6 +24,9 @@ namespace Antiphon.Server.Application.Services;
 ///
 /// Hosted only when <c>ChannelBridge:Enabled</c> is true; consume failures back off and retry so a
 /// broker outage degrades to "messages arrive late", never a crashed server.
+///
+/// CARD-1729 Phase 9: every step reads and writes through the <see cref="IChannelBridgeStore"/> of the scope it opens
+/// (its <see cref="IChannelBridgeStore.Work"/> owns the transactions and saves), the scope that used to supply the context.
 /// </summary>
 public sealed partial class ChannelBridgeService : BackgroundService
 {
@@ -168,11 +169,10 @@ public sealed partial class ChannelBridgeService : BackgroundService
         if (message.Author.IsSelf)
             return null;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var existing = await db.ChannelInbounds.AsNoTracking().FirstOrDefaultAsync(i =>
-            i.Provider == message.Channel && i.ConversationId == message.Conversation.Id
-            && i.NativeMessageId == message.ChannelMessageId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+        await using var tx = await store.Work.BeginAsync(ct);
+        var existing = await store.FindInboundByNativeIdAsync(message.Channel, message.Conversation.Id,
+            message.ChannelMessageId, ct);
         if (existing is not null)
             return existing.QueueMessageId is null && existing.EnvelopeJson is not null ? existing.Id : null;
 
@@ -192,8 +192,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
             ChatChannelId = deliverable ? channel.Id : null,
             AcceptedAt = _timeProvider.GetUtcNow().UtcDateTime,
         };
-        db.ChannelInbounds.Add(inbound);
-        await db.SaveChangesAsync(ct);
+        store.AddInbound(inbound);
+        await store.Work.SaveAsync(ct);
         await tx.CommitAsync(ct);
         await PublishChannelChangedAsync(channel.Id, ct);
         return deliverable ? inbound.Id : null;
@@ -258,19 +258,14 @@ public sealed partial class ChannelBridgeService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var pending = db.ChannelInbounds.AsNoTracking()
-                .Where(i => i.AgentId != null && i.QueueMessageId == null && i.EnvelopeJson != null);
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
             // Page agent heads, not raw rows: 64 messages for one stalled agent must
             // still leave room to select a later healthy recipient in this pass.
-            var heads = pending.GroupBy(i => i.AgentId!.Value)
-                .Select(group => new { AgentId = group.Key, Head = group.Min(i => i.AcceptanceSequence) });
-            var page = await heads.Where(head => head.Head > _lastInboundScanSequence)
-                .OrderBy(head => head.Head).Take(64).ToListAsync(ct);
+            var page = await store.ListPendingHeadsAsync(_lastInboundScanSequence, ct);
             if (page.Count == 0 && _lastInboundScanSequence != 0)
             {
                 _lastInboundScanSequence = 0;
-                page = await heads.OrderBy(head => head.Head).Take(64).ToListAsync(ct);
+                page = await store.ListPendingHeadsAsync(null, ct);
             }
             batches = new List<AgentBatch>(page.Count);
             foreach (var head in page)
@@ -279,16 +274,11 @@ public sealed partial class ChannelBridgeService : BackgroundService
                 // receive its timeout disposition on the next pass even when the
                 // first 64 remain pending. Durable rows, not this cursor, own work.
                 _lastMemberScanSequence.TryGetValue(head.AgentId, out var after);
-                var members = await pending.Where(i => i.AgentId == head.AgentId
-                        && i.AcceptanceSequence > after)
-                    .OrderBy(i => i.AcceptanceSequence).Take(64)
-                    .Select(i => new { i.Id, i.AcceptanceSequence }).ToListAsync(ct);
+                var members = await store.ListPendingMembersAsync(head.AgentId, after, ct);
                 if (members.Count == 0 && after != 0)
                 {
                     _lastMemberScanSequence[head.AgentId] = 0;
-                    members = await pending.Where(i => i.AgentId == head.AgentId)
-                        .OrderBy(i => i.AcceptanceSequence).Take(64)
-                        .Select(i => new { i.Id, i.AcceptanceSequence }).ToListAsync(ct);
+                    members = await store.ListPendingMembersAsync(head.AgentId, null, ct);
                 }
                 if (members.Count > 0)
                 {
@@ -337,13 +327,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
         // Channel row on a non-AlwaysOn agent. This sweep is independent of wake I/O.
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var ownedSessions = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(q => q.SourceChannelInboundId != null
-                    && q.Status == QueuedMessageStatus.Pending
-                    && q.AgentSession.Status == SessionStatus.Running)
-                .OrderBy(q => q.CreatedAt).Take(64)
-                .Select(q => q.AgentSessionId).Distinct().ToListAsync(ct);
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+            var ownedSessions = await store.ListOwnedRunningSessionIdsAsync(ct);
             foreach (var sessionId in ownedSessions)
             {
                 // CARD-1716: one held queue lock must not stall this pass for every other agent.
@@ -404,19 +389,16 @@ public sealed partial class ChannelBridgeService : BackgroundService
         if (_stallRaisedSince == lastPass)
             return false;
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
         var cutoff = (now - WakeWorkerStallAge).UtcDateTime;
-        var oldest = await db.ChannelInbounds.AsNoTracking()
-            .Where(i => i.AgentId != null && i.QueueMessageId == null && i.EnvelopeJson != null
-                && i.AcceptedAt <= cutoff)
-            .OrderBy(i => i.AcceptanceSequence).FirstOrDefaultAsync(ct);
+        var oldest = await store.FindOldestStalledInboundAsync(cutoff, ct);
         if (oldest is null)
             return false;
         var stalledMinutes = (int)(now - lastPass).TotalMinutes;
         _logger.LogWarning(
             "Channel wake worker has completed no pass for {Minutes} min; inbound {InboundId} accepted at {AcceptedAt:O} is still unqueued",
             stalledMinutes, oldest.Id, oldest.AcceptedAt);
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(), AgentId = oldest.AgentId!.Value, Kind = AgentIncidentKind.ChannelReplyLost,
             Severity = AlertSeverity.Critical, FailureReason = "ChannelWakeWorkerStalled", CreatedAt = now.UtcDateTime,
@@ -424,7 +406,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
                 + $"is pending and has not reached the agent: the channel wake worker has completed no pass for {stalledMinutes} min "
                 + "(GET /api/channels/wake-worker).", AgentIncident.MessageMaxLength),
         });
-        await db.SaveChangesAsync(ct);
+        await store.Work.SaveAsync(ct);
         _stallRaisedSince = lastPass;
         return true;
     }
@@ -434,8 +416,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
     private async Task ProcessInboundAsync(Guid inboundId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var inbound = await db.ChannelInbounds.AsNoTracking().SingleOrDefaultAsync(i => i.Id == inboundId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+        var inbound = await store.FindInboundAsync(inboundId, ct);
         if (inbound?.EnvelopeJson is null || inbound.QueueMessageId is not null
             || inbound.AgentId is not Guid agentId)
             return;
@@ -450,14 +432,11 @@ public sealed partial class ChannelBridgeService : BackgroundService
         bool direct, CancellationToken ct, WakePass? pass = null)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var claim = await AgentWakeClaim.TryAcquireAsync(db, agentId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+        await using var claim = await store.TryClaimAgentWakeAsync(agentId, ct);
         if (claim is null)
             return false; // another bridge instance owns this agent; retry its oldest pending member
-        var inbounds = await db.ChannelInbounds.AsNoTracking()
-            .Where(i => inboundIds.Contains(i.Id) && i.AgentId == agentId
-                && i.EnvelopeJson != null && i.QueueMessageId == null && i.ChatChannelId != null)
-            .OrderBy(i => i.AcceptanceSequence).ToListAsync(ct);
+        var inbounds = await store.ListDeliverableAsync(agentId, inboundIds, ct);
         if (inbounds.Count == 0)
             return true;
         Guid? sessionId;
@@ -497,10 +476,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
             // The member cursor progresses incident coverage while an agent cannot wake.
             // Those rows are still pending, so a successful wake must start again at the
             // oldest durable member before scheduling any later selected page.
-            inbounds = await db.ChannelInbounds.AsNoTracking()
-                .Where(i => i.AgentId == agentId && i.EnvelopeJson != null
-                    && i.QueueMessageId == null && i.ChatChannelId != null)
-                .OrderBy(i => i.AcceptanceSequence).Take(64).ToListAsync(ct);
+            inbounds = await store.ListOldestDeliverableAsync(agentId, ct);
         }
         var scheduled = true;
         foreach (var inbound in inbounds)
@@ -508,7 +484,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
             if (pass?.IsBusy(liveSessionId) == true)
                 return false; // CARD-1716: the rest wait unchanged for the next pass, oldest first.
             var message = JsonSerializer.Deserialize<ChannelMessage>(inbound.EnvelopeJson!, Antiphon.Messaging.MessagingJson.Options)!;
-            var channel = await db.ChatChannels.AsNoTracking().SingleAsync(c => c.Id == inbound.ChatChannelId, ct);
+            var channel = await store.GetChannelAsync(inbound.ChatChannelId, ct);
             if (!_buffered.TryAdd(inbound.Id, 0))
                 continue;
             try
@@ -538,8 +514,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var channel = await db.ChatChannels.AsNoTracking().SingleAsync(c => c.Id == inbound.ChatChannelId, ct);
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+            var channel = await store.GetChannelAsync(inbound.ChatChannelId, ct);
             if (error is ModelDisabledException disabled)
             {
                 var message = JsonSerializer.Deserialize<ChannelMessage>(inbound.EnvelopeJson!,
@@ -565,9 +541,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var supervision = await db.AgentSupervisionStates.AsNoTracking()
-                .SingleOrDefaultAsync(s => s.AgentId == agentId, ct);
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+            var supervision = await store.FindSupervisionAsync(agentId, ct);
             var reason = supervision?.Suspended == true ? "ChannelSuspended"
                 : supervision?.LivenessLatchedAt is not null ? "ChannelLivenessHeld"
                 : supervision?.ContinuityHeldAt is not null ? "ChannelContinuityHeld" : null;
@@ -578,8 +553,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
             }
             _logger.LogWarning(refusal, "Channel inbound {InboundId} remains pending on {HoldReason}",
                 inbound.Id, reason);
-            var channel = await db.ChatChannels.AsNoTracking()
-                .SingleAsync(c => c.Id == inbound.ChatChannelId, ct);
+            var channel = await store.GetChannelAsync(inbound.ChatChannelId, ct);
             await RecordWakeIncidentAsync(inbound.Id, agentId, reason, refusal.Message, ct);
             await RaiseBridgeDropAlertAsync(channel, agentId, ct);
         }
@@ -593,10 +567,9 @@ public sealed partial class ChannelBridgeService : BackgroundService
         string reason, string detail, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var inbound = await db.ChannelInbounds.FromSqlInterpolated(
-            $"SELECT * FROM \"ChannelInbounds\" WHERE \"Id\" = {inboundId} FOR UPDATE").SingleAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+        await using var tx = await store.Work.BeginAsync(ct);
+        var inbound = await store.LockInboundAsync(inboundId, ct);
         if (reason == "ChannelWakeTimeout" && inbound.WakeTimeoutIncidentAt is not null)
             return;
         if (reason is "ChannelContinuityHeld" or "ChannelSuspended" or "ChannelLivenessHeld")
@@ -613,15 +586,12 @@ public sealed partial class ChannelBridgeService : BackgroundService
         }
         if (reason == "HerdrSupervisionHeld")
         {
-            var heldAt = await db.AgentSupervisionStates.AsNoTracking()
-                .Where(s => s.AgentId == agentId).Select(s => s.HerdrFailureHeldAt).FirstOrDefaultAsync(ct);
-            if (heldAt is not null && await db.AgentIncidents.AnyAsync(i => i.AgentId == agentId
-                && i.Kind == AgentIncidentKind.ChannelReplyLost && i.FailureReason == reason
-                && i.CreatedAt >= heldAt, ct))
+            var heldAt = await store.FindHerdrFailureHeldAtAsync(agentId, ct);
+            if (heldAt is { } since && await store.HasReplyLostIncidentSinceAsync(agentId, reason, since, ct))
                 return;
         }
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(), AgentId = agentId, Kind = AgentIncidentKind.ChannelReplyLost,
             Severity = AlertSeverity.Critical, FailureReason = reason, CreatedAt = now,
@@ -631,47 +601,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
         if (reason == "ChannelContinuityHeld") inbound.ContinuityHoldIncidentAt = now;
         if (reason == "ChannelSuspended") inbound.SuspensionHoldIncidentAt = now;
         if (reason == "ChannelLivenessHeld") inbound.LivenessHoldIncidentAt = now;
-        await db.SaveChangesAsync(ct);
+        await store.Work.SaveAsync(ct);
         await tx.CommitAsync(ct);
-    }
-
-    private sealed class AgentWakeClaim(AppDbContext db, long key) : IAsyncDisposable
-    {
-        public static async Task<AgentWakeClaim?> TryAcquireAsync(AppDbContext db, Guid agentId, CancellationToken ct)
-        {
-            var key = BitConverter.ToInt64(agentId.ToByteArray(), 0);
-            await db.Database.OpenConnectionAsync(ct);
-            try
-            {
-                await using var command = db.Database.GetDbConnection().CreateCommand();
-                command.CommandText = "SELECT pg_try_advisory_lock(@key)";
-                var parameter = command.CreateParameter();
-                parameter.ParameterName = "key";
-                parameter.Value = key;
-                command.Parameters.Add(parameter);
-                if (await command.ExecuteScalarAsync(ct) is true)
-                    return new AgentWakeClaim(db, key);
-                await db.Database.CloseConnectionAsync();
-                return null;
-            }
-            catch
-            {
-                await db.Database.CloseConnectionAsync();
-                throw;
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SELECT pg_advisory_unlock(@key)";
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = "key";
-            parameter.Value = key;
-            command.Parameters.Add(parameter);
-            try { await command.ExecuteScalarAsync(); }
-            finally { await db.Database.CloseConnectionAsync(); }
-        }
     }
 
     // Routes one debounced batch (1..n same-sender messages) into the session: single truthful
@@ -689,18 +620,14 @@ public sealed partial class ChannelBridgeService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
             foreach (var item in batch)
             {
-                var id = await db.ChannelInbounds.AsNoTracking()
-                    .Where(i => i.Provider == item.Message.Channel
-                        && i.ConversationId == item.Message.Conversation.Id
-                        && i.NativeMessageId == item.Message.ChannelMessageId)
-                    .Select(i => i.Id).SingleAsync();
+                var id = await store.GetInboundIdByNativeIdAsync(item.Message.Channel,
+                    item.Message.Conversation.Id, item.Message.ChannelMessageId);
                 memberIds.Add(id);
             }
-            var existingOwner = await db.ChannelInbounds.AsNoTracking()
-                .Where(i => i.Id == memberIds[0]).Select(i => i.QueueMessageId).SingleAsync();
+            var existingOwner = await store.GetQueueMessageIdAsync(memberIds[0]);
             if (existingOwner is not null)
                 return;
             var first = batch[0].Message;
@@ -779,11 +706,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var workingDirectory = await db.Agents.AsNoTracking()
-                .Where(a => a.Id == agentId)
-                .Select(a => a.WorkingDirectory)
-                .FirstOrDefaultAsync();
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+            var workingDirectory = await store.FindAgentWorkingDirectoryAsync(agentId);
             return string.IsNullOrWhiteSpace(workingDirectory)
                 ? null
                 : Path.Combine(workingDirectory, ".antiphon", "inbox");
@@ -916,12 +840,8 @@ public sealed partial class ChannelBridgeService : BackgroundService
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var already = await db.AgentIncidents.AsNoTracking().AnyAsync(
-                i => i.AgentId == agentId
-                    && i.Kind == AgentIncidentKind.ChannelReplyLost
-                    && i.FailureReason == "ProviderCapacity"
-                    && i.CreatedAt >= ex.Hold.HitAt, ct);
+            var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+            var already = await store.HasReplyLostIncidentSinceAsync(agentId, "ProviderCapacity", ex.Hold.HitAt, ct);
             if (already)
                 return;
             if (!already)
@@ -942,7 +862,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
                             AgentIncident.MessageMaxLength),
                         failureReason: "ProviderCapacity",
                         ct: ct);
-                    await db.SaveChangesAsync(ct);
+                    await store.Work.SaveAsync(ct);
                 }
             }
 
@@ -1012,15 +932,14 @@ public sealed partial class ChannelBridgeService : BackgroundService
         {
             await using (var scope = _scopeFactory.CreateAsyncScope())
             {
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+                var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
+                var agent = await store.FindAgentAsync(agentId, ct);
                 if (agent is null)
                     return null;
 
                 // A Running pointer is not permission to bypass operator/supervisor intent.
                 // Check before the fast path as well as relying on StartAsync's reservation gate.
-                var supervision = await db.AgentSupervisionStates.AsNoTracking()
-                    .SingleOrDefaultAsync(s => s.AgentId == agentId, ct);
+                var supervision = await store.FindSupervisionAsync(agentId, ct);
                 if (supervision?.Suspended == true || supervision?.LivenessLatchedAt is not null)
                     throw new ConflictException("Channel wake is held by operator intent.", "standing_start_intent_revoked");
                 if (supervision?.HerdrFailureHeldAt is not null)
@@ -1030,10 +949,7 @@ public sealed partial class ChannelBridgeService : BackgroundService
 
                 if (Guid.TryParse(agent.PersistentSessionId, out var sessionId))
                 {
-                    var status = await db.AgentSessions
-                        .Where(s => s.Id == sessionId)
-                        .Select(s => (SessionStatus?)s.Status)
-                        .FirstOrDefaultAsync(ct);
+                    var status = await store.FindSessionStatusAsync(sessionId, ct);
 
                     if (status == SessionStatus.Running)
                     {

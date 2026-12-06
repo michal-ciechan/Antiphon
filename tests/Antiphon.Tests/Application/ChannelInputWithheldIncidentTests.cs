@@ -425,8 +425,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
                     await preferIndex.ExecuteNonQueryAsync(ct);
                 }
                 await using var explain = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "
-                    + ChannelBridgeService.WithheldIncidentQueuePageSql + "\n"
-                    + ChannelBridgeService.WithheldIncidentQueuePageEndSql, connection);
+                    + ChannelBridgeStore.WithheldIncidentQueuePageSql + "\n"
+                    + ChannelBridgeStore.WithheldIncidentQueuePageEndSql, connection);
                 explain.Parameters.AddWithValue("agedAt", now.AddMinutes(-10));
                 explain.Parameters.AddWithValue("pageSize", 64);
                 explain.CommandTimeout = 5;
