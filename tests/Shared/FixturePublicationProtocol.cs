@@ -8,6 +8,7 @@ internal static class FixturePublicationProtocol
     public const string Commit = "commit";
     public const string Committed = "committed";
     public const string Report = "report";
+    public const string ReportThenDisconnect = "report-then-disconnect";
     public const string Published = "published";
     public const string CloseStdout = "close-stdout";
     public const string Cancel = "cancel";

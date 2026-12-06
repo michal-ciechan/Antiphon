@@ -54,9 +54,11 @@ internal static class FakePtyHostPublisher
             var report = await reader.ReadLineAsync(launch.Token);
             if (report == CloseStdout)
                 Close(1);
-            else
+            else if (report != ReportThenDisconnect)
                 Require(report, Report);
             WritePid(pidLine);
+            if (report == ReportThenDisconnect)
+                await reader.ReadLineAsync(launch.Token); // The test closes the pipe once it has read stdout.
             await FixtureHolderProtocol.SendAsync(control, Published, launch.Token);
             return 0;
         }

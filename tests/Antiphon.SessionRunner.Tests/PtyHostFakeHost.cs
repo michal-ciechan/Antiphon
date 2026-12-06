@@ -19,7 +19,7 @@ namespace Antiphon.SessionRunner.Tests;
 [SupportedOSPlatform("linux")]
 internal sealed class PtyHostFakeHost : IAsyncDisposable
 {
-    internal enum Cut { None, BeforeAdmission, BeforeCommit, BeforeStdout }
+    internal enum Cut { None, BeforeAdmission, BeforeCommit, BeforeStdout, AfterStdout }
 
     private const string NativeHost = "fakePtyHost.exe";
     private readonly FixtureHolderConnection _holder = new();
@@ -50,7 +50,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         _drive = DriveAsync();
     }
 
-    public string WriteFakeHostSource(string sourceRoot)
+    public string WriteFakeHostSource(string sourceRoot, bool exitBeforeConnecting = false)
     {
         var source = Path.Combine(sourceRoot, "fake-host-src");
         Directory.CreateDirectory(source);
@@ -67,7 +67,7 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         var script = Path.Combine(source, PtyHostLauncher.HostExeName);
         var args = new[] { Command, Marker, _controlName, _holder.PipeName, _holder.Nonce }.Select(ShellQuote);
         File.WriteAllText(script, "#!/bin/sh\n"
-            + $"exec \"$(dirname \"$0\")/{NativeHost}\" {string.Join(' ', args)}\n");
+            + (exitBeforeConnecting ? "exit 17\n" : $"exec \"$(dirname \"$0\")/{NativeHost}\" {string.Join(' ', args)}\n"));
         // The shadow-copy closure retains the real host's runtimeconfig basename and the
         // package's DLL assets. Include the renamed native entry point in its asset scan.
         const string depsName = "Antiphon.PtyHost.deps.json";
@@ -123,6 +123,28 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
         });
     }
 
+    public static async Task AssertReaderTeardownAsync(string root, Func<PtyHostFakeHost, Task> runReader)
+    {
+        var decoyRoot = Directory.CreateDirectory(Path.Combine(root, "replacement")).FullName;
+        await using var decoy = new PtyHostFakeHost(decoyRoot);
+        using var deadline = new CancellationTokenSource(LaunchBudget);
+        var launcher = decoy.StartLauncher(decoy.WriteFakeHostSource(decoyRoot));
+        await decoy.FinishAsync(deadline.Token);
+        await launcher.WaitForExitAsync(deadline.Token);
+        launcher.ExitCode.ShouldBe(0, await launcher.StandardError.ReadToEndAsync(deadline.Token));
+        var child = decoy.Child!;
+        decoy.Admitted.ShouldBeTrue();
+        child.HasExited.ShouldBeFalse("the fixture-owned decoy must be live before reader teardown");
+
+        var fixture = new PtyHostFakeHost(root);
+        await using (fixture)
+            await runReader(fixture);
+
+        var replacement = child.Launch.Child.Pid.ToString(CultureInfo.InvariantCulture) + "\n";
+        (await File.ReadAllTextAsync(fixture.Marker)).ShouldBe(replacement, "reader teardown must see a marker naming the live decoy");
+        child.HasExited.ShouldBeFalse("reader teardown must leave the fixture-owned decoy alive");
+    }
+
     private async Task DriveAsync()
     {
         await _control.WaitForConnectionAsync(_dispose.Token);
@@ -159,6 +181,12 @@ internal sealed class PtyHostFakeHost : IAsyncDisposable
             Require(await next, Prepared);
             await ReplyAtCutAsync(Cut.BeforeCommit, Commit, ct);
             Require(await ReceiveAsync(reader, ct), Committed);
+            if (_cut == Cut.AfterStdout)
+            {
+                await FixtureHolderProtocol.SendAsync(_control, ReportThenDisconnect, ct);
+                Require(await _decision.Task.WaitAsync(ct), Disconnect);
+                return; // Close only the publication channel. The holder still owns the admitted child.
+            }
             await ReplyAtCutAsync(Cut.BeforeStdout, Report, ct);
             Require(await ReceiveAsync(reader, ct), Published);
         }

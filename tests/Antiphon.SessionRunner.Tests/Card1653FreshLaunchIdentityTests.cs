@@ -48,6 +48,55 @@ public class Card1653FreshLaunchIdentityTests
         });
 
     [Test]
+    public Task Pid_publication_denied_write_joins_the_child() =>
+        InFixtureRootAsync(async root =>
+        {
+            if (PtyHostStrangerWorld.Euid() == 0)
+                Skip.Test("An unprivileged Linux user is required to exercise directory write denial.");
+
+            var markerRoot = Directory.CreateDirectory(Path.Combine(root, "publication")).FullName;
+            var originalMode = File.GetUnixFileMode(markerRoot);
+            File.SetUnixFileMode(markerRoot, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                Should.Throw<UnauthorizedAccessException>(() => File.WriteAllText(Path.Combine(markerRoot, "probe"), ""));
+                await using var fixture = new PtyHostFakeHost(markerRoot);
+                using var deadline = new CancellationTokenSource(LaunchBudget);
+                var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+                var result = await ReadResultAsync(launcher, fixture, deadline.Token);
+
+                result.ExitCode.ShouldNotBe(0);
+                result.Stdout.ShouldBeEmpty();
+                result.Joined.ShouldNotBeNull("the direct launcher must join the original child after a denied write");
+                AssertFailedAndJoined(result);
+                Directory.EnumerateFileSystemEntries(markerRoot).ShouldBeEmpty();
+            }
+            finally
+            {
+                File.SetUnixFileMode(markerRoot, originalMode);
+            }
+        });
+
+    [Test]
+    public Task Losing_publication_control_after_stdout_keeps_the_child_owned() =>
+        InFixtureRootAsync(async root =>
+        {
+            await using var fixture = new PtyHostFakeHost(root, PtyHostFakeHost.Cut.AfterStdout);
+            using var deadline = new CancellationTokenSource(LaunchBudget);
+            var ct = deadline.Token;
+            var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root));
+            var line = await launcher.StandardOutput.ReadLineAsync(ct);
+            line.ShouldBe(PidLine(fixture.Child!.Launch.Child).TrimEnd('\n'));
+            fixture.Release(Disconnect);
+
+            var result = await ReadResultAsync(launcher, fixture, ct, line + "\n");
+            result.ExitCode.ShouldBe(0, $"stdout already reported PID {line}. Launcher stderr: {result.Stderr}");
+            await AssertPublishedAsync(fixture.Marker, result, ct);
+            fixture.Admitted.ShouldBeTrue("the independent holder still owns the published generation");
+            result.Joined.ShouldBeNull();
+        });
+
+    [Test]
     public Task Pid_publication_fails_for_an_empty_directory() =>
         InFixtureRootAsync(async root =>
         {
@@ -199,7 +248,8 @@ public class Card1653FreshLaunchIdentityTests
         Joined? Joined, bool ChildExited, bool ChildReaped);
 
     [SupportedOSPlatform("linux")]
-    private static async Task<Publication> ReadResultAsync(Process launcher, PtyHostFakeHost fixture, CancellationToken ct)
+    private static async Task<Publication> ReadResultAsync(Process launcher, PtyHostFakeHost fixture, CancellationToken ct,
+        string stdoutPrefix = "")
     {
         var stdout = launcher.StandardOutput.ReadToEndAsync(ct);
         var stderr = launcher.StandardError.ReadToEndAsync(ct);
@@ -210,7 +260,7 @@ public class Card1653FreshLaunchIdentityTests
         var receipt = line is null ? null : JsonSerializer.Deserialize<Joined>(line[JoinedPrefix.Length..]);
         var child = fixture.Child ?? throw new InvalidOperationException("The direct child never reached its held-generation cut.");
         child.Launch.LauncherPid.ShouldBe(launcher.Id, "the native publisher is the original direct parent");
-        return new Publication(launcher.ExitCode, await stdout, error, child.Launch,
+        return new Publication(launcher.ExitCode, stdoutPrefix + await stdout, error, child.Launch,
             receipt, fixture.ExitedOnUnexpectedDisconnect ?? child.HasExited, child.Reaped);
     }
 
@@ -253,55 +303,57 @@ public class Card1653FreshLaunchIdentityTests
     public async Task Fresh_launch_refuses_an_unproven_hello_before_Launch(string shape)
     {
         var root = TestSessionLogRoot.Create("c1653-launch");
-        var sessionId = Guid.NewGuid();
-        var stranger = Guid.NewGuid();
-        var canary = Guid.NewGuid().ToString("N");
-        var (ackSession, ackInstance, ackStatus) = shape switch
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async fixture =>
         {
-            "other-session" => (stranger, (Guid?)Guid.NewGuid(), PtyHostStatus.WaitingForLaunch),
-            "missing-instance" => (sessionId, (Guid?)null, PtyHostStatus.WaitingForLaunch),
-            "running-status" => (sessionId, (Guid?)Guid.NewGuid(), PtyHostStatus.Running),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
-        };
-        await using var fixture = new PtyHostFakeHost(root);
-        var settings = new SessionRunnerSettings
-        {
-            SessionLogPath = root,
-            PtyHostSourceDir = fixture.WriteFakeHostSource(root),
-            PtyHostConnectTimeoutSec = 5,
-            PtyHostLingerHours = 0.02,
-        };
-        var logger = new PtyHostStrangerWorld.RecordingLogger();
-        await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(sessionId,
-            new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", ackSession, ackStatus, [], ackInstance));
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
-        try
-        {
-            var ex = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(new RunnerLaunchRequest(sessionId,
-                "/bin/sh", ["-c", "read line"], new Dictionary<string, string> { ["C1653_CANARY"] = canary },
-                root, 80, 24, AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow)), CancellationToken.None));
-
-            try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
-            catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {ex}"); }
-            peer.Frames.Select(f => f.Type).ShouldBeEmpty("nothing past hello, above all no Launch, reaches an unproven peer");
-            peer.Frames.ShouldNotContain(f => f.Json.Contains(canary), "the launch environment never reaches an unproven peer");
-
-            var surfaced = ex.ToString();
-            surfaced.ShouldContain(MismatchToken);
-            logger.Text.ShouldContain($"{MismatchToken}: launch refused for session {sessionId}");
-            foreach (var format in new[] { "D", "N" })
+            var sessionId = Guid.NewGuid();
+            var stranger = Guid.NewGuid();
+            var canary = Guid.NewGuid().ToString("N");
+            var (ackSession, ackInstance, ackStatus) = shape switch
             {
-                surfaced.ShouldNotContain(stranger.ToString(format), Case.Insensitive);
-                logger.Text.ShouldNotContain(stranger.ToString(format), Case.Insensitive,
-                    "the refusal names the session only, never the identity the peer claimed");
-            }
+                "other-session" => (stranger, (Guid?)Guid.NewGuid(), PtyHostStatus.WaitingForLaunch),
+                "missing-instance" => (sessionId, (Guid?)null, PtyHostStatus.WaitingForLaunch),
+                "running-status" => (sessionId, (Guid?)Guid.NewGuid(), PtyHostStatus.Running),
+                _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+            };
+            var settings = new SessionRunnerSettings
+            {
+                SessionLogPath = root,
+                PtyHostSourceDir = fixture.WriteFakeHostSource(root),
+                PtyHostConnectTimeoutSec = 5,
+                PtyHostLingerHours = 0.02,
+            };
+            var logger = new PtyHostStrangerWorld.RecordingLogger();
+            await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(sessionId,
+                new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", ackSession, ackStatus, [], ackInstance));
+            var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+            try
+            {
+                var ex = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(new RunnerLaunchRequest(sessionId,
+                    "/bin/sh", ["-c", "read line"], new Dictionary<string, string> { ["C1653_CANARY"] = canary },
+                    root, 80, 24, AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow)), CancellationToken.None));
 
-            await fixture.ObserveRefusalExitAsync();
-            await fixture.AssertRepeatedCleanupAsync();
-        }
-        finally
-        {
-            await runtime.DisposeAsync();
-        }
+                try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
+                catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {ex}"); }
+                peer.Frames.Select(f => f.Type).ShouldBeEmpty("nothing past hello, above all no Launch, reaches an unproven peer");
+                peer.Frames.ShouldNotContain(f => f.Json.Contains(canary), "the launch environment never reaches an unproven peer");
+
+                var surfaced = ex.ToString();
+                surfaced.ShouldContain(MismatchToken);
+                logger.Text.ShouldContain($"{MismatchToken}: launch refused for session {sessionId}");
+                foreach (var format in new[] { "D", "N" })
+                {
+                    surfaced.ShouldNotContain(stranger.ToString(format), Case.Insensitive);
+                    logger.Text.ShouldNotContain(stranger.ToString(format), Case.Insensitive,
+                        "the refusal names the session only, never the identity the peer claimed");
+                }
+
+                await fixture.ObserveRefusalExitAsync();
+                await fixture.AssertRepeatedCleanupAsync();
+            }
+            finally
+            {
+                await runtime.DisposeAsync();
+            }
+        });
     }
 }

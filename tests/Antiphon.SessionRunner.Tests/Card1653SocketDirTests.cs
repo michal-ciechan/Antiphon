@@ -222,6 +222,20 @@ public class Card1653SocketDirTests
     }
 
     [Test]
+    public async Task Launcher_entry_is_counted_even_when_it_exits_before_connecting()
+    {
+        var root = NewRoot();
+        await using var fixture = new PtyHostFakeHost(root);
+        using var deadline = new CancellationTokenSource(FixturePublicationProtocol.LaunchBudget);
+        var launcher = fixture.StartLauncher(fixture.WriteFakeHostSource(root, exitBeforeConnecting: true));
+        await launcher.WaitForExitAsync(deadline.Token);
+
+        launcher.ExitCode.ShouldBe(17, "the shell ran and exited before executing the native publisher");
+        fixture.Admitted.ShouldBeFalse();
+        fixture.LauncherStarts.ShouldBe(1, "intermediary entry precedes the publication control connection");
+    }
+
+    [Test]
     public async Task Unsafe_directory_fails_the_launch_before_spawn()
     {
         var root = NewRoot();
@@ -335,40 +349,42 @@ public class Card1653SocketDirTests
     public async Task Fresh_launch_refuses_a_foreign_peer_before_hello()
     {
         var root = NewRoot();
-        await using var fixture = new PtyHostFakeHost(root);
-        var settings = FakeHostSettings(root, fixture);
-        var sessionId = Guid.NewGuid();
-        var canary = Guid.NewGuid().ToString("N");
-        Directory.CreateDirectory(settings.ResolvedPtyHostSocketDir, OwnerOnly);
-        var logger = new PtyHostStrangerWorld.RecordingLogger();
-        await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(
-            Path.Combine(settings.ResolvedPtyHostSocketDir, sessionId.ToString("N")),
-            new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", sessionId, PtyHostStatus.WaitingForLaunch, [], Guid.NewGuid()));
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
-        try
+        await PtyHostFakeHost.AssertReaderTeardownAsync(root, async fixture =>
         {
-            Exception error;
-            using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-foreign-peer-launch"))
-                error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(
-                    Launch(sessionId, root, new Dictionary<string, string> { ["C1653_CANARY"] = canary }), CancellationToken.None));
+            var settings = FakeHostSettings(root, fixture);
+            var sessionId = Guid.NewGuid();
+            var canary = Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(settings.ResolvedPtyHostSocketDir, OwnerOnly);
+            var logger = new PtyHostStrangerWorld.RecordingLogger();
+            await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(
+                Path.Combine(settings.ResolvedPtyHostSocketDir, sessionId.ToString("N")),
+                new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", sessionId, PtyHostStatus.WaitingForLaunch, [], Guid.NewGuid()));
+            var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+            try
+            {
+                Exception error;
+                using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-foreign-peer-launch"))
+                    error = await Should.ThrowAsync<Exception>(() => runtime.StartAsync(
+                        Launch(sessionId, root, new Dictionary<string, string> { ["C1653_CANARY"] = canary }), CancellationToken.None));
 
-            var innermost = Innermost(error);
-            innermost.ShouldBeOfType<PtyHostPeerRefusedException>(error.ToString());
-            innermost.Message.ShouldBe(MismatchToken, "the refusal message is the fixed code only");
-            try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
-            catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {error}"); }
-            peer.HelloSeen.ShouldBeFalse("the peer check runs before the hello");
-            peer.Frames.ShouldBeEmpty("no Launch, and so no launch environment, reaches a foreign peer");
-            logger.Text.Split('\n').Where(line => line.Contains(MismatchToken, StringComparison.Ordinal))
-                .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
+                var innermost = Innermost(error);
+                innermost.ShouldBeOfType<PtyHostPeerRefusedException>(error.ToString());
+                innermost.Message.ShouldBe(MismatchToken, "the refusal message is the fixed code only");
+                try { await peer.PeerClosedAsync(TimeSpan.FromSeconds(5)); }
+                catch (TimeoutException) { throw new TimeoutException($"the peer never saw the runner close its connection; StartAsync threw {error}"); }
+                peer.HelloSeen.ShouldBeFalse("the peer check runs before the hello");
+                peer.Frames.ShouldBeEmpty("no Launch, and so no launch environment, reaches a foreign peer");
+                logger.Text.Split('\n').Where(line => line.Contains(MismatchToken, StringComparison.Ordinal))
+                    .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
 
-            await fixture.ObserveRefusalExitAsync();
-            await fixture.AssertRepeatedCleanupAsync();
-        }
-        finally
-        {
-            await runtime.DisposeAsync();
-        }
+                await fixture.ObserveRefusalExitAsync();
+                await fixture.AssertRepeatedCleanupAsync();
+            }
+            finally
+            {
+                await runtime.DisposeAsync();
+            }
+        });
     }
 
     /// <summary>
