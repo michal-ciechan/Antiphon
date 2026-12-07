@@ -258,9 +258,9 @@ public class ScheduleCardActionTests
                 AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.High,
                 Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
         };
+        var schedule = await world.SeedLegacyDelegateAsync(request, request.Delegate! with { Model = "fable" });
         await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
             Provenance: RoutingPinProvenance.Human, ForbiddenAliases: ["fable"], Reason: "Plan may use opus, never fable"));
-        var schedule = await world.SeedLegacyDelegateAsync(request, request.Delegate! with { Model = "fable" });
 
         await world.FireNowAndRunAsync(schedule.Id);
 
@@ -272,37 +272,66 @@ public class ScheduleCardActionTests
     }
 
     [Test]
-    public async Task scheduled_delegate_checks_the_standing_agents_effective_model_and_retries_on_the_next_occurrence()
+    [Arguments("stage prohibition")]
+    [Arguments("stage pin")]
+    [Arguments("Human card pin")]
+    public async Task scheduled_delegate_refuses_a_routing_pin_and_admits_once_after_removal(string policy)
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
         await using var world = await World.CreateAsync(realDelegates: true, clock: clock);
         var card = await world.SeedCardAsync(CardStatus.Backlog);
-        var agentId = await world.SeedAgentAsync(keepSix: false, modelId: "fable");
-        var stagePin = new PutRoutingPinRequest(AgentTaskRole.Plan, Provenance: RoutingPinProvenance.Human,
-            ForbiddenAliases: ["fable"], Reason: "Plan stage model policy");
-        await world.SeedRoutingPinAsync(stagePin);
-        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan, Card: card.Id.ToString("D"),
-            Provenance: RoutingPinProvenance.Auto, AgentId: agentId, ModelLevel: AgentModelLevel.High));
         var schedule = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with
         {
             EveryMinutes = 60,
             AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
-            Delegate = new CreateAgentTaskRequest("Plan on the pinned standing agent", Role: AgentTaskRole.Plan,
+            Delegate = new CreateAgentTaskRequest("Plan the scheduled work", Role: AgentTaskRole.Plan,
                 Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Card: card.Id.ToString("D")),
         }, CancellationToken.None);
+
+        Guid? autoCardPin = null;
+        if (policy == "stage prohibition")
+        {
+            // The standing agent has no TUI profile. Admission used to check fable even though
+            // a fresh launch uses the task's High tier (opus).
+            var agentId = await world.SeedAgentAsync(keepSix: false, modelId: "fable");
+            autoCardPin = await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
+                Card: card.Id.ToString("D"), Provenance: RoutingPinProvenance.Auto,
+                AgentId: agentId, ModelLevel: AgentModelLevel.High));
+        }
+
+        var pin = await world.SeedRoutingPinAsync(policy switch
+        {
+            "stage prohibition" => new(AgentTaskRole.Plan, Provenance: RoutingPinProvenance.Human,
+                ForbiddenAliases: ["opus"], Reason: "Plan may use fable, never opus"),
+            "stage pin" => new(AgentTaskRole.Plan, Provenance: RoutingPinProvenance.Human,
+                AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.High, Reason: "Plan stage pin"),
+            "Human card pin" => new(AgentTaskRole.Plan, Card: card.Id.ToString("D"),
+                Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required,
+                AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.Frontier, Reason: "Plan this card on fable"),
+            _ => throw new ArgumentOutOfRangeException(nameof(policy)),
+        });
 
         clock.Advance(TimeSpan.FromHours(1));
         await world.ClaimAndFireAsync(schedule.Id);
 
         var refused = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
         refused.Outcome.ShouldBe(ScheduleFireOutcome.Refused, refused.Detail);
-        refused.Detail!.ShouldStartWith("routing_pin_forbidden: fable");
+        refused.Detail!.ShouldStartWith("routing_pin_applies:");
         refused.CreatedTaskId.ShouldBeNull();
         (await world.TasksAsync()).ShouldBeEmpty();
-        (await world.ReloadScheduleAsync(schedule.Id)).NextFireAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddHours(1));
+        var afterRefusal = await world.ReloadScheduleAsync(schedule.Id);
+        afterRefusal.Enabled.ShouldBeTrue();
+        afterRefusal.NextFireAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddHours(1));
 
-        await world.SeedRoutingPinAsync(stagePin with { ForbiddenAliases = ["opus"] });
+        await world.ClearRoutingPinAsync(pin);
+        if (autoCardPin is Guid autoPin)
+            await world.ClearRoutingPinAsync(autoPin);
+        await world.ClaimAndFireAsync(schedule.Id);
+        (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        (await world.TasksAsync()).ShouldBeEmpty();
+
         clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
         await world.ClaimAndFireAsync(schedule.Id);
 
         var fires = await world.FiresAsync(schedule.Id);
@@ -310,8 +339,59 @@ public class ScheduleCardActionTests
         fires[1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fires[1].Detail);
         var created = (await world.TasksAsync()).ShouldHaveSingleItem();
         fires[1].CreatedTaskId.ShouldBe(created.Id);
-        created.AgentId.ShouldBe(agentId);
-        created.ModelLevel.ShouldBe(AgentModelLevel.High);
+        created.Role.ShouldBe(AgentTaskRole.Plan);
+        created.CardId.ShouldBe(card.Id);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task delegate_save_rejects_a_pinned_stage(bool patch)
+    {
+        await using var world = await World.CreateAsync(realDelegates: true);
+        var request = DelegateSchedule(acceptSpend: true);
+        request = request with { Delegate = request.Delegate! with { Role = AgentTaskRole.Plan } };
+        var existing = patch ? await world.Schedules.CreateAsync(request, CancellationToken.None) : null;
+        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
+            Provenance: RoutingPinProvenance.Human, ForbiddenAliases: ["opus"], Reason: "Plan stage model policy"));
+
+        var refused = await Should.ThrowAsync<ValidationException>(() => existing is null
+            ? world.Schedules.CreateAsync(request, CancellationToken.None)
+            : world.Schedules.PatchAsync(existing.Id,
+                new PatchScheduleRequest(existing.ConcurrencyToken, EveryMinutes: 60), CancellationToken.None));
+
+        refused.StatusCode.ShouldBe(422);
+        refused.Errors["delegate.role"].ShouldHaveSingleItem().ShouldContain("routing pin");
+        if (existing is not null)
+        {
+            var after = await world.ReloadScheduleAsync(existing.Id);
+            after.EveryMinutes.ShouldBe(request.EveryMinutes);
+            after.ConcurrencyToken.ShouldBe(existing.ConcurrencyToken);
+            var disabled = await world.Schedules.PatchAsync(existing.Id,
+                new PatchScheduleRequest(existing.ConcurrencyToken, Enabled: false), CancellationToken.None);
+            disabled.Enabled.ShouldBeFalse();
+        }
+    }
+
+    [Test]
+    public async Task manual_task_creation_can_use_a_Human_card_pin_under_a_stage_prohibition()
+    {
+        await using var world = await World.CreateAsync(realDelegates: true);
+        var card = await world.SeedCardAsync(CardStatus.Backlog);
+        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
+            Provenance: RoutingPinProvenance.Human, ForbiddenAliases: ["fable"], Reason: "Plan stage model policy"));
+        var pin = await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan, Card: card.Id.ToString("D"),
+            Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required,
+            AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.Frontier, Reason: "Plan this card on fable"));
+
+        var taskId = await world.CreateManualTaskAsync(new CreateAgentTaskRequest("Plan this card", Role: AgentTaskRole.Plan,
+            Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Card: card.Id.ToString("D")));
+
+        var created = (await world.TasksAsync()).ShouldHaveSingleItem();
+        created.Id.ShouldBe(taskId);
+        created.RoutingPinId.ShouldBe(pin);
+        created.AgentKind.ShouldBe(AgentKind.ClaudeCode);
+        created.ModelLevel.ShouldBe(AgentModelLevel.Frontier);
     }
 
     [Test]
@@ -324,12 +404,10 @@ public class ScheduleCardActionTests
             EveryMinutes = 60,
             AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
             Delegate = new CreateAgentTaskRequest("Plan once a model is available", Role: AgentTaskRole.Plan,
-                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Complexity: TaskComplexity.Hard),
         };
-        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan,
-            Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required,
-            Candidates: [new(AgentKind.ClaudeCode, AgentModelLevel.Frontier), new(AgentKind.ClaudeCode, AgentModelLevel.High)],
-            Reason: "Plan on fable, then opus"));
+        await world.SeedComplexityChainAsync(TaskComplexity.Hard,
+            new(AgentKind.ClaudeCode, AgentModelLevel.Frontier), new(AgentKind.ClaudeCode, AgentModelLevel.High));
         await world.SeedModelHoldAsync(AgentKind.ClaudeCode, "fable", clock.GetUtcNow().UtcDateTime.AddMinutes(90));
         await world.SeedModelHoldAsync(AgentKind.ClaudeCode, "opus");
         var schedule = await world.Schedules.CreateAsync(request, CancellationToken.None);
@@ -1057,10 +1135,35 @@ public class ScheduleCardActionTests
             return prior.Id;
         }
 
-        public async Task SeedRoutingPinAsync(PutRoutingPinRequest request)
+        public async Task<Guid> SeedRoutingPinAsync(PutRoutingPinRequest request)
         {
             await using var scope = _provider.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<RoutingPinService>().UpsertAsync(request, null, CancellationToken.None);
+            return (await scope.ServiceProvider.GetRequiredService<RoutingPinService>()
+                .UpsertAsync(request, null, CancellationToken.None)).Id;
+        }
+
+        public async Task ClearRoutingPinAsync(Guid id)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<RoutingPinService>()
+                .ClearAsync(id, CancellationToken.None)).ShouldBeTrue();
+        }
+
+        public async Task SeedComplexityChainAsync(TaskComplexity complexity, params ComplexityCandidatePair[] candidates)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ComplexityChains.Add(new ComplexityChain
+            {
+                Id = Guid.NewGuid(),
+                Complexity = complexity,
+                CandidatesJson = ComplexityChain.SerializeCandidates(candidates),
+                Provenance = RoutingPinProvenance.Human,
+                Reason = "Scheduled delegate exhaustion witness",
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            });
+            await db.SaveChangesAsync();
         }
 
         public async Task SeedModelHoldAsync(AgentKind kind, string modelAlias, DateTime? disabledUntil = null)
