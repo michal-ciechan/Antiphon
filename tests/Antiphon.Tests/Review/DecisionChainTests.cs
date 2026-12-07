@@ -519,6 +519,65 @@ public class DecisionChainTests
         response.SecondaryRequests.ShouldBe(1);
     }
 
+    [Test]
+    [Arguments(JevDialects.LiteLlmSystemOne)]
+    [Arguments(ReviewCompletionDialects.OpenAiChat)]
+    public async Task Caller_cancellation_during_a_successful_answer_body_read_propagates(string dialect)
+    {
+        using var caller = new CancellationTokenSource();
+        using var body = new CancellationWitnessStream();
+        using var handler = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) });
+        using var http = new HttpClient(handler);
+        var settings = Settings(("primary", dialect, "https://primary.example"),
+            ("secondary", JevDialects.TypeSafeNative, "https://secondary.example"));
+        var chain = new DecisionChain([new JevSystemOneClient(http, settings), new ChatDecisionModel(http, settings)],
+            settings, TimeProvider.System, NullLogger<DecisionChain>.Instance);
+
+        var decision = chain.DecideAsync("test", Request, caller.Token);
+        try
+        {
+            await body.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await caller.CancelAsync();
+        }
+
+        await Should.ThrowAsync<OperationCanceledException>(() => decision);
+        handler.Requests.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    [Arguments(JevDialects.LiteLlmSystemOne, false)]
+    [Arguments(JevDialects.LiteLlmSystemOne, true)]
+    [Arguments(ReviewCompletionDialects.OpenAiChat, false)]
+    [Arguments(ReviewCompletionDialects.OpenAiChat, true)]
+    public async Task Only_transport_failures_fall_back_when_send_throws(string dialect, bool unexpected)
+    {
+        var bug = new InvalidOperationException("The HTTP handler failed before returning a body.");
+        using var handler = new FakeHandler(request => request.RequestUri!.Host == "primary.example"
+            ? throw (unexpected ? bug : new HttpRequestException("The connection failed."))
+            : Json(HttpStatusCode.OK, GoodAnswers));
+        using var http = new HttpClient(handler);
+        var settings = Settings(("primary", dialect, "https://primary.example"),
+            ("secondary", JevDialects.TypeSafeNative, "https://secondary.example"));
+        var chain = new DecisionChain([new JevSystemOneClient(http, settings), new ChatDecisionModel(http, settings)],
+            settings, TimeProvider.System, NullLogger<DecisionChain>.Instance);
+
+        if (unexpected)
+        {
+            var failure = await Should.ThrowAsync<InvalidOperationException>(() =>
+                chain.DecideAsync("test", Request, CancellationToken.None));
+            failure.ShouldBeSameAs(bug);
+            handler.Requests.ShouldHaveSingleItem();
+            return;
+        }
+
+        var result = await chain.DecideAsync("test", Request, CancellationToken.None);
+        result.Calls.Select(call => (call.Provider, call.Outcome)).ShouldBe([("primary", "unavailable"), ("secondary", "ok")]);
+        handler.Requests.Count.ShouldBe(2);
+    }
+
     private sealed class CancellationWitnessStream : MemoryStream
     {
         public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -26,7 +26,8 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             request.Instructions, CompletionText.UserMessage(request), ct);
 
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
-        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false)
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool requestLogprobs = false,
+        bool decisionResponse = false)
     {
         // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them.
         var credential = CompletionHttp.Credential(options.ProviderId, provider);
@@ -59,14 +60,23 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.ApiKey);
 
-        var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
+        var (root, response) = await CompletionHttp.SendAsync(http, message, ct, decisionResponse);
         using (response)
         {
+            if (decisionResponse)
+                DecisionResponseJson.CheckEnvelope(root);
             CompletionHttp.ReadResponseId(root);
             var choice = root["choices"] is JsonArray { Count: > 0 } choices ? choices[0] as JsonObject : null;
             if (choice is null)
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response has no choices.");
-            var text = Content(choice["message"]?["content"]);
+            if (choice["message"] is not JsonObject answer)
+                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response has no message object.");
+            if (decisionResponse)
+            {
+                DecisionResponseJson.CheckOptionalKind(choice, "finish_reason", JsonValueKind.String);
+                CheckContentParts(answer["content"]);
+            }
+            var text = Content(answer["content"]);
             if (string.Equals(choice["finish_reason"]?.GetValue<string>(), "length", StringComparison.Ordinal))
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer was cut off at the output limit.");
             if (string.IsNullOrWhiteSpace(text))
@@ -82,18 +92,39 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         }
     }
 
+    private static void CheckContentParts(JsonNode? content)
+    {
+        if (content is not JsonArray parts)
+            return; // The caller also accepts a plain string and rejects absent or unreadable content.
+
+        foreach (var part in parts)
+        {
+            if (part is not JsonObject entry)
+                throw DecisionResponseJson.Invalid("The response has an invalid message content part.");
+            DecisionResponseJson.CheckOptionalKind(entry, "type", JsonValueKind.String);
+            if ((entry["type"]?.GetValue<string>() is null or "text") && entry["text"]?.GetValueKind() != JsonValueKind.String)
+                throw DecisionResponseJson.Invalid("The response has a text part without text.");
+        }
+    }
+
     private static double? TokenConfidence(JsonObject choice)
     {
-        if (choice["logprobs"] is not JsonObject logprobs || logprobs["content"] is not JsonArray { Count: > 0 } tokens)
+        DecisionResponseJson.CheckOptionalKind(choice, "logprobs", JsonValueKind.Object);
+        if (choice["logprobs"] is not JsonObject logprobs)
+            return null;
+        DecisionResponseJson.CheckOptionalKind(logprobs, "content", JsonValueKind.Array);
+        if (logprobs["content"] is not JsonArray { Count: > 0 } tokens)
             return null;
 
         var mean = 0.0;
         var count = 0;
         foreach (var token in tokens)
         {
-            // -9999 is the API's sentinel for an unavailable token probability.
             if (token is not JsonObject entry || entry["logprob"] is not JsonValue value
-                || !value.TryGetValue<double>(out var logprob) || !(logprob is > -9999 and <= 0))
+                || !value.TryGetValue<double>(out var logprob))
+                throw DecisionResponseJson.Invalid("The response has an invalid token log probability.");
+            // -9999 is the API's sentinel for an unavailable token probability.
+            if (!(logprob is > -9999 and <= 0))
                 return null;
 
             mean += (logprob - mean) / ++count;
@@ -143,7 +174,7 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
             request.Instructions, CompletionText.UserMessage(request), ct);
 
     internal static async Task<CompletionResult> SendAsync(HttpClient http, ReviewCompletionProvider provider,
-        CompletionOptions options, string instructions, string userMessage, CancellationToken ct)
+        CompletionOptions options, string instructions, string userMessage, CancellationToken ct, bool decisionResponse = false)
     {
         // GitHub #157: the step's credential profile supplies the key, base URL and extra headers when it sets them.
         var credential = CompletionHttp.Credential(options.ProviderId, provider);
@@ -179,9 +210,14 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
         }
         message.Headers.TryAddWithoutValidation("anthropic-version", string.IsNullOrWhiteSpace(provider.ApiVersion) ? DefaultApiVersion : provider.ApiVersion);
 
-        var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
+        var (root, response) = await CompletionHttp.SendAsync(http, message, ct, decisionResponse);
         using (response)
         {
+            if (decisionResponse)
+            {
+                DecisionResponseJson.CheckEnvelope(root, anthropic: true);
+                CheckDecisionContent(root);
+            }
             CompletionHttp.ReadResponseId(root);
             var stop = root["stop_reason"] is JsonValue s && s.TryGetValue<string>(out var reason) ? reason : null;
             if (stop == "refusal")
@@ -206,6 +242,24 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
             return new CompletionResult(text, usage, CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider), "actual",
                 new DecisionServedBy(options.ProviderId, "Http", resolved));
+        }
+    }
+
+    private static void CheckDecisionContent(JsonObject root)
+    {
+        DecisionResponseJson.CheckOptionalKind(root, "stop_reason", JsonValueKind.String);
+        DecisionResponseJson.CheckOptionalKind(root, "stop_details", JsonValueKind.Object);
+        if (root["stop_details"] is JsonObject details)
+            DecisionResponseJson.CheckOptionalKind(details, "category", JsonValueKind.String);
+        if (root["content"] is not JsonArray blocks)
+            return; // The caller rejects absent or unreadable content.
+
+        foreach (var block in blocks)
+        {
+            if (block is not JsonObject entry || entry["type"]?.GetValueKind() != JsonValueKind.String)
+                throw DecisionResponseJson.Invalid("The response has an invalid message content block.");
+            if (entry["type"]!.GetValue<string>() == "text" && entry["text"]?.GetValueKind() != JsonValueKind.String)
+                throw DecisionResponseJson.Invalid("The response has a text block without text.");
         }
     }
 
@@ -242,8 +296,9 @@ internal static class CompletionHttp
         return credential;
     }
 
-    /// <summary>Sends the request and returns the JSON body. Every failure is a <see cref="CompletionProviderException"/>.</summary>
-    public static async Task<(JsonObject Root, HttpResponseMessage Response)> SendAsync(HttpClient http, HttpRequestMessage message, CancellationToken ct)
+    /// <summary>Sends the request and returns the JSON body, with strict wire validation for decisions.</summary>
+    public static async Task<(JsonObject Root, HttpResponseMessage Response)> SendAsync(HttpClient http, HttpRequestMessage message,
+        CancellationToken ct, bool decisionResponse = false)
     {
         var capture = ReviewModelCallCapture.Current;
         if (capture is not null)
@@ -254,10 +309,14 @@ internal static class CompletionHttp
         }
         AddCallIdHeader(message);
 
+        using var budget = decisionResponse ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+        budget?.CancelAfter(http.Timeout);
+        var token = budget?.Token ?? ct;
+        var readMode = decisionResponse ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead;
         HttpResponseMessage response;
         try
         {
-            response = await http.SendAsync(message, ct);
+            response = await http.SendAsync(message, readMode, token);
             ReadCallIdHeader(response);
         }
         catch (HttpRequestException ex)
@@ -272,12 +331,24 @@ internal static class CompletionHttp
         string body;
         try
         {
-            body = await response.Content.ReadAsStringAsync(ct);
+            body = decisionResponse && response.IsSuccessStatusCode
+                ? await DecisionResponseJson.ReadBodyAsync(response.Content, token)
+                : await response.Content.ReadAsStringAsync(token);
         }
         catch (HttpRequestException ex)
         {
             response.Dispose();
             throw new CompletionProviderException(DecisionFailureKind.Unavailable, $"Transport failure: {ex.Message}");
+        }
+        catch (OperationCanceledException) when (decisionResponse && !ct.IsCancellationRequested)
+        {
+            response.Dispose();
+            throw new CompletionProviderException(DecisionFailureKind.Timeout, "The HTTP client timed out.");
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
         }
 
         var status = (int)response.StatusCode;
@@ -306,6 +377,8 @@ internal static class CompletionHttp
 
         try
         {
+            if (decisionResponse)
+                return (DecisionResponseJson.ReadObject(body), response);
             if (JsonNode.Parse(body) is JsonObject root)
                 return (root, response);
         }
@@ -313,6 +386,11 @@ internal static class CompletionHttp
         {
             response.Dispose();
             throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
+        }
+        catch (DecisionProviderException)
+        {
+            response.Dispose();
+            throw;
         }
 
         response.Dispose();
@@ -342,6 +420,10 @@ internal static class CompletionHttp
         }
         catch (JsonException)
         {
+        }
+        catch (InvalidOperationException)
+        {
+            return "Provider diagnostic omitted.";
         }
 
         return body.Length <= 300 ? body : body[..300];

@@ -138,22 +138,23 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
     /// <summary>
     /// Reads the answers from <paramref name="text"/>: the JSON object may be fenced or surrounded by prose,
     /// and <c>answers</c> may be an array of <c>{name, value, p}</c> or an object keyed by name. Each
-    /// question gets an answer; a missing or invalid one is refused. A missing answer collection or duplicate
-    /// answer name for a requested question is a <see cref="DecisionFailureKind.SchemaFailure"/>.
+    /// question gets an answer; an omitted answer or an unrecognized option is refused.
+    /// Malformed JSON, an invalid answer shape or a duplicate name is a <see cref="DecisionFailureKind.SchemaFailure"/>.
     /// </summary>
     public static IReadOnlyDictionary<string, DecisionAnswer> ParseAnswers(DecisionRequest request, string text, DecisionServedBy servedBy)
     {
-        using var document = ReadAnswerDocument(text)
-            ?? throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The answer is not a JSON object.");
-        var root = DecisionResponseJson.ReadObject(document);
+        var root = ReadAnswerObject(text);
         var entries = DecisionResponseJson.ReadRequestedAnswers(request, root["answers"]);
 
         var answers = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
         foreach (var question in request.Questions)
         {
-            answers[question.Name] = entries.GetValueOrDefault(question.Name) is JsonObject entry
-                ? Map(question, entry, servedBy)
-                : Refused(question, servedBy);
+            answers[question.Name] = entries.GetValueOrDefault(question.Name) switch
+            {
+                JsonObject entry => Map(question, entry, servedBy),
+                null => Refused(question, servedBy),
+                _ => throw DecisionResponseJson.Invalid("The response has an answer that is not an object."),
+            };
         }
 
         return answers;
@@ -161,22 +162,25 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
 
     private static DecisionAnswer Map(DecisionQuestion question, JsonObject entry, DecisionServedBy servedBy)
     {
-        var p = Probability(entry["p"] ?? entry["probability"] ?? entry["confidence"]);
-        if (p is not { } confidence)
-            return Refused(question, servedBy);
+        var confidence = Probability(entry["p"] ?? entry["probability"] ?? entry["confidence"])
+            ?? throw DecisionResponseJson.Invalid("The response has a missing or invalid answer probability.");
 
         if (question.Kind == DecisionQuestionKind.Noul)
         {
-            if (!YesNo(entry["value"] ?? entry["answer"], out var yes))
+            var answer = entry["value"] ?? entry["answer"];
+            if (answer?.GetValueKind() is not (JsonValueKind.String or JsonValueKind.True or JsonValueKind.False))
+                throw DecisionResponseJson.Invalid("The response has a missing or invalid yes/no value.");
+            if (!YesNo(answer, out var yes))
                 return Refused(question, servedBy);
             var pYes = yes ? confidence : 1 - confidence;
             var map = new Dictionary<string, double> { ["yes"] = pYes, ["no"] = 1 - pYes };
             return new DecisionAnswer(question.Name, question.Kind, pYes >= 0.5 ? "yes" : "no", Math.Max(pYes, 1 - pYes), map, false, servedBy);
         }
 
-        var given = Text(entry["value"] ?? entry["answer"] ?? entry["label"])?.Trim();
-        if (given is null)
-            return Refused(question, servedBy);
+        var value = entry["value"] ?? entry["answer"] ?? entry["label"];
+        if (value is not JsonValue label || !label.TryGetValue<string>(out var given))
+            throw DecisionResponseJson.Invalid("The response has a missing or invalid answer label.");
+        given = given.Trim();
         var option = question.Options.FirstOrDefault(o => o.Value == given)
             ?? question.Options.FirstOrDefault(o => string.Equals(o.Value.Trim(), given, StringComparison.OrdinalIgnoreCase));
         return option is null
@@ -188,10 +192,9 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
         new(question.Name, question.Kind, null, null, null, Refused: true, servedBy);
 
     /// <summary>The JSON object in the answer: inside its first code fence when there is one, from the first <c>{</c> to the last <c>}</c>.</summary>
-    private static JsonDocument? ReadAnswerDocument(string text)
+    private static JsonObject ReadAnswerObject(string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
+        DecisionResponseJson.CheckText(text);
         var body = text.Trim();
         var fence = body.IndexOf("```", StringComparison.Ordinal);
         if (fence >= 0)
@@ -202,18 +205,14 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
                 body = body[(start + 1)..end];
         }
 
+        // Preserve wrapped text, but never turn an array root into the object it encloses.
+        if (body.AsSpan().TrimStart().StartsWith("[", StringComparison.Ordinal))
+            throw DecisionResponseJson.Invalid("The answer is not a JSON object.");
         var open = body.IndexOf('{');
         var close = body.LastIndexOf('}');
         if (open < 0 || close <= open)
-            return null;
-        try
-        {
-            return JsonDocument.Parse(body.AsMemory(open, close - open + 1));
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+            throw DecisionResponseJson.Invalid("The answer is not a JSON object.");
+        return DecisionResponseJson.ReadObject(body[open..(close + 1)]);
     }
 
     private static void AppendOptions(StringBuilder text, DecisionQuestion question)

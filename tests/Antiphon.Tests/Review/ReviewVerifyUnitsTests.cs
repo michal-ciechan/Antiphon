@@ -512,13 +512,15 @@ public class ReviewVerifyUnitsTests
             _ => valid,
         };
 
-        using var world = DecisionWireWorld(dialect, firstBatch ? [bad] : [DecisionWire(jev, true, 0, []), bad],
-            out var http, out var responses, (body, isLast) => isLast ? MalformedHttp(body, dialect, defect) : null);
+        // If a regression accepts batch 1, a real batch 2 should expose the wrong scorer outcome.
+        string[] wire = firstBatch ? [bad, DecisionWire(jev, true, 2, [])] : [DecisionWire(jev, true, 0, []), bad];
+        using var world = DecisionWireWorld(dialect, wire, out var http, out var responses,
+            body => body == bad ? MalformedHttp(body, dialect, defect) : null);
         using (http)
         {
             var (selection, result, walk) = await VerifyWireAsync(world);
-            responses.ShouldBeEmpty();
             AssertWireFailure(selection, result, walk, firstBatch);
+            responses.Count.ShouldBe(firstBatch ? 1 : 0);
         }
     }
 
@@ -547,10 +549,9 @@ public class ReviewVerifyUnitsTests
 
     private static HttpResponseMessage? MalformedHttp(string body, string dialect, string defect)
     {
-        var content = JsonSerializer.Serialize(body);
         string Chat(string message, string choice = "", string root = "") =>
             "{\"choices\":[{\"message\":" + message + choice + "}]" + root + "}";
-        var goodMessage = "{\"content\":" + content + "}";
+        string GoodMessage() => "{\"content\":" + JsonSerializer.Serialize(body) + "}";
         var raw = defect switch
         {
             "message string" => Chat("\"answer\""),
@@ -560,17 +561,17 @@ public class ReviewVerifyUnitsTests
             "content number" => Chat("""{"content":42}"""),
             "part type" => Chat("""{"content":[{"type":42,"text":"answer"}]}"""),
             "part text" => Chat("""{"content":[{"type":"text","text":[]}]}"""),
-            "finish number" => Chat(goodMessage, ""","finish_reason":42"""),
-            "usage array" => Chat(goodMessage, root: ""","usage":[]"""),
-            "model number" => Chat(goodMessage, root: ""","model":42"""),
-            "envelope string" => Chat(goodMessage, root: ""","metadata":{"notes":["\ud800"]}"""),
+            "finish number" => Chat(GoodMessage(), ""","finish_reason":42"""),
+            "usage array" => Chat(GoodMessage(), root: ""","usage":[]"""),
+            "model number" => Chat(GoodMessage(), root: ""","model":42"""),
+            "envelope string" => Chat(GoodMessage(), root: ""","metadata":{"notes":["\ud800"]}"""),
             "anthropic details" => """{"stop_reason":"refusal","stop_details":[]}""",
             "anthropic block" => """{"content":[{"type":42,"text":"answer"}]}""",
             _ => null,
         };
         if (defect == "invalid UTF-8")
         {
-            var wire = dialect == JevDialects.LiteLlmSystemOne ? body : Chat(goodMessage);
+            var wire = dialect == JevDialects.LiteLlmSystemOne ? body : Chat(GoodMessage());
             var bytes = Encoding.UTF8.GetBytes(wire);
             var marker = Array.IndexOf(bytes, (byte)'~');
             marker.ShouldBeGreaterThanOrEqualTo(0);
@@ -593,27 +594,27 @@ public class ReviewVerifyUnitsTests
             "unknown aliases" => ["extra", " ＥＸＴＲＡ "],
             "exact unknowns" => ["extra", "extra"],
             "one unknown" => ["extra"],
-            "distinct unknowns" => ["extra", " extra_2 "],
+            "distinct unknowns" => ["extra", " extra_😀 "],
             "requested aliases" => [$" UNIT_{unit} "],
             _ => throw new ArgumentOutOfRangeException(nameof(names)),
         };
         var reject = names is "unknown aliases" or "exact unknowns" or "requested aliases";
         var candidate = DecisionWire(jev, map, unit, extras);
-        string[] wire = !firstBatch ? [DecisionWire(jev, true, 0, []), candidate]
-            : reject ? [candidate] : [candidate, DecisionWire(jev, true, 2, [])];
+        string[] wire = firstBatch ? [candidate, DecisionWire(jev, true, 2, [])] : [DecisionWire(jev, true, 0, []), candidate];
 
         using var world = DecisionWireWorld(dialect, wire, out var http, out var responses);
         using (http)
         {
             var (selection, result, walk) = await VerifyWireAsync(world);
 
-            responses.ShouldBeEmpty();
             if (reject)
             {
                 AssertWireFailure(selection, result, walk, firstBatch);
+                responses.Count.ShouldBe(firstBatch ? 1 : 0);
                 return;
             }
 
+            responses.ShouldBeEmpty();
             AssertWireCalls(result, ["ok", "ok"]);
             selection.Scorer.ShouldBe("decision-model:context-relevance");
             selection.UnscoredUnits.ShouldBeNull();
@@ -651,13 +652,13 @@ public class ReviewVerifyUnitsTests
     }
 
     private static VerifyWorld DecisionWireWorld(string dialect, string[] wire, out HttpClient http,
-        out Queue<string> responses, Func<string, bool, HttpResponseMessage?>? malformed = null)
+        out Queue<string> responses, Func<string, HttpResponseMessage?>? malformed = null)
     {
         var queue = responses = new Queue<string>(wire);
         var client = http = new HttpClient(new StubHandler(_ =>
         {
             var body = queue.Dequeue();
-            return malformed?.Invoke(body, queue.Count == 0) ?? dialect switch
+            return malformed?.Invoke(body) ?? dialect switch
             {
                 JevDialects.LiteLlmSystemOne => Json(HttpStatusCode.OK, body),
                 ReviewCompletionDialects.AnthropicMessages => Json(HttpStatusCode.OK,
@@ -804,7 +805,7 @@ public class ReviewVerifyUnitsTests
         AssertPartialRanking(upgraded, 500, 750);
         AssertFallback(upgraded, result, upgradedWalk, "batch 2: unreadable decision response (schema failure)");
         upgraded.Units.ShouldAllBe(unit => unit.Score != 1000);
-        current.SchemaVersion.ShouldBe(ReviewModelCacheKey.SchemaVersion);
+        current.SchemaVersion.ShouldBeGreaterThan(legacyVersion);
         current.Key.ShouldNotBe(oldKey);
         await cache.PruneAsync(CancellationToken.None);
         store.Entries.ShouldNotContainKey(oldKey);

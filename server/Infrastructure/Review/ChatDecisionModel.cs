@@ -32,8 +32,10 @@ public sealed class ChatDecisionModel(HttpClient http, IOptions<ReviewDecisionSe
         try
         {
             result = provider.Dialect.Equals(ReviewCompletionDialects.OpenAiChat, StringComparison.OrdinalIgnoreCase)
-                ? await OpenAiChatCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct, provider.UseTokenLogprobs)
-                : await AnthropicMessagesCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct);
+                ? await OpenAiChatCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct,
+                    provider.UseTokenLogprobs, decisionResponse: true)
+                : await AnthropicMessagesCompletionModel.SendAsync(http, transport, completionOptions, instructions, prompt, ct,
+                    decisionResponse: true);
         }
         catch (CompletionProviderException ex)
         {

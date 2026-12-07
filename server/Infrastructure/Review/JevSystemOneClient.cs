@@ -97,16 +97,14 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                 throw new DecisionProviderException(Classify(status), $"HTTP {status}: {diagnostic}", status) { ErrorReason = reason };
             }
 
-            var body = await response.Content.ReadAsStringAsync(budget.Token);
+            var body = await DecisionResponseJson.ReadBodyAsync(response.Content, budget.Token);
             if (capture is not null)
                 capture.HttpBody = body;
-            using var document = ParseResponse(body);
-            var root = DecisionResponseJson.ReadObject(document);
+            var root = DecisionResponseJson.ReadObject(body);
 
+            DecisionResponseJson.CheckEnvelope(root);
             CompletionHttp.ReadResponseId(root);
-            if (root["answers"] is not JsonObject answers)
-                throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response has no 'answers' object.");
-            var entries = DecisionResponseJson.ReadRequestedAnswers(request, answers);
+            var entries = DecisionResponseJson.ReadRequestedAnswers(request, root["answers"]);
 
             var resolved = StringValue(root["model"]) ?? model;
             var servedBy = new DecisionServedBy(options.ProviderId, "Http", resolved);
@@ -124,18 +122,6 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         catch (OperationCanceledException) when (!callerToken.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             throw new DecisionProviderException(DecisionFailureKind.Timeout, "The HTTP client timed out.");
-        }
-    }
-
-    private static JsonDocument ParseResponse(string body)
-    {
-        try
-        {
-            return JsonDocument.Parse(body);
-        }
-        catch (JsonException ex)
-        {
-            throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
         }
     }
 
@@ -405,9 +391,16 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         var refused = new DecisionAnswer(question.Name, question.Kind, null, null, null, Refused: true, servedBy);
         if (node is null)
             return refused;
+        if (node is JsonArray)
+            throw InvalidAnswer(question, "has an invalid answer shape");
         var obj = node as JsonObject;
-        if (obj?["refused"] is JsonValue r && r.TryGetValue<bool>(out var isRefused) && isRefused)
-            return refused;
+        if (obj?["refused"] is { } refusal)
+        {
+            if (refusal is not JsonValue flag || !flag.TryGetValue<bool>(out var isRefused))
+                throw InvalidAnswer(question, "has an invalid refusal flag");
+            if (isRefused)
+                return refused;
+        }
         if (obj?["type"] is { } type && StringValue(type) != WireType(question.Kind))
             throw InvalidAnswer(question, "has a mismatched question type");
 
@@ -415,7 +408,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         var distribution = obj?["probabilities"] ?? obj?["distribution"];
         var probabilities = scoreAnswer
             ? ReadNativeScoreProbabilities(question, distribution)
-            : ReadLabelProbabilities(distribution);
+            : ReadLabelProbabilities(question, distribution);
 
         if (question.Kind == DecisionQuestionKind.Noul)
         {
@@ -471,14 +464,20 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         return new DecisionAnswer(question.Name, question.Kind, valueText, confidence, probabilities.Count > 0 ? probabilities : null, false, servedBy);
     }
 
-    private static Dictionary<string, double> ReadLabelProbabilities(JsonNode? distribution)
+    private static Dictionary<string, double> ReadLabelProbabilities(DecisionQuestion question, JsonNode? distribution)
     {
         var probabilities = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (distribution is JsonObject labels)
+        if (distribution is null)
+            return probabilities;
+        if (distribution is not JsonObject labels)
+            throw InvalidAnswer(question, "has an invalid probability distribution");
+
+        foreach (var (label, value) in labels)
         {
-            foreach (var (label, value) in labels)
-                if (Number(value) is { } probability && probability is >= 0 and <= 1)
-                    probabilities[label] = probability;
+            var probability = Number(value);
+            if (probability is not (>= 0 and <= 1))
+                throw InvalidAnswer(question, "has an invalid probability");
+            probabilities[label] = probability.Value;
         }
         return probabilities;
     }

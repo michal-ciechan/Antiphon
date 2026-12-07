@@ -22,7 +22,7 @@ public static class ReviewModelCacheKey
     /// The version of Antiphon's request builders (prompt templates, CLI argument templates, answer mapping). Bump it
     /// whenever a change to them can change an answer: every earlier entry then misses and is pruned.
     /// </summary>
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     public const string DecisionKind = "decision";
     public const string CompletionKind = "completion";
