@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Antiphon.Server.Composition;
@@ -275,6 +276,7 @@ public class ScheduleCardActionTests
     [Arguments("stage prohibition")]
     [Arguments("stage pin")]
     [Arguments("Human card pin")]
+    [Arguments("Auto card pin")]
     public async Task scheduled_delegate_refuses_a_routing_pin_and_admits_once_after_removal(string policy)
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
@@ -289,7 +291,7 @@ public class ScheduleCardActionTests
         }, CancellationToken.None);
 
         Guid? autoCardPin = null;
-        if (policy == "stage prohibition")
+        if (policy is "stage prohibition" or "Auto card pin")
         {
             // The standing agent has no TUI profile. Admission used to check fable even though
             // a fresh launch uses the task's High tier (opus).
@@ -298,8 +300,10 @@ public class ScheduleCardActionTests
                 Card: card.Id.ToString("D"), Provenance: RoutingPinProvenance.Auto,
                 AgentId: agentId, ModelLevel: AgentModelLevel.High));
         }
+        if (policy == "Auto card pin")
+            await world.SeedModelHoldAsync(AgentKind.ClaudeCode, "opus", clock.GetUtcNow().UtcDateTime.AddMinutes(90));
 
-        var pin = await world.SeedRoutingPinAsync(policy switch
+        var pin = policy == "Auto card pin" ? autoCardPin!.Value : await world.SeedRoutingPinAsync(policy switch
         {
             "stage prohibition" => new(AgentTaskRole.Plan, Provenance: RoutingPinProvenance.Human,
                 ForbiddenAliases: ["opus"], Reason: "Plan may use fable, never opus"),
@@ -324,7 +328,7 @@ public class ScheduleCardActionTests
         afterRefusal.NextFireAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddHours(1));
 
         await world.ClearRoutingPinAsync(pin);
-        if (autoCardPin is Guid autoPin)
+        if (autoCardPin is Guid autoPin && autoPin != pin)
             await world.ClearRoutingPinAsync(autoPin);
         await world.ClaimAndFireAsync(schedule.Id);
         (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
@@ -341,6 +345,36 @@ public class ScheduleCardActionTests
         fires[1].CreatedTaskId.ShouldBe(created.Id);
         created.Role.ShouldBe(AgentTaskRole.Plan);
         created.CardId.ShouldBe(card.Id);
+    }
+
+    [Test]
+    public async Task scheduled_delegate_refuses_a_pin_committed_during_task_admission()
+    {
+        var probe = new BeforeCardAdmissionRead();
+        await using var world = await World.CreateAsync(realDelegates: true, interceptor: probe);
+        var card = await world.SeedCardAsync(CardStatus.Backlog);
+        var schedule = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with
+        {
+            Delegate = new CreateAgentTaskRequest("Plan after the policy change", Role: AgentTaskRole.Plan,
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Card: card.Id.ToString("D")),
+        }, CancellationToken.None);
+
+        // This database read sat between the scheduled pre-check and the ordinary pin resolver.
+        // Wait for the pin write on a separate context to commit before letting admission continue.
+        Guid? committedPin = null;
+        probe.CommitPin = async () => committedPin = await world.SeedRoutingPinAsync(
+            new PutRoutingPinRequest(AgentTaskRole.Plan, Card: card.Id.ToString("D"),
+                Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required,
+                AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.Frontier));
+
+        await world.FireNowAndRunAsync(schedule.Id);
+
+        committedPin.ShouldNotBeNull();
+        var refused = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        refused.Outcome.ShouldBe(ScheduleFireOutcome.Refused, refused.Detail);
+        refused.Detail!.ShouldStartWith("routing_pin_applies:");
+        refused.CreatedTaskId.ShouldBeNull();
+        (await world.TasksAsync()).ShouldBeEmpty();
     }
 
     [Test]
@@ -655,6 +689,26 @@ public class ScheduleCardActionTests
             }
 
             return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class BeforeCardAdmissionRead : DbCommandInterceptor
+    {
+        public Func<Task>? CommitPin { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (CommitPin is { } commit
+                && command.CommandText.Contains("FROM \"Cards\"", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"CodeVerificationPolicy\"", StringComparison.Ordinal))
+            {
+                CommitPin = null;
+                await commit();
+            }
+
+            return result;
         }
     }
 
