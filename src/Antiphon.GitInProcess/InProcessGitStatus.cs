@@ -387,8 +387,8 @@ internal static class InProcessGitStatus
 
     private delegate T? IndexReader<T>(ReadOnlySpan<byte> bytes) where T : class;
 
-    private static T? ReadIndex<T>(string checkout, IndexReader<T> parse) where T : class =>
-        Read(checkout, null, repo =>
+    private static T? ReadIndex<T>(string checkout, IndexReader<T> parse, Func<Configuration, bool>? agrees = null) where T : class =>
+        Read(checkout, agrees, repo =>
         {
             var index = Path.Combine(repo.Info.Path, "index");
             // No index yet (a fresh repository nothing was ever added to): git lists nothing, and neither does this.
@@ -424,12 +424,35 @@ internal static class InProcessGitStatus
         private string[] _paths = [];
 
         internal bool? Contains(string checkout, IReadOnlyCollection<string> relatives) =>
-            ReadIndex<object>(checkout, bytes =>
+            Contains(checkout, relatives, out _);
+
+        /// <summary>
+        /// Whether <c>git ls-files -z -- &lt;relatives&gt;</c> at <paramref name="checkout"/> would print anything, or null
+        /// with <paramref name="declined"/> naming why git must answer: <c>repository</c> (a layout, config or
+        /// environment that <see cref="Read{T}"/> leaves to git), <c>index-format</c> (an index <see cref="ListIndex"/>
+        /// does not read: version 3/4, split, sparse, a conflict, a gitlink, a bad checksum, an odd name) or
+        /// <c>case-only-match</c> (an entry equals a path, or lies under it, only when case is ignored: git matches a
+        /// pathspec case-sensitively, so that answer is git's to give).
+        /// </summary>
+        internal bool? Contains(string checkout, IReadOnlyCollection<string> relatives, out string? declined)
+        {
+            string? why = "repository";
+            var answer = ReadIndex<object>(checkout, bytes =>
             {
-                if (bytes.IsEmpty) return false;
-                var paths = Paths(bytes);
-                return paths is null ? null : Contains(paths, relatives);
-            }) is bool found ? found : null;
+                if (bytes.IsEmpty) { why = null; return false; }
+                if (Paths(bytes) is not { } paths) { why = "index-format"; return null; }
+                var found = Contains(paths, relatives);
+                why = found is null ? "case-only-match" : null;
+                return found;
+            }, NoSafeDirectory) as bool?;
+            declined = answer is null ? why : null;
+            return answer;
+        }
+
+        // libgit2 lets safe.directory from this process's global, XDG or system config admit a checkout owned by
+        // another account; the hardened git child reads none of those files and refuses it. Any such entry: git's.
+        private static bool NoSafeDirectory(Configuration config) =>
+            !config.Find("^safe\\.directory$").Any();
 
         private string[]? Paths(ReadOnlySpan<byte> bytes)
         {
@@ -448,20 +471,44 @@ internal static class InProcessGitStatus
             }
         }
 
-        private static bool Contains(string[] paths, IReadOnlyCollection<string> relatives)
+        // An entry equal to a path or under it ("path/..."); the empty path (the checkout root) names every entry.
+        // The listing is sorted by PathOrder, so the entries matching ignoring case form one run from the lower
+        // bound. Only an ordinal (case-exact) match is git's match; a run of case variants alone is null: git's.
+        private static bool? Contains(string[] paths, IReadOnlyCollection<string> relatives)
         {
+            var caseOnly = false;
             foreach (var relative in relatives)
             {
-                if (relative.Length == 0 && paths.Length > 0
-                    || Array.BinarySearch(paths, relative, PathOrder) >= 0)
-                    return true;
+                if (relative.Length == 0)
+                {
+                    if (paths.Length > 0) return true;
+                    continue;
+                }
+                for (var i = LowerBound(paths, relative); i < paths.Length && string.Equals(paths[i], relative, PathComparison); i++)
+                {
+                    if (string.Equals(paths[i], relative, StringComparison.Ordinal)) return true;
+                    caseOnly = true;
+                }
                 var prefix = relative + "/";
-                var found = Array.BinarySearch(paths, prefix, PathOrder);
-                var first = found >= 0 ? found : ~found;
-                if (first < paths.Length && paths[first].StartsWith(prefix, PathComparison))
-                    return true;
+                for (var i = LowerBound(paths, prefix); i < paths.Length && paths[i].StartsWith(prefix, PathComparison); i++)
+                {
+                    if (paths[i].StartsWith(prefix, StringComparison.Ordinal)) return true;
+                    caseOnly = true;
+                }
             }
-            return false;
+            return caseOnly ? null : false;
+        }
+
+        private static int LowerBound(string[] paths, string value)
+        {
+            int low = 0, high = paths.Length;
+            while (low < high)
+            {
+                var middle = low + (high - low) / 2;
+                if (PathOrder.Compare(paths[middle], value) < 0) low = middle + 1;
+                else high = middle;
+            }
+            return low;
         }
     }
 

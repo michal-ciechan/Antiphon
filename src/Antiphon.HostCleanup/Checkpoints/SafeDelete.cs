@@ -289,45 +289,103 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         return listed.Stdout.Length == 0 ? null : "tracked";
     }
 
+    private bool? TrackedInProcess(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable) =>
+        TrackedIndexAnswer(owner, fullPaths, gitExecutable, out _);
+
+    // The pathspec variables a git child inherits from this process: each changes how `ls-files -- <path>` matches.
+    private static readonly string[] PathspecVariables =
+        ["GIT_ICASE_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
+
     // Whether `git ls-files -z -- <paths>` run at the owning checkout's root would print anything: is any index
     // entry at or under one of the paths. Read the index file on each check and reuse only a parse of identical bytes.
-    // Git answers when a custom executable or runner is supplied, the filesystem is virtual, the path uses a Git
-    // pathspec glob or lies outside the checkout, or the index uses an unsupported layout. Case-insensitive on Windows, which can
-    // only call more paths tracked (a refusal to delete), never fewer.
-    private bool? TrackedInProcess(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable)
+    // Null, with the reason in declined, when git must answer: a custom executable or runner is supplied
+    // (custom-git, git-runner), the filesystem is a model rather than the disk git reads (io), a pathspec variable is
+    // set (pathspec-environment), the checkout is not spelled as its real path (owner-spelling: other case, a short
+    // name, a link or subst drive, which git may resolve and compare differently), a path uses a pathspec glob
+    // (pathspec-glob), lies outside the checkout (outside-checkout) or beyond a link (link-parent), the index or
+    // repository is one IndexPathLookup leaves to git (repository, index-format, case-only-match), or anything
+    // throws (error). Any answer given is git's: the decision tracked or not never differs.
+    internal bool? TrackedIndexAnswer(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable,
+        out string? declined)
     {
-        if (!string.IsNullOrWhiteSpace(gitExecutable)
-            || context.Git is not CheckpointNativeGitRunner { RunsRealGit: true }
-            || context.Io is not CheckpointNativeIo)
+        declined = !string.IsNullOrWhiteSpace(gitExecutable) ? "custom-git"
+            : context.Git is not CheckpointNativeGitRunner { RunsRealGit: true } ? "git-runner"
+            : !Io.ReadsRealFileSystem ? "io"
+            : null;
+        if (declined is not null)
             return null;
-        var relatives = new List<string>(fullPaths.Count);
-        foreach (var full in fullPaths)
+        try
         {
-            if (full.IndexOfAny(['*', '?', '[']) >= 0 || !OperatingSystem.IsWindows() && full.Contains('\\'))
-                return null;
-            var relative = Path.GetRelativePath(owner, full).Replace('\\', '/');
-            if (relative == ".") relative = "";
-            if (relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(relative))
-                return null;
-            relatives.Add(relative.TrimEnd('/'));
-            // git refuses a pathspec beyond a symbolic link (a delete it used to refuse): leave those to git.
-            var parent = owner;
-            var parts = relative.TrimEnd('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            for (var i = 0; i < parts.Length - 1; i++)
-            {
-                parent = Path.Combine(parent, parts[i]);
-                try
+            // The child inherits this process's environment; the context's view of it counts too.
+            foreach (var name in PathspecVariables)
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)) || !string.IsNullOrEmpty(Io.EnvironmentVariable(name)))
                 {
-                    if (!Io.DirectoryExists(parent) && !Io.FileExists(parent)) break;
-                    if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return null;
+                    declined = "pathspec-environment";
+                    return null;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+            owner = Path.TrimEndingDirectorySeparator(Path.GetFullPath(owner));
+            if (!SpelledAsRealPath(owner))
+            {
+                declined = "owner-spelling";
+                return null;
             }
+            var relatives = new List<string>(fullPaths.Count);
+            foreach (var full in fullPaths)
+            {
+                if (full.IndexOfAny(['*', '?', '[']) >= 0 || !OperatingSystem.IsWindows() && full.Contains('\\'))
+                {
+                    declined = "pathspec-glob";
+                    return null;
+                }
+                // Inside the checkout as spelled, character for character: git compares the spelling it is given.
+                string relative;
+                if (string.Equals(full, owner, StringComparison.Ordinal)) relative = "";
+                else if (full.Length > owner.Length && full.StartsWith(owner, StringComparison.Ordinal)
+                         && (full[owner.Length] == Path.DirectorySeparatorChar || owner.EndsWith(Path.DirectorySeparatorChar)))
+                    relative = full[owner.Length..].TrimStart(Path.DirectorySeparatorChar).Replace('\\', '/').TrimEnd('/');
+                else
+                {
+                    declined = "outside-checkout";
+                    return null;
+                }
+                if (relative.Split('/').Any(part => part is "." or ".."))
+                {
+                    declined = "outside-checkout";
+                    return null;
+                }
+                relatives.Add(relative);
+                // git refuses a pathspec beyond a symbolic link (a delete it used to refuse): leave those to git.
+                var parent = owner;
+                var parts = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                for (var i = 0; i < parts.Length - 1; i++)
+                {
+                    parent = Path.Combine(parent, parts[i]);
+                    if (!Io.DirectoryExists(parent) && !Io.FileExists(parent)) break;
+                    if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        declined = "link-parent";
+                        return null;
+                    }
+                }
+            }
+            return context.IndexPaths.Contains(owner, relatives, out declined);
         }
-        try { return context.IndexPaths.Contains(owner, relatives); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException
-            or TypeInitializationException or BadImageFormatException or EntryPointNotFoundException
-            or LibGit2Sharp.LibGit2SharpException) { return null; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            declined = "error " + ex.GetType().Name;
+            return null;
+        }
+    }
+
+    // The checkout spelled exactly as git prints its real path (on-disk case, links and subst drives resolved, long
+    // names), Windows separators and drive-letter case aside.
+    private static bool SpelledAsRealPath(string owner)
+    {
+        if (Antiphon.GitInProcess.InProcessGitReads.GitRealPath(owner) is not { } real) return false;
+        if (!OperatingSystem.IsWindows()) return string.Equals(real, owner, StringComparison.Ordinal);
+        var spelled = owner.Replace('\\', '/');
+        if (spelled.Length >= 2 && spelled[1] == ':') spelled = char.ToUpperInvariant(spelled[0]) + spelled[1..];
+        return string.Equals(real, spelled, StringComparison.Ordinal);
     }
 
     // CreateProcess rejects a command line at 32,767 characters, and cmd.exe at 8,191.
