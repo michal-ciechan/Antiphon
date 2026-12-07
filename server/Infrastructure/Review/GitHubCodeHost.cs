@@ -50,7 +50,8 @@ public sealed class GitHubCodeHost(
     public CodeHostCapabilities Capabilities { get; } = new(
         SupportsCheckRuns: false, CanResolveThreads: true, ApprovalCountsForMerge: true, SupportsAutoMerge: true,
         CanPostReviews: true, CanReplyToThreads: true, SupportsCommitStatuses: true, CanApprove: true, CanUpdateBranch: true,
-        CanReadFiles: true, CanListPullRequests: true, CanPostConversation: true, CanMerge: true, CanReadTeamMembership: true);
+        CanReadFiles: true, CanListPullRequests: true, CanPostConversation: true, CanMerge: true, CanReadTeamMembership: true,
+        CanOpenPullRequests: true);
 
     /// <summary>A polling listing reads at most this many pages (1,000 open PRs or comments).</summary>
     public const int MaxListingPages = 10;
@@ -802,6 +803,57 @@ public sealed class GitHubCodeHost(
         }
 
         return new CodeHostBranchUpdate(true, null, message);
+    }
+
+    /// <summary>
+    /// GitHub #181: a prompt change pull request: the base branch's tip (<c>git/ref/heads/{base}</c>, the repo's default branch when none is
+    /// named), a new branch at it (<c>POST git/refs</c>), each file written on the branch (<c>PUT contents/{path}</c>, with the blob sha when the
+    /// file exists), then the pull request (<c>POST pulls</c>).
+    /// </summary>
+    public async Task<CodeHostOpenedPullRequest> OpenPullRequestAsync(CodeHostTarget target, CodeHostPullRequestDraft draft, CancellationToken ct)
+    {
+        var repo = RepoPath(target);
+        var baseRef = draft.BaseRef;
+        if (string.IsNullOrWhiteSpace(baseRef))
+        {
+            using var repository = Parse(await GetAsync(target, repo, JsonMediaType, ct), "repository");
+            baseRef = Text(repository.RootElement, "default_branch")
+                ?? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub sent the repository without a default branch.");
+        }
+
+        using var head = Parse(await GetAsync(target, $"{repo}/git/ref/heads/{EscapeRef(baseRef)}", JsonMediaType, ct), "branch");
+        var baseSha = head.RootElement.TryGetProperty("object", out var tip) ? Text(tip, "sha") : null;
+        if (baseSha is null)
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, $"GitHub sent branch {baseRef} without its commit.");
+        await SendAsync(target, HttpMethod.Post, $"{repo}/git/refs", new { @ref = $"refs/heads/{draft.Branch}", sha = baseSha }, ct);
+
+        string? headSha = null;
+        foreach (var (path, text) in draft.Files.OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            string? blob = null;
+            try
+            {
+                using var existing = Parse(await GetAsync(target, $"{repo}/contents/{EscapeRef(path)}?ref={Uri.EscapeDataString(draft.Branch)}", JsonMediaType, ct),
+                    "file");
+                blob = Text(existing.RootElement, "sha");
+            }
+            catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.NotFound)
+            {
+            }
+
+            var content = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
+            object payload = blob is null
+                ? new { message = draft.CommitMessage, content, branch = draft.Branch }
+                : new { message = draft.CommitMessage, content, branch = draft.Branch, sha = blob };
+            using var written = Parse(await SendAsync(target, HttpMethod.Put, $"{repo}/contents/{EscapeRef(path)}", payload, ct), "file write");
+            headSha = written.RootElement.TryGetProperty("commit", out var commit) ? Text(commit, "sha") : headSha;
+        }
+
+        using var opened = Parse(await SendAsync(target, HttpMethod.Post, $"{repo}/pulls",
+            new { title = draft.Title, head = draft.Branch, @base = baseRef, body = draft.Body }, ct), "pull request");
+        var number = opened.RootElement.TryGetProperty("number", out var n) && n.TryGetInt32(out var value) ? value
+            : throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub sent the new pull request without a number.");
+        return new CodeHostOpenedPullRequest(number, Text(opened.RootElement, "html_url"), draft.Branch, baseRef, headSha);
     }
 
     /// <summary>How often a merge GitHub answers 405 (not mergeable yet) is tried, and the pause between tries.</summary>

@@ -199,7 +199,18 @@ public sealed class ReviewEffectiveConfigDto
 
     /// <summary>GitHub #179: the guards in force and what each refused or raised.</summary>
     public ReviewEffectiveGuards Guards { get; init; } = ReviewEffectiveGuards.None;
+
+    /// <summary>GitHub #181: what the final prompt view renders the reviewer prompts from; not part of the response.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ReviewFinalPromptInputs? PromptInputs { get; init; }
 }
+
+/// <summary>
+/// GitHub #181: the resolved pieces a reviewer's final prompt is assembled from, as the run (or a preview) resolved them: the checks, the
+/// reviewer instructions with their segments, the layers' prompt patches, the bundles, the guards, and where the repo layer was read.
+/// </summary>
+internal sealed record ReviewFinalPromptInputs(IReadOnlyList<ReviewCheck> Checks, ReviewerInstructions Instructions, ReviewPromptPatchSet? PatchSet,
+    IReadOnlyList<ReviewBundle> Bundles, ReviewGuardSet Guards, CodeHostBinding Binding, string BaseSha, string RepoLabel);
 
 /// <summary>
 /// GitHub #178: <c>POST /api/review-config/preview</c>: the configuration a run of <see cref="Repo"/> would get now, with the repo layer

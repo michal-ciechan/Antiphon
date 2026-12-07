@@ -65,6 +65,14 @@ public sealed class ReviewLayerSettings
     public double MergeMinConfidence { get; set; } = 0.8;
 
     /// <summary>
+    /// GitHub #181: the completion chain of the agent that turns a prompt change request (in plain words) into an anchored patch in the
+    /// right layer; null: <see cref="DefaultMergeChain"/> (the top tier).
+    /// </summary>
+    public string? PromptChangeChain { get; set; }
+
+    public string EffectivePromptChangeChain => string.IsNullOrWhiteSpace(PromptChangeChain) ? DefaultMergeChain : PromptChangeChain.Trim();
+
+    /// <summary>
     /// GitHub #176 point 6: anchors the instance locks for every layer bundle: a layer's anchored prompt patch may append or prepend to
     /// them but not replace or remove them. Each entry is an anchor (<c>do-not-flag</c>, in every prompt) or <c>&lt;prompt&gt;#&lt;anchor&gt;</c>
     /// (<c>reviewer#severity-rubric</c>). The reviewer brief's <c>task</c> and <c>answer-format</c> are always locked.

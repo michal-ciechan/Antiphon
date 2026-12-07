@@ -79,6 +79,13 @@ public static class ByoaRouteScopes
         // GitHub #178: a configuration preview and a diff only read (nothing runs, nothing is stored).
         new("POST", "/api/review-config/preview", ByoaScopes.ReviewsRead),
         new("POST", "/api/review-config/diff", ByoaScopes.ReviewsRead),
+        // GitHub #181: a final prompt preview and diff only read; a prompt change request runs the change agent and records a proposal, and
+        // confirming it opens a pull request, so both are writes.
+        new("POST", "/api/review-config/prompts", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-config/prompts/diff", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-prompt-changes/**", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-prompt-changes", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-prompt-changes/{id}/confirm", ByoaScopes.ReviewsWrite),
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),

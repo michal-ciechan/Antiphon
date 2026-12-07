@@ -155,8 +155,18 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         var (text, _, packStart) = DelegationReviewAgentRunner.FormatBrief(request, options, inlineLimit: int.MaxValue, hasCheckout: tools);
         var system = SystemPrompt + (tools ? ToolsNote : "");
+        return new(system, text, packStart, Cut(request, text, packStart));
+    }
+
+    /// <summary>
+    /// GitHub #181: <paramref name="text"/> (a brief with its pack inline from <paramref name="packStart"/>) cut as <see cref="Prompt"/> sends
+    /// it: the shared prefix and the group's part up to the end of its checks, each with a cache breakpoint, then the rest. One piece
+    /// when the pack is not inline.
+    /// </summary>
+    internal static IReadOnlyList<ReviewApiSegment> Cut(ReviewAgentRequest request, string text, int? packStart)
+    {
         if (packStart is not { } start)
-            return new(system, text, null, [new(text)]);
+            return [new(text)];
 
         var pack = request.Pack.TrimEnd();
         int? Offset(int? packIndex)
@@ -183,7 +193,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             segments.Add(new(text[shared..]));
         }
 
-        return new(system, text, start, segments.Where(s => s.Text.Length > 0).ToList());
+        return segments.Where(s => s.Text.Length > 0).ToList();
     }
 
     private ReviewAgentResult Poll(ReviewAgentRequest request, string handle)

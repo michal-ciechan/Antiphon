@@ -72,7 +72,14 @@ public sealed class ReviewEffectiveConfigService(
     }
 
     /// <summary><c>POST /api/review-config/preview</c>: what a run would get now; nothing is created or stored.</summary>
-    public async Task<ReviewEffectiveConfigDto> PreviewAsync(ReviewConfigPreviewRequest request, CancellationToken ct)
+    public Task<ReviewEffectiveConfigDto> PreviewAsync(ReviewConfigPreviewRequest request, CancellationToken ct) => PreviewAsync(request, ct, null);
+
+    /// <summary>
+    /// GitHub #181: the preview with <paramref name="candidate"/> applied to the resolved layer bundles first (a prompt change request's
+    /// patch file added to the layer it writes), so the view shows what a run would get once that change is merged.
+    /// </summary>
+    internal async Task<ReviewEffectiveConfigDto> PreviewAsync(ReviewConfigPreviewRequest request, CancellationToken ct,
+        Func<IReadOnlyList<ReviewBundle>, IReadOnlyList<ReviewBundle>>? candidate)
     {
         if (request.Repo?.Trim().Split('/') is not [{ Length: > 0 }, { Length: > 0 }])
             throw new BadRequestException("Repo must be owner/name.");
@@ -126,6 +133,10 @@ public sealed class ReviewEffectiveConfigService(
         var layers = layerResolver is null ? ReviewResolvedLayers.None
             : await layerResolver.ResolveAsync(new ReviewLayerResolver.Context(request.Host, repo, repositoryKey, null, null, null,
                 baseSha.Length == 0 ? null : baseSha, changed, Overrides: request.Bundles, Selection: selection.IsEmpty ? null : selection), ct);
+        if (candidate is not null && candidate(layers.Bundles) is var changedBundles && !ReferenceEquals(changedBundles, layers.Bundles))
+            layers = new ReviewResolvedLayers(changedBundles, layers.Stamp is { } before
+                ? before with { Bundles = changedBundles.Select(b => b.Entry()).ToList() }
+                : ReviewConfigBundleStamp.Of(changedBundles, null, [], [], null));
 
         // The graph intake would pick: a named revision, else a saved revision, else the effective default with the layers' overlays.
         var notes = new List<string>();
@@ -368,6 +379,7 @@ public sealed class ReviewEffectiveConfigService(
             Drift = stamp?.Drift ?? [],
             Problems = problems.Distinct(StringComparer.Ordinal).ToList(),
             Guards = new ReviewEffectiveGuards(guards.Rules, decisions.GroupBy(d => d.Key, StringComparer.Ordinal).Select(g => g.First()).ToList()),
+            PromptInputs = new ReviewFinalPromptInputs(checks, instructions, patchSet, bundles, guards, inputs.Binding, inputs.BaseSha, repoLabel),
         };
     }
 

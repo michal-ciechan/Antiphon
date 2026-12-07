@@ -253,10 +253,165 @@ export interface ConfigDiff {
   changes: ConfigChange[]
 }
 
+/** GitHub #181: one piece of a final prompt and where it came from. */
+export interface FinalPromptSection {
+  text: string
+  /** built-in | instance | org | team | facet | repo | run | patch | template-variable | generated */
+  kind: string
+  source: string
+  layer?: string | null
+  setBy?: string | null
+  anchor?: string | null
+  patchedBy: string[]
+  /** the prompt a change request on this piece changes (reviewer-brief, reviewer, check:<id>) */
+  target?: string | null
+  file?: string | null
+  link?: string | null
+  commit?: string | null
+  commitLink?: string | null
+  tokens: number
+  /** the guard that locks this section (append or prepend only) */
+  guard?: string | null
+}
+
+/** GitHub #181: one part of a final prompt as the call carried it. */
+export interface FinalPromptPart {
+  /** system | shared-prefix | group-tail | user-message | turns */
+  part: string
+  text: string
+  sections: FinalPromptSection[]
+  cacheBreakpoint: boolean
+  tokens: number
+  requestPath?: string | null
+}
+
+export interface FinalPrompt {
+  key: string
+  nodeId: string
+  /** call-request | input | reconstructed | preview */
+  source: string
+  parts: FinalPromptPart[]
+  group?: string | null
+  executionId?: string | null
+  iteration?: number | null
+  attempt?: number | null
+  callId?: string | null
+  callKind?: string | null
+  transport?: string | null
+  dialect?: string | null
+  model?: string | null
+  checkIds: string[]
+  tokens: number
+  hash: string
+  matchesRequest?: boolean | null
+  requestUrl?: string | null
+  usage?: { inputTokens: number; uncachedInputTokens: number; cacheWriteTokens: number; cacheReadTokens: number; outputTokens: number } | null
+  otherCalls: { callId: string; sequence: number; kind?: string | null; model?: string | null; requestUrl?: string | null }[]
+  problems: string[]
+}
+
+/** GitHub #181: a prompt change request, the agent's proposal and its pull request. */
+export interface PromptChange {
+  id: string
+  runId?: string | null
+  repo: string
+  target: string
+  anchor?: string | null
+  promptKey?: string | null
+  request: string
+  requestedBy: string
+  /** proposed | refused | failed | opened */
+  status: string
+  layerKind?: string | null
+  layer?: string | null
+  layerRepo?: string | null
+  filePath?: string | null
+  why?: string | null
+  summary?: string | null
+  patchText?: string | null
+  beforePrompt?: string | null
+  afterPrompt?: string | null
+  promptDiff?: string | null
+  guard?: string | null
+  problem?: string | null
+  model?: string | null
+  costUsd: number
+  pullRequestNumber?: number | null
+  pullRequestUrl?: string | null
+  branch?: string | null
+  evalVariant?: string | null
+  evalId?: string | null
+  createdAt: string
+  changes?: FinalPromptChange[]
+}
+
+export interface FinalPrompts {
+  /** run | preview */
+  mode: string
+  runId?: string | null
+  host: string
+  repo: string
+  baseSha?: string | null
+  configHash?: string | null
+  layers: EffectiveLayer[]
+  prompts: FinalPrompt[]
+  changeRequests: PromptChange[]
+  problems: string[]
+}
+
+export interface FinalPromptGroup {
+  key: string
+  checkIds: string[]
+  tier?: string
+}
+
+export interface FinalPromptSide {
+  runId?: string
+  preview?: ConfigPreviewRequest
+  groups?: FinalPromptGroup[]
+  groupsFromRun?: string
+}
+
+export interface FinalPromptChange {
+  prompt: string
+  key: string
+  change: string
+  left?: string | null
+  right?: string | null
+  leftSetBy?: string | null
+  rightSetBy?: string | null
+}
+
+export interface FinalPromptDiff {
+  left: string
+  right: string
+  same: boolean
+  changes: FinalPromptChange[]
+  texts: { prompt: string; leftKey?: string | null; rightKey?: string | null; diff: string; added: number; removed: number }[]
+}
+
+export interface PromptChangeRequest {
+  request: string
+  target: string
+  anchor?: string
+  runId?: string
+  preview?: ConfigPreviewRequest
+  promptKey?: string
+  layer?: string
+}
+
 export const reviewConfigApi = {
   runConfig: (runId: string) => apiGet<EffectiveConfig>(`/review-runs/${encodeURIComponent(runId)}/config`),
   preview: (request: ConfigPreviewRequest) => apiPost<EffectiveConfig>('/review-config/preview', request),
   diff: (left: ConfigDiffSide, right: ConfigDiffSide) => apiPost<ConfigDiff>('/review-config/diff', { left, right }),
+  /** GitHub #181: the run's final prompts, from its stored calls */
+  runPrompts: (runId: string) => apiGet<FinalPrompts>(`/review-runs/${encodeURIComponent(runId)}/prompts`),
+  /** GitHub #181: the final prompts a run would send now */
+  previewPrompts: (preview: ConfigPreviewRequest, runId?: string) => apiPost<FinalPrompts>('/review-config/prompts', { preview, runId }),
+  diffPrompts: (left: FinalPromptSide, right: FinalPromptSide) => apiPost<FinalPromptDiff>('/review-config/prompts/diff', { left, right }),
+  requestChange: (request: PromptChangeRequest) => apiPost<PromptChange>('/review-prompt-changes', request),
+  confirmChange: (id: string, evalSuite?: string) =>
+    apiPost<PromptChange>(`/review-prompt-changes/${encodeURIComponent(id)}/confirm`, evalSuite ? { evalSuite } : {}),
 }
 
 /** The kind of layer a label names (as the server's ReviewEffectiveConfig.KindOf). */

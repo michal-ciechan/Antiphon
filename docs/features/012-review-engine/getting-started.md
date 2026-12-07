@@ -2613,6 +2613,34 @@ of the same repo, base and paths records, and its `hashes` match that run's view
 /api/review-config/diff` compares two runs, two previews or one of each. The run header shows the recorded config hash and
 one hash per kind (with the graph and policy hashes) and links to the tab.
 
+#### Final prompts and change by prompt (GitHub #181)
+
+The Effective config tab's Prompts section has a second view, **Final prompts as sent**: every node that called a model, down to
+the text sent. `GET /api/review-runs/{id}/prompts` reads each execution's first stored call (#171: its exact request body) and
+cuts it into its parts (the api reviewer's `system` text, the `shared-prefix` and `group-tail` blocks that carry the cache
+breakpoints of #162 and #173, the `user-message`, and a tool loop's `turns`), each with its token estimate. Each part is cut into
+sections that join to the stored request's text byte for byte (`matchesRequest`), each labelled with its source: `built-in`,
+`instance`, `org`, `team`, `facet` or `repo` (the layer that wrote it), `patch` (an anchored patch, #176, with the patch file),
+`template-variable` (built-in text with the run's values: the brief's task line, the group footer, a rendered state template) or
+`generated` (the PR, the diff, the context plan, labelled by the stored prompt spans), with the file and commit it came from (the
+#178 layer stack) and the guard that locks it. A transport that keeps no call record shows its stored prompt; a reviewer with
+neither is rebuilt from its stored pack as its transport builds it. `POST /api/review-config/prompts` renders what a run would
+send now (the run's groups with `runId`), with the text a run generates as one placeholder, and `POST
+/api/review-config/prompts/diff` compares two of either (a run against the repo now, or the current layers against a candidate
+bundle), section by section and line by line.
+
+**Request a change.** Click a section and describe the change in words ("tell the security reviewer to ignore test-only secrets in
+fixtures"). `POST /api/review-prompt-changes` asks the change agent (`Review:Layers:PromptChangeChain`, by default
+`completions-deep`, the top tier) to pick the layer the change belongs in among those you may write (the repo's `.antiphon/review`
+with repo write access, the team bundle as a team member, the org bundle as a review policy administrator) and to write the
+smallest change there: an anchored patch, `prompts/request-<id>.patch.md`. The patch is applied to a preview of the layers as if
+merged, so the guards of #179 decide: a replace or remove of a locked section is recorded as `refused`, naming the guard. A
+proposal shows the final prompt before and after; **Open the pull request** (`POST /api/review-prompt-changes/{id}/confirm`) opens
+it against the repo that owns the layer through the code host, with the request, the layer and why, the patch and the final prompt
+diff in its body, and for a team or org change optionally an eval variant (#165) reading that layer from the pull request's branch,
+started on a suite. Requests, proposals and pull requests are recorded and listed on the prompts view. Change requests write layer
+patches, which a run reads only with `Review:Layers` configured (`RepoBundle: true` is enough for the repo layer).
+
 #### Guards for every kind and layer (GitHub #179)
 
 A layer holds the layers below it to a floor with `guards:` in its `layer.yaml` (the instance with `Review:Layers:Guards`,

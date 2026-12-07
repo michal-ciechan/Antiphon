@@ -131,6 +131,22 @@ public static class ByoaGuides
             | What differs between two runs, two previews, or a run and a preview (`{ "left": { "runId": "..." }, "right": { "preview": { ... } } }`) | `POST {{BASE_URL}}/api/review-config/diff` | reviews.read |
             | The run's effective policy alone, each value with its source layer | `GET {{BASE_URL}}/api/review-runs/{id}/policy` | reviews.read |
 
+            ## Final prompts and change by prompt
+
+            The final prompt of every node down to the text sent (system, shared prefix, group tail, user message), each section labelled with
+            its source (built-in, instance, org, team, facet, repo, patch, template variable, generated), its file and commit, token counts and
+            cache breakpoints; and a change to a prompt asked for in words, which the change agent turns into an anchored patch in the right
+            layer and, once confirmed, a pull request against the repo that owns it.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | A run's final prompts, read from its stored calls (`matchesRequest` says each joins to the stored request byte for byte), and its change requests | `GET {{BASE_URL}}/api/review-runs/{id}/prompts` | reviews.read |
+            | The final prompts a run would send now, without running (`{ "preview": { "repo": "owner/name", "prNumber": 42 }, "runId": "<run whose groups to use>" }`) | `POST {{BASE_URL}}/api/review-config/prompts` | reviews.read |
+            | What differs between two runs' or previews' final prompts, section by section and line by line (`{ "left": { "runId": "..." }, "right": { "preview": { ... }, "groupsFromRun": "..." } }`) | `POST {{BASE_URL}}/api/review-config/prompts/diff` | reviews.read |
+            | Ask for a prompt change in words (`{ "runId": "...", "target": "reviewer-brief", "anchor": "do-not-flag", "request": "..." }`): the proposal (layer, why, patch, final prompt before and after), or `refused` naming the guard | `POST {{BASE_URL}}/api/review-prompt-changes` | reviews.write |
+            | Open the proposed change as a pull request (optionally `{ "evalSuite": "core" }` to evaluate a team or org change) | `POST {{BASE_URL}}/api/review-prompt-changes/{id}/confirm` | reviews.write |
+            | The change requests of a run or repo, and one by id | `GET {{BASE_URL}}/api/review-prompt-changes?runId=...` | reviews.read |
+
             ## Dry runs
 
             A dry run sends nothing to the code host. Prefer it whenever you only need to see what a review would say.

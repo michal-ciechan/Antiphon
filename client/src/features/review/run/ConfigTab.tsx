@@ -14,6 +14,7 @@ import {
 } from '../../../api/reviewConfig'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
+import { FinalPromptsPanel } from './FinalPrompts'
 import { PolicyTab } from './PolicyTab'
 
 const SECTIONS = ['overview', 'checks', 'prompts', 'workflow', 'models', 'policy', 'guards', 'diff'] as const
@@ -282,7 +283,27 @@ function Checks({ view }: { view: EffectiveConfig }) {
   )
 }
 
-function Prompts({ view }: { view: EffectiveConfig }) {
+/** GitHub #181: the Prompts section: each prompt by the layers that set it (#178), or the final prompt of every node as sent. */
+function Prompts({ view, run }: { view: EffectiveConfig; run: ReviewRunDetailDto }) {
+  const [mode, setMode] = useState<'sources' | 'final'>('sources')
+  return (
+    <Stack gap="xs">
+      <SegmentedControl
+        size="xs"
+        value={mode}
+        onChange={(v) => setMode(v as 'sources' | 'final')}
+        data={[
+          { value: 'sources', label: 'Prompt sources by layer' },
+          { value: 'final', label: 'Final prompts as sent' },
+        ]}
+        w="fit-content"
+      />
+      {mode === 'final' ? <FinalPromptsPanel run={run} /> : <PromptSources view={view} />}
+    </Stack>
+  )
+}
+
+function PromptSources({ view }: { view: EffectiveConfig }) {
   const layered = view.prompts.filter((p) => !p.target.startsWith('check:') || p.layers.some((l) => layerKind(l) !== 'system'))
   const rest = view.prompts.filter((p) => !layered.includes(p))
   const kinds = Array.from(new Set(view.prompts.flatMap((p) => p.segments.map((s) => layerKind(s.setBy)))))
@@ -731,7 +752,7 @@ export function ConfigTab({ run, initialSection }: { run: ReviewRunDetailDto; in
       ) : section === 'checks' ? (
         <Checks view={config.data} />
       ) : section === 'prompts' ? (
-        <Prompts view={config.data} />
+        <Prompts view={config.data} run={run} />
       ) : section === 'workflow' ? (
         <Workflow view={config.data} />
       ) : section === 'models' ? (
