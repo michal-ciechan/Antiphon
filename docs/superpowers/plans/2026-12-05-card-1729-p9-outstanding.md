@@ -54,7 +54,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/Execution/ReviewTemplateHistory.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/Execution/ReviewWalk.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/ReviewDemoSeeder.cs` | done: 1108056cb9 (bottom z16) |
-| `server/Application/Review/ReviewEvalService.cs` | open |
+| `server/Application/Review/ReviewEvalService.cs` | claimed: bottom z17 |
 | `server/Application/Review/ReviewFindingSync.cs` | done: a34623adb3 (bottom z16) |
 | `server/Application/Review/ReviewIntakeResolutionService.cs` | done: 9382bad8f0 (bottom z16) |
 | `server/Application/Review/ReviewModelCacheReadService.cs` | done: 21dce1d76f (bottom z16) |
@@ -62,7 +62,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
 | `server/Application/Review/ReviewTaskGateway.cs` | done: ebd585fd7c (bottom z16) |
 | `server/Application/Review/ReviewTriggerDispatcher.cs` | n/a: EF removed by 479d6d3345 (bottom z16) |
-| `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
+| `server/Application/Review/ReviewWorkflowExecutor.cs` | claimed: bottom z17 |
 | `server/Application/Review/ReviewWorkflowService.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/ScheduledReviewRuns.cs` | done: a492674fb1 (bottom z15) |
 | `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
@@ -71,7 +71,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentControlService.cs` | open |
 | `server/Application/Services/AgentFilesService.cs` | open |
 | `server/Application/Services/AgentPinSnapshotLoader.cs` | done: f7358e1706 (bottom z14) |
-| `server/Application/Services/AgentReviewCheckpointService.cs` | open |
+| `server/Application/Services/AgentReviewCheckpointService.cs` | claimed: bottom z17 |
 | `server/Application/Services/AgentService.cs` | open |
 | `server/Application/Services/AgentSessionLaunchComposer.cs` | open |
 | `server/Application/Services/AgentSessionLaunchQueue.cs` | open |
