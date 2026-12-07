@@ -43,6 +43,7 @@ public static class ReviewFixVerifySteps
         };
         var verifier = new ReviewFixVerifier(walk.Services.GetService<DecisionChain>(), settings, walk.Now)
         {
+            BlobRoot = ReviewProxyAnchor.BlobRoot(walk.Run.Subject.Url),
             CallExtension = string.IsNullOrWhiteSpace(settings.Extension) ? null
                 : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(walk, settings.Extension,
                     ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
@@ -200,8 +201,17 @@ public static class ReviewFixVerifySteps
             FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still open",
             FixVerifyVerdicts.NotFixed => $"{v.Key} still present{At(v)}",
             FixVerifyVerdicts.Outdated => $"{v.Key} outdated",
-            _ => $"{v.Key} not verified, still open",
+            // GitHub #66: the way an unverified answer leaned, with its probability.
+            _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still open",
         }));
+
+        static string Leans(string verdict) => verdict switch
+        {
+            FixVerifyVerdicts.Fixed => "fixed",
+            FixVerifyVerdicts.Partly => "partly fixed",
+            FixVerifyVerdicts.NotFixed => "not fixed",
+            _ => verdict,
+        };
 
         static string In(FixVerdict v) => (v.Commit is { } c ? $" in \x60{ReviewIntake.Short(c)}\x60" : "") + At(v);
         static string At(FixVerdict v) => v.Citation is { } at ? $" at \x60{at}\x60" : "";

@@ -1657,6 +1657,7 @@ public sealed class ReviewService(
             var context = new ReviewExtensionContext(run.GitHubRepositoryKey, run.GitHubPrNumber, scope.BaseSha, scope.Head, run.Round);
             var verifier = new ReviewFixVerifier(decisions, settings, () => now)
             {
+                BlobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url),
                 CallExtension = extension is null ? null
                     : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(extensions!, cache, context, extension,
                         ReviewFixVerifier.ExtensionArguments(finding, evidence), token),

@@ -392,6 +392,7 @@ public sealed class ReviewPolicySettings
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
         policy.Rounds = entry.Rounds ?? Rounds;
+        policy.FixVerify = (FixVerify ?? new()).With(entry.FixVerify);
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -526,6 +527,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #200: this repo's <c>Rounds</c> (replaces the instance <c>Rounds</c> whole).</summary>
     public ReviewRoundsSettings? Rounds { get; set; }
+
+    /// <summary>GitHub #66: this repo's fix-check reply settings; each member set replaces the instance member.</summary>
+    public ReviewRepoFixVerifySettings? FixVerify { get; set; }
 }
 
 /// <summary>GitHub #200: <c>Review:Policy:Rounds</c> (and <c>rounds</c> in a policy layer).</summary>
@@ -680,7 +684,8 @@ public sealed class ReviewRiskTierFactRule
 /// author changed since it was raised is asked "fixed, partly, not fixed or outdated?" through <see cref="Chain"/>, given the
 /// author's own commits (base commits left out), the hunks around the finding, where its anchor is now and the thread replies.
 /// An answer at or above <see cref="Threshold"/> is accepted; a lower one is asked again through <see cref="EscalationChain"/>,
-/// and a finding still below it stays open with an "unverified" note.
+/// and a finding still below it stays open, unverified: replied on its thread by the way it leaned when the answer is at or above
+/// <see cref="ReplyMinConfidence"/> (GitHub #66, <see cref="ReplyOnUnverified"/>), else noted on the finding only.
 /// </summary>
 public sealed class ReviewFixVerifySettings
 {
@@ -719,6 +724,39 @@ public sealed class ReviewFixVerifySettings
     /// independent of <see cref="Enabled"/>.
     /// </summary>
     public bool TrustAuthorFixed { get; set; }
+
+    /// <summary>
+    /// GitHub #66: a verdict below <see cref="Threshold"/> whose answer is at or above <see cref="ReplyMinConfidence"/> is replied on
+    /// the finding's thread, worded by the way it leaned ("Looks addressed, not confirmed (p=0.60)", "Probably not fixed (p=0.45)"),
+    /// without changing the finding's state; a finding with no thread gets the same line in the round summary. On by default; off
+    /// leaves only a note on the finding, as before.
+    /// </summary>
+    public bool ReplyOnUnverified { get; set; } = true;
+
+    /// <summary>
+    /// GitHub #66: the floor (0 to 1) an unverified answer needs for <see cref="ReplyOnUnverified"/> to reply; a lower one is a note on
+    /// the finding only. Settable per repo (<c>Review:Policy:Repos:&lt;repo&gt;:FixVerify</c>), team, repo file and run overrides.
+    /// </summary>
+    public double ReplyMinConfidence { get; set; } = 0.3;
+
+    /// <summary>GitHub #66: a copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
+    public ReviewFixVerifySettings With(ReviewRepoFixVerifySettings? repo)
+    {
+        if (repo is null)
+            return this;
+        var copy = (ReviewFixVerifySettings)MemberwiseClone();
+        copy.ReplyOnUnverified = repo.ReplyOnUnverified ?? ReplyOnUnverified;
+        copy.ReplyMinConfidence = repo.ReplyMinConfidence ?? ReplyMinConfidence;
+        return copy;
+    }
+}
+
+/// <summary>GitHub #66: a <c>Review:Policy:Repos:&lt;repo&gt;:FixVerify</c> entry; a member left unset keeps the instance value.</summary>
+public sealed class ReviewRepoFixVerifySettings
+{
+    public bool? ReplyOnUnverified { get; set; }
+
+    public double? ReplyMinConfidence { get; set; }
 }
 
 /// <summary>

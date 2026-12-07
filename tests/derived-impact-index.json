@@ -9055,21 +9055,21 @@
       "reason": "cap",
       "owed": 15,
       "first": [
+        "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewExtensionTests",
-        "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPromptNodeTests"
       ],
       "owedClasses": [
+        "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewExtensionTests",
-        "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewLiveGitHubTests",
         "ReviewPolicyPathLabelTests",
@@ -26400,6 +26400,7 @@
         "KeepSixValidationTests",
         "ReviewApprovalDetailTests",
         "ReviewBaseMovedScopeTests",
+        "ReviewFixVerifierTests",
         "ReviewGuardTests",
         "ReviewPolicyLayeringTests",
         "RunnerStateServiceUnitTests"
@@ -28478,7 +28479,8 @@
     {
       "path": "server/Application/Review/ReviewCarriedFindings.cs",
       "classes": [
-        "ReviewCarryForwardTests"
+        "ReviewCarryForwardTests",
+        "ReviewFixVerifierTests"
       ]
     },
     {
@@ -28904,6 +28906,7 @@
         "ReviewApprovalDetailTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
+        "ReviewFixVerifierTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyLayeringTests",
@@ -28931,6 +28934,7 @@
         "ReviewCarryForwardTests",
         "ReviewCostSummaryTests",
         "ReviewFileConventionsTests",
+        "ReviewFixVerifierTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
@@ -36690,13 +36694,13 @@
         "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
-        "ReviewCallCapTests",
         "ReviewCarryForwardTests",
         "ReviewCostSummaryTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",
         "ReviewFileConventionsTests",
         "ReviewFindingPlacementViewTests",
+        "ReviewFixVerifierTests",
         "ReviewGuardTests",
         "ReviewPackDiffTests",
         "ReviewPolicyLayeringTests",

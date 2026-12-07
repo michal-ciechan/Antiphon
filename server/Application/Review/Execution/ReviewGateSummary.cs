@@ -48,8 +48,9 @@ internal static partial class ReviewGateSummary
     public static string Outcome(GateSummaryFacts facts)
     {
         var fixedList = string.Join(", ", facts.Fixed.Select(f => Sha(f.Commit) is { } sha ? $"{Key(f.Key)} fixed in \x60{sha}\x60" : $"{Key(f.Key)} fixed"));
-        // Server-written text only: Antiphon's own keys (external findings are never carried), severities, verdicts and numbers.
-        var carried = ReviewCarriedFindings.Describe(facts.Carried) is { } text ? $"; {text}" : "";
+        // Server-written text only: Antiphon's own keys (external findings are never carried), severities, verdicts and numbers
+        // (GitHub #66: not the summary-only verdict detail, which names titles and paths; the round's review summary carries it).
+        var carried = ReviewCarriedFindings.Describe(facts.Carried?.Select(c => c with { Detail = null }).ToList()) is { } text ? $"; {text}" : "";
         if (facts.OpenKeys.Count == 0)
         {
             var none = carried.Length == 0 ? "no open findings" : "no open findings above the bar";

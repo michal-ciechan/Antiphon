@@ -11,7 +11,14 @@ namespace Antiphon.Server.Application.Review;
 /// why not when it does not, and this iteration's fix verdict with its confidence.
 /// </summary>
 public sealed record ReviewCarriedFinding(string Key, int RoundRaised, ReviewSeverity Severity, bool Blocking, string? NotBlocking,
-    string? Verdict, double? Confidence);
+    string? Verdict, double? Confidence)
+{
+    /// <summary>
+    /// GitHub #66: for a finding with no thread (summary-only), what the fix check would have replied on its thread
+    /// (<see cref="FixVerdict.Detail"/>, for example <c>still present at `abc1234` at `src/A.cs:42`</c>); null otherwise.
+    /// </summary>
+    public string? Detail { get; init; }
+}
 
 /// <summary>GitHub #200: the findings a round carries from earlier rounds, and the line that lists them.</summary>
 public static class ReviewCarriedFindings
@@ -37,10 +44,22 @@ public static class ReviewCarriedFindings
             {
                 verdicts.TryGetValue(c.Finding.Key, out var verdict);
                 return new ReviewCarriedFinding(c.Finding.Key, c.Finding.RoundRaised, c.Finding.Severity, c.Blocking,
-                    c.Blocking ? null : NotBlocking(c.Finding, round, policy), verdict?.Verdict, verdict?.Confidence);
+                    c.Blocking ? null : NotBlocking(c.Finding, round, policy), verdict?.Verdict, verdict?.Confidence)
+                {
+                    Detail = SummaryDetail(c.Finding, verdict),
+                };
             })
             .ToList();
     }
+
+    /// <summary>
+    /// GitHub #66: the verdict line a finding with no thread gets in the round summary instead of a thread reply: still open after a
+    /// not-fixed, partly or unverified verdict the check said something about. Null for a finding with a thread.
+    /// </summary>
+    public static string? SummaryDetail(ReviewFinding finding, FixVerdict? verdict) =>
+        finding.ExternalCommentId is null && verdict is { Detail: { } detail }
+            && verdict.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Unverified
+            ? detail : null;
 
     /// <summary>
     /// The carried findings by round, for example <c>carried from round 1: F5 major, fix not verified (p=0.60); F3 minor, not fixed
@@ -55,11 +74,15 @@ public static class ReviewCarriedFindings
     public static string? SummarySection(IReadOnlyList<ReviewCarriedFinding> carried) =>
         Describe(carried) is { } text ? $"**Still open from earlier rounds** · {text}" : null;
 
-    /// <summary>One carried finding: <c>F5 major, fix not verified (p=0.60)</c>.</summary>
+    /// <summary>
+    /// One carried finding: <c>F5 major, fix not verified (p=0.60)</c>. GitHub #66: a finding with no thread adds what the check found,
+    /// <c>F3 minor, not fixed (p=0.87): still present at `abc1234` at `src/A.cs:42`</c>.
+    /// </summary>
     public static string Line(ReviewCarriedFinding c) =>
         $"{c.Key} {c.Severity.ToString().ToLowerInvariant()}, {VerdictText(c.Verdict)}"
         + (c.Confidence is { } p ? $" (p={p.ToString("0.00", CultureInfo.InvariantCulture)})" : "")
-        + (c.NotBlocking is { } why ? $", {why}" : "");
+        + (c.NotBlocking is { } why ? $", {why}" : "")
+        + (c.Detail is { } detail ? $": {detail}" : "");
 
     private static string VerdictText(string? verdict) => verdict switch
     {

@@ -1078,7 +1078,10 @@ public static class ReviewReviewSteps
         // so a summary-only finding with no thread still gets its verdict on the PR.
         var fixReport = ReviewFixVerifySteps.Report(walk);
         var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport);
-        var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive) == true;
+        // GitHub #66: so does a round whose fix check said something (not fixed, partly, or an unverified answer above the reply floor)
+        // about a summary-only finding: with no thread to reply on, the summary's carried line is where the author sees it.
+        var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive
+            || findings.Any(f => f.Key == v.Key && ReviewCarriedFindings.SummaryDetail(f, v) is not null)) == true;
         // GitHub #200: the round's summary lists every still-open finding from earlier rounds with its fix verdict.
         var carried = ReviewCarriedFindings.SummarySection(ReviewCarriedFindings.Of(findings, run.Round, policy, fixReport));
         var emptySkipped = false;

@@ -515,15 +515,22 @@ iteration after the first, so route counts findings only after it.
    bot `Fixed` event naming the commit and `file:line`, which finding sync replies with and resolves
    the thread by; `partly` and `not-fixed` stay open with a reply saying what is left; `outdated` sets
    `Outdated`. Below it, the finding is asked again through `EscalationChain` (`decisions-strong`, not
-   configured by default); still below it, the finding stays open with an "unverified" note. No
-   answer at all is recorded on the node only.
+   configured by default); still below it, the finding stays open, unverified. GitHub #66: an
+   unverified answer at or above `ReplyMinConfidence` (0.3) is replied on the thread by the way it
+   leaned ("Looks addressed, not confirmed (p=0.60, below the 0.80 bar): changed in `abc1234` at
+   `file:line`; ... a person may resolve this thread", "Probably not fixed (p=0.45, ...)"), with the
+   finding's state unchanged, while `ReplyOnUnverified` is on (the default); a lower answer is a note on
+   the finding only. When the flagged line moved or was rewritten (an outdated thread), every reply ends
+   with the new location, linked at the head. A summary-only finding (no thread) gets the same verdict
+   on its carried line in the round summary (#200). No answer at all is recorded on the node only.
 4. **Feed the re-review.** The packs carry a "Fix check" section (verified fixed, partly fixed, still
    present, not verified), and a reviewer may answer with an optional `outstanding` record in
    review-findings/1 (`<finding-key> fixed|still-present [<detail>]`). At collate a `fixed` row closes
    a finding the check left unverified, partly fixed or untouched (the round's reviewer is the
    escalation); a `still-present` row reopens a finding the check fixed this iteration. The round's PR
    summary lists the verdicts, and is posted even with no new finding when the check closed, outdated or
-   partly fixed one, so a summary-only finding with no thread still gets its verdict on the PR.
+   partly fixed one, or (GitHub #66) found a summary-only finding not fixed or leaned either way above
+   the reply floor, so a summary-only finding with no thread still gets its verdict on the PR.
 5. **Route after verification.** The node records each finding's verdict, confidence, evidence,
    commit, citation and model; route reads the statuses it left.
 6. **Reconcile and the finish check** run the same check first when the head moved since the last
