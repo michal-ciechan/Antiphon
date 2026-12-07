@@ -150,7 +150,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 var projection = new AwayDigestProjection(new AwayDigestProjectionStore(db), attention,
                     new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System),
                     Options.Create(new DelegationSettings()));
-                var notifier = new AwayDigestNotifier(db, projection, channels,
+                var notifier = new AwayDigestNotifier(new AwayDigestNotifierStore(db), new EfUnitOfWork(db), projection, channels,
                     Options.Create(new DigestSettings { TimeZone = "Europe/London" }),
                     TimeProvider.System, NullLogger<AwayDigestNotifier>.Instance);
                 (await notifier.SendDueAsync(world.ChannelId, null, force: true,
