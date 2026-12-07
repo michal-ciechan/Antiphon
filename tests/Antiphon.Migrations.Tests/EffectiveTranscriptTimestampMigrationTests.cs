@@ -61,6 +61,8 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         }
         missing.ShouldBeEmpty("Each captured maximum must use a session-constrained backward one-row seek " +
             $"on {IndexName}. Observed transcript scans: {string.Join(" | ", missing)}");
+
+        await AssertBootRangeAsync(schema.ConnectionString, db, capture, data, ct);
     }
 
     [Test]

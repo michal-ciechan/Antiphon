@@ -1,15 +1,12 @@
-using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -21,222 +18,236 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
     private const string Target = "20261207030000_AddTranscriptEffectiveTimeIndex";
     private const string Predecessor = "20261207020000_AddReviewRunConfigBundles";
     private const string CleanupName = IndexName + "_invalid";
+    private const string Procedure = "docs/database-migrations.md#transcript-effective-time-index";
+    private const string PrebuildSql = $"""
+        CREATE INDEX CONCURRENTLY "{IndexName}"
+        ON "TranscriptEntries" ("AgentSessionId", (COALESCE("Timestamp", "CreatedAt")));
+        """;
 
     [Test]
-    public async Task Online_migration_preserves_rows_and_recovers_interrupted_builds(CancellationToken ct)
+    public async Task Small_table_migrates_and_downgrades_transactionally_without_changing_rows(CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
-        await using var db = MigrationDatabase.Open(schema.ConnectionString);
-        var data = await SeedAsync(db, HeavyRows, ct);
-        var predecessor = await ObservePredecessorAsync(db, ct);
-        var capture = new QueryCapture();
-        await using var readDb = MigrationDatabase.Open(schema.ConnectionString, capture);
-        await using var services = BuildLoaderServices(schema.ConnectionString, capture);
-        await AssertExactReadsAsync(readDb, services, capture, data, ct);
-
-        var ddl = new MigrationCommands();
-        var firstId = Guid.NewGuid();
-        var secondId = Guid.NewGuid();
-        await using var monitor = await ConnectAsync(schema.ConnectionString, ct);
-        await using (var writer = await ConnectAsync(schema.ConnectionString, ct))
-        await using (var transaction = await writer.BeginTransactionAsync(ct))
-        await using (var applyingDb = MigrationDatabase.Open(schema.ConnectionString, ddl))
-        {
-            await InsertHistoryAsync(writer, transaction, data.HeavyId, -4, firstId, ct);
-            await applyingDb.Database.OpenConnectionAsync(ct);
-            var pid = ((NpgsqlConnection)applyingDb.Database.GetDbConnection()).ProcessID;
-            var apply = applyingDb.GetService<IMigrator>().MigrateAsync(Target, ct);
-            try
-            {
-                await AwaitBuildPhaseAsync(monitor, pid, "waiting for writers before build", apply, ct);
-                await using var secondWriter = await ConnectAsync(schema.ConnectionString, ct);
-                await InsertHistoryAsync(secondWriter, null, data.HeavyId, -2, secondId, ct);
-                (await ReadConcurrentAppendsAsync(db, ct)).ShouldBe([secondId]);
-            }
-            finally
-            {
-                try { await transaction.CommitAsync(CancellationToken.None); }
-                finally { await apply; }
-            }
-        }
-        ddl.Created.ShouldBe(1);
-        (await ReadConcurrentAppendsAsync(db, ct)).ShouldBe([firstId, secondId]);
-        data = data with { Expected = data.Expected with { Count = data.Expected.Count + 2 } };
-        var installed = await AssertInstalledAsync(db, predecessor, ct);
-        await AssertExactReadsAsync(readDb, services, capture, data, ct);
-        await ExecuteAsync(monitor, """ANALYZE "TranscriptEntries";""", ct);
-        await AssertBootRangeAsync(schema.ConnectionString, readDb, capture, data, ct);
-        var rowsWithAppends = await ReadRowsDigestAsync(db, includeAppends: true, ct);
-
-        await MigrateAsync(schema.ConnectionString, Target, ddl, ct);
-        ddl.Created.ShouldBe(1, "A recorded migration must not issue a new CREATE.");
-        (await AssertInstalledAsync(db, predecessor, ct)).Oid.ShouldBe(installed.Oid);
-
-        await DownAndVerifyAsync();
-        var create = db.GetService<IMigrationsAssembly>().CreateMigration(
-                db.GetService<IMigrationsAssembly>().Migrations[Target], db.Database.ProviderName!)
-            .UpOperations.OfType<SqlOperation>().Single(op => op.Sql.StartsWith("CREATE INDEX ", StringComparison.Ordinal)).Sql;
-        await ExecuteAsync(monitor, create, ct);
-        var prebuilt = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(predecessor.Ledger);
-        await MigrateAsync(schema.ConnectionString, Target, ddl, ct);
-        (await AssertInstalledAsync(db, predecessor, ct)).Oid.ShouldBe(prebuilt.Oid, "Activation must reuse the prebuilt index.");
-        (await ReadRowsDigestAsync(db, includeAppends: true, ct)).ShouldBe(rowsWithAppends);
-        await AssertExactReadsAsync(readDb, services, capture, data, ct);
-        await DownAndVerifyAsync();
-
-        await VerifyInterruptedBuildAsync(create, ready: false, quarantineInterrupted: false, ct);
-        await VerifyInterruptedBuildAsync(create, ready: true, quarantineInterrupted: false, ct);
-        await VerifyInterruptedBuildAsync(create, ready: false, quarantineInterrupted: true, ct);
-        await VerifyCollisionAsync(cleanup: false, ct);
-        await VerifyCollisionAsync(cleanup: true, ct);
-        return;
-
-        async Task DownAndVerifyAsync()
-        {
-            var drops = ddl.DroppedCanonical;
-            await MigrateAsync(schema.ConnectionString, Predecessor, ddl, ct);
-            ddl.DroppedCanonical.ShouldBe(drops + 1, "Down must issue one standalone concurrent DROP.");
-            (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
-            (await ReadIndexAsync(db, CleanupName, ct)).ShouldBeNull();
-            (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(predecessor.Catalog);
-            (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(predecessor.Ledger);
-            (await ReadRowsDigestAsync(db, includeAppends: true, ct)).ShouldBe(rowsWithAppends);
-            await MigrateAsync(schema.ConnectionString, Predecessor, ddl, ct);
-            ddl.DroppedCanonical.ShouldBe(drops + 1, "A repeated downgrade must leave the predecessor untouched.");
-            await AssertExactReadsAsync(readDb, services, capture, data, ct);
-        }
-    }
-
-    private static async Task VerifyInterruptedBuildAsync(string create, bool ready, bool quarantineInterrupted,
-        CancellationToken ct)
-    {
-        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
-        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        var capture = new MigrationCommands();
+        await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
         var data = await SeedAsync(db, 0, ct);
-        var predecessor = await ObservePredecessorAsync(db, ct);
-        await using var monitor = await ConnectAsync(schema.ConnectionString, ct);
-        await using var blocker = await ConnectAsync(schema.ConnectionString, ct);
-        await using var builder = await ConnectAsync(schema.ConnectionString, ct);
-        await using (var transaction = await blocker.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
-        {
-            if (ready)
-                await ExecuteAsync(blocker, """SELECT "Id" FROM "TranscriptEntries" LIMIT 1""", ct);
-            else
-                await InsertHistoryAsync(blocker, transaction, data.HeavyId, -4, Guid.NewGuid(), ct);
+        var before = await ObservePredecessorAsync(db, ct);
 
-            using var stopBuild = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            await using var command = new NpgsqlCommand(create, builder);
-            var build = command.ExecuteNonQueryAsync(stopBuild.Token);
-            try
-            {
-                await AwaitBuildPhaseAsync(monitor, builder.ProcessID,
-                    ready ? "waiting for old snapshots" : "waiting for writers before build", build, ct);
-                await using var cancel = new NpgsqlCommand("SELECT pg_cancel_backend($1)", monitor);
-                cancel.Parameters.Add(new NpgsqlParameter<int> { TypedValue = builder.ProcessID });
-                (await cancel.ExecuteScalarAsync(ct)).ShouldBe(true);
-                var cancelled = await Should.ThrowAsync<PostgresException>(async () => await build);
-                cancelled.SqlState.ShouldBe(PostgresErrorCodes.QueryCanceled);
-            }
-            finally
-            {
-                if (!build.IsCompleted)
-                {
-                    await stopBuild.CancelAsync();
-                    try { await build; }
-                    catch (OperationCanceledException) when (stopBuild.IsCancellationRequested) { }
-                }
-                await transaction.RollbackAsync(CancellationToken.None);
-            }
-        }
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(Target, ct);
+        var installed = await AssertInstalledAsync(db, before, ct);
+        capture.Commands.Where(c => c.Sql.Contains("CREATE INDEX ", StringComparison.Ordinal))
+            .ShouldHaveSingleItem().Transactional.ShouldBeTrue();
 
-        var invalid = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
-        invalid.Valid.ShouldBeFalse();
-        invalid.Ready.ShouldBe(ready);
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(predecessor.Ledger);
+        capture.Commands.Clear();
+        await migrator.MigrateAsync(Target, ct);
+        (await AssertInstalledAsync(db, before, ct)).Oid.ShouldBe(installed.Oid);
+        capture.Commands.ShouldNotContain(c => c.Sql.Contains(IndexName, StringComparison.Ordinal));
 
-        if (quarantineInterrupted)
-        {
-            await Should.ThrowAsync<InterruptedQuarantineException>(() =>
-                MigrateAsync(schema.ConnectionString, Target, new MigrationCommands(interruptDrop: true), ct));
-            (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
-            (await ReadIndexAsync(db, CleanupName, ct)).ShouldBe(invalid);
-            (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(predecessor.Ledger);
-        }
-
-        var ddl = new MigrationCommands();
-        await MigrateAsync(schema.ConnectionString, Target, ddl, ct);
-        var rebuilt = await AssertInstalledAsync(db, predecessor, ct);
-        rebuilt.Oid.ShouldNotBe(invalid.Oid, $"Retry must replace the invalid OID (ready={ready}, quarantined={quarantineInterrupted}).");
-        await MigrateAsync(schema.ConnectionString, Target, ddl, ct);
-        ddl.Created.ShouldBe(1);
-        (await AssertInstalledAsync(db, predecessor, ct)).Oid.ShouldBe(rebuilt.Oid);
-        var capture = new QueryCapture();
-        await using var reader = MigrationDatabase.Open(schema.ConnectionString, capture);
-        await using var services = BuildLoaderServices(schema.ConnectionString, capture);
-        await AssertExactReadsAsync(reader, services, capture, data, ct);
+        await migrator.MigrateAsync(Predecessor, ct);
+        capture.Commands.Where(c => c.Sql.Contains("DROP INDEX ", StringComparison.Ordinal))
+            .ShouldHaveSingleItem().Transactional.ShouldBeTrue();
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+        (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
+        var queries = new QueryCapture();
+        await using var reader = MigrationDatabase.Open(schema.ConnectionString, queries);
+        await using var services = BuildLoaderServices(schema.ConnectionString, queries);
+        await AssertExactReadsAsync(reader, services, queries, data, ct);
     }
 
-    private static async Task VerifyCollisionAsync(bool cleanup, CancellationToken ct)
+    [Test]
+    public async Task Valid_prebuild_completes_without_index_ddl_while_maintenance_lock_is_held(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        var capture = new MigrationCommands();
+        await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
+        await SeedAsync(db, 0, ct);
+        var before = await ObservePredecessorAsync(db, ct);
+        await using var operatorConnection = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(operatorConnection, PrebuildSql, ct);
+        var prebuilt = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+
+        await ExecuteAsync(operatorConnection, """
+            CREATE FUNCTION observe_index_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $ddl$
+            BEGIN
+                RAISE EXCEPTION 'Unexpected index DDL during prebuilt activation: %', tg_tag;
+            END;
+            $ddl$;
+            CREATE EVENT TRIGGER observe_index_ddl ON ddl_command_end
+                WHEN TAG IN ('CREATE INDEX', 'ALTER INDEX', 'DROP INDEX')
+                EXECUTE FUNCTION observe_index_ddl();
+            """, ct);
+
+        await db.Database.OpenConnectionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SET lock_timeout = '2s';", ct);
+        capture.Commands.Clear();
+        await using (var maintenance = await operatorConnection.BeginTransactionAsync(ct))
+        {
+            await ExecuteAsync(operatorConnection, """LOCK TABLE "TranscriptEntries" IN SHARE UPDATE EXCLUSIVE MODE;""", ct);
+            await db.GetService<IMigrator>().MigrateAsync(Target, ct);
+            // The lock is still held when EF returns.
+            (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(prebuilt);
+            await maintenance.RollbackAsync(ct);
+        }
+
+        capture.Commands.Where(c => c.Sql.Contains(IndexName, StringComparison.Ordinal))
+            .ShouldHaveSingleItem().Transactional.ShouldBeTrue();
+        await ExecuteAsync(operatorConnection, "DROP EVENT TRIGGER observe_index_ddl; DROP FUNCTION observe_index_ddl();", ct);
+        (await AssertInstalledAsync(db, before, ct)).Oid.ShouldBe(prebuilt.Oid);
+    }
+
+    [Test]
+    public async Task Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        var capture = new MigrationCommands();
+        await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
+        await SeedAsync(db, 0, ct);
+        var before = await ObservePredecessorAsync(db, ct);
+        await db.Database.OpenConnectionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SET antiphon.transcript_index_inline_rows = '0';", ct);
+        var migrator = db.GetService<IMigrator>();
+
+        var error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Target, ct));
+        error.MessageText.ShouldContain("above the inline limit");
+        error.MessageText.ShouldContain(Procedure);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
+        capture.Commands.ShouldNotContain(c => !c.Transactional && c.Sql.Contains(IndexName, StringComparison.Ordinal));
+
+        await using var operatorConnection = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(operatorConnection, PrebuildSql, ct);
+        await migrator.MigrateAsync(Target, ct);
+        var installed = await AssertInstalledAsync(db, before, ct);
+        error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Predecessor, ct));
+        error.MessageText.ShouldContain("above the inline limit");
+        error.MessageText.ShouldContain(Procedure);
+        (await AssertInstalledAsync(db, before, ct)).ShouldBe(installed);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Wrong_index_identity_survives_upgrade_and_downgrade(bool unique, CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
         await SeedAsync(db, 0, ct);
         await using var connection = await ConnectAsync(schema.ConnectionString, ct);
-        var name = cleanup ? CleanupName : IndexName;
-        await ExecuteAsync(connection, cleanup
-            ? $"""CREATE INDEX "{CleanupName}" ON "AgentSessions" ("Id");"""
+        await ExecuteAsync(connection, unique
+            ? $"""CREATE UNIQUE INDEX "{IndexName}" ON "TranscriptEntries" ("AgentSessionId", (COALESCE("Timestamp", "CreatedAt")));"""
             : $"""CREATE INDEX "{IndexName}" ON "TranscriptEntries" ("AgentSessionId", "CreatedAt");""", ct);
-        var conflict = (await ReadIndexAsync(db, name, ct)).ShouldNotBeNull();
-        conflict.Valid.ShouldBeTrue();
-        conflict.TableName.ShouldBe(cleanup ? "AgentSessions" : "TranscriptEntries");
-        var before = await ObservePredecessorAsync(db, ct);
-
-        var error = await Should.ThrowAsync<PostgresException>(() =>
-            MigrateAsync(schema.ConnectionString, Target, new MigrationCommands(), ct));
-        error.MessageText.ShouldContain("Unexpected relation at transcript effective-time index name");
-        error.MessageText.ShouldContain(name);
-        (await ReadIndexAsync(db, name, ct)).ShouldBe(conflict);
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
-        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
-        (await ReadRowsDigestAsync(db, includeAppends: false, ct)).ShouldBe(before.RowDigest);
+        await AssertUnsafeIndexPreservedAsync(db, "does not match", ct);
     }
 
-    private static async Task AwaitBuildPhaseAsync(NpgsqlConnection monitor, int pid, string phase, Task build,
-        CancellationToken ct)
+    [Test]
+    public async Task Interrupted_prebuild_survives_upgrade_and_downgrade(CancellationToken ct)
     {
-        var deadline = Stopwatch.StartNew();
-        await using var command = new NpgsqlCommand("""
-            SELECT COALESCE((SELECT phase FROM pg_stat_progress_create_index WHERE pid = $1), ''),
-                   EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND relation = '"TranscriptEntries"'::regclass
-                           AND mode = 'ShareUpdateExclusiveLock' AND granted),
-                   EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND relation = '"TranscriptEntries"'::regclass
-                           AND mode IN ('ShareLock', 'AccessExclusiveLock'))
-            """, monitor) { CommandTimeout = 5 };
-        command.Parameters.Add(new NpgsqlParameter<int> { TypedValue = pid });
-        string observed;
-        do
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        await SeedAsync(db, 0, ct);
+        await using var builder = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(builder, "SET lock_timeout = '1s';", ct);
+        await using var writer = await ConnectAsync(schema.ConnectionString, ct);
+        await using (var transaction = await writer.BeginTransactionAsync(ct))
         {
-            if (build.IsCompleted)
-            {
-                await build;
-                throw new InvalidOperationException($"CREATE completed before PostgreSQL reported {phase}.");
-            }
+            await ExecuteAsync(writer, """LOCK TABLE "TranscriptEntries" IN ROW EXCLUSIVE MODE;""", ct);
+            var interrupted = await Should.ThrowAsync<PostgresException>(() => ExecuteAsync(builder, PrebuildSql, ct));
+            interrupted.SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+            await transaction.RollbackAsync(ct);
+        }
 
-            await using (var rows = await command.ExecuteReaderAsync(ct))
+        var invalid = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+        invalid.Valid.ShouldBeFalse();
+        invalid.ShapeMatches.ShouldBeTrue();
+        await AssertUnsafeIndexPreservedAsync(db, "indisvalid=f", ct);
+    }
+
+    [Test]
+    public async Task Legacy_cleanup_name_is_preserved_and_blocks_automatic_creation(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        await using var connection = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(connection, $"""CREATE INDEX "{CleanupName}" ON "AgentSessions" ("Id");""", ct);
+        var conflict = (await ReadIndexAsync(db, CleanupName, ct)).ShouldNotBeNull();
+        var before = await ObservePredecessorAsync(db, ct);
+
+        var error = await Should.ThrowAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(Target, ct));
+        error.MessageText.ShouldContain(CleanupName);
+        error.MessageText.ShouldContain(Procedure);
+        (await ReadIndexAsync(db, CleanupName, ct)).ShouldBe(conflict);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+    }
+
+    [Test]
+    public async Task Overlapping_migrators_serialize_index_creation_and_history(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        var firstCommands = new MigrationCommands(pauseBeforeCreate: true);
+        var secondCommands = new MigrationCommands();
+        await using var first = MigrationDatabase.Open(schema.ConnectionString, firstCommands);
+        await using var second = MigrationDatabase.Open(schema.ConnectionString, secondCommands);
+        var before = await ObservePredecessorAsync(first, ct);
+        await first.Database.OpenConnectionAsync(ct);
+        await second.Database.OpenConnectionAsync(ct);
+        var firstPid = ((NpgsqlConnection)first.Database.GetDbConnection()).ProcessID;
+        var secondPid = ((NpgsqlConnection)second.Database.GetDbConnection()).ProcessID;
+
+        var firstRun = first.GetService<IMigrator>().MigrateAsync(Target, ct);
+        Task secondRun = Task.CompletedTask;
+        try
+        {
+            await firstCommands.BeforeCreate.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            secondRun = second.GetService<IMigrator>().MigrateAsync(Target, ct);
+            await using var observer = await ConnectAsync(schema.ConnectionString, ct);
+            await using var blocking = new NpgsqlCommand("SELECT $1 = ANY(pg_blocking_pids($2))", observer);
+            blocking.Parameters.Add(new NpgsqlParameter<int> { TypedValue = firstPid });
+            blocking.Parameters.Add(new NpgsqlParameter<int> { TypedValue = secondPid });
+            var wait = Stopwatch.StartNew();
+            while (!secondRun.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds(5))
             {
-                (await rows.ReadAsync(ct)).ShouldBeTrue();
-                observed = rows.GetString(0);
-                rows.GetBoolean(2).ShouldBeFalse("Index migration requested a lock that blocks transcript writers.");
-                if (observed == phase)
-                {
-                    rows.GetBoolean(1).ShouldBeTrue("The standalone CREATE must hold ShareUpdateExclusiveLock.");
-                    return;
-                }
+                if ((bool)(await blocking.ExecuteScalarAsync(ct))!)
+                    break;
+                await Task.Delay(TimeSpan.FromMilliseconds(25), ct);
             }
-            await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
-        } while (deadline.Elapsed < TimeSpan.FromSeconds(10));
-        observed.ShouldBe(phase, $"PostgreSQL did not reach {phase} while the blocker was held.");
+            (await blocking.ExecuteScalarAsync(ct)).ShouldBe(true, "The second migrator must wait on the first migrator's history lock.");
+        }
+        finally
+        {
+            firstCommands.ContinueCreate.TrySetResult();
+            await Task.WhenAll(firstRun, secondRun);
+        }
+
+        secondCommands.Commands.ShouldNotContain(c => c.Sql.Contains(IndexName, StringComparison.Ordinal));
+        await AssertInstalledAsync(first, before, ct);
+    }
+
+    private static async Task AssertUnsafeIndexPreservedAsync(AppDbContext db, string finding, CancellationToken ct)
+    {
+        var before = await ObservePredecessorAsync(db, ct);
+        var collision = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+        var migrator = db.GetService<IMigrator>();
+        var error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Target, ct));
+        error.MessageText.ShouldContain(finding);
+        error.MessageText.ShouldContain(Procedure);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(collision);
+
+        // Simulate a catalog change after deployment so EF invokes the real Down on the collision.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ({Target}, '9.0.20');
+            """, ct);
+        error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Predecessor, ct));
+        error.MessageText.ShouldContain(finding);
+        error.MessageText.ShouldContain(Procedure);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(collision);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger.Append(Target));
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+        (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
     }
 
     private static async Task AssertBootRangeAsync(string connectionString, AppDbContext db, QueryCapture capture,
@@ -258,7 +269,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
     private static async Task<PredecessorEvidence> ObservePredecessorAsync(AppDbContext db, CancellationToken ct) =>
         new((await db.Database.GetAppliedMigrationsAsync(ct)).ToArray(),
             await WholeMigrationHistoryTests.CatalogAsync(db, ct),
-            await ReadRowsDigestAsync(db, includeAppends: false, ct));
+            await ReadRowsDigestAsync(db, ct));
 
     private static async Task<IndexState> AssertInstalledAsync(AppDbContext db, PredecessorEvidence before,
         CancellationToken ct)
@@ -274,7 +285,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger.Append(Target));
         (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).Where(row => !row.Contains(IndexName, StringComparison.Ordinal))
             .ShouldBe(before.Catalog);
-        (await ReadRowsDigestAsync(db, includeAppends: false, ct)).ShouldBe(before.RowDigest);
+        (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
         return index;
     }
 
@@ -283,9 +294,10 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             SELECT c.oid::bigint AS "Oid", t.relname::text AS "TableName", c.relowner = t.relowner AS "OwnerMatches",
                 i.indisvalid AS "Valid", i.indisready AS "Ready", i.indislive AS "Live",
                 (a.amname = 'btree' AND c.relnamespace = t.relnamespace AND NOT i.indisunique
-                    AND i.indnatts = 2 AND i.indnkeyatts = 2 AND i.indpred IS NULL
+                    AND NOT i.indisexclusion AND i.indnatts = 2 AND i.indnkeyatts = 2 AND i.indpred IS NULL
                     AND i.indoption::text = '0 0' AND i.indcollation::text = '0 0'
-                    AND p.opcdefault AND q.opcdefault AND p.opcname = 'uuid_ops' AND q.opcname = 'timestamptz_ops'
+                    AND p.opcnamespace = 'pg_catalog'::regnamespace AND q.opcnamespace = 'pg_catalog'::regnamespace
+                    AND p.opcname = 'uuid_ops' AND q.opcname = 'timestamptz_ops'
                     AND k.atttypid = 'uuid'::regtype AND e.atttypid = 'timestamptz'::regtype
                     AND pg_get_indexdef(c.oid, 1, false) = '"AgentSessionId"'
                     AND pg_get_indexdef(c.oid, 2, false) = 'COALESCE("Timestamp", "CreatedAt")') IS TRUE AS "ShapeMatches"
@@ -300,14 +312,13 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             WHERE c.oid = to_regclass(format('%I', {name}))
             """).ToListAsync(ct)).SingleOrDefault();
 
-    private static async Task<string> ReadRowsDigestAsync(AppDbContext db, bool includeAppends, CancellationToken ct)
+    private static async Task<string> ReadRowsDigestAsync(AppDbContext db, CancellationToken ct)
     {
         await using var connection = await ConnectAsync(db.Database.GetConnectionString()!, ct);
         await using var command = new NpgsqlCommand("""
             SELECT to_jsonb(t)::text FROM "TranscriptEntries" t
-            WHERE $1 OR t."Sequence" >= 0 ORDER BY t."AgentSessionId", t."Sequence"
+            ORDER BY t."AgentSessionId", t."Sequence"
             """, connection);
-        command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = includeAppends });
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await using var rows = await command.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
@@ -316,23 +327,6 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             hash.AppendData("\n"u8);
         }
         return Convert.ToHexString(hash.GetHashAndReset());
-    }
-
-    private static Task<List<Guid>> ReadConcurrentAppendsAsync(AppDbContext db, CancellationToken ct) =>
-        db.TranscriptEntries.Where(t => t.Sequence < 0).OrderBy(t => t.Sequence).Select(t => t.Id).ToListAsync(ct);
-
-    private static async Task InsertHistoryAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction,
-        Guid sessionId, long sequence, Guid id, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand("""
-            INSERT INTO "TranscriptEntries" ("Id", "AgentSessionId", "Sequence", "Kind", "CreatedAt")
-            VALUES ($1, $2, $3, 'AssistantText', $4)
-            """, connection, transaction) { CommandTimeout = 5 };
-        command.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = id });
-        command.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = sessionId });
-        command.Parameters.Add(new NpgsqlParameter<long> { TypedValue = sequence });
-        command.Parameters.Add(new NpgsqlParameter<DateTime> { TypedValue = At.AddDays(-2) });
-        (await command.ExecuteNonQueryAsync(ct)).ShouldBe(1);
     }
 
     private static async Task<NpgsqlConnection> ConnectAsync(string connectionString, CancellationToken ct)
@@ -356,44 +350,26 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task MigrateAsync(string connectionString, string target, MigrationCommands capture,
-        CancellationToken ct)
-    {
-        await using var db = MigrationDatabase.Open(connectionString, capture);
-        await db.GetService<IMigrator>().MigrateAsync(target, ct);
-    }
-
     private sealed record IndexState(long Oid, string TableName, bool OwnerMatches, bool Valid, bool Ready,
         bool Live, bool ShapeMatches);
     private sealed record PredecessorEvidence(string[] Ledger, List<string> Catalog, string RowDigest);
-    private sealed class InterruptedQuarantineException : Exception;
 
-    private sealed class MigrationCommands(bool interruptDrop = false) : DbCommandInterceptor
+    private sealed class MigrationCommands(bool pauseBeforeCreate = false) : DbCommandInterceptor
     {
-        internal int Created { get; private set; }
-        internal int DroppedCanonical { get; private set; }
+        internal List<(string Sql, bool Transactional)> Commands { get; } = [];
+        internal TaskCompletionSource BeforeCreate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource ContinueCreate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            var sql = command.CommandText.Trim();
-            if (sql.StartsWith("CREATE INDEX ", StringComparison.Ordinal))
+            Commands.Add((command.CommandText, command.Transaction is not null));
+            if (pauseBeforeCreate && command.CommandText.Contains("CREATE INDEX ", StringComparison.Ordinal))
             {
-                command.Transaction.ShouldBeNull("CREATE must run outside the EF transaction.");
-                sql.Count(c => c == ';').ShouldBe(1, "CREATE must run as a standalone command.");
-                Created++;
+                BeforeCreate.TrySetResult();
+                await ContinueCreate.Task.WaitAsync(cancellationToken);
             }
-            if (sql.StartsWith("DROP INDEX ", StringComparison.Ordinal))
-            {
-                command.Transaction.ShouldBeNull("DROP must run outside the EF transaction.");
-                sql.ShouldStartWith("DROP INDEX CONCURRENTLY ", Case.Sensitive, "DROP must permit transcript writers.");
-                sql.Count(c => c == ';').ShouldBe(1, "DROP must run as a standalone command.");
-                if (sql.EndsWith($"\"{IndexName}\";", StringComparison.Ordinal))
-                    DroppedCanonical++;
-                if (interruptDrop && sql.EndsWith($"\"{CleanupName}\";", StringComparison.Ordinal))
-                    throw new InterruptedQuarantineException();
-            }
-            return ValueTask.FromResult(result);
+            return result;
         }
     }
 }
