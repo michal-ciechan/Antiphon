@@ -143,7 +143,13 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
                     // A Process from GetProcessById holds no handle, so Kill would reopen by pid.
                     // Opening the handle first pins the pid on Windows: the re-check below and the
                     // kill then name one process, never a later occupant of a reused pid.
-                    if (OperatingSystem.IsWindows()) _ = process.SafeHandle;
+                    // A child that exits on its own between the observation and the open is gone, not a
+                    // teardown failure (SafeHandle throws InvalidOperationException for an exited process).
+                    if (OperatingSystem.IsWindows())
+                    {
+                        try { _ = process.SafeHandle; }
+                        catch (InvalidOperationException) { continue; }
+                    }
                     if (_probe.Observe(child).Verdict == ProcessVerdict.AliveSame)
                     {
                         process.Kill(entireProcessTree: true);
@@ -155,7 +161,8 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
             else if (observed.Verdict == ProcessVerdict.ReusedPid && !_syntheticChildren.Contains(child))
             {
                 // The pid now hosts a process with a different start token. Two live processes never
-                // share a pid, so the child this scope captured (from a live handle, at spawn) has
+                // share a pid, so the child this scope captured (at Register, while the caller's
+                // undisposed Process kept the pid from being reused) has
                 // exited and the OS handed its pid to an unrelated process: Windows recycles pids
                 // within seconds under process churn. That is the Dead outcome; the occupant is not
                 // ours and is never signalled.
