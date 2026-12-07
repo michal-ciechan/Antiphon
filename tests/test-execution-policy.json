@@ -1155,6 +1155,7 @@
           "suite": "antiphon",
           "class": "C1677TempSweepServerTests",
           "methods": [
+            "Debug_evidence_authority_rechecks_task_card_and_dependency_holds",
             "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
             "Real_retention_transport_preserves_authority_and_reconciles_dispositions",
             "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"

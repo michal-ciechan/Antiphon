@@ -1360,6 +1360,7 @@ on the next contact.
 | Material | Minimum age | Eligibility |
 |---|---:|---|
 | Task evidence and slot receipts | 7 days | `/work/{evidence,review-evidence,code-evidence,merge-evidence,test-evidence}/task-<id>` or `/work/retained/<32hex>`. The server census and runner's task API reread must identify a terminal owner. The slot receipt setting can extend this age. |
+| Registered Debug task evidence | 3 days by default | Exact `/work/debug-evidence/task-<8 lowercase hex>` directory with the original full task ID and inode marker. The later of task completion and newest file write must meet both `DebugEvidenceAgeDays` (1–365) and `MinAgeHours`. The Debug task must be terminal, unheld and uniquely resolved. A card-bound task needs a Done card with no relevant Attention or open dependencies. |
 | Heavy children of task evidence | 24 hours | Known immediate build, dependency, source-copy and archive names inside a terminal task's evidence directory. A Git directory or linked checkout keeps the candidate. |
 | Registered review scratch checkout | 24 hours | Registered temp name, absent owner mirror, terminal owner, clean standalone clone with live-origin publication proof. |
 | Registered producer temp files and dirs | 24 hours | Exact producer family, runner-owned, old and unheld. Task-bound scratch also needs the owner proof described below. |
@@ -1439,6 +1440,50 @@ Enabling (dry run first): set `TempSweep:Enabled=true`, read one tick's or the p
 against the plan's census (docs/superpowers/plans/2026-11-03-card-1677-runner-worktree-retention-plan.md §1),
 then `TempSweep:Execute=true`. Turn `Families:claude-scratch` on only after its dry-run list has been read.
 Rollback: `TempSweep:Enabled=false` (or `Execute=false` for a dry run).
+
+#### Managed Debug evidence (CARD-2269)
+
+Run the deployed Linux runner executable on the same mounted `/work` volume and under the
+runner UID. Pass the full task GUID and put the evidence-producing or evidence-reading command
+after the separator.
+
+```sh
+dotnet /app/Antiphon.SessionRunner.dll debug-evidence write "$task_id" -- sh -c 'cp "$1" ./report.log' sh "$report_file"
+dotnet /app/Antiphon.SessionRunner.dll debug-evidence read "$task_id" -- cat ./report.log
+```
+
+Use the installed runner DLL path if the image places it elsewhere. The command starts inside
+the registered directory with a shared lease. Keep the inherited lease descriptor open for
+all evidence I/O, including work in descendant processes. Pass the evidence path between
+runners only by reentering through this command on the shared volume. A busy or invalid lease
+refuses access before the command starts. Resolve the task and generation again before a later
+attempt. Every command that reads or writes managed evidence must enter this way.
+
+The writer registers a newly created directory with `.antiphon-debug-evidence-owner`. An old
+unmarked directory, an unreadable marker or an ambiguous ID stays report-only. Do not add
+markers to old evidence. Keep the stable files in `/work/.antiphon-debug-evidence-locks` after
+a deletion. The sweep holds the matching exclusive lock through native unlink and journal
+persistence. Before commissioning a dependency expressed only in a brief or path, register
+its path under `RunnerWorktreeRetention:TempSweep:ExemptPaths`.
+
+Activate the qualified server and matching Linux runner together. Check `GET /api/version` and
+the runner status and catalogue for `evidenceRetentionV1`, `tempSweepAuthorityV1` and
+`debugEvidenceRetentionV1`. Keep `RunnerWorktreeRetention:TempSweep:Execute=false`. With the
+resolved runner ID and server origin, request a preview and inspect every page for that run.
+
+```sh
+curl -fsS --max-time 900 -X POST "$server_origin/api/agent-tasks/worktree-residue/runner-retention/$runner_id/preview"
+curl -fsS "$server_origin/api/agent-tasks/worktree-residue/runs/$run_id?page=$page"
+```
+
+Verify that every Debug `would_remove` row matches its reviewed terminal task, marker, lease,
+age and current holds. Confirm the planned logical bytes and zero removals. If the report has
+no eligible registered entries, use a controlled registered sample. Confirm that producers and
+readers contend for the same lease during runner handoff, and that the deployed holder scan
+reports complete. Execution is an operator choice after accepting the full temp-sweep preview.
+`RunnerWorktreeRetention__TempSweep__Execute=true` applies to all eligible temp-sweep families.
+Observe the first execution and reconcile the rows by disposition ID. Restore
+`RunnerWorktreeRetention__TempSweep__Execute=false` if a result or its authority is uncertain.
 
 #### Runner repository gc (CARD-1817)
 
