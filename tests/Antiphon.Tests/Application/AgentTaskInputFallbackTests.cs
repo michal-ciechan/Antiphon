@@ -276,7 +276,7 @@ public sealed class AgentTaskInputFallbackTests
         await using var db = f.Db();
         var task = await db.AgentTasks.SingleAsync();
         var input = await db.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.Refined);
-        var reader = new AgentTaskInputService(db);
+        var reader = new AgentTaskInputService(new AgentTaskInputStore(db));
         var caller = new AgentTaskService.Caller(task, f.SessionId, f.RunnerRoot);
         (await reader.ReadAsync(f.TaskId, Guid.NewGuid(), caller, CancellationToken.None))
             .ShouldBeNull("wrong-event-404");
@@ -493,6 +493,7 @@ public sealed class AgentTaskInputFallbackTests
                 sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
                 sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<AgentTaskService>>()));
+            builder.Services.AddScoped<IAgentTaskInputStore, AgentTaskInputStore>();
             builder.Services.AddScoped<AgentTaskInputService>();
             var app = builder.Build();
             try
