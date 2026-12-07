@@ -118,18 +118,35 @@ public sealed class ReviewWorkflowService
     /// </summary>
     /// <param name="locks">GitHub #177: each layer's <c>sources.lock</c> by label: each overlay's drift state is in the items, and a
     /// <c>drifted-touched</c> overlay applies to the nodes it names as last merged.</param>
-    public (WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes, IReadOnlyList<Layers.ReviewLayerItemState> Items) ResolveLayered(
-        WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null)
+    /// <param name="guards">GitHub #179: the run's guards; an overlay operation on a node a layer above locks is refused (the rest applies),
+    /// and each refusal is in <c>Guards</c>.</param>
+    public (WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes, IReadOnlyList<Layers.ReviewLayerItemState> Items,
+        IReadOnlyList<Layers.ReviewGuardDecision> Guards) ResolveLayered(
+        WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null,
+        Layers.ReviewGuardSet? guards = null)
     {
         var stack = ReviewWorkflowOverlay.ApplyStack(baseline, overlays, graph => ReviewWorkflowValidator.Validate(graph,
                 name => ReviewWorkflowSteps.Find(name)?.Contract, resolveExtensionKind: ResolveExtensionKind).Diagnostics
-            .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message).ToList(), locks);
+            .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message).ToList(), locks, guards);
         if (stack.StoppedAt is { } stopped)
             Report($"layers:{stopped}:{stack.Layers[^1].Result.OverlayHash}:{stack.Layers[^1].Result.BaseHash}",
                 "The workflow overlay of layer {Layer} does not apply: {Conflicts}. Runs use the graph without it until it is fixed",
                 stopped, string.Join("; ", stack.Layers[^1].Result.Conflicts));
         var hash = stack.Effective.Hash();
-        return (stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes, stack.Items);
+        return (stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes, stack.Items, stack.Guards);
+    }
+
+    /// <summary>
+    /// GitHub #179: the locked nodes <paramref name="graph"/> lacks that the effective default holds (a guard's <c>lockNodes</c>): a graph
+    /// a lower layer saved or a run chose may not drop them. Empty when it keeps every one (or no guard locks a node).
+    /// </summary>
+    public IReadOnlyList<Layers.ReviewGuardRule> MissingLockedNodes(WorkflowDefinition graph, Layers.ReviewGuardSet? guards, int layerIndex)
+    {
+        if (guards is null || guards.LockedNodes.Count == 0)
+            return [];
+        var baseline = ResolveEffective().Workflow ?? Default;
+        return guards.LockedNodes.Where(r => r.LayerIndex < layerIndex && baseline.Node(r.Target) is not null && graph.Node(r.Target) is null)
+            .GroupBy(r => r.Target, StringComparer.Ordinal).Select(g => g.First()).ToList();
     }
 
     private void Report(string key, string template, params object[] args)

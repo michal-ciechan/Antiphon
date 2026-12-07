@@ -16,7 +16,7 @@ import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
 import { PolicyTab } from './PolicyTab'
 
-const SECTIONS = ['overview', 'checks', 'prompts', 'workflow', 'models', 'policy', 'diff'] as const
+const SECTIONS = ['overview', 'checks', 'prompts', 'workflow', 'models', 'policy', 'guards', 'diff'] as const
 export type ConfigSection = (typeof SECTIONS)[number]
 
 const short = (hash: string | null | undefined) => (hash ? hash.slice(0, 12) : '')
@@ -272,6 +272,7 @@ function Checks({ view }: { view: EffectiveConfig }) {
               </Table.Td>
               <Table.Td>
                 <LockBadge state={c.lock} />
+                <GuardBadge guard={c.guard} />
               </Table.Td>
             </Table.Tr>
           ))}
@@ -319,7 +320,7 @@ function Prompts({ view }: { view: EffectiveConfig }) {
               {p.patches.length > 0 && (
                 <Stack gap={2} mt={4}>
                   {p.patches.map((r, i) => (
-                    <Text key={i} size="xs" c={r.outcome === 'applied' ? 'dimmed' : 'red'}>
+                    <Text key={i} size="xs" c={r.outcome === 'applied' ? 'dimmed' : r.outcome === 'refused' ? 'orange' : 'red'}>
                       {r.layer}: {r.file}: @{r.op} {r.anchor} ({r.outcome}){r.problem ? `: ${r.problem}` : ''}
                     </Text>
                   ))}
@@ -377,6 +378,7 @@ function Workflow({ view }: { view: EffectiveConfig }) {
               </Table.Td>
               <Table.Td>
                 <LockBadge state={n.lock} />
+                <GuardBadge guard={n.guard} />
               </Table.Td>
             </Table.Tr>
           ))}
@@ -412,6 +414,11 @@ function Models({ view }: { view: EffectiveConfig }) {
               <Table.Td>
                 {r.rule}
                 {r.ruleKey ? ` ${r.ruleKey}` : ''}
+                {r.guard && (
+                  <Text size="xs" c="orange" data-testid={`config-model-guard-${r.checkId}`}>
+                    {r.guard}
+                  </Text>
+                )}
               </Table.Td>
               <Table.Td>
                 <SetBy label={r.setBy} layers={view.layers} />
@@ -464,6 +471,103 @@ function Models({ view }: { view: EffectiveConfig }) {
                 <Table.Td>{g.tier}</Table.Td>
                 <Table.Td>{g.route}</Table.Td>
                 <Table.Td>{g.checkIds.join(', ')}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </Stack>
+  )
+}
+
+function GuardBadge({ guard }: { guard: string | null | undefined }) {
+  if (!guard) return null
+  return (
+    <Tooltip label={guard} multiline w={360} withArrow openDelay={200}>
+      <Badge size="xs" variant="outline" color="orange" data-testid="guard-badge">
+        guarded
+      </Badge>
+    </Tooltip>
+  )
+}
+
+/**
+ * GitHub #179: the guards in force (each with the layer that set it; a guard binds every layer below it) and every change a guard
+ * refused, every model route it raised and every change of this pull request it would refuse once merged, with the layer that tried.
+ */
+export function Guards({ view }: { view: EffectiveConfig }) {
+  const rules = view.guards?.rules ?? []
+  const decisions = view.guards?.decisions ?? []
+  if (rules.length === 0 && decisions.length === 0)
+    return (
+      <Text size="sm" c="dimmed">
+        No guard is configured: every layer may change every kind (the reviewer brief&apos;s task and answer format stay locked).
+      </Text>
+    )
+  return (
+    <Stack gap="xs" data-testid="config-guards">
+      {decisions.length > 0 && (
+        <Table striped withTableBorder fz="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Outcome</Table.Th>
+              <Table.Th>Change</Table.Th>
+              <Table.Th>Tried by</Table.Th>
+              <Table.Th>Guard</Table.Th>
+              <Table.Th>Set by</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {decisions.map((d, i) => (
+              <Table.Tr key={i} data-testid={`config-guard-decision-${d.kind}-${d.target}`}>
+                <Table.Td>
+                  <Badge size="xs" variant="light" color={d.outcome === 'raised' ? 'yellow' : d.outcome === 'flagged' ? 'grape' : 'orange'}>
+                    {d.outcome}
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs">
+                    {d.kind}: {d.change} <Code>{d.target}</Code>
+                  </Text>
+                  {d.message && (
+                    <Text size="xs" c="dimmed">
+                      {d.message}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <SetBy label={d.layer} layers={view.layers} />
+                </Table.Td>
+                <Table.Td>
+                  <Code>{d.guard}</Code>
+                </Table.Td>
+                <Table.Td>
+                  <SetBy label={d.guardLayer} layers={view.layers} />
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+      {rules.length > 0 && (
+        <Table withTableBorder fz="xs">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Kind</Table.Th>
+              <Table.Th>Guard</Table.Th>
+              <Table.Th>Set by (binds the layers below it)</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rules.map((r, i) => (
+              <Table.Tr key={i} data-testid={`config-guard-rule-${r.rule}-${r.target}`}>
+                <Table.Td>{r.kind}</Table.Td>
+                <Table.Td>
+                  <Code>{r.description}</Code>
+                </Table.Td>
+                <Table.Td>
+                  <SetBy label={r.layer} layers={view.layers} />
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -609,6 +713,7 @@ export function ConfigTab({ run, initialSection }: { run: ReviewRunDetailDto; in
         <Tabs.Tab value="workflow">Workflow</Tabs.Tab>
         <Tabs.Tab value="models">Models</Tabs.Tab>
         <Tabs.Tab value="policy">Policy</Tabs.Tab>
+        <Tabs.Tab value="guards">Guards</Tabs.Tab>
         <Tabs.Tab value="diff">Diff</Tabs.Tab>
       </Tabs.List>
       {section === 'policy' ? (
@@ -631,6 +736,8 @@ export function ConfigTab({ run, initialSection }: { run: ReviewRunDetailDto; in
         <Workflow view={config.data} />
       ) : section === 'models' ? (
         <Models view={config.data} />
+      ) : section === 'guards' ? (
+        <Guards view={config.data} />
       ) : (
         <Overview view={config.data} />
       )}

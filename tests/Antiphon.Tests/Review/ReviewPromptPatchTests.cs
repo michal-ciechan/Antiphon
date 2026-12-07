@@ -222,8 +222,11 @@ public class ReviewPromptPatchTests
         instructions.Section.ShouldContain("Also: money rounding is major.");
         instructions.Section.ShouldContain("Blocker for anything that breaks the build.");
         instructions.Section.ShouldNotContain("Everything is a nit.");
-        var locked = instructions.Prompt!.Patches.Single(p => p.Outcome == ReviewPromptPatchRecord.Conflict);
+        // GitHub #179: a guard refuses the one operation (not a conflict): the prompt is not flagged as conflicted.
+        var locked = instructions.Prompt!.Patches.Single(p => p.Outcome == ReviewPromptPatchRecord.Refused);
         locked.Problem.ShouldNotBeNull().ShouldContain($"locked by {org.Label}");
+        (locked.Guard, locked.GuardLayer).ShouldBe(("lockAnchors severity-rubric", org.Label));
+        instructions.Prompt.Conflict.ShouldBeFalse();
 
         // An instance lock applies to every layer; the brief's answer format is locked by Antiphon itself.
         var instanceLocked = ReviewPromptPatchSet.From([org, team], ["reviewer#do-not-flag"]);
@@ -232,7 +235,8 @@ public class ReviewPromptPatchTests
         var brief = new ReviewPromptResolution(ReviewPromptTargets.ReviewerBrief, ReviewPromptPatchSet.Empty);
         brief.Add(ReviewPromptAnchors.BuiltIn, DelegationReviewAgentRunner.CanonicalBrief());
         brief.Apply(ReviewPromptPatchFile.Parse("---\npatches: reviewer-brief\n---\n@replace answer-format\nAnswer however you like.\n", team.Label, 1, "p.patch.md"));
-        brief.Conflicted.ShouldBeTrue();
+        brief.Conflicted.ShouldBeFalse();
+        brief.Records.Single().Outcome.ShouldBe(ReviewPromptPatchRecord.Refused);
         brief.Records.Single().Problem.ShouldNotBeNull().ShouldContain("locked by built-in");
         brief.Documents[0].Doc.Render().ShouldContain(AbfTemplates.ReviewFindings[..40]);
 

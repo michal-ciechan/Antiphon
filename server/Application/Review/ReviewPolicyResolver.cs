@@ -76,6 +76,12 @@ public sealed class ReviewPolicyResolver(
             }
         }
 
+        // GitHub #179: the repo layer's own layer.yaml guards bind the run's overrides.
+        if ((context.Bundles ?? []).FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo) is { } repoBundle
+            && repoBundle.Layer().Guards.Policy is { Count: > 0 } repoGuards)
+            layers.Add(new(ReviewPolicyLayering.RepoLayer, $"{repoBundle.Label}:guards", new JsonObject(), Detail: $"{repoBundle.Label} guards")
+                { Guards = repoGuards });
+
         if (context.RunOverrides is { Count: > 0 } overrides)
             layers.Add(new(ReviewPolicyLayering.RunLayer, "overrides", overrides, Strict: true, MayLowerGates: context.MayLowerGates,
                 Detail: "run overrides"));
@@ -83,29 +89,10 @@ public sealed class ReviewPolicyResolver(
         var resolved = ReviewPolicyLayering.Resolve(policy.Value, context.Repo, layers);
         return notes.Count == 0 ? resolved : resolved with { Warnings = [.. notes, .. resolved.Warnings] };
 
-        // GitHub #174: a bundle's policy.yaml has the repo file's shape: policy, then each policyPaths entry a changed file matches.
         void AddBundles(string kind, string scope)
         {
             foreach (var bundle in (context.Bundles ?? []).Where(b => b.Kind == kind))
-            {
-                if (bundle.File(Layers.ReviewBundleLayout.PolicyFile) is not { } text)
-                    continue;
-                var file = ReviewTriggerRepoFile.ParsePolicy(text);
-                var detail = $"{bundle.Label} {Layers.ReviewBundleLayout.PolicyFile}";
-                if (file.Problem is { } problem)
-                    notes.Add($"{detail} was left out: {problem}");
-                if (file.Policy is { } bundlePolicy)
-                    layers.Add(new(scope, bundle.Label, bundlePolicy, Detail: detail));
-                var paths = context.ChangedPaths ?? [];
-                for (var i = 0; i < file.Paths.Count; i++)
-                {
-                    var matcher = new Matcher(StringComparison.Ordinal);
-                    matcher.AddIncludePatterns(file.Paths[i].Match);
-                    if (paths.Count > 0 && matcher.Match(paths).HasMatches)
-                        layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", file.Paths[i].Policy,
-                            Detail: $"{detail} policyPaths[{i}] ({string.Join(", ", file.Paths[i].Match)})"));
-                }
-            }
+                layers.AddRange(BundleLayers(bundle, scope, context.ChangedPaths ?? [], notes));
         }
 
         void AddStored(string scope, string key)
@@ -128,6 +115,37 @@ public sealed class ReviewPolicyResolver(
             }
             layers.Add(new(scope, key, tree, layer.Revision, Detail: $"{scope} {key} r{layer.Revision}"));
         }
+    }
+
+    /// <summary>
+    /// GitHub #174: a bundle's policy layers: its <c>policy.yaml</c> (the repo file's shape: <c>policy</c>, then each <c>policyPaths</c>
+    /// entry a changed file matches). GitHub #179: then its <c>layer.yaml</c> policy guards, which bind every layer after it.
+    /// </summary>
+    public static IReadOnlyList<ReviewPolicyLayerInput> BundleLayers(Layers.ReviewBundle bundle, string scope, IReadOnlyList<string> changedPaths,
+        List<string> notes)
+    {
+        var layers = new List<ReviewPolicyLayerInput>();
+        if (bundle.File(Layers.ReviewBundleLayout.PolicyFile) is { } text)
+        {
+            var file = ReviewTriggerRepoFile.ParsePolicy(text);
+            var detail = $"{bundle.Label} {Layers.ReviewBundleLayout.PolicyFile}";
+            if (file.Problem is { } problem)
+                notes.Add($"{detail} was left out: {problem}");
+            if (file.Policy is { } bundlePolicy)
+                layers.Add(new(scope, bundle.Label, bundlePolicy, Detail: detail));
+            for (var i = 0; i < file.Paths.Count; i++)
+            {
+                var matcher = new Matcher(StringComparison.Ordinal);
+                matcher.AddIncludePatterns(file.Paths[i].Match);
+                if (changedPaths.Count > 0 && matcher.Match(changedPaths).HasMatches)
+                    layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", file.Paths[i].Policy,
+                        Detail: $"{detail} policyPaths[{i}] ({string.Join(", ", file.Paths[i].Match)})"));
+            }
+        }
+
+        if (bundle.Layer().Guards.Policy is { Count: > 0 } guards)
+            layers.Add(new(scope, $"{bundle.Label}:guards", new JsonObject(), Detail: $"{bundle.Label} guards") { Guards = guards });
+        return layers;
     }
 
     private async Task<string?> LayerTeamAsync(Context context, CancellationToken ct)

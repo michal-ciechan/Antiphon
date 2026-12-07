@@ -65,7 +65,7 @@ internal static class ReviewStateTemplate
         if (bundles.Count == 0)
             return null;
         var target = Layers.ReviewPromptTargets.Template(name);
-        var set = Layers.ReviewPromptPatchSet.From(bundles, walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.Layers?.LockAnchors);
+        var set = Layers.ReviewPromptPatchSet.From(bundles, walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.Layers);
         var copies = bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo && b.TemplateFile(name) is not null).ToList();
         if (copies.Count == 0 && !set.For(target).Any())
             return null;

@@ -157,6 +157,50 @@ describe('Effective config tab', () => {
     expect(body).toMatchObject({ left: { runId: run.id }, right: { preview: { repo: run.subject.repo, bundles: [{ layer: 'team', sha: 'feedfeedfeed' }] } } })
   })
 
+  it('GitHub #179: shows each guard with the layer that set it, each refused change with the layer that tried, and guard badges', async () => {
+    const ORG = 'org org@a0a0a0a0a0a0'
+    const guarded: EffectiveConfig = {
+      ...view(),
+      checks: view().checks.map((c) => ({ ...c, guard: `lockChecks SEED-* by ${ORG}` })),
+      workflow: { ...view().workflow, nodes: [{ id: 'verify', kind: 'Completion', run: 'VerifyFindings', change: 'default', layer: 'system', guard: `lockNodes verify by ${ORG}` }] },
+      guards: {
+        rules: [
+          { kind: 'checks', rule: 'lockChecks', target: 'SEED-*', layer: ORG, layerIndex: 0, description: 'lockChecks SEED-*' },
+          { kind: 'workflow', rule: 'lockNodes', target: 'verify', layer: ORG, layerIndex: 0, description: 'lockNodes verify' },
+        ],
+        decisions: [
+          {
+            kind: 'checks',
+            guard: 'lockChecks SEED-*',
+            guardLayer: ORG,
+            layer: REPO,
+            target: 'SEED-0002',
+            change: 'disable',
+            outcome: 'refused',
+            message: `${REPO}: checks.patch.yaml disables check SEED-0002, which is locked by ${ORG} (lockChecks SEED-*); the guard refused this change.`,
+          },
+          { kind: 'workflow', guard: 'lockNodes verify', guardLayer: ORG, layer: TEAM, target: 'verify', change: 'skip', outcome: 'refused' },
+        ],
+      },
+    }
+    server.use(http.get(`/api/review-runs/${run.id}/config`, () => HttpResponse.json(guarded)))
+    renderWithProviders(<ConfigTab run={run} initialSection="guards" />)
+
+    const disable = await screen.findByTestId('config-guard-decision-checks-SEED-0002')
+    expect(within(disable).getByText('refused')).toBeInTheDocument()
+    expect(within(disable).getByText(REPO)).toBeInTheDocument()
+    expect(within(disable).getByText(ORG)).toBeInTheDocument()
+    expect(within(disable).getByText(/is locked by org org@a0a0a0a0a0a0/)).toBeInTheDocument()
+    const skip = screen.getByTestId('config-guard-decision-workflow-verify')
+    expect(within(skip).getByText(TEAM)).toBeInTheDocument()
+    expect(within(screen.getByTestId('config-guard-rule-lockNodes-verify')).getByText(ORG)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Checks' }))
+    expect(within(await screen.findByTestId('config-check-SEED-0006')).getByTestId('guard-badge')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Workflow' }))
+    expect(within(await screen.findByTestId('config-node-verify')).getByTestId('guard-badge')).toBeInTheDocument()
+  })
+
   it('the run header shows the recorded config hash and the hash of each kind', () => {
     renderWithProviders(
       <ConfigHashes run={{ ...run, configBundles: { configHash: 'abcdef0123456789'.repeat(4), kinds: { checks: '1'.repeat(64) } }, workflowHash: '3'.repeat(64), policyHash: null }} />,

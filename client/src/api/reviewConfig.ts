@@ -48,6 +48,8 @@ export interface EffectiveCheck {
   patchedBy: string[]
   fields: EffectiveField[]
   lock?: string | null
+  /** GitHub #179: the guard that locks this check for the layers below it */
+  guard?: string | null
 }
 
 export interface PromptSegment {
@@ -67,6 +69,9 @@ export interface PromptPatchRecord {
   anchor?: string | null
   outcome: string
   problem?: string | null
+  /** GitHub #179: for a refused operation, the guard and the layer that set it */
+  guard?: string | null
+  guardLayer?: string | null
 }
 
 export interface EffectivePrompt {
@@ -91,6 +96,8 @@ export interface EffectiveNode {
   layer: string
   section?: string | null
   lock?: string | null
+  /** GitHub #179: the guard that locks this node */
+  guard?: string | null
 }
 
 export interface EffectiveWorkflow {
@@ -112,6 +119,8 @@ export interface EffectiveModelRow {
   setBy: string
   fallback?: string | null
   group?: string | null
+  /** GitHub #179: why a guard's minimum tier raised this route */
+  guard?: string | null
 }
 
 export interface EffectiveModels {
@@ -140,6 +149,32 @@ export interface LayerItemState {
   action?: string | null
   reMerge?: string | null
   parts?: { name: string; state: string; locked?: string | null; now?: string | null }[]
+}
+
+/** GitHub #179: one guard in force and the layer that set it. */
+export interface GuardRule {
+  kind: string
+  rule: string
+  target: string
+  layer: string
+  layerIndex: number
+  tier?: string | null
+  scope?: string | null
+  bounds?: string | null
+  description: string
+}
+
+/** GitHub #179: a change a guard refused (or a model route it raised, or a PR change it would refuse), with the guard and both layers. */
+export interface GuardDecision {
+  kind: string
+  guard: string
+  guardLayer: string
+  layer: string
+  target: string
+  change: string
+  /** refused | raised | flagged */
+  outcome: string
+  message?: string | null
 }
 
 export interface FacetChoice {
@@ -175,6 +210,8 @@ export interface EffectiveConfig {
   items: LayerItemState[]
   drift: string[]
   problems: string[]
+  /** GitHub #179: the guards in force and what they refused or raised */
+  guards?: { rules: GuardRule[]; decisions: GuardDecision[] } | null
 }
 
 export interface ConfigPreviewRequest {

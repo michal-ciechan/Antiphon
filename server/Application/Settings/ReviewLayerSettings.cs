@@ -71,6 +71,14 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public List<string> LockAnchors { get; set; } = [];
 
+    /// <summary>
+    /// GitHub #179: the instance's guards for every layer below it (org, team, facets, the repo and a run's own overrides): checks no
+    /// layer may disable, replace or weaken, workflow nodes no overlay may remove, skip or change, and a minimum reviewer model tier.
+    /// Prompt anchors are <see cref="LockAnchors"/>; policy guards are <c>Review:Policy:Guards</c>. Any layer's <c>layer.yaml</c>
+    /// <c>guards:</c> adds the same guards for the layers below it. Empty: no guard (today's behaviour).
+    /// </summary>
+    public ReviewLayerGuardSettings Guards { get; set; } = new();
+
     public bool IsConfigured => Org is not null || Teams.Count > 0 || Facets is not null || RepoBundle;
 
     public string EffectiveMergeChain => string.IsNullOrWhiteSpace(MergeChain) ? DefaultMergeChain : MergeChain.Trim();
@@ -99,6 +107,8 @@ public sealed class ReviewLayerSettings
                 problems.Add($"{SectionName}:LockAnchors:{i}: '{LockAnchors[i]}' is not an anchor ('anchor' or '<prompt>#anchor', the prompt "
                     + "reviewer-brief, reviewer, check:<id> or template:<name>).");
         }
+
+        problems.AddRange((Guards ?? new()).Problems($"{SectionName}:Guards"));
 
         for (var i = 0; i < RepoTeams.Count; i++)
         {
@@ -180,6 +190,66 @@ public sealed class ReviewLayerRepoTeamSettings
 
     /// <summary>How specifically the entry matches <paramref name="repo"/>: -1 not at all, 0 <c>*</c>, 1 <c>owner/*</c>, 2 the repo itself.</summary>
     public int Specificity(string repo) => ReviewRepoInstructionsSettings.MatchSpecificity(Repos, repo);
+}
+
+/// <summary>
+/// GitHub #179: guards one layer sets for the layers below it (<c>Review:Layers:Guards</c> for the instance; a bundle's
+/// <c>layer.yaml</c> <c>guards:</c> has the same keys plus <c>lockAnchors</c> and <c>policy</c>).
+/// </summary>
+public sealed class ReviewLayerGuardSettings
+{
+    /// <summary>Check id globs (<c>SEC-*</c>) a lower layer may not disable, replace, lower in severity or status, retrigger, or patch by replacing a section.</summary>
+    public List<string> LockChecks { get; set; } = [];
+
+    /// <summary>Check id globs whose <c>requiresHuman</c> a lower layer may raise to true but not lower (a locked check is raise-only too).</summary>
+    public List<string> RequiresHumanRaiseOnly { get; set; } = [];
+
+    /// <summary>Workflow node ids (the verify node, the human gate, the merge gate) a lower layer's overlay may not remove, skip, replace or change.</summary>
+    public List<string> LockNodes { get; set; } = [];
+
+    /// <summary>The lowest reviewer model tier per check category, check id glob or check folder glob; a lower route is raised to it.</summary>
+    public ReviewMinModelTierSettings MinModelTier { get; set; } = new();
+
+    public bool IsEmpty => LockChecks.Count == 0 && RequiresHumanRaiseOnly.Count == 0 && LockNodes.Count == 0 && MinModelTier.IsEmpty;
+
+    /// <summary>Why the guards cannot work, each naming its key; empty when they can.</summary>
+    public IReadOnlyList<string> Problems(string root)
+    {
+        var problems = new List<string>();
+        foreach (var (name, list) in new[] { ("LockChecks", LockChecks), ("RequiresHumanRaiseOnly", RequiresHumanRaiseOnly), ("LockNodes", LockNodes) })
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(list[i]) || list[i].Length > 200)
+                    problems.Add($"{root}:{name}:{i} is blank or over 200 characters.");
+            }
+        }
+
+        foreach (var (scope, map) in MinModelTier.Scopes)
+        {
+            foreach (var (key, tier) in map)
+            {
+                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(tier))
+                    problems.Add($"{root}:MinModelTier:{scope}:{key} needs a key and a tier name.");
+            }
+        }
+
+        return problems;
+    }
+}
+
+/// <summary>GitHub #179: the minimum reviewer model tier by check category, check id glob, or check folder glob (as <c>Review:Reviewers:Paths</c>).</summary>
+public sealed class ReviewMinModelTierSettings
+{
+    public Dictionary<string, string> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, string> Checks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, string> Paths { get; set; } = new(StringComparer.Ordinal);
+
+    public bool IsEmpty => Categories.Count == 0 && Checks.Count == 0 && Paths.Count == 0;
+
+    public IEnumerable<(string Scope, Dictionary<string, string> Map)> Scopes => [("categories", Categories), ("checks", Checks), ("paths", Paths)];
 }
 
 /// <summary>GitHub #174: where one bundle lives: a repo and folder on a code host, at a pinned commit or a floating ref.</summary>

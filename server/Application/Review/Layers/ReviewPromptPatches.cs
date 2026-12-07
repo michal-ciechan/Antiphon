@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Settings;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -351,6 +352,9 @@ public static partial class ReviewPromptPatchFile
 /// </summary>
 public sealed record ReviewAnchorLock(string? Target, string Anchor, string Layer, int LayerIndex)
 {
+    /// <summary>GitHub #179: the guard behind the lock (<c>lockAnchors do-not-flag</c>, <c>lockChecks SEC-*</c>); null for a built-in lock.</summary>
+    public string? Guard { get; init; }
+
     /// <summary>An entry <c>anchor</c> or <c>target#anchor</c>, or null with why it is not one.</summary>
     public static ReviewAnchorLock? Parse(string entry, string layer, int layerIndex, out string? problem)
     {
@@ -372,7 +376,7 @@ public sealed record ReviewAnchorLock(string? Target, string Anchor, string Laye
             return null;
         }
 
-        return new ReviewAnchorLock(target, anchor, layer, layerIndex);
+        return new ReviewAnchorLock(target, anchor, layer, layerIndex) { Guard = $"{ReviewGuardRules.LockAnchors} {text}" };
     }
 }
 
@@ -390,6 +394,17 @@ public sealed record ReviewPromptPatchRecord(string Target, string Layer, string
     public const string Conflict = "conflict";
     public const string Skipped = "skipped";
     public const string Invalid = "invalid";
+
+    /// <summary>
+    /// GitHub #179: a guard refused this one operation (a replace or remove of a locked anchor): the run keeps the section as the layers
+    /// above left it, and the patch's other operations and later patches still apply.
+    /// </summary>
+    public const string Refused = "refused";
+
+    /// <summary>GitHub #179: for a refused operation, the guard (<c>lockAnchors do-not-flag</c>) and the layer that set it.</summary>
+    public string? Guard { get; init; }
+
+    public string? GuardLayer { get; init; }
 
     public string? AnchorLayer { get; init; }
     public string? AnchorHash { get; init; }
@@ -422,6 +437,11 @@ public sealed record ReviewPromptStampEntry(string Target, IReadOnlyList<ReviewP
     /// <summary>One line per conflict: the prompt, the patch and why; the run used the prompt resolved before it.</summary>
     public IEnumerable<string> Conflicts() => Patches.Where(p => p.IsConflict)
         .Select(p => $"{Target}: {(p.Problem is { } why ? why : $"{p.Layer}: {p.File}: @{p.Op} {p.Anchor}")}");
+
+    /// <summary>GitHub #179: each operation a guard refused, as a guard decision naming the guard, the layer that set it and the layer that tried.</summary>
+    public IEnumerable<ReviewGuardDecision> GuardDecisions() => Patches.Where(p => p.Outcome == ReviewPromptPatchRecord.Refused)
+        .Select(p => new ReviewGuardDecision(ReviewGuardKinds.Prompts, p.Guard ?? $"{ReviewGuardRules.LockAnchors} {p.Anchor}", p.GuardLayer ?? "",
+            p.Layer, $"{Target}#{p.Anchor}", $"{p.Op} ({p.File})", ReviewGuardDecision.Refused) { Message = $"{Target}: {p.Problem}" });
 }
 
 /// <summary>
@@ -466,30 +486,27 @@ public sealed class ReviewPromptPatchSet
     public bool IsEmpty => Patches.Count == 0;
 
     /// <summary>The set of <paramref name="bundles"/> (in layer order) and the instance's <c>Review:Layers:LockAnchors</c>.</summary>
-    public static ReviewPromptPatchSet From(IReadOnlyList<ReviewBundle> bundles, IEnumerable<string>? instanceLocks = null)
+    public static ReviewPromptPatchSet From(IReadOnlyList<ReviewBundle> bundles, IEnumerable<string>? instanceLocks = null) =>
+        From(bundles, new ReviewLayerSettings { LockAnchors = instanceLocks?.ToList() ?? [] });
+
+    /// <summary>
+    /// GitHub #179: the set of <paramref name="bundles"/> under the run's guards (<see cref="ReviewGuardSet"/>): every <c>lockAnchors</c>
+    /// guard (the instance's <c>Review:Layers:LockAnchors</c> and each layer's <c>layer.yaml</c>) locks its anchor, and a check a
+    /// <c>lockChecks</c> guard locks takes appends and prepends only.
+    /// </summary>
+    public static ReviewPromptPatchSet From(IReadOnlyList<ReviewBundle> bundles, ReviewLayerSettings? layers)
     {
+        var guards = ReviewGuardSet.From(layers, bundles);
         var locks = new List<ReviewAnchorLock>(BuiltInLocks);
-        foreach (var entry in instanceLocks ?? [])
-        {
-            if (ReviewAnchorLock.Parse(entry, "instance", -1, out _) is { } parsed)
-                locks.Add(parsed);
-        }
+        locks.AddRange(guards.AnchorLocks);
 
         var patches = new List<ReviewPromptPatch>();
-        var problems = new List<string>();
+        var problems = new List<string>(guards.Problems.Where(p => p.Contains("guards.lockAnchors", StringComparison.Ordinal)));
         var hashes = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         var layerLocks = new Dictionary<string, ReviewLayerLock>(StringComparer.Ordinal);
         for (var index = 0; index < bundles.Count; index++)
         {
             var bundle = bundles[index];
-            foreach (var entry in bundle.Layer().LockAnchors)
-            {
-                if (ReviewAnchorLock.Parse(entry, bundle.Label, index, out var why) is { } parsed)
-                    locks.Add(parsed);
-                else
-                    problems.Add($"{bundle.Label}: {ReviewBundleLayout.LayerFile} guards.lockAnchors: {why} The entry locks nothing.");
-            }
-
             var recorded = ReviewBundleLock.Anchors(bundle.File(ReviewBundleLayout.LockFile));
             if (recorded.Count > 0)
                 hashes[bundle.Label] = recorded;
@@ -502,8 +519,11 @@ public sealed class ReviewPromptPatchSet
 
         return patches.Count == 0 && locks.Count == BuiltInLocks.Count && problems.Count == 0
             ? Empty
-            : new ReviewPromptPatchSet(patches, locks, hashes) { Problems = problems, LayerLocks = layerLocks };
+            : new ReviewPromptPatchSet(patches, locks, hashes) { Problems = problems, LayerLocks = layerLocks, Guards = guards };
     }
+
+    /// <summary>GitHub #179: the run's guards; a <c>lockChecks</c> guard locks every section of the checks it names.</summary>
+    public ReviewGuardSet? Guards { get; init; }
 
     /// <summary>A set of already-resolved patches (the brief's, carried on the reviewer request) under the built-in locks.</summary>
     public static ReviewPromptPatchSet Of(IReadOnlyList<ReviewPromptPatch> patches) =>
@@ -520,7 +540,12 @@ public sealed class ReviewPromptPatchSet
 
     /// <summary>The lock a layer at <paramref name="layerIndex"/> is under for <paramref name="anchor"/>: one a layer above it declared.</summary>
     public ReviewAnchorLock? LockOf(string target, string anchor, int layerIndex) =>
-        Locks.FirstOrDefault(l => l.LayerIndex < layerIndex && l.Anchor == anchor && (l.Target is null || ReviewPromptTargets.Same(l.Target, target)));
+        Locks.FirstOrDefault(l => l.LayerIndex < layerIndex && l.Anchor == anchor && (l.Target is null || ReviewPromptTargets.Same(l.Target, target)))
+        // GitHub #179: a locked check's sections take appends and prepends only.
+        ?? (target.StartsWith(ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)
+            && Guards?.LockedCheck(target[ReviewPromptTargets.CheckPrefix.Length..], layerIndex) is { } rule
+                ? new ReviewAnchorLock(target, anchor, rule.Layer, rule.LayerIndex) { Guard = rule.Describe() }
+                : null);
 
     /// <summary>The hash <paramref name="layer"/>'s <c>sources.lock</c> recorded for the anchor, or null.</summary>
     public string? LockedHash(string layer, string target, string anchor) =>
@@ -650,11 +675,14 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
             var section = working[document].Doc.Sections[index];
             if (op.Op is "replace" or "remove" && set.LockOf(Target, op.Anchor, patch.LayerIndex) is { } guard)
             {
-                conflict = true;
-                records.Add(new ReviewPromptPatchRecord(Target, patch.Layer, patch.File, op.Op, op.Anchor, ReviewPromptPatchRecord.Conflict)
+                // GitHub #179: a guard refuses this one operation; the section stays as the layers above left it and the patch's other
+                // operations (and later patches) still apply.
+                records.Add(new ReviewPromptPatchRecord(Target, patch.Layer, patch.File, op.Op, op.Anchor, ReviewPromptPatchRecord.Refused)
                 {
                     AnchorLayer = section.Layer, AnchorHash = section.UpstreamHash, LockedHash = locked,
-                    Problem = $"{patch.Layer}: {patch.File}: anchor '{op.Anchor}' is locked by {guard.Layer}: a lower layer may append or prepend to it, not {op.Op} it.",
+                    Guard = guard.Guard ?? $"{ReviewGuardRules.LockAnchors} {op.Anchor} (built in)", GuardLayer = guard.Layer,
+                    Problem = $"{patch.Layer}: {patch.File}: anchor '{op.Anchor}' is locked by {guard.Layer}"
+                        + (guard.Guard is { } rule ? $" ({rule})" : "") + $": a lower layer may append or prepend to it, not {op.Op} it; the guard refused this operation.",
                 });
                 continue;
             }
@@ -690,18 +718,19 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
             Records.AddRange(records.Select(r => r.Outcome == ReviewPromptPatchRecord.Applied
                 ? r with { Outcome = ReviewPromptPatchRecord.Skipped, Problem = "not applied: another operation of this patch conflicted.", KeptLastMerged = null }
                 : r));
-            _items[item.Key] = item with { Action = item.State == ReviewDriftStates.Conflict ? ReviewDriftStates.LastGood
-                : "left out (a locked anchor): the run uses the last good prompt" };
+            _items[item.Key] = item with { Action = ReviewDriftStates.LastGood };
             return;
         }
 
         _documents = working;
         Records.AddRange(records);
+        var refused = records.Where(r => r.Outcome == ReviewPromptPatchRecord.Refused).Select(r => $"{r.Op} {r.Anchor}").ToList();
         _items[item.Key] = item with
         {
-            Action = item.State == ReviewDriftStates.DriftedTouched && kept.Count > 0
+            Action = (item.State == ReviewDriftStates.DriftedTouched && kept.Count > 0
                 ? $"{ReviewDriftStates.KeptLastMerged} ({string.Join(", ", kept)})"
-                : ReviewLayerDrift.ActionOf(item.State),
+                : ReviewLayerDrift.ActionOf(item.State))
+                + (refused.Count > 0 ? $"; guards refused {string.Join(", ", refused)}" : ""),
         };
     }
 

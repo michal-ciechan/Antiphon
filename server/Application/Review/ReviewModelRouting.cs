@@ -19,6 +19,9 @@ public sealed record ReviewModelRoute(string Kind, string Name, string Source)
     public const string CategorySource = "category";
     public const string SeveritySource = "severity";
 
+    /// <summary>GitHub #179: a guard's minimum tier raised the route (<c>minModelTier</c>).</summary>
+    public const string GuardSource = "guard";
+
     [JsonIgnore]
     public bool IsSeverity => Source == SeveritySource;
 
