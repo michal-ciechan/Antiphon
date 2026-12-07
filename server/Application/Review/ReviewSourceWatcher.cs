@@ -147,7 +147,10 @@ public sealed class ReviewSourceWatcher(
             _layerSources = [];
         }
 
-        var configured = settings.Value.Sources.Concat(_layerSources.Select(l => l.Source)).ToList();
+        // GitHub #182: upstreams registered from code (the vendored grill-with-ui skill) are watched like configured sources.
+        _providedSources = scope.ServiceProvider.GetServices<Interfaces.IReviewWatchedSourceProvider>().SelectMany(p => p.Sources())
+            .Where(p => settings.Value.Sources.All(s => s.Name != p.Name)).ToList();
+        var configured = settings.Value.Sources.Concat(_layerSources.Select(l => l.Source)).Concat(_providedSources).ToList();
         // GitHub #68: accepted and rejected upstream commits.
         var names = configured.Select(s => s.Name).ToList();
         var events = scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins && names.Count > 0
@@ -207,9 +210,15 @@ public sealed class ReviewSourceWatcher(
     /// <summary>GitHub #174: the layer upstreams the last check watched.</summary>
     public IReadOnlyList<Layers.ReviewLayerWatch.ParentSource> LayerSources => _layerSources;
 
-    /// <summary>A configured source, or (GitHub #174) a watched layer upstream, by name; null for neither.</summary>
+    private IReadOnlyList<ReviewSourceSettings> _providedSources = [];
+
+    /// <summary>
+    /// A configured source, or (GitHub #174) a watched layer upstream, or (GitHub #182) an upstream registered from code, by name;
+    /// null for none.
+    /// </summary>
     public ReviewSourceSettings? Find(string name) =>
-        settings.Value.Sources.FirstOrDefault(s => s.Name == name) ?? _layerSources.FirstOrDefault(l => l.Source.Name == name)?.Source;
+        settings.Value.Sources.FirstOrDefault(s => s.Name == name) ?? _layerSources.FirstOrDefault(l => l.Source.Name == name)?.Source
+        ?? _providedSources.FirstOrDefault(s => s.Name == name);
 
     /// <summary>
     /// GitHub #174: re-merges, once per upstream commit, every moved layer upstream that has no proposal yet (see

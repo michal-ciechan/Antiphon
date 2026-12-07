@@ -752,7 +752,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 409,
+      "classes": 410,
       "reason": "allowlist"
     },
     {
@@ -984,9 +984,9 @@
     },
     {
       "path": "README.md",
-      "classes": 147,
+      "classes": 149,
       "reason": "cap",
-      "owed": 122,
+      "owed": 124,
       "first": [
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
@@ -1022,6 +1022,7 @@
         "C1722GitTimeoutBudgetTests",
         "C1960QuarantineReleaseRouteTests",
         "CapacityLockOrderTests",
+        "CardGrillUpstreamWatchTests",
         "CardVerificationPolicyTests",
         "ChannelE2ETests",
         "ChannelOutboundRecoveryTests",
@@ -1047,6 +1048,7 @@
         "FakeLlmApiSelfTests",
         "GitDiffSpikeTests",
         "GitServiceTests",
+        "GrillUpstreamPinTests",
         "GrokRealCliStubProxyCanaryTests",
         "GrokRulesCompactionAcceptanceTests",
         "GrokRulesDispatchAcceptanceTests",
@@ -2626,18 +2628,18 @@
     },
     {
       "path": "server/Application/Dtos/BoardDtos.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "DiagnosisEndpointTests",
         "WorktreeDefaultCallerTests",
         "CardDoneWorktreeCleanupTests",
+        "CardGrillApiTests",
         "ScheduleCardActionTests",
         "AgentSessionLaunchFailureTests",
         "CardPrivateNotesBoundaryTests",
-        "CardThreadEndpointTests",
-        "CardTrackerPushApiTests"
+        "CardThreadEndpointTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
@@ -2645,6 +2647,7 @@
         "CapacityObsoleteQueueTests",
         "CardDoneWorktreeCleanupTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
+        "CardGrillApiTests",
         "CardListPaginationApiTests",
         "CardPrivateNotesBoundaryTests",
         "CardSearchApiTests",
@@ -3252,20 +3255,21 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "ReviewLiveGitHubTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPromptPatchTests",
+        "CardGrillUpstreamWatchTests",
         "ReviewCheckLayersTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewFinalPromptTests",
-        "ReviewOutboxSchemaTests",
-        "ReviewSourceWatcherTests"
+        "ReviewOutboxSchemaTests"
       ],
       "owedClasses": [
+        "CardGrillUpstreamWatchTests",
         "ReviewCheckLayersTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewExecutionSummaryApiTests",
@@ -3404,16 +3408,18 @@
     },
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewCliFailureWorkflowTests",
         "ReviewPolicyLayeringTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
         "ReviewSourceWatcherTests"
       ],
       "owedClasses": [
+        "ReviewCliFailureWorkflowTests",
         "ReviewPolicyLayeringTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
@@ -5797,9 +5803,9 @@
     },
     {
       "path": "server/Application/Services/BoardService.cs",
-      "classes": 50,
+      "classes": 51,
       "reason": "cap",
-      "owed": 25,
+      "owed": 26,
       "first": [
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
@@ -5822,6 +5828,7 @@
         "CardDiagnosisSweepTests",
         "CardEstimateTests",
         "CardFilePolicyApiTests",
+        "CardGrillApiTests",
         "CardIdentifierResolutionTests",
         "CardPrivateNotesApiTests",
         "CardReorderApiTests",
@@ -5840,20 +5847,21 @@
     },
     {
       "path": "server/Application/Services/CardService.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
+        "AgentControlServiceIntegrationTests",
         "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
         "BoardCardOrderApiTests",
         "CardCommentApiTests",
         "CardDoneWorktreeCleanupTests",
-        "CardFilePrivacyBoundaryAcceptanceTests",
-        "CardPlatformTests"
+        "CardFilePrivacyBoundaryAcceptanceTests"
       ],
       "owedClasses": [
+        "AgentControlServiceIntegrationTests",
         "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
@@ -8894,22 +8902,23 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "ReviewEndToEndApiTests",
         "AgentTaskAssignmentEndpointTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
-        "ReviewWorkflowApiTests",
-        "ReviewWorkflowSaveGuardApiTests"
+        "ReviewWorkflowApiTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
         "ReviewDelegationRunnerApiTests",
+        "ReviewEndToEndApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
@@ -8921,9 +8930,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 67,
+      "classes": 69,
       "reason": "cap",
-      "owed": 42,
+      "owed": 44,
       "first": [
         "ReviewLayerBundleTests",
         "ReviewLiveGitHubTests",
@@ -8939,6 +8948,8 @@
         "AgentTaskInputFallbackTests",
         "ByoaBearerAndHistoryTests",
         "C2272HistoricalLocalEvalTests",
+        "CardGrillApiTests",
+        "CardGrillUpstreamWatchTests",
         "ClaudeCliLiveTests",
         "DelegateWatchDeliveryTests",
         "ReviewArtifactPrunerTests",
@@ -10603,9 +10614,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 159,
+      "classes": 160,
       "reason": "cap",
-      "owed": 134,
+      "owed": 135,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -10650,6 +10661,7 @@
         "CardDoneWorktreeCleanupTests",
         "CardFileBoardLookupTests",
         "CardFileSyncEndpointTests",
+        "CardGrillSchemaTests",
         "CardPlatformTests",
         "CardRankingOrderTests",
         "CardRelationshipSchemaTests",
@@ -10755,9 +10767,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 117,
+      "classes": 118,
       "reason": "cap",
-      "owed": 92,
+      "owed": 93,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -10791,6 +10803,7 @@
         "CardCorrectionIntegrationTests",
         "CardDiagnosisApplyTests",
         "CardFileSyncEndpointTests",
+        "CardGrillSchemaTests",
         "CardPlatformTests",
         "CardRelationshipApiTests",
         "CardRelationshipSchemaTests",
@@ -10879,9 +10892,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 147,
+      "classes": 148,
       "reason": "cap",
-      "owed": 122,
+      "owed": 123,
       "first": [
         "SeatDesktopJoinTests",
         "WatchdogServiceTests",
@@ -10921,6 +10934,7 @@
         "CardCommandTests",
         "CardDiagnosisSweepTests",
         "CardDoneWorktreeCleanupTests",
+        "CardGrillSchemaTests",
         "CardRankingOrderTests",
         "CardRelationshipApiTests",
         "CardRelationshipSchemaTests",
@@ -11142,9 +11156,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 213,
+      "classes": 215,
       "reason": "cap",
-      "owed": 188,
+      "owed": 190,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -11204,6 +11218,8 @@
         "CardFilePolicyTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardGrillApiTests",
+        "CardGrillSchemaTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
         "CardPrivateNotesApiTests",
@@ -11875,9 +11891,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 822,
+      "classes": 825,
       "reason": "cap",
-      "owed": 797,
+      "owed": 800,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12073,6 +12089,8 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardGrillApiTests",
+        "CardGrillSchemaTests",
         "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
@@ -12691,9 +12709,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 821,
+      "classes": 824,
       "reason": "cap",
-      "owed": 796,
+      "owed": 799,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12889,6 +12907,8 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardGrillApiTests",
+        "CardGrillSchemaTests",
         "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
@@ -13866,9 +13886,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 821,
+      "classes": 824,
       "reason": "cap",
-      "owed": 796,
+      "owed": 799,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14064,6 +14084,8 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardGrillApiTests",
+        "CardGrillSchemaTests",
         "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
@@ -14726,9 +14748,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 822,
+      "classes": 825,
       "reason": "cap",
-      "owed": 797,
+      "owed": 800,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14924,6 +14946,8 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardGrillApiTests",
+        "CardGrillSchemaTests",
         "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
@@ -15542,9 +15566,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 821,
+      "classes": 824,
       "reason": "cap",
-      "owed": 796,
+      "owed": 799,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15740,6 +15764,8 @@
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacyPersistenceTests",
         "CardFileSyncEndpointTests",
+        "CardGrillApiTests",
+        "CardGrillSchemaTests",
         "CardIdentifierReaderTests",
         "CardIdentifierResolutionTests",
         "CardPlatformTests",
@@ -18952,23 +18978,24 @@
     },
     {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
+        "ReviewPackComparisonTests",
         "ReviewPromptNodeTests",
         "ReviewSourceWatcherTests",
         "ReviewBaseMovedScopeTests",
         "ReviewContextPlanTests",
         "ReviewIntakeResolverTests",
         "ReviewRunIntakeApiTests",
-        "ReviewSignInApiTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewSignInApiTests"
       ],
       "owedClasses": [
         "ReviewBaseMovedScopeTests",
         "ReviewContextPlanTests",
         "ReviewIntakeResolverTests",
+        "ReviewPackComparisonTests",
         "ReviewPromptNodeTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
@@ -19244,9 +19271,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 91,
+      "classes": 92,
       "reason": "cap",
-      "owed": 66,
+      "owed": 67,
       "first": [
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
@@ -19264,6 +19291,7 @@
         "ByoaGuideTests",
         "ByoaKeyApiTests",
         "CallerWakeTests",
+        "CardGrillApiTests",
         "CardThreadEndpointTests",
         "ChannelOutboundEndpointTests",
         "ChannelPreamblePresetEndpointTests",
@@ -19791,9 +19819,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 718,
+      "classes": 719,
       "reason": "cap",
-      "owed": 693,
+      "owed": 694,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -19964,6 +19992,7 @@
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPathTests",
         "CardFilePrivacyRecoveryTests",
+        "CardGrillUpstreamWatchTests",
         "CardReviewServiceIntegrationTests",
         "CardSiblingInspectionQueueUnitTests",
         "CardSiblingInspectionServiceUnitTests",
@@ -21231,9 +21260,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 722,
+      "classes": 723,
       "reason": "cap",
-      "owed": 697,
+      "owed": 698,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -21396,6 +21425,7 @@
         "CardFilePrivacyConcurrencyTests",
         "CardFilePrivacyHostedServiceTests",
         "CardFilePrivacySyncAcceptanceTests",
+        "CardGrillSchemaTests",
         "CardIdentifierReaderTests",
         "CardPlatformTests",
         "CardPrivateNotesBoundaryTests",
@@ -24683,6 +24713,26 @@
       ]
     },
     {
+      "path": "server/Application/Core/GrillBranching.cs",
+      "classes": [
+        "GrillBranchingTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/GrillPatch.cs",
+      "classes": [
+        "GrillBranchingTests",
+        "GrillPatchParityTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/GrillUpstream.cs",
+      "classes": [
+        "CardGrillUpstreamWatchTests",
+        "GrillUpstreamPinTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/GrokLaunchArgs.cs",
       "classes": [
         "BootWedgeRelaunchParityTests",
@@ -27711,11 +27761,11 @@
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": [
         "AgentTaskInputFallbackTests",
+        "CardGrillUpstreamWatchTests",
         "DelegateWatchDeliveryTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCheckLayersTests",
-        "ReviewCliFailureWorkflowTests",
         "ReviewCodeOwnersResolveTests",
         "ReviewContextPlanTests",
         "ReviewFileConventionsTests",
@@ -28737,6 +28787,7 @@
     {
       "path": "server/Application/Review/ReviewSourceWatcher.cs",
       "classes": [
+        "CardGrillUpstreamWatchTests",
         "ReviewEndToEndApiTests",
         "ReviewLayerBundleTests",
         "ReviewLayerDriftTests",
@@ -30910,6 +30961,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/CardGrillUpstreamService.cs",
+      "classes": [
+        "CardGrillUpstreamWatchTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/CardLifecycleTransitions.cs",
       "classes": [
         "AgentControlServiceIntegrationTests",
@@ -30928,7 +30985,6 @@
       "classes": [
         "AgentAttachHerdrTests",
         "AgentChannelServiceIntegrationTests",
-        "AgentControlServiceIntegrationTests",
         "BoardCardOrderIntegrationTests",
         "BoardServiceIntegrationTests",
         "CardAliasApiTests",
@@ -30939,6 +30995,7 @@
         "CardFilePrivacyConcurrencyTests",
         "CardFilePrivacyPathTests",
         "CardFilePrivacyPersistenceTests",
+        "CardGrillApiTests",
         "CardIdentifierResolutionTests",
         "CardPrivateNotesBoundaryTests",
         "CardRelationshipApiTests",
@@ -35537,6 +35594,13 @@
       ]
     },
     {
+      "path": "server/Application/Settings/CardGrillSettings.cs",
+      "classes": [
+        "CardGrillApiTests",
+        "CardGrillUpstreamWatchTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/CardWorkTransitionSettings.cs",
       "classes": [
         "CardWorkTransitionServiceTests",
@@ -36104,13 +36168,13 @@
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "CardGrillUpstreamWatchTests",
         "GitHubCodeHostTests",
         "GitHubThreadResolutionTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
-        "ReviewEndToEndApiTests",
         "ReviewFileConventionsTests",
         "ReviewIntakeGitTests",
         "ReviewIntakeResolverTests",
@@ -37606,6 +37670,12 @@
       ]
     },
     {
+      "path": "server/Domain/Entities/CardGrillSession.cs",
+      "classes": [
+        "CardGrillSchemaTests"
+      ]
+    },
+    {
       "path": "server/Domain/Entities/CardRelationship.cs",
       "classes": [
         "AgentTaskPipelineStatusTests",
@@ -38037,6 +38107,13 @@
         "SeatOccupancySamplerPostgresTests",
         "SeatOccupancySamplerTests",
         "WholeMigrationHistoryTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/InboxItem.cs",
+      "classes": [
+        "CardGrillApiTests",
+        "CardGrillSchemaTests"
       ]
     },
     {
@@ -43062,6 +43139,12 @@
       "path": "server/Runtime/claude-remote-control-off.json",
       "classes": [
         "DockerStackContractTests"
+      ]
+    },
+    {
+      "path": "server/ThirdParty/grill-with-ui/page.html",
+      "classes": [
+        "CardGrillUpstreamWatchTests"
       ]
     },
     {
@@ -52922,6 +53005,7 @@
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "CardGrillUpstreamWatchTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCheckLayersTests",
         "ReviewCliFailureWorkflowTests",
@@ -52937,7 +53021,6 @@
         "ReviewLayerDriftTests",
         "ReviewLayerSelectionTests",
         "ReviewLiveGitHubTests",
-        "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewPromptPatchTests",
         "ReviewReviewerInstructionsTests",
@@ -53176,6 +53259,7 @@
         "CardCommandTests",
         "CardDiagnoseScriptTests",
         "CardFilePrivacyScriptTests",
+        "CardGrillCommandTests",
         "CardListSearchScriptTests",
         "CardRelationshipScriptTests",
         "DistillerCommandTests",

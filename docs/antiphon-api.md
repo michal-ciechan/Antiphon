@@ -237,6 +237,33 @@ GET    /api/cards/{id}/discussion  POST /api/cards/{id}/discussion  (?boardId=&c
 POST   /api/cards/{id}/pr                    open a pull request for the card  (?boardId=&cwd=)
 POST   /api/cards/{id}/diagnose              queue a forced card-label diagnosis (202 `{ queued: true }`; 409 `diagnose_disabled` when `Delegation:DiagnoseEnabled` is false)  (?boardId=&cwd=)
 
+# GitHub #182: grilling questionnaires (grill-with-ui hosted on a card; docs/features/016-card-grill/design.md)
+POST   /api/cards/{id}/grill                 start { topic, intent?, doc?, people?, decider?, owner?, patch? } → 201 { sessionId, pageUrl, statusUrl, agentNotified, summary }; without a round-1 patch the card's agent gets send #1 `draft`
+GET    /api/cards/{id}/grill                 the card's grills (summaries the viewer may see)
+GET    /api/cards/{id}/grill/{sessionId}     upstream state + per question: each person's current answer and history, the settled decision, settledBy, disputed, thread with authors; events; pages; proposals
+POST   /api/cards/{id}/grill/{sessionId}/patch    the agent's patch (raw JSON body, upstream's merge + validation rules) → { ok, questions, open, handled, bytes }; 400 grill_patch_rejected with upstream's message
+GET    /api/cards/{id}/grill/{sessionId}/pending  every send line past agent.handled (upstream `pending`)
+POST   /api/cards/{id}/grill/{sessionId}/resume   deliver queued sends to the card's attached agent now → { delivered }
+POST   /api/cards/{id}/grill/{sessionId}/answers  { question, kind?, option?, options?, text?, ranking?, note? } as the signed-in person → { ok, seq, delivered }
+POST   /api/cards/{id}/grill/{sessionId}/questions  a person's follow-up question { title, body?, options?, multi?, followUpTo?, showIf? }
+POST   /api/cards/{id}/grill/{sessionId}/questions/{questionId}/thread   { text, askAgent? } a message in that question's thread (author kept)
+POST   /api/cards/{id}/grill/{sessionId}/questions/{questionId}/settle   owner or decider settles { kind?, option?, options?, text?, ranking?, reason? }; 403 grill_settle_forbidden
+POST   /api/cards/{id}/grill/{sessionId}/questions/{questionId}/options  { text } a person adds an option
+POST   /api/cards/{id}/grill/{sessionId}/questions/{questionId}/reopen   show a question branching skipped for the viewer
+POST   /api/cards/{id}/grill/{sessionId}/propose  ask the agent for a card change proposal now
+GET    /api/cards/{id}/grill/{sessionId}/page     upstream page.html, unmodified, plus the adapter script mapping its paths below
+GET    /api/cards/{id}/grill/{sessionId}/page/state | /page/listener | /page/visual    the page's polls (state per viewer: branching applied, own answers, `antiphon` block); visual is sandboxed (CSP)
+POST   /api/cards/{id}/grill/{sessionId}/page/send | /page/theme   the page's Send { actions: [...] } → { ok, seq } (unknown action types are queued, never refused); `Origin: null` is 403
+GET    /api/cards/{id}/decisions             the card's Decisions section { markdown, items } from every settled question
+GET    /api/cards/{id}/proposals  POST /api/cards/{id}/proposals   card change proposals { description, title?, reason?, checkpoint?, sessionId?, designDoc? } with the diff
+GET    /api/cards/{id}/proposals/{proposalId}  POST .../accept { description?, reason? } (a card revision) | .../reject { reason? }
+GET    /api/cards/{id}/agent-pages  POST /api/cards/{id}/agent-pages   pages agents hand back { name, kind: schema|markdown|html, content, title?, sessionId? }, versioned
+GET    /api/cards/{id}/agent-pages/{name}     host page (?v=) framing /content (served with `Content-Security-Policy: sandbox allow-scripts; ...`)
+POST   /api/cards/{id}/agent-pages/{name}/bridge   { type: answer|thread|info, question?, text?, answer?, version? } the sandbox's only way out
+GET    /api/card-grill/skill                 Antiphon's adapter notes + upstream SKILL.md + visual-brief.md (text/markdown)
+GET    /api/card-grill/upstream              the watched grill-with-ui upstream (?check=true): pin, tip, changes by page/skill/schema, proposed pin.json, bump steps
+GET    /api/inbox  POST /api/inbox/{itemId}/read   the signed-in person's inbox (?unread=true&limit=)
+
 GET    /api/diagnoses                        Diagnoses ledger, newest first (`?cardId=&taskId=&since=&outcome=&kind=&limit=`)
 GET    /api/diagnoses/stats                  kind × outcome counts, p50/p90 wait, total cost, Applied label distribution (`?since=`)
 

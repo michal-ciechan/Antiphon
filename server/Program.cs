@@ -419,6 +419,7 @@ try
     app.MapTrackerSyncEndpoints();
     app.MapCardFileSyncEndpoints();
     app.MapCardEndpoints();
+    app.MapCardGrillEndpoints();
     app.MapDiagnosisEndpoints();
     app.MapDistillationEndpoints();
     app.MapAgentEndpoints();

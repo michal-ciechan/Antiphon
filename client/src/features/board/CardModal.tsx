@@ -4,13 +4,14 @@ import { ActionIcon, Alert, Anchor, Badge, Box, Button, Group, Modal, ScrollArea
 import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { lazy, useMemo, useState } from 'react'
-import { TbHistory, TbInfoCircle, TbMessage, TbPencil, TbPlayerPlay, TbTerminal2, TbTimeline, TbX } from 'react-icons/tb'
+import { TbFlame, TbHistory, TbInfoCircle, TbMessage, TbPencil, TbPlayerPlay, TbTerminal2, TbTimeline, TbX } from 'react-icons/tb'
 import type { BoardColumnDto, CardDto, CardImportance, CardUrgency } from '../../api/boards'
 import { CARD_LIMITS, useCard, useCardDiscussion, useCardRevisions, useCreateCard, useSpawnCard } from '../../api/boards'
 import { useAttention } from '../../api/attention'
 import { displayIdentifier, externalIssueTag } from '../../shared/cardIdentifier'
 import { AgentPicker } from './AgentPicker'
 import { CardDiscussionPanel } from './CardDiscussionPanel'
+import { CardGrillPanel } from './CardGrillPanel'
 import { CardHistory } from './CardHistory'
 import { DiffReview } from './DiffReview'
 import { MoveMenu } from './MoveMenu'
@@ -243,6 +244,9 @@ export function CardModal({ boardId, card: summaryCard, columns = [], opened, on
                 <Tabs.Tab value="discussion" leftSection={<TbMessage size={14} />}>
                   Discussion{discussionCount > 0 ? ` (${discussionCount})` : ''}
                 </Tabs.Tab>
+                <Tabs.Tab value="grill" leftSection={<TbFlame size={14} />}>
+                  Grill
+                </Tabs.Tab>
                 <Tabs.Tab value="details" leftSection={<TbInfoCircle size={14} />} className="card-page__detailsTab">
                   Details
                 </Tabs.Tab>
@@ -283,6 +287,12 @@ export function CardModal({ boardId, card: summaryCard, columns = [], opened, on
               <Tabs.Panel value="discussion" className="card-page__panel">
                 <ScrollArea h="100%" type="auto" offsetScrollbars>
                   <CardDiscussionPanel cardId={card.id} />
+                </ScrollArea>
+              </Tabs.Panel>
+
+              <Tabs.Panel value="grill" className="card-page__panel">
+                <ScrollArea h="100%" type="auto" offsetScrollbars>
+                  <CardGrillPanel cardId={card.id} />
                 </ScrollArea>
               </Tabs.Panel>
 

@@ -219,6 +219,28 @@ public static class ByoaGuides
             `GET /api/cards` needs one of `boardId`, `status` or `updatedSince`. A card write needs the card's current
             `concurrencyToken`; read the card first.
 
+            ## Grilling questionnaires (GitHub #182)
+
+            grill-with-ui hosted on a card: questions with options, one answer per person, branching, a thread per question and
+            card changes from the answers. Read the method first: `GET {{BASE_URL}}/api/card-grill/skill`.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | The skill and Antiphon's adapter notes | `GET {{BASE_URL}}/api/card-grill/skill` | cards.read |
+            | Start a grill (returns the page link) | `POST {{BASE_URL}}/api/cards/{id}/grill` | cards.write |
+            | A card's grills | `GET {{BASE_URL}}/api/cards/{id}/grill` | cards.read |
+            | One grill: state, each person's answers, disagreements | `GET {{BASE_URL}}/api/cards/{id}/grill/{sessionId}` | cards.read |
+            | Patch the state (the agent) | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/patch` | cards.write |
+            | Sends past agent.handled | `GET {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/pending` | cards.read |
+            | Answer as yourself | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/answers` | cards.write |
+            | Post in a question's thread | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/questions/{q}/thread` | cards.write |
+            | Settle a question (owner or decider) | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/questions/{q}/settle` | cards.write |
+            | The card's Decisions section | `GET {{BASE_URL}}/api/cards/{id}/decisions` | cards.read |
+            | Propose card changes / read them | `POST` / `GET {{BASE_URL}}/api/cards/{id}/proposals` | cards.write / cards.read |
+            | Accept or reject a proposal | `POST {{BASE_URL}}/api/cards/{id}/proposals/{proposalId}/accept` (or `/reject`) | cards.write |
+            | Publish a page for people (schema, markdown, HTML) | `POST {{BASE_URL}}/api/cards/{id}/agent-pages` | cards.write |
+            | Your inbox | `GET {{BASE_URL}}/api/inbox` | cards.read |
+
             ## Agents
 
             | Action | Request | Scope |
