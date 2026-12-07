@@ -76,6 +76,8 @@ public partial class ReviewEndToEndApiTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 await db.ReviewLearnProposals.ExecuteDeleteAsync();
+                // Other tests in this class leave unproposed signals on acme/widgets; the repo-wide pass below must see only these.
+                await db.ReviewLearnSignals.ExecuteDeleteAsync();
                 var now = DateTime.UtcNow;
                 db.ReviewFindings.Add(new ReviewFinding
                 {
