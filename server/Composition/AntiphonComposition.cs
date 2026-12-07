@@ -827,6 +827,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ScheduleFireQueue>();
         builder.Services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();
         builder.Services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
+        builder.Services.AddScoped<IScheduledReviewRunStore, ScheduledReviewRunStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.IScheduledReviewRuns, Antiphon.Server.Application.Review.ScheduledReviewRuns>();
         builder.Services.AddScoped<IScheduleStore, ScheduleStore>();
         builder.Services.AddScoped<ScheduleService>();
