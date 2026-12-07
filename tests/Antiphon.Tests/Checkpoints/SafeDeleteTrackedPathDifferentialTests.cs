@@ -143,6 +143,50 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task non_ascii_case_variants_are_refused_on_windows_through_every_route()
+    {
+        if (!OperatingSystem.IsWindows()) return; // NTFS folds non-ASCII letters too; Linux paths are distinct files.
+        // A checkout whose in-process read declines for an unrelated reason (a gitlink), so git answers there.
+        var repo = Repository();
+        Seed(repo, ["ÄDir/É.txt", "a.txt"], ["Öut/x.txt"]);
+        var nested = Path.Combine(repo, "nested");
+        Directory.CreateDirectory(nested);
+        CheckpointFixtureProcess.Git(nested, "init", "-q", "-b", "main");
+        Seed(nested, ["inner.txt"], []);
+        CheckpointFixtureProcess.Git(nested, "add", "--", ".");
+        Commit(nested);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "ÄDir/É.txt", "a.txt", "nested");
+        var native = new CheckpointDelete(Native());
+        native.TrackedIndexAnswer(repo, [Path.Combine(repo, "a.txt")], null, out var declined).ShouldBeNull();
+        declined.ShouldBe("index-format", "the gitlink sends every question to git");
+        var plain = Repository();
+        Seed(plain, ["ÄDir/É.txt"], ["Öut/x.txt"]);
+        CheckpointFixtureProcess.Git(plain, "add", "--", "ÄDir/É.txt");
+
+        foreach (var root in new[] { repo, plain })
+        {
+            var deleteRoutes = new (string Name, CheckpointDelete Delete)[]
+                { ("native", native), ("forced-git", new CheckpointDelete(ForcedGit())) };
+            foreach (var variant in new[] { "ädir/é.txt", "ädir", "ÄDIR/é.TXT" })
+            {
+                var full = Canonical(root, variant);
+                File.Exists(full).ShouldBe(variant.Contains('.'), "NTFS opens " + variant + " as the tracked path");
+                // git alone, even with --icase-pathspecs, folds ASCII only: it lists nothing for these.
+                GitLists(root, full).ShouldBeFalse("git's icase query for " + variant);
+                foreach (var (name, delete) in deleteRoutes)
+                {
+                    delete.PreflightRoots(root, [full]).ShouldBe("tracked", name + " preflight " + variant + " at " + root);
+                    delete.ExistingPathRefusal(full).ShouldBe("tracked", name + " existing " + variant + " at " + root);
+                }
+            }
+            // An untracked non-ASCII path stays deletable on every route.
+            foreach (var (name, delete) in deleteRoutes)
+                delete.PreflightRoots(root, [Canonical(root, "öut")]).ShouldBeNull(name + " untracked at " + root);
+        }
+        await Task.CompletedTask;
+    }
+
+    [Test]
     public async Task paths_outside_or_spelled_differently_and_untrusted_compositions_decline()
     {
         var repo = Repository();
