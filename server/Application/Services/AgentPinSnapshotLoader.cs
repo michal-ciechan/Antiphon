@@ -1,8 +1,7 @@
 using System.Collections.Immutable;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -57,7 +56,7 @@ public sealed class AgentPinSnapshot
 /// pair an old revision with new text. Batch preview has the same query count as detail and performs
 /// no projection/host I/O. The existing store's content hash remains authoritative and is checked.
 /// </summary>
-public sealed class AgentPinSnapshotLoader(AppDbContext db)
+public sealed class AgentPinSnapshotLoader(IAgentPinSnapshotLoaderStore store)
 {
     public async Task<AgentPinSnapshot> LoadAsync(Guid agentId, CancellationToken ct) =>
         (await LoadManyAsync([agentId], ct)).GetValueOrDefault(agentId)
@@ -67,22 +66,13 @@ public sealed class AgentPinSnapshotLoader(AppDbContext db)
         IReadOnlyCollection<Guid> agentIds, CancellationToken ct)
     {
         if (agentIds.Count == 0) return ImmutableDictionary<Guid, AgentPinSnapshot>.Empty;
-        var rows = await (
-            from agent in db.Agents.AsNoTracking()
-            where agentIds.Contains(agent.Id) && !agent.IsPoolDelegate
-            join state in db.AgentPinnedInstructionStates.AsNoTracking() on agent.Id equals state.AgentId into states
-            from state in states.DefaultIfEmpty()
-            join pin in db.AgentPinnedInstructions.AsNoTracking().Where(p => p.RevokedAt == null)
-                on agent.Id equals pin.AgentId into pins
-            from pin in pins.DefaultIfEmpty()
-            select new { agent.Id, Revision = (int?)state.Revision, Hash = state.ContentHash, Pin = pin })
-            .ToListAsync(ct);
+        var rows = await store.ListSnapshotRowsAsync(agentIds, ct);
         var result = ImmutableDictionary.CreateBuilder<Guid, AgentPinSnapshot>();
         foreach (var group in rows.GroupBy(r => r.Id))
         {
             var first = group.First();
             var snapshot = AgentPinSnapshot.Create(group.Key, first.Revision ?? 0, first.Revision.HasValue,
-                group.Where(r => r.Pin is not null).Select(r => r.Pin));
+                group.Where(r => r.Pin is not null).Select(r => r.Pin!));
             if (snapshot.HasHistory && !string.Equals(snapshot.ContentHash, first.Hash, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Pin snapshot state does not match active content for agent {group.Key:N}.");
             result.Add(group.Key, snapshot);

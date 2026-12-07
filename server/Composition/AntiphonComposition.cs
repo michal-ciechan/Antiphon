@@ -949,6 +949,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AgentService>();
         builder.Services.AddScoped<IAgentPinnedInstructionReconciler, NoOpAgentPinnedInstructionReconciler>();
         builder.Services.AddScoped<IAgentPinnedInstructionStore, AgentPinnedInstructionStore>();
+        builder.Services.AddScoped<IAgentPinSnapshotLoaderStore, AgentPinSnapshotLoaderStore>();
         builder.Services.AddScoped<AgentPinnedInstructionService>();
         builder.Services.AddScoped<AgentControlService>();
         builder.Services.AddSingleton<CheckCompactionContinuationGate>();
