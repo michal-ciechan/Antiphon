@@ -530,8 +530,14 @@ namespace Antiphon.Nightly
                 Pair("ASPNETCORE_URLS", "http://127.0.0.1:" + Number(o.Port)),
                 Pair("ConnectionStrings__DefaultConnection", "Host=127.0.0.1;Port=" + Number(o.PostgresPort) + ";Database=antiphon;Username=antiphon;Password=antiphon_dev"),
                 // Isolation, as the test hosts do it (ProductionRunnerGuard): nothing here starts a process on a runner.
+                // GitHub #184: review-only mode skips the runner and broker hosted services; messaging builds no Kafka client.
+                Pair("ReviewOnly__Enabled", "true"),
+                Pair("AntiphonMessaging__Enabled", "false"),
                 Pair("SessionRunner__BaseUrl", "http://127.0.0.1:1"),
                 Pair("SessionRunner__Enabled", "false"),
+                Pair("Watchdog__Enabled", "false"),
+                Pair("HostStats__Enabled", "false"),
+                Pair("Supervision__Enabled", "false"),
                 Pair("Delegation__CheckInterpreterEnabled", "false"),
                 Pair("Delegation__DiagnoseEnabled", "false"),
                 Pair("Delegation__OutputDistillerEnabled", "false"),
@@ -544,7 +550,6 @@ namespace Antiphon.Nightly
                 Pair("RunnerWorktreeRetention__Enabled", "false"),
                 Pair("AgentTui__ImportProfilesOnStartup", "false"),
                 Pair("GitHub__Enabled", "false"),
-                Pair("AntiphonMessaging__BootstrapServers", "127.0.0.1:1"),
                 Pair("Git__WorkspacePath", work),
                 Pair("Git__WorktreeBasePath", files.Path.Combine(work, "worktrees")),
             };

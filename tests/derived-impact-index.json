@@ -16715,18 +16715,18 @@
     },
     {
       "path": "src/Antiphon.Messaging/ChannelReply.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "ChannelOutboundDispatchIntegrationTests",
         "ChannelReplyAttachmentReaderTests",
         "LibrarySufficiencyTests",
         "ChannelOutboundMaterializationTests",
         "OutboundConversionTaskTests",
+        "ReviewOnlyModeTests",
         "TaskPlatformDispatchTests",
-        "ChannelReplyLateConfirmDispatchTests",
-        "WireContractTests"
+        "ChannelReplyLateConfirmDispatchTests"
       ],
       "owedClasses": [
         "AlertRoutingUnitTests",
@@ -16752,6 +16752,7 @@
         "LibrarySufficiencyTests",
         "LiveStartupIntegrationTests",
         "OutboundConversionTaskTests",
+        "ReviewOnlyModeTests",
         "SessionRuntimeActionRecoveryTests",
         "SessionRuntimeActionRoutingTests",
         "TaskPlatformDispatchTests",
@@ -24677,6 +24678,12 @@
       "classes": [
         "ExpectationWatchdogStatusUnitTests",
         "Phase9ExpectationWatchdogStatusStoreTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/FailureStreak.cs",
+      "classes": [
+        "FailureStreakTests"
       ]
     },
     {
@@ -36856,6 +36863,12 @@
       ]
     },
     {
+      "path": "server/Composition/ReviewOnlyComposition.cs",
+      "classes": [
+        "ReviewOnlyModeTests"
+      ]
+    },
+    {
       "path": "server/Composition/SpecialistRequestPersistence.cs",
       "classes": [
         "AgentTaskCheckInterpreterTests",
@@ -44505,7 +44518,8 @@
     {
       "path": "src/Antiphon.Messaging.Client/KafkaAntiphonMessagingConsumer.cs",
       "classes": [
-        "KafkaInboundCommitTests"
+        "KafkaInboundCommitTests",
+        "ReviewOnlyModeTests"
       ]
     },
     {
@@ -44513,7 +44527,8 @@
       "classes": [
         "AlertRoutingTests",
         "ChannelOutboundComposedTransportTests",
-        "KafkaOutboundPayloadTests"
+        "KafkaOutboundPayloadTests",
+        "ReviewOnlyModeTests"
       ]
     },
     {

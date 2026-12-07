@@ -40,6 +40,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private readonly Antiphon.Server.Application.Services.RemoteSpillCourier? _spills;
     private readonly IRunnerEligibilityObserver? _observer;
     private readonly IAgentKindIntegrations _kindIntegrations;
+    private readonly bool _desktopRunnerOff;
+    private int _desktopRunnerOffLogged;
     public DateTimeOffset CodexCliEvidenceNow => _clock.GetUtcNow();
 
     public PhoneHomeRunnerDirectory(
@@ -52,8 +54,11 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         ILogger<PhoneHomeRunnerDirectory>? inventoryLogger = null,
         IRunnerEligibilityObserver? observer = null,
         DesktopRunnerHostPollClient? desktopHostPoll = null,
-        IAgentKindIntegrations? kindIntegrations = null)
+        IAgentKindIntegrations? kindIntegrations = null,
+        // GitHub #184: a review-only host has no session runner; the desktop row is absent and never probed.
+        bool desktopRunnerOff = false)
     {
+        _desktopRunnerOff = desktopRunnerOff;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _observer = observer;
         _spills = spills;
@@ -929,6 +934,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     {
         if (string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId))
         {
+            if (_desktopRunnerOff)
+                return DesktopRunnerOff();
             RunnerCapabilitiesProbe probe;
             try
             {
@@ -965,7 +972,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
 
     public async Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct)
     {
-        if (_desktopHostPoll is null || !(string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId)))
+        if (_desktopRunnerOff || _desktopHostPoll is null
+            || !(string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId)))
             return await DescribeAsync(runnerId, ct);
         if (_desktopCapabilityBackoff.IsWaiting)
         {
@@ -1001,6 +1009,14 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             : new RunnerCapabilitiesProbe(null, reply.Status.ToString(), reply.Status != RunnerHostPollStatus.TimedOut);
         var (caps, at) = FoldDesktopProbe(probe, logProbe: false);
         return DesktopDescriptor(caps, at);
+    }
+
+    /// <summary>GitHub #184: the desktop row with no session runner: absent, with one log line for the process.</summary>
+    private RunnerDescriptor DesktopRunnerOff()
+    {
+        if (Interlocked.Exchange(ref _desktopRunnerOffLogged, 1) == 0)
+            _logger.LogInformation("Desktop runner capabilities probe off: no session runner (ReviewOnly:Enabled)");
+        return DesktopDescriptor(null, null);
     }
 
     private static RunnerDescriptor DesktopDescriptor(RunnerCapabilitiesDto? caps, DateTimeOffset? observedAt)

@@ -541,6 +541,8 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<OrchestratorInstructionsHostedService>();
         builder.Services.AddSingleton<IRepositoryFenceObserver>(sp => sp.GetRequiredService<AlarmWakeQueue>());
         builder.Services.AddSingleton<IRunnerAlarmExclusion, RunnerStateAlarmExclusion>();
+        // GitHub #184: a review-only host has no session runner, so the desktop row is never probed.
+        var desktopRunnerOff = ReviewOnlyComposition.IsReviewOnly(builder.Configuration);
         builder.Services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
             sp.GetRequiredService<SessionRunnerHttpClient>(),
             sp.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>(),
@@ -550,7 +552,8 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ILogger<PhoneHomeRunnerDirectory>>(),
             sp.GetService<IRunnerEligibilityObserver>(),
             sp.GetRequiredService<DesktopRunnerHostPollClient>(),
-            sp.GetRequiredService<IAgentKindIntegrations>()));
+            sp.GetRequiredService<IAgentKindIntegrations>(),
+            desktopRunnerOff: desktopRunnerOff));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
@@ -1247,6 +1250,8 @@ internal static class AntiphonComposition
         // Channel bridge: external chats (Telegram via the messaging gateway; more providers later) mapped
         // to agents. The Kafka client + reply dispatcher are always registered (construction is lazy and
         // connection-free); the consuming hosted service only runs when ChannelBridge:Enabled is true.
+        // GitHub #184: AntiphonMessaging:Enabled false (the review-only default) builds no Kafka client, and
+        // ReviewOnlyComposition removes the outbound and bridge hosted services.
         builder.Services.AddSingleton<IValidateOptions<ChannelBridgeSettings>, ChannelBridgeSettingsValidator>();
         builder.Services.AddOptions<ChannelBridgeSettings>()
             .Bind(builder.Configuration.GetSection(ChannelBridgeSettings.SectionName))

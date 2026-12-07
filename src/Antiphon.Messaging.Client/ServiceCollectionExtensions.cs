@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Messaging.Client;
 
@@ -19,10 +21,26 @@ public static class ServiceCollectionExtensions
         return services.AddAntiphonMessagingCore();
     }
 
+    /// <summary>
+    /// The producer and consumer are chosen when first resolved: with <see cref="AntiphonMessagingOptions.Enabled"/> false
+    /// (GitHub #184) neither builds a Kafka client.
+    /// </summary>
     private static IServiceCollection AddAntiphonMessagingCore(this IServiceCollection services)
     {
-        services.AddSingleton<IAntiphonMessagingProducer, KafkaAntiphonMessagingProducer>();
-        services.AddSingleton<IAntiphonMessagingConsumer, KafkaAntiphonMessagingConsumer>();
+        services.AddSingleton<IAntiphonMessagingProducer>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AntiphonMessagingOptions>>();
+            return options.Value.Enabled
+                ? new KafkaAntiphonMessagingProducer(options)
+                : new DisabledAntiphonMessagingProducer();
+        });
+        services.AddSingleton<IAntiphonMessagingConsumer>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AntiphonMessagingOptions>>();
+            return options.Value.Enabled
+                ? new KafkaAntiphonMessagingConsumer(options, sp.GetRequiredService<ILogger<KafkaAntiphonMessagingConsumer>>())
+                : new DisabledAntiphonMessagingConsumer();
+        });
         return services;
     }
 }
