@@ -1522,6 +1522,11 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewFinalPromptService>();
         builder.Services.AddScoped<ReviewPromptChangeService>();
         builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
+        // GitHub #191: the learn workflow: learn signals to check and prompt change proposals on the narrowest layer, one pull request per
+        // layer; scheduled every Review:Learn:IntervalMinutes (0, the default: only on request).
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnService>();
+        builder.Services.AddScoped<IReviewLearnAgent, Antiphon.Server.Application.Review.Learn.CompletionReviewLearnAgent>();
+        builder.Services.AddHostedService<Antiphon.Server.Application.Review.Learn.ReviewLearnScheduler>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
         // there is nothing to select) and the agent that re-merges a layer when its upstream moves.

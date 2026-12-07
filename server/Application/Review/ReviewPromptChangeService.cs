@@ -293,19 +293,7 @@ public sealed class ReviewPromptChangeService(
         if (!allowed.Allowed)
             throw new ForbiddenException($"Opening this change needs {allowed.Why}.", "review_prompt_change_forbidden");
 
-        CodeHostBinding binding;
-        try
-        {
-            binding = router.Resolve(record.Host, record.LayerRepo, null, null, null);
-        }
-        catch (CodeHostException ex)
-        {
-            throw new BadRequestException($"No code host serves {record.LayerRepo}: {ex.Message}", "review_prompt_change_no_host");
-        }
-
-        if (!binding.Host.Capabilities.CanOpenPullRequests)
-            throw new BadRequestException($"The code host of {record.LayerRepo} cannot open pull requests.", "review_prompt_change_no_host");
-
+        var binding = PullRequestHost(router, record.Host, record.LayerRepo);
         var suite = string.IsNullOrWhiteSpace(request.EvalSuite) ? null : request.EvalSuite.Trim();
         var branch = $"antiphon/prompt-change-{record.Id.ToString("N")[..12]}";
         var variant = suite is not null && record.LayerKind is ReviewLayerKinds.Team or ReviewLayerKinds.Org ? $"prompt-change-{record.Id.ToString("N")[..8]}" : null;
@@ -358,6 +346,27 @@ public sealed class ReviewPromptChangeService(
 
         await db.SaveChangesAsync(ct);
         return ReviewPromptChangeDto.From(record);
+    }
+
+    /// <summary>
+    /// The code host that opens a pull request on <paramref name="repo"/> (the repo that owns a layer): 400 <c>review_prompt_change_no_host</c>
+    /// when none serves it or it cannot open pull requests. GitHub #191: the learn workflow opens its per-layer pull requests the same way.
+    /// </summary>
+    internal static CodeHostBinding PullRequestHost(CodeHostRouter router, ReviewHost host, string repo)
+    {
+        CodeHostBinding binding;
+        try
+        {
+            binding = router.Resolve(host, repo, null, null, null);
+        }
+        catch (CodeHostException ex)
+        {
+            throw new BadRequestException($"No code host serves {repo}: {ex.Message}", "review_prompt_change_no_host");
+        }
+
+        if (!binding.Host.Capabilities.CanOpenPullRequests)
+            throw new BadRequestException($"The code host of {repo} cannot open pull requests.", "review_prompt_change_no_host");
+        return binding;
     }
 
     /// <summary>The preview the change is made against: a run's repo, PR, base, team and groups, else the request's preview.</summary>

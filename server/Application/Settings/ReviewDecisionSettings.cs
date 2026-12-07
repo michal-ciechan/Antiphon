@@ -560,6 +560,9 @@ public sealed class ReviewSettings
     /// </summary>
     public ReviewLayerSettings Layers { get; set; } = new();
 
+    /// <summary>GitHub #191: the learn workflow (learn signals to check and prompt change proposals); runs only on request by default.</summary>
+    public ReviewLearnSettings Learn { get; set; } = new();
+
     /// <summary>
     /// GitHub #154: the trust context (threat model) every reviewer applies, for instance "a private network with known
     /// users, so treat read-side isolation findings as notes". It joins the reviewer instructions as their "Trust context"

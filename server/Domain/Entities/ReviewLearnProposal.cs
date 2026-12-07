@@ -1,0 +1,114 @@
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Domain.Entities;
+
+/// <summary>
+/// GitHub #191: one learn proposal: the smallest check or prompt change a strong model proposed from a group of learn signals
+/// (<see cref="ReviewLearnSignal"/>, #190), written as a file on the narrowest configuration layer that covers the signals' scope (an
+/// anchored prompt patch, #176; a <c>checks.patch.yaml</c> change, #174; or a new candidate check), with its provenance.
+/// <see cref="Status"/>:
+/// <list type="bullet">
+/// <item><c>proposed</c>: written and checked against the layers as if merged; not in a pull request yet.</item>
+/// <item><c>awaiting-eval</c>: in an open pull request (one per layer), waiting for the A/B eval gate (#192) to fill <see cref="EvalResult"/>.</item>
+/// <item><c>refused</c>: it would weaken a locked check, a <c>requiresHuman</c> check or a locked node (#179), or a guard refused the patch; the
+/// signal went to a <c>LearnProposal</c> gate (<see cref="GateId"/>) instead.</item>
+/// <item><c>failed</c>: no usable change (the model had none, the patch does not apply, the layer is not configured).</item>
+/// <item><c>promoted</c>: the same normalised change was seen in enough repos (teams) and went into a team (org) proposal (<see cref="PromotedToId"/>).</item>
+/// </list>
+/// </summary>
+public sealed class ReviewLearnProposal
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The learn pass that made it (one per scheduled or on-demand run of the learn workflow).</summary>
+    public Guid LearnRunId { get; set; }
+
+    /// <summary><c>scheduled</c> or <c>on-demand</c>.</summary>
+    public string Trigger { get; set; } = "";
+
+    public string Status { get; set; } = "";
+
+    /// <summary><c>do-not-flag</c>, <c>example</c>, <c>context-note</c>, <c>severity</c> or <c>new-check</c>.</summary>
+    public string Kind { get; set; } = "";
+
+    public ReviewHost Host { get; set; }
+
+    /// <summary>The repo the signals came from (for a promoted proposal, the first of <see cref="Repos"/>).</summary>
+    public string Repo { get; set; } = "";
+
+    /// <summary>Every repo whose signals the proposal covers.</summary>
+    public List<string> Repos { get; set; } = [];
+
+    /// <summary>The run whose configuration the proposal was checked against (the newest run of its signals); its gate holds a refusal.</summary>
+    public Guid? RunId { get; set; }
+
+    /// <summary>The repo's layer team, as that run resolved it; null when the repo has none.</summary>
+    public string? Team { get; set; }
+
+    public string? CheckId { get; set; }
+
+    /// <summary>The path glob of a path-scoped signal group.</summary>
+    public string? PathGlob { get; set; }
+
+    /// <summary><c>repo</c>, <c>team</c> or <c>org</c> (the instance overlay).</summary>
+    public string LayerKind { get; set; } = "";
+
+    /// <summary>The layer's bundle label (<c>team acme/payments@sha12</c>, <c>repo@sha12</c>).</summary>
+    public string? Layer { get; set; }
+
+    /// <summary>The repo that holds the layer, where the pull request is opened.</summary>
+    public string? LayerRepo { get; set; }
+
+    /// <summary>The file written, from the root of <see cref="LayerRepo"/>.</summary>
+    public string? FilePath { get; set; }
+
+    /// <summary>What it changes: <c>check:&lt;id&gt;</c>, <c>reviewer-brief</c>, <c>checks.patch.yaml</c> or the new check's id.</summary>
+    public string? Target { get; set; }
+
+    public string? Anchor { get; set; }
+
+    /// <summary>The normalised change: the same key in several repos (teams) is what promotion counts.</summary>
+    public string NormalizedKey { get; set; } = "";
+
+    public string? Summary { get; set; }
+    public string? Why { get; set; }
+
+    /// <summary>The text added (or the new severity).</summary>
+    public string? Change { get; set; }
+
+    /// <summary>The file as written (with its provenance).</summary>
+    public string? PatchText { get; set; }
+
+    public string? Guard { get; set; }
+    public Guid? GateId { get; set; }
+    public string? Problem { get; set; }
+
+    public List<Guid> SignalIds { get; set; } = [];
+
+    /// <summary>The evidence threads (the signals' code-host thread links).</summary>
+    public List<string> SourceThreads { get; set; } = [];
+
+    /// <summary>GitHub #177: the provenance written on the patch: source threads, classifier answers, model and prompt version, eval result.</summary>
+    public string? ProvenanceJson { get; set; }
+
+    public string? Chain { get; set; }
+    public string? Model { get; set; }
+    public string? PromptVersion { get; set; }
+    public decimal CostUsd { get; set; }
+
+    /// <summary>GitHub #192: the A/B eval gate's result; null while <c>awaiting-eval</c>.</summary>
+    public string? EvalResult { get; set; }
+
+    public List<Guid> PromotedFrom { get; set; } = [];
+    public Guid? PromotedToId { get; set; }
+
+    public int? PullRequestNumber { get; set; }
+    public string? PullRequestUrl { get; set; }
+    public string? Branch { get; set; }
+
+    /// <summary>Who started the learn pass (the viewer, or the instance's identity for a scheduled one).</summary>
+    public string RequestedBy { get; set; } = "";
+
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}

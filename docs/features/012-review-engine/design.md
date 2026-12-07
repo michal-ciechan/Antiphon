@@ -1826,6 +1826,30 @@ Each proposal links to its evidence threads. A promoted rule that repos keep ove
 for demotion. Low-volume repos borrow team-level statistics until they have enough data of their
 own. The minimum evidence for a context note, which was part of OQ-6, is now OQ-15.
 
+**Learn proposals (GitHub #191, first cut built).** The learn workflow (`ReviewLearnService`) runs every
+`Review:Learn:IntervalMinutes` (0, the default: only on request, `POST /api/review-learn/runs` for a finding, a repo or every repo)
+with `Review:Layers` configured. It reads the learn signals no proposal has taken yet (a person's correction replaces the
+classifier's reading), keeps dismissals (false positive, by design, wrong direction) and standing instructions beyond the PR, and
+groups them by check, path and repo: a standing instruction is enough on its own, dismissals need `Review:Learn:MinDismissals` (2).
+Per group the learn agent (`IReviewLearnAgent`, the completion chain `Review:Learn:Chain`, by default `completions-deep`) is given
+the signals, the findings and replies, and the check's text with its anchors, and answers the smallest change: a `do-not-flag` line
+or an `example` on the check that posted the findings, a `context-note` (in the check; in the reviewer brief's `how-to-review`
+without one), a `severity`, or a `new-check`. The change is written on the narrowest layer that covers the scope (the repo's
+`.antiphon/review`; the team bundle for a team-scoped instruction): an anchored patch `prompts/learn-<id8>.patch.md` (#176)
+appending to the anchor, a `checks.patch.yaml` change that keeps the file (#174), or `checks/learn/<id>.md` with status `shadow`,
+never a copied file. Provenance (#177) is written on the file (the patch front matter's `provenance:` key, which the patch parser
+accepts; a comment on `checks.patch.yaml`; the check's `provenance:`) and stored on the proposal: source threads, the
+classifier's answers, the model, chain and prompt version (`learn-v1-<hash>` of the agent's prompt), and the eval result. Each
+change is checked against the layers as if merged (#178's preview with the file added to its bundle), so a guard decides (#179); on
+top, a learn proposal never weakens a locked check (`lockChecks`, any layer) or a `requiresHuman` check: any text change or a lower
+severity there is `refused`, naming the guard, and routed to a `LearnProposal` gate on the signals' run (the gate only queues it for a
+person; deciding it is not built yet). Learn proposals never write workflow overlays, so a locked node is never touched. Promotion
+by repetition: the same normalised change (kind, check, the agent's `normalized` statement) proposed in `PromoteRepos` (2) repos of a
+team is proposed again on the team layer, in `PromoteTeams` (2) teams on the org layer (the instance overlay), with the repos'
+proposals marked `promoted`. The new proposals are opened as one pull request per layer, through the code host as change by prompt
+(#181) opens its own, with the files, the evidence thread links, the classifier's answers and an A/B result section; their status
+is then `awaiting-eval`, the seam for the eval gate (#192), which fills `evalResult` and the PR's A/B section.
+
 **The same data also:**
 - calibrates fallback confidence (7.5)
 - scores each related-file source by hit rate (cited in a finding / opened by a reviewer / never

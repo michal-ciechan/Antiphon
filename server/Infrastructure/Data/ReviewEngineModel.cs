@@ -55,9 +55,49 @@ public partial class AppDbContext
     /// <summary>GitHub #181: prompt change requests, their proposals and pull requests.</summary>
     public DbSet<ReviewPromptChangeRequest> ReviewPromptChangeRequests => Set<ReviewPromptChangeRequest>();
 
+    /// <summary>GitHub #191: learn proposals: check and prompt changes made from learn signals, by layer, with provenance and pull requests.</summary>
+    public DbSet<ReviewLearnProposal> ReviewLearnProposals => Set<ReviewLearnProposal>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
+        model.Entity<ReviewLearnProposal>(e =>
+        {
+            e.ToTable("ReviewLearnProposals");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Trigger).HasMaxLength(16);
+            e.Property(p => p.Status).HasMaxLength(16);
+            e.Property(p => p.Kind).HasMaxLength(32);
+            e.Property(p => p.Host).HasConversion<string>().HasMaxLength(16);
+            e.Property(p => p.Repo).HasMaxLength(256);
+            e.Property(p => p.Team).HasMaxLength(200);
+            e.Property(p => p.CheckId).HasMaxLength(100);
+            e.Property(p => p.PathGlob).HasMaxLength(1000);
+            e.Property(p => p.LayerKind).HasMaxLength(16);
+            e.Property(p => p.Layer).HasMaxLength(300);
+            e.Property(p => p.LayerRepo).HasMaxLength(256);
+            e.Property(p => p.FilePath).HasMaxLength(500);
+            e.Property(p => p.Target).HasMaxLength(200);
+            e.Property(p => p.Anchor).HasMaxLength(64);
+            e.Property(p => p.NormalizedKey).HasMaxLength(500);
+            e.Property(p => p.Summary).HasMaxLength(1000);
+            e.Property(p => p.Why).HasMaxLength(4000);
+            e.Property(p => p.Change).HasMaxLength(4000);
+            e.Property(p => p.Guard).HasMaxLength(500);
+            e.Property(p => p.Problem).HasMaxLength(2000);
+            e.Property(p => p.ProvenanceJson).HasColumnType("jsonb");
+            e.Property(p => p.Chain).HasMaxLength(100);
+            e.Property(p => p.Model).HasMaxLength(200);
+            e.Property(p => p.PromptVersion).HasMaxLength(64);
+            e.Property(p => p.CostUsd).HasPrecision(18, 6);
+            e.Property(p => p.EvalResult).HasMaxLength(4000);
+            e.Property(p => p.PullRequestUrl).HasMaxLength(500);
+            e.Property(p => p.Branch).HasMaxLength(200);
+            e.Property(p => p.RequestedBy).HasMaxLength(200);
+            e.HasIndex(p => new { p.Repo, p.CreatedAt });
+            e.HasIndex(p => new { p.NormalizedKey, p.LayerKind });
+            e.HasIndex(p => p.LearnRunId);
+        });
         model.Entity<ReviewEvalVariant>(e =>
         {
             e.ToTable("ReviewEvalVariants");

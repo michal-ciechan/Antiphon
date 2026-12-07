@@ -1,5 +1,6 @@
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Learn;
 
 namespace Antiphon.Server.Api.Endpoints;
 
@@ -80,5 +81,15 @@ public static class ReviewPolicyEndpoints
 
         changes.MapPost("/{id:guid}/confirm", async (Guid id, ReviewPromptChangeConfirmRequest? request, ReviewPromptChangeService service,
             CancellationToken ct) => Results.Ok(await service.ConfirmAsync(id, request ?? new ReviewPromptChangeConfirmRequest(), ct)));
+
+        // GitHub #191: the learn workflow on request (a finding's, a repo's or every repo's new learn signals become check and prompt change
+        // proposals on the narrowest layer, opened as one pull request per layer), and the proposals it made.
+        var learn = app.MapGroup("/api/review-learn").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        learn.MapPost("/runs", async (ReviewLearnRunRequest? request, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.RunAsync(request ?? new ReviewLearnRunRequest(), ct)));
+
+        learn.MapGet("/proposals", async (string? repo, string? status, Guid? learnRunId, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.ListAsync(repo, status, learnRunId, ct)));
     }
 }

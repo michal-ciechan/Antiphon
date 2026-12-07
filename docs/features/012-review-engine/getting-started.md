@@ -2686,6 +2686,30 @@ diff in its body, and for a team or org change optionally an eval variant (#165)
 started on a suite. Requests, proposals and pull requests are recorded and listed on the prompts view. Change requests write layer
 patches, which a run reads only with `Review:Layers` configured (`RepoBundle: true` is enough for the repo layer).
 
+#### Learn proposals (GitHub #191)
+
+What people say on Antiphon's findings (the learn signals of #190) becomes proposed check and prompt changes. A learn pass runs
+on request (`POST /api/review-learn/runs` with a `findingId`, a `repo`, or neither as a review policy administrator) and, with
+`Review:Learn:IntervalMinutes` set, on a schedule. It groups the new signals by check, path and repo (a standing instruction on
+its own, or `Review:Learn:MinDismissals` false positives), asks the learn agent (`Review:Learn:Chain`, by default
+`completions-deep`) for the smallest change, and writes it on the narrowest layer: `prompts/learn-<id>.patch.md` in the repo's
+`.antiphon/review` (or the team bundle for a team-scoped instruction) appending a do-not-flag line, an example or a context note to
+the check, a `checks.patch.yaml` severity, or a new `shadow` check. Each file carries its provenance (threads, classifier answers,
+model, prompt version). A change that would weaken a locked or `requiresHuman` check is refused and queued as a **Learn proposal**
+gate on the run. The same change in two repos of a team (two teams) is proposed again on the team (org) layer. New proposals are
+opened as one pull request per layer and wait there for the eval gate (#192, `awaiting-eval`); `GET /api/review-learn/proposals`
+lists them. Like change requests, learn proposals need `Review:Layers` configured.
+
+| Setting (`Review:Learn:`) | Default | Meaning |
+|---|---|---|
+| `IntervalMinutes` | `0` | How often the scheduled pass runs; 0 only on request |
+| `Chain` | `completions-deep` | The completion chain the learn agent uses |
+| `LookbackDays` | `90` | Signals older than this are not read |
+| `MinDismissals` | `2` | Dismissals on one check, path and repo before a change is proposed |
+| `PromoteRepos` / `PromoteTeams` | `2` / `2` | Repos of a team (teams) with the same change before it is proposed one layer up |
+| `MaxGroups` | `20` | Signal groups sent to the model per pass |
+| `OpenPullRequests` | `true` | Open one pull request per layer for the new proposals |
+
 #### Guards for every kind and layer (GitHub #179)
 
 A layer holds the layers below it to a floor with `guards:` in its `layer.yaml` (the instance with `Review:Layers:Guards`,
