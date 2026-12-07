@@ -1525,6 +1525,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
         builder.Services.AddScoped<ReviewEvalService>();
+        builder.Services.AddScoped<IReviewEvalScoreStore, ReviewEvalScoreStore>();
         // GitHub #165: named eval variants, eval case runs by their labels, and imported runs. A host without a database resolves no store.
         builder.Services.AddScoped<IReviewEvalStore>(sp =>
             sp.GetService<AppDbContext>() is { } evalDb ? new ReviewEvalStore(evalDb) : null!);

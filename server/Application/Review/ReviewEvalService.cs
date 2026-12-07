@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -44,7 +42,7 @@ public sealed record ReviewEvalImported(string Suite, string Case, int MustFind,
 /// and runs made elsewhere are imported into evals of their own.
 /// </summary>
 public sealed class ReviewEvalService(
-    AppDbContext db,
+    IReviewEvalScoreStore scoring,
     ReviewService reviews,
     ReviewWorkflowService workflows,
     ReviewViewer viewer,
@@ -534,11 +532,9 @@ public sealed class ReviewEvalService(
         var name = (request.Case ?? "").Trim();
         if (!ReviewEvals.IsSlug(suite) || !ReviewEvals.IsSlug(name) || suite.Length + 1 + name.Length > ReviewEvals.MaxSuiteCaseLength)
             throw new ValidationException("case", $"Suite and case need short slug names (suite/case at most {ReviewEvals.MaxSuiteCaseLength} characters).");
-        var run = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).SingleOrDefaultAsync(r => r.Id == request.RunId, ct)
+        var run = await scoring.ImportRunAsync(new ReviewEvalRunRequest(request.RunId), ct)
             ?? throw new NotFoundException("Review run", request.RunId);
-        var findings = await db.ReviewFindings.AsNoTracking().Where(f => f.RunId == run.Id)
-            .Select(f => new { f.FilePath, f.LineStart, f.Severity, f.Status, f.Flags })
-            .ToListAsync(ct);
+        var findings = await scoring.ImportFindingsAsync(run, ct);
         var c = ReviewEvals.FromRun(run.Subject.Host, run.Subject.Repo, run.Subject.PrNumber, run.Subject.BaseSha, run.Subject.HeadSha,
             findings.Select(f => (f.FilePath, f.LineStart, f.Severity, f.Status, f.Flags.Contains(ReviewThreadSync.ExternalFlag))).ToList());
         if (c.Expect.MustFind.Count + c.Expect.MustNotPost.Count == 0)
@@ -575,8 +571,7 @@ public sealed class ReviewEvalService(
         var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
         var entries = new List<ReviewEvalArtifactCase>();
         var ids = cases.Values.ToList();
-        var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Nodes)
-            .AsSplitQuery().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var runs = await scoring.ArtifactRunsAsync(ids, ct);
         foreach (var (name, runId) in cases.OrderBy(i => i.Key, StringComparer.Ordinal))
         {
             if (runs.GetValueOrDefault(runId) is { } run && ReviewEvalArtifactReplay.Location(run) is { } location
@@ -638,8 +633,8 @@ public sealed class ReviewEvalService(
         // GitHub #136: each side's cache misses by reason, read from what each miss kept when its step ran.
         return new ReviewEvalTraceDiff(evalId, baselineEvalId, suite, cases)
         {
-            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(new ReviewModelCacheReadStore(db), tagged.Select(t => t.RunId).ToList(), ct),
-            BaselineCacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(new ReviewModelCacheReadStore(db), baselineTagged.Select(t => t.RunId).ToList(), ct),
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(scoring.CacheReads, tagged.Select(t => t.RunId).ToList(), ct),
+            BaselineCacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(scoring.CacheReads, baselineTagged.Select(t => t.RunId).ToList(), ct),
         };
     }
 
@@ -670,10 +665,7 @@ public sealed class ReviewEvalService(
         }
 
         var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
-        var iterations = await db.ReviewIterations.AsNoTracking()
-            .Where(i => i.Iteration == 1 && i.Trigger.StartsWith(prefix))
-            .Select(i => new { i.RunId, i.Trigger })
-            .ToListAsync(ct);
+        var iterations = await scoring.FirstIterationsAsync(prefix, ct);
         if (iterations.Count == 0)
             throw new NotFoundException("Review eval", evalId, $"No runs belong to eval {evalId}.");
 
@@ -687,8 +679,7 @@ public sealed class ReviewEvalService(
         if (score.Cases.Count == 0 || score.Cases.Any(item => !item.Passed || item.RunId is null))
             return false;
         var runIds = score.Cases.Select(item => item.RunId!.Value).ToArray();
-        var runs = await db.ReviewRuns.AsNoTracking().Where(run => run.DryRun && runIds.Contains(run.Id))
-            .Select(run => new { run.Id, run.TemplateSnapshotJson }).ToListAsync(ct);
+        var runs = await scoring.TemplateRunsAsync(runIds, ct);
         if (runs.Count != runIds.Length || runs.Any(run => run.TemplateSnapshotJson is not { } json
             || System.Text.Json.JsonSerializer.Deserialize<ReviewTemplateSnapshot>(json, ReviewWalk.Json)
                 ?.Templates.GetValueOrDefault(name) is not { Source: "eval", Text: { } text }
@@ -696,9 +687,7 @@ public sealed class ReviewEvalService(
             return false;
 
         var marker = $"Review {name} template (eval, SHA-256 {hash}),";
-        var nodes = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(node => runIds.Contains(node.RunId) && node.Status == ReviewNodeStatus.Succeeded && node.Warnings != null)
-            .Select(node => new { node.RunId, node.Warnings }).ToListAsync(ct);
+        var nodes = await scoring.SucceededWarningsAsync(runIds, ct);
         return nodes.Any(node => node.Warnings!.Any(warning => warning.StartsWith(marker, StringComparison.Ordinal)));
     }
 
@@ -726,7 +715,7 @@ public sealed class ReviewEvalService(
         var grouped = scores.Where(s => s.Groups is not null).ToList();
         return ReviewEvals.Summarise(evalId, suite, scores) with
         {
-            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(new ReviewModelCacheReadStore(db), tagged.Select(t => t.RunId).ToList(), ct),
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(scoring.CacheReads, tagged.Select(t => t.RunId).ToList(), ct),
             ReviewersPerCase = grouped.Count == 0 ? null : grouped.Average(s => s.Groups!.Count),
         };
     }
@@ -735,11 +724,9 @@ public sealed class ReviewEvalService(
     private async Task<Dictionary<Guid, ReviewEvalCaseScore>> ScoreRunsAsync(IReadOnlyList<(Guid RunId, ReviewEvalCase Case)> pairs, CancellationToken ct)
     {
         var runIds = pairs.Select(p => p.RunId).Distinct().ToList();
-        var runs = await db.ReviewRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
-        var findings = (await db.ReviewFindings.AsNoTracking().Where(f => runIds.Contains(f.RunId)).ToListAsync(ct)).ToLookup(f => f.RunId);
-        var decisions = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.Decision && n.OutputJson != null && n.Status == ReviewNodeStatus.Succeeded)
-            .ToListAsync(ct);
+        var runs = await scoring.RunsAsync(runIds, ct);
+        var findings = (await scoring.FindingsAsync(runIds, ct)).ToLookup(f => f.RunId);
+        var decisions = await scoring.DecisionsAsync(runIds, ct);
         var selects = decisions
             .Where(n => n.NodeId == "select")
             .GroupBy(n => n.RunId)
@@ -752,16 +739,10 @@ public sealed class ReviewEvalService(
                 .SelectMany(n => ReviewCategoriseSampling.Flips(n.NodeId, NodeDecisionFields.Read(n)?.Answers)).ToList());
 
         // GitHub #118: what each run's cache hits saved (the spent cost is the run's own CostUsd).
-        var saved = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => runIds.Contains(n.RunId) && n.CacheSavedUsd != 0)
-            .GroupBy(n => n.RunId)
-            .Select(g => new { RunId = g.Key, Saved = g.Sum(n => n.CacheSavedUsd) })
-            .ToDictionaryAsync(g => g.RunId, g => g.Saved, ct);
+        var saved = await scoring.SavedAsync(runIds, ct);
 
         // GitHub #153: each run's reviewer groups as its latest fan-out recorded them.
-        var fanOutRows = (await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.FanOut && n.ItemKey == null && n.OutputJson != null)
-                .ToListAsync(ct))
+        var fanOutRows = (await scoring.FanOutsAsync(runIds, ct))
             .GroupBy(n => n.RunId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First());
         var fanOuts = fanOutRows.ToDictionary(r => r.Key, r => ReviewWalk.Output<FanOutOutput>(r.Value)?.Groups);
@@ -770,11 +751,7 @@ public sealed class ReviewEvalService(
             .ToDictionary(r => r.Key, r => (double?)Math.Round((r.Value.CompletedAt!.Value - r.Value.StartedAt!.Value).TotalSeconds, 1));
 
         // GitHub #164: terminal reviewer caps and chain wall-time stops recorded by successful fallbacks.
-        var capped = (await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => runIds.Contains(n.RunId) && (n.Outcome == ReviewNodeExecution.CappedOutcome
-                    || n.Kind == ReviewNodeKind.Agent && n.Status == ReviewNodeStatus.Succeeded && n.ItemKey != null
-                    && n.OutputJson != null && EF.Functions.JsonContains(n.OutputJson, """{"model":{"kind":"chain"}}""")))
-                .ToListAsync(ct))
+        var capped = (await scoring.CappedAsync(runIds, ct))
             .Select(n => (Node: n, Description: CappedDescription(n)))
             .Where(n => n.Description is not null)
             .GroupBy(n => n.Node.RunId)
@@ -799,10 +776,7 @@ public sealed class ReviewEvalService(
                 var packIds = workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToList();
                 var verifyIds = workflow.Nodes.Where(n => c.Expect.Verify.Count > 0 && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
                 var evidenceIds = packIds.Concat(verifyIds).Distinct().ToList();
-                var rows = await db.ReviewNodeExecutions.AsNoTracking()
-                    .Where(n => n.RunId == runId && evidenceIds.Contains(n.NodeId) && n.ItemKey == null
-                        && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
-                    .ToListAsync(ct);
+                var rows = await scoring.EvidenceAsync(runId, evidenceIds, ct);
                 state = state with
                 {
                     VerifyDecisions = ReviewEvalArtifactReplay.Decisions(rows.Where(n => verifyIds.Contains(n.NodeId))),
@@ -851,20 +825,9 @@ public sealed class ReviewEvalService(
     /// </summary>
     private async Task<Dictionary<Guid, ReviewEvalContextUse>> ContextUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
     {
-        var reads = (await new ReviewContextReadStore(db).ForRunsAsync(runIds, ct)).ToLookup(r => r.RunId);
-        var packs = await db.ReviewContextPacks.AsNoTracking().Where(p => runIds.Contains(p.RunId))
-            .GroupBy(p => p.RunId).Select(g => new { RunId = g.Key, Tokens = g.Sum(p => (long)p.TokenEstimate) })
-            .ToDictionaryAsync(g => g.RunId, g => g.Tokens, ct);
-        var nodes = await db.ReviewNodeExecutions.AsNoTracking().Where(n => runIds.Contains(n.RunId))
-            .GroupBy(n => n.RunId)
-            .Select(g => new
-            {
-                RunId = g.Key,
-                CacheRead = g.Sum(n => n.PromptCacheReadTokens ?? 0),
-                CacheWrite = g.Sum(n => n.PromptCacheWriteTokens ?? 0),
-                Total = g.Sum(n => n.InputTokens + n.OutputTokens),
-            })
-            .ToDictionaryAsync(g => g.RunId, ct);
+        var reads = (await scoring.ContextReads.ForRunsAsync(runIds, ct)).ToLookup(r => r.RunId);
+        var packs = await scoring.PackTokensAsync(runIds, ct);
+        var nodes = await scoring.NodeTokensAsync(runIds, ct);
         return runIds.Distinct().ToDictionary(id => id, id => nodes.TryGetValue(id, out var n)
             ? ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), n.CacheRead, n.CacheWrite, n.Total)
             : ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), 0, 0, 0));
