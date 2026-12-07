@@ -139,14 +139,24 @@ The whole-history checks cover ordinary schema-only additions. Retire the migrat
 
 ## Transcript effective-time index
 
-**Prebuild is required before starting the candidate server in production.** The
-startup migration `20261207030000_AddTranscriptEffectiveTimeIndex` adopts a
-matching valid index and records EF history in one transaction. Without a
-prebuild, it creates the index transactionally only on a table with at most
-100,000 rows. Above that bound or with an unusable or mismatched index, startup
-reports the finding and the migration rolls back. A busy small table has a
-2-second lock wait. The session setting `antiphon.transcript_index_inline_rows`
-can lower the bound to require a prebuild on smaller tables.
+**Verify a usable index before starting the candidate server in production.**
+Migration `20261207030000_AddTranscriptEffectiveTimeIndex` adopts an index by
+the identity below. The canonical name is preferred and an equivalent index
+with another name is accepted. PostgreSQL logs the adopted name and OID, and
+EF records the migration in the same transaction. A conflicting relation
+under the canonical name or an unusable equivalent without a usable match
+requires operator intervention. The migration preserves these relations.
+
+Without a matching index, startup builds it transactionally only when
+`pg_total_relation_size` is below 8 MiB (8,388,608 bytes) and the table has
+at most 100,000 visible rows. The size includes the heap, indexes and TOAST,
+so a mostly emptied heap after retention cannot pass based on its row count.
+The migration checks the catalog and physical size again under a lock that
+blocks writes and competing builds before it counts or creates. The session
+setting `antiphon.transcript_index_inline_rows` can lower the row limit.
+The migration sets a 2-second lock timeout and a 5-second statement timeout
+before inspecting the table. A refusal leaves the index and EF history
+untouched.
 
 1. Keep the previous server serving. Verify the published server SHA, the
    database, the application schema, table owner and predecessor ledger entry
@@ -154,13 +164,13 @@ can lower the bound to require a prebuild on smaller tables.
    temporary and WAL volumes. Reserve at least 3 GiB or twice the measured
    incremental peak, whichever is higher. Check for long transactions,
    same-table maintenance and replica lag. Assign one operator to the index
-   throughout inspection, prebuild and recovery, and keep other DDL on the
-   table paused.
+   throughout inspection, prebuild and recovery. Pause other DDL on the table
+   and its indexes, including renames, rebuilds and drops.
+
 2. In an autocommit `psql -X` session as the table owner, set `app_schema` to
-   the verified schema. The inventory includes every relation type that can
-   occupy either name in that schema. Continue only with the legacy
-   `_invalid` name absent. If occupied, leave it in place and investigate
-   before proceeding.
+   the verified schema. Inventory all indexes on the table and every relation
+   that can occupy a reserved name. Investigate an occupied legacy
+   `_invalid` name before creating an index.
 
    ```sql
    \set ON_ERROR_STOP on
@@ -176,31 +186,36 @@ can lower the bound to require a prebuild on smaller tables.
    JOIN pg_namespace n ON n.oid = c.relnamespace
    LEFT JOIN pg_index i ON i.indexrelid = c.oid
    WHERE n.nspname = :'app_schema'
-     AND c.relname IN ('IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp',
-                       'IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp_invalid');
+     AND (i.indrelid = to_regclass(format('%I.%I', :'app_schema', 'TranscriptEntries'))
+          OR c.relname IN ('IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp',
+                           'IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp_invalid'))
+   ORDER BY c.relname;
    ```
 
-3. Use the following identity query for both adoption and interrupted-build
-   recovery. With `index_state ready`, expect exactly one row for a usable
-   prebuild. With `index_state interrupted`, expect exactly one row for a
-   matching invalid, live index. Both ready and unready invalid builds can
-   match the latter state. A zero-row result with the canonical name occupied
-   and the chosen state means stop and inspect. Record the returned OID.
+3. Use the same identity check for adoption, interrupted-build recovery and
+   manual rollback. Start with `index_state ready` and an empty
+   `index_name` to list every usable match. A usable match means there is no
+   need to create another index. If the inventory shows an occupied
+   canonical name but that name is missing from the usable results, stop
+   and investigate before activation. For recovery, set `index_name` to
+   the exact name from the inventory and use `index_state interrupted`.
+   That state accepts matching invalid, live indexes whether ready or unready.
 
    ```sql
    \set index_state ready
-   SELECT c.oid, t.oid AS table_oid, c.relowner AS owner_oid,
+   \set index_name ''
+   SELECT c.oid, c.relname, t.oid AS table_oid, c.relowner AS owner_oid,
           i.indisvalid, i.indisready, i.indislive
    FROM pg_class t
-   JOIN pg_class c ON c.relnamespace = t.relnamespace
-   JOIN pg_index i ON i.indexrelid = c.oid
+   JOIN pg_index i ON i.indrelid = t.oid
+   JOIN pg_class c ON c.oid = i.indexrelid
    JOIN pg_am a ON a.oid = c.relam
    JOIN pg_opclass session_opc ON session_opc.oid = i.indclass[0]
    JOIN pg_opclass timestamp_opc ON timestamp_opc.oid = i.indclass[1]
    WHERE t.oid = to_regclass(format('%I.%I', :'app_schema', 'TranscriptEntries'))
-     AND c.relname = 'IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp'
+     AND (:'index_name' = '' OR c.relname = :'index_name')
      AND c.relkind = 'i' AND c.relowner = t.relowner AND c.relnamespace = t.relnamespace
-     AND i.indrelid = t.oid AND a.amname = 'btree'
+     AND a.amname = 'btree'
      AND NOT i.indisunique AND NOT i.indisexclusion
      AND i.indnatts = 2 AND i.indnkeyatts = 2 AND i.indpred IS NULL
      AND i.indoption::text = '0 0' AND i.indcollation::text = '0 0'
@@ -213,45 +228,51 @@ can lower the bound to require a prebuild on smaller tables.
      AND pg_get_expr(i.indexprs, i.indrelid) = 'COALESCE("Timestamp", "CreatedAt")'
      AND i.indislive
      AND ((:'index_state' = 'ready' AND i.indisvalid AND i.indisready)
-          OR (:'index_state' = 'interrupted' AND NOT i.indisvalid))
-     AND NOT EXISTS (
-         SELECT 1 FROM pg_class
-         WHERE relnamespace = t.relnamespace
-           AND relname = 'IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp_invalid');
+          OR (:'index_state' = 'interrupted' AND NOT i.indisvalid));
    ```
 
-4. If the inventory confirms both names are absent, submit this command by
-   itself. Monitor `pg_stat_progress_create_index`, writer waits and errors,
-   disk reserve, temporary and WAL space and any replica lag. If it is
-   interrupted, keep the previous server serving. Rerun steps 2–3 with
-   `index_state interrupted`. Only if the query returns exactly one row,
-   with other DDL still paused, run the standalone DROP below. Address the
-   interruption cause, confirm both names are absent again and retry CREATE.
-   Preserve any occupied name that fails the relevant identity query.
+4. If there is no usable match, resolve any interrupted equivalent by the
+   manual removal procedure below. Once both reserved names are free and
+   no equivalent index remains, submit this command by itself. Monitor
+   `pg_stat_progress_create_index`, writer waits and errors, disk reserve,
+   temporary and WAL space and replica lag. If it is interrupted, keep the
+   previous server serving, verify the interrupted index by name and OID
+   and remove it concurrently. Address the interruption cause before retrying.
 
    ```sql
    CREATE INDEX CONCURRENTLY "IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp"
    ON :"app_schema"."TranscriptEntries" ("AgentSessionId", (COALESCE("Timestamp", "CreatedAt")));
    ```
 
-   ```sql
-   DROP INDEX CONCURRENTLY :"app_schema"."IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp";
-   ```
-
-5. Require one row in `ready` mode and record the OID. Run
+5. Record the ready match's name and OID. When several usable matches exist,
+   EF chooses the canonical name first and the lowest OID otherwise. Run
    `ANALYZE :"app_schema"."TranscriptEntries";` separately under the same
    time limits to populate expression statistics. Activate the approved
    server SHA through the production runbook and verify version, readiness,
-   exactly one EF history entry and the same index OID. Compare matched
-   15-minute windows for seed, policy and boot latency and shared blocks,
-   append p95, waits and errors.
+   exactly one EF history entry and the adopted OID in the PostgreSQL log.
+   Compare matched 15-minute windows for seed, policy and boot latency and
+   shared blocks, append p95, waits and errors.
+
+### Manual index removal
 
 Application rollback uses the previous server version with the additive index
-still present. The EF downgrade only removes a usable, matching index from a
-small table. For a large database where an EF downgrade is explicitly
-commissioned, stop the candidate server, use the same procedure and the
-`ready` identity check to authorize standalone concurrent removal, then retry
-the downgrade. With the canonical name absent, the downgrade only adjusts
-EF history. For an interrupted index use the `interrupted` identity check
-before removal. Keep a mismatched or non-live relation in place for
-investigation.
+still present. An EF downgrade adjusts migration history and leaves all
+indexes in place. To remove an index explicitly, keep the previous server
+serving and pause other DDL on the table and its indexes throughout the
+procedure. Confirm that the candidate server no longer depends on the seek.
+
+Set `index_name` to the exact name to remove. Run the identity query in step 3
+with `index_state ready` for a usable index or `interrupted` for a failed
+build. Require exactly one row and record the OID, schema and name. Immediately
+before the drop, rerun the same check and confirm that the OID and name still
+match. If the identity or OID changed, stop for investigation. Submit the
+schema-qualified drop by itself in the same autocommit session. PostgreSQL
+resolves the name at execution time, so keep other index DDL paused through
+completion.
+
+```sql
+DROP INDEX CONCURRENTLY :"app_schema".:"index_name";
+```
+
+Run the inventory again and confirm the recorded OID is gone. Preserve any
+mismatched or non-live relation for investigation.

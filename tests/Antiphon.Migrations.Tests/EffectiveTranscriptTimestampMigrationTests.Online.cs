@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -191,7 +192,12 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
         var capture = new MigrationCommands();
         await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
-        db.Database.SetCommandTimeout(PostgresConnection.MigrationCommandTimeoutSeconds);
+        await PostgresConnection.ConfigureMigrationsAsync(db.Database, "Transcript index lock witness",
+            new(), NullLogger.Instance, cancellationToken: ct);
+        db.Database.GetCommandTimeout().ShouldBe(PostgresConnection.MigrationCommandTimeoutSeconds);
+        await db.Database.OpenConnectionAsync(ct);
+        await using (var showLockTimeout = new NpgsqlCommand("SHOW lock_timeout", (NpgsqlConnection)db.Database.GetDbConnection()))
+            (await showLockTimeout.ExecuteScalarAsync(ct)).ShouldBe("0");
         await using var locker = await ConnectAsync(schema.ConnectionString, ct);
         await ExecuteAsync(locker, PrebuildSql, ct);
         var before = await ObservePredecessorAsync(db, ct);
@@ -216,8 +222,10 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         }
 
         var migrationSql = capture.Commands.Where(c => c.Transactional &&
-            (c.Sql.Contains("SET LOCAL", StringComparison.Ordinal) || c.Sql.Contains("DO $index$", StringComparison.Ordinal)));
-        migrationSql.First().Sql.TrimStart().ShouldStartWith("SET LOCAL lock_timeout");
+            (c.Sql.Contains("SET LOCAL", StringComparison.Ordinal) || c.Sql.Contains("DO $index$", StringComparison.Ordinal)))
+            .Select(c => c.Sql.TrimStart()).ToArray();
+        migrationSql[0].ShouldStartWith("SET LOCAL lock_timeout");
+        migrationSql[1].ShouldStartWith("SET LOCAL statement_timeout");
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
         (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
     }

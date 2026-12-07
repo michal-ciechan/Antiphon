@@ -64,13 +64,16 @@ These are cumulative statistics since the 2026-11-28 10:24 UTC reset, across ses
 ### S1 migration and production activation
 
 The SQL-only migration follows `20261207020000_AddReviewRunConfigBundles` and
-keeps its generated designer and model snapshot. For production, prebuild the
-index while the previous server serves, verify its full identity and usable
-state, and only then restart the candidate server. Smaller installations can
-build transactionally under a short lock timeout. A missing prebuild on a large
-table or a mismatched index stops startup with the catalog finding and operator
-procedure. One EF transaction holds the history lock from selection through
-the history insert. [Operator procedure](../../database-migrations.md#transcript-effective-time-index)
+keeps its generated designer and model snapshot. For production, verify or
+prebuild a usable equivalent index while the previous server serves. The
+migration adopts it by full catalog identity and logs its name and OID.
+Inline creation requires less than 8 MiB of total relation storage and at
+most 100,000 visible rows. Both paths apply short server-side timeouts before
+catalog access. A missing prebuild on a large table or an unsafe reserved
+name stops startup with the finding and operator procedure. One EF
+transaction holds the history lock through the insert. Downgrade retains
+the index and changes only EF history.
+[Operator procedure](../../database-migrations.md#transcript-effective-time-index)
 
 ### Summary activation and operator impact
 
@@ -122,7 +125,7 @@ Portable PostgreSQL Integration lane for each row. Filters are single class or e
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-red | `tests/Antiphon.Migrations.Tests -> bin-transcript-max-red-final/` | transcript-max-red | `/*/Antiphon.Migrations.Tests/EffectiveTranscriptTimestampMigrationTests/Effective_timestamp_max_uses_index_and_preserves_null_and_order` | V-1, R-1 | 1 named assertion failure, 0 skips | 1 | 12 |
-| CP-2 | S1 | `tests/Antiphon.Migrations.Tests -> bin-transcript-max/` | transcript-max-green | `/*/Antiphon.Migrations.Tests/EffectiveTranscriptTimestampMigrationTests/*` | V-1, R-1 | 10 executed cases green, 0 failed/skipped | 10 | 12 |
+| CP-2 | S1 | `tests/Antiphon.Migrations.Tests -> bin-transcript-max/` | transcript-max-green | `/*/Antiphon.Migrations.Tests/EffectiveTranscriptTimestampMigrationTests/*` | V-1, R-1 | 16 executed cases green, 0 failed/skipped | 16 | 12 |
 | CP-3 | S2-red | `tests/Antiphon.Tests -> bin-prompt-range-red/` | prompt-range-red | `/*/Antiphon.Tests.Application/IndexedTranscriptPromptSpanTests/Cold_span_seeks_each_prompt_kind_in_sequence_order` | V-2 | 1 expected assertion failure | 1 | 8 |
 | CP-4 | S2 | `tests/Antiphon.Tests -> bin-prompt-range/` | prompt-range-green | `/*/Antiphon.Tests.Application/IndexedTranscriptPromptSpanTests/*` | V-2, R-2 | 2 planned cases green, 0 failed/skipped | 2 | 9 |
 | CP-5 | S3a-red | `tests/Antiphon.Migrations.Tests -> bin-summary-maintenance-red/` | summary-maintenance-red | `/*/Antiphon.Migrations.Tests/TranscriptSummaryMaintenanceMigrationTests/Populated_session_backfills_in_bounded_chunks` | V-3 | 1 expected assertion failure | 1 | 8 |
@@ -161,10 +164,13 @@ S1 changes read plans and adds an index. Async Npgsql calls read committed datab
 
 | Variant | Decisive oracle |
 |---|---|
-| Small-table apply, replay and Down | One transactional create, no repeated target SQL on replay, transactional drop of the matching index, and identical predecessor ledger, catalog, full ordered digest and exact read results after downgrade. |
+| Small-table apply, replay and Down | One transactional create, no repeated target SQL on replay, and identical index OID, predecessor ledger, full ordered digest and exact read results after downgrade. Reapply and verify the retained OID again. |
 | Valid prebuild while a maintenance lock is held | While another connection owns `ShareUpdateExclusiveLock`, EF commits the one history entry with the same index OID. Intercepted index SQL is transactional. A database event trigger rejects any executed index DDL during adoption. |
-| Large-table refusal | Lower the session row bound on a populated clone. Up reports the bound and operator procedure, with no index or history change. A verified prebuild is adopted at the same bound; Down refuses inline removal and retains both index and history. |
-| Invalid or mismatched names | Real interrupted concurrent build and two wrong-definition cases (different key and same keys with uniqueness). Up and Down report why the candidate is unsafe and preserve its OID, catalog and data. The legacy cleanup-name collision on a different table survives Up. |
+| Alternate name | Adopt an equivalent index by identity and keep its OID, name and catalog inventory with the canonical name absent. Refuse a real interrupted equivalent prebuild under either name. |
+| Large-table refusal | Lower the session row bound on a populated clone. Separately create a heap larger than 8 MiB and delete the synthetic rows with autovacuum disabled. Up reports the relevant bound and operator procedure with no index or history change. A verified prebuild is adopted at the lowered row bound. |
+| Invalid or mismatched names | Two wrong-definition cases cover a different key and the same keys with uniqueness. Up reports the finding and preserves the OID, catalog and data. The legacy cleanup-name collision on a different table survives Up. |
+| Exclusive transcript lock | Under production migration connection defaults, an unrelated backend holds `ACCESS EXCLUSIVE`. Up fails with PostgreSQL lock timeout before its watchdog fires. Down completes under the same lock. The intercepted migration commands set both timeouts first. |
+| Replacement at the canonical name | After apply, rename the original and create a matching replacement at the canonical name. Downgrade preserves both OIDs, the catalog and data, and removes only the migration history row. |
 | Overlapping migrators | Pause the first migrator at the migration SQL. Verify in PostgreSQL that its connection blocks the second on the history lock, release the first and join both. Require one usable index, one history entry and the second connection skipping target SQL. |
 
 ### Guard inventory and positive controls
@@ -186,11 +192,11 @@ Each row maps one invariant to one control. All controls below require binding a
 | G-11 | D-2 publishes the intended valid, usable expression index. | PC-11. Create the index with `CreatedAt` as its second key. Expect `Small_table_migrates_and_downgrades_transactionally_without_changing_rows` red on the exact catalogue shape. |
 | G-12 | Valid prebuild adoption executes zero index DDL. | PC-12. Drop the matching prebuild before returning from Up. Expect `Valid_prebuild_completes_without_index_ddl_while_maintenance_lock_is_held` red at apply because the drop tries to acquire a conflicting lock. |
 | G-13 | Startup and downgrade preserve an interrupted prebuild. | PC-13. Skip the validity/readiness/liveness refusal for a matching index. Expect `Interrupted_prebuild_survives_upgrade_and_downgrade` red at the expected Up exception. |
-| G-14 | Startup refuses to build a missing index above the row bound. | PC-14. Skip both row bound checks in Up. Expect `Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade` red at the expected Up exception. |
+| G-14 | Startup refuses to build a missing index above the row bound. | PC-14. Skip the row bound check in Up. Expect `Above_inline_limit_requires_operator_prebuild_and_keeps_it_on_downgrade` red at the expected Up exception. |
 | G-15 | Startup refuses different index definitions. | PC-15. Variant a. Skip Up’s identity refusal and expect the different-key case of `Wrong_index_identity_survives_upgrade_and_downgrade` red at the expected Up exception. Variant b. Omit the uniqueness guard and require the matching-key unique case to fail that assertion. |
 | G-16 | Startup preserves an unexpected legacy cleanup name. | PC-16. Remove the cleanup-name check in Up. Expect `Legacy_cleanup_name_is_preserved_and_blocks_automatic_creation` red at the expected Up exception. |
 | G-17 | D-2 upgrade preserves transcript identities, data and order. | PC-17. Delete a known transcript row during Up in the disposable clone. Expect `Small_table_migrates_and_downgrades_transactionally_without_changing_rows` red at the post-Up digest comparison. |
-| G-18 | Down refuses unsafe identity and large-table inline removal. | PC-18. Variant a. Skip the Down identity refusal and expect `Wrong_index_identity_survives_upgrade_and_downgrade` red at the expected Down exception. Variant b. Skip both Down size checks and expect `Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade` red at the expected Down exception. |
+| G-18 | Down preserves every index, including a replacement and a prebuild on a table above the inline row bound. | PC-18. Variant a. Drop the equivalent canonical replacement in Down and expect `Downgrade_preserves_equivalent_replacement_at_the_reserved_name` red at the replacement OID assertion. Variant b. Drop the prebuild in Down at the lowered row bound and expect `Above_inline_limit_requires_operator_prebuild_and_keeps_it_on_downgrade` red at the retained-index assertion. |
 
 All 18 guards have mapped controls. PC-15 and PC-18 each have two variants. All 20 method-scoped cycles stay pending for the separately commissioned SourceLanding Mutation stage.
 
@@ -208,9 +214,10 @@ All 18 guards have mapped controls. PC-15 and PC-18 each have two variants. All 
 ### S1 checkpoints and cost
 
 CP-1 selects the exact maximum/seed/boot method. CP-2 selects the direct class
-and requires ten executed cases, including both argument values of the identity
-test. The round-two red and green rows bind to their own committed SHAs and
-use a cold build per row. Use the checkpoint tool's standalone row verb when
+and requires sixteen executed cases for round three, including both arguments
+of the wrong-identity, interrupted-prebuild and exclusive-lock tests. Review
+`e3a52400` verified ten green cases at the round-two tip. Red and green rows
+bind to their own committed SHAs and use isolated builds. Use the checkpoint tool's standalone row verb when
 the plan launcher receives the known HTTP 422 on the assignment route. The
 S1 estimates are 12 minutes per cold row with up to 5 extra minutes for slot
 admission. The direct class uses bounded PostgreSQL Integration fixtures.
