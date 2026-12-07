@@ -109,18 +109,18 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AwayDigestNotifier.cs` | open |
 | `server/Application/Services/AwayDigestProjection.cs` | open |
 | `server/Application/Services/BlockedSeatEscalationNotifier.cs` | open |
-| `server/Application/Services/BlockedTaskNotifier.cs` | claimed: bottom z12 |
-| `server/Application/Services/BootPromptDeliveryHistory.cs` | claimed: bottom z12 |
+| `server/Application/Services/BlockedTaskNotifier.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/BootPromptDeliveryHistory.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/BootReplyWatch.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/BootReplyWatchdogService.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/CapacityEvidence.cs` | claimed: bottom z12 |
-| `server/Application/Services/CapacityRecoveryService.cs` | claimed: bottom z12 |
-| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | claimed: bottom z12 |
-| `server/Application/Services/CardCommentService.cs` | claimed: bottom z12 |
-| `server/Application/Services/CardDiagnosisSweep.cs` | claimed: bottom z12 |
-| `server/Application/Services/CardDoneArtifactRoots.cs` | claimed: bottom z12 |
-| `server/Application/Services/CardLifecycleTransitions.cs` | claimed: bottom z12 |
-| `server/Application/Services/CardReviewService.cs` | claimed: bottom z12 |
+| `server/Application/Services/CapacityEvidence.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CapacityRecoveryService.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardCommentService.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardDiagnosisSweep.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardDoneArtifactRoots.cs` | n/a (bottom z12) |
+| `server/Application/Services/CardLifecycleTransitions.cs` | done: 7cef715ae2 (bottom z12) |
+| `server/Application/Services/CardReviewService.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/CardSiblingInspectionQueue.cs` | done: 18a340b580 (bottom z11) |
 | `server/Application/Services/CardSiblingInspectionService.cs` | done: 18a340b580 (bottom z11) |
 | `server/Application/Services/CardSiblingInventory.cs` | done: 18a340b580 (bottom z11) |
