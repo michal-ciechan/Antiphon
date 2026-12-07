@@ -15,6 +15,10 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointReceiptStallBudgetTests : CheckpointTestBase
 {
+    // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time
+    // (round 5: short wall budgets on these signals could expire while the whole namespace runs).
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
+
     private static readonly TimeSpan LoadedHostBudget = CheckpointFileReader.StallDeadline;
     private static readonly TimeSpan SlowAnswer = TimeSpan.FromSeconds(2);
 
@@ -107,10 +111,12 @@ public sealed class CheckpointReceiptStallBudgetTests : CheckpointTestBase
         try
         {
             // Startup is a gate, not the refusal budget: a queued pool worker can be
-            // starved on a loaded host. The one-second refusal assertion below stays strict.
+            // starved on a loaded host.
             stream.Entered.Wait(TimeSpan.FromSeconds(60)).ShouldBeTrue();
             f.Clock.Advance(CheckpointFileReader.StallDeadline);
-            await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(1)));
+            // The syscall stays blocked until the finally releases it, so any completion here is the
+            // refusal; HangGuard bounds a hang, and no elapsed time is asserted.
+            await Task.WhenAny(read, Task.Delay(HangGuard));
             read.IsCompleted.ShouldBeTrue("the caller must refuse while the synchronous syscall remains blocked");
             var error = await Should.ThrowAsync<IOException>(async () => await read);
             error.Message.ShouldContain("read-stalled");

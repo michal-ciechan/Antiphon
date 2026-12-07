@@ -9,6 +9,10 @@ namespace Antiphon.Tests.Checkpoints;
 [NotInParallel]
 public sealed class TestSetTimingTests : CheckpointTestBase
 {
+    // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time
+    // (round 5: short wall budgets on these signals could expire while the whole namespace runs).
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
+
     [Test]
     public void C1313_WallEnvelopes()
     {
@@ -138,7 +142,7 @@ public sealed class TestSetTimingTests : CheckpointTestBase
         var running = Run(driver, Request("CP-join", root));
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await entered.Task.WaitAsync(HangGuard);
             TimingJournal.Read(root).Events.Any(item => item.EventKind == "set-completed").ShouldBeFalse("completion-after-join");
         }
         finally
@@ -146,7 +150,7 @@ public sealed class TestSetTimingTests : CheckpointTestBase
             release.TrySetResult();
         }
 
-        var result = await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await running.WaitAsync(HangGuard);
         result.ExitCode.ShouldBe(0);
         TimingJournal.Read(root).Events.Any(item => item.EventKind == "set-completed").ShouldBeTrue("completion-after-join");
     }
@@ -162,7 +166,7 @@ public sealed class TestSetTimingTests : CheckpointTestBase
         var running = Run(driver, Request("CP-start", root, journal: journal));
         try
         {
-            await journal.FlushEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await journal.FlushEntered.Task.WaitAsync(HangGuard);
             driver.Count(CheckpointFixtures.IsBuild).ShouldBe(0, "start-before-launch");
             driver.Count(CheckpointFixtures.IsRun).ShouldBe(0, "start-before-launch");
         }
@@ -171,7 +175,7 @@ public sealed class TestSetTimingTests : CheckpointTestBase
             gate.TrySetResult();
         }
 
-        var result = await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = await running.WaitAsync(HangGuard);
         result.ExitCode.ShouldBe(0);
     }
 

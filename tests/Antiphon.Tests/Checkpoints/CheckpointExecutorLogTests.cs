@@ -13,6 +13,10 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointExecutorLogTests : CheckpointTestBase
 {
+    // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time
+    // (round 5: short wall budgets on these signals could expire while the whole namespace runs).
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
+
     [Test]
     [Timeout(60_000)]
     public async Task concurrent_callbacks_append_each_line_once_without_overlap(CancellationToken cancellationToken)
@@ -68,7 +72,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
                 finished.TrySetException(ex);
             }
         });
-        var completed = await Task.WhenAny(finished.Task, Task.Delay(TimeSpan.FromSeconds(2), cancellationToken));
+        var completed = await Task.WhenAny(finished.Task, Task.Delay(HangGuard, cancellationToken));
         completed.ShouldBe(finished.Task, sink.Diagnostic);
         await finished.Task;
         sink.Lines.Count.ShouldBe(1);
@@ -154,7 +158,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var execute = CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime);
         try
         {
-            await sink.FlushEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await sink.FlushEntered.Task.WaitAsync(HangGuard);
             execute.IsCompleted.ShouldBeFalse();
             new RunStateStore().TryRead(Path.Combine(run, "state.json"))!.Phase.ShouldNotBe("done");
             sink.Lines.Any(line => line.Contains("done exit=0", StringComparison.Ordinal)).ShouldBeTrue();
@@ -183,7 +187,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var live = CheckpointApp.ExecuteAsync(liveRun, CancellationToken.None, liveRuntime);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await entered.Task.WaitAsync(HangGuard);
             ReadWhileWriterHolds(Path.Combine(liveRun, "executor.log")).ShouldContain("execute rows=1");
         }
         finally

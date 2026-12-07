@@ -12,13 +12,17 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class TimeoutTests : CheckpointTestBase
 {
+    // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time
+    // (round 5: short wall budgets on these signals could expire while the whole namespace runs).
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
+
     [Test]
     public async Task budget_rearms_a_timer_that_fires_before_the_monotonic_deadline()
     {
         await using var budget = new RunBudgetClock(TimeSpan.FromMilliseconds(200), null, new EarlyTimerClock());
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = budget.Token.Register(() => canceled.TrySetResult());
-        await canceled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await canceled.Task.WaitAsync(HangGuard);
         budget.Reason.ShouldBe("execution-budget-exceeded");
     }
 
@@ -50,7 +54,7 @@ public sealed class TimeoutTests : CheckpointTestBase
         // A synchronous join waits for the callback currently executing this continuation.
         // Bound the witness without disposing the registration on that failed path: that
         // would synchronously join the same stuck callback and hang the whole test host.
-        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await disposed.Task.WaitAsync(HangGuard);
         registration.Dispose();
     }
 
@@ -79,7 +83,7 @@ public sealed class TimeoutTests : CheckpointTestBase
             Slots = new FixedSlotClient("unavailable"),
             Width = 2,
             TotalTimeout = TimeSpan.FromMilliseconds(200),
-        }, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        }, CancellationToken.None).WaitAsync(HangGuard);
         driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
         result.State.Builds.Single(build => build.Id == "bin-a").State.ShouldBe("failed");
         result.State.Builds.Single(build => build.Id == "bin-b").State.ShouldBe("skipped");
