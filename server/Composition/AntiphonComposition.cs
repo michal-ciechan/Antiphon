@@ -1386,6 +1386,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TrackerBidirectionalSyncService>();
         // CARD-0171: opt-in change summary to the board's tracker.notify_channel, after a sync commits.
         builder.Services.AddScoped<TrackerSyncNotifier>();
+        builder.Services.AddScoped<IAwayDigestProjectionStore, AwayDigestProjectionStore>();
         builder.Services.AddScoped<AwayDigestProjection>();
         builder.Services.AddScoped<AwayDigestNotifier>();
         builder.Services.AddScoped<IBlockedTaskNotifierStore, BlockedTaskNotifierStore>();

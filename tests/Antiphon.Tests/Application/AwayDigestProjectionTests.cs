@@ -244,7 +244,7 @@ public class AwayDigestProjectionTests
                 db, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), time, NullLogger<AttentionService>.Instance);
             var projection = new AwayDigestProjection(
-                db, attention, new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), time), Options.Create(new DelegationSettings()));
+                new AwayDigestProjectionStore(db), attention, new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), time), Options.Create(new DelegationSettings()));
             return Task.FromResult(new Harness { Db = db, Projection = projection });
         }
 

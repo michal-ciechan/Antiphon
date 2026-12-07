@@ -147,7 +147,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                 var attention = new AttentionService(db, new RefusingSessionRunnerClient(),
                     Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                     TimeProvider.System, NullLogger<AttentionService>.Instance);
-                var projection = new AwayDigestProjection(db, attention,
+                var projection = new AwayDigestProjection(new AwayDigestProjectionStore(db), attention,
                     new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), TimeProvider.System),
                     Options.Create(new DelegationSettings()));
                 var notifier = new AwayDigestNotifier(db, projection, channels,
