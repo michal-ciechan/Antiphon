@@ -197,6 +197,33 @@ public class ScheduleCardActionTests
     }
 
     [Test]
+    [Arguments("recurrence")]
+    [Arguments("skipIfPreviousOpen")]
+    public async Task mixed_disable_of_a_legacy_delegate_validates_the_stored_request(string edit)
+    {
+        await using var world = await World.CreateAsync(realDelegates: true);
+        var request = DelegateSchedule(acceptSpend: true);
+        var schedule = await world.SeedLegacyDelegateAsync(request, request.Delegate! with { IgnoreConcurrencyLimit = true });
+        var before = await world.ReloadScheduleAsync(schedule.Id);
+        var patch = edit == "recurrence"
+            ? new PatchScheduleRequest(before.ConcurrencyToken, Enabled: false, EveryMinutes: 60)
+            : new PatchScheduleRequest(before.ConcurrencyToken, Enabled: false, SkipIfPreviousOpen: true);
+
+        var refused = await Should.ThrowAsync<ValidationException>(() =>
+            world.Schedules.PatchAsync(schedule.Id, patch, CancellationToken.None));
+
+        refused.StatusCode.ShouldBe(422);
+        refused.Errors.Keys.ShouldContain("delegate.ignoreConcurrencyLimit");
+        var after = await world.ReloadScheduleAsync(schedule.Id);
+        after.Enabled.ShouldBeTrue();
+        after.EveryMinutes.ShouldBe(before.EveryMinutes);
+        after.NextFireAt.ShouldBe(before.NextFireAt);
+        after.SkipIfPreviousOpen.ShouldBeFalse();
+        after.DelegateRequestJson.ShouldBe(before.DelegateRequestJson);
+        after.ConcurrencyToken.ShouldBe(before.ConcurrencyToken);
+    }
+
+    [Test]
     [Arguments("followUpOnTask")]
     [Arguments("role")]
     public async Task round_two_refuses_a_legacy_delegate_that_could_bypass_the_absolute_cap(string field)
@@ -242,6 +269,49 @@ public class ScheduleCardActionTests
         fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused, fire.Detail);
         fire.CreatedTaskId.ShouldBeNull();
         fire.Detail!.ShouldStartWith("scheduled_delegate_request_invalid: delegate.model");
+    }
+
+    [Test]
+    public async Task scheduled_delegate_checks_the_standing_agents_effective_model_and_retries_on_the_next_occurrence()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock);
+        var card = await world.SeedCardAsync(CardStatus.Backlog);
+        var agentId = await world.SeedAgentAsync(keepSix: false, modelId: "fable");
+        var stagePin = new PutRoutingPinRequest(AgentTaskRole.Plan, Provenance: RoutingPinProvenance.Human,
+            ForbiddenAliases: ["fable"], Reason: "Plan stage model policy");
+        await world.SeedRoutingPinAsync(stagePin);
+        await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan, Card: card.Id.ToString("D"),
+            Provenance: RoutingPinProvenance.Auto, AgentId: agentId, ModelLevel: AgentModelLevel.High));
+        var schedule = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with
+        {
+            EveryMinutes = 60,
+            AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
+            Delegate = new CreateAgentTaskRequest("Plan on the pinned standing agent", Role: AgentTaskRole.Plan,
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Card: card.Id.ToString("D")),
+        }, CancellationToken.None);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
+
+        var refused = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        refused.Outcome.ShouldBe(ScheduleFireOutcome.Refused, refused.Detail);
+        refused.Detail!.ShouldStartWith("routing_pin_forbidden: fable");
+        refused.CreatedTaskId.ShouldBeNull();
+        (await world.TasksAsync()).ShouldBeEmpty();
+        (await world.ReloadScheduleAsync(schedule.Id)).NextFireAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddHours(1));
+
+        await world.SeedRoutingPinAsync(stagePin with { ForbiddenAliases = ["opus"] });
+        clock.Advance(TimeSpan.FromHours(1));
+        await world.ClaimAndFireAsync(schedule.Id);
+
+        var fires = await world.FiresAsync(schedule.Id);
+        fires.Count.ShouldBe(2);
+        fires[1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fires[1].Detail);
+        var created = (await world.TasksAsync()).ShouldHaveSingleItem();
+        fires[1].CreatedTaskId.ShouldBe(created.Id);
+        created.AgentId.ShouldBe(agentId);
+        created.ModelLevel.ShouldBe(AgentModelLevel.High);
     }
 
     [Test]
@@ -1197,7 +1267,7 @@ public class ScheduleCardActionTests
             (await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, status))).ShouldBe(1);
         }
 
-        public async Task<Guid> SeedAgentAsync(bool keepSix)
+        public async Task<Guid> SeedAgentAsync(bool keepSix, string? modelId = null)
         {
             await using var scope = _provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1211,6 +1281,7 @@ public class ScheduleCardActionTests
                 Details = string.Empty,
                 Status = AgentStatus.Idle,
                 Kind = AgentKind.ClaudeCode,
+                ModelId = modelId,
                 AlwaysOn = true,
                 CreatedAt = Now,
                 UpdatedAt = Now,
