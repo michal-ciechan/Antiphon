@@ -59,10 +59,10 @@ public sealed class ReviewOutboxSchemaTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        // Replay the migration against a pre-existing accepted finding in this disposable clone.
+        // Replay the backfill against a pre-existing accepted finding, then restore the schema for the current EF model.
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261203211612_AddReviewRunTemplateSnapshot");
-        await migrator.MigrateAsync("20261203214057_TrackReviewHostThreadResolution");
+        await migrator.MigrateAsync();
 
         var loaded = await db.ReviewFindings.SingleAsync(f => f.Id == finding.Id);
         loaded.ObservedResolvedThreadId.ShouldBe("thread");
