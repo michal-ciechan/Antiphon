@@ -510,6 +510,54 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
+    [Arguments("active")]
+    [Arguments("owner")]
+    public void C2301_Round3_Process_observation_alone_blocks_inherited_credit(string observation)
+    {
+        using var world = new World(useFakeGit: true);
+        var prior = world.StoppedRun("ownership-prior", world.A, ("g-seen", ReaderClass, "Passed"),
+            ("g-cold", "Fixture.ColdTests", "Passed"));
+        var impact = world.Impacted();
+        var first = world.Plan(prior, world.A, world.B, impact);
+        first.Code.ShouldBe(0, first.Err);
+        first.Restart("skip").Select(Id).ShouldBe(["g-seen", "g-cold"]);
+        var carry = Path.Combine(first.Directory, QualificationRestart.CarryFile);
+
+        var run = world.StoppedRun(observation + "-only", world.B, ("g-seen", ReaderClass, null),
+            ("g-cold", "Fixture.ColdTests", null));
+        var timing = World.BindTimingRoot(run, world.B);
+        var runId = Path.GetFileName(run);
+        if (observation == "active")
+        {
+            TestPhaseManifests.UpdatePlannedIndex(timing, "antiphon", "groups-planned-antiphon.json", runId, "1",
+                "Antiphon.Tests", world.B, "", "", "", null);
+            var marker = QualificationHeartbeat.WriteActiveChunkIdentity(timing, "antiphon", "g-seen", runId, "1");
+            marker.Written.ShouldBeTrue(marker.Reason);
+        }
+        else
+        {
+            var verdict = PsValue.Record(("jobEmpty", true), ("childrenExited", true), ("outputDrained", true),
+                ("rootExitedAtUtc", FirstAttempt.ToString("O", CultureInfo.InvariantCulture)));
+            TestPhaseManifests.WriteOwnerObservation(verdict, run, "antiphon", "g-seen", runId, "1",
+                new TestPhasePublicationScope { QualificationTimingRoot = timing });
+            Directory.EnumerateFiles(timing, "owner-*.json").ShouldHaveSingleItem();
+        }
+        Directory.EnumerateFiles(run, "antiphon-g-seen.*").ShouldBeEmpty();
+        World.PrepareSeal(run, timing, terminal: false);
+
+        var direct = world.Plan(run, world.B, world.D, impact, carry);
+        direct.Code.ShouldBe(0, direct.Err);
+        var replay = world.Plan(direct.SeedPath, world.B, world.D, impact, carry, fromSeed: true);
+        foreach (var result in new[] { direct, replay })
+        {
+            result.Code.ShouldBe(0, result.Err);
+            result.Restart("run").Select(row => (Id(row), Field(row, "why"))).ShouldBe([("g-seen", "unrun")]);
+            result.Restart("skip").Select(row => (Id(row), Field(row, "passedSha"))).ShouldBe([("g-cold", world.A)]);
+            result.AssertCounts("COUNTS failed=0 unrun=1 impacted-passed=0 skipped-passed=1 carried=1");
+        }
+    }
+
+    [Test]
     public void C6EA_Failed_chunks_come_first_and_are_always_included()
     {
         using var world = new World();
