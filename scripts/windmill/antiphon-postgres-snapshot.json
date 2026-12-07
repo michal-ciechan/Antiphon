@@ -8,5 +8,5 @@
     "properties": {},
     "required": []
   },
-  "content": "#!/bin/bash\nset -uo pipefail\nssh -i /tmp/windmill/worker_to_windows -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes lndco@host.docker.internal \"powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\lndco\\antiphon-snapshot-runner\\invoke-postgres-snapshot.ps1\"\nexit $?\n"
+  "content": "#!/bin/bash\nset -uo pipefail\n# cmd.exe ignores the inherited PATH when it exceeds 8191 characters.\nwindows_command=$(cat <<'WINDOWS'\nC:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference = 'Stop'; $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine'); & 'C:\\Users\\lndco\\antiphon-snapshot-runner\\invoke-postgres-snapshot.ps1'; exit $LASTEXITCODE\"\nWINDOWS\n)\nssh -i /tmp/windmill/worker_to_windows -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes lndco@host.docker.internal \"$windows_command\"\nexit $?\n"
 }
