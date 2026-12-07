@@ -111,6 +111,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("OwnerLogin")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("PersistentSessionId")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -10572,6 +10576,32 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("CreatorAgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CreatorByoaKeyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CreatorEndNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CreatorEndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatorKind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CreatorLogin")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("CreatorSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CreatorTaskId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("DaysOfWeek")
                         .HasColumnType("integer");
 
@@ -10614,6 +10644,12 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTime?>("NextFireAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("OnCreatorEnd")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PendingEventJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("PromptText")
                         .HasColumnType("text");
 
@@ -10622,6 +10658,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<string>("ReviewRunRequestJson")
                         .HasColumnType("text");
+
+                    b.Property<bool>("SkipIfActive")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("SkipIfPreviousOpen")
                         .HasColumnType("boolean");
@@ -10644,8 +10683,25 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int?>("TriggerEvent")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TriggerFilter")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("TriggerOnce")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("TriggerSubject")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("WaitForIdle")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("WhenTargetDown")
                         .HasColumnType("integer");
@@ -10658,8 +10714,17 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("CardId")
                         .HasDatabaseName("IX_Schedules_CardId");
 
+                    b.HasIndex("CreatorByoaKeyId")
+                        .HasDatabaseName("IX_Schedules_CreatorByoaKeyId");
+
+                    b.HasIndex("CreatorTaskId")
+                        .HasDatabaseName("IX_Schedules_CreatorTaskId");
+
                     b.HasIndex("Enabled", "NextFireAt")
                         .HasDatabaseName("IX_Schedules_Enabled_NextFireAt");
+
+                    b.HasIndex("TriggerEvent", "TriggerSubject")
+                        .HasDatabaseName("IX_Schedules_TriggerEvent_TriggerSubject");
 
                     b.ToTable("Schedules", (string)null);
                 });
@@ -10687,6 +10752,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime>("DueAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventJson")
+                        .HasColumnType("text");
 
                     b.Property<int>("FireNumber")
                         .HasColumnType("integer");

@@ -33,6 +33,7 @@ public sealed class ByoaGuideTests(AntiphonWebAppFactory factory)
     [Arguments("reviews")]
     [Arguments("cards-and-agents")]
     [Arguments("experiments")]
+    [Arguments("schedules")]
     [Arguments("index")]
     public async Task Each_guide_is_served_as_markdown_with_the_base_url_filled_and_no_key(string area)
     {

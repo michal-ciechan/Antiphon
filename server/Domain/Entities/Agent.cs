@@ -146,6 +146,13 @@ public class Agent
     /// </summary>
     public string? ProviderEndpointJson { get; set; }
 
+    /// <summary>
+    /// GitHub #185: the person this agent belongs to, for who may schedule into it. Null is the instance's own agent (every
+    /// agent that predates the column): admins and the instance's orchestrators may target it. A non-admin person or BYOA key
+    /// may schedule only into agents whose owner is their login.
+    /// </summary>
+    public string? OwnerLogin { get; set; }
+
     public string? PersistentSessionId { get; set; }
     public Guid? CurrentCardId { get; set; }
     /// <summary>The standing agent's default board; always null for a pool delegate (<see cref="IsPoolDelegate"/>).</summary>

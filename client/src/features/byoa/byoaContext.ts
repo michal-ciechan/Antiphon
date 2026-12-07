@@ -15,9 +15,9 @@ import { create } from 'zustand'
 export const BYOA_CONTEXT_SCHEMA = 'antiphon.byoa.page-context/v1'
 
 /** Which guide (served at `/byoa/{guide}.md`) covers a page. */
-export type ByoaGuideArea = 'reviews' | 'cards-and-agents' | 'experiments'
+export type ByoaGuideArea = 'reviews' | 'cards-and-agents' | 'experiments' | 'schedules'
 
-export type ByoaArea = 'reviews' | 'review-queue' | 'boards' | 'cards' | 'agents' | 'experiments' | 'other'
+export type ByoaArea = 'reviews' | 'review-queue' | 'boards' | 'cards' | 'agents' | 'experiments' | 'schedules' | 'other'
 
 export type ByoaScalar = string | number | boolean | null
 export type ByoaFieldValue = ByoaScalar | ByoaScalar[]

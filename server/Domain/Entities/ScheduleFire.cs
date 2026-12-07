@@ -26,6 +26,9 @@ public class ScheduleFire
     /// <summary>ReviewRun kind: the review run this fire started (GitHub #69).</summary>
     public Guid? CreatedReviewRunId { get; set; }
 
+    /// <summary>GitHub #185: the event that armed an event-triggered fire, as JSON (its kind, subject and fields).</summary>
+    public string? EventJson { get; set; }
+
     /// <summary>True for POST .../fire-now: bypasses grace and does not advance recurrence.</summary>
     public bool Manual { get; set; }
 

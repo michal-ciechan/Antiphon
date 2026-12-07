@@ -4,6 +4,8 @@ Antiphon.Messaging.Client.KafkaAntiphonMessagingConsumer.KafkaAntiphonMessagingC
 Antiphon.Messaging.Client.KafkaAntiphonMessagingConsumer.KafkaAntiphonMessagingConsumer(Microsoft.Extensions.Options.IOptions<Antiphon.Messaging.Client.AntiphonMessagingOptions!>! options, Microsoft.Extensions.Logging.ILogger<Antiphon.Messaging.Client.KafkaAntiphonMessagingConsumer!>! logger, System.Func<Confluent.Kafka.ConsumerConfig!, System.Action!, Confluent.Kafka.IConsumer<string!, string!>!>! buildConsumer) -> void
 Antiphon.Messaging.Client.AntiphonMessagingOptions.InboundUnconsumedTopic.get -> string!
 Antiphon.Messaging.Client.AntiphonMessagingOptions.InboundUnconsumedTopic.set -> void
+Antiphon.Messaging.Client.AntiphonMessagingOptions.Enabled.get -> bool
+Antiphon.Messaging.Client.AntiphonMessagingOptions.Enabled.set -> void
 *REMOVED*Antiphon.Messaging.Client.IAntiphonMessagingConsumer
 *REMOVED*Antiphon.Messaging.Client.IAntiphonMessagingConsumer.ConsumeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Antiphon.Messaging.ChannelMessage!>!
 *REMOVED*Antiphon.Messaging.Client.IAntiphonMessagingProducer

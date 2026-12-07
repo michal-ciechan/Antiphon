@@ -68,6 +68,7 @@ public static class ByoaGuides
             | Reviews | {{BASE_URL}}/byoa/reviews.md | reviews.read, reviews.dryrun, reviews.write, reviews.approve |
             | Cards and agents | {{BASE_URL}}/byoa/cards-and-agents.md | cards.read, cards.write, agents.read, agents.write |
             | Experiments | {{BASE_URL}}/byoa/experiments.md | experiments.read, experiments.write, experiments.run |
+            | Schedules | {{BASE_URL}}/byoa/schedules.md | schedules.read, schedules.write, schedules.spend |
 
             The same index as JSON: `GET {{BASE_URL}}/api/byoa`. Reading the guides needs no key.
             """),
@@ -291,6 +292,38 @@ public static class ByoaGuides
 
             An eval run costs model calls. Say which suite and variant you are about to run, and wait for a yes. Do not raise
             a budget unless asked.
+            """),
+
+        new("schedules", "Schedules", "Prompt your own agents later, when they are idle, or when something happens; move cards on a clock.",
+            [ByoaScopes.SchedulesRead, ByoaScopes.SchedulesWrite, ByoaScopes.SchedulesSpend], """
+            # BYOA guide: schedules
+
+            A schedule does one thing at a time or on an event: a Prompt schedule puts a prompt in a standing agent's queue
+            (delivered when the agent is idle), a Card schedule moves a card, a Delegate schedule creates an agent task and a
+            ReviewRun schedule starts a review run. Timing is Once (`fireAt`, or `inMinutes` from now), Interval
+            (`everyMinutes`), Daily (`atLocal` on `daysOfWeek` in `timeZoneId`) or Event (`triggerEvent`, `triggerSubject`,
+            `triggerFilter`). A key may schedule only into its owner's own agents and cards; anything else is 403
+            `schedule_target_forbidden`.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | List schedules (filters: agentId, cardId, boardId, owner, kind, enabled) | `GET {{BASE_URL}}/api/schedules` | schedules.read |
+            | One schedule with its last fires, misfires and refusals | `GET {{BASE_URL}}/api/schedules/{id}` | schedules.read |
+            | The events a schedule can wait for, and their template fields | `GET {{BASE_URL}}/api/schedules/triggers` | schedules.read |
+            | Preview a schedule: next fires, target, effect, spend | `POST {{BASE_URL}}/api/schedules/preview` | schedules.read |
+            | Make a Prompt or Card schedule | `POST {{BASE_URL}}/api/schedules` | schedules.write |
+            | Make a Delegate or ReviewRun schedule (with acceptSpend) | `POST {{BASE_URL}}/api/schedules` | schedules.spend |
+            | Edit, enable or disable a schedule | `PATCH {{BASE_URL}}/api/schedules/{id}` | schedules.write |
+            | Fire a schedule now | `POST {{BASE_URL}}/api/schedules/{id}/fire-now` | schedules.write |
+            | Remove a schedule | `DELETE {{BASE_URL}}/api/schedules/{id}` | schedules.write |
+
+            Remind yourself in 30 minutes: `{"kind":"Prompt","agent":"<your agent>","promptText":"check the build","inMinutes":30}`.
+            Add `"waitForIdle": true` to wait for the agent's next idle moment after the time, and `"skipIfActive": true` to
+            skip the reminder when the session had activity since it was made. On an event:
+            `{"kind":"Prompt","agent":"<agent>","repeat":"Event","triggerEvent":"TaskFinished","triggerSubject":"<task id>","triggerOnce":true,"promptText":"Task finished: {{task.result}}"}`.
+            A Card schedule also needs cards.write. A schedule that spends on each fire needs schedules.spend (or
+            experiments.run) and `"acceptSpend": true`; read the preview's `spend` first, say what it will spend, and wait for a
+            yes. When the key is revoked, its schedules are disabled, or handed to its owner with `"onCreatorEnd":"HandOver"`.
             """),
     ];
 

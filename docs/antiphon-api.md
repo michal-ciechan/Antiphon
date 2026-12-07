@@ -1177,7 +1177,8 @@ Preserve that bundle and make it available to the validating server; the correct
 `ScheduleEndpoints.cs` — the API behind `scripts/antiphon schedule` (CARD-0057: prompt delivery and card actions).
 
 ```
-GET    /api/schedules?agentId=&cardId=&boardId=&enabled=
+GET    /api/schedules?agentId=&cardId=&boardId=&enabled=&owner=&kind=
+GET    /api/schedules/triggers               the event-trigger catalogue and template fields (GitHub #185)
 GET    /api/schedules/{id}                   last 10 fires included
 POST   /api/schedules                        create (CreateScheduleRequest)
 POST   /api/schedules/preview                same body, no write
@@ -1208,8 +1209,47 @@ is `Failed`. On the command line:
 [--scope s] [--base-ref ref] [--prompt-file f] [--skip-if-previous-open] --accept-spend`. Use
 `scripts/antiphon schedule edit <id> [--name] [--prompt|--prompt-file] [--repeat ...]` to change a schedule; for a
 Delegate schedule, the prompt is the task goal. A `Prompt` schedule aimed at a keep-six orchestrator previews
-`spend: possible`, because its prompt may make the orchestrator delegate. There is no schedules page for Delegate
-schedules in the UI yet.
+`spend: possible`, because its prompt may make the orchestrator delegate. The Schedules page (`/schedules`, GitHub
+#185) lists, creates and edits every kind.
+
+GitHub #185 adds relative and idle-aware times, event triggers, ownership and BYOA access:
+
+- **Relative:** `inMinutes` (1..43200) is a one-off that many minutes from now (`Repeat=Once`, no `fireAt`); `PATCH`
+  takes it too. `scripts/antiphon schedule new --agent self --in 30m --prompt "check the build"` (`--in` takes `30m`,
+  `2h`, `1h30m`, `1d`). `agent: "self"` is the caller's own agent: the CLI sends `ANTIPHON_AGENT_ID`, the server resolves
+  it from the task or session token. `name` is optional; the server names the schedule from its timing and prompt.
+- **Idle-aware (Prompt only):** `waitForIdle` keeps a due row unclaimed while the agent's session is starting or mid-turn
+  ("next time the agent is idle after T"; grace does not apply); `skipIfActive` makes the fire `SkippedActive` when the
+  session had activity since the schedule was made, or since its previous fire ("remind me if nothing has happened by
+  T"). `skipIfPreviousOpen` on a Prompt schedule skips a fire while the previous fire's prompt is still waiting
+  (otherwise a fire supersedes it, as before).
+- **Event triggers:** `repeat: Event` with `triggerEvent` (`CardStatusChanged`, `TaskFinished`, `TaskFailed`,
+  `ReviewRunFinished`, `ReviewGateOpened`, `AskAnswered`, `AskExpired`, `PrPushed`), `triggerSubject` (the card as
+  `CARD-nnnn` or id, the task, run or ask id, or `owner/repo#N` / `owner/repo`; null is any subject, admins only),
+  `triggerFilter` (a card's or task's new status, a run's status, a gate kind, or `field=value`) and `triggerOnce`. A
+  matching event arms the row (NextFireAt = now) and the same sweep and fire queue fire it, with the same delivery
+  options (WhenIdle, `whenTargetDown`, `waitForIdle`, `skipIfActive`, `skipIfPreviousOpen`). The prompt (and a Delegate
+  goal) may use the event's fields as `{{card.title}}`, `{{task.result}}` and so on; `GET /api/schedules/triggers` lists
+  them, and each fire's `event` holds the event that armed it. Card, task and review events come from the database
+  saves (`ScheduleEventCapture`); a PR push comes from the code host's webhooks through the review trigger receiver
+  (GitHub #100); ask events fire once GitHub #183 raises them. Several events before one claim arm it once, with the
+  latest.
+- **Ownership:** each schedule records its creator (`creatorKind` Person, Task or ByoaKey, `creatorLogin`,
+  `creatorTaskId`, `creatorSessionId`, `creatorAgentId`, `creatorByoaKeyId`; older rows are Unknown). When the creating
+  task finishes or the key is revoked or expires, the sweep disables the schedule (`creatorEndNote` "disabled: ..."),
+  or with `onCreatorEnd: HandOver` passes it to the task's parent task, the session it reports to, or the key's owner
+  ("handed over to ...").
+- **Permissions:** admins (the review operator: instance scope and a workflow editor, every person on an instance without
+  sign-in; a key only when its owner is and it is not limited to some repositories) may schedule into anything. A person
+  or BYOA key may schedule only into agents whose `ownerLogin` (`PATCH /api/agents/{id}` `ownerLogin`; null is the
+  instance's own) is their login. A task or session token may target its own agent, its delegates' agents, and agents
+  with its own agent's owner (so with no owners set, orchestrators keep today's reach). A card whose assigned agent is
+  closed to the caller is refused. Only an orchestrator token may schedule delegate tasks. A refusal is 403
+  `schedule_target_forbidden`; a non-admin caller lists only schedules it made or may target.
+- **BYOA:** `schedules.read` (GETs and preview), `schedules.write` (create, PATCH, DELETE, fire-now for Prompt and Card;
+  a Card schedule also needs `cards.write`), `schedules.spend` (implies write; also Delegate, ReviewRun and card starts,
+  with `acceptSpend`; `experiments.run` is accepted instead). `scripts/antiphon schedule` sends `ANTIPHON_API_KEY` as
+  `X-Antiphon-Api-Key`.
 
 `kind: ReviewRun` (GitHub #69) starts a review-engine run each fire. `reviewRun` is `{ host, repo, prNumber?, baseSha?,
 headSha?, workflowRevisionId?, dryRun? }`. GitHub needs `prNumber`. Local needs `baseSha`, and refs such as `main~20` are

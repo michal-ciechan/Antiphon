@@ -161,6 +161,9 @@ try
 
     var hangfirePostgres = builder.AddAntiphonHost(rawConnectionString, postgresConnectionSettings);
 
+    // GitHub #184: ReviewOnly:Enabled / AntiphonMessaging:Enabled remove the runner and broker hosted services.
+    builder.ApplyAntiphonReviewOnlyMode();
+
     configurationTiming.Complete();
     configurationTiming.Dispose();
     WebApplication app;

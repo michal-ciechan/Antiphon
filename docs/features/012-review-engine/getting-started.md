@@ -1362,6 +1362,18 @@ the keys that protect sign-in cookies (`/state/review-signin-keys`). The `review
 transport, the mirror root, the model providers and the switches that turn the rest of Antiphon off.
 For those keys it wins over `review.env`.
 
+**Review-only mode.** `ReviewOnly__Enabled=true` (set by the compose file and by `review-standalone`)
+tells the server it has no session runner and no channel broker. The server does not start the
+services that poll a runner: the watchdog, host stats, supervision and capacity recovery, session
+health and reconciliation, the orchestrator tick, the runner event pump, phone-home recovery, runner
+alarms and seat occupancy. It never probes the desktop runner. Messaging is off by default in this
+mode: `AntiphonMessaging__Enabled=false` builds no Kafka producer or consumer, and the channel
+delivery and bridge services do not start. The log has one line at startup for each switch, naming
+what was not started. Reviews, `/health`, `/api/version`, the run list and dry runs are unaffected.
+`Watchdog__Enabled`, `HostStats__Enabled` and `Supervision__Enabled` are also set to `false`, so an
+older image without review-only mode stays quiet too. `AntiphonMessaging__Enabled` works on any
+deployment; it defaults to `true`.
+
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
 `--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
 with a session runner, and it has no review settings.

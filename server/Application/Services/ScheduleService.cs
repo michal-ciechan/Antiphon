@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -40,6 +41,7 @@ public sealed class ScheduleService
     private readonly ILogger<ScheduleService> _logger;
     private readonly IScheduledDelegates? _delegates;
     private readonly Antiphon.Server.Application.Review.IScheduledReviewRuns? _reviewRuns;
+    private readonly ScheduleEventQueue? _events;
 
     public ScheduleService(
         IScheduleStore store,
@@ -56,8 +58,10 @@ public sealed class ScheduleService
         ILogger<ScheduleService> logger,
         CardService? cardService = null,
         IScheduledDelegates? delegates = null,
-        Antiphon.Server.Application.Review.IScheduledReviewRuns? reviewRuns = null)
+        Antiphon.Server.Application.Review.IScheduledReviewRuns? reviewRuns = null,
+        ScheduleEventQueue? events = null)
     {
+        _events = events;
         _delegates = delegates;
         _reviewRuns = reviewRuns;
         _store = store;
@@ -106,6 +110,9 @@ public sealed class ScheduleService
         foreach (var row in due)
         {
             ct.ThrowIfCancellationRequested();
+            // GitHub #185: "next time the agent is idle after T" stays due until the agent's session is idle.
+            if (row.WaitForIdle && await IsAgentBusyAsync(row, ct))
+                continue;
             if (await TryClaimOneAsync(row, now, manual: false, ct))
                 claimed++;
         }
@@ -113,10 +120,122 @@ public sealed class ScheduleService
         return claimed;
     }
 
-    public async Task FireNowAsync(Guid id, CancellationToken ct)
+    /// <summary>GitHub #185: a live session that is starting or mid-turn is busy; a down or unknown agent is not (WhenTargetDown decides).</summary>
+    private async Task<bool> IsAgentBusyAsync(Schedule row, CancellationToken ct)
+    {
+        if (row.AgentId is not Guid agentId)
+            return false;
+        var agent = await _store.FindAgentAsync(agentId, ct);
+        if (agent is null || !Guid.TryParse(agent.PersistentSessionId, out var sessionId))
+            return false;
+        var session = await _store.FindSessionAsync(sessionId, ct);
+        if (session is null || !_runtime.IsLiveOrUnknown(session))
+            return false;
+        return session.Status == SessionStatus.Starting || await _store.IsSessionWorkingAsync(sessionId, ct);
+    }
+
+    /// <summary>
+    /// GitHub #185: drains the raised events and arms every enabled event schedule that waits for one (NextFireAt = now, the
+    /// event's fields kept on the row); the claim that follows in the same sweep tick fires them like time schedules. Several
+    /// events for one schedule before its claim arm it once, with the latest event.
+    /// </summary>
+    public async Task<int> DispatchEventsAsync(CancellationToken ct)
+    {
+        if (!_settings.Enabled || _events is null)
+            return 0;
+        var events = _events.Drain();
+        return await ArmMatchingAsync(events, ct);
+    }
+
+    /// <summary>GitHub #185: arms the event schedules that match <paramref name="events"/>; the count of arms.</summary>
+    public async Task<int> ArmMatchingAsync(IReadOnlyList<ScheduleEvent> events, CancellationToken ct)
+    {
+        if (events.Count == 0)
+            return 0;
+        var schedules = await _store.ListEventSchedulesAsync(events.Select(e => e.Kind).Distinct().ToList(), ct);
+        if (schedules.Count == 0)
+            return 0;
+        var now = UtcNow();
+        var armed = 0;
+        foreach (var evt in events)
+        {
+            foreach (var schedule in schedules.Where(s => ScheduleTriggers.Matches(s, evt)))
+                armed += await _store.ArmAsync(schedule.Id, now, ScheduleTriggers.Serialize(evt), ct);
+        }
+
+        return armed;
+    }
+
+    /// <summary>
+    /// GitHub #185: schedules whose creating task finished or key was revoked are disabled, or handed over to the creator's
+    /// parent task, the session it reports to, or the key's owner when the schedule says so. The row says which.
+    /// </summary>
+    public async Task<int> ReconcileCreatorsAsync(CancellationToken ct)
+    {
+        if (!_settings.Enabled)
+            return 0;
+        var now = UtcNow();
+        var ended = await _store.ListEndedCreatorsAsync(now, ct);
+        foreach (var end in ended)
+        {
+            var row = await _store.FindTrackedAsync(end.ScheduleId, ct);
+            if (row is null)
+                continue;
+            var handedTo = end.Policy == ScheduleCreatorEndPolicy.HandOver ? HandOver(row, end) : null;
+            if (handedTo is null)
+            {
+                row.Enabled = false;
+                row.NextFireAt = null;
+                row.CreatorEndedAt = now;
+                row.CreatorEndNote = Trim($"disabled: {end.Reason}", 500);
+            }
+            else
+            {
+                row.CreatorEndNote = Trim($"handed over to {handedTo}: {end.Reason}", 500);
+            }
+
+            row.UpdatedAt = now;
+            row.ConcurrencyToken = Guid.NewGuid();
+            await _unitOfWork.SaveAsync(ct);
+            await PublishChangedAsync(row, ct);
+        }
+
+        return ended.Count;
+    }
+
+    private static string? HandOver(Schedule row, ScheduleCreatorEnd end)
+    {
+        if (end.Kind == ScheduleCreatorKind.ByoaKey && !string.IsNullOrWhiteSpace(end.KeyOwnerLogin))
+        {
+            row.CreatorKind = ScheduleCreatorKind.Person;
+            row.CreatorLogin = end.KeyOwnerLogin;
+            row.CreatorByoaKeyId = null;
+            return end.KeyOwnerLogin;
+        }
+
+        if (end.Kind == ScheduleCreatorKind.Task && end.SuccessorTaskId is Guid parent)
+        {
+            row.CreatorTaskId = parent;
+            return $"parent task {parent:D}";
+        }
+
+        if (end.Kind == ScheduleCreatorKind.Task && end.SuccessorSessionId is Guid session)
+        {
+            row.CreatorTaskId = null;
+            row.CreatorSessionId = session;
+            return $"session {session:D}";
+        }
+
+        return null;
+    }
+
+    private static string Trim(string text, int max) => text.Length <= max ? text : text[..max];
+
+    public async Task FireNowAsync(Guid id, CancellationToken ct, SchedulePrincipal? principal = null)
     {
         var row = await _store.FindDetachedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
+        await RequireMayChangeAsync(row, principal, ct);
 
         var now = UtcNow();
         if (!await TryClaimOneAsync(row, now, manual: true, ct))
@@ -138,10 +257,13 @@ public sealed class ScheduleService
         else
         {
             dueAt = seenNext ?? now;
-            next = row.Repeat == ScheduleRepeat.Once
+            next = row.Repeat is ScheduleRepeat.Once or ScheduleRepeat.Event
                 ? null
                 : ScheduleRecurrence.NextAfter(row, now);
         }
+
+        // GitHub #185: an event fire carries the event that armed it (fire-now re-delivers the latest one).
+        var eventJson = row.Repeat == ScheduleRepeat.Event ? row.PendingEventJson : null;
 
         await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
         var rows = await _store.ClaimAsync(row.Id, seenCount, seenNext, fireNumber, next, now, manual, ct);
@@ -160,11 +282,19 @@ public sealed class ScheduleService
             ClaimedAt = now,
             Outcome = ScheduleFireOutcome.Claimed,
             Manual = manual,
+            EventJson = eventJson,
         });
+        // GitHub #185: a once-only event schedule is spent by its first event fire.
+        if (!manual && row.Repeat == ScheduleRepeat.Event && row.TriggerOnce
+            && await _store.FindTrackedAsync(row.Id, ct) is { } tracked)
+        {
+            tracked.Enabled = false;
+        }
+
         await _unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
 
-        _queue.TryEnqueue(new FireClaim(row.Id, dueAt, fireNumber, manual));
+        _queue.TryEnqueue(new FireClaim(row.Id, dueAt, fireNumber, manual) { EventJson = eventJson });
         return true;
     }
 
@@ -195,7 +325,8 @@ public sealed class ScheduleService
             return;
 
         var now = UtcNow();
-        if (!claim.Manual && schedule.MissedGraceMinutes is int grace)
+        // GitHub #185: a WaitForIdle fire is late on purpose (it waited for the agent), so grace does not apply.
+        if (!claim.Manual && !schedule.WaitForIdle && schedule.MissedGraceMinutes is int grace)
         {
             var late = now - claim.DueAt;
             if (late > TimeSpan.FromMinutes(grace))
@@ -293,6 +424,30 @@ public sealed class ScheduleService
 
         if (string.IsNullOrWhiteSpace(schedule.PromptText))
             throw new InvalidOperationException("Prompt text is empty.");
+
+        // GitHub #185, "remind me if nothing has happened by T": any work in the session since the schedule was made (or
+        // since its previous fire) means the reminder is not needed.
+        if (schedule.SkipIfActive)
+        {
+            var since = await _store.FindPreviousClaimedAtAsync(schedule.Id, claim.FireNumber, ct) ?? schedule.CreatedAt;
+            if (await _store.HadActivitySinceAsync(sessionId, since, ct))
+            {
+                await CompleteFireAsync(claim.ScheduleId, claim.FireNumber, ScheduleFireOutcome.SkippedActive,
+                    $"the session had activity since {since:yyyy-MM-dd HH:mm} UTC", null, null, ct);
+                return;
+            }
+        }
+
+        // GitHub #185: skip-if-open for a prompt is "the previous fire's prompt is still waiting in the queue"; without it the
+        // new fire supersedes the waiting one, as before.
+        if (schedule.SkipIfPreviousOpen
+            && await _store.FindPreviousMessageAsync(schedule.Id, claim.FireNumber, ct) is { TargetId: Guid waiting } previous
+            && await _store.IsMessagePendingAsync(waiting, ct))
+        {
+            await CompleteFireAsync(claim.ScheduleId, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
+                $"the prompt from fire #{previous.FireNumber} is still waiting", null, null, ct);
+            return;
+        }
 
         var superseded = await _messages.CancelPendingBySourceScheduleAsync(schedule.Id, ct);
         var (header, body) = BuildPromptBody(schedule, claim, now);
@@ -470,6 +625,10 @@ public sealed class ScheduleService
             }
         }
 
+        // GitHub #185: an event-triggered Delegate schedule's goal and title may use the event's fields.
+        if (ScheduleTriggers.Deserialize(claim.EventJson) is { } fields)
+            request = request with { Goal = ScheduleTriggers.Render(request.Goal, fields), Title = request.Title is null ? null : ScheduleTriggers.Render(request.Title, fields) };
+
         try
         {
             var taskId = await _delegates.CreateAsync(request, ct);
@@ -607,7 +766,8 @@ public sealed class ScheduleService
         var banner =
             $"[scheduled: {schedule.Name} · {describe} · fire #{claim.FireNumber} · due {claim.DueAt:HH:mm}{lateStamp}]";
         var header = $"Scheduled · {schedule.Name}";
-        var prompt = schedule.PromptText ?? "";
+        // GitHub #185: an event fire fills {{card.title}}, {{task.result}} ... from the event that armed it.
+        var prompt = ScheduleTriggers.Render(schedule.PromptText ?? "", ScheduleTriggers.Deserialize(claim.EventJson));
         return (header, $"{banner}\n{prompt}");
     }
 
@@ -675,22 +835,122 @@ public sealed class ScheduleService
     }
 
     public async Task<IReadOnlyList<ScheduleDto>> ListAsync(
-        Guid? agentId, Guid? cardId, Guid? boardId, bool? enabled, CancellationToken ct)
+        Guid? agentId, Guid? cardId, Guid? boardId, bool? enabled, CancellationToken ct,
+        SchedulePrincipal? principal = null, string? owner = null, ScheduleKind? kind = null)
     {
         var rows = await _store.ListAsync(agentId, cardId, boardId, enabled, ct);
+        // GitHub #185: the page's owner and kind filters, and a non-admin caller sees only what it may change.
+        if (kind is { } k)
+            rows = rows.Where(s => s.Kind == k).ToList();
+        if (!string.IsNullOrWhiteSpace(owner))
+        {
+            var who = owner.Trim();
+            rows = rows.Where(s => string.Equals(s.CreatorLogin, who, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.CreatedBy, who, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Agent?.OwnerLogin, who, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        if (principal is { IsAdmin: false })
+        {
+            var delegates = await DelegatesOfAsync(principal, ct);
+            rows = rows.Where(s => MayView(principal, s, delegates)).ToList();
+        }
+
         return rows.Select(s => ToDto(s)).ToList();
     }
 
-    public async Task<ScheduleDto> GetAsync(Guid id, CancellationToken ct)
+    public async Task<ScheduleDto> GetAsync(Guid id, CancellationToken ct, SchedulePrincipal? principal = null)
     {
         var row = await _store.FindWithTargetsAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
+        if (principal is { IsAdmin: false } && !MayView(principal, row, await DelegatesOfAsync(principal, ct)))
+            throw new NotFoundException(nameof(Schedule), id);
         var fires = await _store.ListRecentFiresAsync(id, ct);
         return ToDto(row, fires);
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    // ---- GitHub #185: who may see and change a schedule ----
+
+    private async Task<IReadOnlySet<Guid>?> DelegatesOfAsync(SchedulePrincipal principal, CancellationToken ct) =>
+        principal.Kind == ScheduleCreatorKind.Task
+            ? await _store.ListDelegateAgentIdsAsync(principal.TaskId, principal.SessionId, ct)
+            : null;
+
+    private static bool MayView(SchedulePrincipal principal, Schedule row, IReadOnlySet<Guid>? delegates)
     {
+        if (principal.IsAdmin || ScheduleAccess.IsCreator(principal, row))
+            return true;
+        if (row.Agent is { } agent)
+            return ScheduleAccess.RefuseAgent(principal, agent.Id, agent.Name, agent.OwnerLogin, delegates) is null;
+        return false;
+    }
+
+    /// <summary>
+    /// GitHub #185: refuses (403) a schedule the caller may not make or change. A BYOA key needs the spend-bearing scope
+    /// (<c>schedules.spend</c>, or <c>experiments.run</c>) for a schedule that spends and <c>cards.write</c> for a card
+    /// schedule, whatever its owner; only an orchestrator token may schedule delegate tasks; then the target rule
+    /// (<see cref="ScheduleAccess"/>) applies to everyone but admins.
+    /// </summary>
+    private async Task RequireMayTargetAsync(Schedule row, SchedulePrincipal principal, CancellationToken ct)
+    {
+        if (principal.Kind == ScheduleCreatorKind.ByoaKey)
+        {
+            var held = principal.Scopes ?? [];
+            if (ScheduleAccess.Spends(row.Kind, row.Start)
+                && !ByoaScopes.Grants(held, ByoaScopes.SchedulesSpend) && !ByoaScopes.Grants(held, ByoaScopes.ExperimentsRun))
+            {
+                throw new ForbiddenException(
+                    $"A {row.Kind} schedule{(row.Kind == ScheduleKind.Card ? $" with start {row.Start}" : "")} spends on every fire: it needs the BYOA scope "
+                    + $"{ByoaScopes.SchedulesSpend} (or {ByoaScopes.ExperimentsRun}) and acceptSpend; the key holds {string.Join(", ", held)}.",
+                    "byoa_scope_required");
+            }
+
+            if (row.Kind == ScheduleKind.Card && !ByoaScopes.Grants(held, ByoaScopes.CardsWrite))
+            {
+                throw new ForbiddenException(
+                    $"A card schedule edits the card: it needs the BYOA scope {ByoaScopes.CardsWrite}; the key holds {string.Join(", ", held)}.",
+                    "byoa_scope_required");
+            }
+        }
+
+        if (principal.IsAdmin)
+            return;
+        if (row.Kind == ScheduleKind.Delegate && principal.Kind == ScheduleCreatorKind.Task && !principal.MayDelegate)
+            throw new ForbiddenException("Only an orchestrator may schedule delegate tasks.", "schedule_target_forbidden");
+
+        if (row.AgentId is Guid agentId && (row.Agent ?? await _store.FindAgentAsync(agentId, ct)) is { } agent
+            && ScheduleAccess.RefuseAgent(principal, agent.Id, agent.Name, agent.OwnerLogin, await DelegatesOfAsync(principal, ct)) is { } refusal)
+        {
+            throw new ForbiddenException(refusal, "schedule_target_forbidden");
+        }
+
+        if (row.CardId is Guid cardId && (row.Card ?? await _store.FindPreviewCardAsync(cardId, ct)) is { AssignedAgent: { } assigned } card
+            && ScheduleAccess.RefuseCard(principal, card.Identifier, assigned.Id, assigned.Name, assigned.OwnerLogin) is { } cardRefusal)
+        {
+            throw new ForbiddenException(cardRefusal, "schedule_target_forbidden");
+        }
+    }
+
+    /// <summary>GitHub #185: changing (edit, enable, fire now, remove) needs the target rule, or being the schedule's creator.</summary>
+    private async Task RequireMayChangeAsync(Schedule row, SchedulePrincipal? principal, CancellationToken ct)
+    {
+        if (principal is null)
+            return;
+        if (!principal.IsAdmin && ScheduleAccess.IsCreator(principal, row))
+        {
+            // Its own schedule: only the key's scopes still apply.
+            if (principal.Kind == ScheduleCreatorKind.ByoaKey)
+                await RequireMayTargetAsync(row, principal with { IsAdmin = true }, ct);
+            return;
+        }
+
+        await RequireMayTargetAsync(row, principal, ct);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct, SchedulePrincipal? principal = null)
+    {
+        if (principal is not null)
+            await RequireMayChangeAsync(await _store.FindDetachedAsync(id, ct) ?? throw new NotFoundException(nameof(Schedule), id), principal, ct);
         var existing = await _store.FindTargetsAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
         var rows = await _store.DeleteAsync(id, ct);
@@ -702,39 +962,76 @@ public sealed class ScheduleService
             ct);
     }
 
-    public async Task<SchedulePreviewDto> PreviewRequestAsync(CreateScheduleRequest request, CancellationToken ct)
+    public async Task<SchedulePreviewDto> PreviewRequestAsync(CreateScheduleRequest request, CancellationToken ct, SchedulePrincipal? principal = null)
     {
         var now = UtcNow();
-        var draft = await BuildFromRequestAsync(request, now, persist: false, ct);
+        var draft = await BuildFromRequestAsync(request, now, persist: false, ct, principal);
         return await BuildPreviewAsync(draft, ct);
     }
 
-    public async Task<SchedulePreviewDto> PreviewExistingAsync(Guid id, CancellationToken ct)
+    public async Task<SchedulePreviewDto> PreviewExistingAsync(Guid id, CancellationToken ct, SchedulePrincipal? principal = null)
     {
         var row = await _store.FindWithTargetsAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
+        if (principal is { IsAdmin: false } && !MayView(principal, row, await DelegatesOfAsync(principal, ct)))
+            throw new NotFoundException(nameof(Schedule), id);
         return await BuildPreviewAsync(row, ct);
     }
 
-    public async Task<ScheduleDto> CreateAsync(CreateScheduleRequest request, CancellationToken ct)
+    public async Task<ScheduleDto> CreateAsync(CreateScheduleRequest request, CancellationToken ct, SchedulePrincipal? principal = null)
     {
         var now = UtcNow();
-        var row = await BuildFromRequestAsync(request, now, persist: true, ct);
+        var row = await BuildFromRequestAsync(request, now, persist: true, ct, principal);
         _store.Add(row);
         await _unitOfWork.SaveAsync(ct);
         await PublishChangedAsync(row, ct);
         return ToDto(row);
     }
 
-    public async Task<ScheduleDto> PatchAsync(Guid id, PatchScheduleRequest request, CancellationToken ct)
+    public async Task<ScheduleDto> PatchAsync(Guid id, PatchScheduleRequest request, CancellationToken ct, SchedulePrincipal? principal = null)
     {
         var row = await _store.FindTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
         if (row.ConcurrencyToken != request.ConcurrencyToken)
             throw new ConflictException("The schedule was modified; refresh and retry.");
+        await RequireMayChangeAsync(row, principal, ct);
 
         var now = UtcNow();
         var recurrenceChanged = false;
+
+        // GitHub #185: relative one-off, idle-aware delivery, the event trigger and the creator-end policy.
+        if (request.InMinutes is { } inMinutes)
+        {
+            row.Repeat = ScheduleRepeat.Once;
+            row.FireAt = now.AddMinutes(RequireInMinutes(inMinutes));
+            recurrenceChanged = true;
+        }
+
+        if (request.WaitForIdle is { } waitForIdle)
+            row.WaitForIdle = RequirePromptOnly(row.Kind, waitForIdle, nameof(PatchScheduleRequest.WaitForIdle));
+        if (request.SkipIfActive is { } skipIfActive)
+            row.SkipIfActive = RequirePromptOnly(row.Kind, skipIfActive, nameof(PatchScheduleRequest.SkipIfActive));
+        if (request.OnCreatorEnd is { } onCreatorEnd)
+            row.OnCreatorEnd = onCreatorEnd;
+        if (request.TriggerEvent is not null || request.TriggerSubject is not null || request.TriggerFilter is not null || request.TriggerOnce is not null)
+        {
+            var effectiveRepeat = request.Repeat ?? row.Repeat;
+            if (effectiveRepeat != ScheduleRepeat.Event)
+                throw new ValidationException(nameof(PatchScheduleRequest.TriggerEvent), "Only a Repeat=Event schedule has a trigger.");
+            row.TriggerEvent = request.TriggerEvent ?? row.TriggerEvent;
+            if (request.TriggerSubject is not null)
+                row.TriggerSubject = await NormalizeSubjectAsync(row.TriggerEvent, request.TriggerSubject, ct);
+            if (request.TriggerFilter is not null)
+                row.TriggerFilter = TrimTo(request.TriggerFilter, 200);
+            if (request.TriggerOnce is { } once)
+                row.TriggerOnce = once;
+            recurrenceChanged = true;
+        }
+
+        if (request.SkipIfPreviousOpen is { } promptSkip && row.Kind == ScheduleKind.Prompt)
+            row.SkipIfPreviousOpen = promptSkip;
+        if ((request.Repeat ?? row.Repeat) == ScheduleRepeat.Event && (request.TriggerEvent ?? row.TriggerEvent) is null)
+            throw new ValidationException(nameof(PatchScheduleRequest.TriggerEvent), "Repeat=Event requires triggerEvent.");
         if (request.Name is not null)
             row.Name = RequireName(request.Name);
         if (request.PromptText is not null)
@@ -801,7 +1098,7 @@ public sealed class ScheduleService
         {
             throw new ValidationException(nameof(PatchScheduleRequest.ReviewRun), "Only a ReviewRun schedule has a review run request.");
         }
-        else if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
+        else if (request.Delegate is not null || (request.SkipIfPreviousOpen is not null && row.Kind != ScheduleKind.Prompt))
         {
             if (row.Kind != ScheduleKind.Delegate)
                 throw new ValidationException(nameof(PatchScheduleRequest.Delegate), "Only a Delegate schedule has a delegate task request.");
@@ -827,7 +1124,7 @@ public sealed class ScheduleService
             if (request.AcceptSpend)
             {
                 row.SpendAcceptedAt = now;
-                row.SpendAcceptedBy = "operator";
+                row.SpendAcceptedBy = principal is null ? "operator" : principal.CreatedByText();
             }
         }
 
@@ -842,13 +1139,17 @@ public sealed class ScheduleService
     }
 
     private async Task<Schedule> BuildFromRequestAsync(
-        CreateScheduleRequest request, DateTime now, bool persist, CancellationToken ct)
+        CreateScheduleRequest request, DateTime now, bool persist, CancellationToken ct, SchedulePrincipal? principal = null)
     {
-        var name = RequireName(request.Name);
+        principal ??= SchedulePrincipal.Operator;
+        // GitHub #185: a name is optional; "in 30m: check the build" stands in.
+        var name = RequireName(string.IsNullOrWhiteSpace(request.Name) ? DefaultName(request) : request.Name);
         var zoneId = string.IsNullOrWhiteSpace(request.TimeZoneId)
             ? ResolveDefaultTimeZone()
             : RequireZone(request.TimeZoneId);
         var repeat = request.Repeat;
+        if (request.InMinutes is not null && repeat != ScheduleRepeat.Once)
+            throw new ValidationException(nameof(CreateScheduleRequest.InMinutes), "inMinutes is a one-off: use it with Repeat=Once.");
 
         var row = new Schedule
         {
@@ -858,18 +1159,26 @@ public sealed class ScheduleService
             Repeat = repeat,
             TimeZoneId = zoneId,
             Enabled = true,
-            CreatedBy = TrimTo(request.CreatedBy, MaxCreatedByLength),
+            CreatedBy = TrimTo(request.CreatedBy, MaxCreatedByLength) ?? TrimTo(principal.CreatedByText(), MaxCreatedByLength),
             CreatedAt = now,
             UpdatedAt = now,
             ConcurrencyToken = Guid.NewGuid(),
             DaysOfWeek = request.DaysOfWeek ?? 0,
             Start = ScheduleStart.None,
+            // GitHub #185: who made it.
+            CreatorKind = principal.Kind,
+            CreatorLogin = TrimTo(principal.Login, MaxCreatedByLength),
+            CreatorTaskId = principal.TaskId,
+            CreatorSessionId = principal.SessionId,
+            CreatorAgentId = principal.AgentId,
+            CreatorByoaKeyId = principal.ByoaKeyId,
+            OnCreatorEnd = request.OnCreatorEnd,
         };
 
         switch (request.Kind)
         {
             case ScheduleKind.Prompt:
-                await ApplyPromptFieldsAsync(row, request, persist, ct);
+                await ApplyPromptFieldsAsync(row, ResolveSelf(request, principal), persist, ct);
                 break;
             case ScheduleKind.Card:
                 await ApplyCardFieldsAsync(row, request, persist, ct);
@@ -898,12 +1207,35 @@ public sealed class ScheduleService
                     $"Unknown schedule kind '{request.Kind}'.");
         }
 
+        if (request.Kind != ScheduleKind.Prompt)
+        {
+            RequirePromptOnly(request.Kind, request.WaitForIdle, nameof(CreateScheduleRequest.WaitForIdle));
+            RequirePromptOnly(request.Kind, request.SkipIfActive, nameof(CreateScheduleRequest.SkipIfActive));
+        }
+
         switch (repeat)
         {
+            case ScheduleRepeat.Once when request.InMinutes is int inMinutes:
+                row.FireAt = now.AddMinutes(RequireInMinutes(inMinutes));
+                break;
             case ScheduleRepeat.Once:
                 row.FireAt = request.FireAt is DateTime fireAt
                     ? AsUtc(fireAt)
-                    : throw new ValidationException(nameof(CreateScheduleRequest.FireAt), "Once requires fireAt (UTC).");
+                    : throw new ValidationException(nameof(CreateScheduleRequest.FireAt), "Once requires fireAt (UTC) or inMinutes.");
+                break;
+            case ScheduleRepeat.Event:
+                row.TriggerEvent = request.TriggerEvent
+                    ?? throw new ValidationException(nameof(CreateScheduleRequest.TriggerEvent),
+                        $"Repeat=Event requires triggerEvent: {string.Join(", ", Enum.GetNames<ScheduleTriggerEvent>())}.");
+                row.TriggerSubject = await NormalizeSubjectAsync(row.TriggerEvent, request.TriggerSubject, ct);
+                if (row.TriggerSubject is null && !principal.IsAdmin)
+                {
+                    throw new ValidationException(nameof(CreateScheduleRequest.TriggerSubject),
+                        "Only an admin may wait for an event on any subject; name the card, task, run, ask or pull request.");
+                }
+
+                row.TriggerFilter = TrimTo(request.TriggerFilter, 200);
+                row.TriggerOnce = request.TriggerOnce;
                 break;
             case ScheduleRepeat.Interval:
                 row.EveryMinutes = RequireEvery(request.EveryMinutes);
@@ -926,6 +1258,9 @@ public sealed class ScheduleService
         }
 
         row.NextFireAt = ScheduleRecurrence.InitialNextFireAt(row, now);
+
+        // GitHub #185: who may schedule into which agent and card, and the BYOA scopes a spending or card schedule needs.
+        await RequireMayTargetAsync(row, principal, ct);
 
         if (persist
             && row.Kind == ScheduleKind.Card
@@ -982,6 +1317,83 @@ public sealed class ScheduleService
         row.WhenTargetDown = request.WhenTargetDown
             ?? (agent.AlwaysOn ? ScheduleWhenTargetDown.Queue : ScheduleWhenTargetDown.Skip);
         row.Start = ScheduleStart.None;
+        // GitHub #185: idle-aware delivery, and skip-if-open for a prompt (the previous fire's prompt still waiting).
+        row.WaitForIdle = request.WaitForIdle;
+        row.SkipIfActive = request.SkipIfActive;
+        row.SkipIfPreviousOpen = request.SkipIfPreviousOpen;
+    }
+
+    // ---- GitHub #185 helpers ----
+
+    /// <summary>The most a relative one-off may be from now: 30 days.</summary>
+    public const int MaxInMinutes = 43_200;
+
+    /// <summary><c>agent: "self"</c> is the token caller's own agent.</summary>
+    private static CreateScheduleRequest ResolveSelf(CreateScheduleRequest request, SchedulePrincipal principal)
+    {
+        if (!string.Equals(request.Agent?.Trim(), "self", StringComparison.OrdinalIgnoreCase))
+            return request;
+        if (principal.AgentId is not Guid self)
+        {
+            throw new ValidationException(nameof(CreateScheduleRequest.Agent),
+                "agent \"self\" needs the caller's task or session token (ANTIPHON_TASK_TOKEN), or ANTIPHON_AGENT_ID in the CLI.");
+        }
+
+        return request with { Agent = self.ToString("D") };
+    }
+
+    private static string DefaultName(CreateScheduleRequest request)
+    {
+        var what = request.Kind switch
+        {
+            ScheduleKind.Delegate => request.Delegate?.Title ?? request.Delegate?.Goal,
+            ScheduleKind.ReviewRun => request.ReviewRun?.Repo,
+            ScheduleKind.Card => request.CardId,
+            _ => request.PromptText,
+        };
+        var when = request.InMinutes is int minutes ? $"in {minutes}m"
+            : request.Repeat == ScheduleRepeat.Event ? $"on {request.TriggerEvent}"
+            : request.Repeat.ToString().ToLowerInvariant();
+        var excerpt = string.IsNullOrWhiteSpace(what) ? request.Kind.ToString() : what.Trim().ReplaceLineEndings(" ");
+        var text = $"{when}: {excerpt}";
+        return text.Length > 80 ? text[..77] + "..." : text;
+    }
+
+    private static int RequireInMinutes(int minutes) =>
+        minutes is >= 1 and <= MaxInMinutes
+            ? minutes
+            : throw new ValidationException(nameof(CreateScheduleRequest.InMinutes), $"inMinutes must be 1..{MaxInMinutes} (30 days).");
+
+    private static bool RequirePromptOnly(ScheduleKind kind, bool value, string field) =>
+        !value || kind == ScheduleKind.Prompt
+            ? value
+            : throw new ValidationException(field, $"{field} applies to a Prompt schedule (it watches the agent's session).");
+
+    /// <summary>
+    /// A trigger's subject in the form events carry: a card reference resolves to its id; a task, run or ask id is
+    /// normalised; a pull request is <c>owner/repo#N</c> or <c>owner/repo</c>. Empty is any subject (null).
+    /// </summary>
+    private async Task<string?> NormalizeSubjectAsync(ScheduleTriggerEvent? kind, string? subject, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(subject))
+            return null;
+        var text = subject.Trim();
+        switch (kind)
+        {
+            case ScheduleTriggerEvent.CardStatusChanged:
+                return (await ResolveCardIdForScheduleAsync(text, ct)).ToString("D");
+            case ScheduleTriggerEvent.TaskFinished or ScheduleTriggerEvent.TaskFailed
+                or ScheduleTriggerEvent.ReviewRunFinished or ScheduleTriggerEvent.ReviewGateOpened:
+                return Guid.TryParse(text, out var id)
+                    ? id.ToString("D")
+                    : throw new ValidationException(nameof(CreateScheduleRequest.TriggerSubject), $"A {kind} trigger's subject is the id (a guid), not '{text}'.");
+            case ScheduleTriggerEvent.PrPushed:
+                return text.Contains('/')
+                    ? text
+                    : throw new ValidationException(nameof(CreateScheduleRequest.TriggerSubject), "A PrPushed trigger's subject is owner/repo#N or owner/repo.");
+            default:
+                return TrimTo(text, 300);
+        }
     }
 
     private async Task ApplyCardFieldsAsync(
@@ -1159,6 +1571,14 @@ public sealed class ScheduleService
             }
         }
 
+        // GitHub #185.
+        if (schedule.Repeat == ScheduleRepeat.Event)
+            warnings.Add($"Fires {ScheduleTriggers.Describe(schedule)}, with the same delivery options as a time schedule; it has no clock occurrences.");
+        if (schedule.WaitForIdle)
+            warnings.Add("Waits until the agent is idle after each due time; the fire happens then.");
+        if (schedule.SkipIfActive)
+            warnings.Add("Skipped when the agent's session has had activity since the schedule was made (or since its previous fire).");
+
         return new SchedulePreviewDto(
             next,
             new ScheduleTargetDto(
@@ -1313,11 +1733,31 @@ public sealed class ScheduleService
             s.DaysOfWeek,
             fires?.Select(f => new ScheduleFireDto(
                 f.Id, f.FireNumber, f.DueAt, f.ClaimedAt, f.CompletedAt,
-                f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual) { CreatedTaskId = f.CreatedTaskId, CreatedReviewRunId = f.CreatedReviewRunId }).ToList())
+                f.Outcome, f.Detail, f.QueuedMessageId, f.SpawnedSessionId, f.Manual)
+            {
+                CreatedTaskId = f.CreatedTaskId, CreatedReviewRunId = f.CreatedReviewRunId, Event = ScheduleTriggers.Deserialize(f.EventJson),
+            }).ToList())
         {
             Delegate = DelegateRequestOf(s),
             ReviewRun = ReviewRunRequestOf(s),
             SkipIfPreviousOpen = s.SkipIfPreviousOpen,
+            WaitForIdle = s.WaitForIdle,
+            SkipIfActive = s.SkipIfActive,
+            TriggerEvent = s.TriggerEvent,
+            TriggerSubject = s.TriggerSubject,
+            TriggerFilter = s.TriggerFilter,
+            TriggerOnce = s.TriggerOnce,
+            CreatorKind = s.CreatorKind,
+            CreatorLogin = s.CreatorLogin,
+            CreatorTaskId = s.CreatorTaskId,
+            CreatorSessionId = s.CreatorSessionId,
+            CreatorAgentId = s.CreatorAgentId,
+            CreatorByoaKeyId = s.CreatorByoaKeyId,
+            OnCreatorEnd = s.OnCreatorEnd,
+            CreatorEndedAt = s.CreatorEndedAt,
+            CreatorEndNote = s.CreatorEndNote,
+            AgentOwnerLogin = s.Agent?.OwnerLogin,
+            BoardId = s.Card?.BoardId,
         };
 
     private string RequireName(string? name)

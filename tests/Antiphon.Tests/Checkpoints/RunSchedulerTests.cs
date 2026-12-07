@@ -752,7 +752,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     private static readonly SourceObservation ObservationSource = new(new string('a', 40), 0,
         new string('b', 64), ObservationEpoch, "known");
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_observation_preserves_command_and_receipt_bytes()
     {
         foreach (var grouped in new[] { true, false })
@@ -804,7 +804,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_stalled_sink_does_not_hold_checkpoint_completion()
     {
         foreach (var grouped in new[] { true, false })
@@ -816,16 +816,20 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var publication = new BuildObservationPublication();
             var results = Path.Combine(repo, ".antiphon", "checkpoints");
+            // The publication deadline runs on the runtime clock, so the witness does not depend on host speed.
+            var clock = new ControlledTimeProvider(ObservationEpoch);
             var arm = Task.Run(() => RunObservationArmAsync(repo, results,
                 grouped, fails: true, TimingFault.None, journal => journal.FlushGate = () =>
                 {
                     entered.TrySetResult();
                     return release.Task;
-                }, stalledPublication: publication));
+                }, stalledPublication: publication, clock: clock));
             try
             {
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                var result = await arm.WaitAsync(TimeSpan.FromSeconds(3));
+                arm.IsCompleted.ShouldBeFalse("the exit flush waits for the sink until its deadline");
+                clock.Advance(TimeSpan.FromSeconds(2));
+                var result = await arm.WaitAsync(TimeSpan.FromSeconds(10));
                 result.Exit.ShouldBe(ExitCodes.FailedTests);
                 publication.Completion.IsCompleted.ShouldBeFalse("the verdict is available while the sink is blocked");
             }
@@ -838,7 +842,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_stalled_journal_leaves_observation_batch_incomplete()
     {
         foreach (var grouped in new[] { true, false })
@@ -852,6 +856,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             using var release = new CancellationTokenSource();
             using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var unlock = release.Token;
+            // The publication budget runs on the runtime clock: the fixture expires it, not host speed.
+            var clock = new ControlledTimeProvider(ObservationEpoch);
             var arm = Task.Run(() => RunObservationArmAsync(repo, results, grouped, fails: true, TimingFault.None,
                 journal =>
                 {
@@ -859,10 +865,12 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                         FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                     unlock.Register(journalLock.Dispose);
                     locked.SetResult();
-                }, stalledPublication: publication));
+                }, stalledPublication: publication, clock: clock));
             try
             {
                 await locked.Task.WaitAsync(watchdog.Token);
+                publication.Completion.IsCompleted.ShouldBeFalse("the publisher waits on the held journal lock until its budget");
+                clock.Advance(TimeSpan.FromSeconds(2));
                 (await arm.WaitAsync(watchdog.Token)).Exit.ShouldBe(ExitCodes.FailedTests);
                 // The worker must stop waiting for the journal before the fixture unlocks it.
                 await publication.Completion.WaitAsync(watchdog.Token);
@@ -879,7 +887,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_produced_attempt_is_bound_to_the_lease()
     {
         var repo = TempDir();
@@ -893,7 +901,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         phase.LeaseId.ShouldBe(ObservationLease.ToString("D"));
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_standalone_refusal_does_not_retain_raw_project_path()
     {
         var repo = TempDir();
@@ -909,9 +917,10 @@ public sealed class RunSchedulerTests : CheckpointTestBase
 
     private static async Task<ObservationArm> RunObservationArmAsync(string repo, string results,
         bool grouped, bool fails, TimingFault? fault, Action<TimingJournal>? configureJournal = null,
-        string project = "sample", bool refuse = false, BuildObservationPublication? stalledPublication = null, SlotLease? suppliedLease = null)
+        string project = "sample", bool refuse = false, BuildObservationPublication? stalledPublication = null, SlotLease? suppliedLease = null,
+        ControlledTimeProvider? clock = null)
     {
-        var clock = new ControlledTimeProvider(ObservationEpoch);
+        clock ??= new ControlledTimeProvider(ObservationEpoch);
         var driver = new FakeDriver();
         var slots = new ObservationSlotTrace(refuse, suppliedLease);
         var console = new StringWriter();
@@ -989,7 +998,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var trx = refuse ? new TrxParseResult() : TrxReport.Parse(row.Trx!);
         if (stalledPublication is not null)
             return new(exit, driver.Calls, slots.Events, json, markdown, row.Line!, trx, new([], null), milliseconds);
-        var read = await BuildObservationReplay.ReadAsync(run, deadline.Token);
+        var read = await BuildObservationReplay.ReadAsync(run, deadline.Token, clock);
         if (fault == TimingFault.None)
             read.Events.Count.ShouldBe(1, read.CoverageReason);
         if (grouped)
@@ -1051,7 +1060,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     [Arguments("matching")]
     [Arguments("authority")]
     [Arguments("lease")]
@@ -1119,7 +1128,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_custody_telemetry_gap_is_explicit()
     {
         var (observation, binding, history, request, producer, custody) =
@@ -1219,7 +1228,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
     }
 
-    [Test, NotInParallel]
+    [Test]
     public async Task C2103_observation_reaches_the_reader_after_handoff()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -1247,19 +1256,19 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             if (fault == TimingFault.BeforeSpool)
             {
                 diagnostics.Single().ShouldContain("coverage=unknown");
-                (await BuildObservationReplay.ReadAsync(root, deadline.Token)).CoverageReason.ShouldBe("observation-batch-incomplete");
+                (await BuildObservationReplay.ReadAsync(root, deadline.Token, clock)).CoverageReason.ShouldBe("observation-batch-incomplete");
                 continue;
             }
             if (fault == TimingFault.AfterSpoolBeforeAppend)
                 before.Events.Count.ShouldBe(0, "after-spool-before-append");
             var eventId = spooled.Length == 1 ? Path.GetFileNameWithoutExtension(spooled[0]) : before.Events.Single().EventId;
-            var reopened = await BuildObservationReplay.ReadAsync(root, deadline.Token);
+            var reopened = await BuildObservationReplay.ReadAsync(root, deadline.Token, clock);
             var recorded = reopened.Events.Single();
             recorded.EventId.ShouldBe(eventId, "after-spool-before-append");
             recorded.BuildPhase!.BuildId.ShouldBe("build-1");
             recorded.BuildPhase.RequestedAt.ShouldBe(ObservationEpoch);
             reopened.CoverageReason.ShouldBe(fault == TimingFault.None ? null : "observation-batch-incomplete");
-            (await BuildObservationReplay.ReadAsync(root, deadline.Token)).Events.Count.ShouldBe(1);
+            (await BuildObservationReplay.ReadAsync(root, deadline.Token, clock)).Events.Count.ShouldBe(1);
             if (fault == TimingFault.None)
                 replaySample = recorded;
             if (fault == TimingFault.AfterFlushBeforeAck)
@@ -1297,7 +1306,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         try
         {
             await entered.Task.WaitAsync(deadline.Token);
-            reading = BuildObservationReplay.ReadAsync(busyRoot, deadline.Token);
+            reading = BuildObservationReplay.ReadAsync(busyRoot, deadline.Token, clock);
             reading.IsCompleted.ShouldBeFalse("busy-shard-awaits-release");
         }
         finally
@@ -1314,7 +1323,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         foreach (var build in new[] { "first", "second", "overflow" })
             capped.Complete(capped.Begin("grouped-producer", build, "sample", ObservationSource), "ok", "verified");
         await capped.PublishAsync(null, TextWriter.Null.WriteLine);
-        var retained = await BuildObservationReplay.ReadAsync(quotaRoot, deadline.Token);
+        var retained = await BuildObservationReplay.ReadAsync(quotaRoot, deadline.Token, clock);
         retained.Events.Count.ShouldBe(2, "full-observation-shard");
         retained.Events.Select(item => item.BuildPhase!.BuildId).ShouldBe(["first", "second"]);
         retained.CoverageReason.ShouldBe("observation-truncated");
@@ -1325,7 +1334,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             byteCapped.Complete(byteCapped.Begin("grouped-producer", $"build-{build}", new string('p', 240),
                 ObservationSource), "ok", "verified");
         await byteCapped.PublishAsync(null, TextWriter.Null.WriteLine);
-        var byteRetained = await BuildObservationReplay.ReadAsync(byteQuotaRoot, deadline.Token);
+        var byteRetained = await BuildObservationReplay.ReadAsync(byteQuotaRoot, deadline.Token, clock);
         byteRetained.Events.Count.ShouldBeGreaterThan(0);
         byteRetained.Events.Count.ShouldBeLessThan(10);
         byteRetained.CoverageReason.ShouldBe("observation-truncated");

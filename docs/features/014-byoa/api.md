@@ -157,6 +157,9 @@ The table is `ByoaRouteScopes.Rules`; `GET /api/byoa/scopes` lists it per scope.
 | `cards.write` | card edits, moves, comments, discussion, archive, reopen, relationships; `POST /api/boards/{id}/cards`, `/card-order` |
 | `agents.read` | `GET` on `/api/agents/**`, `/api/agent-tasks/**`, `/api/sessions/**` |
 | `agents.write` | start, stop and queue agents; `POST /api/agent-tasks`, `/reply`, `/continue`, `/cancel`, `/retry`, `/read`; session `/messages` and `/input`; `POST /api/cards/{id}/spawn`, `/pr`, `/diagnose` |
+| `schedules.read` | `GET` on `/api/schedules/**` (list, one schedule with its fires, `/triggers`, `/{id}/preview`); `POST /api/schedules/preview` (GitHub #185) |
+| `schedules.write` | `POST /api/schedules`, `PATCH`/`DELETE /api/schedules/{id}`, `POST /api/schedules/{id}/fire-now` for Prompt and Card schedules into the key owner's own agents and cards (a Card schedule also needs `cards.write`; anything else is 403 `schedule_target_forbidden`) |
+| `schedules.spend` | the same for Delegate and ReviewRun schedules and card starts, which spend on each fire (with `acceptSpend`; `experiments.run` is accepted instead) |
 | never | `/api/byoa/keys/**`, `/api/api-keys/**`, `/api/delegation-capabilities/**`, `/api/review-auth/**`, `/api/settings/**`, `/api/agent-tui/**`, `/api/operator/**`, `/hubs/**`, and every `/api` route no row names |
 
 GitHub #145: `POST /api/review-runs/publish-dry-runs?preview=true` (list the unposted dry runs a bulk publish would post)
@@ -165,4 +168,4 @@ needs `reviews.read`; without `preview` it posts, so it needs `reviews.write`, a
 `approve=true`.
 
 Implications: `.write` grants `.read` (and `reviews.write` grants `reviews.dryrun`); `.dryrun`, `.run` and
-`.approve` grant `.read`. Nothing else is implied, and there is no global wildcard.
+`.approve` grant `.read`; `schedules.spend` grants `schedules.write` and `schedules.read`. Nothing else is implied, and there is no global wildcard.
