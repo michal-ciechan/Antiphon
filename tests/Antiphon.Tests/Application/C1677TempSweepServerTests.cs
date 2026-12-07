@@ -454,16 +454,17 @@ public sealed class C1677TempSweepServerTests
             rig.Host.Directory.MarkRecovered(await rig.Host.WaitLiveAsync(epoch: legacyPeer.Epoch));
             legacyPeer.ReplyAsync = async frame =>
             {
+                if (frame.Operation == PhoneHomeOperation.WorkspaceRetentionInventory)
+                    return World.Result(frame, new PhoneHomeWorkspaceRetentionInventoryResponse([], true));
                 if (frame.Operation != PhoneHomeOperation.TempSweep)
                     return null;
-                var parsed = frame.Payload!.Value;
-                parsed.GetProperty("evidence").TryGetProperty("debug", out _).ShouldBeFalse();
-                var oldRequest = parsed.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
+                var oldRequest = frame.Payload!.Value.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
                 return World.Result(frame, await runner.SweepAsync(oldRequest, ct));
             };
             await world.TickAsync(ct: ct);
-            legacyPeer.Incoming.ToArray().Count(frame => frame.Kind == PhoneHomeFrameKind.Request
-                && frame.Operation == PhoneHomeOperation.TempSweep).ShouldBe(1);
+            var legacyRequest = legacyPeer.Incoming.ToArray().Where(frame => frame.Kind == PhoneHomeFrameKind.Request
+                && frame.Operation == PhoneHomeOperation.TempSweep).ShouldHaveSingleItem();
+            legacyRequest.Payload!.Value.GetProperty("evidence").TryGetProperty("debug", out _).ShouldBeFalse();
             Directory.Exists(legacyPath).ShouldBeTrue();
             unlinks.ShouldBe(replayUnlinks);
 
