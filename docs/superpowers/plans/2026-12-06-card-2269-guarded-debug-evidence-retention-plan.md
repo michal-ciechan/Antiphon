@@ -43,7 +43,7 @@ housekeeping procedure on the owning host for any separately authorized removal.
 | ID | Acceptance | Checkpoint |
 |---|---|---|
 | V-1 | An old managed entry appears with full owner, root, bytes and time. A populated preview preserves all test evidence and the pending journal record. | CP-6 |
-| V-2 | A valid task credential fails the operator gate. The operator gets the report in both auth modes. Under GitHub sign-in an anonymous or wrong-runner request receives 401 and the configured runner reaches its owner probe. | CP-5A, CP-7 |
+| V-2 | A valid task credential fails the operator gate. The operator gets the report in both auth modes. Under GitHub sign-in an anonymous or wrong-runner request receives 401 and the configured runner reaches its owner probe. | CP-5A, CP-12 |
 | V-3 | A refused name comes first in the over-bound fixture. Continuation advances over all refused and eligible entries without duplicates. Roots changed between pages require restart. | CP-4, CP-6 |
 | R-1 | Execute with simulated usable authority records zero unlink, journal write or reconcile effects. Preview and scheduled execution remain isolated. An invalid or legacy runner result gives an incomplete report. | CP-4, CP-6, CP-7 |
 | R-2 | Recent descendant directory and leaf writes keep evidence. Native scope, marker, mount, holder and registered worktree refusals preserve it. | CP-4, CP-6 |
@@ -103,12 +103,19 @@ checked TRX identities and clean SHA-bound receipts. Unit assembly rosters belon
 | CP-9 | census-green | `tests/Antiphon.Server.Persistence.Tests -> bin-c2269-r2-model-green/` | green | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | 0 failed, both named classes | 2 | 9 | true |
 | CP-10 | census-green | `tests/Antiphon.E2E -> bin-c2269-r2-contract-green/` | green | `/*/*/(ContractSnapshotTests*)/*` | R-6 | 0 failed, contract snapshot class | 1 | 10 | true |
 | CP-11 | census-proof | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-census-proof/` | census-proof | `/*/*/(C2126EvidenceRetentionTests*)\|(C1677TempSweepDispatchTests*)/*` | V-1, V-3, R-1, R-2, R-3, R-5 | isolated census and OS proof | 46 | 5 | true |
+| CP-12 | shared-auth-fixture | `tests/Antiphon.Tests -> bin-c2269-r2-server-proof/` | census-proof | `/*/Antiphon.Tests.Application/C1677TempSweepServerTests/*` | V-2, R-1, R-3, R-4, R-5 | direct server proof after sharing one real HTTP host | 28 | 15 | true |
 
 The two retained CP-6 production holder tests reproduced the same `holder_scan_unknown` failures
 on pinned base `2326fd305711d209346a978340252a194a843e41`. The full CP-6 row remains red.
 CP-11 binds the census and the adapter's two OS arms to a separate receipt.
 
-Ordinary estimated execution is 47 minutes across isolated projects, led by the cold server graph.
+CP-7 ran 165 cases with 162 passing. Its two parallel authentication cases timed out during
+the full guard batch. CP-12 shares one real HTTP host for both auth settings and runs that
+witness outside the parallel batch at the existing 45-second deadline. CP-7 also reported a
+legacy native-policy digest mismatch. See the checkpoint evidence for its baseline comparison.
+
+Ordinary estimated execution including the focused repairs is 62 minutes across isolated
+projects, led by the cold server graph.
 The rows bound the work to named classes and methods. No full assembly exceptions apply. CP-4 was
 49 seconds elapsed with one second of test-host work. CP-5 was about ten minutes elapsed, including
 22 seconds in the host and shared Postgres setup. Slot admission is accounted separately.

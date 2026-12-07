@@ -138,17 +138,14 @@ public sealed class C1677TempSweepServerTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Debug_census_http_uses_machine_and_operator_credentials(bool githubSignIn, CancellationToken ct)
+    [NotInParallel]
+    public async Task Debug_census_http_uses_machine_and_operator_credentials(CancellationToken ct)
     {
         const string runner = "debug-census-fixture";
         var secret = Guid.NewGuid().ToString("N");
         await using var factory = new ReviewSignInApiTests.Factory();
         using var app = factory.WithWebHostBuilder(host => host.ConfigureTestServices(services =>
         {
-            services.PostConfigure<ReviewSettings>(review =>
-                review.Auth.Mode = githubSignIn ? ReviewAuthModes.GitHub : ReviewAuthModes.None);
             services.PostConfigure<PhoneHomeRunnerSettings>(phone =>
             {
                 phone.Enabled = true;
@@ -162,24 +159,23 @@ public sealed class C1677TempSweepServerTests
         }));
         using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        if (githubSignIn)
-        {
-            var ownerPath = $"/api/agent-tasks/retention-owner/{Guid.NewGuid():D}?runnerId={runner}&family=debug-task-evidence";
-            using var anonymous = await client.GetAsync(ownerPath, ct);
-            anonymous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-            using var machineRequest = new HttpRequestMessage(HttpMethod.Get, ownerPath);
-            machineRequest.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
-            using var machine = await client.SendAsync(machineRequest, ct);
+        var auth = app.Services.GetRequiredService<IOptionsMonitor<ReviewSettings>>().CurrentValue.Auth;
+        auth.IsGitHub.ShouldBeTrue();
+        var ownerPath = $"/api/agent-tasks/retention-owner/{Guid.NewGuid():D}?runnerId={runner}&family=debug-task-evidence";
+        using var anonymous = await client.GetAsync(ownerPath, ct);
+        anonymous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        using var machineRequest = new HttpRequestMessage(HttpMethod.Get, ownerPath);
+        machineRequest.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+        using var machine = await client.SendAsync(machineRequest, ct);
 
-            machine.StatusCode.ShouldBe(HttpStatusCode.OK);
-            var owner = await machine.Content.ReadFromJsonAsync<RunnerRetentionOwnerStatus>(ct);
-            owner.ShouldNotBeNull().Terminal.ShouldBeFalse();
+        machine.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var owner = await machine.Content.ReadFromJsonAsync<RunnerRetentionOwnerStatus>(ct);
+        owner.ShouldNotBeNull().Terminal.ShouldBeFalse();
 
-            using var wrongRunner = new HttpRequestMessage(HttpMethod.Get, ownerPath.Replace(runner, "unknown-fixture-runner"));
-            wrongRunner.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
-            using var denied = await client.SendAsync(wrongRunner, ct);
-            denied.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        }
+        using var wrongRunner = new HttpRequestMessage(HttpMethod.Get, ownerPath.Replace(runner, "unknown-fixture-runner"));
+        wrongRunner.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+        using var denied = await client.SendAsync(wrongRunner, ct);
+        denied.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
 
         var route = $"/api/agent-tasks/worktree-residue/runner-retention/{runner}/preview?debugEvidence=true";
         var (token, hash) = AgentTaskService.NewToken();
@@ -194,22 +190,32 @@ public sealed class C1677TempSweepServerTests
         });
         await db.SaveChangesAsync(ct);
 
-        using var taskRequest = new HttpRequestMessage(HttpMethod.Post, route);
-        taskRequest.Headers.Add(AgentTaskEndpoints.TokenHeader, token);
-        using var task = await client.SendAsync(taskRequest, ct);
-        task.StatusCode.ShouldBe(githubSignIn ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden);
-        if (!githubSignIn)
-            (await task.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString()
-                .ShouldBe("operator_token_required");
-        (await db.WorktreeResidueRuns.AnyAsync(ct)).ShouldBeFalse();
+        var operatorToken = OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath);
+        await AssertPreviewAsync(githubSignIn: true);
+        auth.Mode = ReviewAuthModes.None;
+        auth.IsGitHub.ShouldBeFalse();
+        await AssertPreviewAsync(githubSignIn: false);
 
-        using var operatorRequest = new HttpRequestMessage(HttpMethod.Post, route);
-        operatorRequest.Headers.Add(OperatorTokenFile.Header, OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath));
-        using var accepted = await client.SendAsync(operatorRequest, ct);
-        accepted.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var page = await accepted.Content.ReadFromJsonAsync<RunnerWorktreeRetentionService.DebugCensusPage>(ct);
-        page.ShouldNotBeNull().Incomplete.ShouldBeTrue();
-        page.Reason.ShouldBe("debug_census_disabled");
+        async Task AssertPreviewAsync(bool githubSignIn)
+        {
+            var runsBefore = await db.WorktreeResidueRuns.CountAsync(ct);
+            using var taskRequest = new HttpRequestMessage(HttpMethod.Post, route);
+            taskRequest.Headers.Add(AgentTaskEndpoints.TokenHeader, token);
+            using var task = await client.SendAsync(taskRequest, ct);
+            task.StatusCode.ShouldBe(githubSignIn ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden);
+            if (!githubSignIn)
+                (await task.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString()
+                    .ShouldBe("operator_token_required");
+            (await db.WorktreeResidueRuns.CountAsync(ct)).ShouldBe(runsBefore);
+
+            using var operatorRequest = new HttpRequestMessage(HttpMethod.Post, route);
+            operatorRequest.Headers.Add(OperatorTokenFile.Header, operatorToken);
+            using var accepted = await client.SendAsync(operatorRequest, ct);
+            accepted.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var page = await accepted.Content.ReadFromJsonAsync<RunnerWorktreeRetentionService.DebugCensusPage>(ct);
+            page.ShouldNotBeNull().Incomplete.ShouldBeTrue();
+            page.Reason.ShouldBe("debug_census_disabled");
+        }
     }
 
     [Test]
