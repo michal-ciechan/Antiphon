@@ -18676,9 +18676,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 88,
+      "classes": 89,
       "reason": "cap",
-      "owed": 63,
+      "owed": 64,
       "first": [
         "CheckpointOutputConfinementTests",
         "CheckpointOwnedOutputTests",
@@ -18745,6 +18745,7 @@
         "RunSchedulerTests",
         "RunStateStoreTests",
         "SafeDeleteProcessBoundaryTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ShadowCopyTests",
         "TestSetTimingTests",
         "TestTimingReportTests",
@@ -18757,9 +18758,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 91,
+      "classes": 92,
       "reason": "cap",
-      "owed": 66,
+      "owed": 67,
       "first": [
         "CheckpointImportTests",
         "CheckpointLargeStampTests",
@@ -18829,6 +18830,7 @@
         "RunSchedulerTests",
         "RunStateStoreTests",
         "SafeDeleteProcessBoundaryTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ShadowCopyTests",
         "TestSetTimingTests",
         "TestTimingReportTests",
@@ -44040,6 +44042,7 @@
         "OutputCleanupTests",
         "ReapedProcStatIdentityTests",
         "RunSchedulerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "TempRootSweepAnchoredDeleteTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -44062,6 +44065,7 @@
         "HostCleanupCheckpointExtractionTests",
         "OutputCleanupTests",
         "RunSchedulerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
         "TempRootSweepAnchoredDeleteTests",
         "TestPhaseCustodyTests",
@@ -44094,6 +44098,7 @@
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
         "RunSchedulerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -44109,6 +44114,7 @@
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
         "RunSchedulerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -44124,6 +44130,7 @@
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "OutputCleanupTests",
         "RunSchedulerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "ScriptsLaneRepairTests",
         "UnsafeDeleteRecoveryTests"
       ]
@@ -44273,7 +44280,8 @@
         "HostCleanupCheckpointExtractionTests",
         "OutputCleanupTests",
         "PreflightCommandLineBudgetTests",
-        "SafeDeleteProcessBoundaryTests"
+        "SafeDeleteProcessBoundaryTests",
+        "SafeDeleteTrackedPathDifferentialTests"
       ]
     },
     {
@@ -52404,6 +52412,7 @@
         "CheckpointTaskOwnershipTests",
         "CheckpointWarmBuildTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "TempRootSweepAnchoredDeleteTests"
       ]
     },
@@ -52466,7 +52475,8 @@
         "CheckpointWindowsAnchoredDeleteTests",
         "EvidenceFolderTests",
         "OutputCleanupTests",
-        "ReportBudgetWorkspacePortabilityTests"
+        "ReportBudgetWorkspacePortabilityTests",
+        "SafeDeleteTrackedPathDifferentialTests"
       ]
     },
     {
