@@ -20,7 +20,6 @@ namespace Antiphon.Migrations.Tests;
 public sealed partial class EffectiveTranscriptTimestampMigrationTests
 {
     private const string Target = "20261207030000_AddTranscriptEffectiveTimeIndex";
-    private const string Predecessor = "20261207020000_AddReviewRunConfigBundles";
     private const string CleanupName = IndexName + "_invalid";
     private const string AlternateName = "operator_transcript_effective_time";
     private const string Procedure = "docs/database-migrations.md#transcript-effective-time-index";
@@ -54,7 +53,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         (await AssertInstalledAsync(db, before, ct)).Oid.ShouldBe(installed.Oid);
         capture.Commands.ShouldNotContain(c => c.Sql.Contains(IndexName, StringComparison.Ordinal));
 
-        await migrator.MigrateAsync(Predecessor, ct);
+        await migrator.MigrateAsync(before.Ledger[^1], ct);
         (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(installed);
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
         (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).Where(row => !row.Contains(IndexName, StringComparison.Ordinal))
@@ -130,7 +129,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await ExecuteAsync(operatorConnection, PrebuildSql, ct);
         await migrator.MigrateAsync(Target, ct);
         var installed = await AssertInstalledAsync(db, before, ct);
-        await migrator.MigrateAsync(Predecessor, ct);
+        await migrator.MigrateAsync(before.Ledger[^1], ct);
         (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(installed);
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
     }
@@ -200,7 +199,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             (await showLockTimeout.ExecuteScalarAsync(ct)).ShouldBe("0");
         await using var locker = await ConnectAsync(schema.ConnectionString, ct);
         await ExecuteAsync(locker, PrebuildSql, ct);
-        var ledger = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
+        var ledger = await AssertPredecessorLedgerAsync(db, ct);
         var catalog = await WholeMigrationHistoryTests.CatalogAsync(db, ct);
         var migrator = db.GetService<IMigrator>();
         if (downgrade)
@@ -213,7 +212,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
             if (downgrade)
-                await migrator.MigrateAsync(Predecessor, deadline.Token);
+                await migrator.MigrateAsync(ledger[^1], deadline.Token);
             else
             {
                 var error = await Should.ThrowAsync<Exception>(() => migrator.MigrateAsync(Target, deadline.Token));
@@ -249,7 +248,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         replacement.Oid.ShouldNotBe(installed.Oid);
         var catalog = await WholeMigrationHistoryTests.CatalogAsync(db, ct);
 
-        await migrator.MigrateAsync(Predecessor, ct);
+        await migrator.MigrateAsync(before.Ledger[^1], ct);
 
         (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(replacement);
         (await ReadIndexAsync(db, AlternateName, ct)).ShouldBe(installed);
@@ -384,7 +383,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ({Target}, '9.0.20');
             """, ct);
-        await migrator.MigrateAsync(Predecessor, ct);
+        await migrator.MigrateAsync(before.Ledger[^1], ct);
         (await ReadIndexAsync(db, name, ct)).ShouldBe(collision);
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
         (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
@@ -408,9 +407,19 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
     }
 
     private static async Task<PredecessorEvidence> ObservePredecessorAsync(AppDbContext db, CancellationToken ct) =>
-        new((await db.Database.GetAppliedMigrationsAsync(ct)).ToArray(),
+        new(await AssertPredecessorLedgerAsync(db, ct),
             await WholeMigrationHistoryTests.CatalogAsync(db, ct),
             await ReadRowsDigestAsync(db, ct));
+
+    private static async Task<string[]> AssertPredecessorLedgerAsync(AppDbContext db, CancellationToken ct)
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var targetIndex = Array.IndexOf(migrations, Target);
+        targetIndex.ShouldBeGreaterThan(0, $"{Target} must have an immediate predecessor.");
+        var ledger = migrations[..targetIndex];
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(ledger);
+        return ledger;
+    }
 
     private static async Task<IndexState> AssertInstalledAsync(AppDbContext db, PredecessorEvidence before,
         CancellationToken ct)
