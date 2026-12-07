@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Agents.Tui;
 
@@ -158,36 +157,16 @@ public sealed class AgentTuiMetrics
     }
 
     public async Task<string> RenderAsync(
-        AppDbContext db,
+        IAgentTuiMetricsStore store,
         DataProtectionKeyRingReadiness keyReadiness,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var profiles = await db.AgentTuiProfiles
-            .AsNoTracking()
-            .Include(profile => profile.ActiveRevision)
-            .Select(profile => new ProfileSnapshot(
-                profile.Id,
-                profile.Kind,
-                profile.IsEnabled,
-                profile.ActiveRevisionId,
-                profile.ActiveRevision == null
-                    ? null
-                    : profile.ActiveRevision.AuthenticationMode))
-            .ToArrayAsync(cancellationToken);
+        var profiles = await store.ListProfilesAsync(cancellationToken);
         var profileIds = profiles.Select(profile => profile.Id).ToArray();
         var validationRuns = profileIds.Length == 0
             ? []
-            : await db.AgentTuiValidationRuns
-                .AsNoTracking()
-                .Where(run => profileIds.Contains(run.ProfileId)
-                              && run.Operation == "validation")
-                .Select(run => new ValidationSnapshot(
-                    run.ProfileId,
-                    run.ProfileRevisionId,
-                    run.Status,
-                    run.CreatedAt))
-                .ToArrayAsync(cancellationToken);
+            : await store.ListValidationRunsAsync(profileIds, cancellationToken);
         var validationByRevision = validationRuns
             .GroupBy(run => new { run.ProfileId, run.ProfileRevisionId })
             .ToDictionary(
@@ -205,14 +184,7 @@ public sealed class AgentTuiMetrics
             .Select(group => new KeyValuePair<ProfileKey, long>(group.Key, group.LongCount()))
             .ToArray();
 
-        var cacheRows = await db.AgentTuiModels
-            .AsNoTracking()
-            .Where(model => model.DiscoveredAt != null)
-            .Select(model => new CacheSnapshot(
-                model.Profile.Kind,
-                model.Availability,
-                model.DiscoveredAt!.Value))
-            .ToArrayAsync(cancellationToken);
+        var cacheRows = await store.ListDiscoveredModelsAsync(cancellationToken);
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var cacheSamples = cacheRows
             .GroupBy(row => new CacheKey(row.RunnerType, row.Availability))
@@ -572,21 +544,6 @@ public sealed class AgentTuiMetrics
             StringComparer.Ordinal.Compare(left.ToString(), right.ToString());
     }
 
-    private readonly record struct ProfileSnapshot(
-        Guid Id,
-        AgentKind Kind,
-        bool IsEnabled,
-        Guid? ActiveRevisionId,
-        AgentTuiAuthenticationMode? AuthenticationMode);
-    private readonly record struct ValidationSnapshot(
-        Guid ProfileId,
-        Guid ProfileRevisionId,
-        AgentTuiValidationStatus Status,
-        DateTime CreatedAt);
-    private readonly record struct CacheSnapshot(
-        AgentKind RunnerType,
-        AgentTuiModelAvailability Availability,
-        DateTime DiscoveredAt);
     private readonly record struct ProfileKey(
         AgentKind RunnerType,
         bool Enabled,

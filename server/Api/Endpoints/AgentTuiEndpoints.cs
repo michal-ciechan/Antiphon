@@ -8,7 +8,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Tui;
 using Antiphon.Server.Infrastructure.Security;
-using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Antiphon.Server.Api.Endpoints;
@@ -229,13 +229,13 @@ public static class AgentTuiEndpoints
 
         app.MapGet("/metrics/agent-tui", async (
             HttpContext context,
-            AppDbContext db,
+            IAgentTuiMetricsStore store,
             AgentTuiMetrics metrics,
             DataProtectionKeyRingReadiness keyReadiness,
             TimeProvider timeProvider) =>
         {
             var text = await metrics.RenderAsync(
-                db,
+                store,
                 keyReadiness,
                 timeProvider,
                 context.RequestAborted);

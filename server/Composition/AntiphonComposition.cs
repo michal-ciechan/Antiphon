@@ -1351,6 +1351,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
         builder.Services.AddSingleton<AgentTuiRunnerCatalog>();
         builder.Services.AddSingleton<AgentTuiMetrics>();
+        builder.Services.AddScoped<IAgentTuiMetricsStore, AgentTuiMetricsStore>();
         builder.Services.AddSingleton<AgentTuiSecretIdempotencyCache>();
         builder.Services.AddSingleton<RunnerProcessReaper>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<RunnerProcessReaper>());
