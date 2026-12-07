@@ -394,7 +394,7 @@ public sealed class WorktreeDefaultCallerTests
 
             var scope = harness.Scope.ServiceProvider;
             var delegated = await new AgentChannelService(
-                    scope.GetRequiredService<AppDbContext>(),
+                    new AgentChannelStore(scope.GetRequiredService<AppDbContext>()),
                     scope.GetRequiredService<AgentSessionRuntime>(),
                     harness.CardService,
                     harness.EventBus,

@@ -967,6 +967,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardReviewStore, CardReviewStore>();
         builder.Services.AddScoped<CardReviewService>();
         builder.Services.AddSingleton<MentionScanner>();
+        builder.Services.AddScoped<IAgentChannelStore, AgentChannelStore>();
         builder.Services.AddScoped<AgentChannelService>();
         builder.Services.AddSingleton<AgentMentionRouter>();
         builder.Services.AddSingleton<WatchdogMatcher>();

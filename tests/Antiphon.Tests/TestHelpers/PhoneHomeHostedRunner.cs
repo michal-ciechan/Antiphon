@@ -72,6 +72,7 @@ internal sealed class PhoneHomeHostedRunner : IAsyncDisposable
                     services.AddScoped<IScheduleStore, ScheduleStore>();
                     services.AddScoped<IUnitOfWork, EfUnitOfWork>();
                     services.AddScoped<ScheduleService>();
+                    services.AddScoped<IAgentChannelStore, AgentChannelStore>();
                     services.AddScoped<AgentChannelService>();
                     services.AddSingleton<MentionScanner>();
                     services.AddSingleton<MentionRouteDiagnostics>();

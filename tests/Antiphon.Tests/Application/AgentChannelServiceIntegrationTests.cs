@@ -611,6 +611,7 @@ public class AgentChannelServiceIntegrationTests
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<MentionScanner>();
         services.AddSingleton<MentionRouteDiagnostics>();
+        services.AddScoped<IAgentChannelStore, AgentChannelStore>();
         services.AddScoped<AgentChannelService>();
         services.AddSingleton<AgentMentionRouter>();
         services.AddSingleton<IWorktreeManager>(new FakeWorktreeManager(Path.Combine(tempRoot, "worktrees")));

@@ -105,7 +105,7 @@ public class ClaudeDialogDeliveryTests
         h.Adapter.RenderedScreenOverride = Modal;
         await Should.ThrowAsync<ConflictException>(() => h.Runtime.SendInputAsync(f.SessionId, "direct", CancellationToken.None));
         await using var db = f.Db();
-        var channel = new AgentChannelService(db, h.Runtime, h.Scope.ServiceProvider.GetRequiredService<CardService>(),
+        var channel = new AgentChannelService(new Antiphon.Server.Infrastructure.Data.AgentChannelStore(db), h.Runtime, h.Scope.ServiceProvider.GetRequiredService<CardService>(),
             h.EventBus, NullLogger<AgentChannelService>.Instance);
         await Should.ThrowAsync<ConflictException>(() => channel.SendToSessionAsync(null, f.SessionId, "channel", CancellationToken.None));
         var health = new SessionHealthActions(h.Queue, h.Provider.GetRequiredService<AgentSessionService>(), h.Runner,
