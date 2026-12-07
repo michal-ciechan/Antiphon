@@ -1808,6 +1808,10 @@ policyPaths:
   Minors are advice`), the eval score lists it on the case (`pathPolicies`) and the exported trace's
   root span carries it (`antiphon.policy.paths`). Any other key in an entry is read past with a
   warning on the run's policy, so a file written for a newer build still loads.
+- **`appliesWhen` (GitHub #196).** A `policyPaths` entry applies, by default (`appliesWhen: any`),
+  when any changed file matches one of its globs, so it is safe only for raising a bar.
+  `appliesWhen: all` applies it only when every changed production file matches (see "production
+  files" below), which makes it usable for lowering one.
 
 - **Merge by key.** Objects merge per property. `post` rows merge by `round`, `simpleChange` rules by
   `id`, `shippedSources` by `sourceRepo` (and any list whose rows all carry `id`); other lists
@@ -1823,7 +1827,9 @@ policyPaths:
   layer can make a run a dry run (`dryRun`, `shadowUntil`) but never a dry run live.
 - **Guard rails.** `Review:Policy:Guards` bounds every layer above the instance. Each entry has a
   `Path` (`post[*].minConfidence`, `approval`, `humanRequiredCategories`) and `Locked`, `Min`, `Max`,
-  `RaiseOnly` (a larger number, false to true, or only items added) or `LowerOnly`. An API write or
+  `MinSeverity`, `MaxSeverity` (GitHub #196: a severity such as `approval.blockAtLeast`, nit < minor <
+  major < blocker), `RaiseOnly` (a larger number or severity, false to true, or only items added) or
+  `LowerOnly`. An API write or
   run override outside a guard is a 400 naming the path and guard; a stored layer or repo file that
   breaks one is left out of the run with a warning on its policy. Lowering an approval or human gate
   (fewer human-required categories or size buckets, a higher threshold, an approval bar, simple-change
@@ -1841,6 +1847,54 @@ policyPaths:
   }
 }
 ```
+
+#### Risk tiers per path (GitHub #196)
+
+A repo (or the instance, a repo entry, an org or team layer) can declare the risk tier of parts of
+its tree. The tier feeds the approval bar, the human gates and posting:
+
+```yaml
+# .antiphon/review/policy.yaml at the base commit (a bundle's policy.yaml takes the same key)
+riskTiers:
+  - match: ["Simulator/**", "Simulator.Tests/**"]
+    tier: low                     # low, standard, high, or a tier the instance names
+    name: simulator               # optional, as on a policyPaths entry
+    reason: dev-only simulator, never deployed to production
+    ref: https://wiki.example.com/simulator
+```
+
+- **"All files" semantics.** Each changed production file takes the riskiest tier of the
+  declarations that match it (a file none matches is in the default tier, `standard`), and the
+  change takes the riskiest tier of its files. A PR that only touches the simulator is `low`; a PR
+  that also touches a production service is `standard` and keeps the normal bar. A repo cannot lower
+  a file the instance or a team declared riskier. **Production files** are the changed files whose
+  `Review:Files` class is not `Generated` or `Snapshot` (machine-made files follow their source);
+  tests, docs and config count, so declare `Simulator.Tests/**` with `Simulator/**`. When every changed
+  file is generated or a snapshot, all of them count.
+- **Tier policy.** Each tier carries a policy block, applied as one layer after the repo file and
+  before the run's overrides: `approval`, `post` rows, `humanRequiredCategories`, `largeSizes`, the
+  `humanRequired*` thresholds and `humanGateAfterBotOnlyRounds`. Built in: `low` (rank 10,
+  `approval.blockAtLeast: blocker`, so Majors and below are posted as advice), `standard` (rank 20,
+  no change) and `high` (rank 30, no change until given a block). `Review:Policy:RiskTiers:Tiers`
+  (or `riskTiers.tiers` in a layer, merged by `name`) changes them or adds one with its own `Rank`;
+  `DefaultTier` names the tier of an undeclared file.
+- **Guards cap a declared tier.** The instance guards bind the tier's layer like any layer above the
+  instance, unless the instance alone chose the tier (its definition and the declarations that put
+  the change in it, in `Review:Policy:RiskTiers` or `Review:Policy:Repos:<repo>:RiskTiers`). A guard can
+  bound a severity: `{ "Path": "approval.blockAtLeast", "MaxSeverity": "major" }` lets a repo-declared
+  tier make Minors advice but not Majors (`max: major` in a `layer.yaml` guard).
+- **Fact sources.** `Review:Policy:RiskTiers:LabelRules` (`{ Label, Tier }`, a PR label such as a
+  risk-category label) and `FactRules` (`{ Fact, Value, Tier }`, a path fact from
+  `Facts:PathPatterns` or a static `Facts:Apps` fact such as `app.riskCategory`) map to a tier. They
+  only raise the tier unless `SourcesMayLower` is true. All three are the instance's: a layer that
+  sets them is left out.
+- **Visibility.** The run's Policy tab and the effective config view show the tier, its reason, the
+  files that put the change in it, each tier of a mixed change and what its policy did; the values it
+  set show the source `tier`. The run summary and the approval comment name it (`Risk tier 'low'
+  applied: dev-only simulator, never deployed to production; Majors and below are advice. Files:
+  ...`), the eval score and the trace carry it (`antiphon.policy.risk_tier`). The tier is stamped at
+  intake: a later push that adds a file of a riskier tier sends the approval to a person.
+- With no tier declared (no declaration, label or fact rule), a run is resolved exactly as before.
 
 ### Publishing dry runs (GitHub #145)
 

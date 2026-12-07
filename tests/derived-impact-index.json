@@ -3428,10 +3428,11 @@
     },
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "AgentTaskInputFallbackTests",
         "DelegateWatchDeliveryTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewPolicyLayeringTests",
@@ -3440,6 +3441,7 @@
         "ReviewSourceWatcherTests"
       ],
       "owedClasses": [
+        "AgentTaskInputFallbackTests",
         "DelegateWatchDeliveryTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewPolicyLayeringTests",
@@ -8938,18 +8940,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewCodeHostSettings.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
+        "ReviewPollingApiTests",
         "C2272HistoricalLocalEvalTests",
         "ReviewEndToEndApiTests",
         "AgentTaskAssignmentEndpointTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewPackDispatchApiTests",
         "ReviewRunCloseApiTests",
-        "ReviewRunIntakeApiTests",
-        "ReviewSignInApiTests"
+        "ReviewRunIntakeApiTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -8957,6 +8959,7 @@
         "ReviewDelegationRunnerApiTests",
         "ReviewEndToEndApiTests",
         "ReviewPackDispatchApiTests",
+        "ReviewPollingApiTests",
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInApiTests",
@@ -9030,20 +9033,21 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 36,
+      "classes": 37,
       "reason": "cap",
-      "owed": 11,
+      "owed": 12,
       "first": [
+        "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewVerifyUnitsTests",
-        "ReviewWorkflowOverlayTests",
-        "SafeYamlTests"
+        "ReviewWorkflowOverlayTests"
       ],
       "owedClasses": [
+        "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewLiveGitHubTests",
@@ -19914,9 +19918,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 723,
+      "classes": 724,
       "reason": "cap",
-      "owed": 698,
+      "owed": 699,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -20461,6 +20465,7 @@
         "ReviewPromptPrefixCacheTests",
         "ReviewReadScopeTests",
         "ReviewReplyIntentsTests",
+        "ReviewRiskTierTests",
         "ReviewRoutedGroupingTests",
         "ReviewRunIntakeApiTests",
         "ReviewShippedChangesTests",
@@ -27935,7 +27940,6 @@
     {
       "path": "server/Application/Review/CodeHostRouter.cs",
       "classes": [
-        "AgentTaskInputFallbackTests",
         "CardGrillUpstreamWatchTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
@@ -27955,6 +27959,7 @@
         "ReviewPromptNodeTests",
         "ReviewPromptPatchTests",
         "ReviewReadScopeTests",
+        "ReviewRiskTierTests",
         "ReviewShippedChangesTests",
         "ReviewSourceConversionTests",
         "ReviewTraceExportTests",
@@ -28060,6 +28065,7 @@
         "ReviewGateSummaryTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPolicyPathLabelTests",
+        "ReviewRiskTierTests",
         "ReviewSizeTests"
       ]
     },
@@ -28194,6 +28200,7 @@
         "ReviewModelRoutingTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPublishSummaryTests",
+        "ReviewRiskTierTests",
         "ReviewSummaryDetailsTests"
       ]
     },
@@ -28271,7 +28278,8 @@
       "classes": [
         "ReviewFinalPromptTests",
         "ReviewGuardTests",
-        "ReviewLearnProposalTests"
+        "ReviewLearnProposalTests",
+        "ReviewRiskTierTests"
       ]
     },
     {
@@ -28648,7 +28656,8 @@
       "classes": [
         "ReviewContextPlanTests",
         "ReviewDiffWindowTests",
-        "ReviewFileClassifierTests"
+        "ReviewFileClassifierTests",
+        "ReviewRiskTierTests"
       ]
     },
     {
@@ -28767,7 +28776,8 @@
     {
       "path": "server/Application/Review/ReviewLayerLabel.cs",
       "classes": [
-        "ReviewPolicyPathLabelTests"
+        "ReviewPolicyPathLabelTests",
+        "ReviewRiskTierTests"
       ]
     },
     {
@@ -28827,7 +28837,8 @@
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyLayeringTests",
-        "ReviewPolicyPathLabelTests"
+        "ReviewPolicyPathLabelTests",
+        "ReviewRiskTierTests"
       ]
     },
     {
@@ -28836,7 +28847,8 @@
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyLayeringTests",
-        "ReviewPolicyPathLabelTests"
+        "ReviewPolicyPathLabelTests",
+        "ReviewRiskTierTests"
       ]
     },
     {
@@ -28846,6 +28858,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewCostSummaryTests",
         "ReviewFileConventionsTests",
+        "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewSizeTests",
@@ -28941,6 +28954,12 @@
         "ReviewLayerDriftTests",
         "ReviewPromptPatchTests",
         "ReviewReviewerInstructionsTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewRiskTiers.cs",
+      "classes": [
+        "ReviewRiskTierTests"
       ]
     },
     {
@@ -29248,6 +29267,7 @@
       "classes": [
         "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
+        "ReviewRiskTierTests",
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerResolverTests"
       ]
@@ -36454,9 +36474,9 @@
         "ReviewLiveGitHubTests",
         "ReviewPolicyLayeringTests",
         "ReviewPolicyPathLabelTests",
-        "ReviewPollingApiTests",
         "ReviewPromptNodeTests",
         "ReviewReadScopeTests",
+        "ReviewRiskTierTests",
         "ReviewShippedChangesTests",
         "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
@@ -36596,7 +36616,6 @@
         "ReviewCostSummaryTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",
-        "ReviewExtensionTests",
         "ReviewFileConventionsTests",
         "ReviewFindingPlacementViewTests",
         "ReviewGuardTests",
@@ -36604,6 +36623,7 @@
         "ReviewPolicyLayeringTests",
         "ReviewReplyIntentsTests",
         "ReviewRepoPolicyTests",
+        "ReviewRiskTierTests",
         "ReviewRoundsPolicyTests",
         "ReviewRoutedGroupingTests",
         "ReviewSarifTests",

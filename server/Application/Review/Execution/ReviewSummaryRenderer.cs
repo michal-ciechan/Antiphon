@@ -223,9 +223,11 @@ internal static class ReviewSummaryRenderer
     /// </summary>
     internal static string? PolicyPaths(string? stampJson, string newline)
     {
-        var lines = ReviewPolicyLayering.LabelledLayersOf(stampJson)
-            .Select(l => l.AppliedSentence(Literal, r => ReviewLayerLabel.HttpLink(r) is { } url ? $"[ref]({url})" : Literal(r))!)
-            .ToList();
+        Func<string, string> link = r => ReviewLayerLabel.HttpLink(r) is { } url ? $"[ref]({url})" : Literal(r);
+        var lines = ReviewPolicyLayering.LabelledLayersOf(stampJson).Select(l => l.AppliedSentence(Literal, link)!).ToList();
+        // GitHub #196: a noteworthy risk tier comes first: its name, reason, what its policy did and the files that put the change in it.
+        if (ReviewPolicyLayering.RiskTierOf(stampJson) is { Noteworthy: true } tier)
+            lines.Insert(0, tier.Sentence(Literal, link));
         return lines.Count switch
         {
             0 => null,

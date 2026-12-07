@@ -16,6 +16,7 @@ import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
 import { FinalPromptsPanel } from './FinalPrompts'
 import { PolicyTab } from './PolicyTab'
+import { RiskTierPanel } from './RiskTierPanel'
 
 const SECTIONS = ['overview', 'checks', 'prompts', 'workflow', 'models', 'policy', 'guards', 'diff'] as const
 export type ConfigSection = (typeof SECTIONS)[number]
@@ -107,6 +108,8 @@ function Overview({ view }: { view: EffectiveConfig }) {
             facet {f.name}
           </Badge>
         ))}
+        {/* GitHub #196: the change's risk tier; the Policy section shows its files and reason in full */}
+        <RiskTierPanel tier={view.policy?.riskTier} compact />
       </Group>
       {view.drift.map((d) => (
         <Alert key={d} color="orange" p="xs">

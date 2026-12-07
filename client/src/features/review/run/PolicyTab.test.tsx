@@ -82,6 +82,52 @@ describe('Policy tab', () => {
     expect(layers).toHaveTextContent('Majors and Minors are advice')
   })
 
+  it('heads the tab with the risk tier, its reason, effect, files and a mixed change (GitHub #196)', async () => {
+    const label = { name: 'low', reason: 'dev-only simulator, never deployed to production' }
+    server.use(
+      http.get(`/api/review-runs/${RUN}/policy`, () =>
+        HttpResponse.json(
+          runPolicy({
+            values: [{ path: 'approval.blockAtLeast', value: 'blocker', source: 'tier', detail: "risk tier 'low'", label }],
+            layers: [{ layer: 'tier', key: 'riskTier:low', applied: true, detail: "risk tier 'low'", label }],
+            warnings: [],
+            riskTier: {
+              tier: 'low',
+              rank: 10,
+              label,
+              decidedBy: 'paths',
+              isDefault: false,
+              defaultTier: 'standard',
+              files: ['Simulator/Sim.cs', 'Simulator.Tests/SimTests.cs'],
+              fileCount: 2,
+              countedFiles: 2,
+              mix: [],
+              declarations: [{ match: ['Simulator/**'], tier: 'low', source: 'repo', detail: 'repo riskTiers[0] (Simulator/**)', rank: 10 }],
+              guarded: true,
+              applied: true,
+              effect: 'Majors and below are advice',
+            },
+          }),
+        ),
+      ),
+    )
+    renderWithProviders(<PolicyTab runId={RUN} />)
+
+    const tier = await screen.findByTestId('policy-risk-tier')
+    expect(within(tier).getByText('risk tier low (applied)')).toBeInTheDocument()
+    expect(within(tier).getByTestId('policy-risk-tier-reason')).toHaveTextContent('dev-only simulator, never deployed to production')
+    expect(within(tier).getByText('Majors and below are advice')).toBeInTheDocument()
+    expect(within(within(tier).getByTestId('policy-risk-tier-files')).getByText('Simulator.Tests/SimTests.cs')).toBeInTheDocument()
+    expect(within(screen.getByTestId('policy-value-approval.blockAtLeast')).getByText('tier')).toBeInTheDocument()
+  })
+
+  it('shows no risk tier when none was declared', async () => {
+    server.use(http.get(`/api/review-runs/${RUN}/policy`, () => HttpResponse.json(runPolicy())))
+    renderWithProviders(<PolicyTab runId={RUN} />)
+    await screen.findByTestId('run-policy')
+    expect(screen.queryByTestId('policy-risk-tier')).not.toBeInTheDocument()
+  })
+
   it('marks a run from before the stamp', async () => {
     server.use(http.get(`/api/review-runs/${RUN}/policy`, () => HttpResponse.json(runPolicy({ stamped: false, warnings: [] }))))
     renderWithProviders(<PolicyTab runId={RUN} />)

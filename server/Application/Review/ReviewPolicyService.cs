@@ -22,9 +22,12 @@ public sealed record ReviewPolicyPreviewRequest(string Repo, ReviewHost Host = R
     Guid? WorkflowRevisionId = null, string? BaseSha = null, string? RepoPolicyYaml = null, IReadOnlyList<string>? ChangedPaths = null,
     JsonObject? PolicyOverrides = null);
 
-/// <summary>GitHub #160: <c>GET /api/review-runs/{id}/policy</c>: the run's effective policy; <see cref="Stamped"/> false for an older run.</summary>
+/// <summary>
+/// GitHub #160: <c>GET /api/review-runs/{id}/policy</c>: the run's effective policy; <see cref="Stamped"/> false for an older run. GitHub
+/// #196: <see cref="RiskTier"/> is the risk tier stamped on the run, null when none was declared.
+/// </summary>
 public sealed record ReviewRunPolicyDto(Guid RunId, bool Stamped, string Hash, string Source, JsonObject Policy, IReadOnlyList<ReviewPolicyValue> Values,
-    IReadOnlyList<ReviewPolicyAppliedLayer> Layers, IReadOnlyList<string> Warnings);
+    IReadOnlyList<ReviewPolicyAppliedLayer> Layers, IReadOnlyList<string> Warnings, ReviewRiskTierOutcome? RiskTier = null);
 
 /// <summary>
 /// GitHub #160: the review policy layers API: stored org, team and graph layers with revisions (who, when, why) and diffs,
@@ -125,7 +128,7 @@ public sealed class ReviewPolicyService(
         var run = await runs.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Subject, tracked: false, ct)
             ?? throw reads.RunNotFound(runId);
         if (ReviewPolicyLayering.ReadStamp(run.EffectivePolicy) is { } stamp)
-            return new(run.Id, true, run.PolicyHash ?? stamp.Hash, stamp.Source, stamp.Policy, stamp.Values, stamp.Layers, stamp.Warnings);
+            return new(run.Id, true, run.PolicyHash ?? stamp.Hash, stamp.Source, stamp.Policy, stamp.Values, stamp.Layers, stamp.Warnings, stamp.RiskTier);
         // A run from before GitHub #160 has no stamp: show the instance policy it reads (default and instance layers).
         var current = ReviewPolicyLayering.Resolve(resolver.Instance, run.Subject.Repo, []);
         return new(run.Id, false, current.Hash, current.Source, current.Policy, current.Values, current.Layers,

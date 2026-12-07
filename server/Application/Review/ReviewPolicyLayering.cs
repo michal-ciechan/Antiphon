@@ -30,6 +30,12 @@ public sealed record ReviewPolicyLayerInput(string Layer, string Key, JsonObject
 
     /// <summary>GitHub #197: what the entry says about itself (a named <c>policyPaths</c> entry); null when it says nothing.</summary>
     public ReviewLayerLabel? Label { get; init; }
+
+    /// <summary>
+    /// GitHub #196: whether the guards in force bind this layer (they do for every layer above the instance). False only for a risk tier
+    /// the instance alone chose (its definition and the declarations that put the change in it), which is the instance's own policy.
+    /// </summary>
+    public bool Guarded { get; init; } = true;
 }
 
 /// <summary>
@@ -69,6 +75,12 @@ public sealed record ReviewResolvedPolicy(string Hash, JsonObject Policy, IReadO
     /// the guarded value and the layer's other values; null when no guard acted.
     /// </summary>
     public IReadOnlyList<Layers.ReviewGuardDecision>? Guards { get; init; }
+
+    /// <summary>
+    /// GitHub #196: the risk tier the change was put in (its name, reason, the files that put it there, and what its policy block did);
+    /// null when no tier is declared, so the stamp of such a run is unchanged.
+    /// </summary>
+    public ReviewRiskTierOutcome? RiskTier { get; init; }
 }
 
 /// <summary>
@@ -92,17 +104,26 @@ public static class ReviewPolicyLayering
     public const string RepoLayer = "repo";
     public const string RunLayer = "run";
 
+    /// <summary>GitHub #196: the risk tier's policy block, after the repo file and before the run overrides.</summary>
+    public const string RiskTierLayer = "tier";
+
     /// <summary>The stored layer scopes, narrowest last.</summary>
     public static readonly IReadOnlyList<string> StoredScopes = [OrgLayer, TeamLayer, GraphLayer];
 
-    /// <summary>Keys only the instance sets: the credential profile is chosen at intake by its own rules (GitHub #157).</summary>
-    public static readonly IReadOnlyList<string> InstanceOnlyKeys = ["credentialProfile"];
+    /// <summary>
+    /// Keys only the instance sets: the credential profile is chosen at intake by its own rules (GitHub #157). GitHub #196: the risk
+    /// tiers' label and fact rules and whether they may lower a tier are the instance's (an administrator's) rules.
+    /// </summary>
+    public static readonly IReadOnlyList<string> InstanceOnlyKeys =
+        ["credentialProfile", "riskTiers.labelRules", "riskTiers.factRules", "riskTiers.sourcesMayLower"];
 
     private static readonly IReadOnlyDictionary<string, string> ListKeys = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["post"] = "round",
         ["simpleChange"] = "id",
         ["shippedSources"] = "sourceRepo",
+        // GitHub #196: riskTiers.tiers rows merge by tier name.
+        ["tiers"] = "name",
     };
 
     private static readonly string[] Severities = ["nit", "minor", "major", "blocker"];
@@ -226,8 +247,9 @@ public static class ReviewPolicyLayering
             return [];
         try
         {
+            // GitHub #196: the risk tier's layer is named by its own sentence (RiskTierOf), with its files and effect.
             return JsonSerializer.Deserialize<ReviewResolvedPolicy>(stampJson, StampJson)?.Layers
-                .Where(l => l.Applied && l.Label is { IsEmpty: false }).ToList() ?? [];
+                .Where(l => l.Applied && l.Label is { IsEmpty: false } && l.Layer != RiskTierLayer).ToList() ?? [];
         }
         catch (JsonException)
         {
@@ -235,9 +257,28 @@ public static class ReviewPolicyLayering
         }
     }
 
-    /// <summary>GitHub #197: <see cref="LabelledLayersOf"/> as plain sentences (<c>Path policy 'name' applied: reason (ref)</c>), for records.</summary>
+    /// <summary>GitHub #196: the risk tier stamped on a run; null for none, no stamp or an unreadable one.</summary>
+    public static ReviewRiskTierOutcome? RiskTierOf(string? stampJson)
+    {
+        if (string.IsNullOrWhiteSpace(stampJson) || !stampJson.Contains("\"riskTier\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewResolvedPolicy>(stampJson, StampJson)?.RiskTier;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// GitHub #197: <see cref="LabelledLayersOf"/> as plain sentences (<c>Path policy 'name' applied: reason (ref)</c>), for records. GitHub
+    /// #196: a noteworthy risk tier comes first (<c>Risk tier 'low' applied: ...</c>).
+    /// </summary>
     public static IReadOnlyList<string> LabelledSentencesOf(string? stampJson) =>
-        LabelledLayersOf(stampJson).Select(l => l.AppliedSentence()!).ToList();
+        (RiskTierOf(stampJson) is { Noteworthy: true } tier ? [tier.Sentence()] : Array.Empty<string>())
+            .Concat(LabelledLayersOf(stampJson).Select(l => l.AppliedSentence()!)).ToList();
 
     /// <summary>The stamp stored on a run: the values carry their path and source only (the tree holds each value once).</summary>
     public static string StampOf(ReviewResolvedPolicy resolved) =>
@@ -296,7 +337,7 @@ public static class ReviewPolicyLayering
 
             var problems = new List<string>();
             var forbidden = new List<string>();
-            foreach (var key in InstanceOnlyKeys.Where(policy.ContainsKey))
+            foreach (var key in InstanceOnlyKeys.Where(k => Has(policy, k)))
                 problems.Add($"{label}: {key} is not a layered setting (only the instance and the run's own field choose it).");
 
             JsonObject candidate;
@@ -313,7 +354,8 @@ public static class ReviewPolicyLayering
             var candidateValues = LeafMap(candidate);
             var touched = Leaves(policy).Select(l => l.Path).Distinct(StringComparer.Ordinal)
                 .Where(candidateValues.ContainsKey).Select(path => (path, candidateValues[path])).ToList();
-            var violations = GuardViolations(active, touched, label).ToList();
+            // GitHub #196: a risk tier the instance alone chose is the instance's own policy; the guards bind every other layer.
+            var violations = layer.Guarded ? GuardViolations(active, touched, label).ToList() : [];
             // GitHub #179: a stored layer or file (not strict) loses only the values a guard refuses; the run uses the guarded value for
             // each and the layer's other values. A strict layer (an API write, run overrides) is refused whole with every violation.
             if (violations.Count > 0 && !layer.Strict && Revert(candidate, current, violations.Select(v => v.Path)) is { } reverted)
@@ -683,6 +725,17 @@ public static class ReviewPolicyLayering
                     else if (Number(before) is { } was && (guard.RaiseOnly && number < was || guard.LowerOnly && number > was))
                         message = $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from {at} value {Show(before)} ({key}); {Show(value)} is refused.";
                 }
+                else if (SeverityRank(value) is >= 0 and var rank)
+                {
+                    // GitHub #196: a severity (approval.blockAtLeast, post[*].minSeverity) is bounded by its rank, nit < minor < major < blocker.
+                    var whose = active.Layer == InstanceLayer ? "the instance" : $"{owner}'s";
+                    if (guard.MaxSeverity is { } maxSeverity && Array.IndexOf(Severities, maxSeverity) is >= 0 and var maxRank && rank > maxRank)
+                        message = $"{label}: {path} = {Show(value)} is above {whose} maximum severity {maxSeverity} ({key}).";
+                    else if (guard.MinSeverity is { } minSeverity && Array.IndexOf(Severities, minSeverity) is >= 0 and var minRank && rank < minRank)
+                        message = $"{label}: {path} = {Show(value)} is below {whose} minimum severity {minSeverity} ({key}).";
+                    else if (SeverityRank(before) is >= 0 and var was && (guard.RaiseOnly && rank < was || guard.LowerOnly && rank > was))
+                        message = $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from {at} value {Show(before)} ({key}); {Show(value)} is refused.";
+                }
                 else if (Flag(value) is { } flag && Flag(before) is { } wasSet
                          && (guard.RaiseOnly && wasSet && !flag || guard.LowerOnly && !wasSet && flag))
                 {
@@ -761,6 +814,16 @@ public static class ReviewPolicyLayering
         foreach (var part in path.Split('.'))
             node = node is JsonObject o ? o[part] : null;
         return node;
+    }
+
+    /// <summary>Whether <paramref name="tree"/> sets the dotted <paramref name="path"/> (to any value, null included).</summary>
+    private static bool Has(JsonObject tree, string path)
+    {
+        var parts = path.Split('.');
+        JsonNode? node = tree;
+        for (var i = 0; i < parts.Length - 1; i++)
+            node = node is JsonObject o ? o[parts[i]] : null;
+        return node is JsonObject parent && parent.ContainsKey(parts[^1]);
     }
 
     private static List<string> Segments(string path)

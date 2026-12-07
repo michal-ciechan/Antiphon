@@ -1,5 +1,5 @@
 import { apiGet, apiPost } from './client'
-import type { PolicyJson, PolicyLayerRef, PolicyValue } from './reviewPolicy'
+import type { PolicyJson, PolicyLayerRef, PolicyValue, RiskTier } from './reviewPolicy'
 
 /** GitHub #178: the kinds of layer a value can come from, lowest first. */
 export type ConfigLayerKind = 'system' | 'instance' | 'org' | 'team' | 'facet' | 'repo' | 'run'
@@ -138,6 +138,8 @@ export interface EffectivePolicy {
   values: PolicyValue[]
   layers: PolicyLayerRef[]
   warnings: string[]
+  /** GitHub #196: the change's risk tier; absent when none is declared */
+  riskTier?: RiskTier | null
 }
 
 export interface LayerItemState {

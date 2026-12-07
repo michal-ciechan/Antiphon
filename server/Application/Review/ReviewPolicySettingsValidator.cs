@@ -50,11 +50,24 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 problems.Add($"{root}:Guards:{i} has Min {min} above Max {max}.");
             if (guard.RaiseOnly && guard.LowerOnly)
                 problems.Add($"{root}:Guards:{i} cannot be both RaiseOnly and LowerOnly.");
-            if (!guard.Locked && guard.Min is null && guard.Max is null && !guard.RaiseOnly && !guard.LowerOnly)
-                problems.Add($"{root}:Guards:{i} ({guard.Path}) sets no bound; set Locked, Min, Max, RaiseOnly or LowerOnly.");
+            if (!guard.Locked && guard.Min is null && guard.Max is null && !guard.RaiseOnly && !guard.LowerOnly
+                && guard.MinSeverity is null && guard.MaxSeverity is null)
+                problems.Add($"{root}:Guards:{i} ({guard.Path}) sets no bound; set Locked, Min, Max, MinSeverity, MaxSeverity, RaiseOnly or LowerOnly.");
+            // GitHub #196: a severity bound names a severity, and the minimum is not above the maximum.
+            foreach (var (field, value) in new[] { ("MinSeverity", guard.MinSeverity), ("MaxSeverity", guard.MaxSeverity) })
+            {
+                if (value is not null && !ReviewRiskTiers.Severities.Contains(value))
+                    problems.Add($"{root}:Guards:{i}:{field} '{value}' is not {string.Join(", ", ReviewRiskTiers.Severities)}.");
+            }
+            if (guard.MinSeverity is { } low && guard.MaxSeverity is { } high
+                && ReviewRiskTiers.SeverityRank(low) > ReviewRiskTiers.SeverityRank(high))
+                problems.Add($"{root}:Guards:{i} has MinSeverity {low} above MaxSeverity {high}.");
         }
+        // GitHub #196: risk tiers name known tiers, ranks and usable globs.
+        problems.AddRange(ReviewRiskTiers.Problems($"{root}:RiskTiers", options.RiskTiers));
         foreach (var (repo, entry) in options.Repos)
         {
+            problems.AddRange(ReviewRiskTiers.Problems($"{root}:Repos:{repo}:RiskTiers", entry.RiskTiers));
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);

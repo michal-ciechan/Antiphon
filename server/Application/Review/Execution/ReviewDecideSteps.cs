@@ -122,6 +122,11 @@ public static class ReviewDecideSteps
         var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
         if (LargeSizeReason(files, policy, walk.Services.GetService<ReviewFileClassifier>()) is { } large)
             reasons.Add(large);
+        // GitHub #196: the policy (and its risk tier) is stamped at intake; a push since then that adds a file of a riskier tier means the
+        // tier's policy no longer fits the change, so a person decides.
+        if (ReviewPolicyLayering.RiskTierOf(run.EffectivePolicy) is { } tier
+            && ReviewRiskTiers.Lapsed(tier, files.Select(f => f.Path), walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default) is { } lapsed)
+            reasons.Add(lapsed);
 
         var conceded = await walk.Db.ReviewFindings.CountAsync(f => f.RunId == run.Id && f.Status == ReviewFindingStatus.Dismissed
             && f.Events.Any(e => e.Action == ReviewFindingAction.Dispute), ct);

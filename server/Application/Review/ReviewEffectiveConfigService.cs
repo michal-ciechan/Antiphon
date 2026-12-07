@@ -67,7 +67,8 @@ public sealed class ReviewEffectiveConfigService(
         return await ComposeAsync(new Inputs(ReviewEffectiveConfig.RunMode, run.Id, run.Subject.Host, run.Subject.Repo, binding, baseSha ?? "", [],
             bundles, stamp, ReviewRunOverrides.Read(run.RunOverrides), graph, run.WorkflowHash ?? graph.Hash(), revision?.Id,
             SavedLayer(revision?.Scope, revision?.Name),
-            new ReviewEffectiveConfigPolicy(policy.Hash, policy.Source, policy.Stamped, policy.Policy, policy.Values, policy.Layers, policy.Warnings),
+            new ReviewEffectiveConfigPolicy(policy.Hash, policy.Source, policy.Stamped, policy.Policy, policy.Values, policy.Layers, policy.Warnings)
+                { RiskTier = policy.RiskTier },
             groups, problems, stamp?.Guards), ct, record: false);
     }
 
@@ -107,6 +108,7 @@ public sealed class ReviewEffectiveConfigService(
         var baseSha = request.BaseSha?.Trim() ?? "";
         var changed = (request.ChangedPaths ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList();
         var problems = new List<string>();
+        IReadOnlyList<string>? labels = null;
         // A pull request gives the base and the changed files a run of it would read, where the request does not.
         if (request.PrNumber is { } pr && (baseSha.Length == 0 || request.ChangedPaths is null))
         {
@@ -118,6 +120,8 @@ public sealed class ReviewEffectiveConfigService(
                 if (request.ChangedPaths is null)
                     changed = snapshot.Files.Select(f => f.Path).ToList();
                 repositoryKey ??= snapshot.PullRequest.Repository?.Key;
+                // GitHub #196: the PR's labels, for the instance's risk-tier label rules.
+                labels = snapshot.PullRequest.Labels;
             }
             catch (CodeHostException ex)
             {
@@ -151,7 +155,8 @@ public sealed class ReviewEffectiveConfigService(
 
         var resolved = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, repositoryKey, null, null, null,
             baseSha.Length == 0 ? null : baseSha, changed, name, revisionId, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
-            Team: layers.Stamp?.Team, RepoFileContent: request.RepoPolicyYaml, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+            Team: layers.Stamp?.Team, RepoFileContent: request.RepoPolicyYaml, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles,
+            Labels: labels), ct);
         guardDecisions.AddRange(resolved.Guards ?? []);
         var overrides = request.Bundles is { Count: > 0 } ? new ReviewRunOverrides { Bundles = request.Bundles } : null;
         return await ComposeAsync(new Inputs(ReviewEffectiveConfig.PreviewMode, null, request.Host, repo, binding, baseSha, changed, layers.Bundles,

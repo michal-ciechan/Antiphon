@@ -289,6 +289,15 @@ public sealed class ReviewPolicySettings
     public string? CredentialProfile { get; set; }
 
     /// <summary>
+    /// GitHub #196: declared risk tiers per path (<c>low</c>, <c>standard</c>, <c>high</c> or a tier named here). A tier applies to
+    /// the run only when every changed production file falls in it (a mixed change takes its highest-risk tier), and the tier's
+    /// policy block (approval bar, human-gate thresholds, posting rows) is then a layer after the repo file. Null (the default)
+    /// declares nothing and changes nothing: no policy hash moves, since an unset value is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRiskTierSettings? RiskTiers { get; set; }
+
+    /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
     /// globs allowed). A repo entry replaces each rule it sets and leaves the others at the instance value.
     /// An exact key wins over a glob; among globs the one with the most literal characters wins. A repo cannot set an empty
@@ -360,6 +369,7 @@ public sealed class ReviewPolicySettings
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
+        policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -482,6 +492,134 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #157: this repo's credential profile (see the instance <c>CredentialProfile</c>).</summary>
     public string? CredentialProfile { get; set; }
+
+    /// <summary>
+    /// GitHub #196: this repo's risk tiers at the instance layer (replaces the instance <c>RiskTiers</c>): an administrator's
+    /// path-scoped tier declarations, which no repo-layer guard caps.
+    /// </summary>
+    public ReviewRiskTierSettings? RiskTiers { get; set; }
+}
+
+/// <summary>
+/// GitHub #196: <c>Review:Policy:RiskTiers</c> (and <c>riskTiers</c> in a policy layer). <see cref="Tiers"/> defines named tiers over
+/// the built-in <c>low</c> (rank 10, Majors and below are advice), <c>standard</c> (rank 20, no change) and <c>high</c> (rank 30, no
+/// change until a policy is given); <see cref="Paths"/> declares the tier of parts of the tree; <see cref="LabelRules"/> and
+/// <see cref="FactRules"/> map PR labels and path facts to a tier, and only raise it unless <see cref="SourcesMayLower"/>.
+/// The last three are the instance's alone: a layer that sets them is left out.
+/// </summary>
+public sealed class ReviewRiskTierSettings
+{
+    /// <summary>Named tiers, merged by <c>name</c> over the built-in ones; a row's unset fields keep the built-in tier's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierDefinition>? Tiers { get; set; }
+
+    /// <summary>The tier of a changed file no declaration matches; null is <c>standard</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultTier { get; set; }
+
+    /// <summary>Path declarations at this layer (the instance, a repo entry, an org or team layer); the repo file adds its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierPath>? Paths { get; set; }
+
+    /// <summary>Instance only: a PR label that puts the change in a tier (for example a risk-category label).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierLabelRule>? LabelRules { get; set; }
+
+    /// <summary>Instance only: a path fact (<c>Facts:PathPatterns</c>, or a static <c>Facts:Apps</c> fact) that puts a file in a tier.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierFactRule>? FactRules { get; set; }
+
+    /// <summary>Instance only: a label or fact rule may also lower the tier (by default they only raise it).</summary>
+    public bool SourcesMayLower { get; set; }
+}
+
+/// <summary>GitHub #196: one named risk tier: its rank (higher is riskier), why it exists and the policy block it applies.</summary>
+public sealed class ReviewRiskTierDefinition
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>Higher is riskier; a mixed change takes the tier of highest rank. Required for a tier that is not built in.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Rank { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ref { get; set; }
+
+    /// <summary>What the tier sets when it applies; null keeps the built-in tier's block (none for a new tier), <c>{}</c> sets nothing.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRiskTierPolicy? Policy { get; set; }
+}
+
+/// <summary>
+/// GitHub #196: a tier's policy block: the approval bar, the human-gate thresholds and the posting rows, in the shape (and with the
+/// meaning) of the same <c>Review:Policy</c> keys. Applied as one layer; guards cap it unless the instance alone chose the tier.
+/// </summary>
+public sealed class ReviewRiskTierPolicy
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewApprovalSettings? Approval { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRoundBarSettings>? Post { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HumanRequiredCategories { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? LargeSizes { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanRequiredExternalContractAtLeast { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanRequiredReversalAtLeast { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanRequiredConcededDisputesAtLeast { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanGateAfterBotOnlyRounds { get; set; }
+}
+
+/// <summary>GitHub #196: a path declaration: changed files matching <see cref="Match"/> are in <see cref="Tier"/>.</summary>
+public sealed class ReviewRiskTierPath
+{
+    public List<string> Match { get; set; } = [];
+
+    public string Tier { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ref { get; set; }
+}
+
+/// <summary>GitHub #196: a PR carrying <see cref="Label"/> (matched ignoring case) is in <see cref="Tier"/>.</summary>
+public sealed class ReviewRiskTierLabelRule
+{
+    public string Label { get; set; } = "";
+
+    public string Tier { get; set; } = "";
+}
+
+/// <summary>GitHub #196: a changed file whose fact <see cref="Fact"/> (for example <c>env</c> or <c>app.riskCategory</c>) has <see cref="Value"/> is in <see cref="Tier"/>.</summary>
+public sealed class ReviewRiskTierFactRule
+{
+    public string Fact { get; set; } = "";
+
+    public string Value { get; set; } = "";
+
+    public string Tier { get; set; } = "";
 }
 
 /// <summary>
@@ -902,8 +1040,21 @@ public sealed class ReviewPolicyGuard
     public double? Max { get; set; }
 
     /// <summary>
-    /// A layer may only raise the value above the instance value: a larger number, false to true, or a list with items added
-    /// and none removed (for example <c>humanRequiredCategories</c>).
+    /// GitHub #196: a severity (<c>nit</c> &lt; <c>minor</c> &lt; <c>major</c> &lt; <c>blocker</c>) may not be set below this. In a
+    /// <c>layer.yaml</c> guard, <c>min: minor</c> reads as this.
+    /// </summary>
+    public string? MinSeverity { get; set; }
+
+    /// <summary>
+    /// GitHub #196: a severity may not be set above this, for example <c>approval.blockAtLeast</c> at most <c>major</c>: a layer (or a
+    /// repo-declared risk tier) may relax the approval bar to Minors-are-advice but not further. In a <c>layer.yaml</c> guard,
+    /// <c>max: major</c> reads as this.
+    /// </summary>
+    public string? MaxSeverity { get; set; }
+
+    /// <summary>
+    /// A layer may only raise the value above the instance value: a larger number, false to true, a higher severity (GitHub #196),
+    /// or a list with items added and none removed (for example <c>humanRequiredCategories</c>).
     /// </summary>
     public bool RaiseOnly { get; set; }
 

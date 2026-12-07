@@ -286,7 +286,8 @@ public sealed class ReviewService(
                 request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
                 workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
                 // GitHub #175: the stored team policy layer is the same team the run's team bundle came from.
-                Team: layers.Stamp?.Team, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+                // GitHub #196: the PR's labels, which instance label rules map to a risk tier.
+                Team: layers.Stamp?.Team, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles, Labels: pr.Labels), ct);
             // A layer can make the run dry (never live when the request or the instance made it dry); a dry run is never the PR's open run.
             if (!dryRun && resolvedPolicy.Layered && ReviewPolicyLayering.ToSettings(resolvedPolicy.Policy).IsDryRunAt(now))
             {
