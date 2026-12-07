@@ -51,6 +51,49 @@ public partial class ReviewEndToEndApiTests
     }
 
     /// <summary>
+    /// GitHub #81 follow-up: a run's own <c>workflowOverlay</c> is the run layer of the overlay stack: the run pins the graph with it, records
+    /// each node it skipped with the layer, and says so on the intake step; an overlay that does not apply, or one with a named revision, is 422.
+    /// </summary>
+    [Test]
+    public async Task A_run_overlay_is_the_run_layer_and_the_run_records_the_nodes_it_skipped()
+    {
+        factory.Host.Open(905, "Run overlay run", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.Open(906, "Conflicted run overlay", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Offline = true;
+        using var client = factory.CreateClient();
+        const string Overlay = "extends: pr-review\nskip: [context-plan]\nset:\n  \"review.params.maxReviewers\": 4\n";
+
+        using var created = await client.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = "acme/widgets", prNumber = 905, workflowOverlay = Overlay });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var run = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}");
+
+        var skipped = run.GetProperty("configBundles").GetProperty("skippedNodes").EnumerateArray().ShouldHaveSingleItem();
+        skipped.GetProperty("node").GetString().ShouldBe("context-plan");
+        skipped.GetProperty("layer").GetString().ShouldBe("run");
+        skipped.GetProperty("next").GetString().ShouldBe("group");
+        run.GetProperty("configBundles").GetProperty("workflow").EnumerateArray().Select(n => n.GetString())
+            .ShouldContain("run workflow.yaml applied");
+        Node(run, 1, "intake").GetProperty("summary").GetString()!.ShouldContain("Skipped nodes: context-plan (by run; edges go to group).");
+        var graph = await client.GetFromJsonAsync<JsonElement>($"/api/review-workflows/revisions/{run.GetProperty("workflowRevisionId").GetString()}");
+        graph.GetProperty("nodes").EnumerateArray().ShouldNotContain(n => n.GetProperty("id").GetString() == "context-plan");
+        var review = graph.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("id").GetString() == "review");
+        review.GetProperty("params").GetProperty("maxReviewers").GetInt32().ShouldBe(4);
+        review.GetProperty("params").GetProperty("overlayLayer").GetString().ShouldBe("run");
+
+        using var conflicted = await client.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = "acme/widgets", prNumber = 906, workflowOverlay = "extends: pr-review\nremove: [renamed-upstream]\n" });
+        conflicted.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await conflicted.Content.ReadAsStringAsync()).ShouldContain("renamed-upstream");
+
+        using var named = await client.PostAsJsonAsync("/api/review-runs",
+            new { host = "GitHub", repo = "acme/widgets", prNumber = 906, workflowOverlay = Overlay, workflowRevisionId = Guid.NewGuid() });
+        named.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await named.Content.ReadAsStringAsync()).ShouldContain("leave out workflowRevisionId");
+    }
+
+    /// <summary>
     /// GitHub #81: with two good overlays in turn, a conflicting overlay keeps the newest good graph (the second), not the
     /// first one stored.
     /// </summary>

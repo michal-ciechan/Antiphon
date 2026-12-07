@@ -338,6 +338,13 @@ public sealed class ReviewEffectiveConfigService(
         if (inputs.BaseLayer == ReviewEffectiveConfig.SystemLayer && review.WorkflowOverlayPath is { Length: > 0 } overlayPath && File.Exists(overlayPath.Trim()))
             dropped.AddRange(ReviewWorkflowOverlay.Dropped(await File.ReadAllTextAsync(overlayPath.Trim(), ct))
                 .Select(d => (ReviewEffectiveConfig.InstanceLayer, d.Node, d.Change)));
+        // GitHub #81 follow-up: the nodes the run recorded as skipped at intake (its own run-layer overlay's too) that the overlays above
+        // do not already name.
+        foreach (var skipped in stamp?.SkippedNodes ?? [])
+        {
+            if (!dropped.Any(d => d.Node == skipped.Node))
+                dropped.Add((skipped.Layer ?? ReviewEffectiveConfig.RunLayer, skipped.Node, "skipped"));
+        }
         // As a revision stores it, so a run's stored graph and a preview's in-memory one compare param by param.
         var stored = ReviewWorkflowService.FromStoredGraph(System.Text.Json.JsonSerializer.Serialize(ReviewWorkflowService.ToDto(inputs.Graph, null),
             ReviewWorkflowService.GraphJsonOptions));

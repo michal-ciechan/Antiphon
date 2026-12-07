@@ -2632,7 +2632,14 @@ reaches that team's repos only, after the instance's layers.
   upstream graph with the instance overlay). Besides the instance overlay's operations it takes `set`, `skip`, `replace`
   and a sub-path `insert` (see "An instance overlay" in section 10). A layer whose overlay conflicts is left out with the
   layers after it; the run uses the graph of the layers before it and says so. A saved revision, or a run started on a
-  named revision, still wins: the overlays are then not applied, and the stamp says so.
+  named revision, still wins: the overlays are then not applied, and the stamp says so. The last layer of the stack is
+  the run's own (GitHub #81 follow-up): `POST /api/review-runs` with `workflowOverlay` (the overlay's YAML text) applies
+  it after the repo layer, under every layer's guards, as layer `run`. It needs policy admin rights, cannot be combined
+  with `workflowRevisionId`, and an overlay that does not apply is a 422 naming its conflicts. Every node an applied
+  overlay skipped (the instance overlay's, a bundle's or the run's) is recorded on the run in
+  `configBundles.skippedNodes` (`node`, `layer`, `next`: where its incoming edges now go), listed on the intake step
+  (`Skipped nodes: conventions (by team acme/payments@b1b1b1b1b1b1; edges go to simple-change).`) and shown as skipped,
+  with its layer, in the run's effective configuration.
 
 **On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,
 pinned or the floating ref, content hash, file count, why it applies, whether it is an eval candidate), the team and
@@ -3864,7 +3871,9 @@ override:                          # the keys given replace the node's; the rest
   ```yaml
   set:                              # one field of a node: a param, or description / run / kind
     "verify.onFailure": stop
-  skip: [ conventions ]             # bypassed: its incoming edges go to its one successor
+    "review.params.maxReviewers": 4             # a dotted param path ("params." is optional)
+    "reviewer.params.runner.labels": [review, gpu]   # each further dot goes into a mapping param
+  skip: [ conventions ]             # bypassed: its incoming edges go to its one successor; the run records it as skipped
   replace:                          # the node's whole definition, keeping its id and edges
     verify: { kind: completion, run: VerifyFindings, chain: completions-deep }
   insert:                           # a sub-path on one edge: packs -> lint-a -> lint-b -> review
@@ -3876,6 +3885,10 @@ override:                          # the keys given replace the node's; the rest
 
   Only a node with exactly one outgoing edge can be skipped. In a layer stack, changed nodes also carry
   `overlayLayer: <layer>`, the layer that changed them last, and an unknown operation is a conflict.
+  A `set` key is `node.field` (`description`, `run`, `kind`, or a param) or, GitHub #81 follow-up, a dotted param path
+  `node.params.name[.key...]`: each dot after the param goes into a mapping (missing ones are created), so a layer changes
+  a model, a reviewer count or a budget without restating the node. A path through a param that is not a mapping is a
+  conflict. A skipped node is recorded on the run with the layer that skipped it (`configBundles.skippedNodes`).
 - A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81). Static analysis is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
 
   Keep `onFailure: continue` on the `AnalyseSarif` node. The step does not tolerate malformed SARIF: bad JSON, a non-numeric `region.startLine` or a non-string `ruleId` throws while the file is parsed, and the node fails at once (it does not hang). With `onFailure: continue` the node ends `FailedContinued`, the packs carry no static-analysis section, and the model review goes on and posts as usual. Without it, one broken SARIF file from CI fails the whole run. A missing file, an empty code scanning listing, or a code scanning answer of 404 or 403 is not a failure: the step notes "Not run".
@@ -4172,8 +4185,9 @@ These are in [design.md](design.md) but not in the code:
 - Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
 - Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
 - Saving workflow edits from the UI.
-- For the workflow overlay: a custom command node, a gate where a person approves a conflicted
-  re-merge, and an audit of who approved it.
+- For the workflow overlay: a custom command node (GitHub #80, #81), and a re-merge gate for the
+  instance overlay file (`Review:WorkflowOverlayPath`). A layer bundle's `workflow.yaml` already
+  re-merges through the agent, with a gate, a pull request and an audit (GitHub #68, #177).
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.

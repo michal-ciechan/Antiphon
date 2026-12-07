@@ -228,6 +228,19 @@ public sealed class ReviewService(
                 throw new ForbiddenException("Choosing the team or excluding facets for a run needs policy admin rights.", "review_layer_selection_forbidden");
         }
 
+        // GitHub #81 follow-up: the run layer's own workflow overlay, the last layer of the stack. It can skip, remove or change nodes, so it
+        // is a policy admin's choice, and it overlays the effective default, not a named revision.
+        var runOverlay = string.IsNullOrWhiteSpace(request.WorkflowOverlay) ? null : request.WorkflowOverlay;
+        if (runOverlay is not null)
+        {
+            if (runOverlay.Length > Layers.ReviewBundleReader.MaxFileChars)
+                throw new ValidationException("workflowOverlay", $"A run's workflow overlay is at most {Layers.ReviewBundleReader.MaxFileChars} characters.");
+            if (request.WorkflowRevisionId is not null)
+                throw new ValidationException("workflowOverlay", "A run's workflow overlay applies to the effective default graph; leave out workflowRevisionId.");
+            if (!ReviewPolicyService.IsPolicyAdmin(reads, viewer))
+                throw new ForbiddenException("A run's own workflow overlay needs policy admin rights.", "review_workflow_overlay_forbidden");
+        }
+
         var snapshot = await ReadIntakeAsync(
             () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
         var pr = snapshot.PullRequest;
@@ -260,10 +273,20 @@ public sealed class ReviewService(
         if (request.WorkflowRevisionId is not null && layers.WorkflowOverlays.Count > 0)
             workflowNotes.Add($"The layers' workflow overlays ({string.Join(", ", layers.WorkflowOverlays.Select(o => o.Layer))}) were not applied: "
                 + "the run was started on a named revision.");
+        // GitHub #81 follow-up: the run's own overlay goes last in the stack (layer "run", under every layer's guards), and every node an
+        // applied overlay skipped is recorded on the run with its layer.
+        IReadOnlyList<(string Layer, string Yaml)> overlays = runOverlay is null
+            ? layers.WorkflowOverlays
+            : [.. layers.WorkflowOverlays, (Layers.ReviewGuardSet.RunLayer, runOverlay)];
+        var skippedNodes = new List<WorkflowSkippedNode>();
         var workflow = request.WorkflowRevisionId is { } chosen
             ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct, guards)
-            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes, layers.Locks, workflowItems, guards, guardDecisions);
-        var stamped = layers.Stamp is { } layerStamp ? (layerStamp with { Workflow = workflowNotes }).WithItems(workflowItems) : null;
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, overlays, workflowNotes, layers.Locks, workflowItems, guards, guardDecisions, skippedNodes);
+        var stamped = layers.Stamp is { } layerStamp ? (layerStamp with { Workflow = workflowNotes }).WithItems(workflowItems)
+            : runOverlay is not null ? Layers.ReviewConfigBundleStamp.ForGuards() with { Workflow = workflowNotes }
+            : null;
+        if (skippedNodes.Count > 0)
+            stamped = (stamped ?? Layers.ReviewConfigBundleStamp.ForGuards()) with { SkippedNodes = skippedNodes };
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -359,6 +382,9 @@ public sealed class ReviewService(
         // review configuration change would make, with the guard and the layers.
         if (stamped?.GuardLine() is { Length: > 0 } guardLine)
             intakeNode.Summary = $"{intakeNode.Summary}\n{guardLine}";
+        // GitHub #81 follow-up: each node an overlay skipped (a soft remove), with the layer that skipped it.
+        if (stamped?.SkippedLine() is { Length: > 0 } skippedLine)
+            intakeNode.Summary = $"{intakeNode.Summary}\n{skippedLine}";
         run.BaseTipSha = pr.BaseSha;
         if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
         {
@@ -1951,10 +1977,12 @@ public sealed class ReviewService(
     /// <param name="locks">GitHub #177: the bundles' locks by label; with them each overlay's drift state is added to <paramref name="items"/>.</param>
     /// <param name="guards">GitHub #179: a repository's saved revision that drops a locked node is not used (the run takes the effective
     /// default with the layers, flagged in <paramref name="decisions"/>), and the overlays' refused operations are added there.</param>
+    /// <param name="skipped">GitHub #81 follow-up: gets each node the instance overlay and the applied layers skipped, with its layer. A run's
+    /// own overlay (the <c>run</c> layer) that stops the stack is a 422 naming its conflicts.</param>
     private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct,
         IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null,
         IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null, List<Layers.ReviewLayerItemState>? items = null,
-        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null)
+        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null, List<WorkflowSkippedNode>? skipped = null)
     {
         var wantGraph = guards is { LockedNodes.Count: > 0 };
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
@@ -1984,13 +2012,20 @@ public sealed class ReviewService(
         }
 
         var effective = await EnsureEffectiveRevisionAsync(ct);
+        var (instanceGraph, _, instanceOverlay) = workflows.ResolveEffective();
+        if (instanceOverlay is { Applied: true })
+            skipped?.AddRange(instanceOverlay.Skipped.Select(s => s with { Layer = Layers.ReviewGuardSet.InstanceLayer }));
         if (overlays is { Count: > 0 })
         {
-            var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(store, effective.Id, ct);
-            var (graph, name, layerNotes, layerItems, layerGuards) = workflows.ResolveLayered(baseline, overlays, locks, guards);
+            var baseline = instanceGraph ?? await workflows.LoadPinnedAsync(store, effective.Id, ct);
+            var layered = workflows.ResolveLayered(baseline, overlays, locks, guards);
+            if (layered.StoppedAt == Layers.ReviewGuardSet.RunLayer)
+                throw new ValidationException("workflowOverlay", $"The run's workflow overlay does not apply: {string.Join("; ", layered.StopConflicts)}");
+            var (graph, name, layerNotes, layerItems, layerGuards) = layered;
             notes?.AddRange(layerNotes);
             items?.AddRange(layerItems);
             decisions?.AddRange(layerGuards);
+            skipped?.AddRange(layered.Skipped);
             var hash = graph.Hash();
             if (hash != effective.Hash && hash != baseline.Hash())
                 return (await EnsureRevisionAsync(graph, name, hash, ct), workflows.Default.Name, hash);

@@ -402,6 +402,16 @@ public sealed record ReviewConfigBundleStamp(
     /// <summary>What happened to the layers' workflow overlays at intake (applied, conflicted, or not used under a saved revision).</summary>
     public IReadOnlyList<string> Workflow { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #81 follow-up: the workflow nodes the run's overlays skipped (<c>skip</c>, a soft remove: the node's incoming edges go to its
+    /// successor), each with the layer that skipped it (<c>instance</c>, a bundle label, or <c>run</c>); null when none was skipped.
+    /// </summary>
+    public IReadOnlyList<Workflows.WorkflowSkippedNode>? SkippedNodes { get; init; }
+
+    /// <summary>GitHub #81 follow-up: one line for the intake step naming each skipped node and its layer; empty when none.</summary>
+    public string SkippedLine() =>
+        SkippedNodes is { Count: > 0 } skipped ? $"Skipped nodes: {string.Join("; ", skipped.Select(s => s.Describe()))}." : "";
+
     /// <summary>GitHub #175: how the team was chosen (the run, a path or repo entry of <c>Review:Layers:RepoTeams</c>, the layer team).</summary>
     public string? TeamReason { get; init; }
 

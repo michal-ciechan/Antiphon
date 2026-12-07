@@ -9,6 +9,21 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
+/// <summary>
+/// GitHub #174: the layers' overlay stack over the effective default: the graph (the last good one when a layer stopped the stack), its
+/// revision name, a note per layer, each overlay's lock item and each guard decision. GitHub #81 follow-up: the nodes the applied layers
+/// skipped, with their layers, and the layer the stack stopped at with its conflicts.
+/// </summary>
+public sealed record ReviewLayeredWorkflow(WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes,
+    IReadOnlyList<Layers.ReviewLayerItemState> Items, IReadOnlyList<Layers.ReviewGuardDecision> Guards)
+{
+    public IReadOnlyList<WorkflowSkippedNode> Skipped { get; init; } = [];
+
+    public string? StoppedAt { get; init; }
+
+    public IReadOnlyList<string> StopConflicts { get; init; } = [];
+}
+
 /// <summary>The default workflow and graph validation over the contract's <c>WorkflowGraphDto</c>.</summary>
 public sealed class ReviewWorkflowService
 {
@@ -118,8 +133,9 @@ public sealed class ReviewWorkflowService
     /// <c>drifted-touched</c> overlay applies to the nodes it names as last merged.</param>
     /// <param name="guards">GitHub #179: the run's guards; an overlay operation on a node a layer above locks is refused (the rest applies),
     /// and each refusal is in <c>Guards</c>.</param>
-    public (WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes, IReadOnlyList<Layers.ReviewLayerItemState> Items,
-        IReadOnlyList<Layers.ReviewGuardDecision> Guards) ResolveLayered(
+    /// <remarks>GitHub #81 follow-up: the result also names the nodes the applied layers skipped (the run records them) and the layer
+    /// the stack stopped at with its conflicts; a run's own overlay is the last layer, <c>run</c>.</remarks>
+    public ReviewLayeredWorkflow ResolveLayered(
         WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null,
         Layers.ReviewGuardSet? guards = null)
     {
@@ -131,7 +147,10 @@ public sealed class ReviewWorkflowService
                 "The workflow overlay of layer {Layer} does not apply: {Conflicts}. Runs use the graph without it until it is fixed",
                 stopped, string.Join("; ", stack.Layers[^1].Result.Conflicts));
         var hash = stack.Effective.Hash();
-        return (stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes, stack.Items, stack.Guards);
+        return new ReviewLayeredWorkflow(stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes, stack.Items, stack.Guards)
+        {
+            Skipped = stack.Skipped, StoppedAt = stack.StoppedAt, StopConflicts = stack.StopConflicts,
+        };
     }
 
     /// <summary>

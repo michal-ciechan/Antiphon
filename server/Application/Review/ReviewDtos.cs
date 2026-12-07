@@ -577,6 +577,9 @@ public sealed record ReviewKpisDto(
 /// key over every other layer, for example <c>{ "post": [{ "round": 1, "minConfidence": 0.4 }] }</c>.</param>
 /// <param name="LayerSelection">GitHub #175: the run's layer choices over what Antiphon picks: <c>team</c> (<c>org/team</c>),
 /// <c>facets</c> to apply and <c>excludeFacets</c> to leave out. Choosing the team or excluding a facet needs policy admin rights.</param>
+/// <param name="WorkflowOverlay">GitHub #81 follow-up: the run layer's <c>workflow.yaml</c> overlay (YAML text, <c>extends: pr-review</c> plus
+/// operations), the last layer of the overlay stack, after the org, team, facet and repo bundles, under every layer's guards. Needs policy
+/// admin rights; not with <c>workflowRevisionId</c>; an overlay that does not apply is 422 naming its conflicts.</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -590,7 +593,8 @@ public sealed record CreateReviewRunRequest(
     string? ModelCache = null,
     string? CredentialProfile = null,
     System.Text.Json.Nodes.JsonObject? PolicyOverrides = null,
-    Layers.ReviewLayerSelection? LayerSelection = null);
+    Layers.ReviewLayerSelection? LayerSelection = null,
+    string? WorkflowOverlay = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);
