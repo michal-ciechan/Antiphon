@@ -79,15 +79,21 @@ public interface IRunnerWorktreeRetentionStore
     /// <summary>The runner's evidence owners finished by <paramref name="cutoff"/>, by id, at most 100 001 (one past the census limit).</summary>
     Task<List<(Guid Id, Guid ConcurrencyToken)>> ListEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct);
 
-    /// <summary>The evidence owner's concurrency token, or null when the task is not an eligible owner.</summary>
+    /// <summary>A bounded census of eligible Debug owners, including the cross-runner hold and prefix checks.</summary>
     Task<List<(Guid Id, Guid ConcurrencyToken)>> ListDebugEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct);
 
     Task<Guid?> FindDebugEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);
 
+    /// <summary>Atomically records a Debug disposition and updates its run counters once.</summary>
     Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct);
+
+    Task EnsureDebugRunAsync(WorktreeResidueRun run, CancellationToken ct);
 
     Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct);
 
+    Task RefreshRunAsync(WorktreeResidueRun run, CancellationToken ct);
+
+    /// <summary>The evidence owner's concurrency token, or null when the task is not an eligible owner.</summary>
     Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);
 
     Task<bool> IsEvidenceOwnerAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);

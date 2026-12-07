@@ -200,7 +200,13 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
         public Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct) =>
             throw new NotSupportedException();
 
+        public Task EnsureDebugRunAsync(WorktreeResidueRun run, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task RefreshRunAsync(WorktreeResidueRun run, CancellationToken ct) =>
             throw new NotSupportedException();
 
         public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>

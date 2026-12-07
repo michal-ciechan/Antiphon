@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -85,11 +86,25 @@ public sealed class C2126EvidenceRetentionTests
 
         var journalRoot = Path.Combine(scratch.Root, "dispositions");
         var receipts = new List<TempSweepDisposition>();
+        var auditLeaseChecks = 0;
         var journal = new RunnerTempSweepDispositionJournal(journalRoot, (receipt, _) =>
         {
             receipts.Add(receipt);
             return Task.CompletedTask;
-        });
+        })
+        {
+            BeforeDebugCommit = record =>
+            {
+                if (record.TaskId != eligible || record.Outcome != TempSweepCodes.Removed)
+                    return;
+                var handoff = new DebugEvidenceCustody(root, leases, uid);
+                var busy = Should.Throw<RunnerWorkspaceNoFollowDelete.Refusal>(() =>
+                    handoff.UseAsync(eligible, create: true, (_, _, _) =>
+                        throw new InvalidOperationException("A writer entered during completion.")).GetAwaiter().GetResult());
+                busy.Reason.ShouldBe("debug_lease_busy");
+                auditLeaseChecks++;
+            },
+        };
         var lateHold = false;
         var checks = 0;
         var managedEntries = 0;
@@ -167,6 +182,14 @@ public sealed class C2126EvidenceRetentionTests
         File.Exists(Path.Combine(eligiblePath, marker)).ShouldBeTrue();
         lateHold = false;
 
+        var badAlias = Path.Combine(scratch.Root, "alias");
+        Directory.CreateSymbolicLink(badAlias, root);
+        sweep.DebugCustody = new DebugEvidenceCustody(badAlias, leases, uid);
+        var alias = await sweep.SweepAsync(execute, ct);
+        Single(alias, ".").Reason.ShouldBe("debug_root_unproven");
+        alias.Removed.ShouldBe(0);
+        sweep.DebugCustody = custody;
+
         var noPolicy = await sweep.SweepAsync(execute with { Evidence = execute.Evidence! with { Debug = null } }, ct);
         noPolicy.Candidates.ShouldNotContain(row => row.Family == family);
         var tooSmall = await sweep.SweepAsync(execute with { MaxBytes = fixtureBytes - 1 }, ct);
@@ -223,7 +246,33 @@ public sealed class C2126EvidenceRetentionTests
         Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.UnprovenContent);
         File.Delete(nestedLink);
 
-        File.SetLastWriteTimeUtc(Path.Combine(eligiblePath, marker), Now.UtcDateTime.AddDays(-2));
+        var markerPath = Path.Combine(eligiblePath, marker);
+        var backupMarker = Path.Combine(scratch.Root, "backup-marker");
+        Link(markerPath, backupMarker).ShouldBe(0);
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("debug_marker_unproven");
+        File.Delete(backupMarker);
+        var registeredMarker = await File.ReadAllTextAsync(markerPath, ct);
+        var identity = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(eligiblePath).Identity;
+        foreach (var malformed in new[]
+        {
+            JsonSerializer.Serialize(new { version = 2, taskId = eligible, identity }),
+            JsonSerializer.Serialize(new { version = 1, taskId = Guid.Empty, identity }),
+            JsonSerializer.Serialize(new { version = 1, taskId = held, identity }),
+            new string('x', 513),
+        })
+        {
+            await File.WriteAllTextAsync(markerPath, malformed, ct);
+            Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("debug_marker_unproven");
+        }
+        await File.WriteAllTextAsync(markerPath, registeredMarker, ct);
+        var heldLeaseIdentity = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(leasePath).Identity;
+        var movedLease = Path.Combine(scratch.Root, "saved-lease");
+        File.Move(leasePath, movedLease);
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("debug_lease_unproven");
+        File.Move(movedLease, leasePath);
+        heldLeaseIdentity.ShouldBe(leaseIdentity);
+
+        File.SetLastWriteTimeUtc(markerPath, Now.UtcDateTime.AddDays(-2));
         Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.TooYoung);
         scratch.Age(eligiblePath, TimeSpan.FromDays(3));
         Single(await sweep.SweepAsync(DebugRequest(false), ct), Leaf(eligible)).Verdict.ShouldBe(TempSweepCodes.WouldRemove);
@@ -236,6 +285,16 @@ public sealed class C2126EvidenceRetentionTests
         lateHolder = false;
         scratch.Holders.Next = _ => new HolderScan(true, []);
 
+        Unmanaged(root, "aaa-unregistered");
+        Unmanaged(root, "aab-unregistered");
+        var limited = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
+            TempSweepNative.LstatUid, uid, scratch.Clock, new TempSweepLimits { MaxReportedKept = 1 },
+            _ => false, Path.Combine(scratch.Root, "worktrees-retiring")) { DebugOwnerIsCurrent = sweep.DebugOwnerIsCurrent };
+        var bounded = await limited.SweepAsync(DebugRequest(false), ct);
+        bounded.Truncated.ShouldBeTrue();
+        bounded.Candidates.ShouldHaveSingleItem().Reason.ShouldBe("debug_name_unregistered");
+
+        var reserved = Unmanaged(scratch.Root, "reserved-generation");
         var faulty = Id(7);
         var faultyPath = await RegisterAsync(faulty);
         owners.Add(faulty);
@@ -278,6 +337,14 @@ public sealed class C2126EvidenceRetentionTests
         var interrupted = receipts.Single(record => record.TaskId == faulty);
         (interrupted.Outcome, interrupted.Bytes).ShouldBe(("interrupted", 0L));
         Single(removed, Leaf(faulty)).DispositionId.ShouldBe(interrupted.Id);
+        auditLeaseChecks.ShouldBe(1);
+        Directory.Move(reserved, eligiblePath);
+        await File.WriteAllTextAsync(markerPath, registeredMarker, ct);
+        var generationDenied = await Should.ThrowAsync<RunnerWorkspaceNoFollowDelete.Refusal>(() =>
+            custody.UseAsync(eligible, create: false, (_, _, _) =>
+                throw new InvalidOperationException("An old generation was admitted.")));
+        generationDenied.Reason.ShouldBe("debug_marker_unproven");
+        Directory.Move(eligiblePath, reserved);
         await RegisterAsync(eligible);
         RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(leasePath).Identity.ShouldBe(leaseIdentity);
     }
@@ -551,6 +618,9 @@ public sealed class C2126EvidenceRetentionTests
                 File.SetUnixFileMode(fd, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int Link(string oldPath, string newPath);
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
     private static extern int Mkfifo(string path, uint mode);

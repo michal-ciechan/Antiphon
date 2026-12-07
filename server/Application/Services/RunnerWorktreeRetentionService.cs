@@ -694,6 +694,7 @@ public sealed class RunnerWorktreeRetentionService
         }
 
         var root = (response.Root ?? "/tmp").TrimEnd('/');
+        var debugDispositions = new List<(TempSweepDisposition Receipt, string Reason)>();
         foreach (var candidate in response.Candidates)
         {
             var (outcome, reason) = candidate.Verdict switch
@@ -715,9 +716,8 @@ public sealed class RunnerWorktreeRetentionService
                     || !ValidDebugDisposition(receipt))
                     Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "invalid_debug_disposition",
                         null, path, null, runnerId).OperationId = request.RequestId;
-                else if (saveRows && !await RecordDebugDispositionAsync(run, runnerId, receipt, reason, ct))
-                    Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "conflicting_debug_disposition",
-                        null, path, null, runnerId).OperationId = request.RequestId;
+                else if (saveRows)
+                    debugDispositions.Add((receipt, reason));
                 // During an emergency before the run is persisted, the durable journal replays the audit.
                 continue;
             }
@@ -740,6 +740,19 @@ public sealed class RunnerWorktreeRetentionService
         if (response.Truncated)
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId);
         await SaveRowsAsync();
+        if (debugDispositions.Count > 0)
+        {
+            var conflicts = new List<string>();
+            foreach (var (receipt, reason) in debugDispositions)
+                if (!await RecordDebugDispositionAsync(run, runnerId, receipt, reason, ct))
+                    conflicts.Add(receipt.Path);
+            await _store.RefreshRunAsync(run, ct);
+            foreach (var path in conflicts)
+                Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "conflicting_debug_disposition",
+                    null, path, null, runnerId).OperationId = request.RequestId;
+            if (conflicts.Count > 0)
+                await SaveRowsAsync();
+        }
         _logger.LogInformation(
             "Runner temp sweep {RunnerId} mode {Mode} emergency={Emergency}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) planned {Planned} ({PlannedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
             runnerId, request.Mode, emergency, response.Candidates.Count, sweepExecute ? response.Removed : 0,
@@ -798,6 +811,18 @@ public sealed class RunnerWorktreeRetentionService
 
         var scope = "runner-retention:" + runnerId;
         var run = await _store.FindRunAsync(disposition.RunId, ct);
+        if (debug)
+        {
+            if (run is null && _settings.CurrentValue.Runners.Contains(runnerId, StringComparer.Ordinal))
+            {
+                var recovered = NewRun(disposition.RunId, runnerId, _settings.CurrentValue, execute: true);
+                recovered.FinishedAt = Now();
+                await _store.EnsureDebugRunAsync(recovered, ct);
+                run = await _store.FindRunAsync(disposition.RunId, ct);
+            }
+            // Run.Execute reflects mirror retention. Its mode cannot qualify a temp-sweep receipt.
+            return run?.Scope == scope && await RecordDebugDispositionAsync(run, runnerId, disposition, null, ct);
+        }
         if (run is null)
         {
             if (!_settings.CurrentValue.Runners.Contains(runnerId, StringComparer.Ordinal))
@@ -808,15 +833,6 @@ public sealed class RunnerWorktreeRetentionService
         }
         else if (run.Scope != scope)
             return false;
-
-        if (debug)
-        {
-            // Run.Execute reflects mirror retention. Its mode cannot qualify a temp-sweep receipt.
-            await _unitOfWork.SaveAsync(ct);
-            var accepted = await RecordDebugDispositionAsync(run, runnerId, disposition, null, ct);
-            await _unitOfWork.SaveAsync(ct);
-            return accepted;
-        }
 
         var receipt = await _store.FindReceiptAsync(run.Id, disposition.BatchId, LaneTemp, runnerId, disposition.Path, ct);
         if (receipt?.EndpointIdentity is { } stored)
@@ -856,14 +872,7 @@ public sealed class RunnerWorktreeRetentionService
             DirectoryRemoved = removed ? true : null,
         };
         if (await _store.InsertDebugReceiptAsync(receipt, ct))
-        {
-            run.Candidates++;
-            if (removed)
-                run.Removed++;
-            else
-                run.Deferred++;
             return true;
-        }
 
         var existing = await _store.FindDebugReceiptAsync(disposition.Id, ct);
         return existing is not null && existing.RunId == receipt.RunId && existing.OperationId == receipt.OperationId
@@ -875,7 +884,7 @@ public sealed class RunnerWorktreeRetentionService
     private static string DebugEvidenceDetail(DateTime? newest, long bytes, DateTime now) =>
         newest is { } write
             ? FormattableString.Invariant($"temp:{DebugEvidenceRetentionRequest.Family};bytes={bytes};unit=logical;newestWriteUtc={write:O};ageHours={(now - write).TotalHours:F2}")
-            : FormattableString.Invariant($"temp:{DebugEvidenceRetentionRequest.Family};bytes={bytes};unit=logical;newestWriteUtc=unknown;ageHours=unknown");
+            : $"temp:{DebugEvidenceRetentionRequest.Family};bytes=unknown;unit=logical;newestWriteUtc=unknown;ageHours=unknown";
 
     private static bool ValidDebugDisposition(TempSweepDisposition disposition) =>
         disposition.Id != Guid.Empty && disposition.TaskId is { } owner && owner != Guid.Empty

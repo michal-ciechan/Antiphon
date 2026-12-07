@@ -9,6 +9,8 @@ namespace Antiphon.SessionRunner;
 internal sealed class RunnerTempSweepDispositionJournal(string root,
     Func<TempSweepDisposition, CancellationToken, Task> reconcile)
 {
+    internal Action<TempSweepDisposition>? BeforeDebugCommit { get; init; }
+
     internal async Task ReconcileAsync(CancellationToken ct)
     {
         try
@@ -64,6 +66,8 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
         {
             if (clock is not null)
                 disposition = disposition with { CompletedAtUtc = clock.GetUtcNow().UtcDateTime };
+            if (taskId.HasValue)
+                BeforeDebugCommit?.Invoke(disposition);
             Persist(disposition, create: false);
             recorded?.Invoke(disposition);
         }

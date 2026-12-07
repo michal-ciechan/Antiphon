@@ -37,7 +37,6 @@ public sealed class C1677TempSweepServerTests
 {
     private sealed class World : IAsyncDisposable
     {
-        public const string DebugEvidenceCapability = "debugEvidenceRetentionV1";
         public Rig Rig { get; private init; } = null!;
         public RunnerWorktreeRetentionSettings Settings { get; private init; } = null!;
         public PhoneHomeTempSweepResponse Reply { get; set; } = new(TempSweepModes.DryRun, [], []);
@@ -56,7 +55,7 @@ public sealed class C1677TempSweepServerTests
             if (evidenceRetentionV1)
                 features.Add(RunnerCapabilityFeatures.EvidenceRetentionV1);
             if (debugEvidence)
-                features.Add(DebugEvidenceCapability);
+                features.Add(RunnerCapabilityFeatures.DebugEvidenceRetentionV1);
             var rig = await Rig.StartAsync(
                 capabilities: new("InboxConhost", "inbox", "test", false,
                     Features: features,
@@ -151,8 +150,12 @@ public sealed class C1677TempSweepServerTests
         });
 
         var eligible = await SeedOwnerAsync();
-        var removable = await SeedOwnerAsync();
+        var done = await SeedCardAsync(rig, CardStatus.Done, ct);
+        var removable = await SeedOwnerAsync(task => task.CardId = done);
         await SeedOwnerAsync(task => task.Status = AgentTaskStatus.Working);
+        await SeedOwnerAsync(task => task.RunnerId = "other-fixture-runner");
+        await SeedOwnerAsync(task => task.ResultFilePath = "unreceived-report.md");
+        await SeedOwnerAsync(task => task.LandRequestedAt = old);
         await SeedOwnerAsync(task => task.CompletedAt = rig.Now.AddDays(-2));
         await SeedOwnerAsync(task => task.Role = AgentTaskRole.Code);
         await SeedOwnerAsync(task =>
@@ -160,7 +163,7 @@ public sealed class C1677TempSweepServerTests
             task.Status = AgentTaskStatus.Failed;
             task.NextCheckAt = rig.Now;
         });
-        var cardId = await SeedNeedsDecisionCardAsync(rig, ct);
+        var cardId = await SeedCardAsync(rig, CardStatus.NeedsDecision, ct);
         await SeedOwnerAsync(task => task.CardId = cardId);
         var repairHeld = await SeedOwnerAsync();
         await rig.SeedAsync(task =>
@@ -169,6 +172,39 @@ public sealed class C1677TempSweepServerTests
             task.RunnerId = "other-fixture-runner";
             task.RepairSourceTaskId = repairHeld;
         });
+        (Action<AgentTask, Guid> Reference, AgentTaskStatus Status)[] references =
+        [
+            ((dependent, owner) => dependent.VerificationSubjectTaskId = owner, AgentTaskStatus.Dispatched),
+            ((dependent, owner) => dependent.FollowUpOfTaskId = owner, AgentTaskStatus.Working),
+            ((dependent, owner) => dependent.WorktreeBaseTaskId = owner, AgentTaskStatus.Blocked),
+            ((dependent, owner) => dependent.RequestedWorktreeBaseTaskId = owner, AgentTaskStatus.Queued),
+        ];
+        foreach (var (reference, status) in references)
+        {
+            var owner = await SeedOwnerAsync();
+            await rig.SeedAsync(task =>
+            {
+                task.Role = AgentTaskRole.Review;
+                task.Status = status;
+                task.RunnerId = "other-fixture-runner";
+                reference(task, owner);
+            });
+        }
+
+        var fallback = await SeedOwnerAsync();
+        var subjectBranch = (await rig.ReadTaskAsync(fallback)).WorktreeBranch;
+        await rig.SeedAsync(task =>
+        {
+            task.Role = AgentTaskRole.Review;
+            task.WorktreeBaseRequestedRef = subjectBranch;
+        });
+        await rig.SeedAsync(task =>
+        {
+            task.Role = AgentTaskRole.Review;
+            task.Status = AgentTaskStatus.Succeeded;
+            task.VerificationSubjectTaskId = removable;
+        });
+
         var colliding = Guid.Parse("22690bad-0000-4000-8000-000000000001");
         await SeedOwnerAsync(task => task.RootTaskId = task.Id = colliding);
         await SeedOwnerAsync(task =>
@@ -176,6 +212,15 @@ public sealed class C1677TempSweepServerTests
             task.RootTaskId = task.Id = Guid.Parse("22690bad-0000-4000-8000-000000000002");
             task.Status = AgentTaskStatus.Working;
         });
+
+        var validator = new RunnerWorktreeRetentionSettingsValidator();
+        foreach (var invalid in new[] { 0, 366 })
+        {
+            world.Settings.TempSweep.DebugEvidenceAgeDays = invalid;
+            validator.Validate(null, world.Settings).Failures.ShouldContain(
+                "RunnerWorktreeRetention:TempSweep:DebugEvidenceAgeDays must be between 1 and 365.");
+        }
+        world.Settings.TempSweep.DebugEvidenceAgeDays = 3;
 
         var ticks = rig.Provider.GetRequiredService<RunnerWorktreeRetentionTicks>();
         await using var scope = rig.Provider.CreateAsyncScope();
@@ -322,6 +367,12 @@ public sealed class C1677TempSweepServerTests
             var deletion = response!.Candidates.Single(row => row.Verdict == TempSweepCodes.Removed);
             var first = (await world.TempRowsAsync()).Single(row => row.Path == removedPath && row.Outcome == "Removed");
             var journalEntry = await ReadJournalAsync(deletion.DispositionId!.Value);
+            var heldReply = response.Candidates.Single(row => row.TaskId == eligible);
+            var interrupted = await ReadJournalAsync(heldReply.DispositionId!.Value);
+            (interrupted.Outcome, interrupted.Bytes).ShouldBe(("interrupted", 0L));
+            var interruptedRow = (await world.TempRowsAsync()).Single(row => row.Id == interrupted.Id);
+            interruptedRow.Outcome.ShouldBe("Deferred");
+            interruptedRow.Branch.ShouldNotBeNull().ShouldContain("bytes=0");
             (first.Id, first.TargetId, first.TaskId, first.OperationId).ShouldBe(
                 (journalEntry.Id, (Guid?)journalEntry.Id, (Guid?)removable, (Guid?)journalEntry.BatchId));
             (journalEntry.Path, journalEntry.TaskId, journalEntry.Outcome, journalEntry.Bytes)
@@ -377,6 +428,27 @@ public sealed class C1677TempSweepServerTests
             storedRows.Where(row => row.Outcome == "Removed").Select(row => row.Id).ShouldBe([first.Id, pending.Id], ignoreOrder: true);
             unlinks.ShouldBe(replayUnlinks);
 
+            var legacyPath = await RegisterAsync(await SeedOwnerAsync());
+            rig.Host.Directory.Disconnect(rig.Live, "fixture_runner_handoff");
+            await using var legacyPeer = await rig.Host.ConnectPeerAsync(capabilities: new("InboxConhost", "inbox", "test", false,
+                Features: [RunnerCapabilityFeatures.WorkspaceRetentionV1, RunnerCapabilityFeatures.TempSweepV1,
+                    RunnerCapabilityFeatures.EvidenceRetentionV1, RunnerCapabilityFeatures.TempSweepAuthorityV1]));
+            rig.Host.Directory.MarkRecovered(await rig.Host.WaitLiveAsync(epoch: legacyPeer.Epoch));
+            legacyPeer.ReplyAsync = async frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.TempSweep)
+                    return null;
+                var parsed = frame.Payload!.Value;
+                parsed.GetProperty("evidence").TryGetProperty("debug", out _).ShouldBeFalse();
+                var oldRequest = parsed.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
+                return World.Result(frame, await runner.SweepAsync(oldRequest, ct));
+            };
+            await world.TickAsync(ct: ct);
+            legacyPeer.Incoming.ToArray().Count(frame => frame.Kind == PhoneHomeFrameKind.Request
+                && frame.Operation == PhoneHomeOperation.TempSweep).ShouldBe(1);
+            Directory.Exists(legacyPath).ShouldBeTrue();
+            unlinks.ShouldBe(replayUnlinks);
+
             async Task<TempSweepDisposition> ReadJournalAsync(Guid id) =>
                 JsonSerializer.Deserialize<TempSweepDisposition>(await File.ReadAllTextAsync(
                     Path.Combine(journalRoot, id.ToString("N") + ".json"), ct))!;
@@ -387,7 +459,7 @@ public sealed class C1677TempSweepServerTests
         }
     }
 
-    private static async Task<Guid> SeedNeedsDecisionCardAsync(Rig rig, CancellationToken ct)
+    private static async Task<Guid> SeedCardAsync(Rig rig, CardStatus status, CancellationToken ct)
     {
         var now = rig.Now;
         var projectId = Guid.NewGuid();
@@ -403,19 +475,19 @@ public sealed class C1677TempSweepServerTests
         db.Boards.Add(new Board { Id = boardId, ProjectId = projectId, Name = "Debug evidence board", CreatedAt = now, UpdatedAt = now });
         db.BoardColumns.Add(new BoardColumn
         {
-            Id = columnId, BoardId = boardId, StateKey = "needs-decision", Name = "Needs decision",
-            CardStatus = CardStatus.NeedsDecision, CreatedAt = now, UpdatedAt = now,
+            Id = columnId, BoardId = boardId, StateKey = status.ToString(), Name = status.ToString(),
+            CardStatus = status, CreatedAt = now, UpdatedAt = now,
         });
         db.Cards.Add(new Card
         {
             Id = cardId, BoardId = boardId, BoardColumnId = columnId, Identifier = "CARD-2269",
-            Title = "Retain the Debug evidence until review", Status = CardStatus.NeedsDecision,
+            Title = "Debug evidence custody", Status = status,
             RevisionCount = 1, CreatedAt = now, UpdatedAt = now,
         });
         db.CardRevisions.Add(new CardRevision
         {
             Id = Guid.NewGuid(), CardId = cardId, RevisionNumber = 1, Kind = CardRevisionKind.Move,
-            FromStatus = CardStatus.Backlog, ToStatus = CardStatus.NeedsDecision, ToColumnId = columnId,
+            FromStatus = CardStatus.Backlog, ToStatus = status, ToColumnId = columnId,
             Reason = "Fixture evidence needs a decision", CreatedAt = now,
         });
         await db.SaveChangesAsync(ct);

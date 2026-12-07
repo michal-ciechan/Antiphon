@@ -224,17 +224,37 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
 
     public async Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct) =>
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "WorktreeResidueRunCandidates"
-                ("Id", "RunId", "Lane", "Outcome", "ReasonCode", "TaskId", "Path", "Branch", "DirectoryRemoved",
-                 "EvaluatedAt", "TargetId", "EndpointIdentity", "RunnerId", "OperationId")
-            VALUES ({receipt.Id}, {receipt.RunId}, {receipt.Lane}, {receipt.Outcome}, {receipt.ReasonCode},
-                    {receipt.TaskId}, {receipt.Path}, {receipt.Branch}, {receipt.DirectoryRemoved}, {receipt.EvaluatedAt},
-                    {receipt.TargetId}, {receipt.EndpointIdentity}, {receipt.RunnerId}, {receipt.OperationId})
-            ON CONFLICT ("Id") DO NOTHING
+            WITH recorded AS (
+                INSERT INTO "WorktreeResidueRunCandidates"
+                    ("Id", "RunId", "Lane", "Outcome", "ReasonCode", "TaskId", "Path", "Branch", "DirectoryRemoved",
+                     "EvaluatedAt", "TargetId", "EndpointIdentity", "RunnerId", "OperationId")
+                VALUES ({receipt.Id}, {receipt.RunId}, {receipt.Lane}, {receipt.Outcome}, {receipt.ReasonCode},
+                        {receipt.TaskId}, {receipt.Path}, {receipt.Branch}, {receipt.DirectoryRemoved}, {receipt.EvaluatedAt},
+                        {receipt.TargetId}, {receipt.EndpointIdentity}, {receipt.RunnerId}, {receipt.OperationId})
+                ON CONFLICT ("Id") DO NOTHING
+                RETURNING "RunId", "DirectoryRemoved"
+            )
+            UPDATE "WorktreeResidueRuns" run
+            SET "Candidates" = run."Candidates" + 1,
+                "Removed" = run."Removed" + CASE WHEN recorded."DirectoryRemoved" THEN 1 ELSE 0 END,
+                "Deferred" = run."Deferred" + CASE WHEN recorded."DirectoryRemoved" THEN 0 ELSE 1 END
+            FROM recorded WHERE run."Id" = recorded."RunId"
             """, ct) == 1;
+
+    public Task EnsureDebugRunAsync(WorktreeResidueRun run, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "WorktreeResidueRuns"
+                ("Id", "Scope", "StartedAt", "FinishedAt", "Execute", "Preview", "ActionBudget", "ActionsAccepted",
+                 "Candidates", "Held", "Deferred", "Queued", "Refused", "Partial", "Removed")
+            VALUES ({run.Id}, {run.Scope}, {run.StartedAt}, {run.FinishedAt}, TRUE, FALSE, {run.ActionBudget}, 0,
+                    0, 0, 0, 0, 0, 0, 0)
+            ON CONFLICT ("Id") DO NOTHING
+            """, ct);
 
     public Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct) =>
         db.WorktreeResidueRunCandidates.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, ct);
+
+    public Task RefreshRunAsync(WorktreeResidueRun run, CancellationToken ct) => db.Entry(run).ReloadAsync(ct);
 
     private IQueryable<AgentTask> EligibleDebugEvidenceOwners(string runnerId, DateTime cutoff) =>
         EligibleEvidenceOwners(runnerId, cutoff).Where(task => task.Role == AgentTaskRole.Debug
@@ -243,7 +263,7 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
             && (task.CardId == null || db.Cards.Any(card => card.Id == task.CardId && card.Status == CardStatus.Done))
             && !db.AgentTasks.Any(related => (related.Id == task.Id || task.CardId != null && related.CardId == task.CardId)
                 && related.Status == AgentTaskStatus.Failed && related.DispatchedAt == null && related.NextCheckAt != null)
-            && !CallerWakeStore.OwedReports(db, cutoff).Any(owed => owed.Id == task.Id
+            && !CallerWakeStore.OwedReports(db, DateTime.MaxValue).Any(owed => owed.Id == task.Id
                 || task.CardId != null && owed.CardId == task.CardId)
             && !db.SessionQueuedMessages.Any(message => message.Status == QueuedMessageStatus.Pending
                 && (message.Origin == QueuedMessageOrigin.Delegation || message.Origin == QueuedMessageOrigin.Check)

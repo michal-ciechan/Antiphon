@@ -21,6 +21,12 @@ internal sealed partial class RunnerEvidenceRetention
         var now = clock.GetUtcNow().UtcDateTime;
         var cutoff = now.AddHours(-Math.Max(request.MinAgeHours, policy.AgeDays * 24));
         var execute = request.Mode == TempSweepModes.Execute;
+        var timeBudget = TimeSpan.FromMinutes(5);
+        var startedClock = clock.GetTimestamp();
+        bool OutOfTime() => Stopwatch.GetElapsedTime(started) >= timeBudget || clock.GetElapsedTime(startedClock) >= timeBudget;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(timeBudget);
+        var token = deadline.Token;
         var rows = new List<TempSweepCandidate>();
         var count = 0;
         var bytes = 0L;
@@ -44,7 +50,7 @@ internal sealed partial class RunnerEvidenceRetention
         foreach (var name in names)
         {
             ct.ThrowIfCancellationRequested();
-            if (count >= entryBudget || kept >= debug.ReportBudget || Stopwatch.GetElapsedTime(started) > TimeSpan.FromMinutes(5))
+            if (count >= entryBudget || kept >= debug.ReportBudget || OutOfTime())
             {
                 truncated = true;
                 break;
@@ -58,6 +64,10 @@ internal sealed partial class RunnerEvidenceRetention
             catch (RetentionAuthorityUnavailableException)
             {
                 return (rows, count, bytes, truncated, true);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && token.IsCancellationRequested)
+            {
+                return (rows, count, bytes, true, false);
             }
             rows.Add(row);
             if (row.Verdict is TempSweepCodes.Removed or TempSweepCodes.WouldRemove)
@@ -80,6 +90,7 @@ internal sealed partial class RunnerEvidenceRetention
             long size = 0;
             TempSweepDisposition? receipt = null;
             TempSweepCandidate Keep(string reason) => new(displayName, family, TempSweepCodes.Kept, reason, size, newest,
+                Detail: newest is null ? "bytes=unknown;ageHours=unknown" : null,
                 Root: root, TaskId: taskId, DispositionId: receipt?.Id, DispositionIdentity: receipt?.Identity,
                 CompletedAtUtc: receipt?.CompletedAtUtc);
 
@@ -108,12 +119,12 @@ internal sealed partial class RunnerEvidenceRetention
                 if (ownerUid(path) != runnerUid)
                     return Keep(TempSweepCodes.ForeignOwner);
                 var owner = debug.Custody.ReadOwner(path, leaf);
-                if (!owners.Contains(owner) || !await debug.OwnerCurrent(owner, ct))
+                if (!owners.Contains(owner) || !await debug.OwnerCurrent(owner, token))
                     return Keep("owner_not_terminal");
                 taskId = owner;
 
                 static bool Protected(string name) => IsProtectedName(Path.GetFileName(name));
-                var entries = await InventoryAsync(path, leaf.Identity, ct, metadataOnly: true, readMount: debug.ReadMount,
+                var entries = await InventoryAsync(path, leaf.Identity, token, metadataOnly: true, readMount: debug.ReadMount,
                     refuseEntry: Protected, protectRepositoriesUnder: root);
                 if (entries.Any(entry => ownerUid(Path.Combine(path, entry.Path)) != runnerUid))
                     return Keep(TempSweepCodes.ForeignOwner);
@@ -121,7 +132,7 @@ internal sealed partial class RunnerEvidenceRetention
                 size = entries.Sum(entry => entry.Size);
                 if (newest > cutoff)
                     return Keep(TempSweepCodes.TooYoung);
-                if (size > byteBudget - bytes || Stopwatch.GetElapsedTime(started) > TimeSpan.FromMinutes(5))
+                if (size > byteBudget - bytes || OutOfTime())
                     return Keep(TempSweepCodes.TickBound);
 
                 void RequireNoHolder(HolderScan scan)
@@ -135,28 +146,30 @@ internal sealed partial class RunnerEvidenceRetention
                 RequireNoHolder(inspectHolders(path));
                 if (execute)
                 {
-                    await debug.Authorize!(owner, path, ct);
+                    await debug.Authorize!(owner, path, token);
 
                     void ConfirmBeforeUnlink()
                     {
+                        if (OutOfTime())
+                            throw new Refusal(TempSweepCodes.TickBound, path);
                         lease.Verify();
                         if (debug.Custody.VerifyRoot(debug.ReadMount).Identity != parent.Identity)
                             throw new Refusal(TempSweepCodes.ChangedSinceInventory, root);
-                        RequireNoHolder(holders.ScanForUnlink(path, ct));
+                        RequireNoHolder(holders.ScanForUnlink(path, token));
                     }
 
                     await dispositions!.RemoveAsync(request, path, family, leaf, size, () =>
-                        DeleteOwnedAsync(path, leaf.Identity, entries, null, null, ct, metadataOnly: true,
+                        DeleteOwnedAsync(path, leaf.Identity, entries, null, null, token, metadataOnly: true,
                             beforeDisposition: _ =>
                             {
-                                RequireNoHolder(holders.Scan(path, ct));
+                                RequireNoHolder(holders.Scan(path, token));
                                 return Task.CompletedTask;
                             },
                             expectedLeaf: leaf, readMount: debug.ReadMount, refuseEntry: Protected,
-                            authorizeUnlink: token => debug.Authorize(owner, path, token), confirmBeforeUnlink: ConfirmBeforeUnlink,
+                            authorizeUnlink: cancellation => debug.Authorize(owner, path, cancellation), confirmBeforeUnlink: ConfirmBeforeUnlink,
                             protectRepositoriesUnder: root, requiredUid: (uint)runnerUid,
                             beforeNativeUnlink: debug.BeforeNativeUnlink),
-                        ct, owner, newest, clock, record => receipt = record);
+                        token, owner, newest, clock, record => receipt = record);
                 }
 
                 return new(name, family, execute ? TempSweepCodes.Removed : TempSweepCodes.WouldRemove,
