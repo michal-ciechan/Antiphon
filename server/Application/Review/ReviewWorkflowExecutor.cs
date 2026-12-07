@@ -424,7 +424,7 @@ public sealed class ReviewWorkflowExecutor(
             execution.OutputJson = stored;
         // GitHub #136: the step's cache lookups (key manifests) and the reason for a miss or hit ride beside the output too.
         if (cacheContext.Lookups is { Count: > 0 } lookups)
-            await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, walk.Run.Subject, execution, lookups, now, logger, ct);
+            await Cache.ReviewModelCacheExplainer.AttachAsync(new ReviewModelCacheReadStore(walk.Db), walk.Run.Subject, execution, lookups, now, logger, ct);
         if (result.Usage is { } usage)
         {
             execution.Provider = usage.Provider;

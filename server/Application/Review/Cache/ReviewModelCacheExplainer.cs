@@ -2,14 +2,10 @@ using System.Globalization;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Review.Cache;
 
-/// <summary>An earlier execution of the same logical call, as read for an explanation.</summary>
-public sealed record ReviewModelCachePeer(Guid ExecutionId, Guid RunId, int Iteration, DateTime? StartedAt, string? Status, string Key, string? OutputJson);
 
 /// <summary>
 /// An earlier execution compared with the current lookup: its own key, whether it kept a key manifest, and the
@@ -51,34 +47,12 @@ public sealed record ReviewEvalCacheMisses(int Misses, IReadOnlyList<ReviewEvalC
 public static class ReviewModelCacheExplainer
 {
     /// <summary>At most this many of the subject's runs are searched, newest first.</summary>
-    public const int MaxRuns = 20;
+    public const int MaxRuns = IReviewModelCacheReadStore.MaxRuns;
 
     /// <summary>At most this many earlier executions are compared, newest first.</summary>
-    public const int MaxPeers = 5;
+    public const int MaxPeers = IReviewModelCacheReadStore.MaxPeers;
 
     public const string BypassedReason = "bypassed: the run's cache directive is bypass, or the call could not be keyed";
-
-    /// <summary>The newest earlier keyed executions of <paramref name="nodeId"/>/<paramref name="itemKey"/> on the subject, newest first.</summary>
-    public static async Task<IReadOnlyList<ReviewModelCachePeer>> PeersAsync(AppDbContext db, ReviewHost host, string repo, int? prNumber,
-        Guid executionId, string nodeId, string? itemKey, DateTime before, CancellationToken ct)
-    {
-        var runIds = await db.ReviewRuns.AsNoTracking()
-            .Where(r => r.Subject.Host == host && r.Subject.Repo == repo && r.Subject.PrNumber == prNumber && r.StartedAt <= before)
-            .OrderByDescending(r => r.StartedAt)
-            .Take(MaxRuns)
-            .Select(r => r.Id)
-            .ToListAsync(ct);
-        if (runIds.Count == 0)
-            return [];
-
-        return await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => runIds.Contains(n.RunId) && n.NodeId == nodeId && n.ItemKey == itemKey && n.Id != executionId
-                && n.CacheKey != null && n.StartedAt != null && n.StartedAt < before)
-            .OrderByDescending(n => n.StartedAt)
-            .Take(MaxPeers)
-            .Select(n => new ReviewModelCachePeer(n.Id, n.RunId, n.Iteration, n.StartedAt, n.CacheStatus, n.CacheKey!, n.OutputJson))
-            .ToListAsync(ct);
-    }
 
     /// <summary>
     /// Compares <paramref name="current"/> with each peer's kept manifest and picks the nearest: the fewest differing
@@ -124,7 +98,7 @@ public static class ReviewModelCacheExplainer
     /// nearest earlier executions, a hit from its entry's date). Needs an output that is a JSON object to ride on. A failure
     /// to explain is logged and kept as an unexplained reason; it never fails the step.
     /// </summary>
-    public static async Task AttachAsync(AppDbContext db, ReviewSubject subject, ReviewNodeExecution execution,
+    public static async Task AttachAsync(IReviewModelCacheReadStore store, ReviewSubject subject, ReviewNodeExecution execution,
         IReadOnlyList<ReviewModelCacheLookup> lookups, DateTime now, ILogger logger, CancellationToken ct)
     {
         if (lookups.Count == 0 || execution.CacheStatus is not { } status || execution.OutputJson is not { Length: > 0 } output
@@ -138,15 +112,14 @@ public static class ReviewModelCacheExplainer
         {
             if (status == ReviewModelCacheOutcome.Miss)
             {
-                var peers = await PeersAsync(db, subject.Host, subject.Repo, subject.PrNumber, execution.Id, execution.NodeId, execution.ItemKey,
+                var peers = await store.PeersAsync(subject.Host, subject.Repo, subject.PrNumber, execution.Id, execution.NodeId, execution.ItemKey,
                     execution.StartedAt ?? now, ct);
                 var explanation = Explain(primary, peers);
                 (reason, reasons) = (explanation.Reason, explanation.Reasons);
             }
             else if (status == ReviewModelCacheOutcome.Hit && primary is not null)
             {
-                var cachedAt = await db.ReviewModelCacheEntries.AsNoTracking().Where(e => e.Key == primary.Key)
-                    .Select(e => (DateTime?)e.CreatedAt).SingleOrDefaultAsync(ct);
+                var cachedAt = await store.CachedAtAsync(primary, ct);
                 reason = HitReason(cachedAt);
             }
         }
@@ -184,14 +157,11 @@ public static class ReviewModelCacheExplainer
     }
 
     /// <summary>The kept reasons of every cache miss among <paramref name="runIds"/>' executions (null for a miss that kept none).</summary>
-    public static async Task<ReviewEvalCacheMisses> MissesAsync(AppDbContext db, IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    public static async Task<ReviewEvalCacheMisses> MissesAsync(IReviewModelCacheReadStore store, IReadOnlyCollection<Guid> runIds, CancellationToken ct)
     {
         if (runIds.Count == 0)
             return Aggregate([]);
-        var outputs = await db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => runIds.Contains(n.RunId) && n.CacheStatus == ReviewModelCacheOutcome.Miss)
-            .Select(n => n.OutputJson)
-            .ToListAsync(ct);
+        var outputs = await store.MissOutputsAsync(runIds, ct);
         return Aggregate(outputs.Select(o => ReviewModelCacheRecord.Read(o)?.Reasons).ToList());
     }
 

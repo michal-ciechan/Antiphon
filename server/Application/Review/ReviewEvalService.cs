@@ -638,8 +638,8 @@ public sealed class ReviewEvalService(
         // GitHub #136: each side's cache misses by reason, read from what each miss kept when its step ran.
         return new ReviewEvalTraceDiff(evalId, baselineEvalId, suite, cases)
         {
-            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, tagged.Select(t => t.RunId).ToList(), ct),
-            BaselineCacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, baselineTagged.Select(t => t.RunId).ToList(), ct),
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(new ReviewModelCacheReadStore(db), tagged.Select(t => t.RunId).ToList(), ct),
+            BaselineCacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(new ReviewModelCacheReadStore(db), baselineTagged.Select(t => t.RunId).ToList(), ct),
         };
     }
 
@@ -726,7 +726,7 @@ public sealed class ReviewEvalService(
         var grouped = scores.Where(s => s.Groups is not null).ToList();
         return ReviewEvals.Summarise(evalId, suite, scores) with
         {
-            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, tagged.Select(t => t.RunId).ToList(), ct),
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(new ReviewModelCacheReadStore(db), tagged.Select(t => t.RunId).ToList(), ct),
             ReviewersPerCase = grouped.Count == 0 ? null : grouped.Average(s => s.Groups!.Count),
         };
     }

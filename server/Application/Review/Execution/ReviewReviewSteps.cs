@@ -420,7 +420,7 @@ public static class ReviewReviewSteps
 
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
-                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
+                await Cache.ReviewModelCacheExplainer.AttachAsync(new Infrastructure.Data.ReviewModelCacheReadStore(walk.Db), subject, child, [cacheLookup], walk.Now(), logger, ct);
 
             if (!await walk.SaveReviewerIfCurrentAsync(ct))
                 return NodeResult.Poll("The reviewer iteration ended.");

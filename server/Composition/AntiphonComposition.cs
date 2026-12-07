@@ -1463,6 +1463,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewExecutionSummaryReadService>();
         builder.Services.AddScoped<ReviewExecutionArtifactReadService>();
         // GitHub #136: why an execution hit or missed the model-call cache.
+        builder.Services.AddScoped<IReviewModelCacheReadStore, ReviewModelCacheReadStore>();
         builder.Services.AddScoped<ReviewModelCacheReadService>();
         // GitHub #134: a bad Review:Artifacts:Prune:Interval, MaxTotalBytes or LowSpaceFreeBytes stops startup with its key.
         builder.Services.AddOptions<ReviewArtifactSettings>()
