@@ -16,6 +16,9 @@ namespace Antiphon.Nightly
         public static readonly TimeSpan QuietWindow = TimeSpan.FromSeconds(30);
         private static readonly IFileSystem Files = new FileSystem();
 
+        public static bool IsNativeOwner(HistoryWalkFile file) =>
+            file.Name.StartsWith("owner-", StringComparison.Ordinal) && file.Extension == ".json";
+
         // Called by qualification-supervise after it has joined the launch driver. The locator is useful only
         // on the originating host and boot, with both the terminal state and released ownership still verifiable.
         public static void Record(IFileSystem files, QualificationSuperviseOptions options)
@@ -93,8 +96,7 @@ namespace Antiphon.Nightly
                 if (!active.Ok || Text(active.Record, "runId") != runId || Text(active.Record, "state") != "Idle")
                     return "run-process-unproven";
             }
-            foreach (var file in inventory.Files.Where(file => file.Name.StartsWith("owner-", StringComparison.Ordinal)
-                && file.Extension == ".json"))
+            foreach (var file in inventory.Files.Where(IsNativeOwner))
             {
                 var owner = RcQualificationRecords.Read(Files, file.FullName);
                 if (!owner.Ok || Text(owner.Record, "runId") != TestPhaseRecords.OwnerRunKey(runId)

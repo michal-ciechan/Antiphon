@@ -328,6 +328,7 @@ namespace Antiphon.Nightly
             private readonly HashSet<string> _proofInputs = new HashSet<string>(StringComparer.Ordinal);
             private readonly Dictionary<(string Suite, string Chunk), List<JournalChunk>> _journalRows = new();
             private readonly HashSet<(string Suite, string Chunk)> _unprojected = new();
+            private readonly HashSet<(string Suite, string Chunk)> _custodyObserved = new();
             private ILookup<string, HistoryWalkFile> _trxCandidates, _orphanTrxCandidates, _timingCandidates;
             private ILookup<(string Suite, string Chunk), object> _executed;
             private HashSet<string> _projectedTrxLeaves;
@@ -438,6 +439,7 @@ namespace Antiphon.Nightly
                 _trxCandidates = files.Where(file => plannedLeaves.Contains(file.Name)).ToLookup(file => file.Name, StringComparer.Ordinal);
                 _timingCandidates = files.ToLookup(file => file.Name, StringComparer.Ordinal);
                 ReadExecutionProof(files);
+                ReadCustodyObservations(files);
                 // A stopped run can retain a TRX whose historical group row is missing. Keep its identities
                 // independently of plan lookup; missing membership elsewhere must never erase a resolvable failure. Only
                 // supervisor per-chunk names at the supplied root are admitted, never nested discovery/diagnostic TRX files.
@@ -703,6 +705,7 @@ namespace Antiphon.Nightly
                 var journal = _journalRows.TryGetValue((suite, chunk), out var recorded) ? recorded : new List<JournalChunk>();
                 var receipts = ReceiptRows(suite, chunk).ToArray();
                 var foundExecution = started || projections.Length > 0 || journal.Count > 0 || _unknownExecution
+                    || _custodyObserved.Contains((suite, chunk))
                     || (_projectedTrxLeaves?.Contains(stem + ".trx") ?? false)
                     || receipts.Length > 0;
                 var evidence = foundExecution ? RestartUnverified : RestartUnobserved;
@@ -841,6 +844,24 @@ namespace Antiphon.Nightly
                 try { return string.Equals(Sha(path), _inputs[path], StringComparison.Ordinal); }
                 catch (Exception e) when ((_chunkInputs.ContainsKey(path) || _proofInputs.Contains(path))
                     && (e is IOException || e is UnauthorizedAccessException)) { return false; }
+            }
+
+            // A failed timing write or a stop before journal publication can leave process custody
+            // as the only record that this chunk was observed in the current run.
+            private void ReadCustodyObservations(HistoryWalkFile[] files)
+            {
+                foreach (var file in files.Where(file => file.Name == "active-chunk.json" || StoppedRunSeal.IsNativeOwner(file)))
+                {
+                    try
+                    {
+                        var record = NightlyJson.ParseText(ReadProofInput(file.FullName), 1024);
+                        var suite = Text(record, "suite");
+                        var chunk = Text(record, "chunk");
+                        if (SuiteId.IsMatch(suite) && ChunkId.IsMatch(chunk)) _custodyObserved.Add((suite, chunk));
+                        else _unknownExecution = true;
+                    }
+                    catch (Exception e) when (UnusableProof(e)) { _unknownExecution = true; }
+                }
             }
 
             private void ReadExecutionProof(HistoryWalkFile[] files)
