@@ -242,18 +242,18 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
+        "LibGit2VsGitWorktreeListTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandCheckpointMatrixTests",
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
-        "AgentTaskLandRemovalMatrixTests",
-        "AgentTaskLandTargetRaceTests"
+        "AgentTaskLandRemovalMatrixTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -303,6 +303,7 @@
         "LibGit2PushVsGitTests",
         "LibGit2VsGitDifferentialTests",
         "LibGit2VsGitJunctionTests",
+        "LibGit2VsGitWorktreeListTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
         "ReleaseImpactEvaluationTests",
@@ -22110,6 +22111,7 @@
         "AgentTaskReplyIntegrationTests",
         "C0824RefOnlyConsumerTests",
         "CardTaskFilePostgresTests",
+        "CheckpointHeadSourceInProcessTests",
         "CompletedCardWorkspaceRemovalTests",
         "InternalDecisionPolicyTests",
         "LandGraphEvaluationTests",
@@ -22117,7 +22119,6 @@
         "LandRecoveryCheckoutTests",
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
-        "LibGit2VsGitWorktreeListTests",
         "LibGit2WorktreeAddVsGitTests",
         "NightlyScriptsTests",
         "ReleaseImpactEnvelopeTests",
