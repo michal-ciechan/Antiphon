@@ -112,8 +112,9 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
     {
         if (_records.Count == 0 && !_truncated)
             return;
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(TimeSpan.FromSeconds(2));
+        // The budget runs on the runtime clock, like the publication deadline that owns this call.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2), time);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
             using var taskLock = await BuildObservationReplay.LockTaskAsync(runDirectory, budget.Token).ConfigureAwait(false);

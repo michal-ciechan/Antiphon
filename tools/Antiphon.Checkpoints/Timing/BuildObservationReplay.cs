@@ -80,15 +80,16 @@ internal static class BuildObservationReplay
         return TimingJournal.LockAsync(Path.Combine(root, ".build-observation.lock"), cancellationToken);
     }
 
-    internal static async Task<BuildObservationRead> ReadAsync(string ownedRunDirectory, CancellationToken cancellationToken)
+    internal static async Task<BuildObservationRead> ReadAsync(string ownedRunDirectory, CancellationToken cancellationToken,
+        TimeProvider? time = null)
     {
         var path = CheckpointBuildObservation.JournalRoot(ownedRunDirectory);
         if (!Directory.Exists(path))
             return new([], "observation-missing");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2), time ?? TimeProvider.System);
         try
         {
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            budget.CancelAfter(TimeSpan.FromSeconds(2));
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             using var gate = await LockTaskAsync(ownedRunDirectory, budget.Token).ConfigureAwait(false);
             if (!WithinTaskBudget(ownedRunDirectory, 0, 0, budget.Token))
                 return new([], "observation-read-bound-exceeded");
