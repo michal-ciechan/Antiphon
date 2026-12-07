@@ -197,7 +197,7 @@ public sealed class C1677TempSweepServerTests
         await rig.SeedAsync(task =>
         {
             task.Role = AgentTaskRole.Review;
-            task.WorktreeBaseRequestedRef = subjectBranch;
+            task.WorktreeBaseRequestedRef = "refs/heads/" + subjectBranch;
         });
         await rig.SeedAsync(task =>
         {
@@ -487,7 +487,7 @@ public sealed class C1677TempSweepServerTests
         await using var db = rig.NewDb();
         db.Projects.Add(new Project
         {
-            Id = projectId, Name = "Debug evidence project", GitRepositoryUrl = "https://example.test/retention.git",
+            Id = projectId, Name = $"Debug evidence project {projectId:N}", GitRepositoryUrl = "https://example.test/retention.git",
             LocalRepositoryPath = rig.WorkspacePath, BaseBranch = "master", CreatedAt = now, UpdatedAt = now,
         });
         db.Boards.Add(new Board { Id = boardId, ProjectId = projectId, Name = "Debug evidence board", CreatedAt = now, UpdatedAt = now });

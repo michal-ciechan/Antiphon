@@ -282,7 +282,9 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
                        && (task.CardId != null && dependent.CardId == task.CardId
                            || task.WorktreeBranch != null && (dependent.WorktreeBaseBranch == task.WorktreeBranch
                                || dependent.WorktreeBaseRef == task.WorktreeBranch || dependent.WorktreeBaseRequestedRef == task.WorktreeBranch
-                               || dependent.WorktreeBranch == task.WorktreeBranch)))));
+                               || dependent.WorktreeBranch == task.WorktreeBranch
+                               || dependent.WorktreeBaseRef == "refs/heads/" + task.WorktreeBranch
+                               || dependent.WorktreeBaseRequestedRef == "refs/heads/" + task.WorktreeBranch)))));
     }
 
     public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
