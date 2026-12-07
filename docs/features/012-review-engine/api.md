@@ -120,7 +120,10 @@ interface NodeDecisionDto {
   selectedChecks: { id: string; title: string | null }[] | null /* select: the candidates marked selected */
   answers?: DecisionAnswerTrace[] | null /* GitHub #104: per-question confidence, threshold, provider, model and escalations;
     GitHub #156: a sampled question's `sampling` { aggregate: 'max' | 'majority'; samples: { sample; value; score; confidence;
-    probabilities; refused; provider; model }[]; aggregateValue; flipped; spread; varianceThreshold; highVariance } */
+    probabilities; refused; provider; model }[]; aggregateValue; flipped; spread; varianceThreshold; highVariance;
+    firstEntry?; route?; routeOutcome? } (the follow-up adds the last three: first-entry sampling and where a high-variance answer
+    went); GitHub #156 follow-up: a gate-driving answer's `margin` { gate; probability; cutoff; distance; margin?; uncertain;
+    route?; outcome? }, its distance from the cut-off of the human-approval rule it drives */
   calls?: { chain: string; entry: number; provider: string; transport: string; model?: string | null; outcome: string
     questions: string[] /* at most 16 */; questionCount: number; inputTokens: number; outputTokens: number
     costUsd: number; costBasis: string; latencyMs: number; startedAt?: string | null }[] | null

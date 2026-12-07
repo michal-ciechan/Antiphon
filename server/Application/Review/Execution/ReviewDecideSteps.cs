@@ -157,6 +157,16 @@ public static class ReviewDecideSteps
         Passed(mark, run.BlastReversalAfterMonths is { } scoredReversal
             ? $"reversal {scoredReversal} < {policy.HumanRequiredReversalAtLeast}" : "reversal not scored");
 
+        // GitHub #156 follow-up: a gate-driving categorise answer too near its gate's cut-off (CutoffMargin), or whose samples
+        // disagreed with VarianceRoute: human, needs a person; the reason names the uncertainty. Checked only when configured.
+        if (ReviewWalk.Output<CategorisationOutcome>(walk.LatestAnywhereOf("Categorise", n => n.Status == ReviewNodeStatus.Succeeded)) is
+            { NeedsPerson: { } uncertain })
+        {
+            mark = reasons.Count;
+            reasons.AddRange(uncertain);
+            Passed(mark, "no gate-driving categorise answer was uncertain (CutoffMargin, VarianceRoute)");
+        }
+
         // GitHub #99: a simple-change rule with OnPatternMismatch: human decides this by itself, whatever the model scored.
         var simple = ReviewWalk.Output<SimpleChangeOutput>(walk.LatestOf("SimpleChange"));
         foreach (var mismatch in simple?.Mismatches?.Where(m => m.RequiresHuman) ?? [])

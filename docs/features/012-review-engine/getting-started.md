@@ -972,6 +972,17 @@ question is asked once, at today's cost. Set it per question under
   confidence gating; its answer is used. The spread is the levels between the highest and lowest
   sample on the 1-5 scale (yes/no questions read as `1 + round(4p)`), or for change kind the distinct
   answers less one. Unset: no escalation.
+- `VarianceRoute` (follow-up): where a high-variance answer goes. `next-entry` (default) is the
+  behaviour above; when the answer already came from the chain's last entry (the fallback), there is
+  nowhere to escalate to, the aggregate stands and the summary says so. `human` gives the
+  human-approval question a "needs a person" reason naming the disagreement; `chain:<name>` asks a
+  named decision chain, whose answer is used.
+- `SampleFirstEntry` (follow-up): take every sample from the entry that answered first (normally the
+  cheap first entry) without its confidence escalation. The chain's first call keeps that entry's
+  answer for the question whatever its confidence, and the extra samples ask that one provider, so
+  sampling costs the cheap entry only; a disagreement (`VarianceThreshold`) or an answer near the
+  cut-off (`CutoffMargin`) is what sends the question on. Default off: samples go through the whole
+  chain, confidence escalation included.
 
 The gate-driving questions are `reversal_after_months` and `external_contract` (the
 `HumanRequired...AtLeast` rules), `change_kind` and `persistent_data` (they add the categories that
@@ -990,6 +1001,45 @@ first answer keeps its usual key. The categorise node records every sample, the 
 flip on the answer's trace (`decisionAnswers[].sampling`), and its summary names each flip and
 escalation. The run page shows the samples under the answer. Eval scores list each case's flips
 (below).
+
+**Answers near the gate's cut-off (GitHub #156 follow-up).** Measured flips sit at the gate's
+cut-off: external contract answered p 0.60 or 0.65 around the p 0.625 that reads as 4, and reversal
+split between 3 and 4. Aggregation then only picks a side, at three times the cost. Instead, a
+question can treat an answer within a margin of its cut-off as uncertain and route it explicitly:
+
+- `CutoffMargin`: an answer whose probability is within this of the gate's cut-off is uncertain (0 to
+  0.5; for example `0.05`). The cut-off is the human-approval rule the question drives:
+  `external_contract` fires `HumanRequiredExternalContractAtLeast L` at `p >= (L - 1.5) / 4` (0.625
+  for 4); a yes/no question whose category is in `HumanRequiredCategories` fires at p 0.5;
+  `reversal_after_months` compares the probability mass at or above `HumanRequiredReversalAtLeast`
+  with the tail probability (`ScoreReading: tail`) or 0.5; `change_kind` compares the mass of the
+  human-required kinds with 0.5. With two cut-offs the nearer counts; an answer without
+  probabilities has no margin.
+- `UncertainRoute`: `human` (default) adds a "needs a person" reason to the human-approval question,
+  for example `uncertain categorise answer: external_contract p 0.6 vs cut-off 0.625
+  (HumanRequiredExternalContractAtLeast 4) is within 0.05 of the cut-off (CutoffMargin)`.
+  `chain:<name>` asks a stronger decision chain and uses its answer; if that answer is still within
+  the margin, or nothing answers, a person decides. `next-entry` does the same with the node chain's
+  later entries.
+
+Every gate-driving answer's distance from its cut-off is recorded on its trace
+(`decisionAnswers[].margin`: gate, probability, cut-off, distance, margin, uncertain, and where an
+uncertain answer went), with or without a `CutoffMargin`, and shown under the answer on the run
+page. With no margin and no `human` route configured nothing is routed and the approval question is
+unchanged. For example, cheap samples and a person for the boundary cases:
+
+```json
+"Questions": {
+  "external_contract": { "CutoffMargin": 0.05 },
+  "reversal_after_months": { "Samples": 3, "SampleFirstEntry": true, "Aggregate": "majority",
+    "VarianceThreshold": 0, "VarianceRoute": "chain:decisions-strong", "CutoffMargin": 0.1,
+    "UncertainRoute": "human" }
+}
+```
+
+A `chain:<name>` route must name a chain under `Review:Decisions:Chains`; the server refuses to start
+otherwise. In a repo's `categorise.json` an unknown chain is not refused, but nothing answers it, so
+an uncertain answer goes to a person and a high-variance one keeps its aggregate.
 
 **`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
 and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For

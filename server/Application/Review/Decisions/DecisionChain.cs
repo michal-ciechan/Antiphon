@@ -106,6 +106,36 @@ public sealed record DecisionAnswerTrace(
 {
     /// <summary>GitHub #156: every sample of a multi-sample question and how they were aggregated; null for a single answer.</summary>
     public DecisionSampling? Sampling { get; init; }
+
+    /// <summary>
+    /// GitHub #156 follow-up: how far the answer is from the cut-off of the human-approval rule it drives, and whether that is
+    /// within the question's <c>CutoffMargin</c> (uncertain) and where it went; null for a question that drives no gate or an
+    /// answer with no probabilities to measure.
+    /// </summary>
+    public DecisionGateMargin? Margin { get; init; }
+}
+
+/// <summary>
+/// GitHub #156 follow-up: an answer's distance from its gate's cut-off. <paramref name="Gate"/> names the rule
+/// (<c>HumanRequiredExternalContractAtLeast 4</c>, <c>HumanRequiredCategories persistent-data</c>); <paramref name="Probability"/>
+/// is the answer's probability on the gate's side (p(yes), or the mass of the gated levels or choices) and
+/// <paramref name="Cutoff"/> the probability at which the gate fires; <paramref name="Distance"/> is their difference (at or above
+/// 0 is the gate's side). <paramref name="Margin"/> is the configured <c>CutoffMargin</c> (null when none) and
+/// <paramref name="Uncertain"/> whether the distance is within it.
+/// </summary>
+public sealed record DecisionGateMargin(string Gate, double Probability, double Cutoff, double Distance, double? Margin, bool Uncertain)
+{
+    /// <summary>Where an uncertain answer went (<c>human</c>, <c>next-entry</c>, <c>chain:&lt;name&gt;</c>); null when it was not uncertain.</summary>
+    public string? Route { get; init; }
+
+    /// <summary>What the route did, for the summary and the run page (<c>a person decides</c>, <c>answered by chain x</c>).</summary>
+    public string? Outcome { get; init; }
+
+    /// <summary><c>p 0.6 vs cut-off 0.625 (HumanRequiredExternalContractAtLeast 4)</c>.</summary>
+    public string Describe() =>
+        $"p {Number(Probability)} vs cut-off {Number(Cutoff)} ({Gate})";
+
+    internal static string Number(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -123,6 +153,18 @@ public sealed record DecisionSampleTrace(int Sample, string? Value, int? Score, 
 public sealed record DecisionSampling(string Aggregate, IReadOnlyList<DecisionSampleTrace> Samples, string? AggregateValue, bool Flipped,
     double Spread, double? VarianceThreshold, bool HighVariance)
 {
+    /// <summary>GitHub #156 follow-up: whether the samples came from the first answering entry alone, without its confidence escalation.</summary>
+    public bool? FirstEntry { get; init; }
+
+    /// <summary>GitHub #156 follow-up: where a high-variance answer went (<c>next-entry</c>, <c>human</c>, <c>chain:&lt;name&gt;</c>); null otherwise.</summary>
+    public string? Route { get; init; }
+
+    /// <summary>
+    /// GitHub #156 follow-up: what that route did (<c>escalated to strong</c>, <c>a person decides</c>, or why the aggregate
+    /// stands, for example because the answer already came from the chain's last entry); null when the variance did not pass.
+    /// </summary>
+    public string? RouteOutcome { get; init; }
+
     /// <summary><c>3, 4, 4 → 4 (max)</c>: each answered sample, then the aggregate.</summary>
     public string Describe() =>
         string.Join(", ", Samples.Select(s => s.Refused ? "refused" : s.Score?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? s.Value ?? "none"))
@@ -232,6 +274,25 @@ public sealed class DecisionChain(
     }
 
     /// <summary>
+    /// GitHub #156 follow-up: the whole chain, except that the questions in <paramref name="firstAnswerStands"/> keep the first
+    /// answer an entry gives them, whatever its confidence (no confidence escalation; a refusal still goes on). Used for a
+    /// question sampled on the first entry alone, whose disagreement or nearness to the gate's cut-off decides instead.
+    /// </summary>
+    public Task<DecisionChainResult> DecideAsync(string chain, DecisionRequest request, IReadOnlyCollection<string> firstAnswerStands, CancellationToken ct)
+    {
+        var options = settings.Value;
+        if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)
+            throw new DecisionChainException($"Decision chain '{chain}' is not configured.", [], DecisionFailureKind.NotConfigured);
+        return RunAsync(chain, entries, 0, request, ct, firstAnswerStands);
+    }
+
+    /// <summary>GitHub #156 follow-up: how many entries <paramref name="chain"/> has (0 when it is not configured).</summary>
+    public int EntryCount(string chain) => settings.Value.Chains.GetValueOrDefault(chain)?.Count ?? 0;
+
+    /// <summary>GitHub #156 follow-up: the provider of <paramref name="chain"/>'s first entry, or null.</summary>
+    public string? FirstProvider(string chain) => settings.Value.Chains.GetValueOrDefault(chain)?.FirstOrDefault()?.Provider;
+
+    /// <summary>
     /// GitHub #156: one sample of <paramref name="request"/> on one provider, recorded under <paramref name="chain"/>: the chain's
     /// entry for that provider when it has one, else a direct entry with the transport its dialect implies.
     /// </summary>
@@ -270,7 +331,7 @@ public sealed class DecisionChain(
     };
 
     private async Task<DecisionChainResult> RunAsync(string chain, IReadOnlyList<ReviewDecisionChainEntry> entries, int fromEntry,
-        DecisionRequest request, CancellationToken ct)
+        DecisionRequest request, CancellationToken ct, IReadOnlyCollection<string>? firstAnswerStands = null)
     {
         var options = settings.Value;
         if (fromEntry >= entries.Count)
@@ -327,7 +388,8 @@ public sealed class DecisionChain(
                 answer = answer with { ServedBy = result.ServedBy };
                 var threshold = provider.QuestionConfidenceThresholds.GetValueOrDefault(question.Name, provider.ConfidenceThreshold);
                 var trace = (answer, threshold, index);
-                var confident = !answer.Refused && (answer.Confidence ?? 0) >= threshold;
+                var confident = !answer.Refused
+                    && ((answer.Confidence ?? 0) >= threshold || firstAnswerStands?.Contains(question.Name) == true);
                 if (confident)
                 {
                     accepted[question.Name] = trace;

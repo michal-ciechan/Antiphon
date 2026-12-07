@@ -520,6 +520,23 @@ export interface DecisionAnswerTrace {
   }[]
   /** GitHub #156: every sample of a multi-sample question and how they were aggregated; absent for a single answer. */
   sampling?: DecisionSamplingDto | null
+  /** GitHub #156 follow-up: the answer's distance from its gate's cut-off; absent for a question that drives no gate. */
+  margin?: DecisionGateMarginDto | null
+}
+
+/**
+ * GitHub #156 follow-up: how far an answer is from the cut-off of the human-approval rule it drives (`gate`), whether that is
+ * within the configured `CutoffMargin` (uncertain) and, for an uncertain answer, where it went.
+ */
+export interface DecisionGateMarginDto {
+  gate: string
+  probability: number
+  cutoff: number
+  distance: number
+  margin?: number | null
+  uncertain: boolean
+  route?: string | null
+  outcome?: string | null
 }
 
 /** GitHub #156: one sample (0 is the chain's own answer) and the 1-5 score it reads as (absent for a choice). */
@@ -543,6 +560,12 @@ export interface DecisionSamplingDto {
   spread: number
   varianceThreshold?: number | null
   highVariance: boolean
+  /** GitHub #156 follow-up: the samples came from the first answering entry, without its confidence escalation. */
+  firstEntry?: boolean | null
+  /** GitHub #156 follow-up: where a high-variance answer went (`next-entry`, `human`, `chain:<name>`). */
+  route?: string | null
+  /** GitHub #156 follow-up: what that route did, or why the aggregate stands. */
+  routeOutcome?: string | null
 }
 
 /** One completion-chain call a Prompt execution made: which entry, its outcome code and its spend. */

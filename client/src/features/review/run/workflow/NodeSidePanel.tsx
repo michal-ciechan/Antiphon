@@ -274,6 +274,11 @@ function formatProbability(value: number | null | undefined): string {
   return value == null ? 'unavailable' : value.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 })
 }
 
+/** GitHub #156 follow-up: a probability or distance as a plain number to three places (0.6, 0.625, -0.025). */
+function formatPlain(value: number): string {
+  return String(Number(value.toFixed(3)))
+}
+
 function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
   const { changeKind, scores, categories, selectedChecks, answers } = decision
   return (
@@ -326,6 +331,16 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
                     {' → '}{answer.sampling.aggregateValue ?? '—'}
                     {answer.sampling.flipped ? ' · flipped' : ''}
                     {answer.sampling.highVariance ? ` · spread ${answer.sampling.spread} > ${answer.sampling.varianceThreshold ?? 0}` : ''}
+                    {answer.sampling.firstEntry ? ' · first entry only' : ''}
+                    {answer.sampling.routeOutcome ? ` · ${answer.sampling.routeOutcome}` : ''}
+                  </div>
+                )}
+                {answer.margin && (
+                  <div data-field="gate-margin">
+                    Gate {answer.margin.gate}: p {formatPlain(answer.margin.probability)} vs cut-off{' '}
+                    {formatPlain(answer.margin.cutoff)} ({answer.margin.distance >= 0 ? '+' : ''}{formatPlain(answer.margin.distance)})
+                    {answer.margin.uncertain ? ` · uncertain (margin ${formatPlain(answer.margin.margin ?? 0)})` : ''}
+                    {answer.margin.outcome ? ` · ${answer.margin.outcome}` : ''}
                   </div>
                 )}
                 {answer.escalated && <div>Escalated</div>}

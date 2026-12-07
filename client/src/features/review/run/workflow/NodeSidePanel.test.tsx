@@ -117,6 +117,36 @@ describe('NodeSidePanel decision fields (GH-61)', () => {
     expect(container.querySelector('[data-field="samples"]')?.textContent).toBe('Samples (max): 3 · 4 · refused → 4 · flipped')
   })
 
+  it('shows the gate margin, the uncertainty and where a high-variance answer went (GitHub #156 follow-up)', () => {
+    const { container } = renderPanel(execution({
+      summary: null,
+      decision: {
+        changeKind: null, scores: null, categories: null, selectedChecks: null,
+        answers: [{
+          question: 'external_contract', value: 'no', confidence: 0.6, probabilities: { yes: 0.6, no: 0.4 }, provider: 'jev', model: 'jev-1',
+          refused: false, threshold: 0.6, escalated: false, escalations: [],
+          sampling: {
+            aggregate: 'majority', aggregateValue: '3', flipped: true, spread: 1, varianceThreshold: 0, highVariance: true,
+            firstEntry: true, route: 'human', routeOutcome: 'a person decides (VarianceRoute: human)',
+            samples: [
+              { sample: 0, value: 'no', score: 3, refused: false, provider: 'jev' },
+              { sample: 1, value: 'yes', score: 4, refused: false, provider: 'jev' },
+            ],
+          },
+          margin: {
+            gate: 'HumanRequiredExternalContractAtLeast 4', probability: 0.6, cutoff: 0.625, distance: -0.025, margin: 0.05,
+            uncertain: true, route: 'human', outcome: 'a person decides',
+          },
+        }],
+      },
+    }))
+
+    expect(container.querySelector('[data-field="samples"]')?.textContent)
+      .toBe('Samples (majority): 3 · 4 → 3 · flipped · spread 1 > 0 · first entry only · a person decides (VarianceRoute: human)')
+    expect(container.querySelector('[data-field="gate-margin"]')?.textContent)
+      .toBe('Gate HumanRequiredExternalContractAtLeast 4: p 0.6 vs cut-off 0.625 (-0.025) · uncertain (margin 0.05) · a person decides')
+  })
+
   it('shows why a completion step fell back to the next chain entry (GitHub #151)', () => {
     renderPanel(execution({
       summary: null,

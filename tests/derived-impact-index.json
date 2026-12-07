@@ -9164,18 +9164,18 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
+        "ReviewReplyIntentsTests",
         "ReviewSarifTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewExtensionTests",
-        "ReviewFindingSyncUnitTests",
-        "ReviewLayerBundleTests"
+        "ReviewFindingSyncUnitTests"
       ],
       "owedClasses": [
         "ReviewCallCapTests",
@@ -9189,6 +9189,7 @@
         "ReviewPolicyPathLabelTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
+        "ReviewReplyIntentsTests",
         "ReviewSarifTests",
         "ReviewShippedChangesTests",
         "ReviewVerifyUnitsTests",
@@ -29386,6 +29387,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewCategoriseCutoff.cs",
+      "classes": [
+        "ReviewCategoriseSamplingTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewCategoriseSampling.cs",
       "classes": [
         "ReviewCategoriseSamplingTests"
@@ -37676,6 +37683,7 @@
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCarryForwardTests",
+        "ReviewCategoriseSamplingTests",
         "ReviewCostSummaryTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",
@@ -37686,7 +37694,6 @@
         "ReviewGuardTests",
         "ReviewPackDiffTests",
         "ReviewPolicyLayeringTests",
-        "ReviewReplyIntentsTests",
         "ReviewRepoPolicyTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",

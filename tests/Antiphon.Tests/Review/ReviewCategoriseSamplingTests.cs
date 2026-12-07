@@ -176,6 +176,154 @@ public sealed class ReviewCategoriseSamplingTests
         ReviewEvals.Summarise("e1", "suite", [score, score]).Flips.ShouldBe(2);
     }
 
+    // GitHub #156 follow-up (measured: flips sit at the gate's cut-off, and every sample went through confidence escalation).
+
+    [Test]
+    public async Task First_entry_sampling_takes_every_sample_from_the_first_entry_without_its_confidence_escalation()
+    {
+        var model = new ScriptedModel();
+        var settings = Sampled("external_contract", new() { Samples = 3, SampleFirstEntry = true });
+        var (chains, request) = Setup(model, cheapThreshold: 0.95);
+
+        var first = await chains.DecideAsync(Chain, request, ReviewCategoriseSampling.FirstEntryQuestions(settings), CancellationToken.None);
+        var (result, _) = await ReviewCategoriseSampling.SampleAsync(chains, Chain, request, first, settings, Strict, CancellationToken.None);
+
+        // The other questions are below cheap's threshold and escalate as before; the sampled one stays on cheap for every sample.
+        first.AnswerTraces.Single(t => t.Question == "reach").Provider.ShouldBe("strong");
+        var trace = result.AnswerTraces.Single(t => t.Question == "external_contract");
+        trace.Escalated.ShouldBeFalse();
+        trace.Sampling!.FirstEntry.ShouldBe(true);
+        trace.Sampling.Samples.Select(s => s.Provider).ShouldBe(new string?[] { "cheap", "cheap", "cheap" });
+        model.Providers.ShouldBe(new[] { "cheap", "strong", "cheap", "cheap" });
+        ReviewCategoriseSampling.FirstEntryQuestions(Sampled("external_contract", new() { SampleFirstEntry = true })).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task A_high_variance_answer_from_the_last_entry_says_so_and_can_route_to_a_person_or_a_named_chain()
+    {
+        // As measured: cheap escalates on confidence, so every sample is the fallback's and the spread has nowhere to go.
+        var model = new ScriptedModel { Reversal = (provider, sample) => provider == "strong" ? sample == 0 ? "Moderate" : "Hard" : "Trivial" };
+        async Task<ReviewSamplingResult> Run(string? route)
+        {
+            var (chains, request) = Setup(model, cheapThreshold: 0.95);
+            var first = await chains.DecideAsync(Chain, request, CancellationToken.None);
+            var settings = Sampled("reversal_after_months", new() { Samples = 2, VarianceThreshold = 0, VarianceRoute = route });
+            return await ReviewCategoriseSampling.SampleAsync(chains, Chain, request, first, settings, Strict, CancellationToken.None);
+        }
+
+        var stands = await Run(null);
+        stands.Result.Answers["reversal_after_months"].Value.ShouldBe("Hard");
+        stands.Notes.ShouldContain(n => n.Contains("already came from the chain's last entry (strong)") && n.EndsWith("the aggregate stands"));
+        stands.NeedsPerson.ShouldBeEmpty();
+        ReviewCategoriseSampling.Flips("categorise", stands.Result.AnswerTraces).ShouldHaveSingleItem()
+            .ShouldContain("3, 4 → 4 (max), the answer already came from the chain's last entry (strong)");
+
+        var person = await Run("human");
+        person.NeedsPerson.ShouldHaveSingleItem().ShouldContain("reversal_after_months samples disagree: spread 1 > 0");
+        person.Result.AnswerTraces.Single(t => t.Question == "reversal_after_months").Sampling!.Route.ShouldBe("human");
+
+        var chained = await Run("chain:decisions-strong");
+        var trace = chained.Result.AnswerTraces.Single(t => t.Question == "reversal_after_months");
+        chained.Result.Answers["reversal_after_months"].Value.ShouldBe("Moderate");
+        trace.Escalations.Last().Reason!.ShouldContain("spread 1 > 0");
+        trace.Sampling!.RouteOutcome.ShouldBe("escalated to strong (chain decisions-strong)");
+        chained.Result.Calls.Last().Chain.ShouldBe("decisions-strong");
+    }
+
+    [Test]
+    public async Task An_answer_within_the_cutoff_margin_records_its_margin_and_needs_a_person()
+    {
+        var model = new ScriptedModel { ContractYes = (_, _) => 0.6 };
+        var (chains, request) = Setup(model);
+        var first = await chains.DecideAsync(Chain, request, CancellationToken.None);
+
+        // No margin configured: the distance is recorded and nothing is routed.
+        var plain = await ReviewCategoriseCutoff.ApplyAsync(chains, Chain, request, first, new ReviewCategoriseSettings(), new ReviewPolicySettings(), CancellationToken.None);
+        var recorded = plain.Result.AnswerTraces.Single(t => t.Question == "external_contract").Margin!;
+        (recorded.Gate, recorded.Probability, recorded.Cutoff, recorded.Distance, recorded.Uncertain)
+            .ShouldBe(("HumanRequiredExternalContractAtLeast 4", 0.6, 0.625, -0.025, false));
+        plain.NeedsPerson.ShouldBeEmpty();
+        plain.Result.AnswerTraces.Single(t => t.Question == "persistent_data").Margin.ShouldBeNull();
+
+        var settings = Sampled("external_contract", new() { CutoffMargin = 0.05 });
+        var gated = await ReviewCategoriseCutoff.ApplyAsync(chains, Chain, request, first, settings, new ReviewPolicySettings(), CancellationToken.None);
+        var margin = gated.Result.AnswerTraces.Single(t => t.Question == "external_contract").Margin!;
+        margin.Uncertain.ShouldBeTrue();
+        margin.Route.ShouldBe("human");
+        gated.NeedsPerson.ShouldHaveSingleItem().ShouldBe(
+            "uncertain categorise answer: external_contract p 0.6 vs cut-off 0.625 (HumanRequiredExternalContractAtLeast 4) is within 0.05 of the cut-off (CutoffMargin)");
+        gated.Result.Answers["external_contract"].ShouldBeSameAs(first.Answers["external_contract"]);
+        model.Requests.Count.ShouldBe(1);
+        ReviewCategoriseCutoff.Checks(settings).ShouldBeTrue();
+        ReviewCategoriseCutoff.Checks(new ReviewCategoriseSettings()).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task An_uncertain_answer_routed_to_a_stronger_chain_uses_its_answer_and_still_uncertain_goes_to_a_person()
+    {
+        async Task<ReviewCutoffResult> Run(double strongYes)
+        {
+            var model = new ScriptedModel { ContractYes = (provider, _) => provider == "strong" ? strongYes : 0.6 };
+            var (chains, request) = Setup(model);
+            var first = await chains.DecideAsync(Chain, request, CancellationToken.None);
+            var settings = Sampled("external_contract", new() { CutoffMargin = 0.05, UncertainRoute = "chain:decisions-strong" });
+            return await ReviewCategoriseCutoff.ApplyAsync(chains, Chain, request, first, settings, new ReviewPolicySettings(), CancellationToken.None);
+        }
+
+        var settled = await Run(0.9);
+        settled.Result.Answers["external_contract"].ServedBy!.Provider.ShouldBe("strong");
+        var trace = settled.Result.AnswerTraces.Single(t => t.Question == "external_contract");
+        trace.Escalations.Last().Reason.ShouldBe("near the gate's cut-off: p 0.6 vs cut-off 0.625 (HumanRequiredExternalContractAtLeast 4)");
+        (trace.Margin!.Uncertain, trace.Margin.Distance, trace.Margin.Route).ShouldBe((false, 0.275, "chain:decisions-strong"));
+        settled.NeedsPerson.ShouldBeEmpty();
+
+        var still = await Run(0.64);
+        still.NeedsPerson.ShouldHaveSingleItem().ShouldContain("and still after strong (chain decisions-strong): p 0.64 vs cut-off 0.625");
+        still.Result.AnswerTraces.Single(t => t.Question == "external_contract").Margin!.Outcome!.ShouldEndWith("a person decides");
+    }
+
+    [Test]
+    public void Score_and_choice_margins_read_the_gated_mass_and_the_settings_are_validated()
+    {
+        var policy = new ReviewPolicySettings();
+        var reversal = ReviewCategorisation.Questions.Single(q => q.Name == "reversal_after_months");
+        var split = new DecisionAnswer(reversal.Name, reversal.Kind, "Moderate", 0.5,
+            new Dictionary<string, double> { ["Moderate"] = 0.5, ["Hard"] = 0.45, ["One-way door"] = 0.05 }, false);
+        var margin = ReviewCategoriseCutoff.MarginOf(reversal, split, null, policy, 0.05)!;
+        (margin.Gate, margin.Probability, margin.Distance, margin.Uncertain).ShouldBe(("HumanRequiredReversalAtLeast 4", 0.5, 0.0, true));
+
+        var kind = ReviewCategorisation.Questions.Single(q => q.Name == "change_kind");
+        var feature = new DecisionAnswer(kind.Name, kind.Kind, "feature", 0.55, new Dictionary<string, double> { ["feature"] = 0.55, ["infra"] = 0.45 }, false);
+        var choice = ReviewCategoriseCutoff.MarginOf(kind, feature, null, policy, null)!;
+        (choice.Gate, choice.Probability, choice.Distance, choice.Uncertain).ShouldBe(("HumanRequiredCategories infra", 0.45, -0.05, false));
+        ReviewCategoriseCutoff.MarginOf(kind, feature with { Probabilities = null }, null, policy, 0.05).ShouldBeNull();
+
+        var merged = ReviewCategorisation.ApplyRepoPolicy(new(),
+            """{ "questions": { "external_contract": { "cutoffMargin": 0.05, "uncertainRoute": "chain:strong", "varianceRoute": "human", "sampleFirstEntry": true } } }""");
+        var question = merged.Questions["external_contract"];
+        (question.CutoffMargin, question.UncertainRouteOrDefault, question.VarianceRouteOrDefault, question.SampleFirstEntry)
+            .ShouldBe(((double?)0.05, "chain:strong", "human", (bool?)true));
+        new ReviewCategoriseQuestionSettings().UncertainRouteOrDefault.ShouldBe("human");
+        new ReviewCategoriseQuestionSettings().VarianceRouteOrDefault.ShouldBe("next-entry");
+
+        foreach (var bad in new[] { """{ "cutoffMargin": 0.7 }""", """{ "varianceRoute": "elsewhere" }""", """{ "uncertainRoute": "chain:" }""" })
+            Should.Throw<FormatException>(() => ReviewCategorisation.ApplyRepoPolicy(new(), $$"""{ "questions": { "reach": {{bad}} } }"""));
+        merged.RouteChainProblems(["decisions-default"]).ShouldHaveSingleItem().ShouldContain("UncertainRoute names chain 'strong'");
+        merged.RouteChainProblems(["strong"]).ShouldBeEmpty();
+    }
+
+    [Test]
+    public void The_needs_a_person_reasons_round_trip_on_the_categorise_output_and_stay_absent_by_default()
+    {
+        var outcome = new CategorisationOutcome("feature", 1, 3, 1, 1, 3, 1, ["feature"]);
+        System.Text.Json.JsonSerializer.Serialize(outcome, Antiphon.Server.Application.Review.Execution.ReviewWalk.Json).ShouldNotContain("needsPerson");
+
+        var json = System.Text.Json.JsonSerializer.Serialize(outcome with { NeedsPerson = ["uncertain categorise answer: external_contract"] },
+            Antiphon.Server.Application.Review.Execution.ReviewWalk.Json);
+        System.Text.Json.JsonSerializer.Deserialize<CategorisationOutcome>(json, Antiphon.Server.Application.Review.Execution.ReviewWalk.Json)!
+            .NeedsPerson.ShouldBe(new[] { "uncertain categorise answer: external_contract" });
+    }
+
     private static ReviewCategoriseSettings Sampled(string question, ReviewCategoriseQuestionSettings policy) =>
         new() { Questions = { [question] = policy } };
 
@@ -186,16 +334,20 @@ public sealed class ReviewCategoriseSamplingTests
         return await ReviewCategoriseSampling.SampleAsync(chains, Chain, request, first, settings, Strict, CancellationToken.None);
     }
 
-    private static (DecisionChain Chains, DecisionRequest Request) Setup(ScriptedModel model)
+    private static (DecisionChain Chains, DecisionRequest Request) Setup(ScriptedModel model, double cheapThreshold = 0)
     {
         var settings = new ReviewDecisionSettings
         {
             Providers =
             {
-                ["cheap"] = new ReviewDecisionProvider { Dialect = "scripted", Model = "cheap-1" },
+                ["cheap"] = new ReviewDecisionProvider { Dialect = "scripted", Model = "cheap-1", ConfidenceThreshold = cheapThreshold },
                 ["strong"] = new ReviewDecisionProvider { Dialect = "scripted", Model = "strong-1" },
             },
-            Chains = { [Chain] = [new() { Provider = "cheap" }, new() { Provider = "strong" }] },
+            Chains =
+            {
+                [Chain] = [new() { Provider = "cheap" }, new() { Provider = "strong" }],
+                ["decisions-strong"] = [new() { Provider = "strong" }],
+            },
         };
         var chains = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
         return (chains, new DecisionRequest("state", ReviewCategorisation.Questions));
