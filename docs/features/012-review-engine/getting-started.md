@@ -1633,7 +1633,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
-| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. An unknown severity or rule name stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
+| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5, `LineEndingsSource` `auto`, `RepositorySamples` 20 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. `LineEndingsSource` (GitHub #186) picks where the line-endings standard comes from: `auto`, `gitattributes`, `blobs`, `editorconfig` or `off` (see [Line endings: stored files over EditorConfig](#line-endings-stored-files-over-editorconfig-github-186)). An unknown severity, rule name or line-endings source stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -2004,6 +2004,38 @@ two of them share. The finding names the source, for example `inferred from 4 of
 
 A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
 and counted in the summary.
+
+#### Line endings: stored files over EditorConfig (GitHub #186)
+
+EditorConfig's `end_of_line` describes the working tree, not what git stores. A Windows team with
+`core.autocrlf=true` and no `.gitattributes` can have `[*] end_of_line = crlf` while every blob is
+LF, because git converts CRLF to LF on commit; the server cannot see the client setting. So with
+`LineEndingsSource` `auto` (the default) the line-endings standard for a file is, in order:
+
+1. `.gitattributes` `text`, `text=auto` or `eol=...`: LF (git normalises on commit).
+2. `.yamllint` `new-lines`, for the YAML files it lints.
+3. The files stored at the base: the line ending more than half of at least two of them use, first
+   among up to `InferenceSamples` files in the changed file's folder, else among up to
+   `RepositorySamples` files with the same extension spread across the repository. The finding cites
+   it, for example `3 of 3 files stored at the base in the repository (*.cs files) use LF; .editorconfig [*] end_of_line = crlf describes the working tree`.
+   When the stored files agree with EditorConfig, EditorConfig stays the cited source.
+4. EditorConfig `end_of_line`, when the stored files show no majority.
+
+When EditorConfig's `end_of_line` disagrees with the majority of the stored files sampled across the
+repository, the node reports it once as a repository note on the step (in the run view, not as a
+finding per file), for example `Repository note: EditorConfig says CRLF (.editorconfig [*] end_of_line = crlf) but all 20 stored files sampled at the base (*.cs) use LF; git client normalisation (core.autocrlf) is likely, ...`.
+
+`LineEndingsSource` (instance or a `Repos` entry) picks another source:
+
+| Value | Line-endings standard |
+|---|---|
+| `auto` | The order above (default). |
+| `gitattributes` | Only `.gitattributes` `text`/`eol` (LF); other files have none, and no stored files are read for one. |
+| `blobs` | Only the files stored at the base (folder, then repository), whatever `.gitattributes`, `.yamllint` or EditorConfig say. |
+| `editorconfig` | The behaviour before #186: `.gitattributes`, then `.yamllint`, then EditorConfig taken as the stored standard; stored files only when none declares one. |
+| `off` | No `line-endings` finding at all, not even a flip; the other rules still run. |
+
+A file's own base version still counts: an ending already present at the base is never reported.
 
 **How the findings flow.** The node's findings join collate as one more group (like the SARIF
 step), keep their exact line, are kept by verify without a verifier question (they are facts about

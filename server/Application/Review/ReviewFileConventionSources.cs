@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using YamlDotNet.RepresentationModel;
 
 namespace Antiphon.Server.Application.Review;
@@ -104,6 +105,12 @@ public sealed record ReviewFileStandard
 
     /// <summary><c>lf</c>, <c>crlf</c> or <c>cr</c>: the line ending the file stored in the repository must use.</summary>
     public ReviewConventionRule<string>? EndOfLine { get; init; }
+
+    /// <summary>
+    /// GitHub #186: true when <see cref="EndOfLine"/> is EditorConfig's <c>end_of_line</c>, which describes the working tree,
+    /// not the stored blob (a client's <c>core.autocrlf</c> converts on commit): the files stored at the base win when they disagree.
+    /// </summary>
+    public bool EndOfLineIsWorkingTree { get; init; }
 
     public ReviewConventionRule<bool>? FinalNewline { get; init; }
     public ReviewConventionRule<bool>? TrimTrailingWhitespace { get; init; }
@@ -359,13 +366,16 @@ public static partial class ReviewFileConventionSources
     // ---- the standard for one path
 
     /// <summary>
-    /// The declared standard for <paramref name="path"/>. Line endings: a .gitattributes <c>text</c>/<c>eol</c> means LF in the
-    /// repository (git normalises on commit), else yamllint <c>new-lines</c> for a YAML file it lints, else EditorConfig
-    /// <c>end_of_line</c>. Final newline and trailing whitespace: yamllint for its files, else EditorConfig. Indentation:
-    /// EditorConfig <c>indent_style</c>.
+    /// The declared standard for <paramref name="path"/>. Line endings, by <paramref name="lineEndingsSource"/> (GitHub #186):
+    /// for <c>auto</c> and <c>editorconfig</c>, a .gitattributes <c>text</c>/<c>eol</c> means LF in the repository (git
+    /// normalises on commit), else yamllint <c>new-lines</c> for a YAML file it lints, else EditorConfig <c>end_of_line</c>
+    /// (marked <see cref="ReviewFileStandard.EndOfLineIsWorkingTree"/> under <c>auto</c>, so the stored files can override it);
+    /// <c>gitattributes</c> reads .gitattributes only; <c>blobs</c> and <c>off</c> declare none (the caller reads the blobs).
+    /// Final newline and trailing whitespace: yamllint for its files, else EditorConfig. Indentation: EditorConfig <c>indent_style</c>.
     /// </summary>
     public static ReviewFileStandard Resolve(string path, IReadOnlyList<ReviewGitAttributesLine>? attributes,
-        IReadOnlyList<ReviewEditorConfig> editorConfigs, ReviewYamlLint? yamlLint)
+        IReadOnlyList<ReviewEditorConfig> editorConfigs, ReviewYamlLint? yamlLint,
+        string lineEndingsSource = ReviewFileConventionsSettings.AutoLineEndings)
     {
         var (text, eol, binary, attributeSource) = attributes is null ? (null, null, false, null) : GitAttributesFor(attributes, path);
         if (binary)
@@ -373,14 +383,16 @@ public static partial class ReviewFileConventionSources
         var normalized = text is "set" or "auto" || (eol is not null && text is not "unset");
         var editor = EditorConfigFor(editorConfigs, path);
         var lint = yamlLint is not null && Lints(yamlLint, path) ? yamlLint : null;
+        var declaresEndOfLine = lineEndingsSource is ReviewFileConventionsSettings.AutoLineEndings or ReviewFileConventionsSettings.EditorConfigLineEndings;
 
         ReviewConventionRule<string>? endOfLine = null;
-        if (normalized)
+        var workingTree = false;
+        if (normalized && (declaresEndOfLine || lineEndingsSource == ReviewFileConventionsSettings.GitAttributesLineEndings))
             endOfLine = new("lf", $"{attributeSource} (git stores text with LF)");
-        else if (lint is { NewLinesType: "unix" or "dos" } linted)
+        else if (declaresEndOfLine && lint is { NewLinesType: "unix" or "dos" } linted)
             endOfLine = new(linted.NewLinesType == "unix" ? "lf" : "crlf", $"{linted.File}: new-lines type {linted.NewLinesType}");
-        else if (editor.TryGetValue("end_of_line", out var editorEol) && ReviewRawText.Terminator(editorEol.Value) is not null)
-            endOfLine = new(editorEol.Value, editorEol.Source);
+        else if (declaresEndOfLine && editor.TryGetValue("end_of_line", out var editorEol) && ReviewRawText.Terminator(editorEol.Value) is not null)
+            (endOfLine, workingTree) = (new(editorEol.Value, editorEol.Source), lineEndingsSource == ReviewFileConventionsSettings.AutoLineEndings);
 
         ReviewConventionRule<bool>? finalNewline = lint is { FinalNewline: true }
             ? new(true, $"{lint.File}: new-line-at-end-of-file")
@@ -395,6 +407,7 @@ public static partial class ReviewFileConventionSources
         {
             TextNormalized = normalized,
             EndOfLine = endOfLine,
+            EndOfLineIsWorkingTree = workingTree,
             FinalNewline = finalNewline,
             TrimTrailingWhitespace = trim,
             IndentStyle = indent,
