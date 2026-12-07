@@ -3,10 +3,12 @@ import type {
   FindingAction,
   FindingStatus,
   GateKind,
+  InstructionScope,
   NodeKind,
   NodeStatus,
   QueueItemStatus,
   ReasonCategory,
+  ReplyIntentOutcome,
   ReviewRunStatus,
   ReviewRunSummaryDto,
   ReviewStage,
@@ -116,6 +118,32 @@ export const SCOPE_META: Record<DismissScope, { label: string; hint: string }> =
   Repo: { label: 'This repo', hint: "A learn PR to the repo's .antiphon/review/" },
   Team: { label: 'Suggest to team', hint: "A proposal for the owning team's layer (needs two repos)" },
 }, (value) => ({ label: value, hint: value }))
+
+/** GitHub #190: what a classified reply means. */
+export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: string }> = tolerant({
+  FixedOrWillFix: { label: 'Fixed or will fix', color: 'success' },
+  Accepted: { label: 'Accepted', color: 'success' },
+  FalsePositive: { label: 'False positive', color: 'danger' },
+  ByDesign: { label: 'By design / accepted risk', color: 'orange' },
+  WrongDirection: { label: 'Wrong direction', color: 'warning' },
+  StandingInstruction: { label: 'Standing instruction', color: 'violet' },
+  Question: { label: 'Question', color: 'cyan' },
+  Other: { label: 'Other', color: 'gray' },
+}, plain)
+
+export const INTENT_OUTCOMES: ReplyIntentOutcome[] = [
+  'FixedOrWillFix', 'Accepted', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
+]
+
+/** GitHub #190: where an instruction from a reply applies. */
+export const INSTRUCTION_SCOPE_META: Record<InstructionScope, { label: string }> = tolerant({
+  PullRequest: { label: 'this PR' },
+  Path: { label: 'path' },
+  Repo: { label: 'repo' },
+  Team: { label: 'team' },
+}, (value) => ({ label: value }))
+
+export const INSTRUCTION_SCOPES: InstructionScope[] = ['PullRequest', 'Path', 'Repo', 'Team']
 
 export const NODE_STATUS_META: Record<NodeStatus, { label: string; hex: string }> = tolerant({
   Pending: { label: 'pending', hex: '#5c5f66' },

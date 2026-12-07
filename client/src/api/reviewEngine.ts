@@ -662,6 +662,48 @@ export interface FindingEventDto {
   createdAt: string
   /** GitHub #133: the actor responded through a BYOA key ("via BYOA") */
   viaByoa?: boolean
+  /** GitHub #190: an imported reply's classification, or a person's correction of it */
+  intent?: ReplyIntentDto | null
+}
+
+/** GitHub #190: what a reply on a finding's thread means. */
+export type ReplyIntentOutcome =
+  | 'FixedOrWillFix'
+  | 'Accepted'
+  | 'FalsePositive'
+  | 'ByDesign'
+  | 'WrongDirection'
+  | 'StandingInstruction'
+  | 'Question'
+  | 'Other'
+
+/** GitHub #190: where an instruction taken from a reply applies. */
+export type InstructionScope = 'PullRequest' | 'Path' | 'Repo' | 'Team'
+
+/** GitHub #190: a reply's classification; `classifier` is `model`, `regex`, `regex-fallback` or `user` (a correction). */
+export interface ReplyIntentDto {
+  outcome: ReplyIntentOutcome
+  standingInstruction: boolean
+  /** the model's confidence; null for the regexes and a correction */
+  confidence: number | null
+  instruction: string | null
+  scope: InstructionScope | null
+  /** the glob of a `Path` scope */
+  scopePath: string | null
+  classifier: string
+  /** the classifier's own reading, when a person corrected it */
+  classified?: ReplyIntentDto | null
+  correctedBy?: string | null
+  correctedAt?: string | null
+}
+
+/** GitHub #190: `POST /api/review-findings/{id}/events/{eventId}/intent`. */
+export interface ReplyIntentCorrectionRequest {
+  outcome: ReplyIntentOutcome
+  standingInstruction?: boolean
+  instruction?: string | null
+  scope?: InstructionScope | null
+  scopePath?: string | null
 }
 
 export interface ReviewVerification {
@@ -1220,6 +1262,8 @@ export interface ReviewApi {
   /** Runs one polling pass now (even with the timer off) and returns the same DTO. */
   pollNow(): Promise<ReviewPollingDto>
   respondToFinding(findingId: string, request: FindingResponseRequest): Promise<ReviewFindingDto>
+  /** GitHub #190: corrects a classified reply; the correction is recorded as a learn signal. */
+  correctReplyIntent(findingId: string, eventId: string, request: ReplyIntentCorrectionRequest): Promise<ReviewFindingDto>
   respondToRun(runId: string, responses: RunFindingResponse[]): Promise<{ items: ReviewFindingDto[] }>
   getQueue(scope: QueueScope, login?: string): Promise<ListResult<QueueItemDto>>
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
@@ -1314,6 +1358,8 @@ export const httpReviewApi: ReviewApi = {
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),
   respondToFinding: (findingId, request) => apiPost(`/review-findings/${enc(findingId)}/responses`, request),
+  correctReplyIntent: (findingId, eventId, request) =>
+    apiPost(`/review-findings/${enc(findingId)}/events/${enc(eventId)}/intent`, request),
   respondToRun: (runId, responses) => apiPost(`/review-runs/${enc(runId)}/responses`, { responses }),
   getQueue: (scope, login) => apiGet(`/review-queue${query({ scope, login })}`),
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),

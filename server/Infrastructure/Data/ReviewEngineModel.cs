@@ -49,6 +49,9 @@ public partial class AppDbContext
 
     public DbSet<ReviewEvalImport> ReviewEvalImports => Set<ReviewEvalImport>();
 
+    /// <summary>GitHub #190: learn signals (classified replies and their corrections), the input of the learn loop (#189).</summary>
+    public DbSet<ReviewLearnSignal> ReviewLearnSignals => Set<ReviewLearnSignal>();
+
     /// <summary>GitHub #181: prompt change requests, their proposals and pull requests.</summary>
     public DbSet<ReviewPromptChangeRequest> ReviewPromptChangeRequests => Set<ReviewPromptChangeRequest>();
 
@@ -408,7 +411,38 @@ public partial class AppDbContext
             e.Property(ev => ev.SyncState).HasConversion<string>().HasMaxLength(32);
             e.Property(ev => ev.ActorLogin).HasMaxLength(200);
             e.Property(ev => ev.ActorDisplayName).HasMaxLength(200);
+            // GitHub #190: the reply classification.
+            e.Property(ev => ev.Intent).HasConversion<string>().HasMaxLength(32);
+            e.Property(ev => ev.IntentSource).HasMaxLength(32);
+            e.Property(ev => ev.Instruction).HasMaxLength(4000);
+            e.Property(ev => ev.InstructionScope).HasConversion<string>().HasMaxLength(32);
+            e.Property(ev => ev.InstructionPath).HasMaxLength(1000);
             e.HasIndex(ev => new { ev.FindingId, ev.CreatedAt });
+        });
+
+        model.Entity<ReviewLearnSignal>(e =>
+        {
+            e.ToTable("ReviewLearnSignals");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Kind).HasMaxLength(32);
+            e.Property(s => s.FindingKey).HasMaxLength(32);
+            e.Property(s => s.Repo).HasMaxLength(256);
+            e.Property(s => s.CheckId).HasMaxLength(100);
+            e.Property(s => s.Outcome).HasConversion<string>().HasMaxLength(32);
+            e.Property(s => s.Instruction).HasMaxLength(4000);
+            e.Property(s => s.Scope).HasConversion<string>().HasMaxLength(32);
+            e.Property(s => s.ScopePath).HasMaxLength(1000);
+            e.Property(s => s.SourceUrl).HasMaxLength(2000);
+            e.Property(s => s.SourceCommentId).HasMaxLength(100);
+            e.Property(s => s.ActorLogin).HasMaxLength(200);
+            e.Property(s => s.Classifier).HasMaxLength(32);
+            e.Property(s => s.Chain).HasMaxLength(100);
+            e.Property(s => s.Provider).HasMaxLength(100);
+            e.Property(s => s.Model).HasMaxLength(200);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(s => s.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.FindingId, s.CreatedAt });
+            e.HasIndex(s => new { s.Repo, s.CreatedAt });
+            e.HasIndex(s => s.RunId);
         });
 
         model.Entity<ReviewGate>(e =>

@@ -157,6 +157,15 @@ interface FindingEventDto {
   reasonCategory: ReasonCategory | null; scope: DismissScope | null; text: string | null
   syncState: SyncState; createdAt: string
   viaByoa: boolean /* GitHub #133: responded through a BYOA key */
+  intent?: ReplyIntentDto | null /* GitHub #190: an imported reply's classification, or a person's correction of it */
+}
+
+/* GitHub #190. classifier: 'model' | 'regex' (fast path) | 'regex-fallback' | 'user' (a correction) */
+interface ReplyIntentDto {
+  outcome: 'FixedOrWillFix' | 'Accepted' | 'FalsePositive' | 'ByDesign' | 'WrongDirection' | 'StandingInstruction' | 'Question' | 'Other'
+  standingInstruction: boolean; confidence: number | null /* the model's */; instruction: string | null
+  scope: 'PullRequest' | 'Path' | 'Repo' | 'Team' | null; scopePath: string | null /* glob for 'Path' */; classifier: string
+  classified?: ReplyIntentDto | null /* the classifier's reading, when corrected */; correctedBy?: string | null; correctedAt?: string | null
 }
 
 interface ReviewFindingDto {
@@ -408,6 +417,7 @@ on the `kind` field. See the
 | POST | `/api/review-runs/{id}/promote-dry-run` | Optional query `approve=true` | GitHub #145. Turns a settled dry run into a live run on the same head. It posts what the dry run recorded and has not published (its last recorded review with the comment-to-finding mapping, as `publish-dry-run` does; with `approve=true` its recorded approval; and the last recorded commit status of each context at that head). Then the run stops being a dry run (`dryRun: false`) and becomes the PR's open run. The step the dry run stopped at (outcome `would-wait` at a gate or wait, or `dry-run-complete` before branch maintenance) is queued again, so the executor runs it live and the workflow continues from there: a gate opens, a wait parks the run for fixes or a merge, branch maintenance updates and merges. Steps before it are not run again and no model is called for them. The dry run's writes stay in `dryRunWrites`, with `published` and a `promoted` write added. 409 `review_not_a_dry_run`, `review_dry_run_in_progress`, `review_dry_run_not_promotable` (it ended elsewhere, for example `Failed`, at a loop limit, or with the PR merged or closed at intake), `review_dry_run_approval_required` (it recorded an approval, which a live run would have posted: send `approve=true`), `review_open_run_exists` (another run is the PR's open run; `openRunId` names it; close it first), `review_dry_run_pr_closed` or `review_dry_run_stale` (the PR head moved: start a live run instead); 503 `review_code_host_*` when the code host refuses a post. Returns the run detail. BYOA: `reviews.write`, and `reviews.approve` as well with `approve=true`. |
 | POST | `/api/review-runs/{id}/close` | `CloseReviewRunRequest` `{ reason? }` (body optional; at most 2,000 characters, default `closed by <login>`) | `ReviewRunDetailDto` with status `Closed`, stage `Done`. Under the run's write lock it marks open gates `Done` with `closed: <reason>`, skips Pending, Running and Waiting nodes (reviewer items as `superseded`, so their reviewer tasks are retired) and records a `review-run-close` node (iteration 0) with the actor, reason and previous status. History stays. A walk in flight discards its next save, so it never reopens the run. Pending polling acknowledgements are still sent. Closing a `Closed` run changes nothing. 404 when the run is outside the viewer's scope, 409 `review_run_finished` for a `Merged` run, 422 for a reason over 2,000 characters. |
 | POST | `/api/review-findings/{id}/responses` | `FindingResponseRequest` | `ReviewFindingDto` |
+| POST | `/api/review-findings/{id}/events/{eventId}/intent` | `ReplyIntentCorrectionRequest` `{ outcome, standingInstruction?, instruction?, scope?, scopePath? }` | GitHub #190. `ReviewFindingDto`. A person corrects a reply's classification; the correction is a learn signal of its own (`reply-intent-correction`, classifier `user`, `correctsSignalId`) on the store and the event stream (`review.learn.signal_recorded`). Neither the event nor the finding's status changes. 409 `review_reply_not_classified` for an event that is not a classified reply. |
 | POST | `/api/review-runs/{id}/responses` | `{ responses: (FindingResponseRequest & { findingId })[] }` (one submitted review) | `{ items: ReviewFindingDto[] }` |
 | GET | `/api/review-queue` | `?scope=Mine\|Teams\|All&login=` | `{ items: QueueItemDto[], total }` |
 | POST | `/api/review-gates/{id}/assign` | `{ login? }` (omit = random, excluding the author and anyone who passed) | `ReviewGateDto` |
@@ -520,6 +530,7 @@ fetch path and the environment variable name. Task credentials authorize this pa
 | `POST /api/review-runs/{id}/rounds` | Run, subject, iterations and executions before starting a round | Yes | Yes |
 | `POST /api/review-runs/{id}/responses` | Run, supplied findings and response history | Yes | Yes |
 | `POST /api/review-findings/{id}/responses` | Finding, response history and parent run | Yes | Yes |
+| `POST /api/review-findings/{id}/events/{eventId}/intent` | Finding, response history, parent run and its learn signals | Yes | Yes |
 | `POST /api/review-gates/{id}/assign` | Gate, passes, parent run and pin | Yes | Yes |
 | `POST /api/review-gates/{id}/pass` | Gate, passes, parent run and pin | Yes | Yes |
 | `POST /api/review-gates/{id}/decision` | Gate, passes, parent run, executions and pin | Yes | Yes |

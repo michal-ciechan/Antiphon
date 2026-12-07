@@ -342,7 +342,45 @@ public sealed record FindingEventDto(
     string? Text,
     ReviewSyncState SyncState,
     DateTime CreatedAt,
-    bool ViaByoa = false);
+    bool ViaByoa = false)
+{
+    /// <summary>
+    /// GitHub #190: what an imported reply means, as classified, or as a person corrected it (then <see cref="ReplyIntentDto.Classified"/>
+    /// keeps the classifier's reading); null for a response made in Antiphon and for older rows.
+    /// </summary>
+    public ReplyIntentDto? Intent { get; init; }
+}
+
+/// <summary>
+/// GitHub #190: a reply's classification. <see cref="Classifier"/> is <c>model</c>, <c>regex</c>, <c>regex-fallback</c> or, for a
+/// correction, <c>user</c>; <see cref="Confidence"/> is the model's, null otherwise.
+/// </summary>
+public sealed record ReplyIntentDto(
+    ReviewReplyIntent Outcome,
+    bool StandingInstruction,
+    double? Confidence,
+    string? Instruction,
+    ReviewInstructionScope? Scope,
+    string? ScopePath,
+    string Classifier)
+{
+    /// <summary>The classifier's own reading when a person corrected it; null otherwise.</summary>
+    public ReplyIntentDto? Classified { get; init; }
+
+    public string? CorrectedBy { get; init; }
+    public DateTime? CorrectedAt { get; init; }
+}
+
+/// <summary>
+/// GitHub #190: a person's correction of a reply's classification (<c>POST /api/review-findings/{id}/events/{eventId}/intent</c>).
+/// <see cref="Instruction"/> and <see cref="Scope"/> are kept only for a standing instruction or a wrong direction.
+/// </summary>
+public sealed record ReplyIntentCorrectionRequest(
+    ReviewReplyIntent Outcome,
+    bool StandingInstruction = false,
+    string? Instruction = null,
+    ReviewInstructionScope? Scope = null,
+    string? ScopePath = null);
 
 public sealed record ReviewFindingDto(
     Guid Id,

@@ -1,0 +1,329 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>GitHub #190: a new reply on Antiphon's own finding thread, waiting to be classified.</summary>
+public sealed record ReviewPendingReply(ReviewFinding Finding, CodeHostThreadComment Comment);
+
+/// <summary>
+/// GitHub #190: what a reply means. <see cref="Action"/> is the finding event's action, which keeps the status effects of
+/// GitHub #64 (fixed: WillFix; false positive or by design: Disputed); every other outcome is a reply that changes no status.
+/// </summary>
+public sealed record ReviewReplyClassification(
+    ReviewReplyIntent Outcome,
+    bool StandingInstruction,
+    double? Confidence,
+    string? Instruction,
+    ReviewInstructionScope? Scope,
+    string? ScopePath,
+    string Classifier)
+{
+    public string? Chain { get; init; }
+    public string? Provider { get; init; }
+    public string? Model { get; init; }
+
+    public ReviewFindingAction Action => ReviewReplyIntents.ActionOf(Outcome);
+}
+
+/// <summary>
+/// GitHub #190: classifies people's replies on Antiphon's finding threads with a decision model instead of three regexes. An
+/// unambiguous reply (the regexes read "fixed" or "by design" in one short sentence) is the fast path: no model call. The rest
+/// are asked in one batched decision request, three questions per reply: the outcome (a choice), whether it also gives a
+/// standing instruction (yes/no), and where an instruction applies (a choice). A standing-instruction or wrong-direction reply
+/// keeps its instruction text and scope. A refused answer, or a chain that fails, falls back to the regexes (today's
+/// behaviour). Each classification becomes a <see cref="ReviewLearnSignal"/> (<see cref="Signal"/>).
+/// </summary>
+public static class ReviewReplyIntents
+{
+    public const string ModelClassifier = "model";
+    public const string RegexClassifier = "regex";
+    public const string FallbackClassifier = "regex-fallback";
+    public const string UserClassifier = "user";
+
+    public const string SignalKind = "reply-intent";
+    public const string CorrectionKind = "reply-intent-correction";
+
+    private const int MaxInstructionChars = 4000;
+    private const int MaxStateChars = 1500;
+
+    /// <summary>The outcome choice values, in <see cref="ReviewReplyIntent"/> order.</summary>
+    public static readonly IReadOnlyList<DecisionOption> Outcomes =
+    [
+        new("fixed", "The author fixed it, or will fix it, as the finding asks."),
+        new("accepted", "The author agrees the finding is right, but says nothing about a fix."),
+        new("false_positive", "The finding is wrong: the problem it describes is not there."),
+        new("by_design", "The code is meant to be this way, or the risk is knowingly accepted."),
+        new("wrong_direction", "The problem is real, but the finding's suggestion is the wrong fix; the reply says what to do instead."),
+        new("standing_instruction", "The reply is mainly a rule for future reviews, beyond this pull request."),
+        new("question", "The reply asks a question about the finding."),
+        new("other", "None of these."),
+    ];
+
+    /// <summary>The scope choice values, in <see cref="ReviewInstructionScope"/> order.</summary>
+    public static readonly IReadOnlyList<DecisionOption> Scopes =
+    [
+        new("pr", "Only this pull request."),
+        new("path", "Files like this one: its folder or file pattern."),
+        new("repo", "The whole repository."),
+        new("team", "Every repository of the team."),
+    ];
+
+    private static readonly Regex FalsePositiveWords = new(@"\b(false positive|not a (bug|problem|defect|issue))\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SentenceBreak = new(@"(?<=[.;!])\s+|\n", RegexOptions.CultureInvariant);
+
+    public static string IntentName(int index) => $"reply_{index + 1}_intent";
+    public static string StandingName(int index) => $"reply_{index + 1}_standing";
+    public static string ScopeName(int index) => $"reply_{index + 1}_scope";
+
+    public static ReviewFindingAction ActionOf(ReviewReplyIntent outcome) => outcome switch
+    {
+        ReviewReplyIntent.FixedOrWillFix => ReviewFindingAction.Fixed,
+        ReviewReplyIntent.FalsePositive or ReviewReplyIntent.ByDesign => ReviewFindingAction.Dispute,
+        ReviewReplyIntent.Question => ReviewFindingAction.Question,
+        _ => ReviewFindingAction.Reply,
+    };
+
+    /// <summary>The regexes' reading of <paramref name="body"/> (GitHub #64), as a classification by <paramref name="classifier"/>.</summary>
+    public static ReviewReplyClassification FromRegex(string body, string classifier)
+    {
+        var outcome = ReviewThreadSync.Classify(body) switch
+        {
+            ReviewFindingAction.Fixed => ReviewReplyIntent.FixedOrWillFix,
+            ReviewFindingAction.Dispute => FalsePositiveWords.IsMatch(body) ? ReviewReplyIntent.FalsePositive : ReviewReplyIntent.ByDesign,
+            _ => ReviewReplyIntent.Other,
+        };
+        return new(outcome, false, null, null, null, null, classifier);
+    }
+
+    /// <summary>
+    /// The fast path: the regexes read fixed or by design, and the reply is one short sentence with no question in it ("Fixed in
+    /// the last push", "By design"). Null when the reply needs the model.
+    /// </summary>
+    public static ReviewReplyClassification? FastPath(string body)
+    {
+        var text = body.Trim();
+        if (text.Length is 0 or > 100 || text.Contains('?'))
+            return null;
+        if (SentenceBreak.Split(text).Count(s => s.Trim().Length > 0) > 1)
+            return null;
+        var regex = FromRegex(text, RegexClassifier);
+        return regex.Outcome == ReviewReplyIntent.Other ? null : regex;
+    }
+
+    /// <summary>
+    /// Classifies <paramref name="replies"/>, keyed by comment id. Each reply gets a classification: the fast path, the model's,
+    /// or the regexes' when the model is off, unavailable or refused.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, ReviewReplyClassification>> ClassifyAsync(IReadOnlyList<ReviewPendingReply> replies,
+        ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, CancellationToken ct)
+    {
+        var result = new Dictionary<string, ReviewReplyClassification>(StringComparer.Ordinal);
+        var ask = new List<ReviewPendingReply>();
+        foreach (var reply in replies)
+        {
+            if (FastPath(reply.Comment.Body) is { } fast)
+                result[reply.Comment.CommentId] = fast;
+            else if (!settings.Enabled || decisions is null)
+                result[reply.Comment.CommentId] = FromRegex(reply.Comment.Body, FallbackClassifier);
+            else
+                ask.Add(reply);
+        }
+
+        // A first sync on a busy PR can bring many replies: at most RepliesPerCall per decision request.
+        for (var start = 0; start < ask.Count; start += RepliesPerCall)
+            await ClassifyBatchAsync(ask.Skip(start).Take(RepliesPerCall).ToList(), settings, decisions!, completions, result, ct);
+        return result;
+    }
+
+    private const int RepliesPerCall = 10;
+
+    private static async Task ClassifyBatchAsync(List<ReviewPendingReply> ask, ReviewReplyIntentSettings settings, DecisionChain decisions,
+        CompletionChain? completions, Dictionary<string, ReviewReplyClassification> result, CancellationToken ct)
+    {
+        DecisionChainResult? decided = null;
+        try
+        {
+            decided = await decisions.DecideAsync(settings.Chain, new DecisionRequest(State(ask), Questions(ask)), ct);
+        }
+        catch (DecisionChainException)
+        {
+            // The chain is down or not configured: today's regex behaviour.
+        }
+
+        for (var i = 0; i < ask.Count; i++)
+        {
+            var reply = ask[i];
+            if (decided is null || !decided.Answers.TryGetValue(IntentName(i), out var intent) || intent.Refused
+                || ParseOutcome(intent.Value) is not { } outcome)
+            {
+                result[reply.Comment.CommentId] = FromRegex(reply.Comment.Body, FallbackClassifier);
+                continue;
+            }
+
+            var standingYes = decided.Answers.TryGetValue(StandingName(i), out var standingAnswer) && !standingAnswer.Refused
+                ? ReviewIntakeSteps.YesProbability(standingAnswer) : 0;
+            var standing = outcome == ReviewReplyIntent.StandingInstruction || standingYes >= settings.StandingThreshold;
+            ReviewInstructionScope? scope = null;
+            string? path = null, instruction = null;
+            if (standing || outcome == ReviewReplyIntent.WrongDirection)
+            {
+                scope = decided.Answers.TryGetValue(ScopeName(i), out var scopeAnswer) && !scopeAnswer.Refused
+                    && ParseScope(scopeAnswer.Value) is { } answered
+                        ? answered
+                        : standing ? ReviewInstructionScope.Repo : ReviewInstructionScope.PullRequest;
+                path = scope == ReviewInstructionScope.Path ? PathGlob(reply.Finding.FilePath) : null;
+                instruction = await InstructionAsync(reply, settings, completions, ct);
+            }
+
+            result[reply.Comment.CommentId] = new ReviewReplyClassification(outcome, standing, intent.Confidence, instruction, scope, path, ModelClassifier)
+            {
+                Chain = settings.Chain,
+                Provider = intent.ServedBy?.Provider,
+                Model = intent.ServedBy?.ResolvedModel,
+            };
+        }
+    }
+
+    /// <summary>The learn signal for a classified reply recorded as <paramref name="evt"/>.</summary>
+    public static ReviewLearnSignal Signal(ReviewRun run, ReviewFinding finding, ReviewFindingEvent evt, CodeHostThreadComment comment,
+        ReviewReplyClassification classification, DateTime now) => new()
+    {
+        Id = Guid.NewGuid(),
+        Kind = SignalKind,
+        RunId = run.Id,
+        FindingId = finding.Id,
+        FindingEventId = evt.Id,
+        FindingKey = finding.Key,
+        Repo = run.Subject?.Repo ?? "",
+        PrNumber = run.Subject?.PrNumber,
+        CheckId = finding.CheckId,
+        Outcome = classification.Outcome,
+        StandingInstruction = classification.StandingInstruction,
+        Confidence = classification.Confidence,
+        Instruction = classification.Instruction,
+        Scope = classification.Scope,
+        ScopePath = classification.ScopePath,
+        SourceUrl = comment.Url ?? finding.ExternalThreadUrl,
+        SourceCommentId = comment.CommentId,
+        ActorLogin = comment.AuthorLogin,
+        Classifier = classification.Classifier,
+        Chain = classification.Chain,
+        Provider = classification.Provider,
+        Model = classification.Model,
+        CreatedAt = now,
+    };
+
+    /// <summary>Records <paramref name="classification"/> on the reply's finding event (GitHub #190 item 2).</summary>
+    public static void Stamp(ReviewFindingEvent evt, ReviewReplyClassification classification)
+    {
+        evt.Intent = classification.Outcome;
+        evt.IntentConfidence = classification.Confidence;
+        evt.IntentSource = classification.Classifier;
+        evt.StandingInstruction = classification.StandingInstruction;
+        evt.Instruction = classification.Instruction;
+        evt.InstructionScope = classification.Scope;
+        evt.InstructionPath = classification.ScopePath;
+    }
+
+    public static ReviewReplyIntent? ParseOutcome(string? value)
+    {
+        var index = Outcomes.ToList().FindIndex(o => string.Equals(o.Value, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? null : (ReviewReplyIntent)index;
+    }
+
+    public static ReviewInstructionScope? ParseScope(string? value)
+    {
+        var index = Scopes.ToList().FindIndex(o => string.Equals(o.Value, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? null : (ReviewInstructionScope)index;
+    }
+
+    /// <summary>The folder of <paramref name="filePath"/> and everything under it (<c>src/Leasing/**</c>), or the file at the root.</summary>
+    public static string? PathGlob(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return null;
+        var path = filePath.Replace('\\', '/').Trim('/');
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? path : path[..slash] + "/**";
+    }
+
+    /// <summary>The reply as an instruction: quoted lines (<c>&gt; ...</c>) left out, whitespace kept, capped.</summary>
+    public static string? InstructionText(string body)
+    {
+        var lines = body.ReplaceLineEndings("\n").Split('\n').Where(l => !l.TrimStart().StartsWith('>'));
+        var text = string.Join("\n", lines).Trim();
+        return text.Length == 0 ? null : Cap(text);
+    }
+
+    private static async Task<string?> InstructionAsync(ReviewPendingReply reply, ReviewReplyIntentSettings settings, CompletionChain? completions,
+        CancellationToken ct)
+    {
+        var fromReply = InstructionText(reply.Comment.Body);
+        if (completions is null || string.IsNullOrWhiteSpace(settings.InstructionChain) || !completions.IsConfigured(settings.InstructionChain))
+            return fromReply;
+        try
+        {
+            var rewritten = await completions.CompleteAsync(settings.InstructionChain, new CompletionRequest(
+                "Rewrite the reviewer's reply below as the instruction it gives for code reviews, in the imperative, in at most three "
+                + "sentences. Keep every condition it sets. Answer with the instruction text only.",
+                [new CompletionInput("finding", Clip($"{reply.Finding.Title}\n\n{reply.Finding.Body}"), "The finding replied to"),
+                 new CompletionInput("reply", reply.Comment.Body.Trim(), "The reply")], "text"), ct);
+            return string.IsNullOrWhiteSpace(rewritten.Text) ? fromReply : Cap(rewritten.Text.Trim());
+        }
+        catch (DecisionChainException)
+        {
+            return fromReply;
+        }
+    }
+
+    private static List<DecisionQuestion> Questions(IReadOnlyList<ReviewPendingReply> replies)
+    {
+        var questions = new List<DecisionQuestion>();
+        for (var i = 0; i < replies.Count; i++)
+        {
+            var n = i + 1;
+            questions.Add(new DecisionQuestion(IntentName(i), DecisionQuestionKind.Choice,
+                $"What does reply {n} say about its finding? Pick the main point. A reply that says the problem is real but the suggested "
+                + "fix is wrong is wrong_direction, even when it also sets a rule.", Outcomes));
+            questions.Add(DecisionQuestion.Noul(StandingName(i),
+                $"Does reply {n} give an instruction that should apply to future reviews beyond this pull request (a rule to follow or "
+                + "check from now on)?"));
+            questions.Add(new DecisionQuestion(ScopeName(i), DecisionQuestionKind.Choice,
+                $"If reply {n} gives an instruction, where should it apply?", Scopes));
+        }
+
+        return questions;
+    }
+
+    private static string State(IReadOnlyList<ReviewPendingReply> replies)
+    {
+        var state = new StringBuilder("People replied on code review findings Antiphon posted. Read what each reply means for its finding.\n");
+        for (var i = 0; i < replies.Count; i++)
+        {
+            var (finding, comment) = (replies[i].Finding, replies[i].Comment);
+            state.AppendLine().Append("### Reply ").Append(i + 1).Append(" by ").Append(comment.AuthorLogin)
+                .Append(" on finding ").Append(finding.Key).Append(" (").Append(finding.CheckId ?? "no check").Append(") at ")
+                .Append(finding.FilePath).Append(finding.LineStart is { } line ? $":{line}" : "").AppendLine()
+                .Append("Finding: ").AppendLine(finding.Title)
+                .AppendLine(Clip(finding.Body.Trim()));
+            if (!string.IsNullOrWhiteSpace(finding.Suggestion))
+                state.AppendLine("Suggested change:").AppendLine(Clip(finding.Suggestion.Trim()));
+            state.AppendLine("Reply:").AppendLine(Clip(comment.Body.Trim()));
+        }
+
+        return state.ToString();
+    }
+
+    private static string Clip(string text) => text.Length <= MaxStateChars ? text : text[..MaxStateChars] + " ...";
+
+    private static string Cap(string text) => text.Length <= MaxInstructionChars ? text : text[..MaxInstructionChars];
+}

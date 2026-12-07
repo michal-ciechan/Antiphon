@@ -8,6 +8,7 @@ import {
   type CreateReviewRunRequest,
   type DryRunBulkPublishRequest,
   type FindingResponseRequest,
+  type ReplyIntentCorrectionRequest,
   type GateDecisionRequest,
   type QueueScope,
   type ReviewGateDto,
@@ -186,6 +187,17 @@ export function useRespondToFinding(runId: string) {
   return useMutation({
     mutationFn: ({ findingId, request }: { findingId: string; request: FindingResponseRequest }) => reviewApi().respondToFinding(findingId, request),
     onError: (error) => notifyReviewError('Reply not saved', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
+/** GitHub #190: corrects what a classified reply means (recorded as a learn signal). */
+export function useCorrectReplyIntent(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ findingId, eventId, request }: { findingId: string; eventId: string; request: ReplyIntentCorrectionRequest }) =>
+      reviewApi().correctReplyIntent(findingId, eventId, request),
+    onError: (error) => notifyReviewError('Correction not saved', error),
     onSettled: () => invalidateRun(queryClient, runId),
   })
 }

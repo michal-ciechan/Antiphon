@@ -153,6 +153,7 @@ public static class ReviewPolicyLayering
         settings.ApprovalExtensionCalls ??= [];
         settings.AuthorMayDecideRepos ??= [];
         settings.FixVerify ??= new();
+        settings.ReplyIntent ??= new();
         if (settings.FileConventions is { } conventions)
             conventions.RuleSeverities = IgnoreCase(conventions.RuleSeverities);
         if (settings.Sarif is { } sarif)

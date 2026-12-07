@@ -96,6 +96,8 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/responses", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-findings/{id}/responses", ByoaScopes.ReviewsWrite),
+        // GitHub #190: correcting a reply's classification records a learn signal.
+        new("POST", "/api/review-findings/{id}/events/{eventId}/intent", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-workflows/revisions", ByoaScopes.ReviewsWrite),
         new("GET", "/api/review-runs/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-queue", ByoaScopes.ReviewsRead),

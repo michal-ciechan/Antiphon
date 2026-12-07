@@ -10,6 +10,7 @@ import { FindingStatusBadge, FlagBadges, SeverityBadge, SyncBadge } from '../../
 import { ACTION_META, REASON_META, SCOPE_META } from '../../reviewMeta'
 import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
+import { ReplyIntentLine } from './ReplyIntentLine'
 import { ResponseComposer } from './ResponseComposer'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 
@@ -18,7 +19,7 @@ function lines(f: ReviewFindingDto): string {
   return f.lineEnd !== null && f.lineEnd !== f.lineStart ? `:${f.lineStart}-${f.lineEnd}` : `:${f.lineStart}`
 }
 
-function EventRow({ e, now }: { e: FindingEventDto; now: number }) {
+function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; finding: ReviewFindingDto }) {
   const m = ACTION_META[e.action]
   const detail = [
     e.reasonCategory ? REASON_META[e.reasonCategory].label.toLowerCase() : null,
@@ -49,6 +50,7 @@ function EventRow({ e, now }: { e: FindingEventDto; now: number }) {
           <RenderedMarkdown>{e.text}</RenderedMarkdown>
         </Box>
       )}
+      {e.intent && <ReplyIntentLine runId={finding.runId} findingId={finding.id} event={e} />}
     </Box>
   )
 }
@@ -195,7 +197,7 @@ export function FindingDetail({
       ) : (
         <Box data-testid="review-finding-thread">
           {f.events.map((e) => (
-            <EventRow key={e.id} e={e} now={now} />
+            <EventRow key={e.id} e={e} now={now} finding={f} />
           ))}
         </Box>
       )}

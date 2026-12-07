@@ -1788,6 +1788,18 @@ A home install where one person owns everything meets `sole-owner` without an ov
 | Steer | Recurring steer prompts on "another round" |
 | Context | Files reviewers opened beyond the pack, files they found missing, and pack files never cited |
 
+**Reply intent (GitHub #190, built).** A person's reply on Antiphon's own finding thread is classified by the cheap
+decision chain (`Review:Policy:ReplyIntent`, default `decisions-default`): fixed or will fix, accepted, false positive, by
+design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or
+other, plus whether it also gives a standing instruction and where that applies (this PR, a path glob, the repo, the team).
+A standing-instruction or wrong-direction reply keeps its instruction text (the reply without quoted lines, or a rewrite by
+`ReplyIntent:InstructionChain` when set). An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no
+model call, and a refused answer or a chain that is down falls back to the regexes. Each classification is stored on the
+finding event and as a learn signal (`ReviewLearnSignals`, published as `review.learn.signal_recorded`) with the finding,
+run, repo, check, outcome, confidence, instruction, scope, the source thread and the classifier's provenance; a person's
+correction on the run page is a signal of its own that names the one it corrects. Learn proposals (#191) and their A/B
+eval gate (#192) read these rows.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)

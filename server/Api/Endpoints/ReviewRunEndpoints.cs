@@ -518,6 +518,12 @@ public static class ReviewRunEndpoints
             ByoaRequest.OkWithApprovalHint(http, await service.RespondAsync(id, request, ct), IsApprovingResponse(request.Action)))
             .AllowRepositoryReview();
 
+        // GitHub #190: a person corrects what a classified reply means; the correction is a learn signal of its own.
+        review.MapPost("/api/review-findings/{id:guid}/events/{eventId:guid}/intent",
+                async (Guid id, Guid eventId, ReplyIntentCorrectionRequest request, ReviewService service, CancellationToken ct) =>
+                    Results.Ok(await service.CorrectReplyIntentAsync(id, eventId, request, ct)))
+            .AllowRepositoryReview();
+
         review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.GetQueueAsync(scope, login, ct)))
             .AllowRepositoryReview();

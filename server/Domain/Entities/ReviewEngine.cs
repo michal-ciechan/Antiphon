@@ -549,6 +549,95 @@ public sealed class ReviewFindingEvent
 
     /// <summary>GitHub #133: the BYOA key the actor responded through ("via BYOA"); null for a response made directly.</summary>
     public Guid? ViaByoaKeyId { get; set; }
+
+    /// <summary>
+    /// GitHub #190: what an imported reply on Antiphon's own thread means; null for a response made in Antiphon, a reply on another
+    /// reviewer's thread and rows from before #190. A person's correction is a learn signal, not a change to this row.
+    /// </summary>
+    public ReviewReplyIntent? Intent { get; set; }
+
+    /// <summary>GitHub #190: the model's confidence in <see cref="Intent"/>; null when the regexes classified the reply.</summary>
+    public double? IntentConfidence { get; set; }
+
+    /// <summary>GitHub #190: who classified the reply: <c>model</c>, <c>regex</c> (the fast path) or <c>regex-fallback</c>.</summary>
+    public string? IntentSource { get; set; }
+
+    /// <summary>GitHub #190: the reply also gives a standing instruction (it applies beyond this PR).</summary>
+    public bool StandingInstruction { get; set; }
+
+    /// <summary>GitHub #190: the instruction taken from a standing-instruction or wrong-direction reply.</summary>
+    public string? Instruction { get; set; }
+
+    /// <summary>GitHub #190: where <see cref="Instruction"/> applies.</summary>
+    public ReviewInstructionScope? InstructionScope { get; set; }
+
+    /// <summary>GitHub #190: the path glob for a <see cref="ReviewInstructionScope.Path"/> scope.</summary>
+    public string? InstructionPath { get; set; }
+}
+
+/// <summary>
+/// GitHub #190 (learn loop, #189): one durable learn signal, the input of learn proposals (#191) and their A/B eval gate (#192).
+/// Append-only: a person's correction of a classification is a row of its own (<see cref="Kind"/>
+/// <c>reply-intent-correction</c>) that names the row it corrects. Each added row is also published on the review event stream
+/// (<c>review.learn.signal_recorded</c>).
+/// </summary>
+public sealed class ReviewLearnSignal
+{
+    public Guid Id { get; set; }
+
+    /// <summary><c>reply-intent</c> (a classified reply) or <c>reply-intent-correction</c> (a person corrected one).</summary>
+    public string Kind { get; set; } = "";
+
+    public Guid RunId { get; set; }
+    public Guid FindingId { get; set; }
+
+    /// <summary>The finding event the reply was recorded as; null when there is none.</summary>
+    public Guid? FindingEventId { get; set; }
+
+    /// <summary>The run-local finding key, <c>F1</c>.</summary>
+    public string FindingKey { get; set; } = "";
+
+    /// <summary><c>owner/name</c>.</summary>
+    public string Repo { get; set; } = "";
+
+    public int? PrNumber { get; set; }
+    public string? CheckId { get; set; }
+    public ReviewReplyIntent Outcome { get; set; }
+
+    /// <summary>The reply also gives a standing instruction (beyond this PR).</summary>
+    public bool StandingInstruction { get; set; }
+
+    /// <summary>The classifier's confidence in <see cref="Outcome"/>; null for the regexes and for a person's correction.</summary>
+    public double? Confidence { get; set; }
+
+    public string? Instruction { get; set; }
+    public ReviewInstructionScope? Scope { get; set; }
+
+    /// <summary>The path glob of a <see cref="ReviewInstructionScope.Path"/> scope.</summary>
+    public string? ScopePath { get; set; }
+
+    /// <summary>The thread the signal came from (the finding's code-host thread link).</summary>
+    public string? SourceUrl { get; set; }
+
+    /// <summary>The code-host comment the reply was.</summary>
+    public string? SourceCommentId { get; set; }
+
+    /// <summary>Who wrote the reply, or who made the correction.</summary>
+    public string ActorLogin { get; set; } = "";
+
+    /// <summary>Provenance: <c>model</c>, <c>regex</c>, <c>regex-fallback</c> or <c>user</c>.</summary>
+    public string Classifier { get; set; } = "";
+
+    /// <summary>The decision chain asked; null when no model answered.</summary>
+    public string? Chain { get; set; }
+
+    public string? Provider { get; set; }
+    public string? Model { get; set; }
+
+    /// <summary>For a correction: the signal it corrects.</summary>
+    public Guid? CorrectsSignalId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>A human gate and its queue item (design 11.3).</summary>

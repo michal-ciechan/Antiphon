@@ -49,7 +49,8 @@ public sealed class ReviewService(
     ReviewCredentialKeys? credentialKeys = null,
     IReviewStoredCredentialStore? storedCredentials = null,
     ReviewPolicyResolver? policyResolver = null,
-    Layers.ReviewLayerResolver? layerResolver = null)
+    Layers.ReviewLayerResolver? layerResolver = null,
+    Decisions.CompletionChain? completions = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -1826,8 +1827,13 @@ public sealed class ReviewService(
         }
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
+        // GitHub #190: the new replies on Antiphon's own threads are classified first (the fast path, else one batched decision
+        // call, else the regexes), then recorded with their classification and a learn signal each.
+        var classified = await ReviewReplyIntents.ClassifyAsync(ReviewThreadSync.PendingReplies(findings, threads), repoPolicy.ReplyIntent ?? new(),
+            decisions, completions, ct);
         return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
-            PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
+            repoPolicy.FixVerify.TrustAuthorFixed, classified, s => db.ReviewLearnSignals.Add(s));
     }
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
@@ -2093,8 +2099,10 @@ public sealed class ReviewService(
             }
         }
 
+        // GitHub #190: people's corrections of reply classifications.
+        var corrections = await IntentCorrectionsAsync(findings.Select(f => f.Id).ToList(), ct);
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
-            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key))).ToList();
+            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections)).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -2937,7 +2945,7 @@ public sealed class ReviewService(
     /// applied; <paramref name="verification"/> and <paramref name="proxied"/> (from the publish output) sharpen its reason.
     /// </summary>
     public static ReviewFindingDto ToDto(ReviewFinding f, ReviewPolicySettings? policy = null, ReviewVerification? verification = null,
-        bool proxied = false)
+        bool proxied = false, IReadOnlyDictionary<Guid, ReviewLearnSignal>? corrections = null)
     {
         var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied);
         return new(
@@ -2945,7 +2953,10 @@ public sealed class ReviewService(
             f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
             f.ExternalThreadUrl,
             f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
-                e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList())
+                e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)
+            {
+                Intent = IntentOf(e, corrections?.GetValueOrDefault(e.Id)),
+            }).ToList())
         {
             Verification = verification,
             VerifierFacts = f.VerifierFacts,
@@ -2954,6 +2965,97 @@ public sealed class ReviewService(
             PlacementReason = placement.Reason,
             RoundBar = placement.RoundBar,
         };
+    }
+
+    /// <summary>GitHub #190: an event's reply classification, overlaid by a person's latest correction of it.</summary>
+    private static ReplyIntentDto? IntentOf(ReviewFindingEvent e, ReviewLearnSignal? correction)
+    {
+        if (e.Intent is not { } outcome)
+            return null;
+        var classified = new ReplyIntentDto(outcome, e.StandingInstruction, e.IntentConfidence, e.Instruction, e.InstructionScope, e.InstructionPath,
+            e.IntentSource ?? ReviewReplyIntents.RegexClassifier);
+        return correction is null ? classified
+            : new ReplyIntentDto(correction.Outcome, correction.StandingInstruction, correction.Confidence, correction.Instruction, correction.Scope,
+                correction.ScopePath, correction.Classifier)
+            {
+                Classified = classified,
+                CorrectedBy = correction.ActorLogin,
+                CorrectedAt = correction.CreatedAt,
+            };
+    }
+
+    /// <summary>GitHub #190: the latest correction of each corrected reply on <paramref name="findingIds"/>, by finding event id.</summary>
+    private async Task<IReadOnlyDictionary<Guid, ReviewLearnSignal>> IntentCorrectionsAsync(IReadOnlyCollection<Guid> findingIds, CancellationToken ct)
+    {
+        if (findingIds.Count == 0)
+            return new Dictionary<Guid, ReviewLearnSignal>();
+        var rows = await db.ReviewLearnSignals.AsNoTracking()
+            .Where(s => findingIds.Contains(s.FindingId) && s.Kind == ReviewReplyIntents.CorrectionKind && s.FindingEventId != null)
+            .ToListAsync(ct);
+        return rows.GroupBy(s => s.FindingEventId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.CreatedAt).First());
+    }
+
+    /// <summary>
+    /// GitHub #190: a person corrects what a classified reply means. The correction is a learn signal of its own (kind
+    /// <c>reply-intent-correction</c>, classifier <c>user</c>) naming the signal it corrects; the finding event and the finding's
+    /// status are unchanged (a status change is a response). Allowed on finished runs: it posts nothing to the code host.
+    /// </summary>
+    public async Task<ReviewFindingDto> CorrectReplyIntentAsync(Guid findingId, Guid eventId, ReplyIntentCorrectionRequest request, CancellationToken ct)
+    {
+        var finding = await store.FindFindingAsync(Scope, findingId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var evt = finding.Events.FirstOrDefault(e => e.Id == eventId)
+            ?? throw reads.NotFound("Review finding event", eventId);
+        if (evt.Intent is null)
+            throw new ConflictException($"Event {eventId} is not a classified reply.", "review_reply_not_classified");
+        if (!Enum.IsDefined(request.Outcome) || request.Scope is { } s && !Enum.IsDefined(s))
+            throw new ValidationException("outcome", "Unknown outcome or scope.");
+        var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Subject, tracked: false, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var keepsInstruction = request.StandingInstruction || request.Outcome is ReviewReplyIntent.StandingInstruction or ReviewReplyIntent.WrongDirection;
+        var instruction = keepsInstruction ? request.Instruction?.Trim() is { Length: > 0 } text ? text : evt.Instruction ?? ReviewReplyIntents.InstructionText(evt.Text ?? "") : null;
+        if (instruction is { Length: > 4000 })
+            throw new ValidationException("instruction", "An instruction is at most 4000 characters.");
+        var scope = keepsInstruction ? request.Scope ?? evt.InstructionScope ?? ReviewInstructionScope.Repo : (ReviewInstructionScope?)null;
+        var scopePath = scope == ReviewInstructionScope.Path
+            ? request.ScopePath?.Trim() is { Length: > 0 } glob ? glob : ReviewReplyIntents.PathGlob(finding.FilePath)
+            : null;
+        var corrected = await db.ReviewLearnSignals.AsNoTracking()
+            .Where(x => x.FindingEventId == eventId).OrderByDescending(x => x.CreatedAt).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+        db.ReviewLearnSignals.Add(new ReviewLearnSignal
+        {
+            Id = Guid.NewGuid(),
+            Kind = ReviewReplyIntents.CorrectionKind,
+            RunId = run.Id,
+            FindingId = finding.Id,
+            FindingEventId = evt.Id,
+            FindingKey = finding.Key,
+            Repo = run.Subject.Repo,
+            PrNumber = run.Subject.PrNumber,
+            CheckId = finding.CheckId,
+            Outcome = request.Outcome,
+            StandingInstruction = request.StandingInstruction || request.Outcome == ReviewReplyIntent.StandingInstruction,
+            Instruction = instruction,
+            Scope = scope,
+            ScopePath = scopePath,
+            SourceUrl = finding.ExternalThreadUrl,
+            SourceCommentId = ReplyCommentId(evt.Text),
+            ActorLogin = viewer.Login,
+            Classifier = ReviewReplyIntents.UserClassifier,
+            CorrectsSignalId = corrected,
+            CreatedAt = Now(),
+        });
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(run.Id, ct);
+        return ToDto(finding, corrections: await IntentCorrectionsAsync([finding.Id], ct));
+    }
+
+    // The code-host comment id in an imported reply's marker (ReviewThreadSync.Marker).
+    private static string? ReplyCommentId(string? text)
+    {
+        const string prefix = "(code host comment ";
+        var at = text?.LastIndexOf(prefix, StringComparison.Ordinal) ?? -1;
+        return at < 0 || !text!.EndsWith(')') ? null : text[(at + prefix.Length)..^1];
     }
 
     private static ReviewNodeExecution PendingIntake(Guid runId, int iteration, int sequence) => new()

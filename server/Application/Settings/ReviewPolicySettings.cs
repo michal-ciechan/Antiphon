@@ -256,6 +256,12 @@ public sealed class ReviewPolicySettings
     public ReviewFixVerifySettings FixVerify { get; set; } = new();
 
     /// <summary>
+    /// GitHub #190: how a person's reply on Antiphon's own finding thread is classified (fixed, false positive, wrong direction,
+    /// standing instruction, ...). Instance-wide (<c>Review:Policy:ReplyIntent</c>).
+    /// </summary>
+    public ReviewReplyIntentSettings ReplyIntent { get; set; } = new();
+
+    /// <summary>
     /// GitHub #114: run cost, tokens, models and duration on the PR, from the usage stored on the node executions (no model
     /// call). <c>off</c> (the default) posts every body exactly as before and renders the usage slots empty; <c>summary</c>
     /// renders the <c>cost.*</c>, <c>tokens.*</c>, <c>calls</c> and <c>models</c> slots in a Publish summary template;
@@ -511,6 +517,30 @@ public sealed class ReviewFixVerifySettings
     /// independent of <see cref="Enabled"/>.
     /// </summary>
     public bool TrustAuthorFixed { get; set; }
+}
+
+/// <summary>
+/// GitHub #190: <c>Review:Policy:ReplyIntent</c>. A reply the regexes read as an unambiguous "fixed" or "by design" (one short
+/// sentence) keeps that reading with no model call; every other reply is asked, in one batched decision call per thread sync,
+/// what it means, whether it also gives a standing instruction, and where that applies. A refused answer, or a chain that is
+/// down, falls back to the regexes. Each classified reply is stored on its finding event and as a learn signal.
+/// </summary>
+public sealed class ReviewReplyIntentSettings
+{
+    /// <summary>On by default: three regexes stored corrections and standing instructions as plain replies (the bug). False: regexes only.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The cheap decision chain asked.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>A reply is also a standing instruction at or above this p(yes) (0 to 1).</summary>
+    public double StandingThreshold { get; set; } = 0.5;
+
+    /// <summary>
+    /// A completion chain that rewrites the reply as the instruction text; null (the default) takes the reply itself, quoted
+    /// lines left out. A failed rewrite also takes the reply.
+    /// </summary>
+    public string? InstructionChain { get; set; }
 }
 
 /// <summary>
