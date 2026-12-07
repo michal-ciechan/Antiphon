@@ -86,6 +86,26 @@ describe('EvalComparisonTable (GitHub #165)', () => {
     expect(lines).toEqual(['findings 3 · missed 0 · latency 4.0m', 'findings 2 (1–3) · missed 1 · latency 45s'])
   })
 
+  it('shows each variant reviewer calls: turns, tool-loop calls and the uncached / written / read / output split (GitHub #173 follow-up)', () => {
+    const reviewers = (calls: number, turns: number, toolLoop: number, uncached: number, written: number, read: number, out: number, cost: number) => ({
+      calls: stat(calls), turns: stat(turns), toolCalls: stat(0), toolLoopCalls: stat(toolLoop), uncachedInputTokens: stat(uncached),
+      cacheWriteTokens: stat(written), cacheReadTokens: stat(read), outputTokens: stat(out), costUsd: stat(cost),
+    })
+    const ab: ReviewEvalComparisonDto = {
+      ...comparison,
+      columns: [
+        { ...comparison.columns[0], label: 'api single shot', reviewers: reviewers(3, 3, 0, 1200, 40000, 80000, 5000, 0.42) },
+        { ...comparison.columns[1], label: 'api plan', reviewers: reviewers(3, 9, 2, 1500, 52000, 120000, 6100, 0.9) },
+      ],
+    }
+    renderWithProviders(<EvalComparisonTable comparison={ab} />)
+    const lines = screen.getAllByTestId('comparison-reviewers').map((e) => e.textContent)
+    expect(lines).toEqual([
+      'reviewers 3 · turns 3 · tool loop 0 · in 1.2k uncached, 40.0k written, 80.0k read · out 5.0k · 42¢',
+      'reviewers 3 · turns 9 · tool loop 2 · in 1.5k uncached, 52.0k written, 120.0k read · out 6.1k · 90¢',
+    ])
+  })
+
   it('opens a case to each expectation with every run, the finding it matched and its transcript, but no links into an import', async () => {
     renderWithProviders(<EvalComparisonTable comparison={comparison} />)
     expect(screen.queryByTestId('comparison-expectation-row')).not.toBeInTheDocument()

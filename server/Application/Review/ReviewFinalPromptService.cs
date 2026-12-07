@@ -59,7 +59,7 @@ public sealed class ReviewFinalPromptService(
                     group.CheckIds, run.Subject.Repo, run.Subject.PrNumber, iteration?.HeadSha ?? "", ReviewWalk.Output<ReviewerOutput>(node)?.Attempts ?? 1,
                     Tier: group.Tier, Host: run.Subject.Host, PackSpans: packsOutput?.Packs.FirstOrDefault(r => r.Group == group.Key && r.Hash == pack?.Hash)?.Spans,
                     Chain: group.Chain, ModelProfile: group.Profile, ChainFallbackTier: group.ChainFallback, Transport: overrides?.ReviewerTransport,
-                    BriefPatches: packsOutput?.BriefPatches);
+                    BriefPatches: packsOutput?.BriefPatches, PackCoverage: packsOutput?.Coverage, ToolLoop: overrides?.ReviewerToolLoop);
             }
 
             var prompt = await ExecutionPromptAsync(view, run, node, group, identity, ct);

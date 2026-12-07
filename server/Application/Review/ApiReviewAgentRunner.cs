@@ -21,7 +21,11 @@ namespace Antiphon.Server.Application.Review;
 /// checks, and the rest; the <c>anthropic-messages</c> dialect puts a prompt-cache breakpoint after each of the first two, and
 /// the prefix warm-up (GitHub #162, <c>Review:Reviewers:PrefixWarmup</c>) lets the first reviewer of an iteration write the cache
 /// before the others start, so the shared prefix is written once per run.
-/// <para>With <c>Review:Agents:Api:Tools</c> on (off by default), the model may call <c>Read</c> and <c>Grep</c>, which Antiphon
+/// <para>GitHub #173 follow-up: each call is single shot unless its tool loop is on (<see cref="ReviewAgentApiSettings.ToolLoopFor"/>):
+/// with <c>Review:Agents:Api:ToolLoop</c> <c>plan</c> (the default) when the context plan (#172) says the pack is insufficient (a changed
+/// production file or a caller or consumer outside it, or a caller search cut short), with <c>on</c> (or <c>Tools</c>) always; an eval
+/// variant's <c>reviewerToolLoop</c> wins for its runs. The choice and why ride on the result, the reviewer's output and its metadata.</para>
+/// <para>With the tool loop on, the model may call <c>Read</c> and <c>Grep</c>, which Antiphon
 /// runs read-only (<see cref="ReviewApiTools"/>) in a detached checkout of the head cut as the <c>cli</c> reviewers' is, under
 /// the per-call caps (GitHub #164, <c>Review:Reviewers:Limits</c>: turns, input tokens, cost, minutes); a call that reaches a cap
 /// stops cleanly and completes with its partial output and the cap. Each model call keeps its own record (GitHub #171: request,
@@ -96,16 +100,18 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var endpoint = Endpoint(api, model.Value);
         var id = Guid.NewGuid().ToString("N");
         var key = HandlePrefix + id;
-        var run = new Run(id, endpoint.Model);
+        // GitHub #173 follow-up: single shot, or the tool loop when the context plan says the pack is insufficient (ToolLoop plan).
+        var toolLoop = api.ToolLoopFor(request.ToolLoop, request.PackCoverage);
+        var run = new Run(id, endpoint.Model) { ToolLoop = toolLoop };
         _runs[key] = run;
         // GitHub #162: the first reviewer per run iteration, endpoint and model writes the shared prefix; the others follow it.
         var (lead, follow) = _warmups.Join($"{request.RunId:N}/{request.Iteration}/api/{endpoint.Provider}/{endpoint.Dialect}/{endpoint.Model}");
         run.Lead = lead;
-        run.Work = Task.Run(() => ExecuteAsync(request, client, endpoint, api.Tools, api.MaxToolOutputChars, run, follow, _stopping.Token),
+        run.Work = Task.Run(() => ExecuteAsync(request, client, endpoint, toolLoop.On, api.MaxToolOutputChars, run, follow, _stopping.Token),
             CancellationToken.None);
-        _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Dialect} {Model} ({Provider}, tier {Tier}{Fallback}, tools {Tools}) as {Handle} at {HeadSha}",
+        _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Dialect} {Model} ({Provider}, tier {Tier}{Fallback}, {ToolLoop}) as {Handle} at {HeadSha}",
             request.RunId, request.GroupKey, endpoint.Dialect, endpoint.Model, endpoint.Provider, request.Tier,
-            model.FallbackNote is { } note ? $", fell back {note}" : "", api.Tools ? "on" : "off", key, request.HeadSha);
+            model.FallbackNote is { } note ? $", fell back {note}" : "", toolLoop.Describe(), key, request.HeadSha);
         return Task.FromResult(ReviewAgentResult.Pending(key));
     }
 
@@ -207,8 +213,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 return ReviewAgentResult.Pending(handle);
             if (run.Error is { } error)
                 throw new ReviewAgentRunnerException(error);
-            // GitHub #164: a capped call completes with its partial text and the cap.
-            return ReviewAgentResult.Completed(run.Text ?? "", run.Usage) with { Cap = run.Cap };
+            // GitHub #164: a capped call completes with its partial text and the cap. GitHub #173 follow-up: and its tool loop or single shot.
+            return ReviewAgentResult.Completed(run.Text ?? "", run.Usage) with { Cap = run.Cap, ToolLoop = run.ToolLoop };
         }
     }
 
@@ -246,6 +252,10 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             {
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: no checkout to read (no repo path or mirror), so the tool loop is off",
                     request.RunId, request.GroupKey);
+                lock (run)
+                    run.ToolLoop = run.ToolLoop is { } chosen
+                        ? chosen with { On = false, Reason = $"{chosen.Reason}; but there is no checkout to read (no repo path or mirror)" }
+                        : null;
             }
 
             var tools = directory is null ? null : new ReviewApiTools(directory, maxToolChars);
@@ -257,7 +267,10 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             var affinity = ReviewPromptPrefix.AffinityHeader(_reviewers?.Value, request, prompt.Shared);
             var headers = affinity is { } header ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [header.Key] = header.Value } : null;
             var outcome = await LoopAsync(request, client, endpoint, prompt, tools, caps, timeout, target, run, headers, stopping);
-            await WriteOutputAsync(target, endpoint, outcome);
+            ReviewToolLoopChoice? toolLoop;
+            lock (run)
+                toolLoop = run.ToolLoop;
+            await WriteOutputAsync(target, endpoint, outcome, toolLoop);
 
             var totals = outcome.Totals;
             // GitHub #162 follow-up: the first turn against the prompt cache, and how much of the shared prefix it read.
@@ -289,10 +302,10 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             Finish(run, outcome.Text, usage, null);
             _logger.LogInformation("Review run {RunId} reviewer {Group}: {Call} answered in {Turns} turns with {ToolCalls} tool calls ({Input} in: " +
                 "{CacheRead} cache read, {CacheWrite} cache written, {Uncached} uncached; {Output} out, {Thinking} thinking; ${Cost} from {CostSource}; " +
-                "prefix hit {PrefixHit} of {PrefixTokens} tokens on the first turn)",
+                "prefix hit {PrefixHit} of {PrefixTokens} tokens on the first turn; {ToolLoop})",
                 request.RunId, request.GroupKey, call, totals.Turns, totals.ToolCalls, totals.Input, totals.CacheRead, totals.CacheWrite,
                 totals.Input - totals.CacheRead - totals.CacheWrite, totals.Output, totals.Thinking, totals.Cost, totals.CostSource,
-                prefixCache?.PrefixHitTokens, prefixCache?.PrefixTokens);
+                prefixCache?.PrefixHitTokens, prefixCache?.PrefixTokens, toolLoop?.Describe());
         }
         catch (CompletionProviderException ex)
         {
@@ -472,7 +485,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     }
 
     /// <summary>The reviewer's transcript (its tool calls, which the read columns count) and its output, as the cli transport keeps them.</summary>
-    private async Task WriteOutputAsync(ArtifactTarget? target, ReviewApiEndpoint endpoint, LoopOutcome outcome)
+    private async Task WriteOutputAsync(ArtifactTarget? target, ReviewApiEndpoint endpoint, LoopOutcome outcome, ReviewToolLoopChoice? toolLoop)
     {
         if (target is not { } kept)
             return;
@@ -482,6 +495,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 await kept.Store.WriteAsync(kept.Location, kept.Attempt, ReviewArtifactParts.Transcript, outcome.Transcript, CancellationToken.None);
             var totals = outcome.Totals;
             var metadata = $"Provider: {endpoint.Provider}\nTransport: Http\nDialect: {endpoint.Dialect}\nModel: {totals.ResolvedModel ?? endpoint.Model}\n" +
+                (toolLoop is null ? "" : $"Tool loop: {toolLoop.Describe()}\n") +
                 $"Turns: {totals.Turns}\nTool calls: {totals.ToolCalls}\nTokens: {totals.Input} in, {totals.Output} out ({totals.Thinking} thinking)\n" +
                 $"Prompt cache: {totals.CacheRead} read, {totals.CacheWrite} written, {totals.Input - totals.CacheRead - totals.CacheWrite} uncached\n" +
                 $"Cost USD: {totals.Cost} ({totals.CostSource})\nStatus: {outcome.Status}" + (outcome.Cap is { } cap ? $"\nCapped: {cap.Describe()}" : "");
@@ -641,5 +655,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public string? Error { get; set; }
         public DateTimeOffset? FinishedAt { get; set; }
         public ReviewCallCap? Cap { get; set; }
+
+        /// <summary>GitHub #173 follow-up: the call's tool loop or single shot and why.</summary>
+        public ReviewToolLoopChoice? ToolLoop { get; set; }
     }
 }

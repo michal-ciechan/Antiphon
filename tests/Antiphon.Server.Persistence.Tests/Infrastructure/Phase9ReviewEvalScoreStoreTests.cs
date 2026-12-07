@@ -75,6 +75,13 @@ public sealed class Phase9ReviewEvalScoreStoreTests
         var child = Node(run, "review", 4, ReviewNodeKind.Agent, ReviewNodeStatus.Succeeded, "{}");
         child.ItemKey = "security";
         child.Outcome = ReviewNodeExecution.CappedOutcome;
+        // GitHub #173 follow-up: the reviewer execution's split, which the A/B sums apart from the other nodes.
+        child.InputTokens = 720;
+        child.UncachedInputTokens = 20;
+        child.PromptCacheWriteTokens = 300;
+        child.PromptCacheReadTokens = 400;
+        child.OutputTokens = 50;
+        child.CostUsd = 0.12m;
         var pack = Node(run, "packs", 5, ReviewNodeKind.Code, ReviewNodeStatus.Succeeded, "{}");
         var unfinishedPack = Node(run, "packs", 6, ReviewNodeKind.Code, ReviewNodeStatus.Running, "{}");
         var otherDecision = Node(other, "select", 1, ReviewNodeKind.Decision, ReviewNodeStatus.Succeeded, "{}");
@@ -95,7 +102,11 @@ public sealed class Phase9ReviewEvalScoreStoreTests
         (await store.EvidenceAsync(run.Id, ["packs", "verify"], default)).Select(n => n.Id).ShouldBe([pack.Id]);
         (await store.PackTokensAsync(runIds, default)).ShouldBe(new Dictionary<Guid, long> { [run.Id] = 500 });
         var tokens = await store.NodeTokensAsync(runIds, default);
-        tokens[run.Id].ShouldBe(new ReviewEvalNodeTokensRow { RunId = run.Id, CacheRead = 100, CacheWrite = 7, Total = 15 });
+        tokens[run.Id].ShouldBe(new ReviewEvalNodeTokensRow
+        {
+            RunId = run.Id, CacheRead = 500, CacheWrite = 307, Total = 785, ReviewerCalls = 1, ReviewerUncached = 20, ReviewerCacheWrite = 300,
+            ReviewerCacheRead = 400, ReviewerOutput = 50, ReviewerCost = 0.12m,
+        });
         tokens[other.Id].Total.ShouldBe(0);
         tokens.ContainsKey(outsider.Id).ShouldBeFalse();
         (await store.ContextReads.ForRunsAsync(runIds, default)).ShouldBeEmpty();

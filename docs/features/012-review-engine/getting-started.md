@@ -258,7 +258,8 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Transport` (`delegation`) | `cli`, `api` or `delegation`. Any other value stops the server at startup. |
 | `GroupTransports:<group>`, `Repos:<n>:Transport`, `TierTransports:<tier>` | GitHub #173: the transport per reviewer group, repo or tier, over `Transport`. Precedence: the run's own (an eval variant's `reviewerTransport`), group, repo, tier, instance. |
 | `Api:Dialect` (`anthropic-messages`), `Api:BaseUrl`, `Api:Model`, `Api:Models:<tier>`, `Api:ApiKeyConfigKey`, `Api:Provider` (`review-api`), `Api:MaxOutputTokens` (16000), `Api:Effort`, `Api:*PricePerMillionUsd`, `Api:MaxParallel` (4) | GitHub #173: the `api` transport: each reviewer group is a direct model API call (`anthropic-messages` or `openai-chat`, through the LLM proxy) with the same brief and pack. `anthropic-messages` puts `cache_control` breakpoints after the pack's shared section and after the group's checks, and `PrefixWarmup` lets the first group write the cache before the rest start. The key is read per call from a credential profile's `Providers:<Provider>` entry, else `ApiKeyConfigKey`. Usage keeps the split (uncached, cache write, cache read, output, thinking), the cost is the proxy's `x-litellm-response-cost` header, else the price table, and each call has its own record. |
-| `Api:Tools` (false), `Api:MaxToolOutputChars` (20000) | GitHub #173: the Antiphon-run tool loop: the model may call `Read(path, start_line, end_line)` and `Grep(pattern, glob)`, run read-only in a checkout of the head (as `cli` reviewers get it; `..`, absolute paths, `.git` and links refused, output capped), under `Review:Reviewers:Limits`. |
+| `Api:Tools` (false), `Api:MaxToolOutputChars` (20000) | GitHub #173: the Antiphon-run tool loop: the model may call `Read(path, start_line, end_line)` and `Grep(pattern, glob)`, run read-only in a checkout of the head (as `cli` reviewers get it; `..`, absolute paths, `.git` and links refused, output capped), under `Review:Reviewers:Limits`. `Tools: true` runs it on every call (the same as `ToolLoop: on`). |
+| `Api:ToolLoop` (`plan`) | GitHub #173 follow-up: when an `api` reviewer call runs the tool loop. `plan`: single shot, unless the run's context plan (`Review:ContextPlan`, #172) says the pack is insufficient: a changed production file or a caller or consumer of the changed code is summarised, skipped or unreadable, or the caller search was cut short (`MaxRelatedFiles`, or no file listing at the head). With no plan (the plan off, per-check packs) the call is single shot, as before. `on`: every call; `off`: never. An eval variant's `reviewerToolLoop` wins for its runs. The packs node summary says `Pack coverage: sufficient` or `insufficient` with why; each reviewer's output keeps `toolLoop` (`on`, the mode and the reason), its output artifact has a `Tool loop:` line, and the fan-out's group records carry it with the reviewer's turns and tool calls. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
 | `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
@@ -3805,6 +3806,19 @@ Review:
   (`planSkipShare`), the packs' tokens (each reviewer's first request), prompt-cache reads and writes and total tokens. The
   N-way comparison adds them per column with `readsAvoided` (the first column's mean reads minus the column's), beside
   recall, noise and cost.
+- **Pack coverage and the api tool loop (GitHub #173 follow-up).** The packs node checks the plan against what the packs hold:
+  the pack is sufficient when every changed production file and every caller or consumer of the changed code is held in full or as a
+  snippet (and readable at the head), and the caller search saw every related file (`search` on the plan: `searched`, `no-source`,
+  `capped` past `MaxRelatedFiles`, `off`, `unlisted`). Its summary says `Pack coverage: sufficient` or `insufficient` with the files
+  outside (`coverage` on the packs output). With `Review:Agents:Api:ToolLoop` `plan` (the default) an `api` reviewer call runs single
+  shot on a sufficient pack (the cheap first pass) and the capped `Read`/`Grep` tool loop on an insufficient one; with no plan it is
+  single shot. On the golden set, single shot cost about 42% of the CLI reviewers but missed the defects that needed a file outside
+  the pack; the tool loop found them at 89% of the CLI cost.
+- **Repeating the CLI-vs-API A/B.** Three variants that differ only in `reviewerTransport` and `reviewerToolLoop`: `cli`; `api` with
+  `off` (single shot); `api` with `on` (or `plan`, with `contextPlanMode` `rules`). Each case score carries `reviewers`: the reviewer
+  calls, their model turns and tool calls, how many ran the tool loop, and their tokens split into uncached input, cache write, cache
+  read and output, and cost. The N-way comparison has them per column and per cell (`reviewers`, mean and range), beside cost,
+  findings, missed must-finds, noise and latency. Each model call's own record (GitHub #171) keeps the same split per call.
 
 ### Model-call cache for replays and A/B evals (GitHub #118)
 

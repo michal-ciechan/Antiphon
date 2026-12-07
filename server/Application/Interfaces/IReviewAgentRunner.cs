@@ -31,6 +31,9 @@ public interface IReviewAgentRunner
 /// A/B choice), ahead of the group, repo, tier and instance transports; null: no run-level choice.
 /// GitHub #176: <see cref="BriefPatches"/> are the layers' anchored patches of the reviewer brief that applied cleanly at the packs
 /// step, in layer order; null or empty: the built-in brief, byte for byte.
+/// GitHub #173 follow-up: <see cref="PackCoverage"/> is what the context plan (#172) says of the pack (null: no plan ran), and
+/// <see cref="ToolLoop"/> the run's own <c>api</c> tool-loop mode (<c>off</c>, <c>plan</c>, <c>on</c>; an eval variant's), ahead of
+/// <c>Review:Agents:Api:ToolLoop</c>; the <c>api</c> transport turns its tool loop on per call from them, other transports ignore them.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -57,7 +60,36 @@ public sealed record ReviewAgentRequest(
     string? ModelProfile = null,
     string? ChainFallbackTier = null,
     string? Transport = null,
-    IReadOnlyList<ReviewPromptPatch>? BriefPatches = null);
+    IReadOnlyList<ReviewPromptPatch>? BriefPatches = null,
+    ReviewPackCoverage? PackCoverage = null,
+    string? ToolLoop = null);
+
+/// <summary>
+/// GitHub #173 follow-up: whether a reviewer pack holds what the change needs, as the context plan (#172) placed it: the changed
+/// production files and the callers and consumers of the changed code, held in full or as snippets, after a caller search that ran
+/// to the end. <see cref="Outside"/> lists the files the pack does not hold (at most <see cref="MaxOutside"/>), <see cref="Reason"/>
+/// says why in one line. The <c>api</c> transport runs single shot on a sufficient pack and turns its tool loop on otherwise.
+/// </summary>
+public sealed record ReviewPackCoverage(bool Sufficient, string Reason)
+{
+    public const int MaxOutside = 20;
+
+    /// <summary>The changed production files and callers or consumers the pack does not hold; empty when it holds them all.</summary>
+    public IReadOnlyList<string> Outside { get; init; } = [];
+
+    /// <summary>How many files <see cref="Outside"/> would list without its cap.</summary>
+    public int OutsideCount { get; init; }
+}
+
+/// <summary>
+/// GitHub #173 follow-up: whether an <c>api</c> reviewer call ran the Antiphon-run tool loop or single shot, the mode that decided it
+/// (<c>off</c>, <c>plan</c>, <c>on</c>) and where that mode came from, and why, in one line.
+/// </summary>
+public sealed record ReviewToolLoopChoice(string Mode, bool On, string Reason)
+{
+    /// <summary><c>tool loop (plan): the pack lacks 2 callers or consumers ...</c> or <c>single shot (plan): ...</c>.</summary>
+    public string Describe() => $"{(On ? "tool loop" : "single shot")} ({Mode}): {Reason}";
+}
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
 
@@ -115,6 +147,9 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
     /// output (possibly empty), from which the step keeps the valid findings. Null for a reviewer that finished.
     /// </summary>
     public ReviewCallCap? Cap { get; init; }
+
+    /// <summary>GitHub #173 follow-up: an <c>api</c> reviewer's tool loop or single shot and why; null for other transports and cache hits.</summary>
+    public ReviewToolLoopChoice? ToolLoop { get; init; }
 }
 
 /// <summary>

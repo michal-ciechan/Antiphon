@@ -566,7 +566,8 @@ public static class ReviewFinalPrompts
         var transport = request.Chain is not null ? "chain" : agents.TransportFor(request.Transport, request.GroupKey, request.Repo, request.Tier).Transport;
         if (ReviewAgentTransports.IsApi(transport))
         {
-            var prompt = ApiReviewAgentRunner.Prompt(request, agents, agents.Api.Tools);
+            // GitHub #173 follow-up: the tool loop the call runs (the context plan's coverage of the pack may turn it on).
+            var prompt = ApiReviewAgentRunner.Prompt(request, agents, agents.Api.ToolLoopFor(request.ToolLoop, request.PackCoverage).On);
             // GitHub #162 follow-up: the shared prefix rides as the second system block; the user blocks are numbered after it.
             var inSystem = prompt.Segments.Count(s => s.System);
             return (prompt.System, prompt.Segments.Select((s, i) => (s.Text, s.CacheBreakpoint,

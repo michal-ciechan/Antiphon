@@ -60,6 +60,12 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
     /// group's pack carries; null when no plan ran.
     /// </summary>
     public int? ContextPlanTokens { get; init; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: whether the packs hold the changed production files and the callers and consumers of the changed code, as
+    /// the context plan placed them; the <c>api</c> reviewers' tool loop turns on per call from it. Null when no plan ran.
+    /// </summary>
+    public ReviewPackCoverage? Coverage { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -386,6 +392,10 @@ public static class ReviewSelectionSteps
                 + $"({planPack.Shared.Length / 4} tokens shared x {refs.Count} {(refs.Count == 1 ? "group" : "groups")} = "
                 + $"{(long)planPack.Shared.Length / 4 * refs.Count} extra prompt tokens per run"
                 + (held.Plan.Budget is { } sized && sized.Groups != refs.Count ? $"; the plan sized its budget for {sized.Groups} groups" : "") + ")";
+        // GitHub #173 follow-up: whether the packs hold the changed code's callers and consumers (api reviewers run their tool loop if not).
+        var coverage = planPack is null ? null : ReviewContextPlanCoverage.Of(planPack.Plan, planPack.Held);
+        if (coverage is not null)
+            summary += $"\nPack coverage: {(coverage.Sufficient ? "sufficient" : "insufficient")}: {coverage.Reason}";
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
@@ -408,6 +418,7 @@ public static class ReviewSelectionSteps
             BriefPatches = briefPatches,
             PromptConflicts = promptConflicts,
             ContextPlanTokens = planPack is null ? null : planPack.Shared.Length / 4,
+            Coverage = coverage,
         });
     }
 

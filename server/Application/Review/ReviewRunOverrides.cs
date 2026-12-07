@@ -49,6 +49,13 @@ public sealed record ReviewRunOverrides
     public string? ReviewerTransport { get; init; }
 
     /// <summary>
+    /// GitHub #173 follow-up: the <c>api</c> reviewers' tool-loop mode for this run (<c>off</c>: single shot, <c>plan</c>: the tool loop
+    /// when the context plan says the pack is insufficient, <c>on</c>: every call), over <c>Review:Agents:Api:ToolLoop</c>, so an eval can
+    /// repeat the CLI, API single-shot and API tool-loop A/B.
+    /// </summary>
+    public string? ReviewerToolLoop { get; init; }
+
+    /// <summary>
     /// GitHub #174: candidate layer bundles for this run: an org, team or facet layer read from another ref, commit, repo or folder,
     /// so an eval compares a layer change with the current layer before it is merged.
     /// </summary>
@@ -65,7 +72,8 @@ public sealed record ReviewRunOverrides
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 } && LayerSelection is not { IsEmpty: false }
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && Bundles is not { Count: > 0 }
+        && LayerSelection is not { IsEmpty: false }
         && Files is not { Count: > 0 };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);

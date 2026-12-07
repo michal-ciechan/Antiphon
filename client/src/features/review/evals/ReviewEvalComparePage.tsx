@@ -63,7 +63,10 @@ function ContextMeasures({ c }: { c: ReviewEvalComparisonColumnDto }) {
   const tokens = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`)
   const hasReads = (c.reads?.n ?? 0) > 0
   const hasTokens = (c.firstRequestTokens?.n ?? 0) > 0
-  if (!hasReads && !hasTokens) return null
+  // GitHub #173 follow-up: the reviewer calls of the CLI-vs-API A/B: turns, tool-loop calls and the split usage.
+  const r = c.reviewers
+  const hasReviewers = (r?.calls.n ?? 0) > 0
+  if (!hasReads && !hasTokens && !hasReviewers) return null
   return (
     <Stack gap={0} mt={4} data-testid="comparison-context">
       {hasReads && c.reads && c.heldReads && c.missedReads && (
@@ -80,6 +83,13 @@ function ContextMeasures({ c }: { c: ReviewEvalComparisonColumnDto }) {
       {hasTokens && c.firstRequestTokens && c.cacheReadTokens && c.cacheWriteTokens && (
         <Text size="xs" ff="monospace" c="dimmed">
           packs {fmtStat(c.firstRequestTokens, tokens)} · cache {fmtStat(c.cacheReadTokens, tokens)} read, {fmtStat(c.cacheWriteTokens, tokens)} written
+        </Text>
+      )}
+      {hasReviewers && r && (
+        <Text size="xs" ff="monospace" c="dimmed" data-testid="comparison-reviewers">
+          reviewers {fmtStat(r.calls, num)} · turns {fmtStat(r.turns, num)} · tool loop {fmtStat(r.toolLoopCalls, num)} · in{' '}
+          {fmtStat(r.uncachedInputTokens, tokens)} uncached, {fmtStat(r.cacheWriteTokens, tokens)} written, {fmtStat(r.cacheReadTokens, tokens)} read · out{' '}
+          {fmtStat(r.outputTokens, tokens)} · {fmtStat(r.costUsd, fmtCost)}
         </Text>
       )}
     </Stack>

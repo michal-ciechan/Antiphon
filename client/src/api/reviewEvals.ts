@@ -334,6 +334,34 @@ export interface ReviewEvalVariantDto {
   modelCache?: string | null
   /** GitHub #173: the reviewer transport of every group of the case runs (cli, api or delegation), for a CLI-vs-API A/B */
   reviewerTransport?: string | null
+  /** GitHub #173 follow-up: the api reviewers' tool loop for the case runs (off: single shot, plan: when the context plan says the pack is insufficient, on) */
+  reviewerToolLoop?: string | null
+}
+
+/** GitHub #173 follow-up: one run's reviewer calls for the CLI-vs-API A/B (tokens split; turns and tool-loop calls from the fan-out). */
+export interface ReviewEvalReviewerUsageDto {
+  calls: number
+  turns: number
+  toolCalls: number
+  toolLoopCalls: number
+  uncachedInputTokens: number
+  cacheWriteTokens: number
+  cacheReadTokens: number
+  outputTokens: number
+  costUsd: number
+}
+
+/** GitHub #173 follow-up: the reviewer calls over repeats, each measure as mean and range. */
+export interface ReviewEvalReviewerStatsDto {
+  calls: ReviewEvalStatDto
+  turns: ReviewEvalStatDto
+  toolCalls: ReviewEvalStatDto
+  toolLoopCalls: ReviewEvalStatDto
+  uncachedInputTokens: ReviewEvalStatDto
+  cacheWriteTokens: ReviewEvalStatDto
+  cacheReadTokens: ReviewEvalStatDto
+  outputTokens: ReviewEvalStatDto
+  costUsd: ReviewEvalStatDto
 }
 
 /** A measure over repeats: mean and range, and how many values went in (0: none). */
@@ -359,6 +387,8 @@ export interface ReviewEvalComparisonRunDto {
   findings?: number
   missedMustFinds?: number
   latencySeconds?: number | null
+  /** GitHub #173 follow-up: the run's reviewer calls */
+  reviewers?: ReviewEvalReviewerUsageDto | null
 }
 
 export interface ReviewEvalComparisonHitDto {
@@ -389,6 +419,8 @@ export interface ReviewEvalComparisonCellDto {
   findings?: ReviewEvalStatDto
   missedMustFinds?: ReviewEvalStatDto
   latencySeconds?: ReviewEvalStatDto
+  /** GitHub #173 follow-up: the reviewer calls over the repeats of the case */
+  reviewers?: ReviewEvalReviewerStatsDto | null
 }
 
 export interface ReviewEvalComparisonCaseDto {
@@ -427,6 +459,8 @@ export interface ReviewEvalComparisonColumnDto {
   findings?: ReviewEvalStatDto
   missedMustFinds?: ReviewEvalStatDto
   latencySeconds?: ReviewEvalStatDto
+  /** GitHub #173 follow-up: the reviewer calls per repeat: turns, tool-loop calls, the uncached / cache write / cache read / output split and cost */
+  reviewers?: ReviewEvalReviewerStatsDto | null
 }
 
 /** N evals of one suite, variants by case. */

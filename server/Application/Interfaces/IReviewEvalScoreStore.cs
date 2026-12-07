@@ -53,13 +53,22 @@ public sealed record ReviewEvalPackTokensRow
     public long Tokens { get; init; }
 }
 
-/// <summary>A run's prompt-cache reads and writes and its nodes' tokens.</summary>
+/// <summary>
+/// A run's prompt-cache reads and writes and its nodes' tokens. GitHub #173 follow-up: and its reviewer executions (agent nodes with an
+/// item key) alone: how many, their tokens split into uncached input, cache write, cache read and output, and their cost.
+/// </summary>
 public sealed record ReviewEvalNodeTokensRow
 {
     public Guid RunId { get; init; }
     public long CacheRead { get; init; }
     public long CacheWrite { get; init; }
     public long Total { get; init; }
+    public int ReviewerCalls { get; init; }
+    public long ReviewerUncached { get; init; }
+    public long ReviewerCacheWrite { get; init; }
+    public long ReviewerCacheRead { get; init; }
+    public long ReviewerOutput { get; init; }
+    public decimal ReviewerCost { get; init; }
 }
 
 /// <summary>

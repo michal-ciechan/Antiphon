@@ -209,6 +209,12 @@ public sealed record ReviewEvalCaseScore(
     /// <summary>GitHub #172: what the run's reviewers read and what its packs cost; null when not computed (an imported run).</summary>
     public ReviewEvalContextUse? Context { get; init; }
 
+    /// <summary>
+    /// GitHub #173 follow-up: the run's reviewer calls for the CLI-vs-API A/B: calls, turns, tool calls, how many ran the api tool loop,
+    /// and their tokens split into uncached input, cache write, cache read and output, and cost; null when not computed (an imported run).
+    /// </summary>
+    public ReviewEvalReviewerUsage? Reviewers { get; init; }
+
     /// <summary>GitHub #173: the findings the run raised (posted or not), for the A/B comparison.</summary>
     public int Findings { get; init; }
 
@@ -272,6 +278,33 @@ public sealed record ReviewEvalContextUse(int Reads, int HeldReads, int MissedRe
             {
                 ReadsRecorded = list.Any(u => u.ReadsRecorded),
             };
+    }
+}
+
+/// <summary>
+/// GitHub #173 follow-up: one run's (or a sum of runs') reviewer calls, so the CLI-vs-API A/B (CLI, API single shot, API with the tool
+/// loop) repeats in an eval: the reviewer executions, their tokens split into uncached input, cache write, cache read and output (the
+/// node columns, summed over every attempt and iteration), and cost; the turns and tool calls and the calls that ran the <c>api</c> tool
+/// loop come from the latest fan-out's group records.
+/// </summary>
+public sealed record ReviewEvalReviewerUsage(int Calls, int Turns, int ToolCalls, int ToolLoopCalls, long UncachedInputTokens, long CacheWriteTokens,
+    long CacheReadTokens, long OutputTokens, decimal CostUsd)
+{
+    /// <summary>The run's reviewer usage from its node token sums and its latest fan-out's group records (null when none).</summary>
+    public static ReviewEvalReviewerUsage From(Interfaces.ReviewEvalNodeTokensRow? tokens, IReadOnlyList<Execution.ReviewGroupRecord>? groups) =>
+        new(tokens?.ReviewerCalls ?? 0, groups?.Sum(g => g.Activity?.Turns ?? 0) ?? 0, groups?.Sum(g => g.Activity?.ToolCalls ?? 0) ?? 0,
+            groups?.Count(g => g.ToolLoop is { On: true }) ?? 0, tokens?.ReviewerUncached ?? 0, tokens?.ReviewerCacheWrite ?? 0,
+            tokens?.ReviewerCacheRead ?? 0, tokens?.ReviewerOutput ?? 0, tokens?.ReviewerCost ?? 0m);
+
+    /// <summary>The sum over several runs; null when none has a value.</summary>
+    public static ReviewEvalReviewerUsage? Sum(IEnumerable<ReviewEvalReviewerUsage?> uses)
+    {
+        var list = uses.OfType<ReviewEvalReviewerUsage>().ToList();
+        return list.Count == 0
+            ? null
+            : new ReviewEvalReviewerUsage(list.Sum(u => u.Calls), list.Sum(u => u.Turns), list.Sum(u => u.ToolCalls), list.Sum(u => u.ToolLoopCalls),
+                list.Sum(u => u.UncachedInputTokens), list.Sum(u => u.CacheWriteTokens), list.Sum(u => u.CacheReadTokens), list.Sum(u => u.OutputTokens),
+                list.Sum(u => u.CostUsd));
     }
 }
 

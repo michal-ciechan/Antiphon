@@ -3526,15 +3526,17 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
         "ReviewDiffWindowTests",
         "ReviewFileConventionsTests",
+        "ApiReviewAgentRunnerTests",
         "ReviewCrossCheckDedupeTests"
       ],
       "owedClasses": [
+        "ApiReviewAgentRunnerTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDiffWindowTests",
         "ReviewFileConventionsTests"
@@ -28239,6 +28241,7 @@
     {
       "path": "server/Application/Interfaces/IReviewEvalScoreStore.cs",
       "classes": [
+        "ApiReviewAgentRunnerTests",
         "Phase9ReviewEvalScoreStoreTests",
         "ReviewEvalServiceUnitTests"
       ]
@@ -29463,6 +29466,7 @@
     {
       "path": "server/Application/Review/ReviewContextPlan.cs",
       "classes": [
+        "ApiReviewAgentRunnerTests",
         "ReviewContextPlanTests"
       ]
     },

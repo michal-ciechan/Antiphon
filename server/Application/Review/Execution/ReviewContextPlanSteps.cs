@@ -52,7 +52,8 @@ public static class ReviewContextPlanSteps
             ? await walk.Store.ContextReads
                 .MissedAsync(walk.Run.Subject.Repo, walk.Run.Id, walk.Iteration.Iteration, settings.HistoryMaxFiles, ct)
             : [];
-        var candidates = await GatherAsync(walk, scope, sections, classifier, checks, settings, history, ct);
+        ReviewContextPlanSearch? search = null;
+        var candidates = await GatherAsync(walk, scope, sections, classifier, checks, settings, history, ct, s => search = s);
         var budget = await BudgetAsync(walk, checks, settings, ct);
 
         var entries = ReviewContextPlanner.Rules(candidates, classifier, settings);
@@ -75,6 +76,7 @@ public static class ReviewContextPlanSteps
             HistoryCandidates = candidates.Count(c => c.HistoryRuns > 0),
             OverBudget = over,
             Budget = budget,
+            Search = search,
         };
         return NodeResult.Ok(null, output.Describe(), output, usage);
     }
@@ -132,7 +134,8 @@ public static class ReviewContextPlanSteps
     /// <summary>The candidates: changed files, then tests, callers and consumers, declared files and earlier runs' reads.</summary>
     internal static async Task<List<ReviewContextPlanCandidate>> GatherAsync(ReviewWalk walk, DeltaScope scope,
         IReadOnlyDictionary<string, string> sections, ReviewFileClassifier classifier, IReadOnlyList<ReviewCheck> checks,
-        ReviewContextPlanSettings settings, IReadOnlyList<ReviewContextReadHistory> history, CancellationToken ct)
+        ReviewContextPlanSettings settings, IReadOnlyList<ReviewContextReadHistory> history, CancellationToken ct,
+        Action<ReviewContextPlanSearch>? search = null)
     {
         var head = walk.WholeRange.HeadSha;
         var candidates = new List<ReviewContextPlanCandidate>();
@@ -193,10 +196,19 @@ public static class ReviewContextPlanSteps
         var seeds = scope.Files.Where(f => f.Status != CodeHostFileStatus.Deleted && ReviewRelatedFiles.IsSource(f.Path)
                 && classifier.Classify(f.Path) == ReviewFileClass.Production)
             .OrderByDescending(f => (long)f.Additions + f.Deletions).ThenBy(f => f.Path, StringComparer.Ordinal).Select(f => f.Path).ToList();
+        // GitHub #173 follow-up: whether the search saw every caller and consumer, so the api reviewers know whether to trust the pack.
+        search?.Invoke(seeds.Count == 0 ? new(ReviewContextPlanSearch.NoSource, "no changed production source file to look for callers of")
+            : settings.MaxRelatedFiles <= 0 ? new(ReviewContextPlanSearch.Off, "not searched (Review:ContextPlan:MaxRelatedFiles 0)")
+            : headPaths is null ? new(ReviewContextPlanSearch.Unlisted, "not searched (the code host listed no files at the head)")
+            : new(ReviewContextPlanSearch.Searched, "searched"));
         if (settings.MaxRelatedFiles > 0 && headPaths is not null && seeds.Count > 0)
         {
             var stems = seeds.Select(Path.GetFileNameWithoutExtension).OfType<string>().Where(s => s.Length >= 3).ToList();
             var related = await ReviewRelatedFiles.DiscoverAsync(walk, seeds, headPaths, changed, ct);
+            var unseen = related.Count(p => !byPath.ContainsKey(p));
+            if (unseen > settings.MaxRelatedFiles)
+                search?.Invoke(new(ReviewContextPlanSearch.Capped,
+                    $"{unseen} related files found, only the first {settings.MaxRelatedFiles} considered (Review:ContextPlan:MaxRelatedFiles)"));
             foreach (var path in related.Where(p => !byPath.ContainsKey(p)).Take(settings.MaxRelatedFiles))
             {
                 if (await walk.ContextDocumentAsync(path, ct) is not { } document)

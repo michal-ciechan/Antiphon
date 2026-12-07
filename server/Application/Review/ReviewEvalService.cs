@@ -236,6 +236,10 @@ public sealed class ReviewEvalService(
             if (known == ReviewAgentTransports.Api && agents.Api.Problems($"{ReviewAgentSettings.SectionName}:Api") is { Count: > 0 } apiProblems)
                 throw new ValidationException("reviewerTransport", $"The api reviewer transport cannot call: {string.Join(" ", apiProblems)}");
         }
+        // GitHub #173 follow-up: the api reviewers' tool-loop arm of the A/B is a known mode.
+        if (overrides.ReviewerToolLoop is { } toolLoop && ReviewApiToolLoops.Normalize(toolLoop) is null)
+            throw new ValidationException("reviewerToolLoop",
+                $"Reviewer tool loop '{toolLoop}' is not {ReviewApiToolLoops.Off}, {ReviewApiToolLoops.Plan} or {ReviewApiToolLoops.On}.");
         if (overrides.DecisionChain is { } decision && decisionSettings?.Value.Chains is { } decisions
             && !(decisions.TryGetValue(decision, out var entries) && entries.Count > 0))
             throw new ValidationException("decisionChain", $"Decision chain '{decision}' is not configured (Review:Decisions:Chains).");
@@ -814,7 +818,8 @@ public sealed class ReviewEvalService(
                 .Select(n => $"{n.Node.ItemKey ?? n.Node.NodeId}: {n.Description}").ToList());
 
         // GitHub #172: each run's reviewer reads, plan quality and pack and cache tokens.
-        var context = await ContextUseAsync(runIds, ct);
+        var nodeTokens = await scoring.NodeTokensAsync(runIds, ct);
+        var context = await ContextUseAsync(runIds, nodeTokens, ct);
 
         // GitHub #152 follow-up: each run's priced calls by cost source and the table that priced them.
         var pricing = (await scoring.PricingAsync(runIds, ct))
@@ -852,6 +857,8 @@ public sealed class ReviewEvalService(
                 Groups = fanOuts.GetValueOrDefault(runId),
                 Capped = capped.GetValueOrDefault(runId),
                 Context = state is null ? null : context.GetValueOrDefault(runId),
+                // GitHub #173 follow-up: the reviewer calls' split usage, turns and tool-loop calls, so the CLI-vs-API A/B repeats here.
+                Reviewers = state is null ? null : ReviewEvalReviewerUsage.From(nodeTokens.GetValueOrDefault(runId), fanOuts.GetValueOrDefault(runId)),
                 LatencySeconds = latency.GetValueOrDefault(runId),
                 PathPolicies = pathPolicies.Count == 0 ? null : pathPolicies,
                 Pricing = pricing.GetValueOrDefault(runId),
@@ -885,11 +892,11 @@ public sealed class ReviewEvalService(
     /// held the file, the files opened that the context plan had marked skip, the packs' tokens (each reviewer's first request), and
     /// the prompt cache's reads and writes and every node's tokens.
     /// </summary>
-    private async Task<Dictionary<Guid, ReviewEvalContextUse>> ContextUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    private async Task<Dictionary<Guid, ReviewEvalContextUse>> ContextUseAsync(IReadOnlyCollection<Guid> runIds,
+        Dictionary<Guid, ReviewEvalNodeTokensRow> nodes, CancellationToken ct)
     {
         var reads = (await scoring.ContextReads.ForRunsAsync(runIds, ct)).ToLookup(r => r.RunId);
         var packs = await scoring.PackTokensAsync(runIds, ct);
-        var nodes = await scoring.NodeTokensAsync(runIds, ct);
         return runIds.Distinct().ToDictionary(id => id, id => nodes.TryGetValue(id, out var n)
             ? ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), n.CacheRead, n.CacheWrite, n.Total)
             : ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), 0, 0, 0));

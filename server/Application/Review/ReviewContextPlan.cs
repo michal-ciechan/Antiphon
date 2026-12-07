@@ -115,6 +115,12 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
     /// </summary>
     public ReviewContextPlanBudget? Budget { get; init; }
 
+    /// <summary>
+    /// GitHub #173 follow-up: how the search for the callers and consumers of the changed code ended (whether the plan saw them all);
+    /// null in outputs stored before it.
+    /// </summary>
+    public ReviewContextPlanSearch? Search { get; init; }
+
     public int Count(ReviewContextPlanDecision decision) => PlanLedger.Count(e => e.Decision == decision);
 
     /// <summary>
@@ -133,6 +139,8 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
             text.Append("\n").Append(OverBudget).Append(" over the shared budget, summarised");
         if (HistoryCandidates > 0)
             text.Append("\n").Append(HistoryCandidates).Append(" candidates from files reviewers opened in earlier runs");
+        if (Search is { Complete: false } search)
+            text.Append("\nCallers and consumers: ").Append(search.Note);
         if (Chain is not null)
             text.Append("\nModel (chain ").Append(Chain).Append("): ").Append(ModelNote ?? $"adjusted {ModelAdjusted} files");
         foreach (var entry in PlanLedger.Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet).Take(12))
@@ -143,6 +151,64 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
     internal static string Tokens(long tokens) => tokens >= 1_000
         ? (tokens / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "k"
         : tokens.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// GitHub #173 follow-up: how the context plan's search for callers and consumers of the changed code ended. <see cref="Status"/> is
+/// <c>searched</c> (every related file found was considered), <c>no-source</c> (no changed production source file, so nothing to look
+/// for), <c>capped</c> (more related files than <c>Review:ContextPlan:MaxRelatedFiles</c>; the rest were not looked at), <c>off</c>
+/// (<c>MaxRelatedFiles</c> 0) or <c>unlisted</c> (the code host listed no files at the head). Only the first two saw every caller.
+/// </summary>
+public sealed record ReviewContextPlanSearch(string Status, string Note)
+{
+    public const string Searched = "searched";
+    public const string NoSource = "no-source";
+    public const string Capped = "capped";
+    public const string Off = "off";
+    public const string Unlisted = "unlisted";
+
+    /// <summary>Whether the plan saw every caller and consumer it could find.</summary>
+    [JsonIgnore]
+    public bool Complete => Status is Searched or NoSource;
+}
+
+/// <summary>
+/// GitHub #173 follow-up: whether the packs hold what the change needs, from the context plan (#172): every changed production file
+/// and every caller or consumer of the changed code held in full or as a snippet (and readable at the head), after a caller search
+/// that saw them all. The <c>api</c> reviewer transport runs single shot on a sufficient pack and its tool loop otherwise
+/// (<c>Review:Agents:Api:ToolLoop</c> <c>plan</c>).
+/// </summary>
+public static class ReviewContextPlanCoverage
+{
+    /// <summary>The coverage of the packs built from <paramref name="plan"/>, where <paramref name="held"/> are the paths the packs hold.</summary>
+    public static ReviewPackCoverage Of(ReviewContextPlanOutput plan, IReadOnlySet<string> held)
+    {
+        bool Held(ReviewContextPlanEntry e) => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet && held.Contains(e.Path);
+        var changed = plan.PlanLedger.Where(e => e.Role == ReviewContextPlanRoles.Changed && e.Class == ReviewFileClass.Production
+            && e.By != ReviewContextPlanner.RuleDeleted).ToList();
+        var consumers = plan.PlanLedger.Where(e => e.Role == ReviewContextPlanRoles.Consumer).ToList();
+        var changedOut = changed.Where(e => !Held(e)).ToList();
+        var consumersOut = consumers.Where(e => !Held(e)).ToList();
+        var outside = changedOut.Concat(consumersOut).Select(e => e.Path).Distinct(StringComparer.Ordinal).ToList();
+        string Names(IReadOnlyList<ReviewContextPlanEntry> entries) => string.Join(", ", entries.Take(3)
+                .Select(e => $"{e.Path} {(e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet ? "unreadable" : e.DecisionName)}"))
+            + (entries.Count > 3 ? $", +{entries.Count - 3} more" : "");
+        var parts = new List<string>();
+        if (consumersOut.Count > 0)
+            parts.Add($"{consumersOut.Count} of {consumers.Count} callers or consumers outside the pack ({Names(consumersOut)})");
+        if (changedOut.Count > 0)
+            parts.Add($"{changedOut.Count} of {changed.Count} changed production files outside the pack ({Names(changedOut)})");
+        if (plan.Search is { Complete: false } search)
+            parts.Add($"the caller search was cut short: {search.Note}");
+        if (parts.Count > 0)
+            return new ReviewPackCoverage(false, string.Join("; ", parts))
+            {
+                Outside = outside.Take(ReviewPackCoverage.MaxOutside).ToList(),
+                OutsideCount = outside.Count,
+            };
+        return new ReviewPackCoverage(true, $"the pack holds the {changed.Count} changed production {(changed.Count == 1 ? "file" : "files")} "
+            + $"and the {consumers.Count} {(consumers.Count == 1 ? "caller or consumer" : "callers or consumers")} the plan found");
+    }
 }
 
 /// <summary>

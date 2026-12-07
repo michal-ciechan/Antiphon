@@ -92,6 +92,13 @@ public sealed class ReviewEvalScoreStore(AppDbContext db) : IReviewEvalScoreStor
                 CacheRead = g.Sum(n => n.PromptCacheReadTokens ?? 0),
                 CacheWrite = g.Sum(n => n.PromptCacheWriteTokens ?? 0),
                 Total = g.Sum(n => n.InputTokens + n.OutputTokens),
+                // GitHub #173 follow-up: the reviewer executions alone, for the CLI-vs-API A/B.
+                ReviewerCalls = g.Count(n => n.Kind == ReviewNodeKind.Agent && n.ItemKey != null),
+                ReviewerUncached = g.Sum(n => n.Kind == ReviewNodeKind.Agent && n.ItemKey != null ? n.UncachedInputTokens ?? 0 : 0),
+                ReviewerCacheWrite = g.Sum(n => n.Kind == ReviewNodeKind.Agent && n.ItemKey != null ? n.PromptCacheWriteTokens ?? 0 : 0),
+                ReviewerCacheRead = g.Sum(n => n.Kind == ReviewNodeKind.Agent && n.ItemKey != null ? n.PromptCacheReadTokens ?? 0 : 0),
+                ReviewerOutput = g.Sum(n => n.Kind == ReviewNodeKind.Agent && n.ItemKey != null ? n.OutputTokens : 0),
+                ReviewerCost = g.Sum(n => n.Kind == ReviewNodeKind.Agent && n.ItemKey != null ? n.CostUsd : 0m),
             })
             .ToDictionaryAsync(g => g.RunId, ct);
 

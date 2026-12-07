@@ -51,6 +51,12 @@ public sealed record ReviewerOutput(
     /// prefix it read (the latest attempt that reported it); null when its transport does not report it and in older outputs.
     /// </summary>
     public ReviewPrefixCacheUse? PrefixCache { get; init; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: an <c>api</c> reviewer's tool loop or single shot and why (the context plan's coverage of the pack, the
+    /// mode); null for other transports, cache hits and older outputs.
+    /// </summary>
+    public ReviewToolLoopChoice? ToolLoop { get; init; }
 }
 
 /// <summary>
@@ -84,6 +90,15 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 
     /// <summary>GitHub #164: the cap that stopped the group's reviewer, with its totals (<see cref="ReviewCallCap.Describe"/>); else null.</summary>
     public string? Capped { get; init; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: the reviewer's turns and tool calls (its output's <see cref="ReviewerOutput.Activity"/>) and an <c>api</c>
+    /// reviewer's tool loop or single shot, so an eval's A/B reads them from the fan-out; null when not recorded.
+    /// </summary>
+    public ReviewerActivity? Activity { get; init; }
+
+    /// <inheritdoc cref="ReviewerOutput.ToolLoop"/>
+    public ReviewToolLoopChoice? ToolLoop { get; init; }
 }
 
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
@@ -277,6 +292,9 @@ public static class ReviewReviewSteps
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
         // GitHub #173: an eval variant's reviewer transport (cli or api) for this run's groups.
         var runTransport = walk.Overrides?.ReviewerTransport;
+        // GitHub #173 follow-up: the context plan's coverage of the packs and the run's own tool-loop mode, for the api reviewers.
+        var coverage = packsOutput?.Coverage;
+        var runToolLoop = walk.Overrides?.ReviewerToolLoop;
         foreach (var group in groups)
         {
             var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
@@ -308,6 +326,7 @@ public static class ReviewReviewSteps
             var activity = previous?.Activity;
             // GitHub #162 follow-up: the first turn against the prompt cache and the prefix hit, from the latest attempt that reported it.
             var prefixCache = previous?.PrefixCache;
+            var toolLoop = previous?.ToolLoop;
             try
             {
                 while (true)
@@ -317,7 +336,7 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches),
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop),
                         resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
@@ -334,6 +353,7 @@ public static class ReviewReviewSteps
                     Usage(child, result.Usage);
                     activity = ReviewerActivity.Add(activity, result.Usage);
                     prefixCache = result.Usage?.PrefixCache ?? prefixCache;
+                    toolLoop = result.ToolLoop ?? toolLoop;
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
@@ -344,7 +364,7 @@ public static class ReviewReviewSteps
                         child.Summary = retrySummary;
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt)
                         {
-                            Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache,
+                            Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
                         });
                         break;
                     }
@@ -360,6 +380,7 @@ public static class ReviewReviewSteps
                             DecisionAnswers = answers,
                             Activity = activity,
                             PrefixCache = prefixCache,
+                            ToolLoop = toolLoop,
                         });
                         break;
                     }
@@ -387,6 +408,7 @@ public static class ReviewReviewSteps
                                 Cap = cap,
                                 Activity = activity,
                                 PrefixCache = prefixCache,
+                                ToolLoop = toolLoop,
                             });
                         break;
                     }
@@ -425,6 +447,7 @@ public static class ReviewReviewSteps
                             DecisionAnswers = answers,
                             Activity = activity,
                             PrefixCache = prefixCache,
+                            ToolLoop = toolLoop,
                         });
                     break;
                 }
@@ -479,6 +502,8 @@ public static class ReviewReviewSteps
         {
             ChainFallback = model.ChainFallback,
             Capped = child.Outcome == ReviewNodeExecution.CappedOutcome ? output?.Cap?.Describe() ?? "capped" : null,
+            Activity = output?.Activity,
+            ToolLoop = output?.ToolLoop,
         };
     }
 

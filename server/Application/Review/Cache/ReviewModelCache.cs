@@ -94,11 +94,13 @@ public sealed class ReviewModelCache(
         if (transport == ReviewAgentTransports.Api)
         {
             // GitHub #173: an api reviewer is keyed on its endpoint, model and tool loop, never shared with a CLI or delegated answer.
+            // GitHub #173 follow-up: the tool loop this call runs (the context plan may turn it on), so a single shot keeps its old key.
             var api = options.Api;
-            agent = new ReviewerAgent(null, api.Tools && CliReviewAgentRunner.RepoPath(request, options) is not null)
+            var tools = api.ToolLoopFor(request.ToolLoop, request.PackCoverage).On;
+            agent = new ReviewerAgent(null, tools && CliReviewAgentRunner.RepoPath(request, options) is not null)
             {
                 Api = new ReviewerApiAgent(api.Dialect, api.Provider, api.ModelFor(request.Tier, options.TierLadder(request.Tier)).Value, api.Effort,
-                    api.MaxOutputTokens, api.Tools),
+                    api.MaxOutputTokens, tools),
             };
         }
         else if (transport == ReviewAgentTransports.Cli)
