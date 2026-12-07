@@ -958,6 +958,7 @@ internal static class AntiphonComposition
         // so calling it on every create and every launch costs a comparison when nothing has changed.
         builder.Services.AddSingleton<AgentWorkspaceProvisioner>();
         builder.Services.AddScoped<AgentDraftService>();
+        builder.Services.AddScoped<ICardReviewStore, CardReviewStore>();
         builder.Services.AddScoped<CardReviewService>();
         builder.Services.AddSingleton<MentionScanner>();
         builder.Services.AddScoped<AgentChannelService>();

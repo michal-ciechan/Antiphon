@@ -396,6 +396,7 @@ public class CardReviewServiceIntegrationTests
         services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
         services.AddScoped<AgentChannelService>();
+        services.AddScoped<ICardReviewStore, CardReviewStore>();
         services.AddScoped<CardReviewService>();
         services.AddSingleton(TimeProvider.System);
         services.AddLogging();
