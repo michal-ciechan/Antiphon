@@ -410,7 +410,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
 
         // Reaching Review finishes the card's queue entry — leaving it enqueued makes the next
         // agent start re-spawn a session onto it (CARD-0001 respawn loop).
-        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(db, card, utcNow, ct);
+        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(new CardLifecycleTransitionsStore(db), card, utcNow, ct);
         return (new CardChangedNotification(card.BoardId, card.Id), queueRemoval);
     }
 

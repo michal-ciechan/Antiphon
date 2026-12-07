@@ -1394,9 +1394,9 @@ public class AgentControlServiceIntegrationTests
             await db.SaveChangesAsync();
 
             var firstRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(
-                db, firstFinished, now, CancellationToken.None);
+                new CardLifecycleTransitionsStore(db), firstFinished, now, CancellationToken.None);
             var secondRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(
-                db, secondFinished, now, CancellationToken.None);
+                new CardLifecycleTransitionsStore(db), secondFinished, now, CancellationToken.None);
             await db.SaveChangesAsync();
 
             firstRemoval.ShouldNotBeNull();

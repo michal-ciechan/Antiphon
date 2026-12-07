@@ -904,6 +904,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardTaskSettlement>();
         builder.Services.AddScoped<CardService>();
         builder.Services.AddScoped<ICardStore, CardStore>();
+        builder.Services.AddScoped<ICardLifecycleTransitionsStore, CardLifecycleTransitionsStore>();
         builder.Services.AddScoped<ISessionContextUsageStore, SessionContextUsageStore>();
         builder.Services.AddScoped<ICardContextUsageReader, CardContextUsageReader>();
         builder.Services.AddScoped<IScheduledCardActions>(sp => sp.GetRequiredService<CardService>());
