@@ -401,6 +401,91 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
+    public void C2301_Round3_Publication_after_final_directory_visit_refuses_the_export()
+    {
+        using var world = new World(useFakeGit: true);
+        var (run, timing) = world.PassingReaderRun("final-directory-visit");
+        var verdicts = Directory.CreateDirectory(Path.Combine(run, VerdictPath)).FullName;
+        World.PrepareSeal(run, timing);
+        var impact = world.Impacted();
+        var visits = 0;
+        string? failure = null;
+        StoppedSeedFiles.ReadBarrier = path =>
+        {
+            if (path == verdicts && ++visits == 2)
+                failure = World.ReaderTrx(verdicts, FirstAttempt.AddMinutes(5), "Failed");
+        };
+        PlanResult result;
+        try { result = world.Plan(run, world.A, world.B, impact); }
+        finally { StoppedSeedFiles.ReadBarrier = null; }
+
+        File.Exists(failure).ShouldBeTrue("the closed TRX was published after the final directory visit");
+        result.Code.ShouldBe(1, "the changed inventory must refuse export before any seed or selection is published");
+        result.Err.ShouldContain("seed-evidence-inventory-changed");
+        File.Exists(result.SeedPath).ShouldBeFalse();
+        File.Exists(Path.Combine(result.Directory, QualificationRestart.SelectionFile)).ShouldBeFalse();
+
+        var retry = world.Plan(run, world.A, world.B, impact);
+        AssertReaderScheduled(retry);
+        AssertReaderScheduled(world.Plan(retry.SeedPath, world.A, world.B, impact, fromSeed: true));
+    }
+
+    [Test]
+    public void C2301_Round3_Publication_after_seed_creation_vetoes_replay()
+    {
+        using var world = new World(useFakeGit: true);
+        var (run, timing) = world.PassingReaderRun("stale-pass-seed");
+        World.PrepareSeal(run, timing);
+        var impact = world.Impacted();
+        var direct = world.Plan(run, world.A, world.B, impact);
+        AssertReaderSkipped(direct, world.A, world.B);
+
+        World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Failed");
+
+        AssertReaderReruns(world.Plan(direct.SeedPath, world.A, world.B, impact, fromSeed: true), "unrun", ReaderUnrun);
+    }
+
+    [Test]
+    [Arguments("run-lock-held")]
+    [Arguments("run-process-live")]
+    [Arguments("evidence-recent")]
+    [Arguments("run-state-not-terminal")]
+    public void C2301_Round3_Unproven_quiescence_withholds_all_fresh_credit(string reason)
+    {
+        using var world = new World(useFakeGit: true);
+        var (run, timing) = world.PassingReaderRun(reason);
+        var (taskRoot, stateRoot) = World.PrepareSeal(run, timing,
+            terminal: reason != "run-state-not-terminal", liveChild: reason == "run-process-live");
+        using var held = reason == "run-lock-held"
+            ? new FileStream(Path.Combine(stateRoot, "run.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)
+            : null;
+        if (reason == "evidence-recent")
+            File.SetLastWriteTimeUtc(Path.Combine(timing, "groups-executed.json"), DateTime.UtcNow);
+
+        var impact = world.Impacted();
+        var direct = world.Plan(run, world.A, world.B, impact);
+        AssertReaderReruns(direct, "unrun", ReaderUnrun, reason);
+        Field(direct.SeedPayload()["restartSeal"], "reason").ShouldBe(reason);
+        AssertReaderReruns(world.Plan(direct.SeedPath, world.A, world.B, impact, fromSeed: true), "unrun", ReaderUnrun);
+    }
+
+    [Test]
+    public void C2301_Round3_Quiescent_inventory_seals_and_replays_the_pass()
+    {
+        using var world = new World(useFakeGit: true);
+        var (run, timing) = world.PassingReaderRun("sealed-pass-seed");
+        World.PrepareSeal(run, timing);
+        var impact = world.Impacted();
+        var direct = world.Plan(run, world.A, world.B, impact);
+        AssertReaderSkipped(direct, world.A, world.B);
+        AssertReaderSkipped(world.Plan(direct.SeedPath, world.A, world.B, impact, fromSeed: true), world.A, world.B);
+        var seal = direct.SeedPayload()["restartSeal"];
+        seal.ShouldNotBeNull("fresh pass credit must name its sealed evidence generation");
+        DateTimeOffset.Parse(Field(seal, "sealedAt"), CultureInfo.InvariantCulture).ShouldBeLessThanOrEqualTo(DateTimeOffset.UtcNow);
+        Field(seal, "inventoryDigest").Length.ShouldBe(64);
+    }
+
+    [Test]
     public void C6EA_Failed_chunks_come_first_and_are_always_included()
     {
         using var world = new World();
@@ -657,6 +742,48 @@ public sealed class QualificationRestartTests
             ownerDoc["startedAt"] = Stamp(FirstAttempt.AddMinutes(-20));
             File.WriteAllText(owner, ownerDoc.ToJsonString());
             return dir;
+        }
+
+        public (string Run, string Timing) PassingReaderRun(string name)
+        {
+            var run = ReaderRun(name, A);
+            var timing = BindTimingRoot(run, A);
+            Publish(run, timing, A, "2", [("g-one", ReaderTrx(run, FirstAttempt, "Passed"))]);
+            return (run, timing);
+        }
+
+        public static (string TaskRoot, string StateRoot) PrepareSeal(string run, string timing, bool terminal = true, bool liveChild = false)
+        {
+            var runId = Path.GetFileName(run);
+            var taskRoot = Directory.CreateDirectory(run + "-task").FullName;
+            var stateRoot = Directory.CreateDirectory(run + "-state").FullName;
+            var state = new JsonObject
+            {
+                ["runId"] = runId, ["logDir"] = run, ["phase"] = terminal ? "final" : "tests",
+                ["completedAt"] = terminal ? Stamp(FirstAttempt.AddMinutes(10)) : null,
+            }.ToJsonString();
+            File.WriteAllText(Path.Combine(taskRoot, "own-last-run.json"), state);
+            File.WriteAllText(Path.Combine(stateRoot, "last-run.json"), state);
+            var processes = new NightlyProcessTable();
+            var supervisor = new JsonObject { ["runId"] = runId, ["pid"] = int.MaxValue, ["processStartedAt"] = Stamp(FirstAttempt) };
+            var driver = (JsonObject)supervisor.DeepClone();
+            if (liveChild)
+            {
+                driver["pid"] = processes.CurrentPid;
+                driver["processStartedAt"] = Stamp(processes.StartTimeUtc(processes.CurrentPid)!.Value);
+            }
+            File.WriteAllText(Path.Combine(taskRoot, "supervisor-identity.json"), supervisor.ToJsonString());
+            File.WriteAllText(Path.Combine(taskRoot, "launch-child.json"), driver.ToJsonString());
+            File.WriteAllText(Path.Combine(taskRoot, "commission-exit.txt"), "0");
+            File.WriteAllText(Path.Combine(run, "restart-supervision.json"), new JsonObject
+            {
+                ["runId"] = runId, ["taskRoot"] = taskRoot, ["stateRoot"] = stateRoot,
+                ["hostId"] = processes.HostId(), ["bootId"] = processes.BootId(),
+            }.ToJsonString());
+            foreach (var dir in new[] { run, timing })
+                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-2));
+            return (taskRoot, stateRoot);
         }
 
         public static string BindTimingRoot(string run, string sha)

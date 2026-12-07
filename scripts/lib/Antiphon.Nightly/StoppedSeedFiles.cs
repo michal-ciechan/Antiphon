@@ -28,7 +28,7 @@ namespace Antiphon.Nightly
     /// </summary>
     public static class StoppedSeedFiles
     {
-        /// <summary>Tests: runs after each export input's text is read (given its full path) and before its digest is taken again.</summary>
+        /// <summary>Tests: runs after a directory visit or after an input's text is read, before revalidation.</summary>
         public static Action<string> ReadBarrier { get; set; }
 
         private const string Format = "antiphon-nightly-stopped-seed-v1";
@@ -523,7 +523,7 @@ namespace Antiphon.Nightly
 
             private HistoryWalkFile[] WalkEvidence()
             {
-                var walk = _links.Walk(_timing == null ? new[] { _root } : new[] { _root, _timing }, _force);
+                var walk = _links.Walk(_timing == null ? new[] { _root } : new[] { _root, _timing }, _force, _barrier);
                 if (walk.Refusal != null) throw new NightlyRefusal(walk.Refusal);
                 return walk.Files;
             }
