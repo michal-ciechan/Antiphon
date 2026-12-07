@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Antiphon.Nightly;
 using Antiphon.Postgres;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
@@ -17,6 +18,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Scripts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -455,10 +457,9 @@ public class ScheduleCardActionTests
 
         probe.FailedSqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
         var refused = await AssertVisibleBusyRefusalAsync(world, schedule);
-        refused.Manual.ShouldBeFalse();
         var next = (await world.ClaimDueFiresAsync(clock)).ShouldHaveSingleItem();
         next.ScheduleId.ShouldBe(schedule.Id);
-        next.FireNumber.ShouldBe(refused.FireNumber + 1);
+        next.FireNumber.ShouldBe(refused.FireCount + 1);
         await world.RunClaimAsync(next, CancellationToken.None);
 
         var fires = await world.FiresAsync(schedule.Id);
@@ -557,7 +558,15 @@ public class ScheduleCardActionTests
 
         await world.RunClaimWhileLockedAsync(claim, $"LOCK TABLE \"RoutingPins\" IN ROW EXCLUSIVE MODE");
 
-        await AssertVisibleBusyRefusalAsync(world, schedule);
+        var refused = await AssertVisibleBusyRefusalAsync(world, schedule);
+        var http = new RecordingOperatorHttp(_ => new(200, JsonSerializer.Serialize(refused, ScheduledDelegates.Json)));
+        var rendered = BoardCommandRun.Run(host => ScheduleCli.Run(
+            ScheduleCliOptions.Parse(["get", schedule.Id.ToString("D")], BoardCommandRun.Api, null, null), host,
+            new System.IO.Abstractions.FileSystem(), http.Transport));
+        rendered.Exit.ShouldBe(0, rendered.All);
+        http.Calls.ShouldHaveSingleItem().Path.ShouldBe($"/api/schedules/{schedule.Id:D}");
+        rendered.Output.ShouldContain("Refused  admission_busy:");
+        rendered.Output.ShouldContain("safe to fire again");
         (await world.ReloadScheduleAsync(schedule.Id)).NextFireAt.ShouldBeNull();
         (await world.ClaimDueFiresAsync(clock)).ShouldBeEmpty();
         await world.FireNowAndRunAsync(schedule.Id);
@@ -578,22 +587,25 @@ public class ScheduleCardActionTests
                 Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
         };
 
-    private static async Task<ScheduleFireDto> AssertVisibleBusyRefusalAsync(World world, ScheduleDto schedule)
+    private static async Task<ScheduleDto> AssertVisibleBusyRefusalAsync(World world, ScheduleDto schedule)
     {
         var result = await world.Schedules.GetAsync(schedule.Id, CancellationToken.None);
         var fire = result.Fires!.ShouldHaveSingleItem();
         fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused, fire.Detail);
+        fire.Manual.ShouldBeFalse();
+        fire.CompletedAt.ShouldNotBeNull();
         fire.CreatedTaskId.ShouldBeNull();
         fire.Detail!.ShouldStartWith("admission_busy:");
         fire.Detail!.ShouldContain("transient");
         fire.Detail!.ShouldContain("safe to fire again");
         result.LastOutcome.ShouldBe(ScheduleFireOutcome.Refused);
+        result.LastOutcomeDetail.ShouldBe(fire.Detail);
         var warning = (await world.AttentionAsync()).Items
             .Where(item => item.Kind == AttentionKind.ScheduleMisfired && item.Title == schedule.Name).ShouldHaveSingleItem();
         warning.Headline.ShouldContain("Refused");
         warning.Evidence.ShouldBe(fire.Detail);
         (await world.TasksAsync()).ShouldBeEmpty();
-        return fire;
+        return result;
     }
 
     [Test]

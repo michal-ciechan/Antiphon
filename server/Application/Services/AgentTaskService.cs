@@ -16,6 +16,7 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -26,6 +27,8 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class AgentTaskService
 {
+    private const string ScheduledAdmissionLockTimeout = "2s";
+
     private readonly AppDbContext _db;
     private readonly DelegationWorkspaceResolver _workspace;
     private readonly DelegationSettings _settings;
@@ -1785,13 +1788,19 @@ public sealed class AgentTaskService
         if (scheduledFire || gateCreate || task.SourceLandingOperationId is not null || verificationAdmission is not null
             || task.CardId is not null || handoffActionId is not null)
         {
-            gateTx = _db.Database.CurrentTransaction is null
+            // Scheduled admission owns the transaction so it can confirm rollback.
+            gateTx = scheduledFire || _db.Database.CurrentTransaction is null
                 ? await _db.Database.BeginTransactionAsync(ct)
                 : null;
         }
 
+        var commitStarted = false;
+        var workspaceAdmissionStarted = false;
         try
         {
+            if (scheduledFire)
+                await _db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '" + ScheduledAdmissionLockTimeout + "'", ct);
+
             // Shared order for B-3 writers: card, handoff (when present), then task/evidence locks.
             // This transaction is required even when the optional concurrency gate is absent.
             Card? admissionCard = null;
@@ -1900,6 +1909,7 @@ public sealed class AgentTaskService
         if (scheduledFire && _routingPins is not null)
             await ScheduledDelegates.RefuseRoutingPinAsync(_routingPins, task.Role, task.CardId, ct);
 
+        workspaceAdmissionStarted = true;
         await AdmitWorkspaceAsync(task, ct, admissionWait);
         _db.AgentTasks.Add(task);
         _db.AgentTaskEvents.Add(new AgentTaskEvent
@@ -1969,16 +1979,29 @@ public sealed class AgentTaskService
             await _db.SaveChangesAsync(ct);
         }
         if (gateTx is not null)
+        {
+            commitStarted = true;
             await gateTx.CommitAsync(ct);
         }
-        catch
+        }
+        catch (Exception ex)
         {
             if (gateTx is not null)
             {
-                // A lost response may surface after the database has committed. Preserve that
-                // original failure; the durable action link is the retry authority.
+                // Once COMMIT starts, a lost response can hide a committed insert.
+                var busy = scheduledFire && !commitStarted && IsScheduledAdmissionLockFailure(ex);
                 try { await gateTx.RollbackAsync(ct); }
-                catch (InvalidOperationException) { }
+                catch (InvalidOperationException) { busy = false; }
+
+                if (busy)
+                {
+                    // Workspace admission can commit a launch reservation in a separate scope.
+                    if (workspaceAdmissionStarted && _workspaceUse is not null)
+                        await _workspaceUse.ReleaseTaskConsumersAsync(task.Id, ct);
+                    throw new ConflictException(
+                        "Scheduled admission is busy. This transient refusal created no task. It is safe to fire again.",
+                        ex, "admission_busy");
+                }
             }
             throw;
         }
@@ -2017,6 +2040,17 @@ public sealed class AgentTaskService
             ObservedPlatform: task.ObservedPlatform,
             WorktreeBase: basePreview)
         { RequestedCeilingMinutes = task.RequestedCeilingMinutes };
+    }
+
+    private static bool IsScheduledAdmissionLockFailure(Exception error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is PostgresException postgres)
+                return postgres.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected;
+        }
+
+        return false;
     }
 
     private async Task<DelegationOpenGate.Snapshot?> LockTaskCreationAsync(
