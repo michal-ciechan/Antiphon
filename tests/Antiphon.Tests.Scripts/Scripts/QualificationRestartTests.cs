@@ -812,7 +812,7 @@ public sealed class QualificationRestartTests
             File.WriteAllText(Path.Combine(run, "restart-supervision.json"), new JsonObject
             {
                 ["runId"] = runId, ["taskRoot"] = taskRoot, ["stateRoot"] = stateRoot,
-                ["hostId"] = processes.HostId(), ["bootId"] = processes.BootId(),
+                ["processScope"] = processes.RestartProcessScope(), ["bootId"] = processes.BootId(),
             }.ToJsonString());
             AgeEvidence(run, timing);
             return (taskRoot, stateRoot);

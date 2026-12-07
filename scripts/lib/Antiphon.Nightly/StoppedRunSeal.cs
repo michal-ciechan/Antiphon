@@ -18,19 +18,20 @@ namespace Antiphon.Nightly
 
         // Called by qualification-supervise after it has joined the launch driver. The locator is useful only
         // on the originating host and boot, with both the terminal state and released ownership still verifiable.
-        public static void Record(IFileSystem files, QualificationSuperviseOptions options, INightlyProcessTable processes)
+        public static void Record(IFileSystem files, QualificationSuperviseOptions options)
         {
             var state = RcQualificationRecords.Read(files, Path.Combine(options.TaskRoot, "own-last-run.json"));
             var root = Text(state.Record, "logDir");
             if (!Terminal(state.Record, options.RunId) || !Path.IsPathFullyQualified(root)
                 || !StoppedSeedFiles.UnderRoot(HistoryLinkCache.FullPath(root), HistoryLinkCache.FullPath(options.LogRoot))) return;
-            var hostId = processes.HostId();
+            var processes = new NightlyProcessTable();
+            var scope = processes.RestartProcessScope();
             var bootId = processes.BootId();
-            if (string.IsNullOrEmpty(hostId) || string.IsNullOrEmpty(bootId)) return;
+            if (string.IsNullOrEmpty(scope) || string.IsNullOrEmpty(bootId)) return;
             var record = new JsonObject
             {
                 ["runId"] = options.RunId, ["taskRoot"] = Path.GetFullPath(options.TaskRoot),
-                ["stateRoot"] = Path.GetFullPath(options.StateRoot), ["hostId"] = hostId, ["bootId"] = bootId,
+                ["stateRoot"] = Path.GetFullPath(options.StateRoot), ["processScope"] = scope, ["bootId"] = bootId,
             };
             var path = Path.Combine(root, Locator);
             HistoryLinkCache.AssertNoLink(path);
@@ -46,10 +47,10 @@ namespace Antiphon.Nightly
             if (!Path.IsPathFullyQualified(task) || !Path.IsPathFullyQualified(state) || !Directory.Exists(state))
                 return "run-supervision-unproven";
             var processes = new NightlyProcessTable();
-            var hostId = processes.HostId();
+            var scope = processes.RestartProcessScope();
             var bootId = processes.BootId();
-            if (string.IsNullOrEmpty(hostId) || string.IsNullOrEmpty(bootId)
-                || Text(context.Record, "hostId") != hostId || Text(context.Record, "bootId") != bootId)
+            if (string.IsNullOrEmpty(scope) || string.IsNullOrEmpty(bootId)
+                || Text(context.Record, "processScope") != scope || Text(context.Record, "bootId") != bootId)
                 return "run-host-unproven";
 
             var copy = Read(task, "own-last-run.json");

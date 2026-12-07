@@ -310,6 +310,24 @@ namespace Antiphon.Nightly
             return "";
         }
 
+        /// <summary>The local PID scope usable for restart evidence, paired with this boot's identity.</summary>
+        public string RestartProcessScope()
+        {
+            // A Linux runner can lack a machine-id or share one with other containers. A kernel boot ID
+            // and its PID namespace together identify which process table can verify the recorded PIDs.
+            if (OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    var pidNamespace = new FileInfo("/proc/self/ns/pid").LinkTarget;
+                    return !string.IsNullOrEmpty(pidNamespace) ? "linux/" + pidNamespace : "";
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return ""; }
+            }
+            var hostId = HostId();
+            return hostId.Length > 0 ? "host/" + hostId : "";
+        }
+
         private object Registry(string key, string name)
         {
             if (_readRegistry != null)
