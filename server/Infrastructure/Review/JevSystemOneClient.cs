@@ -106,6 +106,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             CompletionHttp.ReadResponseId(root);
             if (root["answers"] is not JsonObject answers)
                 throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response has no 'answers' object.");
+            var entries = DecisionResponseJson.ReadRequestedAnswers(request, answers);
 
             var resolved = StringValue(root["model"]) ?? model;
             var servedBy = new DecisionServedBy(options.ProviderId, "Http", resolved);
@@ -113,7 +114,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             var cost = ParseCost(response, usage, provider);
             var parsed = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
             foreach (var question in request.Questions)
-                parsed[question.Name] = ParseAnswer(question, answers[question.Name], servedBy);
+                parsed[question.Name] = ParseAnswer(question, entries.GetValueOrDefault(question.Name), servedBy);
             return new DecisionResult(parsed, usage, cost, "actual", servedBy);
         }
         catch (HttpRequestException ex)

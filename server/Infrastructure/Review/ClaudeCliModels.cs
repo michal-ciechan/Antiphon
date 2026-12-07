@@ -146,50 +146,12 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
         using var document = ReadAnswerDocument(text)
             ?? throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The answer is not a JSON object.");
         var root = DecisionResponseJson.ReadObject(document);
-        var requested = request.Questions.Select(question => question.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var entries = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-
-        bool AddRequestedName(string name)
-        {
-            if (!requested.Contains(name))
-                return false;
-            if (!seen.Add(name))
-                throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response has a duplicate answer name.");
-            return true;
-        }
-
-        switch (root["answers"])
-        {
-            case JsonArray array:
-                foreach (var item in array.OfType<JsonObject>())
-                {
-                    if (Text(item["name"])?.Trim() is { } name && AddRequestedName(name))
-                        entries.Add(name, item);
-                }
-
-                break;
-            case JsonObject byName:
-                foreach (var (key, node) in byName)
-                {
-                    var name = key.Trim();
-                    if (!AddRequestedName(name))
-                        continue;
-                    if (node is JsonObject item)
-                        entries.Add(name, item);
-                    else if (node is JsonValue)
-                        entries.Add(name, new JsonObject { ["value"] = node.DeepClone() });
-                }
-
-                break;
-            default:
-                throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The answer has no 'answers' list.");
-        }
+        var entries = DecisionResponseJson.ReadRequestedAnswers(request, root["answers"]);
 
         var answers = new Dictionary<string, DecisionAnswer>(StringComparer.Ordinal);
         foreach (var question in request.Questions)
         {
-            answers[question.Name] = entries.TryGetValue(question.Name, out var entry)
+            answers[question.Name] = entries.GetValueOrDefault(question.Name) is JsonObject entry
                 ? Map(question, entry, servedBy)
                 : Refused(question, servedBy);
         }
