@@ -108,6 +108,96 @@ public sealed class Phase9CapacityRecoveryStoreTests
     }
 
     [Test]
+    public async Task Waits_owned_by_a_live_task_or_session_are_not_orphans_and_dead_or_missing_owners_are()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var liveTask = Phase9Rows.Task(Now, status: AgentTaskStatus.Queued);
+        var deadTask = Phase9Rows.Task(Now, status: AgentTaskStatus.Failed);
+        db.AgentTasks.AddRange(liveTask, deadTask);
+        var liveSession = Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Running, Now);
+        var deadSession = Phase9Rows.Session(AgentKind.ClaudeCode, SessionStatus.Stopped, Now);
+        db.AgentSessions.AddRange(liveSession, deadSession);
+        await db.SaveChangesAsync();
+        var store = new CapacityRecoveryStore(db);
+        string TaskKey(Guid id) => "task:" + id.ToString("N");
+        string SessionKey(Guid id) => "session:" + id.ToString("N");
+        CapacityRecoveryWait Owned(CapacityWaitConsumerKind consumer, string key, int minutesAgo,
+            Guid? taskId = null, Guid? sessionId = null)
+        {
+            var wait = Wait(key, CapacityRecoveryWaitState.WaitingForHold, blockedMinutesAgo: minutesAgo);
+            (wait.ConsumerKind, wait.TaskId, wait.SessionId) = (consumer, taskId, sessionId);
+            store.AddWait(wait);
+            return wait;
+        }
+
+        // Live owners, matched by the key form and by the id column.
+        var liveTaskByKey = Owned(CapacityWaitConsumerKind.QueuedTask, TaskKey(liveTask.Id), 90);
+        var liveTaskById = Owned(CapacityWaitConsumerKind.RoutingBlockedTask, "routing-live", 80, taskId: liveTask.Id);
+        var liveSessionByKey = Owned(CapacityWaitConsumerKind.LiveSession, SessionKey(liveSession.Id), 70);
+        var liveSessionById = Owned(CapacityWaitConsumerKind.LiveSession, "session-live", 60, sessionId: liveSession.Id);
+        // Dead and missing owners.
+        var deadTaskByKey = Owned(CapacityWaitConsumerKind.QueuedTask, TaskKey(deadTask.Id), 50);
+        var deadSessionByKey = Owned(CapacityWaitConsumerKind.LiveSession, SessionKey(deadSession.Id), 40);
+        var missingSession = Owned(CapacityWaitConsumerKind.LiveSession, SessionKey(Guid.NewGuid()), 30);
+        await store.Work.SaveAsync(default);
+        db.ChangeTracker.Clear();
+
+        (await store.ListOrphanCandidatesAsync(10, default)).Select(o => o.Id)
+            .ShouldBe([deadTaskByKey.Id, deadSessionByKey.Id, missingSession.Id]);
+        Guid[] all =
+        [
+            liveTaskByKey.Id, liveTaskById.Id, liveSessionByKey.Id, liveSessionById.Id,
+            deadTaskByKey.Id, deadSessionByKey.Id, missingSession.Id,
+        ];
+        (await store.ListOrphanedWaitsAsync([.. all], default)).Select(w => w.Id).Order()
+            .ShouldBe(new[] { deadTaskByKey.Id, deadSessionByKey.Id, missingSession.Id }.Order());
+
+        // The owner reads return the owning row whatever its status (the sweep reads that status), and null
+        // only when no row matches the id column or the key form.
+        (await store.FindOrphanTaskAsync(liveTaskByKey, default)).ShouldNotBeNull().Id.ShouldBe(liveTask.Id);
+        (await store.FindOrphanTaskAsync(liveTaskById, default)).ShouldNotBeNull().Id.ShouldBe(liveTask.Id);
+        (await store.FindOrphanTaskAsync(deadTaskByKey, default)).ShouldNotBeNull().Status.ShouldBe(AgentTaskStatus.Failed);
+        (await store.FindOrphanTaskAsync(liveSessionByKey, default)).ShouldBeNull();
+        (await store.FindOrphanSessionAsync(liveSessionByKey, default)).ShouldNotBeNull().Id.ShouldBe(liveSession.Id);
+        (await store.FindOrphanSessionAsync(liveSessionById, default)).ShouldNotBeNull().Id.ShouldBe(liveSession.Id);
+        (await store.FindOrphanSessionAsync(deadSessionByKey, default)).ShouldNotBeNull().Status.ShouldBe(SessionStatus.Stopped);
+        (await store.FindOrphanSessionAsync(missingSession, default)).ShouldBeNull();
+        // ListOrphanedWaitsAsync tracks the waits it returns (the sweep finishes them); the owner reads track nothing.
+        db.ChangeTracker.Entries().Select(e => e.Entity).OfType<CapacityRecoveryWait>().Select(w => w.Id).Order()
+            .ShouldBe(new[] { deadTaskByKey.Id, deadSessionByKey.Id, missingSession.Id }.Order());
+        db.ChangeTracker.Entries().Count().ShouldBe(3);
+    }
+
+    [Test]
+    public async Task A_provider_lock_another_transaction_holds_is_refused_until_that_transaction_commits()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        await using var holderDb = new AppDbContext(options);
+        var store = new CapacityRecoveryStore(db);
+        var holder = new CapacityRecoveryStore(holderDb);
+
+        await using var held = await holder.Work.BeginAsync(default, joinExisting: false);
+        await holder.TakeProviderLockAsync(AgentKind.Codex, default);
+        await using (var tx = await store.Work.BeginAsync(default, joinExisting: false))
+        {
+            (await store.TryTakeProviderLockAsync(AgentKind.Codex, default)).ShouldBeFalse();
+            // Another provider's lock is a different key.
+            (await store.TryTakeProviderLockAsync(AgentKind.Grok, default)).ShouldBeTrue();
+            await tx.RollbackAsync(default);
+        }
+
+        await held.CommitAsync(default);
+        await using (var tx = await store.Work.BeginAsync(default, joinExisting: false))
+        {
+            (await store.TryTakeProviderLockAsync(AgentKind.Codex, default)).ShouldBeTrue();
+            await tx.CommitAsync(default);
+        }
+    }
+
+    [Test]
     public async Task A_row_another_transaction_holds_is_refused_without_waiting()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
