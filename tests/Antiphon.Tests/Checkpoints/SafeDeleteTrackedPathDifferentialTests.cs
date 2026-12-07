@@ -13,10 +13,11 @@ namespace Antiphon.Tests.Checkpoints;
 /// Every probe states its route: answered in process (and then the answer must be git's, decided on git's own bytes)
 /// or declined to git with a named reason. A wrong in-process answer would delete or keep a tracked file during
 /// output cleanup, so the case variants, globs, other spellings and index layouts libgit2 cannot answer with
-/// certainty are pinned as declines.
+/// certainty are pinned as declines. Every child (git, and cmd.exe making a junction) runs on repositories and
+/// paths this fixture owns, so the class is on the checkpoint-tool lane, not the strict one.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
 {
     private static readonly string[] Tracked =
