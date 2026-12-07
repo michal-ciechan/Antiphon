@@ -382,7 +382,8 @@ public class ScheduleCardActionTests
             Provenance: RoutingPinProvenance.Human, ForbiddenAliases: ["fable"], Reason: "Plan stage model policy"));
         var pin = await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Plan, Card: card.Id.ToString("D"),
             Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required,
-            AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.Frontier, Reason: "Plan this card on fable"));
+            Reason: "Plan this card on fable, then opus",
+            Candidates: [new(AgentKind.ClaudeCode, AgentModelLevel.Frontier), new(AgentKind.ClaudeCode, AgentModelLevel.High)]));
 
         var taskId = await world.CreateManualTaskAsync(new CreateAgentTaskRequest("Plan this card", Role: AgentTaskRole.Plan,
             Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Card: card.Id.ToString("D")));
