@@ -65,6 +65,10 @@ public sealed class ProcessDriver : IConfinedDriver
     // real builds share one warm compiler server. Unset, every child keeps the cold production environment.
     internal Func<ProcessStartInfo, CancellationToken, Task>? TestStartOverride { get; init; }
 
+    // The bound on the post-kill pipe drain runs on this clock. Tests pass a controlled clock so the
+    // drain timeout is advanced, not waited out; the tool always uses the system clock.
+    internal TimeProvider KillDrainClock { get; init; } = TimeProvider.System;
+
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
             ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments)
@@ -216,7 +220,7 @@ public sealed class ProcessDriver : IConfinedDriver
                 KillProcess(process, entireProcessTree: true);
                 // WaitForExitAsync also waits for redirected pipes. A descendant can retain a pipe
                 // after its parent dies, even when the requested tree kill has returned.
-                using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(10), KillDrainClock);
                 try
                 {
                     await process.WaitForExitAsync(drain.Token).ConfigureAwait(false);
