@@ -311,7 +311,9 @@ public sealed class TimeoutTests : CheckpointTestBase
                 time,
                 cancellationToken);
             var seen = Stopwatch.StartNew();
-            while (PidsWithMarker(marker).Length == 0)
+            // Only the pwsh grandchild counts: cmd.exe carries the marker in its own argument, so matching it
+            // would fire the deadline before start /b has created the grandchild.
+            while (PidsWithMarker(marker, "pwsh.exe").Length == 0)
             {
                 row.IsCompleted.ShouldBeFalse("the row ended before its start /b grandchild was observed");
                 seen.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), "the start /b grandchild never appeared");
@@ -337,11 +339,12 @@ public sealed class TimeoutTests : CheckpointTestBase
         }
     }
 
-    private static int[] PidsWithMarker(string marker)
+    private static int[] PidsWithMarker(string marker, string? imageName = null)
     {
         var split = marker.Length / 2;
+        var nameFilter = imageName is null ? "" : " -and $_.Name -eq '" + imageName + "'";
         var script = "$m='" + marker[..split] + "'+'" + marker[split..] + "'; "
-            + "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*'+$m+'*') -and $_.ProcessId -ne $PID } "
+            + "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*'+$m+'*') -and $_.ProcessId -ne $PID" + nameFilter + " } "
             + "| ForEach-Object { $_.ProcessId }";
         var start = new ProcessStartInfo("powershell.exe")
         {
