@@ -1034,7 +1034,7 @@ public class ScheduleCardActionTests
             await setup.ExecuteNonQueryAsync(cancellationToken);
             if (injectDeadlock && Attempts == 1)
             {
-                setup.CommandText = "DO $ BEGIN RAISE EXCEPTION 'injected admission deadlock' USING ERRCODE = '40P01'; END $";
+                setup.CommandText = "DO $$ BEGIN RAISE EXCEPTION 'injected admission deadlock' USING ERRCODE = '40P01'; END $$";
                 await setup.ExecuteNonQueryAsync(cancellationToken);
             }
 
