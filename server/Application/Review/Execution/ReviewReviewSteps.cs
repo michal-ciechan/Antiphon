@@ -230,7 +230,7 @@ public static class ReviewReviewSteps
         var runner = new ChainReviewAgentRunner(
             Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(), walk.Services.GetService<Cache.ReviewModelCache>()),
             walk.Services.GetService<CompletionChain>(), agentSettings,
-            walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value.Limits);
+            walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value.Limits, walk.Services.GetService<TimeProvider>());
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;

@@ -32,8 +32,10 @@ public sealed record ChainReviewOutcome(ReviewAgentResult Result, ChainReviewTra
 /// tokens and cost are only known once it answered.
 /// </summary>
 public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionChain? chains, ReviewAgentSettings settings,
-    ReviewReviewerLimitSettings? limits = null) : IReviewAgentRunner
+    ReviewReviewerLimitSettings? limits = null, TimeProvider? time = null) : IReviewAgentRunner
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     /// <summary>The provider a fallback hand-off goes to in the answer trace: <c>reviewer tier deep</c>.</summary>
     public static string FallbackProvider(string tier) => $"reviewer tier {tier}";
 
@@ -57,15 +59,16 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
         var brief = DelegationReviewAgentRunner.FormatBrief(request, settings, inlineLimit: int.MaxValue, hasCheckout: false).Text;
         // GitHub #164: the chain's wall-time cap.
         var caps = (limits ?? new ReviewReviewerLimitSettings()).For(null, null, chain, request.GroupKey);
-        using var capStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (caps.MaxMinutes is { } maxMinutes)
-            capStop.CancelAfter(TimeSpan.FromMinutes(maxMinutes));
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var deadline = caps.MaxMinutes is { } maxMinutes
+            ? new CancellationTokenSource(TimeSpan.FromMinutes(maxMinutes), _time)
+            : null;
+        using var capStop = deadline is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        var started = _time.GetTimestamp();
         CompletionChainResult answer;
         try
         {
             answer = await chains.CompleteAsync(chain, new CompletionRequest(brief, [], "text"), text => Reject(text, request.AssignedChecks), 0,
-                capStop.Token);
+                capStop?.Token ?? ct);
         }
         catch (DecisionChainException ex)
         {
@@ -76,7 +79,7 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
             var reason = ex.Calls.LastOrDefault() is { } last ? last.Reason ?? last.Outcome : ex.Message;
             return await FallBackAsync(ex.Calls, reason);
         }
-        catch (OperationCanceledException ex) when (capStop.IsCancellationRequested && !ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (deadline?.IsCancellationRequested == true && !ct.IsCancellationRequested)
         {
             var calls = (ex as CompletionChainCanceledException)?.Calls ?? [];
             var reached = caps.Reached(ReviewCallLimits.Minutes);
@@ -89,7 +92,7 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
                 {
                     InputTokens = spent?.InputTokens ?? 0,
                     CostUsd = spent?.CostUsd ?? 0m,
-                    Minutes = Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMinutes, 2),
+                    Minutes = Math.Round(_time.GetElapsedTime(started).TotalMinutes, 2),
                 },
             }, null);
         }
