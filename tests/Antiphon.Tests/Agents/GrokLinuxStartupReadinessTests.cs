@@ -129,6 +129,62 @@ public class GrokLinuxStartupReadinessTests
         AssertNotReady(rows, reason);
     }
 
+    /// <summary>
+    /// GitHub #187: a resumed conversation puts its history right above the composer, and a Herdr pane can be any
+    /// size. The first-launch dashboard reads those as not ready; the resumed-conversation screen reads them as ready.
+    /// </summary>
+    [Test]
+    [Arguments(30, GrokStartupReason.Working)]
+    [Arguments(29, GrokStartupReason.Unknown)]
+    public void Gh187_resumed_history_above_the_composer_is_ready_only_as_a_resumed_conversation(
+        int rowCount, GrokStartupReason firstLaunch)
+    {
+        var rows = ResumedRows(rowCount);
+        var screen = string.Join('\n', rows);
+
+        var first = GrokStartupScreen.Classify(screen);
+        first.IsReady.ShouldBeFalse();
+        first.Reason.ShouldBe(firstLaunch);
+
+        var resumed = GrokStartupScreen.ClassifyResumed(screen);
+        resumed.IsReady.ShouldBeTrue();
+        resumed.Reason.ShouldBe(GrokStartupReason.Ready);
+        resumed.Region.ShouldContain("╭");
+    }
+
+    [Test]
+    [Arguments("history", GrokStartupReason.Unknown)]
+    [Arguments("starting", GrokStartupReason.StartingSession)]
+    [Arguments("signin", GrokStartupReason.SignIn)]
+    [Arguments("trust", GrokStartupReason.Trust)]
+    [Arguments("blank", GrokStartupReason.Unknown)]
+    public void Gh187_resumed_conversation_needs_an_unblocked_composer(string shape, GrokStartupReason reason)
+    {
+        var rows = ResumedRows(30);
+        switch (shape)
+        {
+            // A Herdr pane shows the shell's launch-script echo before Grok paints: no composer, not ready.
+            case "history": rows = ["PS /w> & '/tmp/grok.launch.ps1'", "  ⏺ previous reply"]; break;
+            case "starting": rows[22] = "  ⠋ Starting session…"; break;
+            case "signin": rows[5] = "Approve in your browser to finish signing in."; break;
+            case "trust": rows[5] = "Do you trust the contents of this directory? Yes, proceed y No, quit n"; break;
+            case "blank": rows = [.. rows.Select(_ => "")]; break;
+        }
+
+        var observation = GrokStartupScreen.ClassifyResumed(string.Join('\n', rows));
+        observation.IsReady.ShouldBeFalse();
+        observation.Reason.ShouldBe(reason);
+    }
+
+    /// <summary>The captured dashboard with conversation history above its composer, cut to <paramref name="rowCount"/> rows.</summary>
+    internal static string[] ResumedRows(int rowCount)
+    {
+        var rows = LinuxRows();
+        rows[20] = "  > earlier prompt from the resumed conversation";
+        rows[22] = "  ⏺ the previous reply, still on screen after the resume";
+        return rows.Skip(rows.Length - rowCount).ToArray();
+    }
+
     private static string[] LinuxRows() => GrokLinuxStartupFixture.Screen("1.0.41").Split('\n');
 
     private static void AssertNotReady(string[] rows, GrokStartupReason reason)

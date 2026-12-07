@@ -1,8 +1,11 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -755,13 +758,17 @@ public sealed class ReviewEvalService(
         var latency = fanOutRows.Where(r => r.Value.StartedAt is not null && r.Value.CompletedAt is not null)
             .ToDictionary(r => r.Key, r => (double?)Math.Round((r.Value.CompletedAt!.Value - r.Value.StartedAt!.Value).TotalSeconds, 1));
 
-        // GitHub #164: each run's reviewer calls stopped at a per-call cap.
+        // GitHub #164: terminal reviewer caps and chain wall-time stops recorded by successful fallbacks.
         var capped = (await db.ReviewNodeExecutions.AsNoTracking()
-                .Where(n => runIds.Contains(n.RunId) && n.Outcome == Domain.Entities.ReviewNodeExecution.CappedOutcome)
+                .Where(n => runIds.Contains(n.RunId) && (n.Outcome == ReviewNodeExecution.CappedOutcome
+                    || n.Kind == ReviewNodeKind.Agent && n.Status == ReviewNodeStatus.Succeeded && n.ItemKey != null
+                    && n.OutputJson != null && EF.Functions.JsonContains(n.OutputJson, """{"model":{"kind":"chain"}}""")))
                 .ToListAsync(ct))
-            .GroupBy(n => n.RunId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
-                .Select(n => $"{n.ItemKey ?? n.NodeId}: {ReviewService.CapOf(n)?.Describe() ?? "capped"}").ToList());
+            .Select(n => (Node: n, Description: CappedDescription(n)))
+            .Where(n => n.Description is not null)
+            .GroupBy(n => n.Node.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Node.Iteration).ThenBy(n => n.Node.Sequence)
+                .Select(n => $"{n.Node.ItemKey ?? n.Node.NodeId}: {n.Description}").ToList());
 
         // GitHub #172: each run's reviewer reads, plan quality and pack and cache tokens.
         var context = await ContextUseAsync(runIds, ct);
@@ -803,6 +810,25 @@ public sealed class ReviewEvalService(
         }
 
         return scores;
+    }
+
+    private static string? CappedDescription(ReviewNodeExecution node)
+    {
+        // A terminal cap already accounts for this execution, including a cap on the fallback itself.
+        if (node.Outcome == ReviewNodeExecution.CappedOutcome)
+            return ReviewService.CapOf(node)?.Describe() ?? "capped";
+
+        try
+        {
+            return ReviewWalk.Output<ReviewerOutput>(node)?.Model is { Kind: ReviewModelChoice.ChainKind } model
+                && !string.IsNullOrWhiteSpace(model.ChainFallback)
+                ? ChainReviewAgentRunner.WallTimeCapFromFallback(model.Name, model.ChainFallbackReason)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

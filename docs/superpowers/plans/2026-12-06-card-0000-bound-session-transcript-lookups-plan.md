@@ -126,12 +126,19 @@ These caps are provisional under task `6459b844`. TestDesign uses the first exac
 
 ### Checkpoints
 
-Portable PostgreSQL Integration lane for each row. Filters are single class or exact method, so no suffix-OR selection is needed. The proposed class names have no exact or suffix collisions in the pinned test tree. TestDesign checks again at its tip, verifies the actual case counts in fresh TRX and freezes the final roster. Each CP runs on the committed SHA of its slice using the checkpoint launcher and build-slot gate. Select only the rows for the commissioned slice, pass `--expected-source-sha <committed-head>`, and wait through exit 75. Expected-red means one named assertion failure, zero skips and a valid receipt. Setup failures, timeouts and zero discovered tests are not red evidence.
+Portable PostgreSQL Integration lane for each row. Filters select a single class or exact method. Each CP runs on the committed SHA of its slice using the checkpoint launcher and build-slot gate. Select only the rows for the commissioned slice, pass `--expected-source-sha <committed-head>`, and wait through exit 75. Expected-red means one named assertion failure, zero skips and a valid receipt. Setup failures, timeouts and zero discovered tests are not red evidence.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-red | `tests/Antiphon.Migrations.Tests -> bin-transcript-max-red-final/` | transcript-max-red | `/*/Antiphon.Migrations.Tests/EffectiveTranscriptTimestampMigrationTests/Effective_timestamp_max_uses_index_and_preserves_null_and_order` | V-1, R-1 | 1 named assertion failure, 0 skips | 1 | 12 |
 | CP-2 | S1 | `tests/Antiphon.Migrations.Tests -> bin-transcript-max/` | transcript-max-green | `/*/Antiphon.Migrations.Tests/EffectiveTranscriptTimestampMigrationTests/*` | V-1, R-1 | 16 executed cases green, 0 failed/skipped | 16 | 12 |
+
+### Deferred S2–S5 checkpoints
+
+Move each pair of rows into `### Checkpoints` when its slice declares the selected test class. TestDesign checks the proposed class names for exact and suffix collisions, verifies the case counts in fresh TRX, and freezes the final roster.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
 | CP-3 | S2-red | `tests/Antiphon.Tests -> bin-prompt-range-red/` | prompt-range-red | `/*/Antiphon.Tests.Application/IndexedTranscriptPromptSpanTests/Cold_span_seeks_each_prompt_kind_in_sequence_order` | V-2 | 1 expected assertion failure | 1 | 8 |
 | CP-4 | S2 | `tests/Antiphon.Tests -> bin-prompt-range/` | prompt-range-green | `/*/Antiphon.Tests.Application/IndexedTranscriptPromptSpanTests/*` | V-2, R-2 | 2 planned cases green, 0 failed/skipped | 2 | 9 |
 | CP-5 | S3a-red | `tests/Antiphon.Migrations.Tests -> bin-summary-maintenance-red/` | summary-maintenance-red | `/*/Antiphon.Migrations.Tests/TranscriptSummaryMaintenanceMigrationTests/Populated_session_backfills_in_bounded_chunks` | V-3 | 1 expected assertion failure | 1 | 8 |
@@ -145,7 +152,7 @@ Portable PostgreSQL Integration lane for each row. Filters are single class or e
 
 ## S1 verification design
 
-This binding covers D-1, D-2 and S1. The CP-1 and CP-2 rows above are the S1 manifest. Later slice rows remain proposals. The direct class targets `20261207030000_AddTranscriptEffectiveTimeIndex` and uses the real forward-built predecessor.
+This binding covers D-1, D-2 and S1. The CP-1 and CP-2 rows are the S1 manifest. The direct class targets `20261207030000_AddTranscriptEffectiveTimeIndex` and uses the real forward-built predecessor.
 
 ### Inspection
 

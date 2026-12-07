@@ -71,6 +71,15 @@ public interface IAgentProtocolAdapter : IAsyncDisposable
     Task<bool> WaitForReadyAsync(CancellationToken ct);
 
     /// <summary>
+    /// GitHub #187: readiness of a RESUMED conversation, which shows its history and composer and never the
+    /// first-launch screen <see cref="WaitForReadyAsync"/> waits for. Called only when
+    /// <c>LaunchReadinessPolicy</c> picks <c>ResumedConversation</c> for the session's kind and backend.
+    /// A false result reports through <see cref="LaunchBlock"/> as the first-launch wait does.
+    /// Default: the first-launch wait, so a kind without a measured resume screen keeps today's check.
+    /// </summary>
+    Task<bool> WaitForResumedReadyAsync(CancellationToken ct) => WaitForReadyAsync(ct);
+
+    /// <summary>
     /// Why the last <see cref="WaitForReadyAsync"/> returned false, when the adapter can name
     /// it (CARD-0324). Null keeps today's generic "Agent process did not become ready."
     /// Codex/Claude return null this card.

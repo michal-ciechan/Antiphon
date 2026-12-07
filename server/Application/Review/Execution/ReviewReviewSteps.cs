@@ -230,7 +230,7 @@ public static class ReviewReviewSteps
         var runner = new ChainReviewAgentRunner(
             Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(), walk.Services.GetService<Cache.ReviewModelCache>()),
             walk.Services.GetService<CompletionChain>(), agentSettings,
-            walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value.Limits);
+            walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value.Limits, walk.Services.GetService<TimeProvider>());
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
@@ -272,7 +272,8 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches), ct);
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches),
+                        resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
                     {
