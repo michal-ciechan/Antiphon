@@ -155,6 +155,7 @@ public sealed class C1677TempSweepServerTests
                 phone.SharedSecret = secret;
                 phone.StandingAgentId = Guid.NewGuid();
                 phone.HostWorkspaceRoot = Path.GetTempPath();
+                phone.CallbackOrigin = "http://localhost";
                 phone.Runners.Clear();
             });
         }));
@@ -173,11 +174,23 @@ public sealed class C1677TempSweepServerTests
         }
 
         var route = $"/api/agent-tasks/worktree-residue/runner-retention/{runner}/preview?debugEvidence=true";
+        var (token, hash) = AgentTaskService.NewToken();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var taskId = Guid.NewGuid();
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = taskId, RootTaskId = taskId, Title = "Census credential control", Goal = "Fixture",
+            WorkingDirectory = Path.GetTempPath(), TokenHash = hash, Status = AgentTaskStatus.Working,
+            CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+
         using var taskRequest = new HttpRequestMessage(HttpMethod.Post, route);
-        taskRequest.Headers.Add(AgentTaskEndpoints.TokenHeader, AgentTaskService.NewToken().Token);
+        taskRequest.Headers.Add(AgentTaskEndpoints.TokenHeader, token);
         using var task = await client.SendAsync(taskRequest, ct);
         task.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await task.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString()
+        (await task.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString()
             .ShouldBe("operator_token_required");
 
         using var operatorRequest = new HttpRequestMessage(HttpMethod.Post, route);
