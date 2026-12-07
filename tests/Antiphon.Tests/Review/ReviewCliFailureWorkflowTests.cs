@@ -58,6 +58,7 @@ public sealed class ReviewCliFailureWorkflowTests
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<CodeHostRouter>();
+        services.AddScoped<IReviewFindingSyncStore, ReviewFindingSyncStore>();
         services.AddScoped<ReviewFindingSync>();
         services.AddSingleton<ReviewWorkflowExecutor>();
         // The walk loads the pinned graph through the workflow service, and each pass reconciles

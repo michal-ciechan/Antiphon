@@ -2,8 +2,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,10 +15,10 @@ namespace Antiphon.Server.Application.Review;
 /// it Pending for the next pass; a rejected one is marked Failed. With a valid
 /// <c>Review:PublicBaseUrl</c> the reply ends with the finding's backlink (GH-59); without one it is unchanged.
 /// </summary>
-public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IEventBus events, TimeProvider time,
+public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork work, CodeHostRouter router, IEventBus events, TimeProvider time,
     IOptions<ReviewSettings> settings, ILogger<ReviewFindingSync> logger, IOptions<ReviewPolicySettings> policy)
 {
-    public const int MaxEventsPerPass = 50;
+    public const int MaxEventsPerPass = IReviewFindingSyncStore.MaxEventsPerPass;
 
     private static readonly ReviewFindingAction[] Resolving =
         [ReviewFindingAction.Dismiss, ReviewFindingAction.NotABlocker, ReviewFindingAction.Defer];
@@ -28,25 +26,13 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
     /// <summary>Syncs pending responses on runs resolved through a code host. Returns the responses handled.</summary>
     public async Task<int> SyncAsync(CancellationToken ct)
     {
-        var pending = await db.ReviewFindingEvents
-            .Where(e => e.SyncState == ReviewSyncState.Pending)
-            .Join(db.ReviewFindings, e => e.FindingId, f => f.Id, (e, f) => new { Event = e, f.RunId })
-            .Where(x => db.ReviewIterations.Any(i => i.RunId == x.RunId && i.HeadSha != null))
-            .OrderBy(x => x.Event.CreatedAt)
-            .Take(MaxEventsPerPass)
-            .Select(x => x.Event.FindingId)
-            .Distinct()
-            .ToListAsync(ct);
+        var pending = await store.PendingFindingIdsAsync(ct);
         if (pending.Count == 0)
             return 0;
 
-        var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => pending.Contains(f.Id)).ToListAsync(ct);
+        var findings = await store.TrackedFindingsAsync(pending, ct);
         var runIds = findings.Select(f => f.RunId).Distinct().ToList();
-        var subjects = await db.ReviewRuns.Where(r => runIds.Contains(r.Id)).Select(r => new
-            {
-                r.Id, r.Subject, r.EffectivePolicy,
-                HeadSha =r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault(),
-            }).ToDictionaryAsync(r => r.Id, ct);
+        var subjects = await store.RunsAsync(runIds, ct);
         var handled = 0;
         var publicBaseUrl = settings.Value.PublicBaseUrl;
         foreach (var finding in findings)
@@ -117,7 +103,7 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
             finding.UpdatedAt = time.GetUtcNow().UtcDateTime;
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         foreach (var runId in runIds)
             await events.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
         return handled;
