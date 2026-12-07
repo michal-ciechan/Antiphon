@@ -61,6 +61,8 @@ public static class ByoaRouteScopes
         new("PUT", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
         new("DELETE", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
         new("POST", "/api/review-evals/imports", ByoaScopes.ExperimentsWrite),
+        // GitHub #165 follow-up: a layer bundle at a ref against the current pin: stores its variant and starts both evals.
+        new("POST", "/api/review-evals/layer-candidates", ByoaScopes.ExperimentsRun),
         // GitHub #167: replay and compare-packs grade posted artifact bundles against the suite: no model call, no dry run,
         // nothing stored, so they are reads.
         new("POST", "/api/review-evals/replay", ByoaScopes.ExperimentsRead),

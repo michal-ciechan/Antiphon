@@ -1577,8 +1577,12 @@ repo wins:
   (`MergeDelivery: pull-request`): one labelled pull request per bundle per upstream move on the bundle's repo, merged when
   approved, else reviewed by Antiphon with the merge check set and merged when a person accepts the upstream commit.
   Audit: the lock's `merges` and the decision row (`ReviewSourcePinEvents`: method, model, confidence, old and new hash of
-  the layer's files, pull request; the approver is the actor). Deviations: the evidence evals are not started by Antiphon
-  (the pull request names the eval variant to run); a pull request merged by hand on the code host records no decision row.
+  the layer's files, pull request; the approver is the actor). Evidence (GitHub #165 follow-up, `MergeEvidence`, off by
+  default): the layer at the pull request's head is replayed against the current pin on the golden set
+  (`Review:Layers:EvidenceSuite`, the same comparison as `POST /api/review-evals/layer-candidates`), the table is posted on
+  the pull request once scored, and an approved re-merge merges only then and only with no must-find or must-not-post
+  regression (else it goes to a person). Deviations: the running evidence lives with the draft in memory (a restart leaves
+  the pull request to a person); a pull request merged by hand on the code host records no decision row.
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.

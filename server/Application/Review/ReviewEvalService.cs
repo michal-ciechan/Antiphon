@@ -340,6 +340,61 @@ public sealed class ReviewEvalService(
             throw new NotFoundException("Review eval variant", name ?? "");
     }
 
+    // ---- GitHub #165 follow-up: a layer bundle at a ref against the current pin ----
+
+    /// <summary>
+    /// Stores a variant pointing one layer (org, a team or a facet) at a branch or commit of its bundle repo (another repo or folder), and
+    /// starts the suite (default <c>Review:Layers:EvidenceSuite</c>, the golden set) twice: once as configured (the current pin) and once with
+    /// that variant. The variant, the suite and the repeats are checked before anything is stored or started.
+    /// </summary>
+    public async Task<Layers.ReviewLayerCandidateEvalStarted> StartLayerCandidateAsync(Layers.ReviewLayerCandidateEvalRequest request, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        var candidate = request.Candidate();
+        if (candidate.Problem() is { } problem)
+            throw new ValidationException("layer", problem);
+        var suite = string.IsNullOrWhiteSpace(request.Suite) ? settings.Value.Layers.EffectiveEvidenceSuite : request.Suite.Trim();
+        if (LoadSuite(suite).Count == 0)
+            throw new ValidationException("suite", $"Suite '{suite}' has no cases.");
+        if (request.Repeats is < 1 or > MaxRepeats)
+            throw new ValidationException("repeats", $"repeats is 1 to {MaxRepeats}.");
+        var name = string.IsNullOrWhiteSpace(request.Variant) ? Layers.ReviewLayerCandidateEvals.VariantName(candidate) : request.Variant.Trim();
+        var description = string.IsNullOrWhiteSpace(request.Description)
+            ? $"Layer candidate (GitHub #165): {Layers.ReviewLayerCandidateEvals.Describe(candidate)}, against the current pin."
+            : request.Description.Trim();
+        var modelCache = request.ModelCache ?? ReviewModelCacheDirectives.Use;
+        await SaveVariantAsync(name, new ReviewEvalVariantRequest
+        {
+            Description = description.Length <= 1000 ? description : description[..1000], ModelCache = modelCache, Bundles = [candidate],
+        }, ct);
+        var baseline = await StartAsync(new ReviewEvalStartRequest(suite, ModelCache: modelCache, Repeats: request.Repeats), ct);
+        var started = await StartAsync(new ReviewEvalStartRequest(suite, ModelCache: modelCache, Variant: name, Repeats: request.Repeats), ct);
+        return new Layers.ReviewLayerCandidateEvalStarted(name, suite, candidate, baseline.EvalId, started.EvalId,
+            $"/api/review-evals/compare?evals={baseline.EvalId},{started.EvalId}",
+            $"/api/review-evals/layer-candidates/{started.EvalId}?baseline={baseline.EvalId}");
+    }
+
+    /// <summary>
+    /// A layer candidate's eval against the current pin's (<paramref name="baselineEvalId"/>): pending while a case run is, then the decision
+    /// (a must-find or must-not-post that held at the pin and fails with the candidate regresses it), the rows and the table.
+    /// </summary>
+    public async Task<Layers.ReviewLayerCandidateEvalResult> LayerCandidateAsync(string candidateEvalId, string? baselineEvalId, string? title,
+        CancellationToken ct)
+    {
+        RequireInstanceScope();
+        if (string.IsNullOrWhiteSpace(baselineEvalId))
+            throw new ValidationException("baseline", "Name the current pin's eval: baseline=<evalId>.");
+        var baseline = await ScoreAsync(baselineEvalId.Trim(), null, ct);
+        var candidate = await ScoreAsync((candidateEvalId ?? "").Trim(), null, ct);
+        if (!string.Equals(baseline.Suite, candidate.Suite, StringComparison.Ordinal))
+            throw new ValidationException("baseline", $"Eval {baseline.EvalId} is of suite '{baseline.Suite}', not '{candidate.Suite}'.");
+        var variant = evalStore is null ? null
+            : (await evalStore.EvalRunsAsync(candidate.EvalId, ct)).Select(r => r.Variant).FirstOrDefault(v => v is not null);
+        var label = variant is null ? $"eval {candidate.EvalId}" : $"variant {variant}";
+        return Layers.ReviewLayerCandidateEvals.Result(baseline, candidate, label,
+            string.IsNullOrWhiteSpace(title) ? $"Layer candidate on suite {candidate.Suite} against the current pin (GitHub #165)" : title.Trim());
+    }
+
     // ---- GitHub #165: the eval list, N-way comparison and imports ----
 
     /// <summary>

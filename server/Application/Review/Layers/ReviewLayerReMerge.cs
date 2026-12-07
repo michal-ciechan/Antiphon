@@ -326,21 +326,28 @@ public static class ReviewLayerMergePullRequests
     /// <summary>The repo path of a file inside the bundle's folder.</summary>
     public static string RepoPath(string root, string relative) => root.Length == 0 ? relative : $"{root.TrimEnd('/')}/{relative}";
 
-    public static CodeHostPullRequestDraft Draft(ReviewLayerWatch.ParentSource layer, ReviewSourceDraftDto draft, string title, IReadOnlyList<string> labels)
+    /// <param name="evidenceSuite">GitHub #165 follow-up: the suite Antiphon compares the layer at this branch with the current pin on
+    /// (<c>Review:Layers:MergeEvidence</c>); null: the body says how to gather the evidence by hand.</param>
+    public static CodeHostPullRequestDraft Draft(ReviewLayerWatch.ParentSource layer, ReviewSourceDraftDto draft, string title, IReadOnlyList<string> labels,
+        string? evidenceSuite = null)
     {
         var branch = Branch(layer, draft.UpstreamSha);
         var files = (draft.Files ?? new Dictionary<string, string>()).ToDictionary(f => RepoPath(layer.LayerRoot, f.Key), f => f.Value, StringComparer.Ordinal);
         var candidate = JsonSerializer.Serialize(new { bundles = new[] { new { layer = layer.LayerKind, name = layer.LayerKind == ReviewLayerKinds.Org ? null : layer.LayerName, @ref = branch } } });
-        var body = new StringBuilder(draft.Text.TrimEnd())
+        var text = new StringBuilder(draft.Text.TrimEnd())
             .AppendLine().AppendLine().AppendLine("---")
             .Append("Opened by Antiphon (`").Append(layer.Source.Name).Append("`). ")
             .AppendLine(draft.Gate == ReviewLayerReMerge.AutoApproved
-                ? "The gate passed, so Antiphon merges it."
+                ? evidenceSuite is null ? "The gate passed, so Antiphon merges it." : "The gate passed, so Antiphon merges it once the eval evidence below shows no regression."
                 : "A person approves it: merge it here, or accept the upstream commit with `POST /api/review-sources/" + layer.Source.Name + "/accept` (which merges it).")
-            .AppendLine()
-            .Append("Evidence (optional): run an eval suite with a variant pointing this layer at the branch, `").Append(candidate)
-            .AppendLine("`, and once without it, then compare the two (`GET /api/review-evals/compare`).")
-            .ToString();
+            .AppendLine();
+        if (evidenceSuite is null)
+            text.Append("Evidence (optional): run an eval suite with a variant pointing this layer at the branch, `").Append(candidate)
+                .AppendLine("`, and once without it, then compare the two (`GET /api/review-evals/compare`, or `POST /api/review-evals/layer-candidates` for both).");
+        else
+            text.Append("Evidence: Antiphon replays the suite `").Append(evidenceSuite).Append("` with a variant pointing this layer at this branch (`")
+                .Append(candidate).AppendLine("`) and at the current pin, and posts the comparison here.");
+        var body = text.ToString();
         return new CodeHostPullRequestDraft(branch, string.IsNullOrWhiteSpace(layer.LayerSource.Ref) ? null : layer.LayerSource.Ref.Trim(), title,
             body.Length <= 60_000 ? body : body[..60_000] + "\n[truncated]", files,
             $"review layers: re-merge {layer.LayerKind} {layer.LayerName} onto {layer.Parent} {ReviewBundle.Short(draft.UpstreamSha)}", labels);

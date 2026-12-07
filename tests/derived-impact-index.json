@@ -28281,6 +28281,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewLayerEvidenceEvals.cs",
+      "classes": [
+        "ReviewLayerReMergeTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewLayerMergeAgent.cs",
       "classes": [
         "ReviewLayerBundleTests",
@@ -29234,6 +29240,13 @@
       ]
     },
     {
+      "path": "server/Application/Review/Layers/ReviewLayerCandidateEvals.cs",
+      "classes": [
+        "ReviewLayerCandidateEvalTests",
+        "ReviewLayerReMergeTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Layers/ReviewLayerDrift.cs",
       "classes": [
         "ReviewEffectiveConfigTests",
@@ -29267,6 +29280,8 @@
       "path": "server/Application/Review/Layers/ReviewLayerResolver.cs",
       "classes": [
         "ReviewLayerBundleTests",
+        "ReviewLayerCandidateEvalTests",
+        "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
         "ReviewLearnEvalTests"
       ]
@@ -29601,6 +29616,7 @@
         "ReviewEvalImportTests",
         "ReviewEvalVariantTests",
         "ReviewEvalsTests",
+        "ReviewLayerCandidateEvalTests",
         "ReviewLearnEvalTests",
         "ReviewModelPricingTests",
         "ReviewPackComparisonTests",
@@ -37682,6 +37698,7 @@
         "ReviewFinalPromptTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerCandidateEvalTests",
         "ReviewLayerDriftTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",

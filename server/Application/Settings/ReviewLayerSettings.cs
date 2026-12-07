@@ -105,6 +105,26 @@ public sealed class ReviewLayerSettings
 
     public bool ReviewsMergePullRequests => !string.IsNullOrWhiteSpace(MergeReviewChecksFolder) || MergeReviewCheckIds.Any(id => !string.IsNullOrWhiteSpace(id));
 
+    /// <summary>The default <see cref="EvidenceSuite"/>: the golden set's folder under <c>Review:EvalSuitesPath</c>.</summary>
+    public const string DefaultEvidenceSuite = "golden";
+
+    /// <summary>
+    /// GitHub #165 follow-up: the eval suite a layer bundle at a ref is compared on against the current pin (the golden set):
+    /// <c>POST /api/review-evals/layer-candidates</c> without a suite, and the re-merge evidence (<see cref="MergeEvidence"/>). Null or blank:
+    /// <see cref="DefaultEvidenceSuite"/>.
+    /// </summary>
+    public string? EvidenceSuite { get; set; }
+
+    public string EffectiveEvidenceSuite => string.IsNullOrWhiteSpace(EvidenceSuite) ? DefaultEvidenceSuite : EvidenceSuite.Trim();
+
+    /// <summary>
+    /// GitHub #165 follow-up (evidence for GitHub #68): a re-merge pull request (<see cref="DeliverPullRequest"/>) gets the comparison of the
+    /// layer at its branch with the current pin on <see cref="EvidenceSuite"/>, posted on it as a comment once both evals are scored. A
+    /// re-merge approved without a person then waits for it, and is merged only when no must-find or must-not-post regresses; otherwise it
+    /// goes to a person. False (the default): no evals are started, as before.
+    /// </summary>
+    public bool MergeEvidence { get; set; }
+
     public bool DeliversPullRequests => string.Equals(MergeDelivery?.Trim(), DeliverPullRequest, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>GitHub #68: the merge chain of one bundle: its own, else <see cref="MergeChain"/>, else <see cref="DefaultMergeChain"/>.</summary>
@@ -194,6 +214,8 @@ public sealed class ReviewLayerSettings
             problems.Add($"{SectionName}:MergeMaxDiffLines is {MergeMaxDiffLines}; use 0 (no limit) or more.");
         if (!string.Equals(MergeDelivery?.Trim(), DeliverDraft, StringComparison.OrdinalIgnoreCase) && !DeliversPullRequests)
             problems.Add($"{SectionName}:MergeDelivery is '{MergeDelivery}'; use {DeliverDraft} or {DeliverPullRequest}.");
+        if (!IsFacetName(EffectiveEvidenceSuite) || !char.IsAsciiLetterOrDigit(EffectiveEvidenceSuite[0]))
+            problems.Add($"{SectionName}:EvidenceSuite ('{EvidenceSuite}') is not a suite folder name (letters, digits, '-', '_' or '.').");
         if (!string.Equals(PolicyEdits?.Trim(), PolicyEditsDatabase, StringComparison.OrdinalIgnoreCase) && !PolicyEditsOpenPullRequests)
             problems.Add($"{SectionName}:PolicyEdits is '{PolicyEdits}'; use {PolicyEditsDatabase} or {PolicyEditsPullRequest}.");
         for (var i = 0; i < FacetOrder.Count; i++)

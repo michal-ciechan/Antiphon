@@ -178,6 +178,85 @@ public class ReviewLayerReMergeTests
         }
     }
 
+    /// <summary>
+    /// GitHub #165 follow-up: with <c>Review:Layers:MergeEvidence</c>, the re-merge pull request gets the layer at its head (branch and commit)
+    /// replayed against the current pin on the golden set; an approved re-merge waits for it, the table is posted on the pull request, and it is
+    /// merged and accepted only when nothing regressed, else it goes to a person with the regression.
+    /// </summary>
+    [Test]
+    public async Task With_merge_evidence_an_approved_re_merge_waits_for_its_layer_at_the_branch_against_the_current_pin_then_merges_or_goes_to_a_person()
+    {
+        var merged = TeamPatch.Replace("- Generated client code.", "- Generated client code (also its comments).", StringComparison.Ordinal);
+        var proposal = new ReviewLayerMergeProposal(new Dictionary<string, string> { ["prompts/append.patch.md"] = merged }, 0.95, [], "ok");
+        var settings = Settings(layers =>
+        {
+            layers.MergeDelivery = ReviewLayerSettings.DeliverPullRequest;
+            layers.MergeEvidence = true;
+        });
+        var head = new string('9', 40);
+
+        var host = Host(OrgReviewer.Replace("- Missing XML docs.", "- Missing XML docs or comments.", StringComparison.Ordinal));
+        var evidence = new FakeEvidence();
+        var pins = new MemoryPinStore();
+        using (var services = Services(host, new FakeMergeAgent(proposal), pins, evidence: evidence))
+        {
+            var watcher = Watcher(services, settings);
+            await watcher.CheckAsync(CancellationToken.None);
+            var draft = await watcher.ReMergeAsync(Name, CancellationToken.None);
+
+            draft.Gate.ShouldBe(ReviewLayerReMerge.AutoApproved);
+            var start = evidence.Started.ShouldHaveSingleItem();
+            (start.Layer, start.Name, start.Ref, start.Sha, start.Suite)
+                .ShouldBe(("team", "acme/payments", $"antiphon/layer-merge-team-acme-payments-{OrgTip[..12]}", head, "golden"));
+            var running = draft.Evidence.ShouldNotBeNull();
+            (running.State, running.HoldsMerge, running.BaselineEvalId, running.CandidateEvalId, running.Variant)
+                .ShouldBe((ReviewLayerMergeEvidenceDto.Running, true, "pin00001", "cand0001", "layer-team-acme-payments-999999999999"));
+            host.OpenedPullRequests.ShouldHaveSingleItem().Draft.Body.ShouldContain("Evidence: Antiphon replays the suite `golden`");
+            host.Opened(9001).Merges.ShouldBeEmpty("the merge waits for the evidence");
+            pins.Events.ShouldBeEmpty();
+            watcher.Status.ShouldHaveSingleItem().State.ShouldBe("moved");
+
+            (await watcher.AdvanceEvidenceAsync(CancellationToken.None)).ShouldBe(0, "a case run is still pending");
+
+            evidence.Result = new ReviewLayerEvidenceResult(0, ReviewLayerCandidateEvals.NoRegression, [], "No regression on suite golden.", "### Eval evidence\ntable");
+            (await watcher.AdvanceEvidenceAsync(CancellationToken.None)).ShouldBe(1);
+            evidence.Read.ShouldHaveSingleItem().ShouldBe(("pin00001", "cand0001"), "read once more, now scored");
+            host.Opened(9001).ConversationReplies.ShouldBe(["### Eval evidence\ntable"]);
+            host.Opened(9001).Merges.ShouldHaveSingleItem().HeadSha.ShouldBe(head);
+            pins.Events.ShouldHaveSingleItem().Note.ShouldNotBeNull().ShouldContain("eval evidence on suite golden: no-regression; merged https://github.com/acme/payments-review/pull/9001.");
+            watcher.Status.ShouldHaveSingleItem().State.ShouldBe("current");
+            var attached = watcher.DraftFor(Name, OrgTip).ShouldNotBeNull().Evidence.ShouldNotBeNull();
+            (attached.State, attached.Decision, attached.Posted, attached.HoldsMerge)
+                .ShouldBe((ReviewLayerMergeEvidenceDto.Attached, ReviewLayerCandidateEvals.NoRegression, true, false));
+            (await watcher.AdvanceEvidenceAsync(CancellationToken.None)).ShouldBe(0, "attached evidence is not read again");
+        }
+
+        // A regression keeps the pull request open for a person, with the table on it and the regression as the reason.
+        var regressing = Host(OrgReviewer.Replace("- Missing XML docs.", "- Missing XML docs or comments.", StringComparison.Ordinal));
+        var regressed = new FakeEvidence
+        {
+            Result = new ReviewLayerEvidenceResult(0, ReviewLayerCandidateEvals.Regressed,
+                ["The case lease regresses: must find src/Lease.cs held at the current pin and fails with the candidate."], "Regressed.", "### Eval evidence\nregressed"),
+        };
+        var noPins = new MemoryPinStore();
+        using (var services = Services(regressing, new FakeMergeAgent(proposal), noPins, evidence: regressed))
+        {
+            var watcher = Watcher(services, settings);
+            await watcher.CheckAsync(CancellationToken.None);
+            await watcher.ReMergeAsync(Name, CancellationToken.None);
+            (await watcher.AdvanceEvidenceAsync(CancellationToken.None)).ShouldBe(1);
+
+            var draft = watcher.DraftFor(Name, OrgTip).ShouldNotBeNull();
+            draft.Gate.ShouldBe(ReviewLayerReMerge.HumanGate);
+            draft.Reasons.ShouldNotBeNull().ShouldContain("the eval evidence regresses: The case lease regresses: must find src/Lease.cs held at the current pin and fails with the candidate.");
+            draft.Evidence.ShouldNotBeNull().Decision.ShouldBe(ReviewLayerCandidateEvals.Regressed);
+            regressing.Opened(9001).ConversationReplies.ShouldBe(["### Eval evidence\nregressed"]);
+            regressing.Opened(9001).Merges.ShouldBeEmpty();
+            noPins.Events.ShouldBeEmpty();
+            watcher.Status.ShouldHaveSingleItem().State.ShouldBe("moved");
+        }
+    }
+
     [Test]
     public void The_agent_answer_carries_a_rationale_per_item_and_a_decision_row_records_the_merge_it_took()
     {
@@ -235,7 +314,8 @@ public class ReviewLayerReMergeTests
     private static ReviewSourceWatcher Watcher(ServiceProvider services, ReviewSettings settings) =>
         new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(settings), TimeProvider.System, NullLogger<ReviewSourceWatcher>.Instance);
 
-    private static ServiceProvider Services(ScriptedCodeHost host, IReviewLayerMergeAgent agent, IReviewSourcePinStore pins, IReviewLayerMergeReviewer? reviewer = null)
+    private static ServiceProvider Services(ScriptedCodeHost host, IReviewLayerMergeAgent agent, IReviewSourcePinStore pins, IReviewLayerMergeReviewer? reviewer = null,
+        IReviewLayerEvidenceEvals? evidence = null)
     {
         var services = new ServiceCollection()
             .AddSingleton<ICodeHost>(host)
@@ -248,7 +328,33 @@ public class ReviewLayerReMergeTests
             .AddSingleton(pins);
         if (reviewer is not null)
             services.AddSingleton(reviewer);
+        if (evidence is not null)
+            services.AddSingleton(evidence);
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>GitHub #165 follow-up: the layer evidence evals, started and read without a database or a model.</summary>
+    private sealed class FakeEvidence : IReviewLayerEvidenceEvals
+    {
+        public List<ReviewLayerEvidenceRequest> Started { get; } = [];
+
+        public List<(string Baseline, string Candidate)> Read { get; } = [];
+
+        public ReviewLayerEvidenceResult Result { get; set; } = new(1, null, [], null, null);
+
+        public Task<ReviewLayerEvidenceStarted> StartAsync(ReviewLayerEvidenceRequest request, CancellationToken ct)
+        {
+            Started.Add(request);
+            var name = ReviewLayerCandidateEvals.VariantName(new ReviewBundleOverride { Layer = request.Layer, Name = request.Name, Ref = request.Ref, Sha = request.Sha });
+            return Task.FromResult(new ReviewLayerEvidenceStarted(name, request.Suite, "pin00001", "cand0001"));
+        }
+
+        public Task<ReviewLayerEvidenceResult> ResultAsync(string baselineEvalId, string candidateEvalId, string title, CancellationToken ct)
+        {
+            if (Result.Pending == 0)
+                Read.Add((baselineEvalId, candidateEvalId));
+            return Task.FromResult(Result);
+        }
     }
 
     private sealed class FakeMergeAgent(ReviewLayerMergeProposal proposal) : IReviewLayerMergeAgent

@@ -2630,7 +2630,9 @@ reads, so the code host must be able to read files.
     "MergeDelivery": "draft",
     "MergeLabels": [ "antiphon:layer-merge" ],
     "MergeReviewChecksFolder": null,
-    "MergeReviewCheckIds": []
+    "MergeReviewCheckIds": [],
+    "EvidenceSuite": "golden",
+    "MergeEvidence": false
   }
 }
 ```
@@ -2638,6 +2640,8 @@ reads, so the code host must be able to read files.
 The `Merge*` keys drive the agent re-merge of a layer whose upstream moved (below): the chain (a bundle's own `mergeChain`
 wins for that layer), the gate's confidence bar and largest diff (0: no limit), how the proposal is delivered (`draft`, the
 default, or `pull-request`), the pull request's labels, and the check set Antiphon reviews a re-merge pull request with.
+`EvidenceSuite` (default `golden`, the golden set) is the suite a layer candidate is compared on against the current pin,
+and `MergeEvidence: true` attaches that comparison to every re-merge pull request (GitHub #165 follow-up, below).
 
 `RepoBundle: true` reads the repo's own bundle files (`workflow.yaml`, `models.yaml`, `checks.patch.yaml`, `layer.yaml`
 under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
@@ -2934,9 +2938,19 @@ reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask agai
   is approved by merging it, or by `POST /api/review-sources/{name}/accept`, which merges it. A pull request that cannot be
   opened or merged leaves the gate with a person and says why (`delivery`). With the default `draft`, take the proposed
   files from the draft as before.
-- **Evidence (optional).** The pull request body names the eval variant that points the layer at its branch
-  (`"bundles": [ { "layer": "team", "name": "acme/payments", "ref": "<branch>" } ]`): run a suite with it and without it
-  and compare the two (`GET /api/review-evals/compare`). Antiphon does not start those evals or post the comparison yet.
+- **Evidence (GitHub #165 follow-up).** With `MergeEvidence: true` (and `MergeDelivery: pull-request`), opening the
+  pull request starts its evidence: a variant pointing the layer at the pull request's head (its branch and commit,
+  `"bundles": [ { "layer": "team", "name": "acme/payments", "ref": "<branch>", "sha": "<head>" } ]`) and the suite
+  `EvidenceSuite` (default `golden`) replayed twice, at the current pin and with that variant (as
+  `POST /api/review-evals/layer-candidates` does). Each watcher pass (and `POST /api/review-sources/check`) reads the two
+  evals; once both are scored the comparison (a row per side, a row per case with what regressed or improved) is posted
+  on the pull request as a comment and kept on the draft as `evidence` (`state`, `suite`, `variant`, both eval ids,
+  `decision`, `reasons`, `summary`, `posted`). An approved re-merge waits for it (`evidence.holdsMerge`): it is merged and
+  accepted when no must-find or must-not-post that held at the current pin fails with the candidate, and goes to a person
+  with the regression as the reason otherwise (also when the evidence cannot start or be read). A re-merge left for a
+  person gets the comparison as evidence only. Without `MergeEvidence` (the default) no eval is started and the body
+  names the variant to run by hand, as before. The evidence is kept with the draft in memory: a restart while it runs
+  leaves the pull request to a person.
 - **Audit.** Every merge is in the lock's `merges`, and every decision row (`GET /api/review-sources/{name}/history`)
   carries `mergeMethod`, `mergeModel`, `mergeConfidence`, `oldHash` and `newHash` (the layer's files before and after, with
   the new lock) and `pullRequestUrl`, with the approver as `actor`. A pull request merged on the code host by hand records
@@ -2946,12 +2960,21 @@ reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask agai
 **Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
 `"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
 candidate to that team and names a facet). Run the suite with that variant and with one without it, and compare the two
-as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
+as any variants. The case runs' stamps mark the candidate bundle. To compare a bundle pull request with the current pin
+on the golden set before it merges, in one call: `POST /api/review-evals/layer-candidates`
+`{ "layer": "team", "name": "acme/payments", "ref": "feature/stricter-money" }` (also `sha`, `repo`, `path`; `suite`
+defaults to `Review:Layers:EvidenceSuite`, `golden`) stores the variant (`layer-team-acme-payments-feature-stricter-money`
+unless `variant` names one) and starts the suite at the current pin and with the candidate (`modelCache` `use` by
+default, so unchanged inputs are served from the cache). `GET /api/review-evals/layer-candidates/{candidateEvalId}?baseline=`
+gives the verdict once both are scored: `decision` `regressed` (a must-find or must-not-post that held at the pin fails
+with the candidate, or a case was not scored) or `no-regression`, the reasons, a row per side and per case, and the
+table as `markdown`; `GET /api/review-evals/compare` has the full N-way table. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
 **Not built yet:** tiers and reviewer counts in `models.yaml`, a lock for the repo layer written by Antiphon (repos are
 not watched), per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
-them against the parent at the layer's commit instead), and starting the evidence evals of a re-merge pull request.
+them against the parent at the layer's commit instead), and keeping a re-merge pull request's running evidence across a
+restart.
 
 #### Effective configuration: what set each value (GitHub #178)
 
