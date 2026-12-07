@@ -54,13 +54,13 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/Execution/ReviewTemplateHistory.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/Execution/ReviewWalk.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/ReviewDemoSeeder.cs` | done: 1108056cb9 (bottom z16) |
-| `server/Application/Review/ReviewEffectiveConfigService.cs` | claimed: bottom z18 |
+| `server/Application/Review/ReviewEffectiveConfigService.cs` | done: db7413afa3 (bottom z18) |
 | `server/Application/Review/ReviewEvalService.cs` | done: edfabab4c3 (bottom z17) |
-| `server/Application/Review/ReviewFinalPromptService.cs` | claimed: bottom z18 |
+| `server/Application/Review/ReviewFinalPromptService.cs` | done: 868e029e76 (bottom z18) |
 | `server/Application/Review/ReviewFindingSync.cs` | done: a34623adb3 (bottom z16) |
 | `server/Application/Review/ReviewIntakeResolutionService.cs` | done: 9382bad8f0 (bottom z16) |
 | `server/Application/Review/ReviewModelCacheReadService.cs` | done: 21dce1d76f (bottom z16) |
-| `server/Application/Review/ReviewPromptChangeService.cs` | claimed: bottom z18 |
+| `server/Application/Review/ReviewPromptChangeService.cs` | done: 1052f2d8c3 (bottom z18) |
 | `server/Application/Review/ReviewService.cs` | open |
 | `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
 | `server/Application/Review/ReviewTaskGateway.cs` | done: ebd585fd7c (bottom z16) |
@@ -72,12 +72,12 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
 | `server/Application/Services/AgentChannelService.cs` | done: ae32ffce6c (bottom z14) |
 | `server/Application/Services/AgentControlService.cs` | open |
-| `server/Application/Services/AgentFilesService.cs` | claimed: bottom z18 |
+| `server/Application/Services/AgentFilesService.cs` | done: 91d1fa2a39 (bottom z18) |
 | `server/Application/Services/AgentPinSnapshotLoader.cs` | done: f7358e1706 (bottom z14) |
 | `server/Application/Services/AgentReviewCheckpointService.cs` | done: af87f50c23 (bottom z17) |
 | `server/Application/Services/AgentService.cs` | open |
-| `server/Application/Services/AgentSessionLaunchComposer.cs` | claimed: bottom z18 |
-| `server/Application/Services/AgentSessionLaunchQueue.cs` | claimed: bottom z18 |
+| `server/Application/Services/AgentSessionLaunchComposer.cs` | done: 49cc830551 (bottom z18) |
+| `server/Application/Services/AgentSessionLaunchQueue.cs` | done: c22b847c01 (bottom z18) |
 | `server/Application/Services/AgentSessionRuntime.cs` | open |
 | `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | open |
 | `server/Application/Services/AgentSessionService.cs` | open |
@@ -115,7 +115,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/BlockedTaskNotifier.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/BootPromptDeliveryHistory.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/BootReplyWatch.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/BootReplyWatchdogService.cs` | claimed: bottom z18 (d48 left the sweep's own EF) |
+| `server/Application/Services/BootReplyWatchdogService.cs` | done: 107b962f6e (bottom z18) |
 | `server/Application/Services/CapacityEvidence.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/CapacityRecoveryService.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | done: 7cef715ae2 (bottom z12) |
