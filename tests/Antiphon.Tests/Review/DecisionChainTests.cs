@@ -124,6 +124,27 @@ public class DecisionChainTests
     }
 
     [Test]
+    [Arguments("""{"1":0.1,"01":0.9}""")]
+    [Arguments("""{"1":0.1,"1":0.9}""")]
+    [Arguments("""{"-1":1}""")]
+    [Arguments("""{"1.0":1}""")]
+    [Arguments("""{"1":-0.1}""")]
+    [Arguments("""{"1":1e999}""")]
+    [Arguments("""{"1":"0.5"}""")]
+    public async Task System_one_rejects_invalid_native_score_distributions(string distribution)
+    {
+        var request = SystemOneRequest with { Questions = [SystemOneRequest.Questions[2]] };
+        using var http = new HttpClient(new FakeHandler(_ => Json(HttpStatusCode.OK,
+            $$"""{"answers":{"reach":{"score":0,"probabilities":{{distribution}}} } }""")));
+        var client = new JevSystemOneClient(http, Settings(("jev", JevDialects.LiteLlmSystemOne, "https://proxy.example")));
+
+        var failure = await Should.ThrowAsync<DecisionProviderException>(() =>
+            client.DecideAsync(request, new DecisionOptions("jev"), CancellationToken.None));
+
+        failure.Kind.ShouldBe(DecisionFailureKind.SchemaFailure);
+    }
+
+    [Test]
     public async Task System_one_reads_the_live_answers_and_records_model_tokens_and_cost()
     {
         using var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, SystemOneAnswers, cost: "0.0123"));

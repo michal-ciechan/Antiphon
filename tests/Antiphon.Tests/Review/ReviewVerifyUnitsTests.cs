@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
@@ -261,6 +262,188 @@ public class ReviewVerifyUnitsTests
         attributes["antiphon.context.fallbacks"].ShouldBeOfType<string[]>().ShouldBe([$"C1: {fallback}"]);
     }
 
+    [Test]
+    [Arguments(ReviewCompletionDialects.ClaudeCli)]
+    [Arguments(ReviewCompletionDialects.OpenAiChat)]
+    public async Task Duplicate_text_answers_are_unreadable_in_either_order(string dialect)
+    {
+        const string first = """{"answers":[{"name":"unit_0","value":"yes","p":0.1},{"name":"unit_1","value":"yes","p":0.9}]}""";
+        const string low = """{"name":"unit_2","value":"yes","p":0.2}""";
+        const string high = """{"name":" UNIT_2 ","value":"yes","p":0.8}""";
+        const string last = """{"name":"unit_3","value":"yes","p":0.95}""";
+        var selections = new List<ReviewFindingContext>();
+        foreach (var (left, right) in new[] { (low, high), (high, low) })
+        {
+            var second = $$"""{"answers":[{{left}},{{right}},{{last}}]}""";
+            var answers = new Queue<string>([first, second]);
+            using var http = new HttpClient(new StubHandler(_ => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { content = answers.Dequeue() }, finish_reason = "stop" } },
+            }))));
+            using var world = WireWorld(
+                options => dialect == ReviewCompletionDialects.ClaudeCli
+                    ? new ClaudeCliDecisionModel(new WireCli(answers), options)
+                    : new ChatDecisionModel(http, options),
+                dialect);
+
+            var (selection, result, walk) = await VerifyWireAsync(world);
+
+            AssertWireCalls(result, ["ok", "schema-failure"]);
+            answers.ShouldBeEmpty();
+            AssertPartialRanking(selection, 100, 900);
+            AssertFallback(selection, result, walk, "batch 2: unreadable decision response (schema failure)");
+            selections.Add(selection);
+        }
+
+        selections[0].Units.ShouldBe(selections[1].Units);
+        selections[0].Fallback.ShouldBe(selections[1].Fallback);
+    }
+
+    [Test]
+    public async Task Duplicate_jev_answer_keys_leave_the_completed_batch_ranked()
+    {
+        using var http = new HttpClient(new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK, """
+            {"answers":{"unit_2":{"noul":0.2},"unit_2":{"noul":0.8},"unit_3":{"noul":0.95}}}
+            """)), """{"unit_0":{"noul":0.1},"unit_1":{"noul":0.9}}"""));
+        // Route by the actual questions so a changed batch boundary cannot consume a canned answer.
+        using var world = WireWorld(options => new JevSystemOneClient(http, options));
+
+        var (selection, result, walk) = await VerifyWireAsync(world);
+
+        AssertWireCalls(result, ["ok", "schema-failure"]);
+        AssertPartialRanking(selection, 100, 900);
+        AssertFallback(selection, result, walk, "batch 2: unreadable decision response (schema failure)");
+    }
+
+    [Test]
+    [Arguments(ReviewContextScoreReading.Mean)]
+    [Arguments(ReviewContextScoreReading.Mode)]
+    public async Task Five_jev_levels_reject_index_five_but_keep_the_valid_index_score(ReviewContextScoreReading reading)
+    {
+        using var http = new HttpClient(new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK, """
+            {"answers":{"unit_2":{"score":0,"probabilities":{"5":1}},"unit_3":{"score":3}}}
+            """)),
+            """{"unit_0":{"score":0,"probabilities":{"2":1}},"unit_1":{"score":3}}"""));
+        using var world = WireWorld(options => new JevSystemOneClient(http, options), scoreReading: reading);
+
+        var (selection, result, walk) = await VerifyWireAsync(world);
+
+        AssertWireCalls(result, ["ok", "schema-failure"]);
+        AssertPartialRanking(selection, 500, 750);
+        AssertFallback(selection, result, walk, "batch 2: unreadable decision response (schema failure)");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Verify_reports_the_terminal_provider_failure(bool rejected)
+    {
+        using var http = new HttpClient(new FirstBatchJev(new StubHandler(request =>
+            request.RequestUri!.Host == "secondary.example" && rejected
+                ? Json(HttpStatusCode.Unauthorized, """{"error":{"message":"Rejected test request"}}""")
+                : Json(HttpStatusCode.OK, "malformed JSON")), """{"unit_0":{"noul":0.1},"unit_1":{"noul":0.9}}"""));
+        using var world = WireWorld(options => new JevSystemOneClient(http, options), secondProvider: true);
+
+        var (selection, result, walk) = await VerifyWireAsync(world);
+
+        AssertWireCalls(result, ["ok", "schema-failure", rejected ? "rejected" : "schema-failure"]);
+        var terminal = result.Usage.ShouldNotBeNull().Calls.Last(call => call.Chain == "context-relevance");
+        terminal.Provider.ShouldBe("secondary");
+        terminal.HttpStatus.ShouldBe(rejected ? 401 : (int?)null);
+        AssertPartialRanking(selection, 100, 900);
+        if (rejected)
+        {
+            AssertFallback(selection, result, walk, "Provider 'secondary' rejected the request (401)");
+            selection.Fallback.ShouldNotContain("unreadable decision response");
+        }
+        else
+        {
+            AssertFallback(selection, result, walk, "batch 2: unreadable decision response (schema failure)");
+        }
+    }
+
+    private static VerifyWorld WireWorld(Func<IOptions<ReviewDecisionSettings>, IDecisionModel> model,
+        string dialect = JevDialects.LiteLlmSystemOne, ReviewContextScoreReading? scoreReading = null, bool secondProvider = false) =>
+        new(ReviewVerifyContextMode.Units, 100, extraPath: "Pool.txt",
+            scorers:
+            [
+                new()
+                {
+                    Kind = ReviewContextScorerKind.DecisionModel,
+                    Question = scoreReading.HasValue ? ReviewContextQuestionKind.Score : ReviewContextQuestionKind.Noul,
+                    ScoreReading = scoreReading.GetValueOrDefault(),
+                    MaxQuestionChars = scoreReading.HasValue ? 438 : 340,
+                },
+                new(),
+            ],
+            decisionModel: model,
+            configureDecisions: settings =>
+            {
+                settings.Providers["fake"] = new()
+                {
+                    Dialect = dialect, BaseUrl = "https://primary.example", Model = "test-model", ApiKey = "key-fake",
+                };
+                if (secondProvider)
+                {
+                    settings.Providers["secondary"] = new()
+                    {
+                        Dialect = JevDialects.TypeSafeNative, BaseUrl = "https://secondary.example",
+                        Model = "secondary-model", ApiKey = "key-secondary",
+                    };
+                    settings.Chains["context-relevance"].Add(new() { Provider = "secondary" });
+                }
+            });
+
+    private static async Task<(ReviewFindingContext Selection, NodeResult Result, ReviewWalk Walk)> VerifyWireAsync(VerifyWorld world)
+    {
+        const string path = "Pool.txt";
+        world.Host.FileContents[("head", path)] = "First excerpt.\n\nOther excerpt.\n\nThird excerpt.\n\nFinal excerpt.";
+        var walk = world.CreateWalk(new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9,
+            path, 7, null, true, "Final excerpt.", "Release timing", "Release runs too early.", null, [], "+ finding hunk"));
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+        var selection = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single();
+        return (selection, result, walk);
+    }
+
+    private static void AssertWireCalls(NodeResult result, string[] outcomes)
+    {
+        var calls = result.Usage.ShouldNotBeNull().Calls.Where(call => call.Chain == "context-relevance").ToArray();
+        calls[0].Questions.ShouldBe(["unit_0", "unit_1"]);
+        foreach (var call in calls.Skip(1))
+            call.Questions.ShouldBe(["unit_2", "unit_3"]);
+        calls.Select(call => call.Outcome).ShouldBe(outcomes);
+    }
+
+    private static void AssertPartialRanking(ReviewFindingContext selection, int firstScore, int secondScore)
+    {
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        selection.UnscoredUnits.ShouldBe(2);
+        selection.Units.Select(unit => unit.StartLine).ShouldBe([7, 3, 1, 5]);
+        var units = selection.Units.ToDictionary(unit => unit.StartLine);
+        units[7].Anchor.ShouldBeTrue();
+        units[7].Unscored.ShouldBe(true);
+        units[5].Unscored.ShouldBe(true);
+        units[1].Unscored.ShouldBeNull();
+        units[1].Score.ShouldBe(firstScore);
+        units[3].Unscored.ShouldBeNull();
+        units[3].Score.ShouldBe(secondScore);
+    }
+
+    private static void AssertFallback(ReviewFindingContext selection, NodeResult result, ReviewWalk walk, string reason)
+    {
+        var fallback = selection.Fallback.ShouldNotBeNull();
+        fallback.ShouldContain(reason);
+        result.Summary.ShouldContain($"C1: {fallback}");
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), NodeId = "verify", Status = ReviewNodeStatus.Succeeded, Iteration = 1, Sequence = 2,
+            Summary = result.Summary, OutputJson = ReviewWalk.ToJson(result.Output),
+        });
+        var verifySpan = ReviewTraceMapper.Map(walk.Run, DateTime.UtcNow).Spans.Single(span => span.Name == "verify");
+        verifySpan.Attributes.Single(attribute => attribute.Key == "antiphon.context.fallbacks")
+            .Value.ShouldBeOfType<string[]>().ShouldBe([$"C1: {fallback}"]);
+    }
+
     /// <summary>LiteLLM's 400 when jev's System One input is over the model's limit (GitHub #168).</summary>
     private const string JevTooLarge =
         """{"error":{"message":"litellm.BadRequestError: TypesafeException - {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}}","type":null,"param":null,"code":"400"}}""";
@@ -418,6 +601,28 @@ public class ReviewVerifyUnitsTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
+    }
+
+    private sealed class FirstBatchJev(HttpMessageHandler next, string answers) : DelegatingHandler(next)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var questions = body!["questions"]!.AsObject();
+            if (questions.ContainsKey("unit_0"))
+            {
+                if (questions["unit_0"]!["criteria"] is JsonArray levels)
+                    levels.Count.ShouldBe(5);
+                return Json(HttpStatusCode.OK, $$"""{"answers":{{answers}}}""");
+            }
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    private sealed class WireCli(Queue<string> answers) : IClaudeCli
+    {
+        public Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct) =>
+            Task.FromResult(new ClaudeCliResult(answers.Dequeue(), "test-model", 9, 4, 0.001m));
     }
 
     /// <summary>

@@ -142,6 +142,16 @@ public class ClaudeCliTransportTests
     }
 
     [Test]
+    [Arguments("""{"answers":{"persistent_data":{"value":"yes","p":0.9},"persistent_data":"no"}}""")]
+    [Arguments("""{"answers":{"persistent_data":null," PERSISTENT_DATA ":"yes"}}""")]
+    public void Duplicate_object_answer_names_are_schema_failures(string wire)
+    {
+        var failure = Should.Throw<DecisionProviderException>(() => ClaudeCliDecisionModel.ParseAnswers(
+            Decision, wire, new DecisionServedBy("test", "OneShot", "test-model")));
+        failure.Kind.ShouldBe(DecisionFailureKind.SchemaFailure);
+    }
+
+    [Test]
     public void The_cli_result_is_parsed_and_an_error_carries_a_safe_reason()
     {
         const string ok = """
