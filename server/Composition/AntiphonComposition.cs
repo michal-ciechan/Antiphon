@@ -1385,6 +1385,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<TrackerSyncNotifier>();
         builder.Services.AddScoped<AwayDigestProjection>();
         builder.Services.AddScoped<AwayDigestNotifier>();
+        builder.Services.AddScoped<IBlockedTaskNotifierStore, BlockedTaskNotifierStore>();
         builder.Services.AddScoped<BlockedTaskNotifier>();
         builder.Services.AddScoped<BlockedSeatEscalationNotifier>();
         builder.Services.AddScoped<IDecisionCardNotifierStore, DecisionCardNotifierStore>();
