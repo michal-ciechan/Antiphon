@@ -1,6 +1,6 @@
 # rc23 clone rehearsal, part 2
 
-**The offline upgrade passed. The production window remains closed while the rollback clone is restoring.** rc23 reached HTTP 200 in 82.218 s and returned the exact candidate SHA. The 33 successor migrations committed together in 16.160012 s. `AgentTasks` held a granted `AccessExclusiveLock` for at least 15.357 s and kept its heap filenode. That hold is acceptable only when the production window drains readers and writers before migration.
+**GO for the offline database upgrade and restore path.** rc23 reached HTTP 200 in 82.218 s and returned the exact candidate SHA. The 33 successor migrations committed together in 16.160012 s. `AgentTasks` held a granted `AccessExclusiveLock` for at least 15.357 s and kept its heap filenode. That hold is acceptable only when the production window drains readers and writers before migration. The window itself remains subject to operator approval and the decision on rc23's known PR-status regression.
 
 | Step | Result | Evidence |
 |---|---|---|
@@ -13,9 +13,9 @@
 | Review detail, closure and backfills | PASS | Two isolated fixture details returned HTTP 200. The fixture checked legacy enum normalization, a closed run and gate, an audit node, a demo left open, and both resolved-thread ID fallbacks. The smoke took 6.287 s. |
 | Native Windows probe and AppHost restore | REQUIRED, PASS | The old-to-rc23 delta changes `BuildSlot.cs` and `NativeProcessOwner.cs` and adds `NativeProcessOwner.BuildSlot.cs`. Native Windows 10.0.19045 and PowerShell 7.7.0 ran the two fresh processes at the exact pin with the process opt-out absent, the native lock absent, and the desktop broker idle at admission. Both leases were granted and released, with child exit 0. The probe resolved `C:\Program Files\dotnet\dotnet.exe` and reported SDK 10.0.300. The AppHost restore took 7.343 s and emitted NU1904 for `Aspire.Dashboard.Sdk.win-x64` 9.3.0 and NU1903 for `Aspire.Hosting.AppHost` 9.3.0. |
 | Qualification observation | COMPLETE, FAILED | Impact run `eec4ac16` completed at 06:35:23 UTC with exit 1, `testsPassed=false` and `coverageComplete=true`. The remote-spill and persistence fixtures failed, and the 140-character PR-status regression remains at this pin. It earns zero release credit. |
-| Clean rollback restore and old boot | IN PROGRESS | Restoring the same verified archive into the second fenced database. |
-| Old reader on upgraded data | PENDING | The rc23-only `Prompt` fixture returned HTTP 200 on the candidate. |
-| Cleanup and production comparison | PENDING | Before inventories include all server2 containers, volumes and networks, the production PostgreSQL container ID and start time, and desktop health and SHA. |
+| Clean rollback restore and old boot | PASS | Second restore took 486.797 s, with 496.524 s through clone provisioning and ledger checks. The old SHA reached HTTP 200 in 54.852 s. The 242-ID ledger, counts, sampled rows and sequence values still matched the archive after the boot. |
+| Old reader on upgraded data | INCOMPATIBLE | The old SHA reached HTTP 200 health in 33.644 s and could read the normalized legacy run. It returned HTTP 500 on the rc23-only `Prompt` node that rc23 read successfully. The upgraded ledger remained at 277 IDs. |
+| Cleanup and production comparison | PASS | Both clones, all owned app containers and image tags, both dedicated builders, the source staging and all private env files were removed. Before and after container, volume and network inventories matched exactly. The production PostgreSQL container ID, start time, image and mount matched. Desktop health stayed HTTP 200 at the old SHA, and production stayed on the same 242-ID ledger. |
 
 Both PostgreSQL clones use the verified digest for 16.14, distinct task-owned volumes and internal networks, and no published ports. Every app had zero mounts and shared only its scratch PostgreSQL network. The scratch connection credential was generated per clone. SessionRunner, PhoneHomeRunner, the Hangfire worker, Schedules, ChannelBridge, and review polling were off. The only added business data was the explicitly synthetic review fixture. [Activation runbook](2026-12-07-rc23-activation-runbook.md#2-human-only--approve-the-window-and-bind-the-exact-pin-clone-rehearsal)
 
@@ -30,7 +30,7 @@ The final five IDs, in order, were `20261206013000_AddReviewTriggerRepositoryPol
 | Baseline ledger marker only | 3043 / 2029 | 10:17:19.706552 | 10:17:20.208812 | 0.502260 s |
 | All 33 post-baseline migrations | 3047 / 2030 | 10:17:25.395488 | 10:17:41.555500 | 16.160012 s |
 
-The commit timestamp came from `pg_xact_commit_timestamp(xmin)` on the applied ledger rows. The 33 successor IDs had the same `xmin`. Their combined transaction explains the long lock hold. The `AgentTasks` index build logged 128 ms and FK creation 7 ms in `AddReviewPackTaskBinding`. PID 3047 held the exclusive lock from that migration across the last successor. The baseline marker used a separate transaction. Total time in the two transactions was 16.662272 s. The broader 22.189 s EF phase also includes the interval between the transactions and migration setup.
+The commit timestamp came from `pg_xact_commit_timestamp(xmin)` on the applied ledger rows. The 33 successor IDs had the same `xmin`. All 34 rc23 ledger entries recorded EF `ProductVersion` 9.0.21. The `AgentTasks` index build logged 128 ms and FK creation 7 ms in `AddReviewPackTaskBinding`. PID 3047 held the exclusive lock from that migration across the last successor. It was first sampled at 10:17:26.190863 UTC, last sampled at 10:17:41.548285, and absent at the next tick at 10:17:41.565978, just after the commit. The baseline marker used a separate transaction. Total time in the two transactions was 16.662272 s. The broader 22.189 s EF phase also includes the interval between the transactions and migration setup.
 
 | Relation | Archive rows | rc23 rows | Archive → rc23 filenode | Archive → rc23 total bytes | `n_tup_ins` archive → rc23 | `n_tup_upd` archive → rc23 |
 |---|---:|---:|---|---|---|---|
@@ -56,6 +56,12 @@ Two scratch review runs were inserted after the stepping stone stopped. One repr
 | Backfill resolved-thread IDs | 2 | 0.111 |
 
 The local review-detail smoke exercised no PR-status delivery. The exact-pin qualification witness already reproduced the separate truncation defect, with two passes and one failure in `ReviewCliFailureWorkflowTests`. The result concerns the live PR summary and remains open at rc23. [Qualification evidence and fixes](2026-12-07-rc23-activation-runbook.md#qualification-and-activation-authority)
+
+## Rollback proof
+
+The second clone restored the same archive into a fresh volume and network. The archive still matched the specified digest and size after both reads. The old build booted on this clean clone. Its post-boot checks matched the original ledger, core rows, review counts, ten sample digests, and the three sequence states. The existing sequences preserved `ChannelInbounds_AcceptanceSequence_seq` at 294, `HostLoadHourlyRollups_Id_seq` at 1 with `is_called=false`, and `HostLoadSamples_Id_seq` at 718339.
+
+The old binary also booted on the upgraded schema and read the normalized legacy review with HTTP 200. Its read of a valid rc23 `Prompt` node returned HTTP 500 and `An unexpected error occurred.` The server logged `Cannot convert string value 'Prompt' from the database to any value in the mapped 'ReviewNodeKind' enum.` Health therefore passes on a schema where an old reader can fail on valid rc23 data. The restore path recovered the previously supported database, including the 242-ID ledger. [Schema rollback procedure](2026-12-07-rc23-activation-runbook.md#9-human-only--restore-the-rollback-point-if-the-schema-upgrade-must-be-reversed)
 
 ## EF migration commands
 
@@ -202,3 +208,21 @@ rc23 produced 3,350 ticks at a 25.002 ms median and 152.078 ms maximum gap. Each
 | `pg_class` | 3159 | RowExclusiveLock | 0.000 | 1 | other scratch backend | same |
 | `pg_statistic`, `pg_statistic_relid_att_inh_index` | 3159 | RowExclusiveLock | 0.000 | 1 | other scratch backend | same |
 | `pg_statistic`, `pg_statistic_relid_att_inh_index` | 3159 | RowExclusiveLock | 0.000 | 1 | other scratch backend | same |
+
+## Window estimate
+
+The forward clone estimate is **9 min 36 s** from a 7-minute snapshot allowance, the 67.775 s and 82.218 s container starts, and the 6.287 s review smoke. Stage the builds before the window. For the actual Windows window, use **16–20 minutes** for the snapshot, two historical 3–5 minute AppHost starts and a 3-minute smoke allowance. The runbook's separate in-window restore drill adds about **10 minutes**, for **26–30 minutes** before rollback. The native run measured the AppHost restore substep. The Linux startup timings are evidence for the database path.
+
+The measured clean rollback restore plus old boot was **9 min 2 s**, before acceptance checks. Reserve **19 additional minutes** for a rollback that needs the slower observed restore, a Windows AppHost start and recovery checks. Keep the production database and ingress offline through the successor transaction. The operator's window approval and the decision about the known PR-status regression are separate from the passing database and rollback evidence.
+
+## Cleanup and storage
+
+Storage accounting covered **15,985,688,576 bytes** of server2 BuildKit and source staging, **828,608,512 bytes** of desktop BuildKit state and **1,065,499,086 desktop file bytes** from the scratch source trees, archives and private env files. The two PostgreSQL volumes and all three app images were removed. A BusyBox storage measurement error interrupted the first cleanup after both databases were removed and before the transient byte counters were saved. The resumed cleanup used the supported unit and preserved its measurements. The volume allocation and shared image-layer reclamation remain unquantified. The last logical public-relation totals were 6,153,625,600 bytes on the upgraded clone and 6,152,110,080 bytes on the archive baseline.
+
+The server2 container, volume and network comparisons and the desktop health/version comparison each had zero differences. The production PostgreSQL container ID, start time, image and mounted volume also matched. Its database size moved from 7,099,112,471 to 7,100,005,399 bytes while it continued serving. The production ledger count and latest ID matched before and after. No production restart, snapshot or write was performed.
+
+--- next stage ---
+
+next: none
+handoff: Use the offline upgrade and proven restore path after the operator approves the window and records the decision on the known rc23 PR-status regression.
+artifact: `docs/investigations/2026-12-07-rc23-clone-rehearsal-2.md`
