@@ -1551,6 +1551,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewEffectiveConfigService>();
         // GitHub #181: the final prompts of a run and a preview, and prompt change requests turned into pull requests by the change agent.
         builder.Services.AddScoped<ReviewFinalPromptService>();
+        builder.Services.AddScoped<IReviewFinalPromptStore, ReviewFinalPromptStore>();
         builder.Services.AddScoped<ReviewPromptChangeService>();
         builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
         // GitHub #191: the learn workflow: learn signals to check and prompt change proposals on the narrowest layer, one pull request per

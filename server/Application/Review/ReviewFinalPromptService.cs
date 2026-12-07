@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -21,7 +19,7 @@ namespace Antiphon.Server.Application.Review;
 /// (the PR, the diff, the context plan) as a placeholder. A diff compares two of either.
 /// </summary>
 public sealed class ReviewFinalPromptService(
-    AppDbContext db,
+    IReviewFinalPromptStore store,
     IReviewStore runs,
     ReviewReadScope reads,
     ReviewViewer viewer,
@@ -39,7 +37,7 @@ public sealed class ReviewFinalPromptService(
         var view = await config.GetRunAsync(runId, ct);
         var run = await runs.FindRunAsync(reads.ScopeFor(viewer), runId, ReviewRunGraph.Walk, tracked: false, ct) ?? throw reads.RunNotFound(runId);
         var problems = new List<string>(view.Problems);
-        var packs = await db.ReviewContextPacks.AsNoTracking().Where(p => p.RunId == runId).ToListAsync(ct);
+        var packs = await store.ContextPacksAsync(runId, ct);
         var overrides = ReviewRunOverrides.Read(run.RunOverrides);
         var groupNodes = view.Workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.GroupChecks).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         var packNodes = view.Workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
@@ -289,8 +287,6 @@ public sealed class ReviewFinalPromptService(
     {
         if (runId is null && repo is null)
             return [];
-        var query = db.ReviewPromptChangeRequests.AsNoTracking();
-        query = runId is { } id ? query.Where(r => r.RunId == id) : query.Where(r => r.Repo == repo);
-        return (await query.OrderByDescending(r => r.CreatedAt).Take(50).ToListAsync(ct)).Select(ReviewPromptChangeDto.From).ToList();
+        return (await store.ChangeRequestsAsync(runId, repo, ct)).Select(ReviewPromptChangeDto.From).ToList();
     }
 }
