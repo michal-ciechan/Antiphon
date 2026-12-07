@@ -861,7 +861,7 @@ public sealed class ChannelReplyDispatcher
         var stub = await store.FindLatestApiErrorTurnEndTrackedAsync(sessionId, promptSeq, nextPromptSeq, ct);
         if (stub is null)
             return null;
-        // CARD-0401: same-uuid AssistantText first; TurnEnd.Text only for Codex. ApiErrorStubText.ResolveAsync's
+        // CARD-0401: same-uuid AssistantText first; TurnEnd.Text only for Codex. The removed ApiErrorStubText.ResolveAsync's
         // reading: the same-uuid read only when the stub has a uuid, then Prefer.
         var assistantText = string.IsNullOrWhiteSpace(stub.Uuid)
             ? null

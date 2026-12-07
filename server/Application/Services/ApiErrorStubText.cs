@@ -1,12 +1,9 @@
-using Antiphon.Server.Infrastructure.Data;
-using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Resolves the error string on an API-error stub (CARD-0401). Claude stamps it on the sibling
 /// <c>AssistantText</c> that shares the TurnEnd's uuid; Codex stamps it on the TurnEnd itself.
+/// The same-uuid read lives with each caller's store (<c>IChannelReplyStore</c>, the API error recovery store).
 /// </summary>
 internal static class ApiErrorStubText
 {
@@ -15,28 +12,5 @@ internal static class ApiErrorStubText
         if (!string.IsNullOrWhiteSpace(assistantText))
             return assistantText.Trim();
         return string.IsNullOrWhiteSpace(turnEndText) ? null : turnEndText.Trim();
-    }
-
-    public static async Task<string?> ResolveAsync(
-        AppDbContext db,
-        Guid sessionId,
-        string? stubUuid,
-        string? turnEndText,
-        CancellationToken ct)
-    {
-        string? assistantText = null;
-        if (!string.IsNullOrWhiteSpace(stubUuid))
-        {
-            assistantText = await db.TranscriptEntries.AsNoTracking()
-                .Where(t => t.AgentSessionId == sessionId
-                    && t.Uuid == stubUuid
-                    && t.Kind == TranscriptKinds.AssistantText
-                    && t.IsApiError == true)
-                .OrderBy(t => t.Sequence)
-                .Select(t => t.Text)
-                .FirstOrDefaultAsync(ct);
-        }
-
-        return Prefer(assistantText, turnEndText);
     }
 }
