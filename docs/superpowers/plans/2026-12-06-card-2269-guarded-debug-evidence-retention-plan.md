@@ -50,7 +50,7 @@ housekeeping procedure on the owning host for any separately authorized removal.
 | R-3 | A released slot with unknown custody, a real open quarantine record and the missing ledger case are held. Root .git and a registered nested worktree fail safely. | CP-4, CP-5, CP-6, CP-7 |
 | R-4 | Sent without a verdict, durable notification before enqueue, live/colliding owners, card decision, and open cross-runner dependence hold. A confirmed delivery is a positive control. | CP-5, CP-7 |
 | R-5 | Excess rows or bytes produce an explicit incomplete state. A candidate too large for its own page requires operator attention. The server writes only one summary per call, even while the regular retention turn is occupied. | CP-4, CP-6, CP-7 |
-| R-6 | Existing temp sweep behavior, Linux exclusions, policy, fixture ownership, layering and model checks stay within the named selections. | CP-6 through CP-10 |
+| R-6 | Existing temp sweep behavior, Linux exclusions, policy, fixture ownership, layering and model checks stay within the named selections. | CP-6 through CP-11 |
 
 Manual Code acceptance inspects the actual production adapter, middleware selection, no-write runner
 call path and runbook stops. Deployed server and Linux runner proof follows activation under the
@@ -97,13 +97,18 @@ checked TRX identities and clean SHA-bound receipts. Unit assembly rosters belon
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-6 | census-green | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-green/` | green | `/*/*/(C2126EvidenceRetentionTests*)|(C1677TempSweepDispatchTests*)|(C1677TempFamilyRegistryTests*)|(C1677TempSweepTests*)|(C1677TempSweepNativeTests*)/*` | V-1, V-3, R-1, R-2, R-3, R-5, R-6 | 0 failed, every named class where Linux admits it | 25 | 5 | true |
-| CP-7 | census-green | `tests/Antiphon.Tests -> bin-c2269-r2-server-green/` | green | `/*/*/(C1677TempSweepServerTests*)|(RunnerWorktreeRetentionServiceUnitTests*)|(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(TestLaneCategoryGuardTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(ReleaseGatePlatformTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)/*` | V-2, R-1, R-3, R-4, R-5, R-6 | 0 failed, every named class/method | 75 | 15 | true |
-| CP-8 | census-green | `tests/Antiphon.Tests.Invariants -> bin-c2269-r2-invariants-green/` | green | `/*/*/(TestFixtureCleanupGuardTests*)|(TestProjectSolutionMembershipTests*)/*` | R-6 | 0 failed, both named classes | 2 | 3 | true |
-| CP-9 | census-green | `tests/Antiphon.Server.Persistence.Tests -> bin-c2269-r2-model-green/` | green | `/*/*/(AppDbContextModelTests*)|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | 0 failed, both named classes | 2 | 9 | true |
+| CP-6 | census-green | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-green/` | green | `/*/*/(C2126EvidenceRetentionTests*)\|(C1677TempSweepDispatchTests*)\|(C1677TempFamilyRegistryTests*)\|(C1677TempSweepTests*)\|(C1677TempSweepNativeTests*)/*` | V-1, V-3, R-1, R-2, R-3, R-5, R-6 | 0 failed, every named class where Linux admits it | 25 | 5 | true |
+| CP-7 | census-green | `tests/Antiphon.Tests -> bin-c2269-r2-server-green/` | green | `/*/*/(C1677TempSweepServerTests*)\|(RunnerWorktreeRetentionServiceUnitTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(ReleaseGatePlatformTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-2, R-1, R-3, R-4, R-5, R-6 | 0 failed, every named class/method | 75 | 15 | true |
+| CP-8 | census-green | `tests/Antiphon.Tests.Invariants -> bin-c2269-r2-invariants-green/` | green | `/*/*/(TestFixtureCleanupGuardTests*)\|(TestProjectSolutionMembershipTests*)/*` | R-6 | 0 failed, both named classes | 2 | 3 | true |
+| CP-9 | census-green | `tests/Antiphon.Server.Persistence.Tests -> bin-c2269-r2-model-green/` | green | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | 0 failed, both named classes | 2 | 9 | true |
 | CP-10 | census-green | `tests/Antiphon.E2E -> bin-c2269-r2-contract-green/` | green | `/*/*/(ContractSnapshotTests*)/*` | R-6 | 0 failed, contract snapshot class | 1 | 10 | true |
+| CP-11 | census-proof | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-census-proof/` | census-proof | `/*/*/(C2126EvidenceRetentionTests*)\|(C1677TempSweepDispatchTests*)/*` | V-1, V-3, R-1, R-2, R-3, R-5 | isolated census and OS proof | 46 | 5 | true |
 
-Ordinary estimated execution is 42 minutes across isolated projects, led by the cold server graph.
+The two retained CP-6 production holder tests reproduced the same `holder_scan_unknown` failures
+on pinned base `2326fd305711d209346a978340252a194a843e41`. The full CP-6 row remains red.
+CP-11 binds the census and the adapter's two OS arms to a separate receipt.
+
+Ordinary estimated execution is 47 minutes across isolated projects, led by the cold server graph.
 The rows bound the work to named classes and methods. No full assembly exceptions apply. CP-4 was
 49 seconds elapsed with one second of test-host work. CP-5 was about ten minutes elapsed, including
 22 seconds in the host and shared Postgres setup. Slot admission is accounted separately.
