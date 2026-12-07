@@ -274,6 +274,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Debug_evidence_authority_rechecks_task_card_and_dependency_holds",
+      "reasonPrefix": "CARD-2269 correlates Linux custody and the physical unlink journal with the server receipt"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files",
       "reasonPrefix": "CARD-2126 tests scheduled dry-run and explicit execute using private Linux runner paths"
     },

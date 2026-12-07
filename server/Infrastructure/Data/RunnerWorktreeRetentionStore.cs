@@ -210,6 +210,58 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
         return owners.Select(owner => (owner.Id, owner.ConcurrencyToken)).ToList();
     }
 
+    public async Task<List<(Guid Id, Guid ConcurrencyToken)>> ListDebugEvidenceOwnersAsync(string runnerId, DateTime cutoff,
+        CancellationToken ct)
+    {
+        var owners = await EligibleDebugEvidenceOwners(runnerId, cutoff)
+            .OrderBy(task => task.Id).Select(task => new { task.Id, task.ConcurrencyToken }).Take(100_001).ToListAsync(ct);
+        return owners.Select(owner => (owner.Id, owner.ConcurrencyToken)).ToList();
+    }
+
+    public Task<Guid?> FindDebugEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
+        EligibleDebugEvidenceOwners(runnerId, cutoff).Where(task => task.Id == taskId)
+            .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
+
+    public async Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "WorktreeResidueRunCandidates"
+                ("Id", "RunId", "Lane", "Outcome", "ReasonCode", "TaskId", "Path", "Branch", "DirectoryRemoved",
+                 "EvaluatedAt", "TargetId", "EndpointIdentity", "RunnerId", "OperationId")
+            VALUES ({receipt.Id}, {receipt.RunId}, {receipt.Lane}, {receipt.Outcome}, {receipt.ReasonCode},
+                    {receipt.TaskId}, {receipt.Path}, {receipt.Branch}, {receipt.DirectoryRemoved}, {receipt.EvaluatedAt},
+                    {receipt.TargetId}, {receipt.EndpointIdentity}, {receipt.RunnerId}, {receipt.OperationId})
+            ON CONFLICT ("Id") DO NOTHING
+            """, ct) == 1;
+
+    public Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct) =>
+        db.WorktreeResidueRunCandidates.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, ct);
+
+    private IQueryable<AgentTask> EligibleDebugEvidenceOwners(string runnerId, DateTime cutoff) =>
+        EligibleEvidenceOwners(runnerId, cutoff).Where(task => task.Role == AgentTaskRole.Debug
+            && !db.AgentTasks.Any(other => other.Id != task.Id
+                && other.Id.ToString().Substring(0, 8) == task.Id.ToString().Substring(0, 8))
+            && (task.CardId == null || db.Cards.Any(card => card.Id == task.CardId && card.Status == CardStatus.Done))
+            && !db.AgentTasks.Any(related => (related.Id == task.Id || task.CardId != null && related.CardId == task.CardId)
+                && related.Status == AgentTaskStatus.Failed && related.DispatchedAt == null && related.NextCheckAt != null)
+            && !CallerWakeStore.OwedReports(db, cutoff).Any(owed => owed.Id == task.Id
+                || task.CardId != null && owed.CardId == task.CardId)
+            && !db.SessionQueuedMessages.Any(message => message.Status == QueuedMessageStatus.Pending
+                && (message.Origin == QueuedMessageOrigin.Delegation || message.Origin == QueuedMessageOrigin.Check)
+                && db.AgentTasks.Any(source => (source.Id == task.Id || task.CardId != null && source.CardId == task.CardId)
+                    && (source.Id == message.SourceTaskId || message.SourceTaskId == null && message.Origin == QueuedMessageOrigin.Check
+                        && message.ConversationKey == "check:" + source.Id.ToString().Replace("-", ""))))
+            && !db.AgentTasks.Any(dependent => dependent.Id != task.Id && Open.Contains(dependent.Status)
+                && (dependent.RepairSourceTaskId == task.Id || dependent.VerificationSubjectTaskId == task.Id
+                    || dependent.FollowUpOfTaskId == task.Id || dependent.WorktreeBaseTaskId == task.Id
+                    || dependent.RequestedWorktreeBaseTaskId == task.Id
+                    || dependent.Role == AgentTaskRole.Review && dependent.VerificationSubjectTaskId == null
+                       && dependent.RepairSourceTaskId == null && dependent.FollowUpOfTaskId == null
+                       && dependent.WorktreeBaseTaskId == null && dependent.RequestedWorktreeBaseTaskId == null
+                       && (task.CardId != null && dependent.CardId == task.CardId
+                           || task.WorktreeBranch != null && (dependent.WorktreeBaseBranch == task.WorktreeBranch
+                               || dependent.WorktreeBaseRef == task.WorktreeBranch || dependent.WorktreeBaseRequestedRef == task.WorktreeBranch
+                               || dependent.WorktreeBranch == task.WorktreeBranch)))));
+
     public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
         EligibleEvidenceOwners(runnerId, cutoff).Where(task => task.Id == taskId)
             .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);

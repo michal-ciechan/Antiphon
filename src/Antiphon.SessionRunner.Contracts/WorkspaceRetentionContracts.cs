@@ -139,22 +139,31 @@ public sealed record PhoneHomeTempSweepRequest(
 
 public sealed record TempSweepExecutionAuthority(Guid RunId, IReadOnlyDictionary<Guid, Guid> OwnerGenerations);
 
-public sealed record TempSweepAuthorityCheck(Guid RunId, Guid BatchId, Guid? Owner = null, Guid? Generation = null);
+public sealed record TempSweepAuthorityCheck(Guid RunId, Guid BatchId, Guid? Owner = null, Guid? Generation = null, string? Family = null);
 
 public sealed record TempSweepAuthorityStatus(bool Active, bool OwnerCurrent);
 
 public sealed record TempSweepDisposition(Guid Id, Guid RunId, Guid BatchId, string Identity,
-    string Path, string Family, long Bytes, string Outcome);
+    string Path, string Family, long Bytes, string Outcome, Guid? TaskId = null, DateTime? CompletedAtUtc = null,
+    DateTime? NewestWriteUtc = null);
 
 public sealed record EvidenceRetentionRequest(
-    IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false);
+    IReadOnlyList<Guid> Owners, int ReceiptAgeHours, IReadOnlyList<string> Exemptions, bool Emergency = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DebugEvidenceRetentionRequest? Debug = null);
+
+public sealed record DebugEvidenceRetentionRequest(int AgeDays, IReadOnlyList<Guid> Owners)
+{
+    public const string Family = "debug-task-evidence";
+}
 
 public sealed record RunnerRetentionOwnerStatus(Guid TaskId, string RunnerId, bool Terminal);
 
 /// <summary>CARD-1677 S2. One registered-family entry and what the sweep did with it.</summary>
 public sealed record TempSweepCandidate(
     string Name, string Family, string Verdict, string? Reason = null, long Bytes = 0, DateTime? NewestWriteUtc = null,
-    IReadOnlyList<WorkspaceRetainHolder>? Holders = null, string? Detail = null, string? Root = null);
+    IReadOnlyList<WorkspaceRetainHolder>? Holders = null, string? Detail = null, string? Root = null,
+    Guid? TaskId = null, Guid? DispositionId = null, string? DispositionIdentity = null, DateTime? CompletedAtUtc = null);
 
 /// <summary>CARD-1677 S2. Names that match no registered family, by normalized prefix: reported, never touched.</summary>
 public sealed record TempSweepUnregistered(string Prefix, int Count, long Bytes, bool BytesComplete);

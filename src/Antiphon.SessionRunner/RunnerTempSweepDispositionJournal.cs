@@ -40,11 +40,14 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
     }
 
     internal async Task RemoveAsync(PhoneHomeTempSweepRequest request, string path, string family,
-        RunnerWorkspaceNoFollowDelete.LinuxLeaf leaf, long bytes, Func<Task> remove, CancellationToken ct)
+        RunnerWorkspaceNoFollowDelete.LinuxLeaf leaf, long bytes, Func<Task> remove, CancellationToken ct,
+        Guid? taskId = null, DateTime? newestWriteUtc = null, TimeProvider? clock = null,
+        Action<TempSweepDisposition>? recorded = null)
     {
         ct.ThrowIfCancellationRequested();
         var run = request.Execution?.RunId ?? throw new RetentionAuthorityUnavailableException();
-        var intent = new TempSweepDisposition(Guid.NewGuid(), run, request.RequestId, leaf.Identity, path, family, bytes, "intent");
+        var intent = new TempSweepDisposition(Guid.NewGuid(), run, request.RequestId, leaf.Identity, path, family,
+            taskId.HasValue ? 0 : bytes, "intent", taskId, NewestWriteUtc: newestWriteUtc);
         Persist(intent, create: true);
         try
         {
@@ -52,10 +55,18 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
         }
         catch
         {
-            Persist(intent with { Outcome = "interrupted" }, create: false);
+            Finish(intent with { Outcome = "interrupted" });
             throw;
         }
-        Persist(intent with { Outcome = TempSweepCodes.Removed }, create: false);
+        Finish(intent with { Outcome = TempSweepCodes.Removed, Bytes = bytes });
+
+        void Finish(TempSweepDisposition disposition)
+        {
+            if (clock is not null)
+                disposition = disposition with { CompletedAtUtc = clock.GetUtcNow().UtcDateTime };
+            Persist(disposition, create: false);
+            recorded?.Invoke(disposition);
+        }
     }
 
     private void VerifyRoot()

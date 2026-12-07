@@ -12,6 +12,8 @@ using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Api.Endpoints;
 
@@ -271,13 +273,7 @@ public static class AgentTaskEndpoints
             return Results.NoContent();
         });
 
-        tasks.MapGet("/retention-owner/{id}", async (
-            string id, string runnerId, AgentTaskService service, RunnerWorktreeRetentionService retention,
-            CancellationToken ct) =>
-        {
-            var taskId = await service.ResolveTaskIdAsync(id, ct);
-            return Results.Ok(await retention.GetEvidenceOwnerAsync(runnerId, taskId, ct));
-        });
+        tasks.MapGet("/retention-owner/{id}", ReadRetentionOwnerAsync);
 
         // {id} is a string, not :guid — a delegate only ever SEES 8-char short ids (the completion
         // note, the board chip), so -Status and -Reply must accept them or they are unusable.
@@ -560,6 +556,25 @@ public static class AgentTaskEndpoints
         // CARD-0495: /land/v2 is the same handler; an old process has no v2 route at all.
         tasks.MapPost("/{id}/land", QueueLandAsync);
         tasks.MapPost("/{id}/land/v2", QueueLandAsync);
+    }
+
+    internal static async Task<IResult> ReadRetentionOwnerAsync(string id, string runnerId, string? family,
+        HttpContext http, RunnerWorktreeRetentionService retention, CancellationToken ct)
+    {
+        if (family == DebugEvidenceRetentionRequest.Family)
+        {
+            var directory = http.RequestServices.GetRequiredService<PhoneHomeRunnerDirectory>();
+            if (!directory.AuthenticateSecret(runnerId, http.Request.Headers[PhoneHomeProtocol.SecretHeader].ToString()))
+                throw new ForbiddenException("Runner authentication failed.");
+            if (!Guid.TryParse(id, out var expected) || expected == Guid.Empty)
+                return Results.BadRequest();
+            return Results.Ok(await retention.GetEvidenceOwnerAsync(runnerId, expected, ct, debug: true));
+        }
+        if (family is not null)
+            return Results.BadRequest();
+        var service = http.RequestServices.GetRequiredService<AgentTaskService>();
+        var taskId = await service.ResolveTaskIdAsync(id, ct);
+        return Results.Ok(await retention.GetEvidenceOwnerAsync(runnerId, taskId, ct));
     }
 
     private static async Task<IResult> QueueLandAsync(

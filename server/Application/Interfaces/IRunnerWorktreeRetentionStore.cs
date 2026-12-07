@@ -80,6 +80,14 @@ public interface IRunnerWorktreeRetentionStore
     Task<List<(Guid Id, Guid ConcurrencyToken)>> ListEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct);
 
     /// <summary>The evidence owner's concurrency token, or null when the task is not an eligible owner.</summary>
+    Task<List<(Guid Id, Guid ConcurrencyToken)>> ListDebugEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct);
+
+    Task<Guid?> FindDebugEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);
+
+    Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct);
+
+    Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct);
+
     Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);
 
     Task<bool> IsEvidenceOwnerAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct);

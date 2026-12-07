@@ -38,19 +38,32 @@ internal sealed class RunnerEvidenceOwnerProbe(HttpClient http, PhoneHomeSetting
         }
     }
 
-    public async Task<bool> IsTerminalAsync(Guid taskId, CancellationToken ct)
+    public Task<bool> IsTerminalAsync(Guid taskId, CancellationToken ct) => IsTerminalAsync(taskId, debug: false, ct);
+
+    public Task<bool> IsDebugOwnerAsync(Guid taskId, CancellationToken ct) => IsTerminalAsync(taskId, debug: true, ct);
+
+    private async Task<bool> IsTerminalAsync(Guid taskId, bool debug, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            var shortId = taskId.ToString("N")[..8];
+            var id = debug ? taskId.ToString("D") : taskId.ToString("N")[..8];
             var runnerId = Uri.EscapeDataString(settings.RunnerId);
-            var uri = new Uri(settings.ServerOrigin.TrimEnd('/') + $"/api/agent-tasks/retention-owner/{shortId}?runnerId={runnerId}");
-            var status = await http.GetFromJsonAsync<RunnerRetentionOwnerStatus>(uri, deadline.Token);
+            var family = debug ? "&family=" + DebugEvidenceRetentionRequest.Family : "";
+            var uri = new Uri(settings.ServerOrigin.TrimEnd('/') + $"/api/agent-tasks/retention-owner/{id}?runnerId={runnerId}{family}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (debug)
+            {
+                var secret = await File.ReadAllTextAsync(settings.SecretPath, deadline.Token);
+                request.Headers.TryAddWithoutValidation(PhoneHomeProtocol.SecretHeader, secret.Trim());
+            }
+            using var response = await http.SendAsync(request, deadline.Token);
+            response.EnsureSuccessStatusCode();
+            var status = await response.Content.ReadFromJsonAsync<RunnerRetentionOwnerStatus>(deadline.Token);
             return status is { Terminal: true } && status.TaskId == taskId && status.RunnerId == settings.RunnerId;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or UnauthorizedAccessException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             throw new RetentionAuthorityUnavailableException(ex);

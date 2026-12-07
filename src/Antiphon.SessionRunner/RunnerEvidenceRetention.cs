@@ -7,7 +7,7 @@ using static Antiphon.SessionRunner.RunnerWorkspaceNoFollowDelete;
 namespace Antiphon.SessionRunner;
 
 /// <summary>Runner-owned evidence roots and stale .NET IPC leaves. Keep every candidate whose custody is uncertain.</summary>
-internal sealed class RunnerEvidenceRetention(
+internal sealed partial class RunnerEvidenceRetention(
     string workRoot, string tempRoot, IWorkspaceHolderScan holders, Func<string, int?> ownerUid,
     int runnerUid, TimeProvider clock, Func<Guid, CancellationToken, Task<bool>> terminal)
 {
@@ -33,14 +33,17 @@ internal sealed class RunnerEvidenceRetention(
     public async Task<(List<TempSweepCandidate> Rows, int Count, long Bytes, bool Truncated, bool AuthorityLost)> SweepAsync(
         PhoneHomeTempSweepRequest request, int entryBudget, long byteBudget, Func<string, HolderScan> inspectHolders,
         Func<Guid?, string, CancellationToken, Task>? authorize, RunnerTempSweepDispositionJournal? dispositions,
-        CancellationToken ct)
+        DebugSweep? debug, CancellationToken ct)
     {
         var settings = request.Evidence!;
-        var rows = new List<TempSweepCandidate>();
-        var count = 0;
-        var bytes = 0L;
-        var truncated = false;
         var started = Stopwatch.GetTimestamp();
+        var debugResult = debug is null
+            ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false)
+            : await SweepDebugAsync(request, debug, entryBudget, byteBudget, inspectHolders, dispositions, started, ct);
+        if (debugResult.AuthorityLost)
+            return debugResult;
+
+        var (rows, count, bytes, truncated, _) = debugResult;
         var now = clock.GetUtcNow().UtcDateTime;
         var execute = request.Mode == TempSweepModes.Execute;
         var owners = settings.Owners.Where(id => id != Guid.Empty).Distinct().ToLookup(id => id.ToString("N")[..8], StringComparer.Ordinal);

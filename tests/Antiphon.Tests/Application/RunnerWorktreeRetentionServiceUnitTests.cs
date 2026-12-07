@@ -191,6 +191,18 @@ public sealed class RunnerWorktreeRetentionServiceUnitTests
         public Task<bool> AnyLiveSessionAsync(List<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<(Guid Id, Guid ConcurrencyToken)>> ListEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct) =>
             throw new NotSupportedException();
+        public Task<List<(Guid Id, Guid ConcurrencyToken)>> ListDebugEvidenceOwnersAsync(string runnerId, DateTime cutoff, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<Guid?> FindDebugEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task<bool> IsEvidenceOwnerAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) => throw new NotSupportedException();

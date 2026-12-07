@@ -85,6 +85,7 @@ public sealed class RunnerTempSweepSettings
     public bool Execute { get; set; }
     public int MinAgeHours { get; set; } = 24;
     public bool EvidenceEnabled { get; set; }
+    public int DebugEvidenceAgeDays { get; set; } = 3;
     public int ReceiptAgeHours { get; set; } = 7 * 24;
     public List<string> ExemptPaths { get; set; } = [];
     public int MaxEntriesPerTick { get; set; } = 200;
@@ -128,6 +129,8 @@ public sealed class RunnerWorktreeRetentionSettingsValidator : IValidateOptions<
             failures.Add("RunnerWorktreeRetention:Runners must not contain an empty id.");
         if (options.TempSweep.MinAgeHours is < 1 or > 87_600)
             failures.Add("RunnerWorktreeRetention:TempSweep:MinAgeHours must be between 1 and 87600.");
+        if (options.TempSweep.DebugEvidenceAgeDays is < 1 or > 365)
+            failures.Add("RunnerWorktreeRetention:TempSweep:DebugEvidenceAgeDays must be between 1 and 365.");
         if (options.TempSweep.ReceiptAgeHours > 87_600 || options.TempSweep.ReceiptAgeHours < options.TempSweep.MinAgeHours)
             failures.Add("RunnerWorktreeRetention:TempSweep:ReceiptAgeHours must be between MinAgeHours and 87600.");
         if (options.TempSweep.ExemptPaths.Any(path => !IsPosixAbsolute(path)

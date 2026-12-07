@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
-using Microsoft.Win32.SafeHandles;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C1677TempSweepTests;
@@ -20,72 +18,70 @@ public sealed class C2126EvidenceRetentionTests
     public async Task Debug_evidence_sweep_removes_only_the_old_registered_unheld_task(CancellationToken ct)
     {
         using var scratch = new Scratch();
-        var root = Directory.CreateDirectory(Path.Combine(scratch.Root, "debug-evidence")).FullName;
-        var leases = Directory.CreateDirectory(Path.Combine(scratch.Root, ".antiphon-debug-evidence-locks"),
-            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        var root = Path.Combine(scratch.Root, "debug-evidence");
+        var leases = Path.Combine(scratch.Root, DebugEvidenceCustody.LockDirectoryName);
+        var uid = TempSweepNative.EffectiveUid();
+        var custody = new DebugEvidenceCustody(root, leases, uid);
         var old = TimeSpan.FromDays(10);
         const string content = "fixture evidence";
-        const string family = "debug-task-evidence";
-        const string marker = ".antiphon-debug-evidence-owner";
-        string Leaf(Guid id) => "task-" + id.ToString("N")[..8];
-        string CreateEntry(string parent, string leaf, TimeSpan age, Guid? id = null)
+        const string marker = DebugEvidenceCustody.Marker;
+        const string family = DebugEvidenceRetentionRequest.Family;
+        static string Leaf(Guid id) => DebugEvidenceCustody.Name(id);
+        async Task<string> RegisterAsync(Guid owner, TimeSpan? age = null)
         {
-            var path = Directory.CreateDirectory(Path.Combine(parent, leaf)).FullName;
-            File.WriteAllText(Path.Combine(path, "report.log"), content);
-            if (id is { } owner)
+            var path = Path.Combine(root, Leaf(owner));
+            await custody.UseAsync(owner, create: true, (entry, _, _) =>
             {
-                var identity = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(path).Identity;
-                // Wire recipe for the absent producer. Bind to the managed producer when it lands.
-                File.WriteAllText(Path.Combine(path, marker), JsonSerializer.Serialize(new
-                {
-                    version = 1, taskId = owner, identity,
-                }, PhoneHomeFraming.Json));
-                new FileStream(Path.Combine(leases, leaf), new FileStreamOptions
-                {
-                    Access = FileAccess.Write, Mode = FileMode.OpenOrCreate,
-                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-                }).Dispose();
-            }
-            scratch.Age(path, age);
+                File.WriteAllText(Path.Combine(entry, "report.log"), content);
+                scratch.Age(entry, age ?? old);
+                return Task.CompletedTask;
+            });
             return path;
         }
 
-        var eligible = Guid.Parse("22690001-0000-4000-8000-000000000001");
-        var held = Guid.Parse("22690002-0000-4000-8000-000000000002");
-        var young = Guid.Parse("22690003-0000-4000-8000-000000000003");
-        var legacy = Guid.Parse("22690004-0000-4000-8000-000000000004");
-        var linked = Guid.Parse("22690005-0000-4000-8000-000000000005");
-        var unresolved = Guid.Parse("22690006-0000-4000-8000-000000000006");
-        var eligiblePath = CreateEntry(root, Leaf(eligible), old, eligible);
-        var heldPath = CreateEntry(root, Leaf(held), old, held);
-        var youngPath = CreateEntry(root, Leaf(young), TimeSpan.FromDays(2), young);
-        var legacyPath = CreateEntry(root, Leaf(legacy), old);
-        var unknownPath = CreateEntry(root, "task-unrecoverable", old);
-        var unresolvedPath = CreateEntry(root, Leaf(unresolved), old, unresolved);
-        var adjacent = Directory.CreateDirectory(Path.Combine(scratch.Root, "debug-evidence-extra")).FullName;
-        var adjacentPath = CreateEntry(adjacent, Leaf(eligible), old, eligible);
-        var linkTarget = CreateEntry(scratch.Root, "link-target", old, linked);
+        string Unmanaged(string parent, string name)
+        {
+            var path = Directory.CreateDirectory(Path.Combine(parent, name)).FullName;
+            File.WriteAllText(Path.Combine(path, "report.log"), content);
+            scratch.Age(path, old);
+            return path;
+        }
+
+        Guid Id(int index) => Guid.Parse($"2269{index:0000}-0000-4000-8000-000000000001");
+        var eligible = Id(1);
+        var held = Id(2);
+        var young = Id(3);
+        var legacy = Id(4);
+        var linked = Id(5);
+        var unresolved = Id(6);
+        var eligiblePath = await RegisterAsync(eligible);
+        var heldPath = await RegisterAsync(held);
+        var youngPath = await RegisterAsync(young, TimeSpan.FromDays(2));
+        var unresolvedPath = await RegisterAsync(unresolved);
+        var legacyPath = Unmanaged(root, Leaf(legacy));
+        using (custody.Acquire(Leaf(legacy), exclusive: false, create: true)) { }
+        var unknownPath = Unmanaged(root, "task-unrecoverable");
+        var adjacent = Path.Combine(scratch.Root, "debug-evidence-extra");
+        var adjacentCustody = new DebugEvidenceCustody(adjacent, leases, uid);
+        var adjacentPath = Path.Combine(adjacent, Leaf(eligible));
+        await adjacentCustody.UseAsync(eligible, create: true, (entry, _, _) =>
+        {
+            File.WriteAllText(Path.Combine(entry, "report.log"), content);
+            scratch.Age(entry, old);
+            return Task.CompletedTask;
+        });
+        var linkTarget = Unmanaged(scratch.Root, "link-target");
         var linkPath = Path.Combine(root, Leaf(linked));
         Directory.CreateSymbolicLink(linkPath, linkTarget);
         var fixtureBytes = new FileInfo(Path.Combine(eligiblePath, marker)).Length
             + new FileInfo(Path.Combine(eligiblePath, "report.log")).Length;
-        var owners = new[] { eligible, held, young, legacy, linked };
-        var grants = owners.ToDictionary(id => id, _ => Guid.NewGuid());
+        var owners = new HashSet<Guid> { eligible, held, young, legacy, linked };
         var runId = Guid.NewGuid();
-        PhoneHomeTempSweepRequest DebugRequest(bool execute)
+        PhoneHomeTempSweepRequest DebugRequest(bool execute) => Request(execute) with
         {
-            // Master ignores the additive member. Deserialize through the production wire reader.
-            var evidence = JsonSerializer.SerializeToElement(new
-            {
-                owners = Array.Empty<Guid>(), receiptAgeHours = 168, exemptions = Array.Empty<string>(),
-                debug = new { ageDays = 3, owners },
-            }, PhoneHomeFraming.Json).Deserialize<EvidenceRetentionRequest>(PhoneHomeFraming.Json)!;
-            return Request(execute) with
-            {
-                Evidence = evidence,
-                Execution = execute ? new(runId, grants) : null,
-            };
-        }
+            Evidence = new([], 168, [], Debug: new(3, owners.ToArray())),
+            Execution = execute ? new(runId, owners.ToDictionary(id => id, _ => Guid.NewGuid())) : null,
+        };
 
         var journalRoot = Path.Combine(scratch.Root, "dispositions");
         var receipts = new List<TempSweepDisposition>();
@@ -96,95 +92,195 @@ public sealed class C2126EvidenceRetentionTests
         });
         var lateHold = false;
         var checks = 0;
+        var managedEntries = 0;
+        var lateHolder = false;
+        var lateChecks = 0;
+        var foreignUid = "";
         var leasePath = Path.Combine(leases, Leaf(eligible));
+        var leaseIdentity = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(leasePath).Identity;
         var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
-            TempSweepNative.LstatUid, TempSweepNative.EffectiveUid(), scratch.Clock, new TempSweepLimits(), _ => false,
-            Path.Combine(scratch.Root, "worktrees-retiring"))
+            path => path == foreignUid ? uid + 1 : TempSweepNative.LstatUid(path), uid, scratch.Clock, new TempSweepLimits(),
+            _ => false, Path.Combine(scratch.Root, "worktrees-retiring"))
         {
-            OwnerIsTerminal = (id, _) => Task.FromResult(id != held && owners.Contains(id)),
-            CheckExecutionAsync = (check, _) =>
+            DebugOwnerIsCurrent = (id, _) => Task.FromResult(id != held && owners.Contains(id)),
+            CheckExecutionAsync = async (check, _) =>
             {
                 if (check.Owner != eligible)
-                    return Task.FromResult(new TempSweepAuthorityStatus(true, check.Owner != held));
+                    return new(true, check.Owner != held);
                 checks++;
-                // An independently opened handle contends on the exact control inode during authority.
-                using var writer = OpenFixtureLease(leasePath);
-                var acquired = Flock(writer, 1 | 4);
-                var error = Marshal.GetLastPInvokeError();
-                acquired.ShouldBe(-1, "the sweep must already own the exclusive lease at final authority");
-                error.ShouldBe(11);
-                return Task.FromResult(new TempSweepAuthorityStatus(true, !lateHold));
+                check.Family.ShouldBe(family);
+                var blocked = await Should.ThrowAsync<RunnerWorkspaceNoFollowDelete.Refusal>(() =>
+                    custody.UseAsync(eligible, create: true, (_, _, _) =>
+                    {
+                        managedEntries++;
+                        return Task.CompletedTask;
+                    }));
+                blocked.Reason.ShouldBe("debug_lease_busy");
+                if (lateHolder && ++lateChecks == 2)
+                    scratch.Holders.Next = path => new HolderScan(true, path == eligiblePath ? [new WorkspaceSlotHolder(4242, "fixture", "fd")] : []);
+                return new(true, !lateHold);
             },
             Dispositions = journal,
         };
 
         var preview = await sweep.SweepAsync(DebugRequest(execute: false), ct);
-        var planned = preview.Candidates.Where(row => row.Verdict == TempSweepCodes.WouldRemove).ToArray();
-        planned.Length.ShouldBe(1, "the old registered Debug directory must be discovered by the dry-run allowlist");
-        var candidate = planned[0];
-        (candidate.Root, candidate.Name, candidate.Family).ShouldBe((root, Leaf(eligible), family));
+        var candidate = preview.Candidates.Where(row => row.Verdict == TempSweepCodes.WouldRemove).ShouldHaveSingleItem();
+        (candidate.Root, candidate.Name, candidate.Family, candidate.TaskId).ShouldBe((root, Leaf(eligible), family, (Guid?)eligible));
         candidate.NewestWriteUtc.ShouldBe(Now.UtcDateTime - old);
         candidate.Bytes.ShouldBe(fixtureBytes);
-        foreach (var name in new[] { Leaf(held), Leaf(young), Leaf(legacy), Leaf(linked), Leaf(unresolved), "task-unrecoverable" })
-        {
-            var row = Single(preview, name);
-            (row.Root, row.Verdict).ShouldBe((root, TempSweepCodes.Kept));
-            row.Reason.ShouldNotBeNullOrWhiteSpace();
-        }
+        Single(preview, Leaf(held)).Reason.ShouldBe("owner_not_terminal");
+        Single(preview, Leaf(young)).Reason.ShouldBe(TempSweepCodes.TooYoung);
+        Single(preview, Leaf(legacy)).Reason.ShouldBe("debug_marker_unproven");
+        Single(preview, Leaf(linked)).Reason.ShouldBe(TempSweepCodes.Symlink);
+        Single(preview, Leaf(unresolved)).Reason.ShouldBe("owner_not_terminal");
+        Single(preview, "task-unrecoverable").Reason.ShouldBe("debug_name_unregistered");
         File.ReadAllText(Path.Combine(eligiblePath, "report.log")).ShouldBe(content);
 
         var execute = DebugRequest(execute: true);
-        using (var writer = OpenFixtureLease(leasePath))
+        var writerRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? writer = null;
+        sweep.BeforeDebugLease = path =>
         {
-            Flock(writer, 1 | 4).ShouldBe(0);
+            if (path == eligiblePath)
+                writer = custody.UseAsync(eligible, create: false, async (_, _, _) => await writerRelease.Task.WaitAsync(ct));
+        };
+        try
+        {
             var busy = await sweep.SweepAsync(execute, ct);
-            Single(busy, Leaf(eligible)).Verdict.ShouldBe(TempSweepCodes.Kept);
+            Single(busy, Leaf(eligible)).Reason.ShouldBe("debug_lease_busy");
             busy.Removed.ShouldBe(0);
             File.ReadAllText(Path.Combine(eligiblePath, "report.log")).ShouldBe(content);
+        }
+        finally
+        {
+            writerRelease.TrySetResult();
+            if (writer is not null)
+                await writer;
+            sweep.BeforeDebugLease = null;
         }
 
         lateHold = true;
         var revoked = await sweep.SweepAsync(execute with { RequestId = Guid.NewGuid() }, ct);
-        checks.ShouldBeGreaterThan(0, "the final authority for the matching owner was consulted");
-        Single(revoked, Leaf(eligible)).Verdict.ShouldBe(TempSweepCodes.Kept);
+        checks.ShouldBeGreaterThan(0);
+        Single(revoked, Leaf(eligible)).Reason.ShouldBe("owner_not_terminal");
         revoked.Removed.ShouldBe(0);
-        File.ReadAllText(Path.Combine(eligiblePath, "report.log")).ShouldBe(content);
         File.Exists(Path.Combine(eligiblePath, marker)).ShouldBeTrue();
-
         lateHold = false;
+
+        var noPolicy = await sweep.SweepAsync(execute with { Evidence = execute.Evidence! with { Debug = null } }, ct);
+        noPolicy.Candidates.ShouldNotContain(row => row.Family == family);
+        var tooSmall = await sweep.SweepAsync(execute with { MaxBytes = fixtureBytes - 1 }, ct);
+        Single(tooSmall, Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.TickBound);
+        var stricter = await sweep.SweepAsync(execute with
+        {
+            MinAgeHours = 241, Evidence = execute.Evidence! with { Emergency = true },
+        }, ct);
+        Single(stricter, Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.TooYoung);
+        var journalMissing = sweep.Dispositions;
+        sweep.Dispositions = null;
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("debug_authority_unavailable");
+        sweep.Dispositions = journalMissing;
+        var authorityMissing = sweep.CheckExecutionAsync;
+        sweep.CheckExecutionAsync = null;
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("debug_authority_unavailable");
+        sweep.CheckExecutionAsync = authorityMissing;
+
+        var exempt = await sweep.SweepAsync(execute with
+        {
+            Evidence = execute.Evidence! with { Exemptions = [Path.Combine(eligiblePath, "report.log")] },
+        }, ct);
+        Single(exempt, Leaf(eligible)).Reason.ShouldBe("exempt");
+        foreignUid = Path.Combine(eligiblePath, "report.log");
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.ForeignOwner);
+        foreignUid = "";
+        sweep.ReadMountId = (fd, name) => name == "report.log" ? ulong.MaxValue : TempSweepNative.MountId(fd, name);
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("mount_boundary");
+        sweep.ReadMountId = TempSweepNative.MountId;
+
+        var replacement = eligiblePath + "-previous";
+        sweep.BeforeDebugLease = path =>
+        {
+            if (path == eligiblePath)
+            {
+                Directory.Move(path, replacement);
+                Unmanaged(root, Leaf(eligible));
+            }
+        };
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.ChangedSinceInventory);
+        sweep.BeforeDebugLease = null;
+        File.Copy(Path.Combine(replacement, marker), Path.Combine(eligiblePath, marker));
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("debug_marker_unproven");
+        Directory.Move(eligiblePath, Path.Combine(scratch.Root, "replacement"));
+        Directory.Move(replacement, eligiblePath);
+
+        var protect = Path.Combine(eligiblePath, ".git");
+        File.WriteAllText(protect, "gitdir: fixture");
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe("protected_repository");
+        File.ReadAllText(protect).ShouldBe("gitdir: fixture");
+        File.Delete(protect);
+        var nestedLink = Path.Combine(eligiblePath, "nested-link");
+        File.CreateSymbolicLink(nestedLink, Path.Combine(linkTarget, "report.log"));
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.UnprovenContent);
+        File.Delete(nestedLink);
+
+        File.SetLastWriteTimeUtc(Path.Combine(eligiblePath, marker), Now.UtcDateTime.AddDays(-2));
+        Single(await sweep.SweepAsync(execute, ct), Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.TooYoung);
+        scratch.Age(eligiblePath, TimeSpan.FromDays(3));
+        Single(await sweep.SweepAsync(DebugRequest(false), ct), Leaf(eligible)).Verdict.ShouldBe(TempSweepCodes.WouldRemove);
+        scratch.Age(eligiblePath, old);
+
+        lateHolder = true;
+        var late = await sweep.SweepAsync(execute, ct);
+        Single(late, Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.LiveProcess);
+        late.Removed.ShouldBe(0);
+        lateHolder = false;
+        scratch.Holders.Next = _ => new HolderScan(true, []);
+
+        var faulty = Id(7);
+        var faultyPath = await RegisterAsync(faulty);
+        owners.Add(faulty);
+        var attempts = 0;
         var batchId = Guid.NewGuid();
-        var removed = await sweep.SweepAsync(execute with { RequestId = batchId }, ct);
+        sweep.BeforeDebugNativeUnlink = path =>
+        {
+            if (!path.StartsWith(faultyPath + "/", StringComparison.Ordinal))
+                return;
+            attempts++;
+            var intent = Directory.EnumerateFiles(journalRoot, "*.json")
+                .Select(file => JsonSerializer.Deserialize<TempSweepDisposition>(File.ReadAllText(file))!)
+                .Single(record => record.Path == faultyPath);
+            (intent.Outcome, intent.Bytes, intent.TaskId).ShouldBe(("intent", 0L, (Guid?)faulty));
+            throw new IOException("Fixture refused the native unlink.");
+        };
+        var removed = await sweep.SweepAsync(DebugRequest(true) with { RequestId = batchId }, ct);
         var deletion = removed.Candidates.Where(row => row.Verdict == TempSweepCodes.Removed).ShouldHaveSingleItem();
         (deletion.Root, deletion.Name, deletion.Bytes).ShouldBe((root, Leaf(eligible), fixtureBytes));
         (removed.Removed, removed.RemovedBytes).ShouldBe((1, fixtureBytes));
         Directory.Exists(eligiblePath).ShouldBeFalse();
-        foreach (var path in new[] { heldPath, youngPath, legacyPath, adjacentPath, linkTarget, unresolvedPath, unknownPath })
+        Single(removed, Leaf(faulty)).Reason.ShouldBe(TempSweepCodes.DeleteFailed);
+        attempts.ShouldBe(1);
+        foreach (var path in new[] { heldPath, youngPath, legacyPath, adjacentPath, linkTarget, unresolvedPath, unknownPath, faultyPath })
             File.ReadAllText(Path.Combine(path, "report.log")).ShouldBe(content);
         new DirectoryInfo(linkPath).LinkTarget.ShouldBe(linkTarget);
-        File.Exists(leasePath).ShouldBeTrue();
-        await journal.ReconcileAsync(ct);
-        await journal.ReconcileAsync(ct);
+        managedEntries.ShouldBe(0);
+        var restartedJournal = new RunnerTempSweepDispositionJournal(journalRoot, (record, _) =>
+        {
+            receipts.Add(record);
+            return Task.CompletedTask;
+        });
+        await restartedJournal.ReconcileAsync(ct);
+        await restartedJournal.ReconcileAsync(ct);
+        attempts.ShouldBe(1);
         var receipt = receipts.Where(record => record.Outcome == TempSweepCodes.Removed).ShouldHaveSingleItem();
-        (receipt.RunId, receipt.BatchId, receipt.Path, receipt.Family, receipt.Bytes)
-            .ShouldBe((runId, batchId, eligiblePath, family, fixtureBytes));
-        receipt.Id.ShouldNotBe(Guid.Empty);
+        (receipt.RunId, receipt.BatchId, receipt.Path, receipt.Family, receipt.Bytes, receipt.TaskId)
+            .ShouldBe((runId, batchId, eligiblePath, family, fixtureBytes, (Guid?)eligible));
+        deletion.DispositionId.ShouldBe(receipt.Id);
+        var interrupted = receipts.Single(record => record.TaskId == faulty);
+        (interrupted.Outcome, interrupted.Bytes).ShouldBe(("interrupted", 0L));
+        Single(removed, Leaf(faulty)).DispositionId.ShouldBe(interrupted.Id);
+        await RegisterAsync(eligible);
+        RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(leasePath).Identity.ShouldBe(leaseIdentity);
     }
-
-    private static SafeFileHandle OpenFixtureLease(string path)
-    {
-        // O_RDWR | O_NOFOLLOW | O_CLOEXEC. Each open creates a separate Linux open-file description.
-        var handle = new SafeFileHandle((IntPtr)OpenLease(path, 2 | 0x20000 | 0x80000), ownsHandle: true);
-        if (!handle.IsInvalid)
-            return handle;
-        handle.Dispose();
-        throw new IOException("Cannot open the fixture custody lease.");
-    }
-
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-    private static extern int OpenLease(string path, int flags);
-
-    [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
-    private static extern int Flock(SafeFileHandle handle, int operation);
 
     [Test]
     [Arguments(false)]

@@ -40,7 +40,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
 
     /// <summary>CARD-1677 S2: the temp sweep, like retention, is advertised only by a Linux runner.</summary>
     internal static IReadOnlyList<string> TempSweepFeatures(bool isLinux) =>
-        isLinux ? [RunnerCapabilityFeatures.TempSweepV1, RunnerCapabilityFeatures.EvidenceRetentionV1,
+        isLinux ? [RunnerCapabilityFeatures.TempSweepV1, RunnerCapabilityFeatures.EvidenceRetentionV1, RunnerCapabilityFeatures.DebugEvidenceRetentionV1,
             RunnerCapabilityFeatures.TempSweepAuthorityV1] : [];
 
     /// <summary>

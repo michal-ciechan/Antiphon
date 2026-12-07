@@ -8,7 +8,7 @@ namespace Antiphon.SessionRunner;
 
 // Inventory and disposition use the same native type/identity facts. No special
 // file is read, and each regular file is hashed through its held no-follow handle.
-internal static class RunnerWorkspaceNoFollowDelete
+internal static partial class RunnerWorkspaceNoFollowDelete
 {
     internal sealed record Entry(string Path, bool Directory, string? Hash, string? Identity = null, long Size = -1,
         string? WriteStamp = null, DateTime? ModifiedUtc = null);
@@ -17,7 +17,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         internal string Reason { get; } = reason;
     }
     private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp,
-        DateTime? ModifiedUtc = null, int Kind = 0, long Device = 0);
+        DateTime? ModifiedUtc = null, int Kind = 0, long Device = 0, uint Uid = 0, long Links = 0, int Permissions = 0);
     internal sealed record LinuxLeaf(string ParentIdentity, ulong Mount, string Identity, string WriteStamp,
         int Kind, long Size, DateTime ModifiedUtc);
     private sealed class InventoryBudget(bool metadataOnly)
@@ -391,7 +391,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
-        string? protectRepositoriesUnder = null, bool registration = false)
+        string? protectRepositoriesUnder = null, bool registration = false, uint? requiredUid = null,
+        Action<string>? beforeNativeUnlink = null)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
@@ -430,7 +431,8 @@ internal static class RunnerWorkspaceNoFollowDelete
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
                 parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
                 strictLinks: expectedLeaf is not null, protectRepositories: protectRepositoriesUnder is not null,
-                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
+                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration,
+                requiredUid: requiredUid, beforeNativeUnlink: beforeNativeUnlink);
         }
     }
 
@@ -438,7 +440,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
         bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
         Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks,
-        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false)
+        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false,
+        uint? requiredUid = null, Action<string>? beforeNativeUnlink = null)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -446,6 +449,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         checkParent();
         var listed = LinuxMetadata(parent, name);
         CheckMount(parent, name, listed, device, mount, readMount);
+        if (requiredUid.HasValue && listed.Uid != requiredUid.Value)
+            throw new Refusal("foreign_owner", relative);
         // Preserve the existing late-link contract: unlink only the link itself.
         // No other non-regular replacement may be read or deleted.
         if (!listed.Directory && !listed.Regular)
@@ -509,7 +514,8 @@ internal static class RunnerWorkspaceNoFollowDelete
                     RequireNoLinuxGitEntry(Path.Combine(relative, childName), allowRepositoryRoot, registration);
                 await DeleteLinuxAsync(childFd, childName, Path.Combine(relative, childName),
                     root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
-                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories);
+                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories,
+                    requiredUid: requiredUid, beforeNativeUnlink: beforeNativeUnlink);
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -527,6 +533,9 @@ internal static class RunnerWorkspaceNoFollowDelete
         var named = LinuxMetadata(parent, name);
         if ((!info.Directory && current != info) || named != current) Changed(relative);
         CheckMount(parent, name, named, device, mount, readMount);
+        if (requiredUid.HasValue && named.Uid != requiredUid.Value)
+            throw new Refusal("foreign_owner", relative);
+        beforeNativeUnlink?.Invoke(Path.Combine(root, relative));
         UnlinkLinux(parent, name, info.Directory);
     }
 
@@ -562,14 +571,15 @@ internal static class RunnerWorkspaceNoFollowDelete
         try
         {
             if (LinuxStat(fd, name, buffer, directStore) != 0) throw Failure("stat", name ?? "owned descriptor");
-            var mode = Marshal.ReadInt32(buffer, 24) & 0xf000;
+            var rawMode = Marshal.ReadInt32(buffer, 24);
+            var mode = rawMode & 0xf000;
             var directory = mode == 0x4000; var regular = mode == 0x8000;
             var device = Marshal.ReadInt64(buffer, 0);
             return new($"{device:x}:{Marshal.ReadInt64(buffer, 8):x}", directory, regular,
                 regular ? Marshal.ReadInt64(buffer, 48) : 0,
                 $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}",
                 DateTimeOffset.FromUnixTimeSeconds(Marshal.ReadInt64(buffer, 88)).UtcDateTime.AddTicks(Marshal.ReadInt64(buffer, 96) / 100),
-                mode, device);
+                mode, device, (uint)Marshal.ReadInt32(buffer, 28), Marshal.ReadInt64(buffer, 16), rawMode & 0xfff);
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }

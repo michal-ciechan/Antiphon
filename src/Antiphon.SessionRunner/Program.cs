@@ -6,6 +6,9 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 using Serilog;
 
+if (args is ["debug-evidence", ..])
+    return await DebugEvidenceCustody.RunCommandAsync(args);
+
 var managedEntryUtc = DateTime.UtcNow;
 using var timingLogs = LoggerFactory.Create(logging => logging.AddConsole());
 using var liveTiming = new LiveTiming(timingLogs.CreateLogger<LiveTiming>());
@@ -55,7 +58,7 @@ if (builder.Configuration.GetValue<bool>("SessionRunner:BuildSlotsOnly"))
     brokerApp.MapHealthChecks("/health");
     brokerApp.MapBuildSlotRoutes();
     brokerApp.Run();
-    return;
+    return 0;
 }
 
 builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
@@ -96,6 +99,8 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
         tempSweep = RunnerTempSweep.CreateForRunner(retention.RetiringRoot, "/tmp",
             sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace, owners.IsTerminalAsync,
             phoneHome.WorkspaceSlots.EvidenceRetentionDays);
+        tempSweep.DebugOwnerIsCurrent = owners.IsDebugOwnerAsync;
+        tempSweep.DebugCustody = DebugEvidenceCustody.Production();
         tempSweep.CheckExecutionAsync = owners.CheckExecutionAsync;
         tempSweep.Dispositions = new RunnerTempSweepDispositionJournal(
             Path.Combine(Path.GetDirectoryName(phoneHome.StoreIdPath)!, "temp-sweep-dispositions"), owners.ReconcileAsync);
@@ -419,6 +424,7 @@ app.MapGet("/events", async (HttpContext context, SessionRunnerRuntime runtime, 
 
 using var hostTiming = liveTiming.ObserveHostStartup(app.Lifetime);
 app.Run();
+return 0;
 
 // Callable production mappings: isolated wire tests do not boot adoption/watchdog services.
 internal static class TerminalSeatReleaseRoutes
