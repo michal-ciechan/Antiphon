@@ -166,6 +166,8 @@ public static class ReviewSelectionSteps
             + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id
                 : r.DerivedFrom is null ? $"{r.Id} ({r.Layer})" : $"{r.Id} ({r.Layer}, from {r.DerivedFrom})"))}" : "")
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
+            // GitHub #179: each change to a check a guard refused (the run keeps the check as the layers above set it).
+            + (set.Guards.Count > 0 ? $"\nGuards: {string.Join(" | ", set.Guards.Select(g => g.Describe()))}" : "")
             + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
@@ -178,8 +180,21 @@ public static class ReviewSelectionSteps
         // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
         // GitHub #165: a run's own reviewer routes (an eval variant's) lie over Review:Reviewers.
         // GitHub #174: the layer bundles' models.yaml lie over the instance's routes, under the run's own.
-        var routes = ReviewModelRouting.ResolveAll(selected, await walk.ReviewerSettingsAsync(ct));
+        var reviewerSettings = await walk.ReviewerSettingsAsync(ct);
+        var routes = ReviewModelRouting.ResolveAll(selected, reviewerSettings);
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
+        // GitHub #179: a check routed below the minimum tier a guard sets for its category, id or folder runs on that tier; the run
+        // records the guard, the layer that set it and the layer whose route it raised.
+        var guardDecisions = new List<Layers.ReviewGuardDecision>();
+        var guards = await walk.GuardsAsync(ct);
+        if (guards.Any(Layers.ReviewGuardKinds.Models))
+        {
+            var origins = ReviewEffectiveConfig.ModelOrigins(walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value, await walk.BundlesAsync(ct),
+                agents, walk.Overrides?.Reviewers);
+            routes = Layers.ReviewGuardEnforcement.ApplyMinTiers(selected, routes, guards, agents.EffectiveTiers, guardDecisions,
+                (check, route) => ReviewEffectiveConfig.RouteLayer(check, route, reviewerSettings, origins));
+            walk.RecordGuards(guardDecisions);
+        }
         if (routes.Count > 0)
         {
             var chains = walk.Services.GetService<CompletionChain>();
@@ -200,7 +215,8 @@ public static class ReviewSelectionSteps
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")}"
                 + (g.Route is { IsSeverity: false } route ? $", {route.Describe()}" : "")
                 + (g.RoutedFrom is { Count: > 0 } moved ? $", routed from {string.Join('+', moved)}" : "") + ")"))
-            + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "");
+            + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "")
+            + (guardDecisions.Count > 0 ? $"\nGuards: {string.Join(" | ", guardDecisions.Select(d => d.Describe()))}" : "");
         return NodeResult.Ok(null, summary, new GroupOutput(groups)
         {
             PackMode = packSettings.Mode,
@@ -274,7 +290,7 @@ public static class ReviewSelectionSteps
         // GitHub #174: each org, team and facet bundle's prompts/reviewer.md follows the instance's layers, in layer order.
         // GitHub #176: the bundles' anchored patches (prompts/*.patch.md) change named sections of the instructions and the brief.
         var bundles = await walk.BundlesAsync(ct);
-        var patchSet = bundles.Count == 0 ? null : Layers.ReviewPromptPatchSet.From(bundles, reviewSettings.Layers?.LockAnchors);
+        var patchSet = bundles.Count == 0 ? null : Layers.ReviewPromptPatchSet.From(bundles, reviewSettings.Layers);
         var bundlePrompts = bundles
             .Where(b => b.Kind != Layers.ReviewLayerKinds.Repo && (patchSet is { IsEmpty: false } || b.File(Layers.ReviewBundleLayout.ReviewerPrompt) is not null))
             .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(Layers.ReviewBundleLayout.ReviewerPrompt) ?? "")).ToList();
@@ -365,22 +381,9 @@ public static class ReviewSelectionSteps
         if (instructions.Prompt is { } reviewer)
             walk.RecordPrompt(reviewer);
 
-        List<ReviewPromptPatch>? applied = null;
-        if (patchSet.For(Layers.ReviewPromptTargets.ReviewerBrief).Any())
-        {
-            var brief = new Layers.ReviewPromptResolution(Layers.ReviewPromptTargets.ReviewerBrief, patchSet);
-            brief.Add(Layers.ReviewPromptAnchors.BuiltIn, DelegationReviewAgentRunner.CanonicalBrief());
-            applied = [];
-            foreach (var patch in patchSet.For(Layers.ReviewPromptTargets.ReviewerBrief))
-            {
-                var before = brief.Records.Count;
-                brief.Apply(patch);
-                if (brief.Records.Skip(before).All(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied))
-                    applied.Add(patch);
-            }
-
-            walk.RecordPrompt(brief.Entry());
-        }
+        var (applied, briefEntry) = AppliedBriefPatches(patchSet);
+        if (briefEntry is not null)
+            walk.RecordPrompt(briefEntry);
 
         var unknown = patchSet.For(Layers.ReviewPromptTargets.Unknown).ToList();
         if (unknown.Count > 0)
@@ -397,6 +400,38 @@ public static class ReviewSelectionSteps
         return (applied is { Count: > 0 } ? applied : null, conflicts);
     }
 
+    /// <summary>
+    /// GitHub #176: the layers' patches of the reviewer brief that apply (checked against the built-in brief), each carrying only its
+    /// applied operations (GitHub #179: a guard may refuse one), and the brief's resolution for the stamp; (null, null) with none.
+    /// GitHub #181: the final prompt preview gives the reviewers the same patches.
+    /// </summary>
+    internal static (List<ReviewPromptPatch>? Applied, Layers.ReviewPromptStampEntry? Entry) AppliedBriefPatches(Layers.ReviewPromptPatchSet? patchSet)
+    {
+        if (patchSet is null || !patchSet.For(Layers.ReviewPromptTargets.ReviewerBrief).Any())
+            return (null, null);
+        var brief = new Layers.ReviewPromptResolution(Layers.ReviewPromptTargets.ReviewerBrief, patchSet);
+        brief.Add(Layers.ReviewPromptAnchors.BuiltIn, DelegationReviewAgentRunner.CanonicalBrief());
+        var applied = new List<ReviewPromptPatch>();
+        foreach (var patch in patchSet.For(Layers.ReviewPromptTargets.ReviewerBrief))
+        {
+            var before = brief.Records.Count;
+            brief.Apply(patch);
+            var records = brief.Records.Skip(before).ToList();
+            if (records.All(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied))
+                applied.Add(patch);
+            // GitHub #179: a patch with an operation a guard refused carries only its applied operations to the reviewers.
+            else if (records.All(r => r.Outcome is Layers.ReviewPromptPatchRecord.Applied or Layers.ReviewPromptPatchRecord.Refused)
+                     && records.Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied))
+                applied.Add(patch with
+                {
+                    Ops = patch.Ops.Where(op => !records.Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Refused && r.Op == op.Op && r.Anchor == op.Anchor))
+                        .ToList(),
+                });
+        }
+
+        return (applied, brief.Entry());
+    }
+
     /// <summary>GitHub #176: one line for the packs summary: per prompt, how many patch operations applied, and every conflict.</summary>
     private static string PatchSummary(ReviewWalk walk)
     {
@@ -404,10 +439,15 @@ public static class ReviewSelectionSteps
             return "";
         var parts = prompts.Where(p => p.Patches.Count > 0)
             .Select(p => $"{p.Target} {p.Patches.Count(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied)} applied"
-                + (p.Conflict ? $", {p.Patches.Count(r => r.IsConflict)} conflict" : "")).ToList();
+                + (p.Conflict ? $", {p.Patches.Count(r => r.IsConflict)} conflict" : "")
+                + (p.Patches.Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Refused)
+                    ? $", {p.Patches.Count(r => r.Outcome == Layers.ReviewPromptPatchRecord.Refused)} refused by guards" : "")).ToList();
         if (parts.Count == 0)
             return "";
         var line = $"Prompt patches: {string.Join("; ", parts)}";
+        // GitHub #179: each operation a guard refused, with the guard and the layers.
+        if (stamp.GuardLine(Layers.ReviewGuardKinds.Prompts) is { Length: > 0 } guardLine)
+            line += $"\n{guardLine}";
         return stamp.PromptConflicts is { Count: > 0 } conflicts
             ? $"{line}\nPrompt patch conflicts (the run uses the last good prompt): {string.Join(" | ", conflicts)}"
             : line;
@@ -802,7 +842,7 @@ public static class ReviewSelectionSteps
         return files;
     }
 
-    private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null,
+    internal static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null,
         ReviewContextPlanPack? plan = null)
     {
         var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(Header(group))
@@ -811,10 +851,7 @@ public static class ReviewSelectionSteps
         {
             if (!checks.TryGetValue(id, out var check))
                 continue;
-            text.AppendLine().Append("## Check ").Append(check.Id).Append(" [").Append(check.Severity.ToString().ToLowerInvariant()).Append("]: ")
-                .AppendLine(check.Title);
-            foreach (var section in check.ModelSections.Where(s => s.Name != "Selector"))
-                text.Append("### ").AppendLine(section.Name).AppendLine(section.Body);
+            text.Append(CheckBlock(check));
         }
 
         // GitHub #172: the files only this group's checks declared, held by the context plan in this group's tail.
@@ -838,6 +875,16 @@ public static class ReviewSelectionSteps
             .AppendLine("List every assigned check in the checks record with pass, finding, n/a or unverified:")
             .AppendLine(string.Join(", ", group.CheckIds))
             .AppendLine("Each finding anchors on one verbatim line of code at the reviewed head. Do not re-report the outstanding findings.");
+        return text.ToString();
+    }
+
+    /// <summary>GitHub #181: one check as a reviewer pack holds it: its heading, then each model section but the selector.</summary>
+    internal static string CheckBlock(ReviewCheck check)
+    {
+        var text = new StringBuilder().AppendLine().Append("## Check ").Append(check.Id).Append(" [").Append(check.Severity.ToString().ToLowerInvariant())
+            .Append("]: ").AppendLine(check.Title);
+        foreach (var section in check.ModelSections.Where(s => s.Name != "Selector"))
+            text.Append("### ").AppendLine(section.Name).AppendLine(section.Body);
         return text.ToString();
     }
 

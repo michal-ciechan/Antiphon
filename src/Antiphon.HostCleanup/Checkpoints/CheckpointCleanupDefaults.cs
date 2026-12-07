@@ -27,8 +27,16 @@ public sealed class CheckpointNativeGitRunner : ICheckpointGitRunner
 
     public CheckpointGitResult Run(CheckpointGitRequest request)
     {
-        var start = new ProcessStartInfo(request.Executable) { WorkingDirectory = request.WorkingDirectory };
+        // git prints paths as UTF-8 whatever the console code page (SafeDelete compares listed names).
+        var start = new ProcessStartInfo(request.Executable)
+        {
+            WorkingDirectory = request.WorkingDirectory,
+            StandardOutputEncoding = new System.Text.UTF8Encoding(false),
+        };
         foreach (var argument in request.Arguments) start.ArgumentList.Add(argument);
+        // git refuses --icase-pathspecs beside an inherited GIT_LITERAL_PATHSPECS. The query's paths are absolute and
+        // checked glob-free before (or, on a git route, only loosened toward "tracked"), so dropping it is safe.
+        if (request.Arguments.Contains("--icase-pathspecs")) start.Environment.Remove("GIT_LITERAL_PATHSPECS");
         var result = _run(start, request.TimeoutMilliseconds, true);
         return new(result.Exit, result.Stdout, result.Stderr, result.TimedOut);
     }

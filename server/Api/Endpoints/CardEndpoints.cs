@@ -357,7 +357,7 @@ public static class CardEndpoints
     /// as well as reads (<c>PATCH /api/cards/CARD-0011?boardId=…&amp;cwd=…</c>), because the
     /// script's writes are guid-addressed but a curl-by-hand move should have the same door.
     /// </summary>
-    private static async Task<Guid> ResolveAsync(
+    internal static async Task<Guid> ResolveAsync(
         HttpContext http, string id, CardService cards, AgentTaskService tasks, CancellationToken ct)
     {
         var query = http.Request.Query;

@@ -907,6 +907,15 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardTaskFileService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
         builder.Services.AddScoped<CardCommentService>();
+        // GitHub #182: grill-with-ui questionnaires on cards, the agent UI surface, card proposals and the inbox.
+        builder.Services.Configure<CardGrillSettings>(builder.Configuration.GetSection(CardGrillSettings.Section));
+        builder.Services.AddScoped<ICardGrillStore, CardGrillStore>();
+        builder.Services.AddScoped<IInboxStore, InboxStore>();
+        builder.Services.AddScoped<ICardAgentNotifier, CardAgentSessionNotifier>();
+        builder.Services.AddScoped<CardGrillService>();
+        builder.Services.AddScoped<CardAgentPageService>();
+        builder.Services.AddScoped<CardGrillUpstreamService>();
+        builder.Services.AddScoped<IReviewWatchedSourceProvider, CardGrillUpstreamSource>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.
         builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
@@ -1492,6 +1501,10 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewPolicyService>();
         // GitHub #178: the effective configuration view and preview of every kind.
         builder.Services.AddScoped<ReviewEffectiveConfigService>();
+        // GitHub #181: the final prompts of a run and a preview, and prompt change requests turned into pull requests by the change agent.
+        builder.Services.AddScoped<ReviewFinalPromptService>();
+        builder.Services.AddScoped<ReviewPromptChangeService>();
+        builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
         // there is nothing to select) and the agent that re-merges a layer when its upstream moves.

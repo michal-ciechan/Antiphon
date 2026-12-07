@@ -13,6 +13,9 @@ public sealed record ReviewCheckSet(IReadOnlyList<ReviewCheck> Checks, string So
 
     /// <summary>GitHub #177: each layer's <c>checks.patch.yaml</c> lock state against the checks below it, and what the catalogue did; empty for none.</summary>
     public IReadOnlyList<Layers.ReviewLayerItemState> LayerItems { get; init; } = [];
+
+    /// <summary>GitHub #179: each change to a check a guard refused (a locked check disabled, replaced or weakened), with the guard and layers.</summary>
+    public IReadOnlyList<Layers.ReviewGuardDecision> Guards { get; init; } = [];
 }
 
 /// <summary>
@@ -64,7 +67,9 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         // GitHub #174: each layer bundle's checks (new or replacing by id) and checks.patch.yaml, between the instance and the repo;
         // the repo bundle's patch applies last, over the repo's own checks.
         // GitHub #176: and each bundle's anchored patches of a check's text (check:<id>), after that layer's checks and patch file.
-        var prompts = bundles is { Count: > 0 } ? Layers.ReviewPromptPatchSet.From(bundles, settings.Value.Layers?.LockAnchors) : null;
+        var prompts = bundles is { Count: > 0 } ? Layers.ReviewPromptPatchSet.From(bundles, settings.Value.Layers) : null;
+        // GitHub #179: the guards of the instance and every layer; a lower layer cannot disable, replace or weaken a locked check.
+        var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, bundles ?? []);
         var bundleLayers = BundleLayers(bundles ?? [], problems, prompts);
         var repoBundle = bundles?.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo);
         var repoPatch = repoBundle is not null
@@ -72,12 +77,18 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             : null;
         var includeSeeds = settings.Value.IncludeSeeds;
         var seeds = includeSeeds || instance.Count + repo.Count + external.Count + bundleLayers.Sum(l => l.Checks.Count) == 0 ? LoadSeeds(problems) : [];
+        // GitHub #179 point 4: with layers or guards configured, the built-in layer review checks (a change to a bundle's prompts, policy,
+        // checks, workflow or guards) join the seeds; their triggers make them candidates only when a PR changes such files.
+        if (settings.Value.Layers is { } layered && (layered.IsConfigured || !(layered.Guards ?? new()).IsEmpty))
+            seeds = [.. seeds, .. ReviewLayerReviewChecks.Load(problems).Where(c => seeds.All(s => !string.Equals(s.Id, c.Id, StringComparison.OrdinalIgnoreCase)))];
         var checkPatches = prompts is not null && prompts.CheckTargets().Count > 0 ? new CheckPromptPatcher(prompts, repoBundle?.Label) : null;
         // GitHub #177: each layer's checks patch against the checks below it (current, drifted, a check gone).
         var layerItems = new List<Layers.ReviewLayerItemState>();
-        var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null && checkPatches is null
+        var decisions = new List<Layers.ReviewGuardDecision>();
+        var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null && checkPatches is null && !guards.Any(Layers.ReviewGuardKinds.Checks)
             ? Layer(seeds, external, instance, repo)
-            : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems, checkPatches, layerItems, repoBundle?.Lock);
+            : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems, checkPatches, layerItems, repoBundle?.Lock, guards, decisions,
+                repoBundle?.Label ?? (baseSha.Length > 0 ? $"repo@{Layers.ReviewBundle.Short(baseSha)}" : null));
         if (observe && configEvents is { Enabled: true })
         {
             var target = binding.Target;
@@ -97,6 +108,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         {
             Prompts = checkPatches?.Entries() ?? [],
             LayerItems = layerItems,
+            Guards = decisions,
         };
     }
 
@@ -158,6 +170,9 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     {
         /// <summary>GitHub #177: the bundle's <c>sources.lock</c>, what its checks patch was written against.</summary>
         public Layers.ReviewLayerLock Lock { get; init; } = Layers.ReviewLayerLock.Empty;
+
+        /// <summary>GitHub #179: the bundle's place in the run's bundle list (the guards of the layers before it bind it).</summary>
+        public int Index { get; init; }
     }
 
     /// <summary>GitHub #174: the org, team and facet bundles' checks (source <c>layer:&lt;label&gt;:&lt;path&gt;</c>) and patches, in layer order.</summary>
@@ -165,8 +180,11 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         Layers.ReviewPromptPatchSet? prompts = null)
     {
         var layers = new List<BundleCheckLayer>();
-        foreach (var bundle in bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo))
+        for (var index = 0; index < bundles.Count; index++)
         {
+            var bundle = bundles[index];
+            if (bundle.Kind == Layers.ReviewLayerKinds.Repo)
+                continue;
             var checks = new List<ReviewCheck>();
             foreach (var (relative, text) in bundle.CheckFiles)
             {
@@ -179,7 +197,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
             var patchesChecks = prompts?.Patches.Any(p => p.Layer == bundle.Label
                 && p.Target.StartsWith(Layers.ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)) == true;
             if (checks.Count > 0 || patch is not null || patchesChecks)
-                layers.Add(new BundleCheckLayer(bundle.Label, checks, patch) { Lock = bundle.Lock });
+                layers.Add(new BundleCheckLayer(bundle.Label, checks, patch) { Lock = bundle.Lock, Index = index });
         }
 
         return layers;
@@ -270,7 +288,8 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
     /// </summary>
     internal static (IReadOnlyList<ReviewCheck> Checks, string Sources) Layer(IReadOnlyList<ReviewCheck> seeds, IReadOnlyList<ReviewCheck> external,
         IReadOnlyList<ReviewCheck> instance, IReadOnlyList<BundleCheckLayer> bundles, IReadOnlyList<ReviewCheck> repo, Layers.ReviewChecksPatch? repoPatch,
-        List<string> problems, CheckPromptPatcher? checkPatches = null, List<Layers.ReviewLayerItemState>? items = null, Layers.ReviewLayerLock? repoLock = null)
+        List<string> problems, CheckPromptPatcher? checkPatches = null, List<Layers.ReviewLayerItemState>? items = null, Layers.ReviewLayerLock? repoLock = null,
+        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null, string? repoName = null)
     {
         var byId = new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase);
         foreach (var check in seeds.Concat(external).Concat(instance))
@@ -278,18 +297,21 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         foreach (var layer in bundles)
         {
             foreach (var check in layer.Checks)
-                byId[check.Id] = check;
+                Put(check, layer.Label, layer.Index);
             if (layer.Patch is { } patch)
                 Track(layer.Label, patch, layer.Lock);
-            layer.Patch?.Apply(byId, problems);
+            layer.Patch?.Apply(byId, problems, guards, layer.Index, decisions);
             checkPatches?.ApplyLayer(layer.Label, byId);
         }
 
+        // GitHub #179: the repo layer's checks and patch are bound by every guard of the instance and the bundles above it.
+        var repoIndex = guards?.RepoIndex ?? int.MaxValue;
+        var repoLabel = repoName ?? repoPatch?.Label ?? checkPatches?.RepoLabel ?? "repo";
         foreach (var check in repo)
-            byId[check.Id] = check;
+            Put(check, repoLabel, repoIndex);
         if (repoPatch is not null)
             Track(repoPatch.Label, repoPatch, repoLock ?? Layers.ReviewLayerLock.Empty);
-        repoPatch?.Apply(byId, problems);
+        repoPatch?.Apply(byId, problems, guards, repoIndex, decisions);
         if (checkPatches is not null)
         {
             checkPatches.ApplyLayer(checkPatches.RepoLabel, byId);
@@ -308,7 +330,21 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         var patched = checks.Count(c => c.PatchedBy is { Count: > 0 });
         if (patched > 0)
             sources += $"; {patched} patched by layers ({disabled} disabled)";
+        if (decisions is { Count: > 0 })
+            sources += $"; {decisions.Count} change(s) refused by guards";
         return (checks, sources);
+
+        // GitHub #179: a check that replaces a locked one by id is refused; the run keeps the definition above it.
+        void Put(ReviewCheck check, string label, int index)
+        {
+            if (byId.TryGetValue(check.Id, out var existing) && Layers.ReviewGuardEnforcement.Replace(guards, label, index, existing, check) is { } refused)
+            {
+                decisions?.Add(refused);
+                return;
+            }
+
+            byId[check.Id] = check;
+        }
 
         void Track(string label, Layers.ReviewChecksPatch patch, Layers.ReviewLayerLock lockFile)
         {

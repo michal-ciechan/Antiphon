@@ -876,6 +876,9 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             ? line[prefix.Length..end] : null;
     }
 
+    // LF on every platform, as a Linux checkout of this file already writes it: under a Windows CRLF checkout the raw
+    // strings held CR, so every head-mode source read of a fresh (racy) fixture commit declined to five git children.
+    // The racy CR decline itself is CheckpointHeadSourceInProcessTests' autocrlf-racy and ident-racy scenarios.
     private static void WriteSdkProject(string repo, string body)
     {
         File.WriteAllText(Path.Combine(repo, Project), $"""
@@ -887,14 +890,14 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
               <ItemGroup><PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup>
               {body}
             </Project>
-            """);
+            """.ReplaceLineEndings("\n"));
         File.WriteAllText(Path.Combine(repo, "App/Fixture.cs"), """
             public class CustodyWitness
             {
                 [TUnit.Core.Test]
                 public void Passes() { }
             }
-            """);
+            """.ReplaceLineEndings("\n"));
     }
 
     private static async Task<(int Exit, string Output, ReportModel Report)> RealRow(

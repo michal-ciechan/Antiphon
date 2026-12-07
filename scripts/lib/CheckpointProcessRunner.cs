@@ -77,9 +77,11 @@ namespace Antiphon.Checkpoints
                     // This exact index-only query never reads file contents or invokes
                     // filter/textconv drivers. Keep its per-entry Git revalidation, without
                     // starting a second process to discover drivers it cannot invoke.
+                    // --icase-pathspecs (SafeDelete on Windows) only changes how paths match.
                     var arguments = start.ArgumentList;
-                    var indexOnly = arguments.Count >= 6 && arguments[0] == "-C"
-                        && arguments[2] == "ls-files" && arguments[3] == "-z" && arguments[4] == "--";
+                    var verb = arguments.Count >= 3 && arguments[2] == "--icase-pathspecs" ? 3 : 2;
+                    var indexOnly = arguments.Count >= verb + 4 && arguments[0] == "-C"
+                        && arguments[verb] == "ls-files" && arguments[verb + 1] == "-z" && arguments[verb + 2] == "--";
                     HardenGit(start);
                     if (indexOnly)
                         return RunCoreAsync(start, readStdout, deadline.Token, beforeStart).GetAwaiter().GetResult();

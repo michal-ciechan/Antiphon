@@ -42,7 +42,7 @@ public sealed class ReviewEffectiveConfigService(
     private sealed record Inputs(string Mode, Guid? RunId, ReviewHost Host, string Repo, CodeHostBinding Binding, string BaseSha,
         IReadOnlyList<string> ChangedPaths, IReadOnlyList<ReviewBundle> Bundles, ReviewConfigBundleStamp? Stamp, ReviewRunOverrides? Overrides,
         WorkflowDefinition Graph, string GraphHash, Guid? RevisionId, string BaseLayer, ReviewEffectiveConfigPolicy Policy,
-        IReadOnlyList<ReviewEffectiveModelGroup> Groups, List<string> Problems);
+        IReadOnlyList<ReviewEffectiveModelGroup> Groups, List<string> Problems, IReadOnlyList<ReviewGuardDecision>? Decisions = null);
 
     /// <summary><c>GET /api/review-runs/{id}/config</c>.</summary>
     public async Task<ReviewEffectiveConfigDto> GetRunAsync(Guid runId, CancellationToken ct)
@@ -68,11 +68,18 @@ public sealed class ReviewEffectiveConfigService(
             bundles, stamp, ReviewRunOverrides.Read(run.RunOverrides), graph, run.WorkflowHash ?? graph.Hash(), revision?.Id,
             SavedLayer(revision?.Scope, revision?.Name),
             new ReviewEffectiveConfigPolicy(policy.Hash, policy.Source, policy.Stamped, policy.Policy, policy.Values, policy.Layers, policy.Warnings),
-            groups, problems), ct, record: false);
+            groups, problems, stamp?.Guards), ct, record: false);
     }
 
     /// <summary><c>POST /api/review-config/preview</c>: what a run would get now; nothing is created or stored.</summary>
-    public async Task<ReviewEffectiveConfigDto> PreviewAsync(ReviewConfigPreviewRequest request, CancellationToken ct)
+    public Task<ReviewEffectiveConfigDto> PreviewAsync(ReviewConfigPreviewRequest request, CancellationToken ct) => PreviewAsync(request, ct, null);
+
+    /// <summary>
+    /// GitHub #181: the preview with <paramref name="candidate"/> applied to the resolved layer bundles first (a prompt change request's
+    /// patch file added to the layer it writes), so the view shows what a run would get once that change is merged.
+    /// </summary>
+    internal async Task<ReviewEffectiveConfigDto> PreviewAsync(ReviewConfigPreviewRequest request, CancellationToken ct,
+        Func<IReadOnlyList<ReviewBundle>, IReadOnlyList<ReviewBundle>>? candidate)
     {
         if (request.Repo?.Trim().Split('/') is not [{ Length: > 0 }, { Length: > 0 }])
             throw new BadRequestException("Repo must be owner/name.");
@@ -126,20 +133,30 @@ public sealed class ReviewEffectiveConfigService(
         var layers = layerResolver is null ? ReviewResolvedLayers.None
             : await layerResolver.ResolveAsync(new ReviewLayerResolver.Context(request.Host, repo, repositoryKey, null, null, null,
                 baseSha.Length == 0 ? null : baseSha, changed, Overrides: request.Bundles, Selection: selection.IsEmpty ? null : selection), ct);
+        if (candidate is not null && candidate(layers.Bundles) is var changedBundles && !ReferenceEquals(changedBundles, layers.Bundles))
+            layers = new ReviewResolvedLayers(changedBundles, layers.Stamp is { } before
+                ? before with { Bundles = changedBundles.Select(b => b.Entry()).ToList() }
+                : ReviewConfigBundleStamp.Of(changedBundles, null, [], [], null));
 
         // The graph intake would pick: a named revision, else a saved revision, else the effective default with the layers' overlays.
         var notes = new List<string>();
         var items = new List<ReviewLayerItemState>();
-        var (graph, hash, revisionId, name, baseLayer) = await PreviewGraphAsync(request.WorkflowRevisionId, repositoryKey, layers, notes, items, ct);
+        // GitHub #179: the guards a run would be under, and what they refuse in the graph and the policy.
+        var guards = ReviewGuardSet.From(settings.Value.Layers, layers.Bundles, policyResolver.Instance.Guards);
+        var guardDecisions = new List<ReviewGuardDecision>();
+        var (graph, hash, revisionId, name, baseLayer) = await PreviewGraphAsync(request.WorkflowRevisionId, repositoryKey, layers, notes, items, ct,
+            guards, guardDecisions);
         var stamp = layers.Stamp is { } layerStamp ? (layerStamp with { Workflow = notes }).WithItems(items) : null;
         problems.AddRange(stamp?.Problems ?? []);
 
         var resolved = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, repositoryKey, null, null, null,
             baseSha.Length == 0 ? null : baseSha, changed, name, revisionId, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
             Team: layers.Stamp?.Team, RepoFileContent: request.RepoPolicyYaml, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+        guardDecisions.AddRange(resolved.Guards ?? []);
         var overrides = request.Bundles is { Count: > 0 } ? new ReviewRunOverrides { Bundles = request.Bundles } : null;
         return await ComposeAsync(new Inputs(ReviewEffectiveConfig.PreviewMode, null, request.Host, repo, binding, baseSha, changed, layers.Bundles,
-            stamp, overrides, graph, hash, revisionId, baseLayer, ReviewEffectiveConfigPolicy.Of(resolved, stamped: false), [], problems), ct, record: true);
+            stamp, overrides, graph, hash, revisionId, baseLayer, ReviewEffectiveConfigPolicy.Of(resolved, stamped: false), [], problems, guardDecisions),
+            ct, record: true);
     }
 
     /// <summary><c>POST /api/review-config/diff</c>: two runs, two previews, or one of each.</summary>
@@ -187,10 +204,17 @@ public sealed class ReviewEffectiveConfigService(
             stamp = stamp.WithItems(set.LayerItems);
         }
 
-        var checks = (inputs.Overrides is { } overrides ? overrides.Apply(set) : set).Checks;
+        // GitHub #179: the guards in force and every change they refused (or route they raised), from what the run recorded and what
+        // resolving the kinds again gives.
+        var guards = ReviewGuardSet.From(review.Layers, bundles, policyResolver.Instance.Guards);
+        problems.AddRange(guards.Problems.Where(p => !problems.Contains(p)));
+        var decisions = new List<ReviewGuardDecision>(inputs.Decisions ?? []);
+        var applied = inputs.Overrides is { } overrides ? overrides.Apply(set, guards) : set;
+        decisions.AddRange(applied.Guards);
+        var checks = applied.Checks;
 
         // Prompts: the reviewer instructions and brief as the packs step resolves them, and the state templates.
-        var patchSet = bundles.Count == 0 ? null : ReviewPromptPatchSet.From(bundles, review.Layers?.LockAnchors);
+        var patchSet = bundles.Count == 0 ? null : ReviewPromptPatchSet.From(bundles, review.Layers);
         var resolvedPrompts = new List<(string Target, string Title, string Text, IReadOnlyList<ReviewPromptSegment> Segments, ReviewPromptStampEntry? Entry)>();
         var instructions = await InstructionsAsync(inputs, bundles, patchSet, problems, ct);
         if (instructions.Section.Length > 0 || instructions.Prompt is not null)
@@ -293,10 +317,14 @@ public sealed class ReviewEffectiveConfigService(
             return (source, null);
         }
 
-        var checkRows = ReviewEffectiveConfig.Checks(checks, Definers, patches, LayerOf, FileOf, items);
+        var checkRows = ReviewEffectiveConfig.Checks(checks, Definers, patches, LayerOf, FileOf, items)
+            .Select(r => guards.LockedCheck(r.Id, ReviewGuardSet.RunIndex) is { } rule ? r with { Guard = $"{rule.Describe()} by {rule.Layer}" } : r).ToList();
         var models = ReviewEffectiveConfig.Models(reviewers.Value, bundles, agents.Value, inputs.Overrides?.Reviewers, checks,
-            checkRows.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase), inputs.Groups);
+            checkRows.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase), inputs.Groups, guards, decisions);
         problems.AddRange(models.Problems.Where(p => !problems.Contains(p)));
+        decisions.AddRange(prompts.Select(p => EntryOf(p.Target, null)).OfType<ReviewPromptStampEntry>().SelectMany(e => e.GuardDecisions()));
+        decisions.AddRange(resolvedPrompts.Select(p => p.Entry).OfType<ReviewPromptStampEntry>().SelectMany(e => e.GuardDecisions()));
+        decisions.AddRange(checkEntries.SelectMany(e => e.GuardDecisions()));
 
         // The graph, node by node, with the nodes each applied overlay took out.
         var notes = stamp?.Workflow ?? [];
@@ -315,6 +343,11 @@ public sealed class ReviewEffectiveConfigService(
             ReviewWorkflowService.GraphJsonOptions));
         var workflow = ReviewEffectiveConfig.Workflow(stored, inputs.GraphHash, inputs.RevisionId, inputs.BaseLayer, dropped, workflows.Default,
             notes, items);
+        workflow = workflow with
+        {
+            Nodes = workflow.Nodes.Select(n => guards.LockedNode(n.Id, ReviewGuardSet.RunIndex) is { } rule ? n with { Guard = $"{rule.Describe()} by {rule.Layer}" } : n)
+                .ToList(),
+        };
 
         var layers = Layers(inputs, stamp, repoBundle, repoLabel);
         var hashes = ReviewEffectiveConfig.Hashes(checkRows, prompts, workflow, models, inputs.Policy);
@@ -345,6 +378,8 @@ public sealed class ReviewEffectiveConfigService(
             Items = items,
             Drift = stamp?.Drift ?? [],
             Problems = problems.Distinct(StringComparer.Ordinal).ToList(),
+            Guards = new ReviewEffectiveGuards(guards.Rules, decisions.GroupBy(d => d.Key, StringComparer.Ordinal).Select(g => g.First()).ToList()),
+            PromptInputs = new ReviewFinalPromptInputs(checks, instructions, patchSet, bundles, guards, inputs.Binding, inputs.BaseSha, repoLabel),
         };
     }
 
@@ -503,7 +538,8 @@ public sealed class ReviewEffectiveConfigService(
     /// instance or repo revision, else the effective default (with the instance overlay) and the layers' overlay stack on it.
     /// </summary>
     private async Task<(WorkflowDefinition Graph, string Hash, Guid? RevisionId, string Name, string BaseLayer)> PreviewGraphAsync(Guid? named,
-        string? repositoryKey, ReviewResolvedLayers layers, List<string> notes, List<ReviewLayerItemState> items, CancellationToken ct)
+        string? repositoryKey, ReviewResolvedLayers layers, List<string> notes, List<ReviewLayerItemState> items, CancellationToken ct,
+        ReviewGuardSet? guards = null, List<ReviewGuardDecision>? decisions = null)
     {
         var overlays = layers.WorkflowOverlays;
         if (named is { } id)
@@ -513,6 +549,10 @@ public sealed class ReviewEffectiveConfigService(
                 ?? throw new BadRequestException($"Workflow revision {id} does not exist.");
             if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
                 throw new BadRequestException($"Workflow revision {id} is saved for another repository.");
+            // GitHub #179: as at intake, a run's own graph may not drop a locked node.
+            if (workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(revision.GraphJson), guards, ReviewGuardSet.RunIndex) is { Count: > 0 } missing)
+                throw new BadRequestException($"Workflow revision {revision.Name} drops {string.Join(", ", missing.Select(m =>
+                    $"node '{m.Target}', locked by {m.Layer} ({m.Describe()})"))}; a run cannot start on a graph without a locked node.", "review_guard_rejected");
             if (overlays.Count > 0)
                 notes.Add($"The layers' workflow overlays ({string.Join(", ", overlays.Select(o => o.Layer))}) were not applied: the run was started on a named revision.");
             return (ReviewWorkflowService.FromStoredGraph(revision.GraphJson), revision.Hash, revision.Id, revision.Name, SavedLayer(revision.Scope, revision.Name));
@@ -525,6 +565,16 @@ public sealed class ReviewEffectiveConfigService(
             .ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
             .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.GraphJson })
             .FirstOrDefaultAsync(ct);
+        if (saved is not null && saved.Scope == ReviewWorkflowScope.Repository && guards is not null
+            && workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(saved.GraphJson), guards, guards.RepoIndex) is { Count: > 0 } dropped)
+        {
+            foreach (var rule in dropped)
+                decisions?.Add(ReviewGuardDecision.Of(rule, $"repo saved revision {saved.Name}", rule.Target, "remove", ReviewGuardDecision.Refused,
+                    $"The repository's saved workflow revision {saved.Name} drops node '{rule.Target}', which is locked by {rule.Layer} ({rule.Describe()}); "
+                    + "the run uses the effective default graph with the layers instead."));
+            saved = null;
+        }
+
         if (saved is not null)
         {
             if (overlays.Count > 0)
@@ -554,9 +604,10 @@ public sealed class ReviewEffectiveConfigService(
         var graph = baseline;
         if (overlays.Count > 0)
         {
-            var (layered, _, layerNotes, layerItems) = workflows.ResolveLayered(baseline, overlays, layers.Locks);
+            var (layered, _, layerNotes, layerItems, layerGuards) = workflows.ResolveLayered(baseline, overlays, layers.Locks, guards);
             notes.AddRange(layerNotes);
             items.AddRange(layerItems);
+            decisions?.AddRange(layerGuards);
             var layeredHash = layered.Hash();
             if (layeredHash != hash && layeredHash != baseline.Hash())
                 (graph, hash) = (layered, layeredHash);

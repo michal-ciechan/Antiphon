@@ -2483,8 +2483,10 @@ matter, an unknown prompt, `@remove` with text) is reported the same way.
 
 **Guards.** A layer can lock anchors in its `layer.yaml` (`guards: { lockAnchors: [severity-rubric,
 "reviewer-brief#do-not-flag"] }`): the layers below it may append or prepend to a locked anchor but not replace or remove
-it (that is a conflict). `Review:Layers:LockAnchors` locks anchors for every bundle; the brief's `task` and
-`answer-format` are always locked.
+it. Since GitHub #179 a guard refuses only that one operation (outcome `refused`, with the guard and the layer that set
+it); the patch's other operations and later patches still apply, and the prompt is not flagged as a conflict.
+`Review:Layers:LockAnchors` locks anchors for every bundle; the brief's `task` and `answer-format` are always locked.
+Guards for every other kind are below ("Guards for every kind and layer").
 
 **Provenance and drift.** The run's stamp (`GET /api/review-runs/{id}` `configBundles.prompts`) records, for each patched
 prompt, every anchored or patched section with the layer that wrote it and the layers that patched it (`append by team
@@ -2578,9 +2580,9 @@ candidate to that team and names a facet). Run the suite with that variant and w
 as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** guards for checks, workflow, models and prompts and guards declared by lower layers (#179), tiers and
-reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer written by Antiphon (repos are
-not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies.
+**Not built yet:** tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer
+written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or
+`.tpl` copies.
 
 #### Effective configuration: what set each value (GitHub #178)
 
@@ -2610,6 +2612,86 @@ facets?, bundles? }` resolves what a run would get now without running: its `rec
 of the same repo, base and paths records, and its `hashes` match that run's view kind by kind. `POST
 /api/review-config/diff` compares two runs, two previews or one of each. The run header shows the recorded config hash and
 one hash per kind (with the graph and policy hashes) and links to the tab.
+
+#### Final prompts and change by prompt (GitHub #181)
+
+The Effective config tab's Prompts section has a second view, **Final prompts as sent**: every node that called a model, down to
+the text sent. `GET /api/review-runs/{id}/prompts` reads each execution's first stored call (#171: its exact request body) and
+cuts it into its parts (the api reviewer's `system` text, the `shared-prefix` and `group-tail` blocks that carry the cache
+breakpoints of #162 and #173, the `user-message`, and a tool loop's `turns`), each with its token estimate. Each part is cut into
+sections that join to the stored request's text byte for byte (`matchesRequest`), each labelled with its source: `built-in`,
+`instance`, `org`, `team`, `facet` or `repo` (the layer that wrote it), `patch` (an anchored patch, #176, with the patch file),
+`template-variable` (built-in text with the run's values: the brief's task line, the group footer, a rendered state template) or
+`generated` (the PR, the diff, the context plan, labelled by the stored prompt spans), with the file and commit it came from (the
+#178 layer stack) and the guard that locks it. A transport that keeps no call record shows its stored prompt; a reviewer with
+neither is rebuilt from its stored pack as its transport builds it. `POST /api/review-config/prompts` renders what a run would
+send now (the run's groups with `runId`), with the text a run generates as one placeholder, and `POST
+/api/review-config/prompts/diff` compares two of either (a run against the repo now, or the current layers against a candidate
+bundle), section by section and line by line.
+
+**Request a change.** Click a section and describe the change in words ("tell the security reviewer to ignore test-only secrets in
+fixtures"). `POST /api/review-prompt-changes` asks the change agent (`Review:Layers:PromptChangeChain`, by default
+`completions-deep`, the top tier) to pick the layer the change belongs in among those you may write (the repo's `.antiphon/review`
+with repo write access, the team bundle as a team member, the org bundle as a review policy administrator) and to write the
+smallest change there: an anchored patch, `prompts/request-<id>.patch.md`. The patch is applied to a preview of the layers as if
+merged, so the guards of #179 decide: a replace or remove of a locked section is recorded as `refused`, naming the guard. A
+proposal shows the final prompt before and after; **Open the pull request** (`POST /api/review-prompt-changes/{id}/confirm`) opens
+it against the repo that owns the layer through the code host, with the request, the layer and why, the patch and the final prompt
+diff in its body, and for a team or org change optionally an eval variant (#165) reading that layer from the pull request's branch,
+started on a suite. Requests, proposals and pull requests are recorded and listed on the prompts view. Change requests write layer
+patches, which a run reads only with `Review:Layers` configured (`RepoBundle: true` is enough for the repo layer).
+
+#### Guards for every kind and layer (GitHub #179)
+
+A layer holds the layers below it to a floor with `guards:` in its `layer.yaml` (the instance with `Review:Layers:Guards`,
+`Review:Layers:LockAnchors` and `Review:Policy:Guards`). A guard binds every layer after the one that set it (org, then team,
+facets, the repo's `.antiphon/review` and a run's own overrides, eval variants included); a lower layer can add guards
+(tighten) but never drops a parent's, and of two minimum tiers the higher holds. With no guard configured every run is
+configured as before (only the brief's `task` and `answer-format` stay locked).
+
+```yaml
+guards:
+  lockChecks: [ "SEC-*" ]               # not disabled, replaced by id, lowered in severity or status, retriggered; sections append-only
+  requiresHumanRaiseOnly: [ "*" ]        # requiresHuman may go to true, never back to false (a locked check is raise-only too)
+  lockNodes: [ verify, human-approve, merge-gate ]   # an overlay may not remove, skip, replace, override, set or cut edges of them
+  minModelTier: { categories: { security: deep }, checks: { "PAY-*": standard }, paths: { "security/**": deep } }
+  lockAnchors: [ do-not-flag, "reviewer-brief#severity-rubric" ]
+  policy: [ { path: approval.blockMinConfidence, max: 0.8 }, { path: humanRequiredCategories, raiseOnly: true } ]
+```
+
+`minModelTier: { security: deep }` reads as categories; `paths` are check folder globs, as `Review:Reviewers:Paths`. Tiers
+rank as `Review:Agents:Tiers` lists them (least capable first); a chain named `...-<tier>` ranks as that tier, a CLI profile
+as the top tier, any other chain lowest. Policy guard bounds are measured from the policy as the guarding layer left it.
+
+**What a violation does.** It refuses that one change, never the whole layer: the run uses the guarded value and the layer's
+other changes, and records a guard decision naming the guard, the layer that set it and the layer that tried:
+
+| Kind | Refused | The run |
+|---|---|---|
+| Checks | a patch disabling a locked check, lowering its severity, setting it to a non-active status or changing its triggers; turning `requiresHuman` off; a lower layer's check (bundle `checks/` or the repo's `.antiphon/review/checks/`) replacing a locked id; a run's (eval variant's) `checkIds` leaving a locked check out | keeps the check as the layers above set it (a left-out locked check is reviewed anyway) |
+| Workflow | an overlay's `remove`, `skip`, `replace`, `override` or `set` of a locked node, or a `removeEdges` into or out of one | keeps the node (the rest of the overlay applies); a repository's saved revision that drops a locked node is not used (the run takes the effective default with the layers) |
+| Models | a route (a `models.yaml` row, a run's routes, front matter or the severity rule) below the minimum tier | runs the check on the minimum tier (outcome `raised`) |
+| Prompts | `@replace`/`@remove` of a locked anchor, or of any section of a locked check | keeps the section; the patch's appends and other operations apply |
+| Policy | a value outside a guard (locked, min, max, raise-only, lower-only) | uses the value as it was before the layer; the layer's other values apply |
+
+The decisions are on the run's stamp (`configBundles.guards`; a run with no bundle gets a stamp that carries only them), in
+the step summaries (`Guards: ...` on intake, select, group and packs) and warnings, on the policy stamp (`guards`), and in
+the effective configuration view: a **Guards** section lists every guard with the layer that set it and every decision with
+the layer that tried, check and node rows carry a `guarded` badge, and a raised model row says what it replaced.
+
+**API writes are refused with 400** naming the guard and the layer that set it: a stored team or graph policy layer
+(`PUT /api/review-policy/layers/...`, checked against the instance guards and the org bundle's policy and guards),
+`policyOverrides` on a run or an eval, a run started on a named workflow revision that drops a locked node
+(`review_guard_rejected`), a repository or next-round workflow save that drops one (`review_guard_rejected`), and an eval
+variant whose category route is below the instance's minimum tier.
+
+**Pull requests that change review configuration.** A pull request's own run reads its `.antiphon/review` at the base SHA,
+so it cannot weaken its own review. When it changes `.antiphon/review/**` (or a configured org, team or facet bundle folder
+in the bundle repo), intake also checks the head against the guards of the layers above it and flags each change a guard
+would refuse once merged (outcome `flagged`, layer `repo@<head> (this pull request)`), and a guard the head's `layer.yaml`
+drops. With layers or guards configured, the catalogue also carries the built-in layer review checks (`LAYER-0001` policy
+and guard changes, `LAYER-0002` prompt changes, `LAYER-0003` disabled checks, skipped gates and weaker model routes,
+category `review-config`), candidates only when a pull request changes a bundle file.
 
 ### Review prompt templates (GitHub #102)
 

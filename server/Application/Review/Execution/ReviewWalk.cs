@@ -417,7 +417,42 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             RecordPrompt(prompt);
         // GitHub #177: each layer's checks patch, with its lock state, on the run's stamp.
         RecordItems(set.LayerItems);
-        return _checks = overrides is null ? set : overrides.Apply(set);
+        // GitHub #179: each change to a check a guard refused (and a run check list that would leave a locked check out) on the stamp.
+        RecordGuards(set.Guards);
+        if (overrides is null)
+            return _checks = set;
+        var applied = overrides.Apply(set, await GuardsAsync(ct));
+        RecordGuards(applied.Guards.Except(set.Guards).ToList());
+        return _checks = applied;
+    }
+
+    private Layers.ReviewGuardSet? _guards;
+
+    /// <summary>GitHub #179: the guards in force for this run: the instance's and each of its stamped layers' <c>layer.yaml</c> guards.</summary>
+    public async Task<Layers.ReviewGuardSet> GuardsAsync(CancellationToken ct)
+    {
+        if (_guards is not null)
+            return _guards;
+        _guards = Layers.ReviewGuardSet.From(Services.GetService<IOptions<ReviewSettings>>()?.Value.Layers, await BundlesAsync(ct),
+            Services.GetService<IOptions<ReviewPolicySettings>>()?.Value.Guards);
+        // A guard entry that does not read is reported on the step, never ignored.
+        Warnings.AddRange(_guards.Problems.Where(p => !Warnings.Contains(p)).ToList());
+        return _guards;
+    }
+
+    /// <summary>
+    /// GitHub #179: records guard decisions (a refused change, a raised model route) on the run's stamp; a run with no layer bundle gets a
+    /// stamp that only carries them. Each is a warning on the step too.
+    /// </summary>
+    internal void RecordGuards(IReadOnlyList<Layers.ReviewGuardDecision> decisions)
+    {
+        if (decisions.Count == 0)
+            return;
+        var stamp = Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) ?? Layers.ReviewConfigBundleStamp.ForGuards();
+        var json = stamp.WithGuards(decisions).ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        Warnings.AddRange(decisions.Select(d => d.Describe()).Where(d => !Warnings.Contains(d)).ToList());
     }
 
     private IReadOnlyList<Layers.ReviewBundle>? _bundles;

@@ -143,8 +143,14 @@ public sealed class ReviewPolicyLayeringTests
             Layer("team", """{ "humanRequiredCategories": ["security"] }"""),
             Layer("graph", """{ "humanRequiredCategories": { "$merge": ["payments"] }, "post": [{ "round": 2, "minConfidence": 0.35 }] }"""),
         ]);
-        stored.Warnings.ShouldHaveSingleItem().ShouldContain("team team-key was left out: team team-key: humanRequiredCategories may only add to the instance list");
+        // GitHub #179: a stored layer loses only the value a guard refuses (here its only value, so it applies nothing), with a warning
+        // and a guard decision naming the guard and the layers.
+        stored.Warnings.ShouldHaveSingleItem().ShouldContain("team team-key: humanRequiredCategories may only add to the instance list");
+        stored.Warnings[0].ShouldContain("The guard refused this value");
         stored.Layers.Select(l => (l.Layer, l.Applied)).ShouldBe([("default", true), ("instance", true), ("team", false), ("graph", true)]);
+        var refused = stored.Guards.ShouldNotBeNull().ShouldHaveSingleItem();
+        (refused.Kind, refused.Target, refused.Layer, refused.GuardLayer, refused.Outcome)
+            .ShouldBe(("policy", "humanRequiredCategories", "team team-key", "instance", "refused"));
         ReviewPolicyLayering.ToSettings(stored.Policy).EffectiveHumanRequiredCategories.ShouldContain("payments");
         ReviewPolicyLayering.ToSettings(stored.Policy).EffectiveHumanRequiredCategories.ShouldContain("migration");
     }

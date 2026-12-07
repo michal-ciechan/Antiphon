@@ -316,6 +316,9 @@ internal sealed class PrecheckAudit : IDisposable
         // Debug 02f9ccec (34b0f5c16): the review check catalogue's seed checks, product data embedded in
         // Antiphon.Server. Outside docs/, so a change to one is a land build input like any server file.
         "server/Application/Review/Checks/Seed/**/*.md",
+        // GitHub #182: grill-with-ui, vendored byte-identical and embedded in Antiphon.Server.Core (SKILL.md and the visual
+        // brief are served to agents). Product data outside docs/, so a change to one is a land build input like any server file.
+        "server/ThirdParty/grill-with-ui/*",
     ];
 
     private static readonly string[] AllowedDocumentNames = ["PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt", "slow-tests-allowlist.txt"];

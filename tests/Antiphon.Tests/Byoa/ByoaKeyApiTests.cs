@@ -83,6 +83,43 @@ public sealed class ByoaKeyApiTests(AntiphonWebAppFactory factory)
     }
 
     [Test]
+    public async Task An_unknown_route_says_so_to_a_key_whether_the_gate_refuses_it_or_lets_it_through()
+    {
+        // GitHub #180: the key gate still refuses a route its table does not name (403, fail closed), but the body says the
+        // route does not exist instead of "not open to keys". A route the table opens to the key that does not exist is the
+        // plain 404 everyone gets. Denied areas and a wrong method on a route that exists keep their own refusal.
+        using var client = factory.CreateClient();
+        var reader = await CreateAsync(client, "guesser", ["reviews.read"]);
+
+        var unknown = await SendAsync(client, HttpMethod.Get, "/api/no-such-route", reader.Secret);
+        await AssertProblemAsync(unknown, HttpStatusCode.Forbidden, "route_not_found");
+        await AssertRouteNotFoundBodyAsync(unknown, "GET /api/no-such-route");
+        var guessedList = await SendAsync(client, HttpMethod.Get, "/api/review-credentials", reader.Secret);
+        await AssertProblemAsync(guessedList, HttpStatusCode.Forbidden, "route_not_found");
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Get, "/api/cards/not-a-route-xyz/unknown-segment", reader.Secret),
+            HttpStatusCode.Forbidden, "route_not_found");
+
+        var openButMissing = $"/api/review-runs/{Guid.NewGuid()}/no-such-part/deeper";
+        var missing = await SendAsync(client, HttpMethod.Get, openButMissing, reader.Secret);
+        await AssertProblemAsync(missing, HttpStatusCode.NotFound, "route_not_found");
+        await AssertRouteNotFoundBodyAsync(missing, "GET " + openButMissing);
+
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Get, "/api/settings/no-such-route", reader.Secret),
+            HttpStatusCode.Forbidden, "byoa_route_not_allowed");
+        await AssertProblemAsync(await SendAsync(client, HttpMethod.Post, "/api/version", reader.Secret),
+            HttpStatusCode.Forbidden, "byoa_route_not_allowed");
+    }
+
+    private static async Task AssertRouteNotFoundBodyAsync(HttpResponseMessage response, string request)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        using var json = JsonDocument.Parse(text);
+        json.RootElement.GetProperty("detail").GetString()!.ShouldStartWith($"No API route {request}.", customMessage: text);
+        json.RootElement.GetProperty("agentGuide").GetString().ShouldBe("/api/byoa");
+    }
+
+    [Test]
     public async Task Publishing_a_dry_run_needs_reviews_write_and_approving_it_also_needs_reviews_approve()
     {
         // GitHub #144: publish-dry-run posts to the code host, so a dry-run key cannot reach it. An unknown run answers 404

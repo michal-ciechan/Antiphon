@@ -49,6 +49,9 @@ public partial class AppDbContext
 
     public DbSet<ReviewEvalImport> ReviewEvalImports => Set<ReviewEvalImport>();
 
+    /// <summary>GitHub #181: prompt change requests, their proposals and pull requests.</summary>
+    public DbSet<ReviewPromptChangeRequest> ReviewPromptChangeRequests => Set<ReviewPromptChangeRequest>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
@@ -61,6 +64,37 @@ public partial class AppDbContext
             e.Property(v => v.DefinitionJson).HasColumnType("jsonb");
             e.Property(v => v.UpdatedBy).HasMaxLength(200);
             e.HasIndex(v => v.Name).IsUnique();
+        });
+        model.Entity<ReviewPromptChangeRequest>(e =>
+        {
+            e.ToTable("ReviewPromptChangeRequests");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Host).HasConversion<string>().HasMaxLength(16);
+            e.Property(r => r.Repo).HasMaxLength(200);
+            e.Property(r => r.Target).HasMaxLength(200);
+            e.Property(r => r.Anchor).HasMaxLength(64);
+            e.Property(r => r.PromptKey).HasMaxLength(200);
+            e.Property(r => r.Request).HasMaxLength(4000);
+            e.Property(r => r.RequestedBy).HasMaxLength(200);
+            e.Property(r => r.Status).HasMaxLength(16);
+            e.Property(r => r.LayerKind).HasMaxLength(16);
+            e.Property(r => r.Layer).HasMaxLength(300);
+            e.Property(r => r.LayerRepo).HasMaxLength(200);
+            e.Property(r => r.FilePath).HasMaxLength(500);
+            e.Property(r => r.Why).HasMaxLength(4000);
+            e.Property(r => r.Summary).HasMaxLength(1000);
+            e.Property(r => r.Guard).HasMaxLength(500);
+            e.Property(r => r.Problem).HasMaxLength(2000);
+            e.Property(r => r.PreviewJson).HasColumnType("jsonb");
+            e.Property(r => r.Model).HasMaxLength(200);
+            e.Property(r => r.CostUsd).HasPrecision(18, 6);
+            e.Property(r => r.PullRequestUrl).HasMaxLength(500);
+            e.Property(r => r.Branch).HasMaxLength(200);
+            e.Property(r => r.EvalVariant).HasMaxLength(64);
+            e.Property(r => r.EvalId).HasMaxLength(32);
+            e.Property(r => r.ConfirmedBy).HasMaxLength(200);
+            e.HasIndex(r => new { r.Repo, r.CreatedAt });
+            e.HasIndex(r => r.RunId);
         });
         model.Entity<ReviewEvalImport>(e =>
         {

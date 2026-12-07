@@ -50,6 +50,7 @@ public sealed class WholeMigrationHistoryTests
             "IX_TranscriptEntries_End_AgentSessionId_Sequence",
             "IX_TranscriptEntries_End_AgentSessionId_Timestamp",
             "IX_TranscriptEntries_AgentSessionId_Kind_Sequence",
+            "IX_TranscriptEntries_AgentSessionId_EffectiveTimestamp",
         })
             expected.Add($"index:TranscriptEntries:{index}:true");
 

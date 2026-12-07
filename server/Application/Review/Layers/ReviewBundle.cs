@@ -72,7 +72,7 @@ public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, st
 
 /// <summary>
 /// GitHub #174: a bundle's <c>layer.yaml</c>: its name, the layer it overrides (<c>parent</c>), its selectors (globs and languages,
-/// read by facet selection in GitHub #175), whether it declares guards (enforced by GitHub #179), and its parent pins. GitHub #175:
+/// read by facet selection in GitHub #175), its guards (GitHub #179: <see cref="Guards"/>), and its parent pins. GitHub #175:
 /// an org or team bundle's <c>facetOrder</c>, the order its facets apply in.
 /// </summary>
 public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOnlyList<string> Globs, IReadOnlyList<string> Languages,
@@ -90,7 +90,10 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
     /// GitHub #176 point 6: <c>guards: { lockAnchors: [...] }</c>: anchors (<c>do-not-flag</c>, or <c>reviewer-brief#answer-format</c>
     /// for one prompt) the layers below this one may append or prepend to but not replace or remove.
     /// </summary>
-    public IReadOnlyList<string> LockAnchors { get; init; } = [];
+    public IReadOnlyList<string> LockAnchors => Guards.LockAnchors;
+
+    /// <summary>GitHub #179: every guard this layer sets for the layers below it (checks, workflow nodes, model tiers, anchors, policy).</summary>
+    public ReviewLayerGuards Guards { get; init; } = ReviewLayerGuards.Empty;
 
     public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
     {
@@ -106,7 +109,7 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
                 ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "pins")), ReviewBundleYaml.Child(root, "guards") is not null)
             {
                 FacetOrder = ReviewBundleYaml.List(root, "facetOrder"),
-                LockAnchors = ReviewBundleYaml.Child(root, "guards") is YamlMappingNode guards ? ReviewBundleYaml.List(guards, "lockAnchors") : [],
+                Guards = ReviewLayerGuards.Parse(ReviewBundleYaml.Child(root, "guards"), label, problems),
             };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
@@ -439,12 +442,41 @@ public sealed record ReviewConfigBundleStamp(
     /// <summary>GitHub #177: one line per item the run flags (<c>drifted-touched</c>, <c>conflict</c>); null when there are none.</summary>
     public IReadOnlyList<string>? Drift { get; init; }
 
+    /// <summary>
+    /// GitHub #179: every change a guard refused (or a model route it raised, or a pull request's own review configuration change it would
+    /// refuse), with the guard, the layer that set it and the layer that tried; null when no guard acted. The run used the guarded value
+    /// for each and the layers' other changes.
+    /// </summary>
+    public IReadOnlyList<ReviewGuardDecision>? Guards { get; init; }
+
+    /// <summary>GitHub #179: the stamp with <paramref name="decisions"/> added (one per kind, layer, target, change and outcome).</summary>
+    public ReviewConfigBundleStamp WithGuards(IEnumerable<ReviewGuardDecision> decisions)
+    {
+        var added = decisions.ToList();
+        if (added.Count == 0)
+            return this;
+        var keys = added.Select(d => d.Key).ToHashSet(StringComparer.Ordinal);
+        var merged = (Guards ?? []).Where(g => !keys.Contains(g.Key)).Concat(added).ToList();
+        return this with { Guards = merged };
+    }
+
+    /// <summary>GitHub #179: one line for a step's summary naming each change a guard refused or raised; empty when none.</summary>
+    public string GuardLine(params string[] kinds)
+    {
+        var lines = (Guards ?? []).Where(g => kinds.Length == 0 || kinds.Contains(g.Kind)).Select(g => g.Describe()).ToList();
+        return lines.Count == 0 ? "" : $"Guards: {string.Join(" | ", lines)}";
+    }
+
+    /// <summary>GitHub #179: an empty stamp to carry guard decisions for a run with no layer bundle (its cache keys and bundles are unchanged).</summary>
+    public static ReviewConfigBundleStamp ForGuards() => new([], null, [], [], "");
+
     /// <summary>The stamp with <paramref name="entry"/> in place of the prompt's earlier entry, and the conflicts recomputed.</summary>
     public ReviewConfigBundleStamp WithPrompt(ReviewPromptStampEntry entry)
     {
         var prompts = (Prompts ?? []).Where(p => p.Target != entry.Target).Append(entry).OrderBy(p => p.Target, StringComparer.Ordinal).ToList();
         var conflicts = prompts.SelectMany(p => p.Conflicts()).ToList();
-        return (this with { Prompts = prompts, PromptConflicts = conflicts.Count == 0 ? null : conflicts }).WithItems(entry.Items);
+        return (this with { Prompts = prompts, PromptConflicts = conflicts.Count == 0 ? null : conflicts }).WithItems(entry.Items)
+            .WithGuards(entry.GuardDecisions());
     }
 
     /// <summary>

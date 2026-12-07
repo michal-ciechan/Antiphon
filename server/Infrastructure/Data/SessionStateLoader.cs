@@ -41,7 +41,7 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
         {OpenTaskPins}
         SELECT requested."SessionId", s."Id" IS NOT NULL AS "Exists",
             COALESCE({Pinned}, false) AS "Pinned", s."StartedAt" AS "AcceptedGeneration",
-            totals."Count", totals."NewestEffectiveTimestamp",
+            totals."Count", newest."NewestEffectiveTimestamp",
             COALESCE(last_row."Sequence", 0) AS "LastSequence", last_row."Id" AS "LastEntryId",
             last_row."Kind" AS "LastKind", last_row."Timestamp" AS "LastTimestamp", last_row."CreatedAt" AS "LastCreatedAt",
             end_seq."Sequence" AS "EndSequence", end_ts."Timestamp" AS "EndTimestamp",
@@ -51,9 +51,14 @@ public sealed class SessionStateLoader(IServiceScopeFactory scopes) : ISessionSt
         FROM unnest(@sessionIds) AS requested("SessionId")
         LEFT JOIN "AgentSessions" s ON s."Id" = requested."SessionId"
         LEFT JOIN LATERAL (
-            SELECT count(*) AS "Count", max(COALESCE(t."Timestamp", t."CreatedAt")) AS "NewestEffectiveTimestamp"
+            SELECT count(*) AS "Count"
             FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
         ) totals ON true
+        LEFT JOIN LATERAL (
+            SELECT COALESCE(t."Timestamp", t."CreatedAt") AS "NewestEffectiveTimestamp"
+            FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+            ORDER BY "NewestEffectiveTimestamp" DESC LIMIT 1
+        ) newest ON true
         LEFT JOIN LATERAL (
             SELECT t."Id", t."Sequence", t."Kind", t."Timestamp", t."CreatedAt" FROM "TranscriptEntries" t
             WHERE t."AgentSessionId" = requested."SessionId" ORDER BY t."Sequence" DESC LIMIT 1

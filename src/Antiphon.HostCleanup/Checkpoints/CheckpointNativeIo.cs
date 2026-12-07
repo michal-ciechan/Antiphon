@@ -243,6 +243,7 @@ public sealed partial class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpoi
         return new FilesystemIdentity(((ulong)stat.DevMajor << 32) | stat.DevMinor, stat.Inode, created);
     }
     public string? EnvironmentVariable(string name) => Environment.GetEnvironmentVariable(name);
+    public bool ReadsRealFileSystem => true;
 
     public int CreateExclusiveDirectory(string path)
     {

@@ -39,7 +39,8 @@ public sealed class ReviewPolicyService(
     ReviewReadScope reads,
     ReviewViewer viewer,
     TimeProvider time,
-    ReviewTriggerSnapshot? triggers = null)
+    ReviewTriggerSnapshot? triggers = null,
+    Layers.ReviewLayerResolver? layerResolver = null)
 {
     public static bool IsPolicyAdmin(ReviewReadScope reads, ReviewViewer viewer) => ReviewService.IsCredentialAdmin(reads, viewer);
 
@@ -86,8 +87,13 @@ public sealed class ReviewPolicyService(
         var admin = await RequireWriteAsync(scope, key, ct);
         // The candidate must hold over the instance policy: schema, value checks, the instance guards, and (for a team member who
         // is not an administrator) no lowered gate. Each run checks the layer again against its repo.
+        // GitHub #179: a team or graph layer sits below the org bundle, so the org bundle's policy and its layer.yaml guards apply too; a
+        // value a guard refuses is a 400 naming the guard and the layer that set it.
+        var above = new List<ReviewPolicyLayerInput>();
+        if (scope != ReviewPolicyLayering.OrgLayer && layerResolver is not null && await layerResolver.OrgBundleAsync([], ct) is { } org)
+            above.AddRange(ReviewPolicyResolver.BundleLayers(org, ReviewPolicyLayering.OrgLayer, [], []));
         ReviewPolicyLayering.Resolve(resolver.Instance, null,
-            [new ReviewPolicyLayerInput(scope, key, policy, Strict: true, MayLowerGates: admin, Detail: $"{scope} {key}")]);
+            [.. above, new ReviewPolicyLayerInput(scope, key, policy, Strict: true, MayLowerGates: admin, Detail: $"{scope} {key}")]);
         var written = await store.WriteAsync(scope, key, policy.ToJsonString(), viewer.Login, request.Reason?.Trim(), time.GetUtcNow().UtcDateTime, ct);
         return ToDto(written!);
     }

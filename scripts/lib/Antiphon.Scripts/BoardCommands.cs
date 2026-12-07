@@ -82,8 +82,11 @@ namespace Antiphon.Scripts
             RoutingPinCli.Run(RoutingPinCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken), Host(), Http());
 
         // CARD-0051: exit 0 done; 1 a refused value, a missing file or a failed request (the server's detail on stderr).
+        // GitHub #182: `card grill start|status|patch` is the grilling questionnaire on a card (CardGrillCli).
         internal static int RunCard(string[] args) =>
-            CardCli.Run(CardCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http());
+            args.Length > 1 && args[1] == "grill"
+                ? CardGrillCli.Run(CardGrillCliOptions.Parse(args.Skip(2).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http())
+                : CardCli.Run(CardCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http());
 
         // Exit 0 done; 1 a refused value, a missing file or a failed request; 2 a local refusal the script also answered with 2
         // (ceiling_invalid, workspace_switch_conflict, the runner, start-ref and base-override shapes, operator_token_unavailable).

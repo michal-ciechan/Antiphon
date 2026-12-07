@@ -122,13 +122,24 @@ public sealed record ReviewChecksPatch(string Label, IReadOnlyList<string> Disab
     /// Applies the patch to the checks layered so far (by id, case-insensitive). Each patched check records this layer in
     /// <see cref="ReviewCheck.PatchedBy"/>; an id that is not there is a problem.
     /// </summary>
-    public void Apply(Dictionary<string, ReviewCheck> byId, List<string> problems)
+    /// <param name="guards">GitHub #179: the run's guards; a <c>lockChecks</c> guard of a layer above this one refuses disabling a check,
+    /// lowering its severity or status, or changing its triggers, and a raise-only guard refuses turning <c>requiresHuman</c> off. Each
+    /// refusal is one decision in <paramref name="decisions"/>; the patch's other changes still apply.</param>
+    /// <param name="layerIndex">This patch's layer's place in the stack (<see cref="ReviewGuardSet.IndexOf"/>).</param>
+    public void Apply(Dictionary<string, ReviewCheck> byId, List<string> problems, ReviewGuardSet? guards = null, int layerIndex = 0,
+        List<ReviewGuardDecision>? decisions = null)
     {
         foreach (var id in Disable)
         {
             if (!byId.TryGetValue(id, out var check))
             {
                 problems.Add($"{Label}: {ReviewBundleLayout.ChecksPatchFile} disables '{id}', which no lower layer defines.");
+                continue;
+            }
+
+            if (guards?.LockedCheck(check.Id, layerIndex) is { } locked)
+            {
+                Refuse(locked, check.Id, "disable", "disables");
                 continue;
             }
 
@@ -143,18 +154,61 @@ public sealed record ReviewChecksPatch(string Label, IReadOnlyList<string> Disab
                 continue;
             }
 
+            var severity = fields.Severity;
+            var status = fields.Status;
+            var triggers = fields.Triggers;
+            var human = fields.RequiresHuman;
+            if (guards?.LockedCheck(check.Id, layerIndex) is { } locked)
+            {
+                if (severity is { } lower && lower < check.Severity)
+                {
+                    Refuse(locked, check.Id, $"severity {lower.ToString().ToLowerInvariant()}", $"lowers the severity of");
+                    severity = null;
+                }
+
+                if (status is { } newStatus && check.IsActive && !string.Equals(newStatus, "active", StringComparison.OrdinalIgnoreCase))
+                {
+                    Refuse(locked, check.Id, $"status {newStatus}", $"sets status {newStatus} on");
+                    status = null;
+                }
+
+                if (triggers is not null && !SameTriggers(triggers, check.Triggers))
+                {
+                    Refuse(locked, check.Id, "triggers", "changes the triggers of");
+                    triggers = null;
+                }
+            }
+
+            if (human == false && check.RequiresHuman && guards?.HumanRaiseOnly(check.Id, layerIndex) is { } raiseOnly)
+            {
+                Refuse(raiseOnly, check.Id, "requiresHuman false", "turns requiresHuman off for");
+                human = null;
+            }
+
+            // Everything this entry changed was refused: the check stays as it was (an entry that changed nothing still marks it, as before).
+            if ((severity, status, triggers, human) != (fields.Severity, fields.Status, fields.Triggers, fields.RequiresHuman)
+                && severity is null && status is null && triggers is null && human is null && fields.Model is null)
+                continue;
             var changed = check with
             {
-                Severity = fields.Severity ?? check.Severity,
-                RequiresHuman = fields.RequiresHuman ?? check.RequiresHuman,
-                Status = fields.Status ?? check.Status,
-                Triggers = fields.Triggers ?? check.Triggers,
+                Severity = severity ?? check.Severity,
+                RequiresHuman = human ?? check.RequiresHuman,
+                Status = status ?? check.Status,
+                Triggers = triggers ?? check.Triggers,
             };
             if (fields.Model is { } model)
                 changed = changed with { Model = model };
             byId[id] = Mark(changed, "changed");
         }
+
+        void Refuse(ReviewGuardRule rule, string id, string change, string verb) =>
+            decisions?.Add(ReviewGuardDecision.Of(rule, Label, id, change, ReviewGuardDecision.Refused,
+                $"{Label}: {ReviewBundleLayout.ChecksPatchFile} {verb} check {id}, which is locked by {rule.Layer} ({rule.Describe()}); "
+                + "the guard refused this change and the run keeps the check as the layers above set it."));
     }
+
+    private static bool SameTriggers(ReviewCheckTriggers a, ReviewCheckTriggers b) =>
+        a.Globs.SequenceEqual(b.Globs) && a.Languages.SequenceEqual(b.Languages) && a.Tags.SequenceEqual(b.Tags) && a.Symbols.SequenceEqual(b.Symbols);
 
     private ReviewCheck Mark(ReviewCheck check, string how) => check with { PatchedBy = [.. check.PatchedBy ?? [], $"{how} by {Label}"] };
 }

@@ -17,7 +17,16 @@ public sealed record WorkflowOverlayResult(
 
     /// <summary>The overlay was written against another revision of the default (an upstream change since).</summary>
     public bool Rebased => ExtendsHash is { Length: > 0 } extends && !BaseHash.StartsWith(extends, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #179: the operations a <c>lockNodes</c> guard refused (a remove, skip, replace, override or set of a locked node, or a
+    /// removed edge into or out of one); the overlay's other operations applied.
+    /// </summary>
+    public IReadOnlyList<WorkflowGuardRefusal> Refused { get; init; } = [];
 }
+
+/// <summary>GitHub #179: one overlay operation a guard refused: the node, the operation and the guard.</summary>
+public sealed record WorkflowGuardRefusal(string Node, string Op, Layers.ReviewGuardRule Rule);
 
 /// <summary>GitHub #174: one layer's overlay in a stack and what it gave.</summary>
 public sealed record WorkflowOverlayLayerResult(string Layer, WorkflowOverlayResult Result);
@@ -33,6 +42,13 @@ public sealed record WorkflowOverlayStackResult(WorkflowDefinition Effective, IR
     /// did (applied, applied to the last merged nodes, left out); empty when the stack was applied without the layers' locks.
     /// </summary>
     public IReadOnlyList<Layers.ReviewLayerItemState> Items { get; init; } = [];
+
+    /// <summary>GitHub #179: each overlay operation a guard refused, with the guard, the layer that set it and the layer that tried.</summary>
+    public IReadOnlyList<Layers.ReviewGuardDecision> Guards => Layers.SelectMany(l => l.Result.Refused.Select(r =>
+        Antiphon.Server.Application.Review.Layers.ReviewGuardDecision.Of(r.Rule, l.Layer, r.Node, r.Op,
+            Antiphon.Server.Application.Review.Layers.ReviewGuardDecision.Refused,
+            $"{l.Layer}: workflow.yaml {r.Op} {r.Node}: node '{r.Node}' is locked by {r.Rule.Layer} ({r.Rule.Describe()}); the guard refused "
+            + "this operation and the node runs as the layers above set it."))).ToList();
 
     /// <summary>One line per layer: applied, or why it was left out.</summary>
     public IReadOnlyList<string> Notes => Layers.Select(l => l.Result.Conflicts.Count == 0
@@ -110,8 +126,11 @@ public static class ReviewWorkflowOverlay
     /// the rest of the graph following the new upstream; a <c>conflict</c> (a node it names is gone) leaves the overlay out as before.
     /// Every layer's item state is on the result.
     /// </param>
+    /// <param name="guards">GitHub #179: the run's guards: an operation of a layer's overlay on a node a layer above it locks
+    /// (<c>lockNodes</c>) is refused and the overlay's other operations apply.</param>
     public static WorkflowOverlayStackResult ApplyStack(WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays,
-        Func<WorkflowDefinition, IReadOnlyList<string>>? validate = null, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null)
+        Func<WorkflowDefinition, IReadOnlyList<string>>? validate = null, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null,
+        Layers.ReviewGuardSet? guards = null)
     {
         var current = baseline;
         var results = new List<WorkflowOverlayLayerResult>();
@@ -137,7 +156,8 @@ public static class ReviewWorkflowOverlay
                 item = item.Action is null ? item with { Action = Layers.ReviewLayerDrift.ActionOf(item.State, kept) } : item;
             }
 
-            var result = Apply(onto, yaml, layer);
+            var index = guards?.IndexOf(layer) ?? 0;
+            var result = Apply(onto, yaml, layer, guards is { } g && g.Any(Layers.ReviewGuardKinds.Workflow) ? node => g.LockedNode(node, index) : null);
             var conflicts = result.Conflicts.ToList();
             if (result.Effective is { } effective && validate is not null)
                 conflicts.AddRange(validate(effective));
@@ -164,8 +184,12 @@ public static class ReviewWorkflowOverlay
     }
 
     /// <param name="layer">GitHub #174: the layer applying this overlay in a stack; null for the instance overlay alone (#81).</param>
-    public static WorkflowOverlayResult Apply(WorkflowDefinition baseline, string overlayYaml, string? layer = null)
+    /// <param name="locked">GitHub #179: the guard that locks a node for this layer, or null; an operation on a locked node is refused
+    /// (<see cref="WorkflowOverlayResult.Refused"/>) and the rest of the overlay applies.</param>
+    public static WorkflowOverlayResult Apply(WorkflowDefinition baseline, string overlayYaml, string? layer = null,
+        Func<string, Layers.ReviewGuardRule?>? locked = null)
     {
+        var guard = new NodeGuard(locked);
         var baseHash = baseline.Hash();
         var overlayHash = HashOf(overlayYaml);
         var conflicts = new List<string>();
@@ -201,14 +225,14 @@ public static class ReviewWorkflowOverlay
         WorkflowNode Mark(WorkflowNode node, string origin) => MarkNode(node, origin, layer);
         try
         {
-            ApplyRemove(root, nodes, edges, sections, conflicts);
-            ApplyRemoveEdges(root, edges, conflicts);
-            ApplySkip(root, nodes, edges, sections, conflicts);
+            ApplyRemove(root, nodes, edges, sections, conflicts, guard);
+            ApplyRemoveEdges(root, edges, conflicts, guard);
+            ApplySkip(root, nodes, edges, sections, conflicts, guard);
             ApplyAdd(root, nodes, edges, conflicts, Mark);
             ApplyInsert(root, nodes, edges, sections, conflicts, Mark);
-            ApplyReplace(root, nodes, conflicts, Mark);
-            ApplyOverride(root, nodes, conflicts, Mark);
-            ApplySet(root, nodes, conflicts, Mark);
+            ApplyReplace(root, nodes, conflicts, Mark, guard);
+            ApplyOverride(root, nodes, conflicts, Mark, guard);
+            ApplySet(root, nodes, conflicts, Mark, guard);
         }
         catch (WorkflowYamlException ex)
         {
@@ -222,13 +246,30 @@ public static class ReviewWorkflowOverlay
         }
 
         var effective = conflicts.Count == 0 ? new WorkflowDefinition(baseline.Name, baseline.Version, sections, nodes, edges) : null;
-        return new(effective, conflicts, baseHash, overlayHash, extendsHash);
+        return new(effective, conflicts, baseHash, overlayHash, extendsHash) { Refused = guard.Refused };
     }
 
-    private static void ApplyRemove(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts)
+    /// <summary>GitHub #179: refuses an operation on a node a guard locks, recording it.</summary>
+    private sealed class NodeGuard(Func<string, Layers.ReviewGuardRule?>? locked)
+    {
+        public List<WorkflowGuardRefusal> Refused { get; } = [];
+
+        public bool Refuses(string node, string op)
+        {
+            if (locked?.Invoke(node) is not { } rule)
+                return false;
+            Refused.Add(new WorkflowGuardRefusal(node, op, rule));
+            return true;
+        }
+    }
+
+    private static void ApplyRemove(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts,
+        NodeGuard guard)
     {
         foreach (var id in Strings(root, "remove"))
         {
+            if (nodes.Any(n => n.Id == id) && guard.Refuses(id, "remove"))
+                continue;
             if (nodes.RemoveAll(n => n.Id == id) == 0)
             {
                 conflicts.Add($"remove: node '{id}' is not in the default.");
@@ -241,7 +282,7 @@ public static class ReviewWorkflowOverlay
         }
     }
 
-    private static void ApplyRemoveEdges(YamlMappingNode root, List<WorkflowEdge> edges, List<string> conflicts)
+    private static void ApplyRemoveEdges(YamlMappingNode root, List<WorkflowEdge> edges, List<string> conflicts, NodeGuard guard)
     {
         if (Child(root, "removeEdges") is not YamlSequenceNode list)
             return;
@@ -249,6 +290,9 @@ public static class ReviewWorkflowOverlay
         {
             foreach (var edge in ReviewWorkflowYaml.ParseEdgeItem(item))
             {
+                // GitHub #179: an edge into or out of a locked node stays, so the node cannot be cut out of the graph.
+                if (edges.Any(e => SameEdge(e, edge)) && (guard.Refuses(edge.To, $"removeEdges {Describe(edge)}") || guard.Refuses(edge.From, $"removeEdges {Describe(edge)}")))
+                    continue;
                 if (edges.RemoveAll(e => SameEdge(e, edge)) == 0)
                     conflicts.Add($"removeEdges: {Describe(edge)} is not in the default.");
             }
@@ -259,7 +303,8 @@ public static class ReviewWorkflowOverlay
     /// GitHub #174: <c>skip: [id]</c> bypasses a node: it must have exactly one outgoing edge; every incoming edge then goes to that
     /// edge's target (keeping its label and limits), and the node leaves the graph and its section.
     /// </summary>
-    private static void ApplySkip(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts)
+    private static void ApplySkip(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts,
+        NodeGuard guard)
     {
         foreach (var id in Strings(root, "skip"))
         {
@@ -268,6 +313,9 @@ public static class ReviewWorkflowOverlay
                 conflicts.Add($"skip: node '{id}' is not in the default.");
                 continue;
             }
+
+            if (guard.Refuses(id, "skip"))
+                continue;
 
             var outgoing = edges.Where(e => e.From == id).ToList();
             var incoming = edges.Where(e => e.To == id).ToList();
@@ -301,7 +349,8 @@ public static class ReviewWorkflowOverlay
     }
 
     /// <summary>GitHub #174: <c>replace: { id: {...} }</c>: the node's whole definition (kind, run, description, params), keeping its id and edges.</summary>
-    private static void ApplyReplace(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
+    private static void ApplyReplace(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark,
+        NodeGuard guard)
     {
         if (Child(root, "replace") is not YamlMappingNode replacements)
             return;
@@ -315,6 +364,8 @@ public static class ReviewWorkflowOverlay
                 continue;
             }
 
+            if (guard.Refuses(id, "replace"))
+                continue;
             nodes[index] = mark(ReviewWorkflowYaml.ParseNode(id, value), "replaced");
         }
     }
@@ -323,7 +374,8 @@ public static class ReviewWorkflowOverlay
     /// GitHub #174: <c>set: { "node.field": value }</c>: one field of an existing node: <c>description</c>, <c>run</c>, <c>kind</c>, or
     /// any param (<c>onFailure</c>, <c>chain</c>, a gate's <c>decisions</c>).
     /// </summary>
-    private static void ApplySet(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
+    private static void ApplySet(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark,
+        NodeGuard guard)
     {
         if (Child(root, "set") is not YamlMappingNode fields)
             return;
@@ -340,6 +392,9 @@ public static class ReviewWorkflowOverlay
                 conflicts.Add($"set: node '{id}' is not in the default.");
                 continue;
             }
+
+            if (guard.Refuses(id, $"set {path}"))
+                continue;
 
             var node = nodes[index];
             switch (field)
@@ -477,7 +532,8 @@ public static class ReviewWorkflowOverlay
         }
     }
 
-    private static void ApplyOverride(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark)
+    private static void ApplyOverride(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark,
+        NodeGuard guard)
     {
         if (Child(root, "override") is not YamlMappingNode overrides)
             return;
@@ -490,6 +546,9 @@ public static class ReviewWorkflowOverlay
                 conflicts.Add($"override: node '{id}' is not in the default.");
                 continue;
             }
+
+            if (guard.Refuses(id, "override"))
+                continue;
 
             if (value is not YamlMappingNode body)
                 throw new WorkflowYamlException($"override: '{id}' must be a mapping.");

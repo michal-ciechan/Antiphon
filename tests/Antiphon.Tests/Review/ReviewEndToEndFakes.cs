@@ -53,6 +53,19 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task<bool> IsTeamMemberAsync(CodeHostTarget target, string organization, string team, string login, CancellationToken ct) =>
         Task.FromResult(TeamMembership?.Invoke(organization, team, login) == true);
 
+    /// <summary>GitHub #181: every pull request opened (a prompt change), in order; numbered from 9001.</summary>
+    public ConcurrentQueue<(CodeHostTarget Target, CodeHostPullRequestDraft Draft)> OpenedPullRequests { get; } = new();
+
+    public Task<CodeHostOpenedPullRequest> OpenPullRequestAsync(CodeHostTarget target, CodeHostPullRequestDraft draft, CancellationToken ct)
+    {
+        if (!Capabilities.CanOpenPullRequests)
+            throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host does not open pull requests.");
+        OpenedPullRequests.Enqueue((target, draft));
+        var number = 9000 + OpenedPullRequests.Count;
+        return Task.FromResult(new CodeHostOpenedPullRequest(number, $"https://github.com/{target.Repo}/pull/{number}", draft.Branch,
+            draft.BaseRef ?? "main", new string('9', 40)));
+    }
+
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(RepositoryIdentity?.Invoke(target));
 

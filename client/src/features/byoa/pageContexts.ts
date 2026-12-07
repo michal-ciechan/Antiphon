@@ -78,6 +78,22 @@ function runRoutes(runId: string): ByoaApiRoute[] {
     },
     { method: 'POST', path: '/api/review-config/preview', description: 'the configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles)', scope: 'reviews.read' },
     { method: 'POST', path: '/api/review-config/diff', description: 'what differs between two runs or previews ({ left: { runId }, right: { preview } })', scope: 'reviews.read' },
+    // GitHub #181: every node's final prompt down to the text sent, labelled by source; a preview, a diff, and change by prompt.
+    {
+      method: 'GET',
+      path: `/api/review-runs/${runId}/prompts`,
+      description: "each node's final prompt as sent (system, shared prefix, group tail, user message), every section with its source layer, file, commit, tokens and cache breakpoints, and the run's change requests",
+      scope: 'reviews.read',
+    },
+    { method: 'POST', path: '/api/review-config/prompts', description: `the final prompts a run would send now ({ preview: { repo, prNumber }, runId: "${runId}" })`, scope: 'reviews.read' },
+    { method: 'POST', path: '/api/review-config/prompts/diff', description: `the final prompts of this run against the repo now ({ left: { runId }, right: { preview, groupsFromRun } })`, scope: 'reviews.read' },
+    {
+      method: 'POST',
+      path: '/api/review-prompt-changes',
+      description: `ask for a prompt change in words ({ runId: "${runId}", target, anchor, request }): the agent's anchored patch, its layer and the final prompt diff, or refused by a guard`,
+      scope: 'reviews.write',
+    },
+    { method: 'POST', path: '/api/review-prompt-changes/{id}/confirm', description: 'open the proposed prompt change as a pull request (optionally { evalSuite })', scope: 'reviews.write' },
     { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'publish a dry run: posts its recorded review to the code host (approve=true also approves and needs reviews.approve)', scope: 'reviews.write' },
     { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
     // GitHub #145 item 3.
