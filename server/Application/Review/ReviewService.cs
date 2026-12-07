@@ -248,12 +248,15 @@ public sealed class ReviewService(
                 request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
                 Overrides: evalLabel?.Overrides?.Bundles, Selection: request.LayerSelection, VariantSelection: evalLabel?.Overrides?.LayerSelection), ct);
         var workflowNotes = new List<string>();
+        // GitHub #177: each layer's workflow overlay checked against its lock at intake (hash comparison only) and stamped as an item.
+        var workflowItems = new List<Layers.ReviewLayerItemState>();
         if (request.WorkflowRevisionId is not null && layers.WorkflowOverlays.Count > 0)
             workflowNotes.Add($"The layers' workflow overlays ({string.Join(", ", layers.WorkflowOverlays.Select(o => o.Layer))}) were not applied: "
                 + "the run was started on a named revision.");
         var workflow = request.WorkflowRevisionId is { } chosen
             ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct)
-            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes);
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes, layers.Locks, workflowItems);
+        var stamped = layers.Stamp is { } layerStamp ? (layerStamp with { Workflow = workflowNotes }).WithItems(workflowItems) : null;
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -323,7 +326,7 @@ public sealed class ReviewService(
             EvalVariant = evalLabel?.Variant,
             EvalRepeat = evalLabel?.Repeat,
             RunOverrides = evalLabel?.Overrides is { IsEmpty: false } runOverrides ? runOverrides.ToJson() : null,
-            ConfigBundles = layers.Stamp is { } stamp ? (stamp with { Workflow = workflowNotes }).ToJson() : null,
+            ConfigBundles = stamped?.ToJson(),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
@@ -331,6 +334,9 @@ public sealed class ReviewService(
         // GitHub #175: the intake step says which team and facets the run's layers use, and which facets do not apply, and why.
         if (layers.Stamp?.Explain() is { Length: > 0 } layersExplained)
             intakeNode.Summary = $"{intakeNode.Summary} {layersExplained}";
+        // GitHub #177: the run shows each overlay it keeps at the last merged graph or leaves out (the last good graph), and why.
+        if (stamped?.DriftLine() is { Length: > 0 } driftLine)
+            intakeNode.Summary = $"{intakeNode.Summary}\n{driftLine}";
         run.BaseTipSha = pr.BaseSha;
         if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
         {
@@ -1908,8 +1914,10 @@ public sealed class ReviewService(
 
     /// <param name="overlays">GitHub #174: the layers' workflow overlays, stacked in layer order over the effective default; a saved
     /// revision (a full graph, not an overlay) still wins, and <paramref name="notes"/> then says the overlays were not applied.</param>
+    /// <param name="locks">GitHub #177: the bundles' locks by label; with them each overlay's drift state is added to <paramref name="items"/>.</param>
     private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct,
-        IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null)
+        IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null,
+        IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null, List<Layers.ReviewLayerItemState>? items = null)
     {
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
             .Where(w => w.Scope == ReviewWorkflowScope.Instance
@@ -1930,8 +1938,9 @@ public sealed class ReviewService(
         if (overlays is { Count: > 0 })
         {
             var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(db, effective.Id, ct);
-            var (graph, name, layerNotes) = workflows.ResolveLayered(baseline, overlays);
+            var (graph, name, layerNotes, layerItems) = workflows.ResolveLayered(baseline, overlays, locks);
             notes?.AddRange(layerNotes);
+            items?.AddRange(layerItems);
             var hash = graph.Hash();
             if (hash != effective.Hash && hash != baseline.Hash())
                 return (await EnsureRevisionAsync(graph, name, hash, ct), workflows.Default.Name, hash);

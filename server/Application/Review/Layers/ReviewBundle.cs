@@ -64,7 +64,11 @@ public static class ReviewBundleLayout
 }
 
 /// <summary>GitHub #174: a parent pin in <c>layer.yaml</c> or <c>sources.lock</c>: where the upstream lives and the commit this layer was written against.</summary>
-public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, string? Sha);
+public sealed record ReviewBundlePin(string? Repo, string? Path, string? Ref, string? Sha)
+{
+    /// <summary>GitHub #177: the <c>system</c> parent's Antiphon version (<c>parents.system.version</c>); null for a repo pin.</summary>
+    public string? Version { get; init; }
+}
 
 /// <summary>
 /// GitHub #174: a bundle's <c>layer.yaml</c>: its name, the layer it overrides (<c>parent</c>), its selectors (globs and languages,
@@ -115,7 +119,8 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
 
 /// <summary>
 /// GitHub #174: <c>sources.lock</c>, written by Antiphon (the re-merge proposal) and never by hand: per parent, where it lives and
-/// the commit the layer was written against, plus the merges recorded so far. Per-item hashes and drift states are GitHub #177.
+/// the commit the layer was written against, plus the merges recorded so far. GitHub #177: the per-item lock and its last merged
+/// texts are read and written by <see cref="ReviewLayerLock"/>; this writer delegates to it.
 /// </summary>
 public static class ReviewBundleLock
 {
@@ -164,36 +169,25 @@ public static class ReviewBundleLock
     /// <summary>
     /// The lock after a merge: <paramref name="parent"/> moved to <paramref name="toSha"/> and the merge appended to <c>merges</c>.
     /// GitHub #176: with <paramref name="anchors"/>, the per-anchor hashes of the layer's patches against the new parent.
+    /// GitHub #177: with <paramref name="items"/>, the per-item lock of every override (anchors, nodes, checks) against the new parent,
+    /// the last merged texts of their touched parts, the Antiphon version as the <c>system</c> parent, and the merges recorded in
+    /// <paramref name="previous"/> before this one.
     /// </summary>
     public static string Write(IReadOnlyDictionary<string, ReviewBundlePin> parents, string parent, string fromSha, string toSha, string method,
-        string? model, double confidence, string approvedBy, IReadOnlyDictionary<string, string>? anchors = null)
+        string? model, double confidence, string approvedBy, IReadOnlyDictionary<string, string>? anchors = null, ReviewLayerLock? previous = null,
+        IReadOnlyDictionary<string, ReviewLockItem>? items = null, IReadOnlyDictionary<string, string>? texts = null)
     {
-        var text = new StringBuilder().AppendLine("# Written by Antiphon (GitHub #174); do not edit by hand.").AppendLine("parents:");
-        foreach (var (name, pin) in parents.OrderBy(p => p.Key, StringComparer.Ordinal))
+        var pins = new Dictionary<string, ReviewBundlePin>(StringComparer.Ordinal);
+        foreach (var (name, pin) in parents)
+            pins[name] = name == parent ? pin with { Sha = toSha } : pin;
+        if (items is { Count: > 0 })
+            pins[ReviewLayerLock.SystemParent] = new ReviewBundlePin(null, null, null, null) { Version = Services.AntiphonVersion.Sha };
+        var merges = new List<ReviewLockMerge>(previous?.Merges ?? [])
         {
-            var sha = name == parent ? toSha : pin.Sha;
-            text.Append("  ").Append(name).Append(": {");
-            var fields = new List<string>();
-            if (pin.Repo is { Length: > 0 } repo) fields.Add($" repo: {repo}");
-            if (pin.Path is { } path) fields.Add($" path: \"{path}\"");
-            if (pin.Ref is { Length: > 0 } reference) fields.Add($" ref: {reference}");
-            if (sha is { Length: > 0 }) fields.Add($" sha: {sha}");
-            text.Append(string.Join(",", fields)).AppendLine(" }");
-        }
-
-        text.AppendLine("merges:")
-            .Append("  - { parent: ").Append(parent).Append(", from: ").Append(fromSha).Append(", to: ").Append(toSha).Append(", method: ").Append(method)
-            .Append(model is null ? "" : $", model: \"{model}\"")
-            .Append(", confidence: ").Append(confidence.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
-            .Append(", approvedBy: \"").Append(approvedBy).AppendLine("\" }");
-        if (anchors is { Count: > 0 })
-        {
-            text.AppendLine("anchors:");
-            foreach (var (anchor, hash) in anchors.OrderBy(a => a.Key, StringComparer.Ordinal))
-                text.Append("  \"").Append(anchor).Append("\": ").AppendLine(hash);
-        }
-
-        return text.ToString();
+            new(parent, fromSha, toSha, method, model, confidence, approvedBy),
+        };
+        return new ReviewLayerLock(pins, items ?? new Dictionary<string, ReviewLockItem>(), merges,
+            anchors ?? new Dictionary<string, string>(), texts ?? new Dictionary<string, string>()).Write();
     }
 }
 
@@ -256,6 +250,11 @@ public sealed record ReviewBundle(
     }
 
     public ReviewBundleLayerFile Layer(List<string>? problems = null) => ReviewBundleLayerFile.Parse(File(ReviewBundleLayout.LayerFile), Label, problems);
+
+    private ReviewLayerLock? _lock;
+
+    /// <summary>GitHub #177: the bundle's <c>sources.lock</c> (per-item hashes, parents, merges); empty when it has none.</summary>
+    public ReviewLayerLock Lock => _lock ??= ReviewLayerLock.Parse(File(ReviewBundleLayout.LockFile));
 
     public ReviewConfigBundleEntry Entry() =>
         new(Kind, Name, Host, Repo, Root, Sha, Pinned, Ref, Hash, Files.Count, Candidate ? true : null, Selected);
@@ -420,12 +419,65 @@ public sealed record ReviewConfigBundleStamp(
     /// </summary>
     public IReadOnlyList<string>? PromptConflicts { get; init; }
 
+    /// <summary>
+    /// GitHub #177 point 5: one hash per kind of configuration the bundles hold (<c>prompts</c>, <c>checks</c>, <c>workflow</c>,
+    /// <c>models</c>, <c>policy</c>, <c>layers</c>), over each bundle's files of that kind by path and content, in layer order. The
+    /// model-call cache keys take the kinds a call reads, so a change to a prompt misses and a change to the workflow still hits.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Kinds { get; init; }
+
+    /// <summary>GitHub #177 point 5: one hash of all the resolved inputs: the per-kind hashes together.</summary>
+    public string? ConfigHash { get; init; }
+
+    /// <summary>
+    /// GitHub #177 point 5: the lock state of every override the run used: each prompt patch, workflow overlay and checks patch of every
+    /// bundle, its drift state against the upstream the run read, its touched parts, and what the run did about it. Recorded by the
+    /// steps that resolve each kind (intake for the workflow, the catalogue for checks, the steps that resolve prompts); null for none.
+    /// </summary>
+    public IReadOnlyList<ReviewLayerItemState>? Items { get; init; }
+
+    /// <summary>GitHub #177: one line per item the run flags (<c>drifted-touched</c>, <c>conflict</c>); null when there are none.</summary>
+    public IReadOnlyList<string>? Drift { get; init; }
+
     /// <summary>The stamp with <paramref name="entry"/> in place of the prompt's earlier entry, and the conflicts recomputed.</summary>
     public ReviewConfigBundleStamp WithPrompt(ReviewPromptStampEntry entry)
     {
         var prompts = (Prompts ?? []).Where(p => p.Target != entry.Target).Append(entry).OrderBy(p => p.Target, StringComparer.Ordinal).ToList();
         var conflicts = prompts.SelectMany(p => p.Conflicts()).ToList();
-        return this with { Prompts = prompts, PromptConflicts = conflicts.Count == 0 ? null : conflicts };
+        return (this with { Prompts = prompts, PromptConflicts = conflicts.Count == 0 ? null : conflicts }).WithItems(entry.Items);
+    }
+
+    /// <summary>
+    /// GitHub #177: the stamp with <paramref name="items"/> in place of the same items' earlier states, the flagged lines recomputed, and
+    /// each flagged item of an org or team bundle naming the watched upstream whose re-merge it requests (GitHub #68, #174).
+    /// </summary>
+    public ReviewConfigBundleStamp WithItems(IEnumerable<ReviewLayerItemState> items)
+    {
+        var added = items.Select(WithReMerge).ToList();
+        if (added.Count == 0)
+            return this;
+        var keys = added.Select(i => i.Key).ToHashSet(StringComparer.Ordinal);
+        var merged = (Items ?? []).Where(i => !keys.Contains(i.Key)).Concat(added)
+            .OrderBy(i => Bundles.ToList().FindIndex(b => Label(b) == i.Layer)).ThenBy(i => i.File, StringComparer.Ordinal)
+            .ThenBy(i => i.Target, StringComparer.Ordinal).ToList();
+        var drift = merged.Where(i => ReviewDriftStates.Flags(i.State)).Select(i => i.Describe()).ToList();
+        return this with { Items = merged, Drift = drift.Count == 0 ? null : drift };
+    }
+
+    /// <summary>GitHub #177: one line for a step's summary naming each flagged item and what the run did; empty when none is flagged.</summary>
+    public string DriftLine() => Drift is { Count: > 0 } drift ? $"Layer drift: {string.Join("; ", drift)}." : "";
+
+    /// <summary>The label a bundle entry's items carry (<see cref="ReviewBundle.Label"/>).</summary>
+    public static string Label(ReviewConfigBundleEntry entry) =>
+        entry.Kind == ReviewLayerKinds.Repo ? $"repo@{ReviewBundle.Short(entry.Sha)}" : $"{entry.Kind} {entry.Name}@{ReviewBundle.Short(entry.Sha)}";
+
+    private ReviewLayerItemState WithReMerge(ReviewLayerItemState item)
+    {
+        if (!ReviewDriftStates.Flags(item.State) || item.ReMerge is not null
+            || Bundles.FirstOrDefault(b => Label(b) == item.Layer) is not { Kind: ReviewLayerKinds.Org or ReviewLayerKinds.Team } bundle
+            || ReviewLayerDrift.ParentKind(item.BaseLayer) is not { } parent || parent == bundle.Kind)
+            return item;
+        return item with { ReMerge = $"{ReviewLayerWatch.NamePrefix}{bundle.Kind}-{ReviewLayerWatch.Slug(bundle.Name)}-from-{ReviewLayerWatch.Slug(parent)}" };
     }
 
     /// <summary>The stamp of <paramref name="bundles"/>; <paramref name="facets"/> holds every facet decision, selected or not.</summary>
@@ -435,12 +487,43 @@ public sealed record ReviewConfigBundleStamp(
         var entries = bundles.Select(b => b.Entry()).ToList();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Join("\n", entries.Select(e => $"{e.Kind}|{e.Name}|{e.Repo}|{e.Path}|{e.Sha}|{e.Hash}")))));
+        var kinds = KindHashes(bundles);
         return new ReviewConfigBundleStamp(entries, team, facets.Where(f => f.Selected).ToList(), problems, hash)
         {
             TeamReason = teamReason,
             SkippedFacets = facets.Where(f => !f.Selected).ToList(),
+            Kinds = kinds,
+            ConfigHash = Sha(string.Join("\n", kinds.Select(k => $"{k.Key}={k.Value}"))),
         };
     }
+
+    /// <summary>GitHub #177: the kinds of configuration <see cref="Kinds"/> hashes.</summary>
+    public static readonly IReadOnlyList<string> KindNames = ["checks", "layers", "models", "policy", "prompts", "workflow"];
+
+    /// <summary>The kind a bundle file configures.</summary>
+    public static string KindOf(string path) =>
+        path.StartsWith(ReviewBundleLayout.PromptsFolder, StringComparison.Ordinal) ? "prompts"
+        : path.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal) || path == ReviewBundleLayout.ChecksPatchFile ? "checks"
+        : path == ReviewBundleLayout.WorkflowFile ? "workflow"
+        : path == ReviewBundleLayout.ModelsFile ? "models"
+        : path == ReviewBundleLayout.PolicyFile ? "policy"
+        : "layers";
+
+    /// <summary>Per kind, the hash of every bundle's files of that kind (bundle kind and name, path, content), in layer order.</summary>
+    public static IReadOnlyDictionary<string, string> KindHashes(IReadOnlyList<ReviewBundle> bundles)
+    {
+        var lines = KindNames.ToDictionary(k => k, _ => new StringBuilder(), StringComparer.Ordinal);
+        foreach (var bundle in bundles)
+        {
+            foreach (var (path, text) in bundle.Files.OrderBy(f => f.Key, StringComparer.Ordinal))
+                lines[KindOf(path)].Append(bundle.Kind).Append(' ').Append(bundle.Name).Append('|').Append(path).Append('|')
+                    .Append(Sha(text.ReplaceLineEndings("\n"))).Append('\n');
+        }
+
+        return new SortedDictionary<string, string>(lines.ToDictionary(l => l.Key, l => Sha(l.Value.ToString())), StringComparer.Ordinal);
+    }
+
+    private static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     /// <summary>
     /// GitHub #175: one line for the intake step: the team and why, each facet that applies and each that does not, and why;
@@ -507,7 +590,8 @@ internal static class ReviewBundleYaml
         {
             if (key is not YamlScalarNode { Value: { Length: > 0 } name } || value is not YamlMappingNode pin)
                 continue;
-            pins[name.Trim()] = new ReviewBundlePin(Scalar(pin, "repo"), Scalar(pin, "path"), Scalar(pin, "ref"), Scalar(pin, "sha"));
+            pins[name.Trim()] = new ReviewBundlePin(Scalar(pin, "repo"), Scalar(pin, "path"), Scalar(pin, "ref"), Scalar(pin, "sha"))
+                { Version = Scalar(pin, "version") };
         }
 
         return pins;

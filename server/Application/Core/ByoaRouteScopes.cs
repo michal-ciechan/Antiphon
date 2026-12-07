@@ -101,6 +101,7 @@ public static class ByoaRouteScopes
         new("DELETE", "/api/review-triggers/rules/{scope}/{key}", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-triggers/explain", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-sources/**", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-layers/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-polling", ByoaScopes.ReviewsRead),
 
         // Cards: projects, boards and cards. Spawning work from a card is an agents write.

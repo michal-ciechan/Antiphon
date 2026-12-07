@@ -267,4 +267,76 @@ public partial class ReviewEndToEndApiTests
             return await WaitForAsync(client, runId, "AwaitingFixes");
         }
     }
+
+    private const string DriftOrgSha = "8888888888888888888888888888888888888888";
+    private const string DriftTeamSha = "9999999999999999999999999999999999999999";
+
+    /// <summary>
+    /// GitHub #177 acceptance: the team's <c>sources.lock</c> (written by Antiphon) records the org's <c>do-not-flag</c> section the team's
+    /// patch appends to; the org then rewrites that section. The run stamps the patch as <c>drifted-touched</c>, keeps the last merged text
+    /// in every pack, flags the run (stamp and packs summary), names the watched upstream whose re-merge it requests, and stamps the
+    /// per-kind hashes and the config hash.
+    /// </summary>
+    [Test]
+    public async Task A_team_patch_whose_section_changed_upstream_keeps_the_last_merged_text_and_the_run_shows_the_drift()
+    {
+        const int number = 177;
+        const string teamBullet = "- Team rule: generated code is not reviewed.";
+        factory.Host.Open(number, "Round the money once more", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Host.FileContents[(DriftOrgSha, "company/prompts/reviewer.md")] =
+            PatchOrgReviewer.Replace("- Missing XML docs.", "- Missing XML docs or comments.", StringComparison.Ordinal);
+        var teamFiles = new Dictionary<string, string> { ["prompts/do-not-flag.patch.md"] = $"---\npatches: reviewer\n---\n@append do-not-flag\n{teamBullet}\n" };
+        var (items, texts) = ReviewLayerDrift.Lock(teamFiles,
+            ReviewLayerUpstream.Of("org", new Dictionary<string, string> { ["prompts/reviewer.md"] = PatchOrgReviewer }, ReviewLayerSystem.None));
+        teamFiles["sources.lock"] = ReviewBundleLock.Write(
+            new Dictionary<string, ReviewBundlePin> { ["org"] = new("acme/review-config", "company", "main", PatchOrgSha) },
+            "org", PatchOrgSha, PatchOrgSha, "agent", null, 1, "auto", items: items, texts: texts);
+        foreach (var (path, text) in teamFiles)
+            factory.Host.FileContents[(DriftTeamSha, path)] = text;
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.1);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var capabilities = factory.Host.Capabilities;
+        using var client = factory.CreateClient();
+        try
+        {
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            settings.Layers = new ReviewLayerSettings
+            {
+                Org = new ReviewBundleSourceSettings { Repo = "acme/review-config", Path = "company", Sha = DriftOrgSha },
+                Teams = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["acme/payments"] = new ReviewBundleSourceSettings { Repo = "acme/payments-review", Path = ".", Sha = DriftTeamSha },
+                },
+                RepoTeams = [new ReviewLayerRepoTeamSettings { Repos = ["acme/widgets"], Team = "acme/payments" }],
+            };
+
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            var run = await WaitForAsync(client, id, "AwaitingFixes");
+
+            var packs = factory.Reviewer.Requests.Where(r => r.RunId.ToString() == id).Select(r => r.Pack.ReplaceLineEndings("\n")).ToList();
+            packs.ShouldNotBeEmpty();
+            packs.ShouldAllBe(p => p.Contains($"## Do not flag\n- Missing XML docs.\n{teamBullet}\n") && !p.Contains("or comments"));
+
+            var stamp = run.GetProperty("configBundles");
+            var item = stamp.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("file").GetString() == "prompts/do-not-flag.patch.md");
+            (item.GetProperty("state").GetString(), item.GetProperty("target").GetString(), item.GetProperty("reMerge").GetString())
+                .ShouldBe(("drifted-touched", "reviewer", "layer-team-acme-payments-from-org"));
+            item.GetProperty("action").GetString()!.ShouldStartWith(ReviewDriftStates.KeptLastMerged);
+            stamp.GetProperty("drift").EnumerateArray().ShouldHaveSingleItem().GetString()!.ShouldContain("do-not-flag changed");
+            stamp.GetProperty("kinds").GetProperty("prompts").GetString()!.Length.ShouldBe(64);
+            stamp.GetProperty("configHash").GetString()!.Length.ShouldBe(64);
+            Node(run, 1, "packs").GetProperty("summary").GetString()!.ShouldContain("Layer drift: team acme/payments@");
+            factory.Services.GetRequiredService<ReviewSourceWatcher>().ReMergeRequests.Keys.ShouldContain("layer-team-acme-payments-from-org");
+        }
+        finally
+        {
+            settings.Layers = new ReviewLayerSettings();
+            factory.Host.Capabilities = capabilities;
+        }
+    }
 }

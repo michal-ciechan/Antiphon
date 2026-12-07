@@ -31,7 +31,17 @@ public sealed record ReviewSourceStatusDto(
     DateTime CheckedAt,
     ReviewSourceOutputsDto? Outputs = null,
     ReviewSourceOutputsDto? Flagged = null,
-    ReviewSourceDraftDto? Draft = null);
+    ReviewSourceDraftDto? Draft = null)
+{
+    /// <summary>
+    /// GitHub #177: for a watched layer upstream, the overrides the last layers check found drifted under a touched part or in
+    /// conflict against it (<c>GET /api/review-layers</c> has every item); null when none is.
+    /// </summary>
+    public IReadOnlyList<string>? LayerDrift { get; init; }
+
+    /// <summary>GitHub #177: why a run or the layers check asked for this upstream's re-merge, while the request is open; null for none.</summary>
+    public string? ReMergeRequest { get; init; }
+}
 
 /// <summary>GitHub #119: the check ids and reviewer instruction files derived from a source.</summary>
 public sealed record ReviewSourceOutputsDto(IReadOnlyList<string> Checks, IReadOnlyList<string> Instructions)
@@ -77,7 +87,17 @@ public sealed class ReviewSourceWatcher(
     private readonly ConcurrentDictionary<string, byte> _reported = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ReviewSourceDraftDto> _drafts = new(StringComparer.Ordinal);
 
-    public IReadOnlyList<ReviewSourceStatusDto> Status => _status.Values.OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+    public IReadOnlyList<ReviewSourceStatusDto> Status => _status.Values.OrderBy(s => s.Name, StringComparer.Ordinal).Select(WithDrift).ToList();
+
+    /// <summary>GitHub #177: a watched layer upstream with the drift the last layers check found against it and any open re-merge request.</summary>
+    private ReviewSourceStatusDto WithDrift(ReviewSourceStatusDto status)
+    {
+        if (status.Mode != Layers.ReviewLayerWatch.LayerMode)
+            return status;
+        var drift = _layerReport?.Bundles.SelectMany(b => b.Items).Where(i => i.ReMerge == status.Name).Select(i => i.Describe()).ToList();
+        var request = _reMergeRequests.TryGetValue(status.Name, out var reason) ? reason : null;
+        return drift is { Count: > 0 } || request is not null ? status with { LayerDrift = drift is { Count: > 0 } ? drift : null, ReMergeRequest = request } : status;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -93,6 +113,9 @@ public sealed class ReviewSourceWatcher(
             try
             {
                 await CheckAsync(stoppingToken);
+                // GitHub #177 point 3: on the same schedule, every bundle's overrides are checked against their locks (hashes only).
+                if (settings.Value.Layers is { IsConfigured: true })
+                    await CheckLayersAsync(stoppingToken);
                 await DraftMovedAsync(stoppingToken);
                 // GitHub #174: a moved layer upstream gets its agent re-merge once per upstream commit.
                 await ReMergeMovedAsync(stoppingToken);
@@ -134,7 +157,49 @@ public sealed class ReviewSourceWatcher(
             _status.TryRemove(gone, out _);
         foreach (var source in configured.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
             _status[source.Name] = await CheckOneAsync(router, source, events, ct);
+        // GitHub #177: a requested re-merge is done once its upstream reads as current again (accepted or pinned).
+        foreach (var (name, _) in _reMergeRequests.Where(r => _status.TryGetValue(r.Key, out var s) && s.State == "current").ToList())
+            _reMergeRequests.TryRemove(name, out _);
         return Status;
+    }
+
+    private readonly ConcurrentDictionary<string, string> _reMergeRequests = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// GitHub #177: a run (or the layers report) found an override drifted under a touched part or in conflict: the watched layer upstream
+    /// <paramref name="name"/> is asked for its re-merge (GitHub #174), done on the next pass while it reads as moved. Repeats are one request.
+    /// </summary>
+    public void RequestReMerge(string name, string reason)
+    {
+        if (_reMergeRequests.TryAdd(name, reason))
+            logger.LogInformation("Review layer drift asks for a re-merge of {Source}: {Reason}", name, reason);
+    }
+
+    /// <summary>GitHub #177: the re-merges requested and not yet done, by watched upstream, with the first reason.</summary>
+    public IReadOnlyDictionary<string, string> ReMergeRequests => _reMergeRequests.ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
+
+    private Layers.ReviewLayerReport? _layerReport;
+
+    /// <summary>GitHub #177: the last layers report (bundles, pins, items and drift states); null before the first check.</summary>
+    public Layers.ReviewLayerReport? LayerReport => _layerReport;
+
+    /// <summary>
+    /// GitHub #177 point 3: checks every configured bundle's overrides against their locks now (hash comparison only, see
+    /// <see cref="Layers.ReviewLayerReportService"/>), keeps the report, logs each newly flagged item once and asks for its re-merge.
+    /// </summary>
+    public async Task<Layers.ReviewLayerReport> CheckLayersAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var report = await Layers.ReviewLayerReportService.Of(scope.ServiceProvider, settings.Value, this).ReportAsync(ct);
+        foreach (var item in report.Bundles.SelectMany(b => b.Items).Where(i => Layers.ReviewDriftStates.Flags(i.State)))
+        {
+            if (_reported.TryAdd($"layer-drift|{item.Key}|{item.State}|{item.Hash}", 0))
+                logger.LogWarning("Review layer drift: {Item}", item.Describe());
+            if (item.ReMerge is { } source)
+                RequestReMerge(source, item.Describe());
+        }
+
+        return _layerReport = report;
     }
 
     private IReadOnlyList<Layers.ReviewLayerWatch.ParentSource> _layerSources = [];
@@ -185,7 +250,9 @@ public sealed class ReviewSourceWatcher(
         var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
         var agent = scope.ServiceProvider.GetService<Interfaces.IReviewLayerMergeAgent>()
             ?? throw new InvalidOperationException("No review layer merge agent is registered.");
-        var draft = await Layers.ReviewLayerReMerge.DraftAsync(router, agent, layer, status, settings.Value.Layers, time, ct);
+        // GitHub #177: the proposal's sources.lock records every override against the new parent over Antiphon's own defaults.
+        var draft = await Layers.ReviewLayerReMerge.DraftAsync(router, agent, layer, status, settings.Value.Layers, time, ct,
+            Layers.ReviewLayerSystem.From(scope.ServiceProvider));
         KeepDraft(name, draft);
         if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved && status.State == "moved"
             && scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins)

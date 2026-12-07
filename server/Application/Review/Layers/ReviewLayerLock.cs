@@ -1,0 +1,261 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
+namespace Antiphon.Server.Application.Review.Layers;
+
+/// <summary>
+/// GitHub #177: what one override in a layer's bundle was written against, as its <c>sources.lock</c> records it: the upstream layer
+/// (<see cref="BaseLayer"/>), the hash of the whole upstream unit it overrides (<see cref="BaseHash"/>: the prompt document, the
+/// workflow graph, the patched checks) and the hash of every part it touches (<see cref="Parts"/>: the prompt anchors it patches, the
+/// workflow nodes its overlay names, the checks and fields its <c>checks.patch.yaml</c> changes), plus the hash of the result
+/// Antiphon merged (<see cref="ResolvedHash"/>).
+/// </summary>
+public sealed record ReviewLockItem(string Kind)
+{
+    public const string PromptKind = "prompt";
+    public const string WorkflowKind = "workflow";
+    public const string ChecksKind = "checks";
+
+    /// <summary>The prompt a patch file names (<c>reviewer</c>, <c>check:&lt;id&gt;</c>, ...); null for the other kinds.</summary>
+    public string? Patches { get; init; }
+
+    public string? BaseLayer { get; init; }
+
+    public string? BaseHash { get; init; }
+
+    public IReadOnlyDictionary<string, string> Parts { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    public string? ResolvedHash { get; init; }
+
+    /// <summary>The kind of the item a bundle file is: its workflow overlay, its checks patch, or an anchored prompt patch.</summary>
+    public static string KindOf(string path) => path == ReviewBundleLayout.WorkflowFile ? WorkflowKind
+        : path == ReviewBundleLayout.ChecksPatchFile ? ChecksKind
+        : PromptKind;
+
+    /// <summary>The locked hash of one part (a check id is matched case-insensitively, as the catalogue matches ids).</summary>
+    public string? Part(string name) => Parts.TryGetValue(name, out var hash) ? hash
+        : Kind == ChecksKind ? Parts.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value
+        : null;
+
+    internal string PartsKey => Kind switch { WorkflowKind => "nodes", ChecksKind => "checks", _ => "anchors" };
+
+    internal string HashKey => Kind == WorkflowKind ? "graphHash" : "hash";
+}
+
+/// <summary>GitHub #174/#177: one merge recorded in <c>sources.lock</c>: the parent moved from one commit to another, how and who approved it.</summary>
+public sealed record ReviewLockMerge(string? Parent, string? From, string? To, string? Method, string? Model, double? Confidence, string? ApprovedBy);
+
+/// <summary>
+/// GitHub #177: a bundle's <c>sources.lock</c>, written by Antiphon (the re-merge proposal, or the lock the layers report proposes for a
+/// bundle with none) and never by hand:
+/// <code>
+/// parents:
+///   system: { version: &lt;antiphon commit&gt; }
+///   org:    { repo: org/review-config, path: "company", ref: main, sha: &lt;commit&gt; }
+/// items:
+///   prompts/reviewer.patch.md:
+///     patches: reviewer
+///     base: { layer: org, hash: &lt;h&gt;, anchors: { do-not-flag: &lt;h&gt;, severity-rubric: &lt;h&gt; } }
+///     resolvedHash: &lt;h&gt;
+///   workflow.yaml:
+///     base: { layer: org, graphHash: &lt;h&gt;, nodes: { review: &lt;h&gt;, verify: &lt;h&gt; } }
+///   checks.patch.yaml:
+///     base: { layer: org, hash: &lt;h&gt;, checks: { "security/sql-injection": &lt;h&gt; } }
+/// merges:
+///   - { parent: org, from: &lt;sha&gt;, to: &lt;sha&gt;, method: agent, model: "...", confidence: 0.92, approvedBy: "auto" }
+/// texts:
+///   &lt;h&gt;: "the upstream text of a touched part, as last merged"
+/// </code>
+/// <c>texts</c> holds, by hash, the upstream text of each touched anchor section and workflow node as the layer was last merged onto
+/// it, so a run keeps the last merged result while an upstream change to a touched part waits for a re-merge (GitHub #177 point 4).
+/// GitHub #176's <c>anchors</c> map (<c>"reviewer#do-not-flag": &lt;h&gt;</c>) is still read for locks written before the items.
+/// </summary>
+public sealed partial record ReviewLayerLock(
+    IReadOnlyDictionary<string, ReviewBundlePin> Parents,
+    IReadOnlyDictionary<string, ReviewLockItem> Items,
+    IReadOnlyList<ReviewLockMerge> Merges,
+    IReadOnlyDictionary<string, string> Anchors,
+    IReadOnlyDictionary<string, string> Texts)
+{
+    /// <summary>The parent that stands for Antiphon's own defaults (the built-in brief, the default workflow, the seed checks).</summary>
+    public const string SystemParent = "system";
+
+    public static readonly ReviewLayerLock Empty = new(new Dictionary<string, ReviewBundlePin>(), new Dictionary<string, ReviewLockItem>(), [],
+        new Dictionary<string, string>(), new Dictionary<string, string>());
+
+    public bool IsEmpty => Parents.Count == 0 && Items.Count == 0 && Anchors.Count == 0 && Merges.Count == 0;
+
+    /// <summary>The Antiphon version the layer was last merged against (<c>parents.system.version</c>), or null.</summary>
+    public string? SystemVersion => Parents.TryGetValue(SystemParent, out var system) ? system.Version : null;
+
+    public ReviewLockItem? Item(string path) => Items.TryGetValue(path, out var item) ? item : null;
+
+    /// <summary>The last merged upstream text recorded for <paramref name="hash"/>, or null.</summary>
+    public string? Text(string? hash) => hash is not null && Texts.TryGetValue(hash, out var text) ? text : null;
+
+    /// <summary>The GitHub #176 per-anchor hash (<c>anchors: { "&lt;prompt&gt;#&lt;anchor&gt;": &lt;h&gt; }</c>), or null.</summary>
+    public string? AnchorHash(string target, string anchor) => Anchors.TryGetValue($"{target}#{anchor}", out var hash) ? hash : null;
+
+    /// <summary>The lock in <paramref name="text"/>; an empty or unreadable lock records nothing.</summary>
+    public static ReviewLayerLock Parse(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return Empty;
+        try
+        {
+            if (ReviewBundleYaml.Root(text) is not { } root)
+                return Empty;
+            var items = new Dictionary<string, ReviewLockItem>(StringComparer.Ordinal);
+            if (ReviewBundleYaml.Child(root, "items") is YamlMappingNode itemMap)
+            {
+                foreach (var (key, value) in itemMap.Children)
+                {
+                    if (key is not YamlScalarNode { Value: { Length: > 0 } path } || value is not YamlMappingNode body)
+                        continue;
+                    var item = new ReviewLockItem(ReviewLockItem.KindOf(path.Trim())) { Patches = ReviewBundleYaml.Scalar(body, "patches"),
+                        ResolvedHash = Hash(ReviewBundleYaml.Scalar(body, "resolvedHash")) };
+                    if (ReviewBundleYaml.Child(body, "base") is YamlMappingNode baseNode)
+                        item = item with
+                        {
+                            BaseLayer = ReviewBundleYaml.Scalar(baseNode, "layer"),
+                            BaseHash = Hash(ReviewBundleYaml.Scalar(baseNode, item.HashKey)),
+                            Parts = Map(ReviewBundleYaml.Child(baseNode, item.PartsKey), lower: true),
+                        };
+                    items[path.Trim()] = item;
+                }
+            }
+
+            var merges = new List<ReviewLockMerge>();
+            if (ReviewBundleYaml.Child(root, "merges") is YamlSequenceNode mergeList)
+            {
+                foreach (var merge in mergeList.Children.OfType<YamlMappingNode>())
+                    merges.Add(new ReviewLockMerge(ReviewBundleYaml.Scalar(merge, "parent"), ReviewBundleYaml.Scalar(merge, "from"),
+                        ReviewBundleYaml.Scalar(merge, "to"), ReviewBundleYaml.Scalar(merge, "method"), ReviewBundleYaml.Scalar(merge, "model"),
+                        double.TryParse(ReviewBundleYaml.Scalar(merge, "confidence"), NumberStyles.Float, CultureInfo.InvariantCulture, out var c) ? c : null,
+                        ReviewBundleYaml.Scalar(merge, "approvedBy")));
+            }
+
+            var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (ReviewBundleYaml.Child(root, "texts") is YamlMappingNode textMap)
+            {
+                foreach (var (key, value) in textMap.Children)
+                {
+                    if (key is YamlScalarNode { Value: { Length: > 0 } hash } && value is YamlScalarNode { Value: { } body })
+                        texts[hash.Trim().ToLowerInvariant()] = body;
+                }
+            }
+
+            return new ReviewLayerLock(ReviewBundleYaml.Pins(ReviewBundleYaml.Child(root, "parents")), items, merges,
+                Map(ReviewBundleYaml.Child(root, "anchors"), lower: true), texts);
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            return Empty;
+        }
+    }
+
+    /// <summary>The lock as Antiphon writes it (see the type's summary); parents, items and texts in ordinal order, merges in order.</summary>
+    public string Write()
+    {
+        var text = new StringBuilder().AppendLine("# Written by Antiphon (GitHub #174, #177); do not edit by hand.");
+        if (Parents.Count > 0)
+        {
+            text.AppendLine("parents:");
+            foreach (var (name, pin) in Parents.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                var fields = new List<string>();
+                if (pin.Repo is { Length: > 0 } repo) fields.Add($" repo: {Scalar(repo)}");
+                if (pin.Path is { } path) fields.Add($" path: {Quoted(path)}");
+                if (pin.Ref is { Length: > 0 } reference) fields.Add($" ref: {Scalar(reference)}");
+                if (pin.Sha is { Length: > 0 } sha) fields.Add($" sha: {Scalar(sha)}");
+                if (pin.Version is { Length: > 0 } version) fields.Add($" version: {Scalar(version)}");
+                text.Append("  ").Append(Scalar(name)).Append(": {").Append(string.Join(",", fields)).AppendLine(" }");
+            }
+        }
+
+        if (Items.Count > 0)
+        {
+            text.AppendLine("items:");
+            foreach (var (path, item) in Items.OrderBy(i => i.Key, StringComparer.Ordinal))
+            {
+                text.Append("  ").Append(Scalar(path)).AppendLine(":");
+                if (item.Patches is { Length: > 0 } patches)
+                    text.Append("    patches: ").AppendLine(Scalar(patches));
+                var parts = string.Join(", ", item.Parts.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{Scalar(p.Key)}: {p.Value}"));
+                text.Append("    base: { ");
+                if (item.BaseLayer is { Length: > 0 } layer)
+                    text.Append("layer: ").Append(Scalar(layer)).Append(", ");
+                if (item.BaseHash is { Length: > 0 } baseHash)
+                    text.Append(item.HashKey).Append(": ").Append(baseHash).Append(", ");
+                text.Append(item.PartsKey).Append(": { ").Append(parts).AppendLine(" } }");
+                if (item.ResolvedHash is { Length: > 0 } resolved)
+                    text.Append("    resolvedHash: ").AppendLine(resolved);
+            }
+        }
+
+        if (Merges.Count > 0)
+        {
+            text.AppendLine("merges:");
+            foreach (var merge in Merges)
+            {
+                var fields = new List<string>();
+                if (merge.Parent is { } parent) fields.Add($"parent: {Scalar(parent)}");
+                if (merge.From is { } from) fields.Add($"from: {Scalar(from)}");
+                if (merge.To is { } to) fields.Add($"to: {Scalar(to)}");
+                if (merge.Method is { } method) fields.Add($"method: {Scalar(method)}");
+                if (merge.Model is { } model) fields.Add($"model: {Quoted(model)}");
+                if (merge.Confidence is { } confidence) fields.Add($"confidence: {confidence.ToString("0.00", CultureInfo.InvariantCulture)}");
+                if (merge.ApprovedBy is { } approvedBy) fields.Add($"approvedBy: {Quoted(approvedBy)}");
+                text.Append("  - { ").Append(string.Join(", ", fields)).AppendLine(" }");
+            }
+        }
+
+        if (Anchors.Count > 0)
+        {
+            text.AppendLine("anchors:");
+            foreach (var (anchor, hash) in Anchors.OrderBy(a => a.Key, StringComparer.Ordinal))
+                text.Append("  ").Append(Quoted(anchor)).Append(": ").AppendLine(hash);
+        }
+
+        if (Texts.Count > 0)
+        {
+            text.AppendLine("texts:");
+            foreach (var (hash, body) in Texts.OrderBy(t => t.Key, StringComparer.Ordinal))
+                text.Append("  ").Append(hash).Append(": ").AppendLine(Quoted(body));
+        }
+
+        return text.ToString();
+    }
+
+    private static readonly JsonSerializerOptions QuoteJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._/@+-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainScalar();
+
+    /// <summary>A YAML double-quoted string: JSON escapes are YAML escapes.</summary>
+    private static string Quoted(string value) => JsonSerializer.Serialize(value, QuoteJson);
+
+    /// <summary>A name, sha or ref as a plain YAML scalar when it is one, else quoted.</summary>
+    private static string Scalar(string value) => PlainScalar().IsMatch(value) ? value : Quoted(value);
+
+    private static string? Hash(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+
+    private static IReadOnlyDictionary<string, string> Map(YamlNode? node, bool lower)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (node is not YamlMappingNode mapping)
+            return map;
+        foreach (var (key, value) in mapping.Children)
+        {
+            if (key is YamlScalarNode { Value: { Length: > 0 } name } && value is YamlScalarNode { Value: { Length: > 0 } hash })
+                map[name.Trim()] = lower ? hash.Trim().ToLowerInvariant() : hash.Trim();
+        }
+
+        return map;
+    }
+}

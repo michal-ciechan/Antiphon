@@ -28,6 +28,12 @@ public sealed record WorkflowOverlayLayerResult(string Layer, WorkflowOverlayRes
 /// </summary>
 public sealed record WorkflowOverlayStackResult(WorkflowDefinition Effective, IReadOnlyList<WorkflowOverlayLayerResult> Layers, string? StoppedAt)
 {
+    /// <summary>
+    /// GitHub #177: each layer's overlay as a locked item: its drift state against the graph of the layers below it and what the stack
+    /// did (applied, applied to the last merged nodes, left out); empty when the stack was applied without the layers' locks.
+    /// </summary>
+    public IReadOnlyList<Layers.ReviewLayerItemState> Items { get; init; } = [];
+
     /// <summary>One line per layer: applied, or why it was left out.</summary>
     public IReadOnlyList<string> Notes => Layers.Select(l => l.Result.Conflicts.Count == 0
         ? $"{l.Layer} workflow.yaml applied"
@@ -79,24 +85,63 @@ public static class ReviewWorkflowOverlay
     /// instance overlay). A layer whose overlay conflicts, or whose graph <paramref name="validate"/> refuses, is left out and the stack
     /// stops there: the result is the graph of the layers before it (the last good graph), with every layer's result.
     /// </summary>
+    /// <param name="locks">
+    /// GitHub #177: each layer's <c>sources.lock</c> by layer label. With it, each overlay's nodes are compared with the lock first: a
+    /// <c>drifted-touched</c> overlay (the upstream changed a node it names) applies to those nodes as last merged (the lock's texts),
+    /// the rest of the graph following the new upstream; a <c>conflict</c> (a node it names is gone) leaves the overlay out as before.
+    /// Every layer's item state is on the result.
+    /// </param>
     public static WorkflowOverlayStackResult ApplyStack(WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays,
-        Func<WorkflowDefinition, IReadOnlyList<string>>? validate = null)
+        Func<WorkflowDefinition, IReadOnlyList<string>>? validate = null, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null)
     {
         var current = baseline;
         var results = new List<WorkflowOverlayLayerResult>();
-        foreach (var (layer, yaml) in overlays)
+        var items = new List<Layers.ReviewLayerItemState>();
+        for (var i = 0; i < overlays.Count; i++)
         {
-            var result = Apply(current, yaml, layer);
+            var (layer, yaml) = overlays[i];
+            var onto = current;
+            Layers.ReviewLayerItemState? item = null;
+            if (locks is not null)
+            {
+                var lockFile = locks.GetValueOrDefault(layer) ?? Layers.ReviewLayerLock.Empty;
+                item = Layers.ReviewLayerDrift.Workflow(layer, yaml, current, lockFile);
+                var kept = false;
+                if (item.State == Layers.ReviewDriftStates.DriftedTouched)
+                {
+                    onto = Layers.ReviewLayerDrift.LastMerged(current, item, lockFile, out var restored);
+                    kept = restored.Count > 0;
+                    if (kept)
+                        item = item with { Action = $"{Layers.ReviewDriftStates.KeptLastMerged} (nodes {string.Join(", ", restored)})" };
+                }
+
+                item = item.Action is null ? item with { Action = Layers.ReviewLayerDrift.ActionOf(item.State, kept) } : item;
+            }
+
+            var result = Apply(onto, yaml, layer);
             var conflicts = result.Conflicts.ToList();
             if (result.Effective is { } effective && validate is not null)
                 conflicts.AddRange(validate(effective));
             results.Add(new WorkflowOverlayLayerResult(layer, conflicts.Count == 0 ? result : result with { Effective = null, Conflicts = conflicts }));
             if (conflicts.Count > 0)
-                return new WorkflowOverlayStackResult(current, results, layer);
+            {
+                if (item is not null)
+                {
+                    items.Add(item with { Action = $"{Layers.ReviewDriftStates.LastGood} (the graph without this layer's workflow.yaml)" });
+                    foreach (var (later, laterYaml) in overlays.Skip(i + 1))
+                        items.Add(Layers.ReviewLayerDrift.Workflow(later, laterYaml, current, locks!.GetValueOrDefault(later) ?? Layers.ReviewLayerLock.Empty)
+                            with { Action = "left out: an earlier layer's workflow.yaml did not apply" });
+                }
+
+                return new WorkflowOverlayStackResult(current, results, layer) { Items = items };
+            }
+
+            if (item is not null)
+                items.Add(item);
             current = result.Effective!;
         }
 
-        return new WorkflowOverlayStackResult(current, results, null);
+        return new WorkflowOverlayStackResult(current, results, null) { Items = items };
     }
 
     /// <param name="layer">GitHub #174: the layer applying this overlay in a stack; null for the instance overlay alone (#81).</param>

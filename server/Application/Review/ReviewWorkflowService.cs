@@ -116,18 +116,20 @@ public sealed class ReviewWorkflowService
     /// left out with the layers after it (logged once), and the graph of the layers before it is used. The notes say, per layer,
     /// what happened.
     /// </summary>
-    public (WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes) ResolveLayered(WorkflowDefinition baseline,
-        IReadOnlyList<(string Layer, string Yaml)> overlays)
+    /// <param name="locks">GitHub #177: each layer's <c>sources.lock</c> by label: each overlay's drift state is in the items, and a
+    /// <c>drifted-touched</c> overlay applies to the nodes it names as last merged.</param>
+    public (WorkflowDefinition Workflow, string Name, IReadOnlyList<string> Notes, IReadOnlyList<Layers.ReviewLayerItemState> Items) ResolveLayered(
+        WorkflowDefinition baseline, IReadOnlyList<(string Layer, string Yaml)> overlays, IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null)
     {
         var stack = ReviewWorkflowOverlay.ApplyStack(baseline, overlays, graph => ReviewWorkflowValidator.Validate(graph,
                 name => ReviewWorkflowSteps.Find(name)?.Contract, resolveExtensionKind: ResolveExtensionKind).Diagnostics
-            .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message).ToList());
+            .Where(d => d.Severity == WorkflowDiagnosticSeverity.Error).Select(d => d.Message).ToList(), locks);
         if (stack.StoppedAt is { } stopped)
             Report($"layers:{stopped}:{stack.Layers[^1].Result.OverlayHash}:{stack.Layers[^1].Result.BaseHash}",
                 "The workflow overlay of layer {Layer} does not apply: {Conflicts}. Runs use the graph without it until it is fixed",
                 stopped, string.Join("; ", stack.Layers[^1].Result.Conflicts));
         var hash = stack.Effective.Hash();
-        return (stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes);
+        return (stack.Effective, $"{LayersRevisionPrefix} {hash[..12]}", stack.Notes, stack.Items);
     }
 
     private void Report(string key, string template, params object[] args)

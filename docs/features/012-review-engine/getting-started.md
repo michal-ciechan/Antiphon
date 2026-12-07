@@ -2495,7 +2495,69 @@ org@<sha12>; append by team acme/payments@<sha12>`). When Antiphon re-merges a l
 hash of each anchor the layer's patches name into the layer's `sources.lock` (`anchors: { "reviewer#do-not-flag":
 <sha256> }`); a run compares it with the section it patched (`lockedHash`, `drifted`), so the upstream rewording another
 section is not drift for the patch, while a change to the patched section is (`drifted: true`) and a removed anchor is a
-conflict. Drift states and what a run does about drift are GitHub #177.
+conflict. Drift states and what a run does about drift are below (GitHub #177).
+
+**Per-item lock and drift states (GitHub #177).** Antiphon records, for every override in a bundle, exactly which upstream
+it was written against, so an upstream change is classed per item and a re-merge only touches what changed. The bundle's
+`sources.lock` (written by Antiphon, never by hand) holds:
+
+```yaml
+parents:
+  org:    { repo: acme/review-config, path: "company", ref: main, sha: <commit> }
+  system: { version: <antiphon commit> }
+items:
+  prompts/reviewer.patch.md:
+    patches: reviewer
+    base: { layer: org, hash: <h>, anchors: { do-not-flag: <h>, severity-rubric: <h> } }
+    resolvedHash: <h>
+  workflow.yaml:
+    base: { layer: org, graphHash: <h>, nodes: { verify: <h> } }
+    resolvedHash: <h>
+  checks.patch.yaml:
+    base: { layer: org, hash: <h>, checks: { SEED-0001: <h> } }
+merges:
+  - { parent: org, from: <sha>, to: <sha>, method: agent, model: "...", confidence: 0.92, approvedBy: "auto" }
+texts:
+  <h>: "the touched section or node as last merged"
+```
+
+A prompt patch's `anchors` are its anchors' section hashes and `hash` the upstream document it patches; a workflow
+overlay's `nodes` are the nodes it removes, skips, replaces, overrides, `set`s a field of or inserts next to, and
+`graphHash` the graph below it; a checks patch has one hash per check over the fields it sets (`severity`, `status` for a
+disable, ...). `texts` keeps the touched sections and node definitions as last merged. The agent re-merge writes the
+whole lock against the new parent, and `GET /api/review-layers` proposes one (`proposedLock`) for a bundle that has none
+or whose upstream only changed parts it does not touch: commit it to the bundle repo.
+
+Each item is in one **drift state**, by hash comparison only:
+
+| State | Means | The run |
+|---|---|---|
+| `current` | The upstream is what the lock records | Applies the override |
+| `drifted-clean` | The upstream changed only parts the override does not touch | Applies the override to the new upstream |
+| `drifted-touched` | The upstream changed an anchor, node or check field the override changes | Keeps the last merged result (the patch applies to the section as last merged, the overlay to the node as last merged; a checks patch keeps its fields' values) until a merge is accepted, flags the run and asks for the re-merge |
+| `conflict` | An anchor, node or check the override names is gone | Uses the last good result (the prompt or graph without the override; the checks without the gone one) and flags the run |
+| `unlocked` | No lock records the override (not merged by Antiphon yet) | Applies the override; only a gone part can be told |
+
+The run checks the workflow overlays at intake, the checks patches when it layers the catalogue and the prompt patches
+when it resolves each prompt, and stamps every item it used in `configBundles.items` (bundle, file, prompt, state, each
+touched part with its locked and current hash, what the run did, and `reMerge`: the watched upstream
+`layer-<kind>-<name>-from-<parent>` whose re-merge a flagged org or team item asks the watcher for). Flagged items are in
+`configBundles.drift`, the step summaries (`Layer drift: ...` on intake and packs) and the step warnings. The stamp also
+carries one hash per kind of configuration (`kinds`: `prompts`, `checks`, `workflow`, `models`, `policy`, `layers`) and
+`configHash` over them; the model-call cache keys (GitHub #118) take `config.prompts` (and, for a reviewer, `config.checks`),
+so a layer change to a prompt misses while a workflow-only change still hits. A run with no bundle stamps nothing new and
+keeps its keys. The built-in brief is rendered per request, so a drifted brief patch applies to the new upstream (it has
+no last merged text).
+
+**`GET /api/review-layers`** lists every configured bundle (the org, each team with its own `Teams` entry, each facet of
+the facets source) as the source watcher's last pass found it (checked now when it has not run; `POST
+/api/review-layers/check` checks the sources and the layers again): where it was read, `locked`, its `pins` (each parent's
+locked commit, the upstream commit now, the watched source, its state, its re-merge proposal gate and whether drift asked
+for a re-merge), its `items` and drift states against the upstream now (the org bundle against the system defaults, a team
+or facet against the org bundle now), the worst state, and `proposedLock`. On the watcher's schedule
+(`Review:SourceWatchMinutes`) the same check runs, logs each newly flagged item once and asks for its re-merge; `GET
+/api/review-sources` shows a layer upstream's flagged items (`layerDrift`) and open request (`reMergeRequest`) next to its
+re-merge proposal.
 
 **Upstream moves and the agent re-merge.** A team (or org) bundle records the parent it overrides and the commit it was
 written against: `sources.lock` `parents: { org: { repo, path, ref, sha } }`, else `layer.yaml` `pins`. With
@@ -2516,10 +2578,10 @@ candidate to that team and names a facet). Run the suite with that variant and w
 as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** anchored prompt patches and `*.tpl` templates from bundles (#176),
-per-item lock hashes and drift states (#177), the effective configuration view (#178), guards for checks, workflow,
-models and prompts and guards declared by lower layers (#179), tiers and reviewer counts in `models.yaml`, and the PR
-against the bundle repo.
+**Not built yet:** the effective configuration view (#178), guards for checks, workflow, models and prompts and guards
+declared by lower layers (#179), tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the
+repo layer written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole
+`checks/` or `.tpl` copies.
 
 ### Review prompt templates (GitHub #102)
 

@@ -73,6 +73,10 @@ public sealed record ReviewResolvedLayers(IReadOnlyList<ReviewBundle> Bundles, R
     public IReadOnlyList<(string Layer, string Yaml)> WorkflowOverlays => Bundles
         .Select(b => (b.Label, Yaml: b.File(ReviewBundleLayout.WorkflowFile)))
         .Where(o => o.Yaml is not null).Select(o => (o.Label, o.Yaml!)).ToList();
+
+    /// <summary>GitHub #177: each bundle's <c>sources.lock</c> by label, what its workflow overlay was written against.</summary>
+    public IReadOnlyDictionary<string, ReviewLayerLock> Locks => Bundles.GroupBy(b => b.Label, StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => g.First().Lock, StringComparer.Ordinal);
 }
 
 /// <summary>

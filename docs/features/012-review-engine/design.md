@@ -1538,6 +1538,22 @@ repo wins:
   operation's anchor, the layer that wrote it and the hash of the section as written. `sources.lock` gains `anchors`: per
   anchor the layer's patches name, the hash of that section in the parent it was merged onto (written by the re-merge), so a
   patch is drifted only when its own section changed upstream; drift states and run behaviour on drift are #177.
+- **As built (GitHub #177): per-item lock and drift states.** `sources.lock` is per item, not per file: `parents`
+  (with `system: { version: <antiphon commit> }`), `items` keyed by the bundle file (a prompt patch: `patches`, `base: {
+  layer, hash, anchors }`, `resolvedHash`; `workflow.yaml`: `base: { layer, graphHash, nodes }`; `checks.patch.yaml`: `base:
+  { layer, hash, checks }`, one hash per check over the fields the patch sets), `merges` (kept across merges), and `texts`
+  (by hash, the upstream text of each touched anchor section and node definition as last merged). Antiphon writes it in the
+  re-merge proposal and proposes one for an unlocked bundle in `GET /api/review-layers`; #176's `anchors` map is still read.
+  Each item is `current`, `drifted-clean` (only untouched parts changed), `drifted-touched` (an anchor, node or patched check
+  field changed), `conflict` (one is gone) or `unlocked` (no lock to compare with), by hash comparison only: workflow
+  overlays at intake (the overlay stack), checks patches when the catalogue layers them, prompt patches when each prompt is
+  resolved, and every bundle on the watcher's schedule against the org bundle now. Run behaviour: `drifted-clean` applies
+  to the new upstream; `drifted-touched` keeps the last merged result (the patch applies to the lock's section text, the
+  overlay to the lock's node definitions; a checks patch keeps its fields' values, which are what the merge set) and asks the
+  watcher to re-merge the watched upstream; `conflict` uses the last good result (the prompt or graph without the override)
+  and flags the run. Deviations: the last merged result is rebuilt per touched part from `texts`, not stored whole (the
+  rest follows the new upstream); the built-in brief is rendered per request, so its patches have no last merged text and
+  apply to the new upstream; a repo layer's lock is not written by Antiphon yet (repos are not watched).
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.

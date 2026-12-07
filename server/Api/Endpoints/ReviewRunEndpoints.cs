@@ -108,6 +108,22 @@ public static class ReviewRunEndpoints
             return Results.Ok(await watcher.CheckAsync(ct));
         }).AllowRepositoryReview();
 
+        // GitHub #177: the layer bundles, their pins, and each override's lock state and drift (hash comparison only), as the watcher's
+        // last pass found them (checked now when it has not run yet); a flagged item names the watched upstream whose re-merge it requests.
+        var layersGroup = review.MapGroup("/api/review-layers");
+        layersGroup.MapGet("/", async (HttpContext http, ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(watcher.LayerReport ?? await watcher.CheckLayersAsync(ct));
+        }).AllowRepositoryReview();
+        layersGroup.MapPost("/check", async (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            RequireInstance(reads, viewer);
+            await watcher.CheckAsync(ct);
+            return Results.Ok(await watcher.CheckLayersAsync(ct));
+        }).AllowRepositoryReview();
+
         // GitHub #94: regression evals: replay a suite of cases as dry runs and score them.
         var evals = review.MapGroup("/api/review-evals");
         evals.MapGet("/suites", (ReviewEvalService service) => Results.Ok(service.ListSuites())).AllowRepositoryReview();

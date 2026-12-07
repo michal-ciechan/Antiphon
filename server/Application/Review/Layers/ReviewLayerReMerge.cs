@@ -116,8 +116,10 @@ public static class ReviewLayerReMerge
     /// <summary>The <c>ReviewSourcePinEvents.DraftOrigin</c> of a re-merge approved without a person.</summary>
     public const string DraftOrigin = "agent-remerge";
 
+    /// <param name="system">GitHub #177: Antiphon's own defaults below the parent (the effective default workflow, the instance's checks), so
+    /// the proposal's lock records the workflow overlay's nodes and the checks patch's fields too; null records the prompts only.</param>
     public static async Task<ReviewSourceDraftDto> DraftAsync(CodeHostRouter router, IReviewLayerMergeAgent agent, ReviewLayerWatch.ParentSource layer,
-        ReviewSourceStatusDto status, ReviewLayerSettings settings, TimeProvider time, CancellationToken ct)
+        ReviewSourceStatusDto status, ReviewLayerSettings settings, TimeProvider time, CancellationToken ct, ReviewLayerSystem? system = null)
     {
         var problems = new List<string>();
         var from = status.PinnedSha ?? layer.Source.Sha!;
@@ -148,10 +150,13 @@ public static class ReviewLayerReMerge
         foreach (var (path, text) in changed)
             merged[path] = text;
         var anchors = ReviewPromptLockHashes.Of(merged, theirs);
+        // GitHub #177 point 1: and per item, every override of the merged layer against the new parent: each prompt patch's anchors,
+        // the workflow overlay's nodes and the checks patch's fields, with the touched parts' texts as merged (the last merged result).
+        var (items, texts) = ReviewLayerDrift.Lock(merged, ReviewLayerUpstream.Of(layer.Parent, theirs, system ?? ReviewLayerSystem.None));
         var files = new SortedDictionary<string, string>(changed, StringComparer.Ordinal)
         {
             [ReviewBundleLayout.LockFile] = ReviewBundleLock.Write(parents, layer.Parent, from, to, "agent", proposal.Model, proposal.Confidence,
-                auto ? "auto" : "pending", anchors),
+                auto ? "auto" : "pending", anchors, ReviewLayerLock.Parse(ours.GetValueOrDefault(ReviewBundleLayout.LockFile)), items, texts),
         };
         var gate = auto ? AutoApproved : HumanGate;
         var reason = auto

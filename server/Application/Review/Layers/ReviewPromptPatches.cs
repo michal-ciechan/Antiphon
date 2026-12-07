@@ -397,6 +397,12 @@ public sealed record ReviewPromptPatchRecord(string Target, string Layer, string
     public bool? Drifted { get; init; }
     public string? Problem { get; init; }
 
+    /// <summary>
+    /// GitHub #177 point 4: the section changed upstream since the lock (<c>drifted-touched</c>), so the operation applied to the
+    /// section's text as last merged (the lock's <c>texts</c>), not to the new upstream; null when it applied to the upstream as it is.
+    /// </summary>
+    public bool? KeptLastMerged { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsConflict => Outcome is Conflict or Invalid;
 }
@@ -408,6 +414,10 @@ public sealed record ReviewPromptSectionProvenance(string? Anchor, string Layer,
 public sealed record ReviewPromptStampEntry(string Target, IReadOnlyList<ReviewPromptSectionProvenance> Sections, IReadOnlyList<ReviewPromptPatchRecord> Patches)
 {
     public bool Conflict { get; init; }
+
+    /// <summary>GitHub #177: each patch file's lock state for this prompt; carried to the stamp's items (<see cref="ReviewConfigBundleStamp.Items"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ReviewLayerItemState> Items { get; init; } = [];
 
     /// <summary>One line per conflict: the prompt, the patch and why; the run used the prompt resolved before it.</summary>
     public IEnumerable<string> Conflicts() => Patches.Where(p => p.IsConflict)
@@ -440,6 +450,12 @@ public sealed class ReviewPromptPatchSet
         _lockHashes = lockHashes;
     }
 
+    /// <summary>GitHub #177: each layer's <c>sources.lock</c> (per-item hashes and last merged texts), by layer label.</summary>
+    public IReadOnlyDictionary<string, ReviewLayerLock> LayerLocks { get; init; } = new Dictionary<string, ReviewLayerLock>(StringComparer.Ordinal);
+
+    /// <summary>GitHub #177: <paramref name="layer"/>'s lock; empty when it has none.</summary>
+    public ReviewLayerLock LayerLock(string layer) => LayerLocks.TryGetValue(layer, out var found) ? found : ReviewLayerLock.Empty;
+
     public IReadOnlyList<ReviewPromptPatch> Patches { get; }
 
     public IReadOnlyList<ReviewAnchorLock> Locks { get; }
@@ -462,6 +478,7 @@ public sealed class ReviewPromptPatchSet
         var patches = new List<ReviewPromptPatch>();
         var problems = new List<string>();
         var hashes = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+        var layerLocks = new Dictionary<string, ReviewLayerLock>(StringComparer.Ordinal);
         for (var index = 0; index < bundles.Count; index++)
         {
             var bundle = bundles[index];
@@ -476,13 +493,16 @@ public sealed class ReviewPromptPatchSet
             var recorded = ReviewBundleLock.Anchors(bundle.File(ReviewBundleLayout.LockFile));
             if (recorded.Count > 0)
                 hashes[bundle.Label] = recorded;
+            // GitHub #177: the per-item lock (each patch file's anchors, base hash and last merged texts).
+            if (!bundle.Lock.IsEmpty)
+                layerLocks[bundle.Label] = bundle.Lock;
             foreach (var (relative, text) in bundle.PatchFiles)
                 patches.Add(ReviewPromptPatchFile.Parse(text, bundle.Label, index, relative));
         }
 
         return patches.Count == 0 && locks.Count == BuiltInLocks.Count && problems.Count == 0
             ? Empty
-            : new ReviewPromptPatchSet(patches, locks, hashes) { Problems = problems };
+            : new ReviewPromptPatchSet(patches, locks, hashes) { Problems = problems, LayerLocks = layerLocks };
     }
 
     /// <summary>A set of already-resolved patches (the brief's, carried on the reviewer request) under the built-in locks.</summary>
@@ -559,6 +579,12 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
         Conflicted = true;
         Records.Add(new ReviewPromptPatchRecord(Target, patch.Layer, patch.File, "patch", null, ReviewPromptPatchRecord.Conflict)
             { Problem = $"{patch.Layer}: {patch.File}: {problem}" });
+        // GitHub #177: the prompt it patches is gone (a check no layer defines now): a conflict; the run uses the last good result.
+        var item = new ReviewLayerItemState(patch.Layer, patch.File, ReviewLockItem.PromptKind, ReviewDriftStates.Conflict)
+        {
+            Target = Target, Parts = [ReviewLayerItemPart.Of(Target, null, null)], Action = ReviewDriftStates.LastGood,
+        };
+        _items[item.Key] = item;
     }
 
     public void Apply(ReviewPromptPatch patch)
@@ -570,11 +596,15 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
             return;
         }
 
+        // GitHub #177: the patch file's lock state against the upstream it is applied to, before anything changes.
+        var lockFile = set.LayerLock(patch.Layer);
+        var item = Track(patch, lockFile);
         if (Conflicted)
         {
             foreach (var op in Ops(patch))
                 Records.Add(new ReviewPromptPatchRecord(Target, patch.Layer, patch.File, op.Op, op.Anchor, ReviewPromptPatchRecord.Skipped)
                     { Problem = "not applied: an earlier patch of this prompt conflicted, so the run uses the prompt resolved before it." });
+            _items[item.Key] = item with { Action = "left out: an earlier patch of this prompt conflicted; the run uses the last good prompt" };
             return;
         }
 
@@ -594,15 +624,17 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
                 with { PatchedBy = [$"extends by {patch.Layer}"] });
             _documents[^1] = (name, copy);
             Records.Add(new ReviewPromptPatchRecord(Target, patch.Layer, patch.File, "extends", null, ReviewPromptPatchRecord.Applied));
+            _items[item.Key] = item with { Action = ReviewLayerDrift.ActionOf(item.State) };
             return;
         }
 
         var working = _documents.Select(d => (d.Name, Doc: d.Doc.Clone())).ToList();
         var records = new List<ReviewPromptPatchRecord>();
         var conflict = false;
+        var kept = new List<string>();
         foreach (var op in patch.Ops)
         {
-            var locked = set.LockedHash(patch.Layer, Target, op.Anchor);
+            var locked = item.Parts.FirstOrDefault(p => p.Name == op.Anchor)?.Locked;
             var (document, index) = Locate(working, op.Anchor);
             if (document < 0)
             {
@@ -627,17 +659,28 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
                 continue;
             }
 
+            // GitHub #177 point 4: the upstream changed a section this patch touches (drifted-touched): the operation applies to the
+            // section as last merged (the lock's text) until a merge is accepted; the rest of the prompt follows the new upstream.
+            var baseText = section.Text;
+            var drifted = locked is not null && !string.Equals(locked, section.UpstreamHash, StringComparison.OrdinalIgnoreCase);
+            if (drifted && lockFile.Text(locked) is { } lastMerged)
+            {
+                baseText = lastMerged;
+                kept.Add(op.Anchor);
+            }
+
             var marker = section.Marker.Length > 0 && !section.Marker.EndsWith('\n') ? section.Marker + "\n" : section.Marker;
             working[document].Doc.Sections[index] = section with
             {
                 Marker = marker,
-                Text = ReviewPromptAnchors.ApplyOp(op.Op, section.Text, op.Body),
+                Text = ReviewPromptAnchors.ApplyOp(op.Op, baseText, op.Body),
                 PatchedBy = [.. section.PatchedBy, $"{op.Op} by {patch.Layer}"],
             };
             records.Add(new ReviewPromptPatchRecord(Target, patch.Layer, patch.File, op.Op, op.Anchor, ReviewPromptPatchRecord.Applied)
             {
                 AnchorLayer = section.Layer, AnchorHash = section.UpstreamHash, LockedHash = locked,
-                Drifted = locked is null ? null : locked != section.UpstreamHash,
+                Drifted = locked is null ? null : drifted,
+                KeptLastMerged = kept.Contains(op.Anchor) ? true : null,
             });
         }
 
@@ -645,13 +688,58 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
         {
             Conflicted = true;
             Records.AddRange(records.Select(r => r.Outcome == ReviewPromptPatchRecord.Applied
-                ? r with { Outcome = ReviewPromptPatchRecord.Skipped, Problem = "not applied: another operation of this patch conflicted." }
+                ? r with { Outcome = ReviewPromptPatchRecord.Skipped, Problem = "not applied: another operation of this patch conflicted.", KeptLastMerged = null }
                 : r));
+            _items[item.Key] = item with { Action = item.State == ReviewDriftStates.Conflict ? ReviewDriftStates.LastGood
+                : "left out (a locked anchor): the run uses the last good prompt" };
             return;
         }
 
         _documents = working;
         Records.AddRange(records);
+        _items[item.Key] = item with
+        {
+            Action = item.State == ReviewDriftStates.DriftedTouched && kept.Count > 0
+                ? $"{ReviewDriftStates.KeptLastMerged} ({string.Join(", ", kept)})"
+                : ReviewLayerDrift.ActionOf(item.State),
+        };
+    }
+
+    private readonly Dictionary<string, ReviewLayerItemState> _items = new(StringComparer.Ordinal);
+
+    /// <summary>GitHub #177: each patch file's lock state for this prompt, in the order the patches were applied.</summary>
+    public IReadOnlyList<ReviewLayerItemState> Items => _items.Values.ToList();
+
+    /// <summary>
+    /// GitHub #177: a patch file's lock state: each anchor it names against the section that defines it now (the latest text that
+    /// defines it), the document's identity against the lock's base hash, and the layer that wrote it.
+    /// </summary>
+    private ReviewLayerItemState Track(ReviewPromptPatch patch, ReviewLayerLock lockFile)
+    {
+        var item = lockFile.Item(patch.File);
+        var parts = new List<ReviewLayerItemPart>();
+        ReviewPromptDocument? located = null;
+        string? layer = null;
+        foreach (var op in patch.Ops)
+        {
+            var locked = item?.Part(op.Anchor) ?? lockFile.AnchorHash(Target, op.Anchor) ?? set.LockedHash(patch.Layer, Target, op.Anchor);
+            var (document, index) = Locate(_documents, op.Anchor);
+            if (document >= 0)
+            {
+                located ??= _documents[document].Doc;
+                layer ??= _documents[document].Doc.Sections[index].Layer;
+            }
+
+            parts.Add(ReviewLayerItemPart.Of(op.Anchor, locked, document < 0 ? null : _documents[document].Doc.Sections[index].UpstreamHash));
+        }
+
+        located ??= patch.Extends && _documents.Count > 0 ? _documents[^1].Doc : null;
+        var hash = located is null ? null : ReviewLayerDrift.DocHash(located);
+        return new ReviewLayerItemState(patch.Layer, patch.File, ReviewLockItem.PromptKind,
+            ReviewLayerDrift.StateOf(item is not null || parts.Any(p => p.Locked is not null), parts, item?.BaseHash, hash))
+        {
+            Target = Target, BaseLayer = layer ?? item?.BaseLayer, LockedHash = item?.BaseHash, Hash = hash, Parts = parts,
+        };
     }
 
     private static IEnumerable<ReviewPromptPatchOp> Ops(ReviewPromptPatch patch) =>
@@ -674,7 +762,7 @@ public sealed class ReviewPromptResolution(string target, ReviewPromptPatchSet s
         .Select(s => new ReviewPromptSectionProvenance(s.Anchor, s.Layer, s.PatchedBy, ReviewPromptAnchors.Hash(s.Text)))
         .ToList();
 
-    public ReviewPromptStampEntry Entry() => new(Target, Provenance(), [.. Records]) { Conflict = Conflicted };
+    public ReviewPromptStampEntry Entry() => new(Target, Provenance(), [.. Records]) { Conflict = Conflicted, Items = Items };
 }
 
 /// <summary>GitHub #176: the anchors of the built-in reviewer brief, in order (the empty ones are insertion points for patches).</summary>

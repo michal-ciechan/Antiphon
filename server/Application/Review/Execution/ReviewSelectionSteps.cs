@@ -335,6 +335,12 @@ public static class ReviewSelectionSteps
         // GitHub #176: what the layers' anchored prompt patches did; a conflict flags the run (its stamp and this summary).
         if (patchSet is { IsEmpty: false } && PatchSummary(walk) is { Length: > 0 } patchLine)
             summary += $"\n{patchLine}";
+        // GitHub #177: each override the run keeps at its last merged result or leaves out (the last good result) flags the run, with why.
+        if (Layers.ReviewConfigBundleStamp.Read(walk.Run.ConfigBundles) is { Drift: { Count: > 0 } drift } driftStamp)
+        {
+            summary += $"\n{driftStamp.DriftLine()}";
+            walk.Warnings.AddRange(drift.Where(d => !walk.Warnings.Contains(d)).ToList());
+        }
         return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included)
         {
             InstructionsHash = instructions.Hash,
