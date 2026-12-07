@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Api.Endpoints;
@@ -7,12 +8,15 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
+using Antiphon.Tests.Review;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -130,6 +134,111 @@ public sealed class C1677TempSweepServerTests
         public RunnerWorktreeRetentionSettings CurrentValue => value;
         public RunnerWorktreeRetentionSettings Get(string? name) => value;
         public IDisposable? OnChange(Action<RunnerWorktreeRetentionSettings, string?> listener) => null;
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Debug_census_http_uses_machine_and_operator_credentials(bool githubSignIn, CancellationToken ct)
+    {
+        const string runner = "debug-census-fixture";
+        var secret = Guid.NewGuid().ToString("N");
+        await using var factory = new ReviewSignInApiTests.Factory();
+        using var app = factory.WithWebHostBuilder(host => host.ConfigureTestServices(services =>
+        {
+            services.PostConfigure<ReviewSettings>(review =>
+                review.Auth.Mode = githubSignIn ? ReviewAuthModes.GitHub : ReviewAuthModes.None);
+            services.PostConfigure<PhoneHomeRunnerSettings>(phone =>
+            {
+                phone.Enabled = true;
+                phone.AllowedRunnerId = runner;
+                phone.SharedSecret = secret;
+                phone.StandingAgentId = Guid.NewGuid();
+                phone.HostWorkspaceRoot = Path.GetTempPath();
+                phone.Runners.Clear();
+            });
+        }));
+        using var client = app.CreateClient();
+
+        if (githubSignIn)
+        {
+            var ownerPath = $"/api/agent-tasks/retention-owner/{Guid.NewGuid():D}?runnerId={runner}&family=debug-task-evidence";
+            using var anonymous = await client.GetAsync(ownerPath, ct);
+            anonymous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+            using var machineRequest = new HttpRequestMessage(HttpMethod.Get, ownerPath);
+            machineRequest.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+            using var machine = await client.SendAsync(machineRequest, ct);
+            machine.StatusCode.ShouldBe(HttpStatusCode.OK);
+            return;
+        }
+
+        var route = $"/api/agent-tasks/worktree-residue/runner-retention/{runner}/preview?debugEvidence=true";
+        using var taskRequest = new HttpRequestMessage(HttpMethod.Post, route);
+        taskRequest.Headers.Add(AgentTaskEndpoints.TokenHeader, AgentTaskService.NewToken().Token);
+        using var task = await client.SendAsync(taskRequest, ct);
+        task.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await task.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("error").GetString()
+            .ShouldBe("operator_token_required");
+
+        using var operatorRequest = new HttpRequestMessage(HttpMethod.Post, route);
+        operatorRequest.Headers.Add(OperatorTokenFile.Header, OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath));
+        using var accepted = await client.SendAsync(operatorRequest, ct);
+        accepted.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    [Arguments("slot")]
+    [Arguments("sent")]
+    [Arguments("durable")]
+    public async Task Debug_census_refuses_unconfirmed_owner_holds(string hold, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync(evidenceRetentionV1: true, debugEvidence: true);
+        world.Settings.Enabled = true;
+        world.Settings.TempSweep.Enabled = true;
+        world.Settings.TempSweep.EvidenceEnabled = true;
+        var rig = world.Rig;
+        var owner = await rig.SeedAsync(task =>
+        {
+            task.Role = AgentTaskRole.Debug;
+            task.Status = AgentTaskStatus.Succeeded;
+            task.CompletedAt = rig.Now.AddDays(-10);
+            if (hold == "slot")
+            {
+                task.RemoteWorkspaceSlotId = "fixture-quarantined-slot";
+                task.RemoteWorkspaceSlotReleasedAt = task.CompletedAt;
+            }
+        });
+        if (hold != "slot")
+        {
+            await using var db = rig.NewDb();
+            if (hold == "sent")
+            {
+                var session = new AgentSession { Id = Guid.NewGuid(), Status = SessionStatus.Stopped };
+                db.AgentSessions.Add(session);
+                db.SessionQueuedMessages.Add(new SessionQueuedMessage
+                {
+                    Id = Guid.NewGuid(), AgentSessionId = session.Id, SourceTaskId = owner, Status = QueuedMessageStatus.Sent,
+                    Origin = QueuedMessageOrigin.Delegation, Body = "completion report awaiting its verdict",
+                });
+            }
+            else
+            {
+                var source = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = owner,
+                    Type = AgentTaskEventType.Completed, At = rig.Now };
+                db.AgentTaskEvents.Add(source);
+                db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+                {
+                    Id = Guid.NewGuid(), TaskId = owner, SourceEventId = source.Id,
+                    Kind = LandNotificationKind.TaskCompletion, State = LandNotificationState.RetryPending,
+                    CreatedAt = rig.Now, NextAttemptAt = rig.Now,
+                });
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        using var scope = rig.Provider.CreateScope();
+        var retention = scope.ServiceProvider.GetRequiredService<RunnerWorktreeRetentionService>();
+        (await retention.GetEvidenceOwnerAsync(rig.RunnerId, owner, ct, debug: true)).Terminal.ShouldBeFalse();
     }
 
     [Test]

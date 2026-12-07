@@ -14,6 +14,91 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C2126EvidenceRetentionTests
 {
     [Test]
+    [Arguments("execute")]
+    [Arguments("directory_age")]
+    [Arguments("repository_root")]
+    [Arguments("page")]
+    [Timeout(10_000)]
+    [NativeLinuxOnly("CARD-2269 exercises Linux no-follow census metadata on a private evidence root")]
+    public async Task Debug_evidence_census_guards(string scenario, CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var root = Path.Combine(scratch.Root, "debug-evidence");
+        var uid = TempSweepNative.EffectiveUid();
+        var custody = new DebugEvidenceCustody(root, Path.Combine(scratch.Root, DebugEvidenceCustody.LockDirectoryName), uid);
+        var owners = new[] { Guid.Parse("22690001-0000-4000-8000-000000000001"),
+            Guid.Parse("22690002-0000-4000-8000-000000000002") };
+        var age = TimeSpan.FromDays(10);
+        const string contents = "census fixture";
+        foreach (var owner in owners)
+        {
+            await custody.UseAsync(owner, create: true, (path, _, _) =>
+            {
+                File.WriteAllText(Path.Combine(path, "report.log"), contents);
+                scratch.Age(path, age);
+                return Task.CompletedTask;
+            });
+        }
+
+        var firstName = DebugEvidenceCustody.Name(owners[0]);
+        var first = Path.Combine(root, firstName);
+        if (scenario == "directory_age")
+        {
+            var recent = Directory.CreateDirectory(Path.Combine(first, "recent")).FullName;
+            var report = Path.Combine(recent, "old.log");
+            File.WriteAllText(report, contents);
+            File.SetLastWriteTimeUtc(report, Now.UtcDateTime - age);
+            Directory.SetLastWriteTimeUtc(recent, Now.UtcDateTime);
+            Directory.SetLastWriteTimeUtc(first, Now.UtcDateTime - age);
+        }
+        if (scenario == "repository_root")
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+
+        var unlinks = 0;
+        var journalWrites = 0;
+        var journalRoot = Path.Combine(scratch.Root, "dispositions");
+        var sweep = new RunnerTempSweep(scratch.Tmp, RunnerTempSweep.RegisteredFamilies, scratch.Holders,
+            TempSweepNative.LstatUid, uid, scratch.Clock, new TempSweepLimits(), _ => false,
+            Path.Combine(scratch.Root, "worktrees-retiring"))
+        {
+            DebugOwnerIsCurrent = (id, _) => Task.FromResult(owners.Contains(id)),
+            CheckExecutionAsync = (_, _) => Task.FromResult(new TempSweepAuthorityStatus(true, true)),
+            BeforeDebugNativeUnlink = _ => unlinks++,
+            Dispositions = new RunnerTempSweepDispositionJournal(journalRoot, (_, _) => Task.CompletedTask)
+            {
+                BeforeDebugCommit = _ => journalWrites++,
+            },
+        };
+        var execute = scenario == "execute";
+        var request = Request(execute) with
+        {
+            MaxEntries = scenario == "page" ? 1 : 20,
+            Evidence = new([], 168, [], Debug: new(3, owners)),
+            Execution = execute ? new(Guid.NewGuid(), owners.ToDictionary(id => id, _ => Guid.NewGuid())) : null,
+        };
+
+        var result = await sweep.SweepAsync(request, ct);
+        switch (scenario)
+        {
+            case "execute":
+                (unlinks, journalWrites, Directory.Exists(journalRoot)).ShouldBe((0, 0, false));
+                File.ReadAllText(Path.Combine(first, "report.log")).ShouldBe(contents);
+                result.Removed.ShouldBe(0);
+                break;
+            case "directory_age":
+                Single(result, firstName).Reason.ShouldBe(TempSweepCodes.TooYoung);
+                break;
+            case "repository_root":
+                result.Candidates.Where(row => row.Verdict == TempSweepCodes.WouldRemove).ShouldBeEmpty();
+                break;
+            case "page":
+                result.Complete.ShouldBeFalse();
+                result.Truncated.ShouldBeTrue();
+                break;
+        }
+    }
+
+    [Test]
     [Timeout(10_000)]
     [NativeLinuxOnly("CARD-2269 uses native no-follow inventory, a fixture symlink and independent flock handles")]
     public async Task Debug_evidence_sweep_removes_only_the_old_registered_unheld_task(CancellationToken ct)
