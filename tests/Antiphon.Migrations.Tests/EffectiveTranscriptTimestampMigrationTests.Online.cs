@@ -216,8 +216,10 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
                 await migrator.MigrateAsync(Predecessor, deadline.Token);
             else
             {
-                var error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Target, deadline.Token));
-                error.SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+                var error = await Should.ThrowAsync<Exception>(() => migrator.MigrateAsync(Target, deadline.Token));
+                var postgresError = error.GetBaseException().ShouldBeOfType<PostgresException>();
+                postgresError.SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+                postgresError.MessageText.ShouldContain("lock timeout");
             }
             await held.RollbackAsync(ct);
         }
