@@ -548,7 +548,7 @@ public class ReviewVerifyUnitsTests
                 ? Json((HttpStatusCode)status, "malformed JSON")
                 : Json(HttpStatusCode.OK, "malformed JSON")), """{"unit_0":{"noul":0.1},"unit_1":{"noul":0.9}}"""));
         using var world = WireWorld(options => new JevSystemOneClient(http, options), secondProvider: true,
-            secondaryHasKey: status != 0);
+            secondaryHasKey: status != 0, budgetTokens: 240);
         var source = $"First excerpt.\n\nOther excerpt.\n\n{new string('x', 450)}\n\nThird excerpt.\n\nFinal excerpt.";
 
         var (selection, result, walk) = await VerifyWireAsync(world, source);
@@ -574,8 +574,8 @@ public class ReviewVerifyUnitsTests
 
     private static VerifyWorld WireWorld(Func<IOptions<ReviewDecisionSettings>, IDecisionModel> model,
         string dialect = JevDialects.LiteLlmSystemOne, ReviewContextScoreReading? scoreReading = null, bool secondProvider = false,
-        bool secondaryHasKey = true) =>
-        new(ReviewVerifyContextMode.Units, 100, extraPath: "Pool.txt",
+        bool secondaryHasKey = true, int budgetTokens = 100) =>
+        new(ReviewVerifyContextMode.Units, budgetTokens, extraPath: "Pool.txt",
             scorers:
             [
                 new()
