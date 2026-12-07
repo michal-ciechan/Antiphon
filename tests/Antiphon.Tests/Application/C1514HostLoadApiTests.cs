@@ -142,7 +142,7 @@ public class C1514HostLoadApiTests(C1514HostLoadFixture fixture)
             using var read = await world.GetAsync("/api/hosts/grok-linux/load"); read.RootElement.GetProperty("policy").GetProperty("shadow").GetBoolean().ShouldBeTrue();
             var after = world.Directory.Status("grok-linux"); after.Available.ShouldBe(baseline.Available); after.DispatchEligible.ShouldBe(baseline.DispatchEligible); after.Draining.ShouldBe(baseline.Draining);
             broker.List().Budget.ShouldBe(1); broker.List().Occupied.ShouldBe(1); (await budgets.EffectiveAsync("grok-linux", world.Token)).Effective.ShouldBe(1);
-            var pipeline = new AgentTaskPipelineStatusService(db, options, new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), world.Clock,
+            var pipeline = new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(db), options, new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), world.Clock,
                 budgets: budgets, directory: world.Directory, hostLoad: world.ApiServices.GetRequiredService<HostLoadShadowCache>());
             var result = await pipeline.GetAsync(world.Token); var host = result.Hosts.Single(h => h.HostId == "grok-linux"); host.EffectiveLimit.ShouldBe(1);
             var expected = cpu == 5 ? "eligible" : cpu == 95 ? "hold" : "unknown";

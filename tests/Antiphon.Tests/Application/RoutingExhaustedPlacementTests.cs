@@ -135,7 +135,7 @@ public sealed class RoutingExhaustedPlacementTests
         row.BoardId.ShouldBe(s.BoardId, "routing-attention");
         row.Evidence.ShouldContain("CARD-1021");
         var options = Options.Create(s.Kit.Settings);
-        var pipeline = await new AgentTaskPipelineStatusService(read, options,
+        var pipeline = await new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(read), options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), TimeProvider.System).GetAsync(CancellationToken.None);
         var blocked = pipeline.Stages.Single(x => x.Role == AgentTaskRole.Code).Blocked.Single(x => x.TaskId == created.Id);
         blocked.RoutingExhausted.ShouldBeTrue("pipeline-blocked");

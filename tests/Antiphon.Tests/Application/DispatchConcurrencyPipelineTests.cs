@@ -533,7 +533,7 @@ public class DispatchConcurrencyPipelineTests
     {
         var options = Options.Create(shop.Settings);
         return new AgentTaskPipelineStatusService(
-            db,
+            new AgentTaskPipelineStatusStore(db),
             options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance),
             shop.Clock,

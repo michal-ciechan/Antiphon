@@ -231,7 +231,7 @@ public sealed class RemoteWorkspaceReadinessTests
     {
         await using var db = rig.NewDb();
         var settings = Options.Create(new DelegationSettings { MaxConcurrentTasks = 512 });
-        var pipeline = await new AgentTaskPipelineStatusService(db, settings,
+        var pipeline = await new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(db), settings,
             new AreaMapLoader(settings, NullLogger<AreaMapLoader>.Instance), TimeProvider.System)
             .GetAsync(CancellationToken.None);
         var queued = pipeline.Stages.Single(s => s.Role == AgentTaskRole.Custom).Queued.Single(t => t.TaskId == id);

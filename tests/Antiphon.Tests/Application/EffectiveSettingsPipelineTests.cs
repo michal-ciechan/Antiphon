@@ -175,6 +175,7 @@ public class EffectiveSettingsPipelineTests
                 services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
                 services.AddScoped<RunnerDefaultSettingsService>();
                 services.AddScoped<AreaMapLoader>();
+                services.AddScoped<IAgentTaskPipelineStatusStore, AgentTaskPipelineStatusStore>();
                 services.AddScoped<AgentTaskPipelineStatusService>();
                 services.ConfigureHttpJsonOptions(options =>
                 {

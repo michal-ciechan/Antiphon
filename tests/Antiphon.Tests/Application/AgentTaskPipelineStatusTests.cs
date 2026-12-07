@@ -794,7 +794,7 @@ public partial class AgentTaskPipelineStatusTests
         var resolved = settings ?? new DelegationSettings();
         var options = Options.Create(resolved);
         return new AgentTaskPipelineStatusService(
-            db,
+            new AgentTaskPipelineStatusStore(db),
             options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance),
             time ?? TimeProvider.System,

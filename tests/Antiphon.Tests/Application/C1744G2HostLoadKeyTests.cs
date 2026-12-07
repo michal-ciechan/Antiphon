@@ -47,7 +47,7 @@ public sealed class C1744G2HostLoadKeyTests
             Options.Create(new HostLoadHistorySettings { DirectRunnerKey = "server2-direct" }),
             Options.Create(phone));
         var pipeline = new AgentTaskPipelineStatusService(
-            db, options, new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), TimeProvider.System,
+            new AgentTaskPipelineStatusStore(db), options, new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), TimeProvider.System,
             budgets, directory: directory, hostLoad: shadow, runnerKeys: keys);
         var dto = await pipeline.GetAsync(CancellationToken.None);
         dto.Hosts.Single(h => h.HostId == "local").Load!.Recommendation.RecommendedAdditionalTasks.ShouldBe(2);

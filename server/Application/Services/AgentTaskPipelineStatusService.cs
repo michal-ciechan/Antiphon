@@ -5,10 +5,11 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.HostLoad;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using CardRow = Antiphon.Server.Application.Interfaces.AgentTaskPipelineCardRow;
+using SiblingLandRow = Antiphon.Server.Application.Interfaces.AgentTaskPipelineSiblingLandRow;
+using TaskRow = Antiphon.Server.Application.Interfaces.AgentTaskPipelineTaskRow;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -60,7 +61,7 @@ public sealed class AgentTaskPipelineStatusService
         .OrderBy(role => (int)role)
         .ToArray();
 
-    private readonly AppDbContext _db;
+    private readonly IAgentTaskPipelineStatusStore _store;
     private readonly DelegationSettings _settings;
     private readonly AreaMapLoader _areas;
     private readonly TimeProvider _time;
@@ -73,7 +74,7 @@ public sealed class AgentTaskPipelineStatusService
     private readonly HostLoadRunnerKeys _runnerKeys;
 
     public AgentTaskPipelineStatusService(
-        AppDbContext db,
+        IAgentTaskPipelineStatusStore store,
         IOptions<DelegationSettings> settings,
         AreaMapLoader areas,
         TimeProvider timeProvider,
@@ -84,7 +85,7 @@ public sealed class AgentTaskPipelineStatusService
         RunnerDefaultSettingsService? runnerDefaults = null, HostLoadShadowCache? hostLoad = null,
         HostLoadRunnerKeys? runnerKeys = null)
     {
-        _db = db;
+        _store = store;
         _settings = settings.Value;
         _areas = areas;
         _time = timeProvider;
@@ -105,36 +106,17 @@ public sealed class AgentTaskPipelineStatusService
         if (scope.Kind == PipelineScopeKind.Project)
         {
             var projectId = scope.ProjectId!.Value;
-            if (!await _db.Projects.AsNoTracking().AnyAsync(project => project.Id == projectId, ct))
+            if (!await _store.ProjectExistsAsync(projectId, ct))
+            {
                 throw new NotFoundException("Project", projectId);
+            }
         }
 
         var asOf = _time.GetUtcNow().UtcDateTime;
 
-        var open = await _db.AgentTasks.AsNoTracking()
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(t => t.Status == AgentTaskStatus.Queued
-                    || t.Status == AgentTaskStatus.Dispatched
-                    || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked)
-            .Select(t => new TaskRow(
-                t.Id, t.Title, t.Role, t.Status, t.CardId, t.AgentName, t.AgentKind, t.ModelLevel,
-                t.CreatedAt, t.DispatchedAt, t.CompletedAt, t.AgentSessionId, t.WorkingDirectory,
-                t.RepoPath, t.Scope, t.Workspace, t.WorktreeBranch, t.DeliverablePath,
-                t.DeliverableRef, t.Complexity, t.FailureReason, t.NextStage, t.NextHandoff, t.RoutingPinId,
-                t.RunnerId, t.CapacityWaitRetained, t.ProjectId, t.RemoteWorktreePath))
-            .ToListAsync(ct);
+        var open = await _store.ListOpenTasksAsync(ct);
 
-        var boundStages = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null)
-            .Where(AgentTaskRoles.Stage)
-            .Select(t => new TaskRow(
-                t.Id, t.Title, t.Role, t.Status, t.CardId, t.AgentName, t.AgentKind, t.ModelLevel,
-                t.CreatedAt, t.DispatchedAt, t.CompletedAt, t.AgentSessionId, t.WorkingDirectory,
-                t.RepoPath, t.Scope, t.Workspace, t.WorktreeBranch, t.DeliverablePath,
-                t.DeliverableRef, t.Complexity, t.FailureReason, t.NextStage, t.NextHandoff, t.RoutingPinId,
-                t.RunnerId, t.CapacityWaitRetained, t.ProjectId, t.RemoteWorktreePath))
-            .ToListAsync(ct);
+        var boundStages = await _store.ListBoundStagesAsync(ct);
 
         var cardIds = open.Select(t => t.CardId)
             .Concat(boundStages.Select(t => t.CardId))
@@ -145,22 +127,16 @@ public sealed class AgentTaskPipelineStatusService
 
         var cards = cardIds.Count == 0
             ? new Dictionary<Guid, CardRow>()
-            : await _db.Cards.AsNoTracking()
-                .Where(c => cardIds.Contains(c.Id))
-                .Select(c => new CardRow(c.Id, c.BoardId, c.Identifier, c.Title, c.Status,
-                    c.ArchivedAt, c.Importance, c.Urgency, c.DueAt, c.Position, c.CreatedAt))
-                .ToDictionaryAsync(c => c.Id, ct);
+            : await _store.LoadCardsAsync(cardIds, ct);
 
-        var selection = await PipelineBacklogSelection.SelectAsync(_db, scope, asOf, ct);
+        var selection = await _store.SelectBacklogAsync(scope, asOf, ct);
         var boardIds = cards.Values.Select(c => c.BoardId)
             .Concat(selection.BoardIds)
             .Distinct()
             .ToList();
         var boardProjects = boardIds.Count == 0
             ? new Dictionary<Guid, Guid>()
-            : await _db.Boards.AsNoTracking()
-                .Where(b => boardIds.Contains(b.Id))
-                .ToDictionaryAsync(b => b.Id, b => b.ProjectId, ct);
+            : await _store.LoadBoardProjectsAsync(boardIds, ct);
         var scopedStages = boundStages.Where(task => TaskInScope(scope, task)).ToList();
         var candidates = selection.Candidates;
         var held = selection.Held;
@@ -179,9 +155,7 @@ public sealed class AgentTaskPipelineStatusService
         // through. Expiry is filtered rather than cleared — this projection never writes, so a
         // NotAfter that has passed is simply not returned here and the lazy clear happens the next
         // time a create or a dispatch tick reads the row.
-        var activePins = await _db.RoutingPins.AsNoTracking()
-            .Where(p => p.ClearedAt == null && (p.NotAfter == null || p.NotAfter > asOf))
-            .ToListAsync(ct);
+        var activePins = await _store.ListActivePinsAsync(asOf, ct);
         var stagePins = activePins
             .Where(p => p.CardId == null)
             .ToDictionary(p => p.Role);
@@ -207,12 +181,8 @@ public sealed class AgentTaskPipelineStatusService
         var remoteOccupancy = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var host in limits.Keys.Where(id => id != "local"))
         {
-            var sessions = await _db.AgentSessions.CountAsync(s => s.RunnerId == host
-                && (s.Status == SessionStatus.Created || s.Status == SessionStatus.Starting
-                    || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping), ct);
-            var pendingLaunch = await _db.AgentTasks.CountAsync(t => t.RunnerId == host
-                && t.Status == AgentTaskStatus.Queued && t.AgentSessionId == null
-                && t.RemoteWorktreePath != null, ct);
+            var sessions = await _store.CountLiveSessionsAsync(host, ct);
+            var pendingLaunch = await _store.CountPendingLaunchesAsync(host, ct);
             remoteOccupancy[host] = sessions + pendingLaunch
                 + (_remotePrep?.InFlightCount(host, Guid.Empty) ?? 0);
         }
@@ -272,7 +242,7 @@ public sealed class AgentTaskPipelineStatusService
 
         IReadOnlyList<SessionRunnerCatalogueEntryDto> runners = _directory is null
             ? []
-            : await SessionRunnerCatalogue.ListAsync(_directory, new SessionRunnerCatalogueStore(_db), _settings, _remotePrep, ct);
+            : await SessionRunnerCatalogue.ListAsync(_directory, _store.Catalogue, _settings, _remotePrep, ct);
         var defaults = _runnerDefaults is null
             ? null
             : await _runnerDefaults.ReadAsync(ct);
@@ -797,11 +767,7 @@ public sealed class AgentTaskPipelineStatusService
             return QueuedDispatchHolds.Empty;
 
         var ids = queued.Select(t => t.Id).ToList();
-        var rows = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => ids.Contains(e.AgentTaskId)
-                && (e.Type == AgentTaskEventType.Held || e.Type == AgentTaskEventType.Dispatched))
-            .Select(e => new { e.AgentTaskId, e.At, e.Id, e.Type, e.Detail })
-            .ToListAsync(ct);
+        var rows = await _store.ListHoldEventsAsync(ids, ct);
 
         var currentHeld = new Dictionary<Guid, string>();
         var currentRows = new Dictionary<Guid, List<(DateTime At, string Detail)>>();
@@ -825,12 +791,7 @@ public sealed class AgentTaskPipelineStatusService
             currentHeld[group.Key] = held[^1].Detail!;
         }
 
-        var landRows = await (
-            from request in _db.AgentTaskLandRequests.AsNoTracking()
-            where request.IsPending && request.State == LandRequestState.Running
-            join task in _db.AgentTasks.AsNoTracking() on request.TaskId equals task.Id
-            select new { task.Id, task.RepoPath, task.WorkingDirectory, request.StartedAt })
-            .ToListAsync(ct);
+        var landRows = await _store.ListRunningLandsAsync(ct);
         var runningLands = landRows
             .Select(r => new RunningLandHolder(r.Id, r.RepoPath, r.WorkingDirectory, r.StartedAt))
             .GroupBy(r => ScopeResolver.KeyFor(r.RepoPath, r.WorkingDirectory), StringComparer.Ordinal)
@@ -870,10 +831,7 @@ public sealed class AgentTaskPipelineStatusService
         var distinct = holderIds.Distinct().ToList();
         var titles = distinct.Count == 0
             ? new Dictionary<Guid, string>()
-            : await _db.AgentTasks.AsNoTracking()
-                .Where(t => distinct.Contains(t.Id))
-                .Select(t => new { t.Id, t.Title })
-                .ToDictionaryAsync(t => t.Id, t => t.Title, ct);
+            : await _store.LoadTitlesAsync(distinct, ct);
 
         return new QueuedDispatchHolds(currentHeld, currentRows, runningLands, titles, prepBehind);
     }
@@ -894,15 +852,7 @@ public sealed class AgentTaskPipelineStatusService
         if (cardIds.Count == 0)
             return [];
 
-        var rows = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null
-                && cardIds.Contains(t.CardId.Value)
-                && t.Workspace == WorkspaceMode.Worktree
-                && t.WorktreeBranch != null
-                && t.LandRequestedAt != null
-                && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Blocked))
-            .Select(t => new SiblingLandRow(t.Id, t.Title, t.CardId!.Value, t.LandRequestedAt!.Value))
-            .ToListAsync(ct);
+        var rows = await _store.ListSiblingLandsAsync(cardIds, ct);
 
         return rows
             .GroupBy(r => r.CardId)
@@ -927,10 +877,7 @@ public sealed class AgentTaskPipelineStatusService
             .GroupBy(t => t.AgentSessionId!.Value)
             .ToDictionary(g => g.Key, g => g.Min(t => t.DispatchedAt));
 
-        var rows = await _db.TranscriptEntries.AsNoTracking()
-            .Where(e => sessionIds.Contains(e.AgentSessionId))
-            .Select(e => new { e.AgentSessionId, e.Timestamp, e.CreatedAt })
-            .ToListAsync(ct);
+        var rows = await _store.ListActivityAsync(sessionIds, ct);
 
         var result = new Dictionary<Guid, DateTime>();
         foreach (var group in rows.GroupBy(r => r.AgentSessionId))
@@ -947,38 +894,6 @@ public sealed class AgentTaskPipelineStatusService
 
         return result;
     }
-
-    internal sealed record TaskRow(
-        Guid Id,
-        string Title,
-        AgentTaskRole Role,
-        AgentTaskStatus Status,
-        Guid? CardId,
-        string? AgentName,
-        AgentKind AgentKind,
-        AgentModelLevel ModelLevel,
-        DateTime CreatedAt,
-        DateTime? DispatchedAt,
-        DateTime? CompletedAt,
-        Guid? AgentSessionId,
-        string WorkingDirectory,
-        string? RepoPath,
-        string? Scope,
-        WorkspaceMode Workspace,
-        string? WorktreeBranch,
-        string? DeliverablePath,
-        string? DeliverableRef,
-        TaskComplexity? Complexity = null,
-        string? FailureReason = null,
-        PipelineHandoffKind? NextStage = null,
-        string? NextHandoff = null,
-        Guid? RoutingPinId = null,
-        string? RunnerId = null,
-        bool CapacityWaitRetained = false,
-        Guid? ProjectId = null,
-        string? RemoteWorktreePath = null);
-
-    private sealed record SiblingLandRow(Guid Id, string Title, Guid CardId, DateTime LandRequestedAt);
 
     private sealed record RunningLandHolder(
         Guid TaskId, string? RepoPath, string WorkingDirectory, DateTime? StartedAt);
@@ -997,9 +912,4 @@ public sealed class AgentTaskPipelineStatusService
             new Dictionary<Guid, string>(),
             new Dictionary<Guid, Guid?>());
     }
-
-    private sealed record CardRow(
-        Guid Id, Guid BoardId, string Identifier, string Title, CardStatus Status,
-        DateTime? ArchivedAt, CardImportance Importance, CardUrgency Urgency,
-        DateTime? DueAt, int? Position, DateTime CreatedAt);
 }

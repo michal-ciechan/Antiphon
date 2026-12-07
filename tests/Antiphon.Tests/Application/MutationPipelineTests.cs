@@ -191,7 +191,7 @@ public class MutationPipelineTests(AntiphonWebAppFactory factory)
         var resolved = settings ?? new DelegationSettings();
         var options = Options.Create(resolved);
         return new AgentTaskPipelineStatusService(
-            db,
+            new AgentTaskPipelineStatusStore(db),
             options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance),
             TimeProvider.System);
