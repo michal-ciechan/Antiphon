@@ -1,5 +1,9 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Endpoints;
 
@@ -50,10 +54,31 @@ public static class ScheduleEndpoints
 
         group.MapPatch("/{id:guid}", async (
             Guid id,
-            PatchScheduleRequest request,
+            JsonElement body,
             ScheduleService schedules,
+            IOptions<JsonOptions> json,
             CancellationToken ct) =>
-            Results.Ok(await schedules.PatchAsync(id, request, ct)));
+        {
+            if (body.ValueKind != JsonValueKind.Object)
+                throw new BadRequestException("A schedule patch object is required.");
+
+            PatchScheduleRequest request;
+            try
+            {
+                request = body.Deserialize<PatchScheduleRequest>(json.Value.SerializerOptions)!;
+            }
+            catch (JsonException ex)
+            {
+                throw new BadRequestException(ex.Message);
+            }
+
+            // Read field presence separately from the deserialized values.
+            var fields = body.EnumerateObject().Select(property => property.Name).ToArray();
+            var hasOnlyDisableFields = fields.Length == 2
+                && fields.Contains("concurrencyToken", StringComparer.OrdinalIgnoreCase)
+                && fields.Contains("enabled", StringComparer.OrdinalIgnoreCase);
+            return Results.Ok(await schedules.PatchAsync(id, request, hasOnlyDisableFields, ct));
+        }).Accepts<PatchScheduleRequest>("application/json");
 
         group.MapDelete("/{id:guid}", async (
             Guid id,

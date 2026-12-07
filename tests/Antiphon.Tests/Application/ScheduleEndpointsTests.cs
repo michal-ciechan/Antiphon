@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
@@ -99,6 +101,45 @@ public class ScheduleEndpointsTests
         var patched = await ok.Content.ReadFromJsonAsync<ScheduleDto>(Json);
         patched!.Enabled.ShouldBeFalse();
         patched.ConcurrencyToken.ShouldNotBe(created.ConcurrencyToken);
+    }
+
+    [Test]
+    public async Task only_the_two_field_patch_can_disable_a_legacy_delegate_without_validation()
+    {
+        using var client = _factory.CreateClient();
+        var task = new CreateAgentTaskRequest("Legacy scheduled task", WorkingDirectory: Path.GetTempPath());
+        var request = new CreateScheduleRequest("Legacy delegate", Kind: ScheduleKind.Delegate, Repeat: ScheduleRepeat.Once,
+            FireAt: DateTime.UtcNow.AddHours(1), AcceptSpend: true, Delegate: task);
+        using var create = await client.PostAsJsonAsync("/api/schedules", request, Json);
+        create.EnsureSuccessStatusCode();
+        var schedule = (await create.Content.ReadFromJsonAsync<ScheduleDto>(Json)).ShouldNotBeNull();
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var legacyJson = JsonSerializer.Serialize(task with { IgnoreConcurrencyLimit = true }, ScheduledDelegates.Json);
+        (await db.Schedules.Where(row => row.Id == schedule.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.DelegateRequestJson, legacyJson))).ShouldBe(1);
+        var url = $"/api/schedules/{schedule.Id}";
+
+        foreach (var field in new[] { "\"delegate\":null", "\"acceptSpend\":false", "\"unknown\":null", "\"enabled\":false" })
+        {
+            using var body = new StringContent(
+                $$"""{"concurrencyToken":"{{schedule.ConcurrencyToken:D}}","enabled":false,{{field}} }""", Encoding.UTF8, "application/json");
+            using var refusal = await client.PatchAsync(url, body);
+            refusal.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, field);
+            (await refusal.Content.ReadAsStringAsync()).ShouldContain("delegate.ignoreConcurrencyLimit");
+        }
+
+        var afterRefusals = await db.Schedules.AsNoTracking().SingleAsync(row => row.Id == schedule.Id);
+        afterRefusals.Enabled.ShouldBeTrue();
+        afterRefusals.ConcurrencyToken.ShouldBe(schedule.ConcurrencyToken);
+        afterRefusals.DelegateRequestJson.ShouldBe(legacyJson);
+
+        using var pure = await client.PatchAsJsonAsync(url, new { schedule.ConcurrencyToken, enabled = false }, Json);
+        pure.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var disabled = (await pure.Content.ReadFromJsonAsync<ScheduleDto>(Json)).ShouldNotBeNull();
+        disabled.Enabled.ShouldBeFalse();
+        disabled.ConcurrencyToken.ShouldNotBe(schedule.ConcurrencyToken);
     }
 
     [Test]

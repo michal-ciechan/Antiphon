@@ -733,7 +733,11 @@ public sealed class ScheduleService
         return ToDto(row);
     }
 
-    public async Task<ScheduleDto> PatchAsync(Guid id, PatchScheduleRequest request, CancellationToken ct)
+    public Task<ScheduleDto> PatchAsync(Guid id, PatchScheduleRequest request, CancellationToken ct) =>
+        PatchAsync(id, request, hasOnlyDisableFields: true, ct);
+
+    internal async Task<ScheduleDto> PatchAsync(
+        Guid id, PatchScheduleRequest request, bool hasOnlyDisableFields, CancellationToken ct)
     {
         var row = await _store.FindTrackedAsync(id, ct)
             ?? throw new NotFoundException(nameof(Schedule), id);
@@ -741,10 +745,14 @@ public sealed class ScheduleService
             throw new ConflictException("The schedule was modified; refresh and retry.");
 
         var enabling = request.Enabled == true && !row.Enabled;
-        if (row.Kind == ScheduleKind.Delegate && (request.Delegate is not null || enabling))
+        var disableOnly = hasOnlyDisableFields && request == new PatchScheduleRequest(request.ConcurrencyToken, Enabled: false);
+        CreateAgentTaskRequest? effectiveDelegate = null;
+        if (row.Kind == ScheduleKind.Delegate && !disableOnly)
         {
-            ScheduledDelegates.ValidateForSave(request.Delegate ?? DelegateRequestOf(row)
-                ?? throw new ValidationException("delegate", "A Delegate schedule needs a delegate task request."));
+            var merged = request.Delegate ?? DelegateRequestOf(row)
+                ?? throw new ValidationException("delegate", "A Delegate schedule needs a delegate task request.");
+            ScheduledDelegates.ValidateForSave(merged);
+            effectiveDelegate = RequireDelegateFields(merged);
         }
 
         var now = UtcNow();
@@ -817,9 +825,9 @@ public sealed class ScheduleService
         }
         else if (request.Delegate is not null || request.SkipIfPreviousOpen is not null)
         {
-            if (row.Kind != ScheduleKind.Delegate)
+            if (effectiveDelegate is null)
                 throw new ValidationException(nameof(PatchScheduleRequest.Delegate), "Only a Delegate schedule has a delegate task request.");
-            ApplyDelegateFields(row, request.Delegate ?? DelegateRequestOf(row), request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
+            ApplyDelegateFields(row, effectiveDelegate, request.SkipIfPreviousOpen ?? row.SkipIfPreviousOpen);
         }
 
         if (request.Enabled is { } enabled)
@@ -890,7 +898,7 @@ public sealed class ScheduleService
             case ScheduleKind.Delegate:
                 if (persist)
                     ScheduledDelegates.ValidateForSave(request.Delegate);
-                ApplyDelegateFields(row, request.Delegate, request.SkipIfPreviousOpen);
+                ApplyDelegateFields(row, RequireDelegateFields(request.Delegate), request.SkipIfPreviousOpen);
                 if (request.AcceptSpend)
                 {
                     row.SpendAcceptedAt = now;
@@ -966,7 +974,7 @@ public sealed class ScheduleService
     /// at fire time. CARD-2192: a fire creates the task as a caller with no directory of its own to inherit, so a request
     /// without workingDirectory would be refused (422) at every fire; it is refused here instead.
     /// </summary>
-    private static void ApplyDelegateFields(Schedule row, CreateAgentTaskRequest? request, bool skipIfPreviousOpen)
+    private static CreateAgentTaskRequest RequireDelegateFields(CreateAgentTaskRequest? request)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Goal))
             throw new ValidationException(nameof(CreateScheduleRequest.Delegate), "A Delegate schedule needs delegate.goal (the task prompt).");
@@ -976,6 +984,11 @@ public sealed class ScheduleService
                 "A Delegate schedule needs delegate.workingDirectory: a fire creates its task with no caller directory to inherit.");
         }
 
+        return request;
+    }
+
+    private static void ApplyDelegateFields(Schedule row, CreateAgentTaskRequest request, bool skipIfPreviousOpen)
+    {
         row.DelegateRequestJson = JsonSerializer.Serialize(request, ScheduledDelegates.Json);
         row.SkipIfPreviousOpen = skipIfPreviousOpen;
     }
