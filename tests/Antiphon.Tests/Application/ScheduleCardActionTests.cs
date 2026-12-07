@@ -280,7 +280,8 @@ public class ScheduleCardActionTests
     [Arguments("Auto card pin")]
     public async Task scheduled_delegate_refuses_a_routing_pin_and_admits_once_after_removal(string policy)
     {
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(-2));
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var clock = new FakeTimeProvider(now.AddHours(-2));
         var launches = policy == "Human card pin" ? new DispatcherAdmissionFixture.RecordingSink() : null;
         await using var world = await World.CreateAsync(realDelegates: true, clock: clock, launchSink: launches);
         var card = await world.SeedCardAsync(CardStatus.Backlog);
@@ -289,7 +290,8 @@ public class ScheduleCardActionTests
             EveryMinutes = 60,
             AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
             Delegate = new CreateAgentTaskRequest("Plan the scheduled work", Role: AgentTaskRole.Plan,
-                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot, Card: card.Id.ToString("D")),
+                Workspace: WorkspaceMode.Shared, Card: card.Id.ToString("D"),
+                WorkingDirectory: launches is null ? DelegateScriptRunner.RepoRoot : world.WorkspaceDirectory),
         }, CancellationToken.None);
 
         Guid? autoCardPin = null;
@@ -998,6 +1000,7 @@ public class ScheduleCardActionTests
 
         public Guid BoardId { get; }
         public DateTime Now { get; } = DateTime.UtcNow;
+        public string WorkspaceDirectory => _tempRoot;
         public ScheduleService Schedules { get; }
         public ScheduleFireQueue Queue { get; }
 
@@ -1042,11 +1045,18 @@ public class ScheduleCardActionTests
             {
                 InternalTrackerRepositoryPathPrefix = tempRoot,
             }));
-            services.AddSingleton(Options.Create(new DelegationSettings
+            var delegation = new DelegationSettings
             {
-                AllowedRoots = [DelegateScriptRunner.RepoRoot],
+                AllowedRoots = launchSink is null ? [DelegateScriptRunner.RepoRoot] : [DelegateScriptRunner.RepoRoot, tempRoot],
                 MaxOpenTasks = maxOpenTasks,
-            }));
+            };
+            if (launchSink is not null)
+            {
+                // Use the modern inline envelope on both sides of the test transport.
+                delegation.BriefInlineMaxBytes = delegation.ModernPtyBriefInlineMaxBytes;
+                delegation.PtySingleChunkBytes = delegation.ModernPtySingleWriteMaxBytes;
+            }
+            services.AddSingleton(Options.Create(delegation));
             services.AddSingleton(Options.Create(new SupervisionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(new CardWorkTransitionSettings { Enabled = true }));
@@ -1210,6 +1220,7 @@ public class ScheduleCardActionTests
                 AttachSessionId = sessionId,
                 AttachAgentId = dispatched.AgentId,
                 ClaudeDialogObservation = true,
+                Delegation = scope.ServiceProvider.GetRequiredService<IOptions<DelegationSettings>>().Value,
             });
             await transport.Queue.FlushSessionAsync(sessionId, ct);
             transport.Adapter.SubmittedBodies.ShouldBeEmpty();
