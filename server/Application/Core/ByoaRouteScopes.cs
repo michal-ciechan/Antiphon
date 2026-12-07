@@ -173,6 +173,17 @@ public static class ByoaRouteScopes
         new("POST", "/api/agent-tasks/{id}/read", ByoaScopes.AgentsWrite),
         new("POST", "/api/sessions/{id}/messages", ByoaScopes.AgentsWrite),
         new("POST", "/api/sessions/{id}/input", ByoaScopes.AgentsWrite),
+
+        // GitHub #185: schedules. A key reaches only its owner's own agents and cards (403 schedule_target_forbidden
+        // otherwise); the handler also needs schedules.spend (or experiments.run) for a schedule that spends on each fire, and
+        // cards.write for a card schedule.
+        new("GET", "/api/schedules/**", ByoaScopes.SchedulesRead),
+        new("POST", "/api/schedules/preview", ByoaScopes.SchedulesRead),
+        new("POST", "/api/schedules", ByoaScopes.SchedulesWrite,
+            Note: "Delegate and ReviewRun schedules and card starts also need schedules.spend (or experiments.run) and acceptSpend."),
+        new("PATCH", "/api/schedules/{id}", ByoaScopes.SchedulesWrite),
+        new("DELETE", "/api/schedules/{id}", ByoaScopes.SchedulesWrite),
+        new("POST", "/api/schedules/{id}/fire-now", ByoaScopes.SchedulesWrite),
     ];
 
     /// <summary>The rule for one request, or a refusal when no rule names it.</summary>

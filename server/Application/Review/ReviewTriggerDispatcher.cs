@@ -169,7 +169,8 @@ public interface IReviewTriggerActions
 }
 
 public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, ReviewTriggerHealth health,
-    ILogger<ReviewTriggerDispatcher> logger, ReviewTriggerLedger? ledger = null, ReviewTriggerCoverage? coverage = null)
+    ILogger<ReviewTriggerDispatcher> logger, ReviewTriggerLedger? ledger = null, ReviewTriggerCoverage? coverage = null,
+    IScheduleEventSink? scheduleEvents = null, TimeProvider? time = null)
 {
     private const int MaxRemembered = 10_000;
     private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
@@ -195,6 +196,10 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             health.Count(action with { Kind = ReviewTriggerKind.Ignore }, null);
             return false;
         }
+
+        // GitHub #185: a pull request's new push is a schedule event too (enrolled for review or not); the code host's
+        // webhooks reach the schedules through this one receiver.
+        RaisePrPushed(action, evt);
 
         try
         {
@@ -238,6 +243,20 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
             logger.LogWarning(ex, "Review trigger {EventType} for {Repo} failed: {Reason}", action.EventType, action.Repo, action.Reason);
             return false;
         }
+    }
+
+    private void RaisePrPushed(ReviewTriggerAction action, ReviewWebhookEvent? evt)
+    {
+        if (scheduleEvents is null || action.EventType != "pull_request" || action.Action != "synchronize"
+            || action.PrNumber is not int pr || string.IsNullOrWhiteSpace(action.Repo))
+            return;
+        var head = evt is null ? null : ReviewWebhookEvents.Str(evt.Payload, "pull_request", "head", "sha");
+        scheduleEvents.Raise(new ScheduleEvent(ScheduleTriggerEvent.PrPushed, $"{action.Repo}#{pr}", new Dictionary<string, string?>
+        {
+            ["pr.repo"] = action.Repo,
+            ["pr.number"] = pr.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["pr.head"] = head,
+        }, (time ?? TimeProvider.System).GetUtcNow().UtcDateTime));
     }
 
     private bool Remember(string key)

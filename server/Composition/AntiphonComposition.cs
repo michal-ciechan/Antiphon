@@ -81,8 +81,14 @@ internal static class AntiphonComposition
             .Validate(s => s.RetentionDays is >= 1 and <= 36500 && s.MaxPublishAttempts >= 1,
                 "Review Kafka events require RetentionDays (1–36500) and a positive MaxPublishAttempts.")
             .ValidateOnStart();
+        // GitHub #185: the schedule engine's event queue, and the save interceptor that feeds it card, task and review events.
+        builder.Services.AddSingleton<ScheduleEventQueue>();
+        builder.Services.AddSingleton<IScheduleEventSink>(services => services.GetRequiredService<ScheduleEventQueue>());
+        builder.Services.AddSingleton(services => new ScheduleEventCapture(
+            services.GetRequiredService<IScheduleEventSink>(), services.GetService<TimeProvider>() ?? TimeProvider.System));
         builder.Services.AddDbContext<AppDbContext>((services, options) =>
         {
+            options.AddInterceptors(services.GetRequiredService<ScheduleEventCapture>());
             if (services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.Enabled)
                 options.AddInterceptors(services.GetRequiredService<ReviewOutboxCapture>());
             options.AddInterceptors(services.GetRequiredService<SessionStateCommandMetrics>(),

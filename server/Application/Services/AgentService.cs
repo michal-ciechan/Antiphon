@@ -717,6 +717,9 @@ public sealed class AgentService
             agent.AlwaysOn = alwaysOn;
         if (request.RemoteControlEnabled is { } remoteControlEnabled)
             agent.RemoteControlEnabled = remoteControlEnabled;
+        // GitHub #185: who the agent belongs to for schedule permissions; empty clears it (the instance's own).
+        if (request.OwnerLogin is { } ownerLogin)
+            agent.OwnerLogin = string.IsNullOrWhiteSpace(ownerLogin) ? null : ownerLogin.Trim()[..Math.Min(ownerLogin.Trim().Length, 200)];
         if (request.SystemPromptAppend is { } systemPromptAppend)
         {
             // CARD-0106 S2: a placeholder here would be resolved into --append-system-prompt, which
@@ -1536,6 +1539,7 @@ public sealed class AgentService
             ProviderEndpoint = agent.ProviderEndpointMode == ProviderEndpointMode.Endpoint
                 ? ProviderEndpointSettings.Parse(agent.ProviderEndpointJson)
                 : null,
+            OwnerLogin = agent.OwnerLogin,
         };
     }
 

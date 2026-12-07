@@ -11,4 +11,10 @@ public enum ScheduleRepeat
 
     /// <summary>HH:mm on a day-of-week mask in a named zone.</summary>
     Daily = 2,
+
+    /// <summary>
+    /// GitHub #185: no clock. A matching <see cref="ScheduleTriggerEvent"/> arms the row (sets NextFireAt to now) and the
+    /// sweep claims it like a time schedule, with the same delivery options.
+    /// </summary>
+    Event = 3,
 }

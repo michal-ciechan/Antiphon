@@ -64,7 +64,49 @@ public interface IScheduleStore
     Task<bool> IsSessionWorkingAsync(Guid id, CancellationToken ct);
 
     Task<Agent> ResolveStandingAgentAsync(string reference, string field, CancellationToken ct);
+
+    // ---- GitHub #185 ----
+
+    /// <summary>Enabled event schedules waiting for any of <paramref name="kinds"/>.</summary>
+    Task<List<Schedule>> ListEventSchedulesAsync(IReadOnlyCollection<ScheduleTriggerEvent> kinds, CancellationToken ct);
+
+    /// <summary>Arms an enabled event schedule: NextFireAt = now and the event's fields; 0 when it is gone or disabled.</summary>
+    Task<int> ArmAsync(Guid id, DateTime now, string eventJson, CancellationToken ct);
+
+    /// <summary>Whether the session's transcript shows work (not queue or turn bookkeeping) after <paramref name="since"/>.</summary>
+    Task<bool> HadActivitySinceAsync(Guid sessionId, DateTime since, CancellationToken ct);
+
+    /// <summary>When the schedule's latest fire before <paramref name="fireNumber"/> was claimed.</summary>
+    Task<DateTime?> FindPreviousClaimedAtAsync(Guid id, int fireNumber, CancellationToken ct);
+
+    /// <summary>The latest earlier fire that queued a message, with that message's id.</summary>
+    Task<SchedulePreviousFire?> FindPreviousMessageAsync(Guid id, int fireNumber, CancellationToken ct);
+
+    /// <summary>Whether a queued message is still waiting to be delivered.</summary>
+    Task<bool> IsMessagePendingAsync(Guid messageId, CancellationToken ct);
+
+    /// <summary>Enabled schedules whose creating task finished or key was revoked or expired, not yet handled.</summary>
+    Task<List<ScheduleCreatorEnd>> ListEndedCreatorsAsync(DateTime now, CancellationToken ct);
+
+    /// <summary>The agent a session belongs to (its persistent session, or the session's standing agent).</summary>
+    Task<Agent?> FindAgentBySessionAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>The agents running the open tasks delegated by <paramref name="taskId"/> or reporting to <paramref name="sessionId"/>.</summary>
+    Task<HashSet<Guid>> ListDelegateAgentIdsAsync(Guid? taskId, Guid? sessionId, CancellationToken ct);
 }
+
+/// <summary>
+/// GitHub #185: a schedule whose creator ended. <paramref name="SuccessorTaskId"/> / <paramref name="SuccessorSessionId"/> are
+/// a finished task's parent task and the session it reports to; <paramref name="KeyOwnerLogin"/> a revoked key's owner.
+/// </summary>
+public sealed record ScheduleCreatorEnd(
+    Guid ScheduleId,
+    ScheduleCreatorKind Kind,
+    ScheduleCreatorEndPolicy Policy,
+    string Reason,
+    Guid? SuccessorTaskId,
+    Guid? SuccessorSessionId,
+    string? KeyOwnerLogin);
 
 public sealed record SchedulePreviousFire(int FireNumber, Guid? TargetId);
 

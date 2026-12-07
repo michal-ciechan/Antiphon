@@ -17,6 +17,13 @@
 // --prompt-file (read as UTF-8). Times are printed as the server wrote them. The task token (ANTIPHON_TASK_TOKEN) is sent
 // when set, never printed. Exit 0 done; 1 a refused value, an unacknowledged spend or a failed request (one stderr line;
 // a problem answer adds its code, field errors and candidates); usage errors are NightlyUsageException (the CLI's exit 2).
+// GitHub #185: --in 30m (or 2h, 1h30m, 1d, 45) is a one-off that many minutes from now; --agent self is the caller's own
+// agent (ANTIPHON_AGENT_ID, else the server resolves it from the token); --wait-for-idle waits for the agent's next idle
+// moment after the time; --skip-if-active skips the fire when the session had activity since the schedule was made;
+// --on <event> [--subject s] [--filter f] [--once] waits for an event instead of a time (GET /api/schedules/triggers lists
+// them; the prompt may use {{task.result}} and the like); --hand-over passes the schedule on when its creating task finishes
+// or key is revoked; --name is optional (the server names it). Like the review read commands, a BYOA key in ANTIPHON_API_KEY
+// is sent as X-Antiphon-Api-Key and ANTIPHON_TOKEN as Authorization: Bearer, each only when set and never printed.
 // Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;
@@ -38,8 +45,10 @@ namespace Antiphon.Nightly
             + " [--repeat Once|Interval|Daily] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--when-target-down w]"
             + " [--by who] [--card c --to Backlog|InProgress|Review] [--start None|Release|Spawn] [--delegate --role R [--kind K] [--model M] [--worktree] [--runner r]"
             + " [--scope s] [--base-ref ref] --directory d [--skip-if-previous-open]] [--review-run --repo owner/name (--pr n | --base ref [--head ref]) [--host GitHub|Local] [--workflow-revision id] [--dry-run] [--skip-if-previous-open]] [--accept-spend] [--json]"
-            + " | edit <id> [--name n] [--prompt s | --prompt-file p] [--repeat ...] [--fire-at utc] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--accept-spend] [--json]"
-            + " | enable <id> [--accept-spend] | disable|remove|fire <id>>";
+            + " | edit <id> [--name n] [--prompt s | --prompt-file p] [--repeat ...] [--fire-at utc | --in 30m] [--every-minutes n] [--at-local HH:mm] [--days-of-week mask] [--time-zone id] [--accept-spend] [--json]"
+            + " | enable <id> [--accept-spend] | disable|remove|fire <id>>"
+            + " (GitHub #185: new/preview also take --in 30m, --agent self, --wait-for-idle, --skip-if-active, --on <event> [--subject s] [--filter f] [--once], --hand-over;"
+            + " list takes --kind k and --owner login)";
 
         private static readonly string[] Verbs = { "list", "get", "preview", "new", "edit", "enable", "disable", "remove", "fire" };
         private static readonly string[] Valued =
@@ -48,22 +57,35 @@ namespace Antiphon.Nightly
             "--when-target-down", "--by", "--card", "--to", "--start",
             "--role", "--kind", "--model", "--runner", "--scope", "--base-ref", "--directory",
             "--repo", "--host", "--pr", "--base", "--head", "--workflow-revision",
+            "--in", "--on", "--subject", "--filter", "--owner",
         };
-        private static readonly string[] Switches = { "--accept-spend", "--json", "--delegate", "--worktree", "--skip-if-previous-open", "--review-run", "--dry-run" };
+        private static readonly string[] Switches =
+        {
+            "--accept-spend", "--json", "--delegate", "--worktree", "--skip-if-previous-open", "--review-run", "--dry-run",
+            "--wait-for-idle", "--skip-if-active", "--once", "--hand-over",
+        };
         private static readonly string[] CreateFlags =
         {
             "--agent", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone",
             "--when-target-down", "--by", "--card", "--to", "--start", "--accept-spend", "--json",
             "--delegate", "--role", "--kind", "--model", "--worktree", "--runner", "--scope", "--base-ref", "--directory", "--skip-if-previous-open",
             "--review-run", "--repo", "--host", "--pr", "--base", "--head", "--workflow-revision", "--dry-run",
+            "--in", "--wait-for-idle", "--skip-if-active", "--on", "--subject", "--filter", "--once", "--hand-over",
         };
         private static readonly string[] EditFlags =
         {
             "--id", "--name", "--prompt", "--prompt-file", "--repeat", "--fire-at", "--every-minutes", "--at-local", "--days-of-week", "--time-zone", "--json",
-            "--accept-spend",
+            "--accept-spend", "--in",
         };
 
+        // An event schedule is --on <event>; --repeat names only the clocks.
         private static readonly string[] Repeats = { "Once", "Interval", "Daily" };
+        private static readonly string[] Kinds = { "Prompt", "Card", "Delegate", "ReviewRun" };
+        private static readonly string[] Events =
+        {
+            "CardStatusChanged", "TaskFinished", "TaskFailed", "ReviewRunFinished", "ReviewGateOpened", "AskAnswered", "AskExpired", "PrPushed",
+        };
+        private static readonly Regex Duration = new Regex(@"^\s*(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m?)?\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         private static readonly string[] Targets = { "Backlog", "InProgress", "Review" };
         private static readonly string[] Starts = { "None", "Release", "Spawn" };
 
@@ -94,6 +116,37 @@ namespace Antiphon.Nightly
 
         /// <summary>Whether --repeat was given (edit changes it only then).</summary>
         public bool RepeatGiven { get; init; }
+
+        /// <summary>GitHub #185: --in, in minutes from now; 0: not given.</summary>
+        public int InMinutes { get; init; }
+
+        /// <summary>GitHub #185: claim only while the agent is idle.</summary>
+        public bool WaitForIdle { get; init; }
+
+        /// <summary>GitHub #185: skip the fire when the session had activity since the schedule was made.</summary>
+        public bool SkipIfActive { get; init; }
+
+        /// <summary>GitHub #185: the event an event schedule waits for (--on); empty: a time schedule.</summary>
+        public string On { get; init; } = "";
+
+        /// <summary>GitHub #185: the event's subject (card, task, run, ask or owner/repo#N).</summary>
+        public string Subject { get; init; } = "";
+
+        /// <summary>GitHub #185: the event filter (a status, or field=value).</summary>
+        public string Filter { get; init; } = "";
+
+        /// <summary>GitHub #185: disable after the first event fire.</summary>
+        public bool Once { get; init; }
+
+        /// <summary>GitHub #185: hand the schedule over when its creating task finishes or key is revoked.</summary>
+        public bool HandOver { get; init; }
+
+        /// <summary>GitHub #185: list filters.</summary>
+        public string ListKind { get; init; } = "";
+        public string Owner { get; init; } = "";
+
+        /// <summary>GitHub #185: the task token, BYOA key (ANTIPHON_API_KEY) and bearer token sent; null: the task token only.</summary>
+        public ReviewApiAuth Auth { get; init; }
 
         /// <summary>get, enable, disable, remove, fire: the schedule.</summary>
         public string Id { get; init; } = "";
@@ -160,7 +213,7 @@ namespace Antiphon.Nightly
         /// (ANTIPHON_AGENT_ID) come from the CLI. A missing verb or id, an id given twice, a value outside a flag's choices, a
         /// count that is not an integer, new without --name, or a flag the verb does not take is a NightlyUsageException.
         /// </summary>
-        public static ScheduleCliOptions Parse(IReadOnlyList<string> arguments, string api, string taskToken, string agentId)
+        public static ScheduleCliOptions Parse(IReadOnlyList<string> arguments, string api, string taskToken, string agentId, ReviewApiAuth auth = null)
         {
             var verb = BoardCli.Verb(arguments, Verbs, null, out var rest);
             var positional = BoardCli.Positional(rest);
@@ -171,7 +224,7 @@ namespace Antiphon.Nightly
             switch (verb)
             {
                 case "list":
-                    BoardCli.Only(flags, verb, declared, new[] { "--agent", "--card", "--json" });
+                    BoardCli.Only(flags, verb, declared, new[] { "--agent", "--card", "--json", "--kind", "--owner" });
                     if (positional != null) throw new NightlyUsageException("list takes no id");
                     break;
                 case "get":
@@ -181,7 +234,11 @@ namespace Antiphon.Nightly
                 case "new":
                     BoardCli.Only(flags, verb, declared, CreateFlags);
                     if (positional != null) throw new NightlyUsageException(verb + " takes no id");
-                    if (verb == "new" && string.IsNullOrWhiteSpace(flags.Value("--name"))) throw new NightlyUsageException("new requires --name");
+                    // GitHub #185: --name is optional; the server names the schedule from its timing and prompt.
+                    if (flags.Has("--in") && (flags.Has("--fire-at") || flags.Has("--repeat") && flags.Value("--repeat", "") != "Once"))
+                        throw new NightlyUsageException("--in is a one-off: give it without --fire-at or another --repeat");
+                    if (flags.Has("--on") && (flags.Has("--in") || flags.Has("--repeat") || flags.Has("--fire-at")))
+                        throw new NightlyUsageException("--on waits for an event: give it without --in, --repeat or --fire-at");
                     break;
                 case "edit":
                     BoardCli.Only(flags, verb, declared, EditFlags);
@@ -197,11 +254,24 @@ namespace Antiphon.Nightly
             if ((verb == "get" || verb == "edit" || verb == "enable" || verb == "disable" || verb == "remove" || verb == "fire") && string.IsNullOrWhiteSpace(id))
                 throw new NightlyUsageException(verb + " requires the schedule id");
             var agent = flags.Value("--agent", "");
+            // GitHub #185: "self" is the caller's own agent; without ANTIPHON_AGENT_ID the server resolves it from the token.
+            if (string.Equals(agent.Trim(), "self", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(agentId)) agent = agentId;
             return new ScheduleCliOptions
             {
                 Verb = verb,
                 Id = id,
                 Agent = string.IsNullOrWhiteSpace(agent) ? agentId ?? "" : agent,
+                InMinutes = flags.Has("--in") ? Minutes(flags.Value("--in", "")) : 0,
+                WaitForIdle = flags.Switch("--wait-for-idle"),
+                SkipIfActive = flags.Switch("--skip-if-active"),
+                On = BoardCli.Choice("--on", flags.Value("--on"), Events) ?? "",
+                Subject = flags.Value("--subject", ""),
+                Filter = flags.Value("--filter", ""),
+                Once = flags.Switch("--once"),
+                HandOver = flags.Switch("--hand-over"),
+                ListKind = verb == "list" ? BoardCli.Choice("--kind", flags.Value("--kind"), Kinds) ?? "" : "",
+                Owner = flags.Value("--owner", ""),
+                Auth = auth,
                 Name = flags.Value("--name", ""),
                 Prompt = flags.Value("--prompt", ""),
                 PromptFile = flags.Value("--prompt-file", ""),
@@ -241,6 +311,20 @@ namespace Antiphon.Nightly
                 TaskToken = taskToken ?? "",
             };
         }
+
+        /// <summary>GitHub #185: --in as minutes: 30m, 2h, 1h30m, 1d, or a bare number of minutes; 1 to 43200 (30 days).</summary>
+        public static int Minutes(string text)
+        {
+            var match = Duration.Match(text ?? "");
+            if (!match.Success || string.IsNullOrWhiteSpace(text) || (!match.Groups[1].Success && !match.Groups[2].Success && !match.Groups[3].Success))
+                throw new NightlyUsageException("--in expects a duration such as 30m, 2h, 1h30m or 1d, not '" + text + "'");
+            long minutes = 0;
+            if (match.Groups[1].Success) minutes += long.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) * 1440;
+            if (match.Groups[2].Success) minutes += long.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) * 60;
+            if (match.Groups[3].Success) minutes += long.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture);
+            if (minutes < 1 || minutes > 43200) throw new NightlyUsageException("--in must be 1 minute to 30 days, not '" + text + "'");
+            return (int)minutes;
+        }
     }
 
     /// <summary>The schedule list, get, preview, create, enable, disable, remove and fire (schedule.ps1).</summary>
@@ -255,7 +339,8 @@ namespace Antiphon.Nightly
             if (host == null) throw new ArgumentNullException(nameof(host));
             if (files == null) throw new ArgumentNullException(nameof(files));
             if (http == null) throw new ArgumentNullException(nameof(http));
-            var headers = BoardCli.Headers(options.TaskToken);
+            // GitHub #185: the BYOA key and bearer token too, like the review read commands; the task token alone without them.
+            var headers = options.Auth != null ? options.Auth.Headers() : BoardCli.Headers(options.TaskToken);
             var route = "/api/schedules/" + Uri.EscapeDataString(options.Id);
             JsonNode answer;
             string failure;
@@ -266,6 +351,8 @@ namespace Antiphon.Nightly
                     var query = new List<string>();
                     if (AgentGuid.IsMatch(options.Agent)) query.Add("agentId=" + options.Agent);
                     if (!string.IsNullOrWhiteSpace(options.Card)) query.Add("cardId=" + Uri.EscapeDataString(options.Card.Trim()));
+                    if (!string.IsNullOrWhiteSpace(options.ListKind)) query.Add("kind=" + options.ListKind);
+                    if (!string.IsNullOrWhiteSpace(options.Owner)) query.Add("owner=" + Uri.EscapeDataString(options.Owner.Trim()));
                     var path = "/api/schedules" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
                     if (!BoardCli.Send(http, options.Api, "GET", path, headers, null, out answer, out failure)) return BoardCli.Refuse(host, failure);
                     if (options.Json) host.Out.WriteLine(OperatorApi.Pretty(answer));
@@ -333,6 +420,7 @@ namespace Antiphon.Nightly
                     }
                     if (options.RepeatGiven) patch["repeat"] = options.Repeat;
                     if (!string.IsNullOrWhiteSpace(options.FireAt)) patch["fireAt"] = options.FireAt;
+                    if (options.InMinutes > 0) patch["inMinutes"] = options.InMinutes;
                     if (options.EveryMinutes > 0) patch["everyMinutes"] = options.EveryMinutes;
                     if (!string.IsNullOrWhiteSpace(options.AtLocal)) patch["atLocal"] = options.AtLocal;
                     if (options.DaysOfWeek != 0) patch["daysOfWeek"] = options.DaysOfWeek;
@@ -396,9 +484,21 @@ namespace Antiphon.Nightly
             }
             var body = new JsonObject
             {
-                ["name"] = options.Name, ["kind"] = options.ReviewRun ? "ReviewRun" : options.Delegate ? "Delegate" : isCard ? "Card" : "Prompt", ["repeat"] = options.Repeat,
+                ["name"] = options.Name, ["kind"] = options.ReviewRun ? "ReviewRun" : options.Delegate ? "Delegate" : isCard ? "Card" : "Prompt",
+                ["repeat"] = options.On.Length > 0 ? "Event" : options.Repeat,
             };
             if (!string.IsNullOrWhiteSpace(options.By)) body["createdBy"] = options.By;
+            // GitHub #185: idle-aware delivery, the creator-end policy and the event trigger.
+            if (options.WaitForIdle) body["waitForIdle"] = true;
+            if (options.SkipIfActive) body["skipIfActive"] = true;
+            if (options.HandOver) body["onCreatorEnd"] = "HandOver";
+            if (options.On.Length > 0)
+            {
+                body["triggerEvent"] = options.On;
+                if (!string.IsNullOrWhiteSpace(options.Subject)) body["triggerSubject"] = options.Subject.Trim();
+                if (!string.IsNullOrWhiteSpace(options.Filter)) body["triggerFilter"] = options.Filter.Trim();
+                if (options.Once) body["triggerOnce"] = true;
+            }
             if (options.ReviewRun)
             {
                 // GitHub #69: the review run each fire starts.
@@ -467,12 +567,18 @@ namespace Antiphon.Nightly
             }
             if (!string.IsNullOrWhiteSpace(options.TimeZone)) body["timeZoneId"] = options.TimeZone;
             if (!string.IsNullOrWhiteSpace(options.WhenTargetDown)) body["whenTargetDown"] = options.WhenTargetDown;
+            if (options.On.Length > 0) return body;
+            if (options.InMinutes > 0)
+            {
+                body["inMinutes"] = options.InMinutes;
+                return body;
+            }
             switch (options.Repeat)
             {
                 case "Once":
                     if (string.IsNullOrWhiteSpace(options.FireAt))
                     {
-                        refusal = "Once requires --fire-at (UTC, e.g. 2026-09-04T09:00:00Z).";
+                        refusal = "Once requires --fire-at (UTC, e.g. 2026-09-04T09:00:00Z) or --in (e.g. 30m).";
                         return null;
                     }
                     body["fireAt"] = options.FireAt;

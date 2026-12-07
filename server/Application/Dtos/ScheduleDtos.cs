@@ -26,7 +26,23 @@ public sealed record CreateScheduleRequest(
     /// <summary>Delegate kind: skip a fire while the previous fire's task is still open.</summary>
     bool SkipIfPreviousOpen = false,
     /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts.</summary>
-    ScheduledReviewRunRequest? ReviewRun = null);
+    ScheduledReviewRunRequest? ReviewRun = null,
+    /// <summary>GitHub #185: a one-off this many minutes from now (Once; fireAt is then not needed).</summary>
+    int? InMinutes = null,
+    /// <summary>GitHub #185: "next time the agent is idle after T": claim only while the agent's session is idle.</summary>
+    bool WaitForIdle = false,
+    /// <summary>GitHub #185: "remind me if nothing has happened by T": skip when the session had activity since the schedule was made.</summary>
+    bool SkipIfActive = false,
+    /// <summary>GitHub #185: Repeat=Event waits for this event instead of a time.</summary>
+    ScheduleTriggerEvent? TriggerEvent = null,
+    /// <summary>GitHub #185: the card (CARD-nnnn or id), task, run or ask id, or owner/repo#N; null: any.</summary>
+    string? TriggerSubject = null,
+    /// <summary>GitHub #185: a card's new status, a task's status, or field=value.</summary>
+    string? TriggerFilter = null,
+    /// <summary>GitHub #185: disable after the first event fire.</summary>
+    bool TriggerOnce = false,
+    /// <summary>GitHub #185: what happens when the creating task finishes or key is revoked.</summary>
+    ScheduleCreatorEndPolicy OnCreatorEnd = ScheduleCreatorEndPolicy.Disable);
 
 public sealed record PatchScheduleRequest(
     Guid ConcurrencyToken,
@@ -49,7 +65,18 @@ public sealed record PatchScheduleRequest(
     /// GitHub #98 (CARD-2193): a Delegate schedule whose task request changes, or that is enabled again, starts paid tasks
     /// under terms the operator has not seen; the patch needs this, or it is 422 <c>spend_unacknowledged</c> with the preview.
     /// </summary>
-    bool AcceptSpend = false);
+    bool AcceptSpend = false,
+    /// <summary>GitHub #185: re-arm a one-off this many minutes from now.</summary>
+    int? InMinutes = null,
+    bool? WaitForIdle = null,
+    bool? SkipIfActive = null,
+    ScheduleTriggerEvent? TriggerEvent = null,
+    /// <summary>GitHub #185: empty clears it (any subject).</summary>
+    string? TriggerSubject = null,
+    /// <summary>GitHub #185: empty clears it.</summary>
+    string? TriggerFilter = null,
+    bool? TriggerOnce = null,
+    ScheduleCreatorEndPolicy? OnCreatorEnd = null);
 
 public sealed record ScheduleDto(
     Guid Id,
@@ -95,6 +122,31 @@ public sealed record ScheduleDto(
 
     /// <summary>ReviewRun kind (GitHub #69): the review run each fire starts.</summary>
     public ScheduledReviewRunRequest? ReviewRun { get; init; }
+
+    // GitHub #185.
+    public bool WaitForIdle { get; init; }
+    public bool SkipIfActive { get; init; }
+    public ScheduleTriggerEvent? TriggerEvent { get; init; }
+    public string? TriggerSubject { get; init; }
+    public string? TriggerFilter { get; init; }
+    public bool TriggerOnce { get; init; }
+    public ScheduleCreatorKind CreatorKind { get; init; }
+    public string? CreatorLogin { get; init; }
+    public Guid? CreatorTaskId { get; init; }
+    public Guid? CreatorSessionId { get; init; }
+    public Guid? CreatorAgentId { get; init; }
+    public Guid? CreatorByoaKeyId { get; init; }
+    public ScheduleCreatorEndPolicy OnCreatorEnd { get; init; }
+    public DateTime? CreatorEndedAt { get; init; }
+
+    /// <summary>"disabled: ..." or "handed over to ...": what happened when the creating task or key ended.</summary>
+    public string? CreatorEndNote { get; init; }
+
+    /// <summary>The target agent's owner (null: the instance's own).</summary>
+    public string? AgentOwnerLogin { get; init; }
+
+    /// <summary>The target card's board.</summary>
+    public Guid? BoardId { get; init; }
 }
 
 public sealed record ScheduleFireDto(
@@ -114,6 +166,9 @@ public sealed record ScheduleFireDto(
 
     /// <summary>ReviewRun kind: the review run this fire started (GitHub #69).</summary>
     public Guid? CreatedReviewRunId { get; init; }
+
+    /// <summary>GitHub #185: the event that armed an event-triggered fire (kind, subject and fields).</summary>
+    public IReadOnlyDictionary<string, string?>? Event { get; init; }
 }
 
 /// <summary>
@@ -130,6 +185,9 @@ public sealed record ScheduledReviewRunRequest(
     bool DryRun = false);
 
 public sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Schedules);
+
+/// <summary>GitHub #185: <c>GET /api/schedules/triggers</c>, the events a schedule can wait for.</summary>
+public sealed record ScheduleTriggerListDto(IReadOnlyList<Antiphon.Server.Application.Core.ScheduleTriggerInfo> Triggers);
 
 public sealed record ScheduleOccurrenceDto(DateTime Utc, DateTimeOffset Local);
 

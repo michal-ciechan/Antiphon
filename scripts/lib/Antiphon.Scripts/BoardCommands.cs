@@ -68,10 +68,11 @@ namespace Antiphon.Scripts
         internal static int RunProject(string[] args) =>
             ProjectCli.Run(ProjectCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken), Host(), new FileSystem(), Http());
 
-        // CARD-0057: exit 0 done; 1 a refused value, an unacknowledged spend or a failed request.
+        // CARD-0057: exit 0 done; 1 a refused value, an unacknowledged spend or a failed request. GitHub #185: it sends the BYOA
+        // key (ANTIPHON_API_KEY) and ANTIPHON_TOKEN as well as the task token, like the review read commands.
         internal static int RunSchedule(string[] args) =>
-            ScheduleCli.Run(ScheduleCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.GetEnvironmentVariable("ANTIPHON_AGENT_ID")), Host(),
-                new FileSystem(), Http());
+            ScheduleCli.Run(ScheduleCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.GetEnvironmentVariable("ANTIPHON_AGENT_ID"),
+                ReviewApiAuth.FromEnvironment(Environment.GetEnvironmentVariable)), Host(), new FileSystem(), Http());
 
         // CARD-0505: exit 0 done; 1 a refused value or a failed request (a 409 is not retried).
         internal static int RunDispatchConcurrency(string[] args) =>

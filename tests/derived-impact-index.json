@@ -47,9 +47,9 @@
   "cappedPaths": [
     {
       "path": ".claude/skills/antiphon-delegate/SKILL.md",
-      "classes": 202,
+      "classes": 203,
       "reason": "cap",
-      "owed": 177,
+      "owed": 178,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -202,6 +202,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
         "SessionHealthServiceUnitTests",
@@ -508,9 +509,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 251,
+      "classes": 252,
       "reason": "cap",
-      "owed": 226,
+      "owed": 227,
       "first": [
         "StandingSessionSelectionTests",
         "BlockedTaskParkProjectionTests",
@@ -708,6 +709,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScopeDriftTests",
         "ScopeResolverAreaTests",
@@ -757,9 +759,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 224,
+      "classes": 225,
       "reason": "cap",
-      "owed": 199,
+      "owed": 200,
       "first": [
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
@@ -932,6 +934,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
         "SessionHealthServiceUnitTests",
@@ -1126,9 +1129,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 390,
+      "classes": 391,
       "reason": "cap",
-      "owed": 365,
+      "owed": 366,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1440,6 +1443,7 @@
         "RunnerSettlementSyncTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScopeDriftTests",
         "ScopeOverlapPolicyTests",
@@ -1523,9 +1527,9 @@
     },
     {
       "path": "docs/agent-card-lifecycle.md",
-      "classes": 197,
+      "classes": 198,
       "reason": "cap",
-      "owed": 172,
+      "owed": 173,
       "first": [
         "AgentTaskMidTurnRefineTests",
         "AgentTaskPoolTests",
@@ -1673,6 +1677,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
         "SessionHealthServiceUnitTests",
@@ -1713,9 +1718,9 @@
     },
     {
       "path": "docs/ops-http.md",
-      "classes": 200,
+      "classes": 201,
       "reason": "cap",
-      "owed": 175,
+      "owed": 176,
       "first": [
         "AgentTaskLandActiveSourceClaimTests",
         "AgentTaskLandAdmissionControlledTests",
@@ -1866,6 +1871,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
         "SessionHealthServiceUnitTests",
@@ -1906,9 +1912,9 @@
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 212,
+      "classes": 213,
       "reason": "cap",
-      "owed": 187,
+      "owed": 188,
       "first": [
         "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
@@ -2071,6 +2077,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
         "SessionHealthServiceUnitTests",
@@ -2628,9 +2635,9 @@
     },
     {
       "path": "server/Application/Dtos/BoardDtos.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "DiagnosisEndpointTests",
         "WorktreeDefaultCallerTests",
@@ -2656,6 +2663,7 @@
         "CardTrackerPushApiTests",
         "DiagnosisEndpointTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -3149,12 +3157,12 @@
       "first": [
         "ModelAvailabilityManualTests",
         "RoutingPinServiceTests",
+        "SchedulePolicyTests",
         "StartRefAvailabilityTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeStartRefDispatchTests",
         "AgentTaskCallerResolutionTests",
-        "AgentTaskWorktreeBaseCreateTests",
-        "ApiKeyWriteValidationUnitTests"
+        "AgentTaskWorktreeBaseCreateTests"
       ],
       "owedClasses": [
         "AgentBundleAttachmentTests",
@@ -3696,9 +3704,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "AgentTaskMidTurnRefineTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -3821,6 +3829,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -3847,9 +3856,9 @@
     },
     {
       "path": "server/Application/Services/AgentSessionRuntime.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "SessionMessageQueueGrokPtyIntegrationTests",
         "AgentChannelServiceIntegrationTests",
@@ -3973,6 +3982,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -6548,9 +6558,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Abandon.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -6666,6 +6676,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -6699,9 +6710,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CheckPublication.cs",
-      "classes": 157,
+      "classes": 158,
       "reason": "cap",
-      "owed": 132,
+      "owed": 133,
       "first": [
         "AgentTaskReuseEnqueueTests",
         "ChannelBridgeTests",
@@ -6816,6 +6827,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -6849,9 +6861,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CodexPointers.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "AgentTaskReuseEnqueueTests",
         "ChannelBridgeTests",
@@ -6967,6 +6979,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -7000,9 +7013,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DialogAdmission.cs",
-      "classes": 157,
+      "classes": 158,
       "reason": "cap",
-      "owed": 132,
+      "owed": 133,
       "first": [
         "AgentTaskReuseEnqueueTests",
         "ChannelBridgeTests",
@@ -7117,6 +7130,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -7150,9 +7164,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DispatchBrief.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -7268,6 +7282,7 @@
         "RunnerReadSourcePinTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -7301,9 +7316,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Expectations.cs",
-      "classes": 159,
+      "classes": 160,
       "reason": "cap",
-      "owed": 134,
+      "owed": 135,
       "first": [
         "AgentTaskReuseEnqueueTests",
         "ChannelBridgeTests",
@@ -7420,6 +7435,7 @@
         "RunnerReadSourcePinTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -7453,9 +7469,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs",
-      "classes": 157,
+      "classes": 158,
       "reason": "cap",
-      "owed": 132,
+      "owed": 133,
       "first": [
         "AgentTaskReuseEnqueueTests",
         "ChannelBridgeTests",
@@ -7570,6 +7586,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -7603,9 +7620,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Supervision.cs",
-      "classes": 157,
+      "classes": 158,
       "reason": "cap",
-      "owed": 132,
+      "owed": 133,
       "first": [
         "AgentTaskReuseEnqueueTests",
         "ChannelBridgeTests",
@@ -7720,6 +7737,7 @@
         "RunnerGrokCredentialProbeDispatcherTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionHealthTests",
         "SessionMessageQueueCodexPointerTests",
@@ -7753,9 +7771,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.cs",
-      "classes": 160,
+      "classes": 161,
       "reason": "cap",
-      "owed": 135,
+      "owed": 136,
       "first": [
         "ChannelOutboundRecoveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -7872,6 +7890,7 @@
         "RunnerReadSourcePinTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScopeDriftTests",
         "SessionHealthTests",
@@ -8114,9 +8133,9 @@
     },
     {
       "path": "server/Application/Settings/AgentSessionSettings.cs",
-      "classes": 82,
+      "classes": 83,
       "reason": "cap",
-      "owed": 57,
+      "owed": 58,
       "first": [
         "PhoneHomeLaunchTransportTests",
         "RemoteExecutableLaunchTests",
@@ -8169,6 +8188,7 @@
         "RunnerClaudeFinalLaunchArgvTests",
         "RunnerGrokCredentialProbeDispatcherTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionGenerationExitTests",
         "SessionHealthTests",
@@ -8189,9 +8209,9 @@
     },
     {
       "path": "server/Application/Settings/ChannelBridgeSettings.cs",
-      "classes": 101,
+      "classes": 102,
       "reason": "cap",
-      "owed": 76,
+      "owed": 77,
       "first": [
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
@@ -8267,6 +8287,7 @@
         "RoutingPinDispatcherTests",
         "RunnerGrokCredentialProbeDispatcherTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
@@ -8305,9 +8326,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 389,
+      "classes": 390,
       "reason": "cap",
-      "owed": 364,
+      "owed": 365,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -8620,6 +8641,7 @@
         "RunnerSettlementSyncTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "ScopeDriftTests",
         "ScopeOverlapPolicyTests",
@@ -9019,9 +9041,9 @@
     },
     {
       "path": "server/Application/Settings/SupervisionSettings.cs",
-      "classes": 193,
+      "classes": 194,
       "reason": "cap",
-      "owed": 168,
+      "owed": 169,
       "first": [
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
@@ -9172,6 +9194,7 @@
         "RunnerStartupStaleObservationTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
         "SessionHealthServiceUnitTests",
@@ -9205,9 +9228,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 271,
+      "classes": 273,
       "reason": "cap",
-      "owed": 246,
+      "owed": 248,
       "first": [
         "BlockedTaskParkReclaimTests",
         "ChannelInboundRecoveryTests",
@@ -9431,8 +9454,10 @@
         "RoutingPinServiceTests",
         "RunnerClaudeFinalLaunchArgvTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SessionGenerationExitTests",
         "SessionHealthServiceUnitTests",
@@ -9541,9 +9566,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 343,
+      "classes": 344,
       "reason": "cap",
-      "owed": 318,
+      "owed": 319,
       "first": [
         "StandingRestartAccountingTests",
         "AgentSessionRuntimeTests",
@@ -9816,6 +9841,7 @@
         "RunnerStateAlarmExclusionTests",
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
         "SeatDesktopJoinTests",
@@ -9901,9 +9927,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 536,
+      "classes": 537,
       "reason": "cap",
-      "owed": 511,
+      "owed": 512,
       "first": [
         "AgentTaskLandMonitoringTests",
         "AttentionServiceTests",
@@ -10335,6 +10361,7 @@
         "RunnerTaskSettlementTests",
         "RunnerWorktreeRetentionServiceUnitTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScopeDriftTests",
         "SeatDesktopJoinTests",
         "SeatOccupancySamplerPostgresTests",
@@ -11464,9 +11491,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 199,
+      "classes": 200,
       "reason": "cap",
-      "owed": 174,
+      "owed": 175,
       "first": [
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
@@ -11618,6 +11645,7 @@
         "RunnerSeatOrphanSweepTests",
         "RunnerTaskSettlementTests",
         "RuntimeActionClaimQueryTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
         "SessionMessageQueueBootWedgeTests",
@@ -11696,9 +11724,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 170,
+      "classes": 171,
       "reason": "cap",
-      "owed": 145,
+      "owed": 146,
       "first": [
         "GhostSeatReleaseTests",
         "ReviewLoopTests",
@@ -11817,6 +11845,7 @@
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmDeliveryTests",
         "RunnerTaskSettlementTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
@@ -11891,9 +11920,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 825,
+      "classes": 827,
       "reason": "cap",
-      "owed": 800,
+      "owed": 802,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12608,7 +12637,9 @@
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionGenerationExitTests",
@@ -12709,9 +12740,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 824,
+      "classes": 826,
       "reason": "cap",
-      "owed": 799,
+      "owed": 801,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13425,7 +13456,9 @@
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionGenerationExitTests",
@@ -13538,9 +13571,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 355,
+      "classes": 356,
       "reason": "cap",
-      "owed": 330,
+      "owed": 331,
       "first": [
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionTests",
@@ -13843,6 +13876,7 @@
         "RunnerCapacityEndpointTests",
         "RunnerTaskSettlementTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionHealthTests",
@@ -13886,9 +13920,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 824,
+      "classes": 826,
       "reason": "cap",
-      "owed": 799,
+      "owed": 801,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14602,7 +14636,9 @@
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionGenerationExitTests",
@@ -14748,9 +14784,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 825,
+      "classes": 827,
       "reason": "cap",
-      "owed": 800,
+      "owed": 802,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15465,7 +15501,9 @@
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionGenerationExitTests",
@@ -15566,9 +15604,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 824,
+      "classes": 826,
       "reason": "cap",
-      "owed": 799,
+      "owed": 801,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16282,7 +16320,9 @@
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SessionGenerationExitTests",
@@ -17213,9 +17253,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 500,
+      "classes": 501,
       "reason": "cap",
-      "owed": 475,
+      "owed": 476,
       "first": [
         "HerdrRunnerSessionTests",
         "C0824WorkspaceSlotCustodyTests",
@@ -17603,6 +17643,7 @@
         "RunnerStartupReadinessTests",
         "RunnerTaskSettlementTests",
         "RunnerWorkspaceBindingTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionBufferBoundsTests",
         "SessionContextUsagePersistenceTests",
@@ -18456,9 +18497,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Agents/FakeAgentProtocolAdapter.cs",
-      "classes": 101,
+      "classes": 102,
       "reason": "cap",
-      "owed": 76,
+      "owed": 77,
       "first": [
         "AgentSessionBackendTests",
         "AgentSessionRuntimeTests",
@@ -18527,6 +18568,7 @@
         "RunAttemptStallDetectorUnitTests",
         "RunnerClaudeFinalLaunchArgvTests",
         "RunnerTaskSettlementTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionGenerationExitTests",
@@ -19521,9 +19563,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "CheckpointSelectedOutputTests",
         "CheckpointShadowCustodyTests",
@@ -19554,6 +19596,7 @@
         "PlanCoverageHandleTests",
         "ProcessSpawnLimitTests",
         "SafeDeleteProcessBoundaryTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "TempRootSweepAnchoredDeleteTests",
         "TimeoutTests",
         "UnsafeDeleteRecoveryTests"
@@ -19822,9 +19865,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 719,
+      "classes": 720,
       "reason": "cap",
-      "owed": 694,
+      "owed": 695,
       "first": [
         "PtyHostAdoptionTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -20428,6 +20471,7 @@
         "RunnerStateServiceUnitTests",
         "RunnerTerminalSessionGenerationTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
         "SeatOccupancyAttentionTests",
@@ -20663,9 +20707,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/MockEventBus.cs",
-      "classes": 255,
+      "classes": 256,
       "reason": "cap",
-      "owed": 230,
+      "owed": 231,
       "first": [
         "AgentSessionCancelledTurnTests",
         "AgentTaskCheckSweepTests",
@@ -20875,6 +20919,7 @@
         "RunnerDefaultPlacementTests",
         "RunnerGrokCredentialProbeDispatcherTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
         "SessionHealthServiceUnitTests",
@@ -21263,9 +21308,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 723,
+      "classes": 725,
       "reason": "cap",
-      "owed": 698,
+      "owed": 700,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -21890,7 +21935,9 @@
         "RunnerStateReaderTests",
         "RuntimeActionClaimQueryTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "SeatDesktopJoinTests",
         "SeatOccupancyAttentionTests",
         "SeatOccupancySamplerPostgresTests",
@@ -24521,7 +24568,8 @@
       "path": "server/Application/Core/ByoaRouteScopes.cs",
       "classes": [
         "ByoaGuideTests",
-        "ByoaScopeTests"
+        "ByoaScopeTests",
+        "ScheduleTriggerAccessTests"
       ]
     },
     {
@@ -24530,7 +24578,9 @@
         "ByoaBearerAndHistoryTests",
         "ByoaGuideTests",
         "ByoaKeyApiTests",
-        "ByoaScopeTests"
+        "ByoaScopeTests",
+        "ScheduleEventTriggerTests",
+        "ScheduleTriggerAccessTests"
       ]
     },
     {
@@ -25013,6 +25063,20 @@
         "RunnerStateAlarmExclusionTests",
         "RunnerStateServiceUnitTests",
         "SessionRunnerCatalogueUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/ScheduleAccess.cs",
+      "classes": [
+        "ScheduleEventTriggerTests",
+        "SchedulePolicyTests",
+        "ScheduleTriggerAccessTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/ScheduleTriggers.cs",
+      "classes": [
+        "ScheduleTriggerAccessTests"
       ]
     },
     {
@@ -25894,6 +25958,7 @@
       "classes": [
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests"
       ]
@@ -26293,6 +26358,8 @@
         "ReviewPolicyLayeringTests",
         "ReviewRunIntakeApiTests",
         "ReviewStoredCredentialTests",
+        "ScheduleEventTriggerTests",
+        "SchedulePolicyTests",
         "TaskCeilingControlTests"
       ]
     },
@@ -27345,6 +27412,13 @@
       "path": "server/Application/Interfaces/IRunnerWorktreeRetentionStore.cs",
       "classes": [
         "RunnerWorktreeRetentionServiceUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IScheduleEventSink.cs",
+      "classes": [
+        "ScheduleEventTriggerTests",
+        "ScheduleTriggerAccessTests"
       ]
     },
     {
@@ -33116,6 +33190,7 @@
         "OrchestratorTrackerCadenceTests",
         "RemoteExecutableLaunchTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
         "SessionHealthTests"
@@ -34001,11 +34076,18 @@
       ]
     },
     {
+      "path": "server/Application/Services/ScheduleEventQueue.cs",
+      "classes": [
+        "ScheduleEventTriggerTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/ScheduleFireQueue.cs",
       "classes": [
         "CapacityObsoleteQueueTests",
         "PhoneHomeStrandedQueueTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests"
       ]
@@ -34024,6 +34106,7 @@
         "CapacityObsoleteQueueTests",
         "PhoneHomeStrandedQueueTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests"
       ]
@@ -35809,6 +35892,7 @@
         "IncidentPageNotifierUnitTests",
         "PhoneHomeStrandedQueueTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests"
       ]
@@ -36445,6 +36529,7 @@
         "CapacityObsoleteQueueTests",
         "PhoneHomeStrandedQueueTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests"
       ]
@@ -38496,9 +38581,12 @@
         "Phase9ScheduleStoreTests",
         "PhoneHomeStrandedQueueTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleRecurrenceTests",
         "ScheduleSweepTests",
+        "ScheduleTriggerAccessTests",
+        "ScheduleTriggersSchemaTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -38506,8 +38594,10 @@
       "path": "server/Domain/Entities/ScheduleFire.cs",
       "classes": [
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
+        "ScheduleTriggersSchemaTests",
         "WholeMigrationHistoryTests"
       ]
     },
@@ -41443,12 +41533,19 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/ScheduleEventCapture.cs",
+      "classes": [
+        "ScheduleEventTriggerTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/ScheduleStore.cs",
       "classes": [
         "CapacityObsoleteQueueTests",
         "Phase9ScheduleStoreTests",
         "PhoneHomeStrandedQueueTests",
         "ScheduleCardActionTests",
+        "ScheduleEventTriggerTests",
         "ScheduleSweepTests"
       ]
     },
@@ -54866,7 +54963,8 @@
         "RunnerCodexAdapterReadyTests",
         "RunnerCodexAdapterSubmitConfirmTests",
         "SessionRunnerEventPumpTests",
-        "StaleWorkingTranscriptWatchdogTests"
+        "StaleWorkingTranscriptWatchdogTests",
+        "TimingJournalTests"
       ]
     },
     {
