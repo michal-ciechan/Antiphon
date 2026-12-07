@@ -269,7 +269,7 @@ export interface AgentSupervisionDto {
   continuityEvidence?: string | null
   herdrConsecutiveFailures?: number
   herdrFailureHeldAt?: string | null
-  lastHerdrFailureKind?: 'NonQualifying' | 'PaneClosed' | 'ChildGone' | 'DetectTimeout' | null
+  lastHerdrFailureKind?: 'NonQualifying' | 'PaneClosed' | 'ChildGone' | 'DetectTimeout' | 'ServerUnreachable' | null
   suspended: boolean
   consecutiveFailures: number
   nextRestartAt: string | null

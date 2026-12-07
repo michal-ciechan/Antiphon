@@ -1605,6 +1605,7 @@ GET    /api/diagnostics/session-state        CARD-0701 process/cache counters, l
 GET    /api/diagnostics/db-rate              CARD-1987 query rate, gaps, call sites, transaction rates (minutes 1-1440, default 60)
 POST   /api/operator/dashboard-sessions      one-time Hangfire dashboard login link; needs X-Antiphon-Operator-Token (CARD-0658)
 GET    /api/operator/dashboard-login?nonce=  redeems the link once; sets the /hangfire session cookie, 302 to /hangfire
+POST   /api/operator/always-on/recover       GitHub #188: resume every AlwaysOn Herdr seat with its prior session, hold NativeSessionMissing seats, report per seat; body `{dryRun, resetHerdrFailureHold}` (defaults false, true); needs X-Antiphon-Operator-Token; no BYOA scope (see herdr-sessions.md)
 ```
 
 `GET /api/attention` includes `CardNeedsDecision` rows for cards currently in the Needs decision

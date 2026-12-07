@@ -27,7 +27,8 @@ public sealed class StandingContinuityState(IStandingContinuityStore store, IUni
         state.ContinuityReason = reason;
         // Metadata only: exception text can contain credentials or provider transcript output.
         var evidence =
-            $"Standing conversation {sessionId?.ToString("D") ?? "unknown"}: {reason}. Inspect and repair, select an owned conversation, or explicitly start fresh.";
+            $"Standing conversation {sessionId?.ToString("D") ?? "unknown"}: {reason}: {Antiphon.Server.Application.Core.StandingContinuityText.Explain(reason)} "
+            + "Inspect and repair, select an owned conversation, or explicitly start fresh.";
         state.ContinuityEvidence = string.IsNullOrEmpty(detail)
             ? evidence
             : ColumnText.Clip(evidence + " " + detail, 1000);

@@ -2225,7 +2225,7 @@ public sealed partial class AttentionService
             .Where(s => s.ContinuityHeldAt != null).ToListAsync(ct);
         return holds.Select(s => new AttentionItemDto(AttentionKind.StandingContinuityDecision, AlertSeverity.Error,
             null, s.ContinuitySessionId, s.AgentId, null, s.Agent?.Name ?? s.AgentId.ToString("D"),
-            $"Conversation recovery needs a decision: {s.ContinuityReason}", s.ContinuityEvidence ?? "Inspect the selected conversation.",
+            Antiphon.Server.Application.Core.StandingContinuityText.Headline(s.ContinuityReason), s.ContinuityEvidence ?? "Inspect the selected conversation.",
             s.ContinuityHeldAt!.Value, null, s.ContinuitySessionId is null ? [AttentionAction.OpenAgent]
                 : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer])).ToList();
     }

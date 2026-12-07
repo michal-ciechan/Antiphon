@@ -10,6 +10,8 @@ public sealed class SupervisionSettingsValidator : IValidateOptions<SupervisionS
         var failures = new List<string>();
         if (options.HerdrFailureLimit is < 1 or > 10)
             failures.Add("Supervision:HerdrFailureLimit must be between 1 and 10.");
+        if (options.ServerOutageCatchUpMinutes is < 0 or > 1440)
+            failures.Add("Supervision:ServerOutageCatchUpMinutes must be between 0 and 1440.");
         var refresh = options.PolicyRefresh ?? new PolicyRefreshSettings();
 
         if (refresh.IdleMinutes < 1)

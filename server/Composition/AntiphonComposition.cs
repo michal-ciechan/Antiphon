@@ -410,6 +410,12 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<SupervisionSettings>()
             .Bind(builder.Configuration.GetSection("Supervision"))
             .ValidateOnStart();
+        // GitHub #188: this process's start, so an attempt that ended while the server was down is not a Herdr failure.
+        builder.Services.AddSingleton(sp => new Antiphon.Server.Application.Core.ServerBootClock(
+            System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime(),
+            TimeSpan.FromMinutes(sp.GetRequiredService<IOptions<SupervisionSettings>>().Value.ServerOutageCatchUpMinutes)));
+        builder.Services.AddScoped<AlwaysOnSeatRecoveryService>();
+        builder.Services.AddScoped<IAlwaysOnSeatRecoveryStore, AlwaysOnSeatRecoveryStore>();
         builder.Services.AddOptions<SubscriptionUsageMonitoringSettings>()
             .Bind(builder.Configuration.GetSection("SubscriptionUsageMonitoring"))
             .Validate(settings => settings.HasValidCodexEnrollments(),
