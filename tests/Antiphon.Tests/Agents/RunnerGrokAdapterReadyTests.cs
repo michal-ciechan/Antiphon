@@ -240,6 +240,47 @@ public class RunnerGrokAdapterReadyTests
         coherent.BufferReads.ShouldBe(0);
     }
 
+    /// <summary>
+    /// GitHub #187: a resumed conversation in a Herdr-sized pane, with its history above the composer, never
+    /// satisfies the first-launch wait but satisfies the resumed-conversation wait without typing anything.
+    /// </summary>
+    [Test]
+    public async Task Gh187_resumed_conversation_is_ready_for_the_resumed_wait_only()
+    {
+        var resumed = string.Join('\n', GrokLinuxStartupReadinessTests.ResumedRows(29));
+
+        var firstClient = new ScriptedClient([resumed]);
+        await using var first = NewAdapter(firstClient, max: 300, settle: 0);
+        await first.StartAsync(Spec(), CancellationToken.None);
+        (await first.WaitForReadyAsync(CancellationToken.None)).ShouldBeFalse();
+
+        var client = new ScriptedClient([resumed]);
+        await using var adapter = NewAdapter(client, max: 5000, settle: 60);
+        await adapter.StartAsync(Spec(), CancellationToken.None);
+        (await adapter.WaitForResumedReadyAsync(CancellationToken.None)).ShouldBeTrue();
+        client.SnapshotReads.ShouldBeGreaterThanOrEqualTo(2);
+        client.Writes.ShouldBeEmpty();
+    }
+
+    /// <summary>GitHub #187: the resumed wait still fails on a pane that never paints a composer, and still blocks on sign-in.</summary>
+    [Test]
+    public async Task Gh187_resumed_wait_fails_without_a_composer_and_blocks_on_sign_in()
+    {
+        var echo = new ScriptedClient(["PS /w> & '/tmp/grok.launch.ps1'"]);
+        await using var noComposer = NewAdapter(echo, max: 300, settle: 0);
+        await noComposer.StartAsync(Spec(), CancellationToken.None);
+        (await noComposer.WaitForResumedReadyAsync(CancellationToken.None)).ShouldBeFalse();
+        noComposer.LaunchBlock.ShouldBeNull();
+        echo.Writes.ShouldBeEmpty();
+
+        var signIn = new ScriptedClient([SignIn]);
+        await using var blocked = NewAdapter(signIn);
+        await blocked.StartAsync(Spec(), CancellationToken.None);
+        (await blocked.WaitForResumedReadyAsync(CancellationToken.None)).ShouldBeFalse();
+        blocked.LaunchBlock!.Kind.ShouldBe(AgentLaunchBlockKind.ProviderSignInRequired);
+        signIn.Writes.ShouldBeEmpty();
+    }
+
     [Test]
     public async Task Animated_sign_in_blocks_without_input_and_sets_launch_block()
     {
