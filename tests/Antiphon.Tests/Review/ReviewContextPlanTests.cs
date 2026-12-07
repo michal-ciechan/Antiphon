@@ -314,6 +314,170 @@ public class ReviewContextPlanTests
         comparison.Cases.Single().Cells[1].Runs.Single().Context.ShouldBe(planned);
     }
 
+    /// <summary>
+    /// GitHub #172 follow-up: each reviewer group that misses the shared prefix in the prompt cache writes it again, so with 4 groups
+    /// and no cross-group hit recorded the budget is RunTokenBudget over 4 cache writes (80k / 4 = 20k); SharedTokenBudget caps it;
+    /// RunTokenBudget 0 keeps SharedTokenBudget; an observed hit rate counts only over enough calls. The summary gives the expected
+    /// extra tokens per run for both the miss and the hit case.
+    /// </summary>
+    [Test]
+    public void The_shared_budget_is_sized_by_the_reviewer_groups_and_the_summary_gives_the_extra_tokens_per_run()
+    {
+        var four = new ReviewContextPlanBudget(40_000, 80_000, 4);
+        (four.ExpectedWrites, four.Tokens, four.SizedByGroups).ShouldBe((4.0, 20_000, true));
+        four.Basis().ShouldBe("20000 tokens: Review:ContextPlan:RunTokenBudget 80000 over 4 expected cache writes of 4 groups");
+        new ReviewContextPlanBudget(40_000, 80_000, 2).Tokens.ShouldBe(40_000, "SharedTokenBudget caps the budget");
+        new ReviewContextPlanBudget(40_000, 0, 8).Tokens.ShouldBe(40_000, "RunTokenBudget 0 sizes by SharedTokenBudget alone");
+        new ReviewContextPlanSettings().RunTokenBudget.ShouldBe(80_000);
+
+        (four with { PrefixHitRate = 0.9, PrefixHitSamples = 2 }).Tokens.ShouldBe(20_000, "two later calls are not enough to assume the cache hits");
+        var hitting = new ReviewContextPlanBudget(40_000, 40_000, 4) { PrefixHitRate = 0.9, PrefixHitSamples = 5 };
+        (hitting.ExpectedWrites, hitting.Tokens).ShouldBe((1.3, 30_769), "one write plus three groups' 10% miss share");
+
+        four.ExtraCost(19_800).ShouldBe("+19.8k tokens x 4 groups = 79.2k written to the prompt cache if the shared prefix misses across groups; "
+            + "19.8k written and 59.4k read if it hits");
+        hitting.ExtraCost(30_000).ShouldEndWith("; expected at the observed hit rate: 39.0k written and 81.0k read");
+
+        var summary = new ReviewContextPlanOutput("rules", four.Tokens, 19_800, []) { Budget = four }.Describe();
+        summary.ShouldStartWith("Context plan (rules): 0 full, 0 snippet, 0 summary, 0 skip; shared 19.8k of 20.0k tokens\n");
+        summary.ShouldContain("\nBudget: 20.0k = RunTokenBudget 80.0k / 4 expected cache writes (4 groups; at most SharedTokenBudget 40.0k); "
+            + "no cross-group prefix hit recorded in earlier runs, so every group is expected to write the shared section\n");
+        summary.ShouldContain("\nExpected extra per run: +19.8k tokens x 4 groups = 79.2k written to the prompt cache");
+
+        var (entries, _, over) = ReviewContextPlanner.Fill(
+            [new("src/A.cs", ReviewFileClass.Production, ReviewContextPlanRoles.Changed, ReviewContextPlanDecision.Full, "why", 25_000, "rule:x")],
+            four.Tokens, four.Basis());
+        over.ShouldBe(1);
+        entries.Single().Reason.ShouldContain(
+            "over the shared budget (20000 tokens: Review:ContextPlan:RunTokenBudget 80000 over 4 expected cache writes of 4 groups, 0 used)");
+        new ReviewContextPlanSettingsValidator().Validate(null, new ReviewContextPlanSettings { RunTokenBudget = 500 }).Failed.ShouldBeTrue();
+        new ReviewContextPlanSettingsValidator().Validate(null, new ReviewContextPlanSettings { RunTokenBudget = 0 }).Succeeded.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// GitHub #172 follow-up: the plan counts the groups the group node will form for the selected checks (here security and
+    /// data-loss in their own groups, rates in a third) and divides RunTokenBudget by them before filling the shared section.
+    /// </summary>
+    [Test]
+    public async Task The_plan_sizes_its_budget_by_the_groups_the_group_node_will_form()
+    {
+        using var world = new PlanWorld(runTokenBudget: 3_000, ownGroupChecks: ["security", "data-loss"]);
+        var walk = world.Walk();
+
+        var result = await ReviewContextPlanSteps.PlanAsync(walk, walk.Workflow.Node("context-plan")!, new(), CancellationToken.None);
+
+        var plan = result.Output.ShouldBeOfType<ReviewContextPlanOutput>();
+        var budget = plan.Budget.ShouldNotBeNull();
+        (budget.Groups, budget.PrefixHitRate, budget.ExpectedWrites).ShouldBe((3, (double?)null, 3.0));
+        plan.BudgetTokens.ShouldBe(1_000, "3000 over 3 groups that each write the shared section");
+        plan.SharedTokens.ShouldBeLessThanOrEqualTo(1_000);
+        result.Summary.ShouldContain($"shared {plan.SharedTokens} of 1.0k tokens\nBudget: 1.0k = RunTokenBudget 3.0k / 3 expected cache writes (3 groups;");
+        result.Summary.ShouldContain($"\nExpected extra per run: +{plan.SharedTokens} tokens x 3 groups = ");
+    }
+
+    /// <summary>
+    /// GitHub #172 follow-up: the cross-group prefix hit is read from the reviewer calls after each iteration's first (the first
+    /// writes the prefix); an output that does not read is skipped.
+    /// </summary>
+    [Test]
+    public void The_cross_group_prefix_hit_is_read_from_the_reviewers_after_each_iterations_first()
+    {
+        var run = Guid.NewGuid();
+        static string Output(ReviewPrefixCacheUse use) => ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = use });
+
+        var (rate, samples) = ReviewContextPlanSteps.PrefixHitRate(
+        [
+            new(run, 1, 1, Output(new ReviewPrefixCacheUse(0, 30_000, 4, 10_000, 0))),
+            new(run, 1, 2, Output(new ReviewPrefixCacheUse(10_000, 2_000, 4, 10_000, 10_000))),
+            new(run, 1, 3, Output(new ReviewPrefixCacheUse(0, 30_000, 4, 10_000, 0))),
+            new(run, 2, 4, Output(new ReviewPrefixCacheUse(0, 30_000, 4, 10_000, 0))),
+            new(run, 2, 5, "{\"prefixCache\": not json"),
+        ]);
+
+        (rate, samples).ShouldBe(((double?)0.5, 2));
+        ReviewContextPlanSteps.PrefixHitRate([]).ShouldBe(((double?)null, 0));
+    }
+
+    /// <summary>
+    /// GitHub #172 follow-up: collate records the iteration's context metrics on every run, the plan on or off: the shared section over
+    /// the groups, the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan
+    /// avoided. They are on the run (the run API reads them), in the summary slot and in the trace.
+    /// </summary>
+    [Test]
+    public void Context_metrics_are_recorded_for_every_run_with_the_reads_the_plan_avoided()
+    {
+        var now = DateTime.UtcNow;
+        var plan = new ReviewContextPlanOutput("rules", 20_000, 9_900,
+        [
+            new("src/A.cs", ReviewFileClass.Production, ReviewContextPlanRoles.Changed, ReviewContextPlanDecision.Full, "changed", 900,
+                ReviewContextPlanner.RuleChangedProduction),
+            new(Consumer, ReviewFileClass.Production, ReviewContextPlanRoles.Consumer, ReviewContextPlanDecision.Snippet, "consumer", 300,
+                ReviewContextPlanner.RuleConsumer),
+            new(Declared, ReviewFileClass.Production, ReviewContextPlanRoles.Declared, ReviewContextPlanDecision.Full, "declared", 200,
+                ReviewContextPlanner.RuleDeclared) { Checks = ["rates"] },
+            new(Neighbour, ReviewFileClass.Production, ReviewContextPlanRoles.Related, ReviewContextPlanDecision.Skip, "related", 0,
+                ReviewContextPlanner.RuleRelated),
+        ]);
+        ReviewGroup[] groups = [new("security", ["security"], false, "deep", 100), new("deep", ["rates"], false, "deep", 100)];
+        var packs = new PacksOutput("hash", [new PackRef("security", "h1", 50_000), new PackRef("deep", "h2", 52_000)], 0, 0) { ContextPlanTokens = 9_900 };
+        ReviewNodeExecution Reviewer(string group, int sequence, long read, long write, ReviewPrefixCacheUse use) => new()
+        {
+            Id = Guid.NewGuid(), NodeId = "reviewer", ItemKey = group, Iteration = 1, Sequence = sequence, Status = ReviewNodeStatus.Succeeded,
+            Kind = ReviewNodeKind.Agent, StartedAt = now, CompletedAt = now, PromptCacheReadTokens = read, PromptCacheWriteTokens = write,
+            OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = use }),
+        };
+        List<ReviewNodeExecution> reviewers =
+        [
+            Reviewer("security", 5, 4_000, 60_000, new ReviewPrefixCacheUse(4_000, 60_000, 4, 45_000, 0)),
+            Reviewer("deep", 6, 50_000, 12_000, new ReviewPrefixCacheUse(45_000, 12_000, 4, 45_000, 45_000)),
+        ];
+        static ReviewContextRead Row(string group, string path, int reads, int greps, bool inPack, string? decision) =>
+            new() { GroupKey = group, Path = path, Reads = reads, Greps = greps, InPack = inPack, PlanDecision = decision };
+        var capture = new ReviewContextReadCapture(
+            [Row("security", "src/A.cs", 1, 0, true, "full"), Row("security", "src/Other.cs", 2, 1, false, null), Row("security", Neighbour, 1, 0, false, "skip")],
+            ["deep", "security"]);
+
+        var metrics = ReviewContextMetrics.From(1, plan, groups, packs, reviewers, capture);
+
+        (metrics.PlanMode, metrics.Groups, metrics.PackTokens, metrics.SharedPlanTokens, metrics.ExtraPlanTokens)
+            .ShouldBe(("rules", 2, 102_000L, 9_900L, 19_800L));
+        (metrics.CacheReadTokens, metrics.CacheWriteTokens, metrics.PrefixTokens, metrics.PrefixHitTokens)
+            .ShouldBe((54_000L, 72_000L, (long?)90_000, (long?)45_000));
+        (metrics.ReadsRecorded, metrics.Reads, metrics.HeldReads, metrics.MissedReads, metrics.OpenedSkipped).ShouldBe((true, 5, 1, 4, 1));
+        metrics.ReadsAvoided.ShouldBe(4, "security did not open the consumer (the declared file is the deep group's); deep opened none of its three");
+        metrics.Text().ShouldBe("plan rules: shared 9.9k x 2 groups = 19.8k extra; packs 102.0k tokens; prompt cache 54.0k read, 72.0k written; "
+            + "prefix hit 45.0k of 90.0k; reads 5 (1 of files the pack held, 4 outside it), 4 avoided, 1 file opened that the plan skipped");
+
+        var off = ReviewContextMetrics.From(1, null, groups, packs with { ContextPlanTokens = null }, reviewers, ReviewContextReadCapture.None);
+        (off.PlanMode, off.SharedPlanTokens, off.ReadsAvoided, off.ReadsRecorded, off.PackTokens).ShouldBe(("off", 0L, 0, false, 102_000L));
+        off.Text().ShouldBe("plan off, 2 groups; packs 102.0k tokens; prompt cache 54.0k read, 72.0k written; prefix hit 45.0k of 90.0k; "
+            + "reads not recorded (no retained transcripts)");
+
+        var iteration = new ReviewIteration { Iteration = 1, Round = 1, StartedAt = now.AddSeconds(-30), Trigger = "opened" };
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Round = 1, StartedAt = now.AddSeconds(-60), UpdatedAt = now, Iterations = [iteration],
+            Subject = new ReviewSubject { Repo = "acme/widgets", Title = "t" },
+        };
+        run.Nodes.AddRange(reviewers);
+        run.Nodes.Add(new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, NodeId = "collate", Kind = ReviewNodeKind.Join, Iteration = 1, Sequence = 7,
+            Status = ReviewNodeStatus.Succeeded, StartedAt = now, CompletedAt = now,
+            OutputJson = ReviewWalk.ToJson(new CollateOutput([], [], []) { ContextMetrics = metrics }),
+        });
+
+        ReviewContextMetrics.Of(run).ShouldHaveSingleItem().ShouldBe(metrics);
+        var display = ReviewCostDisplay.For(new ReviewPolicySettings { ShowCost = "footer" });
+        ReviewRunUsage.From(run, iteration, now).Slot("reviewers.context", display).ShouldBe(metrics.Text());
+        var span = ReviewTraceMapper.Map(run, now).Spans.Single(s => s.Attributes.Any(a => a.Key == "antiphon.node.id" && Equals(a.Value, "collate")));
+        var attributes = span.Attributes.ToDictionary(a => a.Key, a => a.Value);
+        attributes["antiphon.context_metrics.plan_mode"].ShouldBe("rules");
+        attributes["antiphon.context_metrics.pack_tokens"].ShouldBe(102_000L);
+        attributes["antiphon.context_metrics.cache_write_tokens"].ShouldBe(72_000L);
+        attributes["antiphon.context_metrics.reads_avoided"].ShouldBe(4L);
+    }
+
     private sealed class PlanWorld : IDisposable
     {
         private readonly ServiceProvider _services;
@@ -322,7 +486,7 @@ public class ReviewContextPlanTests
         public ScriptedDecisions Decisions { get; } = new();
         public Dictionary<string, string> Files { get; } = new(StringComparer.Ordinal);
 
-        public PlanWorld(ReviewContextPlanMode mode = ReviewContextPlanMode.Rules)
+        public PlanWorld(ReviewContextPlanMode mode = ReviewContextPlanMode.Rules, int? runTokenBudget = null, List<string>? ownGroupChecks = null)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             var snapshots = Enumerable.Range(1, 218).Select(i => $"IntegrationTests/Approvals/Case{i:000}.verified.txt").ToList();
@@ -361,8 +525,11 @@ public class ReviewContextPlanTests
             _services = new ServiceCollection()
                 .AddSingleton(Options.Create(decisionSettings))
                 .AddSingleton(new DecisionChain([Decisions], Options.Create(decisionSettings), TimeProvider.System, NullLogger<DecisionChain>.Instance))
-                .AddSingleton(Options.Create(new ReviewPolicySettings { PackDiffTokenBudget = 6_000 }))
-                .AddSingleton(Options.Create(new ReviewContextPlanSettings { Mode = mode }))
+                .AddSingleton(Options.Create(new ReviewPolicySettings { PackDiffTokenBudget = 6_000, OwnGroupChecks = ownGroupChecks ?? [] }))
+                .AddSingleton(Options.Create(new ReviewContextPlanSettings
+                {
+                    Mode = mode, RunTokenBudget = runTokenBudget ?? new ReviewContextPlanSettings().RunTokenBudget,
+                }))
                 .AddSingleton(Options.Create(new ReviewContextSelectionSettings()))
                 .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }), NullLogger<ReviewCheckCatalogue>.Instance))
                 .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))

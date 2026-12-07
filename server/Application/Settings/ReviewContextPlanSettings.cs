@@ -26,8 +26,20 @@ public sealed class ReviewContextPlanSettings
     /// <summary>Off by default so packs and their prompt cache stay as they were; an eval variant can turn it on per run.</summary>
     public ReviewContextPlanMode Mode { get; set; } = ReviewContextPlanMode.Off;
 
-    /// <summary>The tokens the shared section's full files and snippets may take, filled in priority order; the rest are summarised.</summary>
+    /// <summary>
+    /// The most tokens the shared section's full files and snippets may take, filled in priority order; the rest are summarised.
+    /// With <see cref="RunTokenBudget"/> set the plan's budget is lower when the run has several reviewer groups.
+    /// </summary>
     public int SharedTokenBudget { get; set; } = 40_000;
+
+    /// <summary>
+    /// GitHub #172 follow-up: the most prompt tokens the shared section may add to one run across its reviewer groups. Every group
+    /// whose first request does not read the shared prefix from the provider's prompt cache pays a full cache write for it, so the
+    /// plan's budget is this divided by the groups expected to write it (every group, unless earlier runs of the repo recorded
+    /// reviewers after the first reading the shared prefix from the cache, GitHub #162), at most <see cref="SharedTokenBudget"/>:
+    /// 80k over 4 groups is 20k. 0 sizes by <see cref="SharedTokenBudget"/> alone, whatever the number of groups.
+    /// </summary>
+    public int RunTokenBudget { get; set; } = 80_000;
 
     /// <summary>A changed production or test file larger than this (characters) is not held in full by the rules; its changed units are.</summary>
     public int FullFileMaxChars { get; set; } = 60_000;
@@ -63,6 +75,8 @@ public sealed class ReviewContextPlanSettingsValidator : IValidateOptions<Review
             problems.Add($"{section}:Mode must be Off, Rules or Model.");
         if (options.SharedTokenBudget is < 1_000 or > 500_000)
             problems.Add($"{section}:SharedTokenBudget must be between 1000 and 500000.");
+        if (options.RunTokenBudget != 0 && options.RunTokenBudget is < 1_000 or > 5_000_000)
+            problems.Add($"{section}:RunTokenBudget must be 0 (off) or between 1000 and 5000000.");
         if (options.FullFileMaxChars is < 1_000 or > 2_000_000)
             problems.Add($"{section}:FullFileMaxChars must be between 1000 and 2000000.");
         if (options.SnippetMaxUnits is < 1 or > 50)

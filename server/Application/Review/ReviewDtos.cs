@@ -180,6 +180,13 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     /// calls per tool and each call with its reads, cap and whether it is called out; null when no reviewer call counted them.
     /// </summary>
     public ReviewReviewerActivityDto? ReviewerActivity { get; init; }
+
+    /// <summary>
+    /// GitHub #172 follow-up: each iteration's context metrics from its collate (the context plan's mode and shared section over the
+    /// groups, the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan
+    /// avoided), for every run whoever started it; empty when no collate recorded them.
+    /// </summary>
+    public IReadOnlyList<Execution.ReviewContextMetrics> ContextMetrics { get; init; } = [];
 }
 
 /// <summary>

@@ -117,14 +117,17 @@ describe('workflowNodeSelection model-call cache', () => {
       exec({
         nodeId: 'context-plan',
         contextPlan: {
-          mode: 'rules', budgetTokens: 40_000, sharedTokens: 1_200,
+          mode: 'rules', budgetTokens: 20_000, sharedTokens: 1_200,
           planLedger: [{ path: 'src/Tax.cs', class: 'Production', role: 'changed', decision: 'Full', reason: 'production file, changed in this scope', tokens: 1_200, by: 'rule:changed-production' }],
+          budget: { sharedTokenBudget: 40_000, runTokenBudget: 80_000, groups: 4, prefixHitRate: null, prefixHitSamples: 0, expectedWrites: 4, tokens: 20_000 },
         },
       }),
     ])
 
     const execution = selection.items.find((i) => i.kind === 'execution')!
     expect(execution.fields).toMatchObject({ contextPlanMode: 'rules', contextPlanFiles: 1, contextPlanSharedTokens: 1_200 })
+    // GitHub #172 follow-up: the groups the budget was sized for and the shared section over them.
+    expect(execution.fields).toMatchObject({ contextPlanBudgetTokens: 20_000, contextPlanGroups: 4, contextPlanExtraTokens: 4_800 })
     const file = selection.items.find((i) => i.kind === 'context-plan-file')!
     expect(file).toMatchObject({ id: 'src/Tax.cs', label: 'full src/Tax.cs', body: 'production file, changed in this scope' })
     expect(file.fields).toMatchObject({ decision: 'full', by: 'rule:changed-production', tokens: 1_200 })

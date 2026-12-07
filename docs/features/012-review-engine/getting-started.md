@@ -3746,7 +3746,8 @@ and records why. It is off by default, so packs (and their prompt cache) stay as
 Review:
   ContextPlan:
     Mode: off                  # off (default) | rules | model
-    SharedTokenBudget: 40000   # the full files and snippets in the shared section, filled in priority order
+    SharedTokenBudget: 40000   # the most the shared section's full files and snippets take, filled in priority order
+    RunTokenBudget: 80000      # the most the shared section may add to a run across its reviewer groups; 0: SharedTokenBudget alone
     FullFileMaxChars: 60000    # a changed file larger than this holds its changed units instead
     SnippetMaxUnits: 4
     MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
@@ -3764,8 +3765,23 @@ Review:
   opened in earlier runs holds its units naming a changed symbol, else it is `full` when small; a file related only by folder
   or import is skipped. `model` mode then asks one decision call (file list, signatures and the rule's reason, never whole
   files) to choose `full`, `snippet`, `summary` or `skip` for every file no hard rule settled.
-- **Budget.** The full files and snippets fill `SharedTokenBudget` in priority order: changed production files, tests,
+- **Budget.** The full files and snippets fill the shared budget in priority order: changed production files, tests,
   callers and consumers, declared files, earlier reads, the rest. What does not fit is summarised and its reason says so.
+- **Budget per group (GitHub #172 follow-up).** The shared section is the same bytes for every reviewer group, but each group
+  whose first request does not read it from the provider's prompt cache pays a full cache write for it (and every later turn
+  reads it again). A golden-set run with 4 groups and a 40k section roughly doubled the reviewers' cost. So the budget is
+  `RunTokenBudget` divided by the groups expected to write the section, at most `SharedTokenBudget`: 80k over 4 groups is 20k,
+  over 2 groups 40k. The plan counts the groups the group node will form for the selected checks (the same routes and grouping;
+  a guard's minimum tier is not applied, and the packs node reports the actual groups). It assumes every group writes the
+  section unless at least 3 reviewer calls after an iteration's first, in the repo's 20 newest earlier runs or this run's earlier
+  iterations, recorded their shared-prefix hit (GitHub #162 follow-up). Then it expects one write plus the other groups' observed
+  miss share. `RunTokenBudget: 0` sizes by `SharedTokenBudget` alone.
+  The node summary shows how the budget was sized and the expected extra tokens per run, for both cases, for example
+  `Expected extra per run: +19.8k tokens x 4 groups = 79.2k written to the prompt cache if the shared prefix misses across groups;
+  19.8k written and 59.4k read if it hits`. The packs node adds the actual figure (`9900 tokens shared x 4 groups = 39600 extra
+  prompt tokens per run`). Both are on the execution (`contextPlan.budget`: `groups`, `runTokenBudget`, `expectedWrites`,
+  `prefixHitRate`, `prefixHitSamples`, `tokens`) and in the trace (`antiphon.context_plan.groups`, `.expected_cache_writes`,
+  `.extra_tokens`, `.prefix_hit_rate`).
 - **Output.** One `## Context plan` section in the shared pack prefix (class, then path), the same bytes for every group;
   a file only one group's checks declared goes in that group's tail. The plan ledger (file, decision, reason, tokens, rule or
   model) is on the node (side panel table, `contextPlan` on the execution), in the run trace
@@ -3773,6 +3789,17 @@ Review:
 - **Reads.** After the reviewers finish, collate reads each group's retained transcripts and stores every file it opened or
   searched (`ReviewContextReads`: run, iteration, group, path, reads, greps, whether the pack held it, the plan's decision).
   Without retained transcripts (`Review:Artifacts`) nothing is recorded.
+- **Context metrics on every run (GitHub #172 follow-up).** Collate records the iteration's metrics on every run, whoever started
+  it (the API, a webhook or an eval), with the plan on or off. So the trade-off can be measured on live dry runs by comparing a
+  plan-off run with a plan-on run of the same change. The metrics are the plan's mode, the reviewer groups, the plan's shared
+  section and that section times the groups (`extraPlanTokens`), the packs' tokens (each reviewer's first request), the reviewer
+  calls' prompt-cache reads and writes over every attempt, and their shared-prefix hit. When transcripts were retained they also
+  hold the reviewers' reads (of files the pack held and of files it did not), the files they opened that the plan marked `skip`,
+  and `readsAvoided`. That is, per group, the files the plan held for it that it did not open: at most the reads the plan saved.
+  They are on the collate output (`contextMetrics`) and its summary (`Context: plan rules: shared 9.9k x 4 groups = 39.6k extra;
+  packs 120.0k tokens; prompt cache 80.0k read, 160.0k written; reads 6 (1 of files the pack held, 5 outside it), 9 avoided`), on
+  `GET /api/review-runs/{id}` (`contextMetrics`, one per iteration), in the trace (`antiphon.context_metrics.*` on the collate
+  span) and in the `{{reviewers.context}}` summary slot.
 - **Eval.** An eval variant turns it on per run with `"contextPlanMode": "rules"` (or `model`). Each case and the score carry
   `context`: reviewer reads, reads of files the pack held and of files it did not, files opened that the plan marked `skip`
   (`planSkipShare`), the packs' tokens (each reviewer's first request), prompt-cache reads and writes and total tokens. The
@@ -4099,6 +4126,7 @@ for this iteration.
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
 | `{{reviewers.calls}}`, `{{reviewers.turns}}`, `{{reviewers.toolCalls}}`, `{{reviewers.activity}}` | GitHub #201. The reviewer calls that counted their agent turns and tool calls (one-shot `cli` and `api` reviewers), their turns and tool calls, and the footer's one-line summary (`3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.prefixHits}}` | GitHub #162 follow-up. Per reviewer call, the part of the shared prompt prefix its first turn read from the provider's cache and that turn's cache read and write (`security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (...)`, or `none`). Needs `ShowCost` |
+| `{{reviewers.context}}` | GitHub #172 follow-up. The latest iteration's context metrics from its collate: the context plan's mode and shared section over the groups, the packs' tokens, the reviewers' prompt-cache read and write and prefix hit, and their reads with the reads the plan avoided (`plan rules: shared 9.9k x 4 groups = 39.6k extra; packs 120.0k tokens; prompt cache 80.0k read, 160.0k written; reads 6 (1 of files the pack held, 5 outside it), 9 avoided`, or `none`). Needs `ShowCost` |
 | `{{reviewers.callouts}}` | GitHub #201. Section slot: one entry per reviewer call at or over `CostTurnsWarnAt` turns or capped, with its tool calls, file reads, reads of files not in the pack and a transcript link, or **None**. Needs `ShowCost` |
 | `{{decisions.escalations}}` | GitHub #132. Section slot: each decision answer a later chain entry gave (GitHub #104 traces), with its stage, question, the providers it was handed off from and the model that answered, or **None**. `CostLayout` picks a list or a table. It shows no per-escalation cost; the `ShowCost` footer gives the escalated calls' extra cost when they were stored (GitHub #128). Needs `ShowCost` |
 

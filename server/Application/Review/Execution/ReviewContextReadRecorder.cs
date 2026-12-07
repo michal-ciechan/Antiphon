@@ -16,7 +16,11 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// </summary>
 public static class ReviewContextReadRecorder
 {
-    public static async Task<IReadOnlyList<ReviewContextRead>> RecordAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
+    /// <summary>
+    /// The rows recorded for the iteration, and (GitHub #172 follow-up) the groups whose transcripts were read, so a group that
+    /// opened nothing still counts for the reads the context plan avoided.
+    /// </summary>
+    public static async Task<ReviewContextReadCapture> RecordAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
     {
         try
         {
@@ -26,7 +30,7 @@ public static class ReviewContextReadRecorder
         {
             walk.Services.GetService<ILogger<ReviewWalkLog>>()?.LogWarning(
                 "Review run {RunId}: reviewer reads not recorded ({ErrorType})", walk.Run.Id, ex.GetType().Name);
-            return [];
+            return ReviewContextReadCapture.None;
         }
     }
 
@@ -42,17 +46,17 @@ public static class ReviewContextReadRecorder
                     g.Count(r => !r.InPack && r.Reads > 0)))
                 .ToList();
 
-    private static async Task<IReadOnlyList<ReviewContextRead>> RecordCoreAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
+    private static async Task<ReviewContextReadCapture> RecordCoreAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
     {
         if (walk.Store is null || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts)
-            return [];
+            return ReviewContextReadCapture.None;
         var iteration = walk.Iteration.Iteration;
         var children = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == iteration && n.ItemKey != null
                 && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
             .GroupBy(n => n.ItemKey!).Select(g => g.MaxBy(n => n.Sequence)!).ToList();
         if (children.Count == 0)
-            return [];
+            return ReviewContextReadCapture.None;
 
         var transcripts = new List<(string Group, string Text)>();
         foreach (var child in children)
@@ -67,7 +71,7 @@ public static class ReviewContextReadRecorder
         }
 
         if (transcripts.Count == 0)
-            return [];
+            return ReviewContextReadCapture.None;
 
         var plan = ReviewContextPlanSteps.PlanOf(walk);
         var inDiff = (await walk.Store.DiffLedgerPathsAsync(walk.Key, iteration, ct))
@@ -90,7 +94,7 @@ public static class ReviewContextReadRecorder
         var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, walk.Now(), transcripts, known, inDiff, plan);
         if (rows.Count > 0)
             await walk.Store.ContextReads.ReplaceAsync(walk.Run.Id, iteration, rows, ct);
-        return rows;
+        return new ReviewContextReadCapture(rows, transcripts.Select(t => t.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList());
     }
 
     /// <summary>
@@ -146,3 +150,12 @@ public static class ReviewContextReadRecorder
 /// of files its pack did not hold, and how many such files. Kept on the collate output.
 /// </summary>
 public sealed record ReviewGroupReads(string Group, int Reads, int OutsidePack, int FilesOutsidePack);
+
+/// <summary>
+/// GitHub #172 follow-up: what the recorder read for one iteration: the rows it stored and the groups whose retained transcripts it
+/// read (empty when none was retained).
+/// </summary>
+public sealed record ReviewContextReadCapture(IReadOnlyList<ReviewContextRead> Rows, IReadOnlyList<string> Groups)
+{
+    public static readonly ReviewContextReadCapture None = new([], []);
+}

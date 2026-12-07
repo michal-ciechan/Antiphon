@@ -484,5 +484,24 @@ describe('NodeSidePanel context plan (GitHub #172)', () => {
     expect(rows[0].textContent).toContain('src/Billing/Tax.cs (production, changed): production file, changed in this scope')
     expect(rows[0].textContent).toContain('rule:changed-production')
     expect(rows[1].textContent).toContain('rule:summarised-class')
+    expect(within(group).queryByText(/Expected extra per run/)).toBeNull()
+  })
+
+  it('shows the expected extra tokens per run and a budget the reviewer groups lowered (GitHub #172 follow-up)', () => {
+    renderFor(
+      planDef,
+      execution({
+        id: 'plan', nodeId: 'context-plan', outcome: null, summary: 'Context plan (rules)',
+        contextPlan: {
+          mode: 'rules', budgetTokens: 20_000, sharedTokens: 19_800, planLedger: [],
+          budget: { sharedTokenBudget: 40_000, runTokenBudget: 80_000, groups: 4, prefixHitRate: null, prefixHitSamples: 0, expectedWrites: 4, tokens: 20_000 },
+        },
+      }),
+    )
+
+    const group = screen.getByRole('group', { name: 'Context plan' })
+    expect(within(group).getByText(
+      'Expected extra per run: +19.8k tokens × 4 groups = 79.2k if each group writes it to the prompt cache · budget 20.0k = RunTokenBudget 80.0k / 4 expected cache writes',
+    )).toBeTruthy()
   })
 })

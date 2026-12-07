@@ -204,6 +204,13 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
     /// ledger (GitHub #172); null when no transcript was retained (the ledger knows nothing) and in outputs stored before it.
     /// </summary>
     public IReadOnlyList<ReviewGroupReads>? ReviewerReads { get; init; }
+
+    /// <summary>
+    /// GitHub #172 follow-up: the iteration's context metrics (the plan's shared section over the groups, the packs' tokens, the
+    /// reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan avoided), recorded on every run;
+    /// null when the iteration had no reviewer group and in outputs stored before it.
+    /// </summary>
+    public ReviewContextMetrics? ContextMetrics { get; init; }
 }
 
 public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified)
@@ -486,7 +493,13 @@ public static class ReviewReviewSteps
         var childNodeId = walk.Workflow.Node(from)?.StringParam("node") ?? "reviewer";
         // GitHub #172: the files each reviewer opened, from its retained transcripts, for the context plan's history and the eval.
         // GitHub #201: each group's read counts (and those of files its pack left out) ride on the collate output.
-        var groupReads = ReviewContextReadRecorder.Summarise(await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct));
+        var captured = await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
+        var groupReads = ReviewContextReadRecorder.Summarise(captured.Rows);
+        // GitHub #172 follow-up: the iteration's context metrics (plan, packs, prompt cache, reads), on every run, not only eval runs.
+        var contextMetrics = ReviewContextMetrics.From(walk.Iteration.Iteration, ReviewContextPlanSteps.PlanOf(walk),
+            ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [],
+            ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks)),
+            walk.Run.Nodes.Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null).ToList(), captured);
         var outputs = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
@@ -665,11 +678,13 @@ public static class ReviewReviewSteps
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
-            + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "");
+            + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
+            + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
         {
             Outstanding = outstanding.Count > 0 ? outstanding : null,
             ReviewerReads = groupReads,
+            ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
         });
     }
 

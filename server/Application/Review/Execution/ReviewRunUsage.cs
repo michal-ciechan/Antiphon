@@ -181,6 +181,9 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public IReadOnlyList<ReviewPrefixHit> PrefixHits { get; init; } = [];
 
+    /// <summary>GitHub #172 follow-up: each iteration's context metrics from its collate; empty when none recorded them.</summary>
+    public IReadOnlyList<ReviewContextMetrics> ContextMetrics { get; init; } = [];
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -212,6 +215,7 @@ internal sealed record ReviewRunUsage(
             Timing = ReviewRunTiming.From(run, workflow, now),
             Activity = ReviewReviewerActivity.From(run),
             PrefixHits = PrefixHitsOf(run),
+            ContextMetrics = ReviewContextMetrics.Of(run),
         };
     }
 
@@ -516,6 +520,8 @@ internal sealed record ReviewRunUsage(
         "reviewers.callouts" => CalloutSection(display),
         // GitHub #162 follow-up: each reviewer call's prefix hit and first-turn cache read and write.
         "reviewers.prefixHits" => PrefixHitText() ?? "none",
+        // GitHub #172 follow-up: the latest iteration's context metrics (plan, packs, prompt cache, reads).
+        "reviewers.context" => ContextMetrics.LastOrDefault()?.Text() ?? "none",
         _ => null,
     };
 

@@ -371,6 +371,23 @@ export interface ContextPlanDto {
   modelAdjusted?: number
   historyCandidates?: number
   overBudget?: number
+  /** GitHub #172 follow-up: how `budgetTokens` was sized; absent in plans stored before it. */
+  budget?: ContextPlanBudgetDto | null
+}
+
+/**
+ * GitHub #172 follow-up: the shared budget sized by the reviewer groups: `tokens` is RunTokenBudget over `expectedWrites` (the groups
+ * expected to write the shared section to the prompt cache), at most SharedTokenBudget. `prefixHitRate` is earlier runs' cross-group
+ * prefix hit, used only over `prefixHitSamples` of 3 or more.
+ */
+export interface ContextPlanBudgetDto {
+  sharedTokenBudget: number
+  runTokenBudget: number
+  groups: number
+  prefixHitRate?: number | null
+  prefixHitSamples: number
+  expectedWrites: number
+  tokens: number
 }
 
 /** One page of a stored execution text: `nextOffset` (Unicode scalars) is null at the end. No total is sent. */
@@ -678,6 +695,34 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
    * call with its reads, cap and whether it is called out. Absent or null when no reviewer call counted them.
    */
   reviewerActivity?: ReviewReviewerActivityDto | null
+  /**
+   * GitHub #172 follow-up: each iteration's context metrics from its collate (the context plan's shared section over the groups,
+   * the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan avoided),
+   * for every run whoever started it. Empty or absent when no collate recorded them.
+   */
+  contextMetrics?: ReviewContextMetricsDto[]
+}
+
+/** GitHub #172 follow-up: one iteration's context metrics; token counts at four characters a token. */
+export interface ReviewContextMetricsDto {
+  iteration: number
+  /** `rules`, `model`, or `off` when no plan ran. */
+  planMode: string
+  groups: number
+  packTokens: number
+  sharedPlanTokens: number
+  extraPlanTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  prefixTokens?: number | null
+  prefixHitTokens?: number | null
+  readsRecorded: boolean
+  reads: number
+  heldReads: number
+  missedReads: number
+  openedSkipped: number
+  /** Per group, the files the plan held that it did not open (at most the reads it saved). */
+  readsAvoided: number
 }
 
 /** GitHub #201: a run's reviewer calls; `turnsWarnAt` is the effective Review:Policy:CostTurnsWarnAt. */

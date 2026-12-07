@@ -3386,8 +3386,8 @@
       "reason": "cap",
       "owed": 7,
       "first": [
+        "ReviewTraceCostTests",
         "C2272HistoricalLocalEvalTests",
-        "ReviewContextPlanTests",
         "ReviewMirrorCheckoutTests",
         "ReviewPackComparisonTests",
         "ReviewPackDiffTests",
@@ -3396,11 +3396,11 @@
       ],
       "owedClasses": [
         "C2272HistoricalLocalEvalTests",
-        "ReviewContextPlanTests",
         "ReviewMirrorCheckoutTests",
         "ReviewPackComparisonTests",
         "ReviewPackDiffTests",
         "ReviewReviewerInstructionsTests",
+        "ReviewTraceCostTests",
         "ReviewTracePropagationTests"
       ]
     },
@@ -3526,15 +3526,17 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "ReviewDiffWindowTests",
         "ReviewFileConventionsTests",
         "ReviewCrossCheckDedupeTests"
       ],
       "owedClasses": [
         "ReviewCrossCheckDedupeTests",
+        "ReviewDiffWindowTests",
         "ReviewFileConventionsTests"
       ]
     },
@@ -9175,14 +9177,14 @@
       "reason": "cap",
       "owed": 19,
       "first": [
+        "ReviewContextPlanTests",
         "ReviewPackDiffTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReplyIntentsTests",
         "ReviewSarifTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
-        "ReviewCliFailureWorkflowTests",
-        "ReviewContextPlanTests"
+        "ReviewCliFailureWorkflowTests"
       ],
       "owedClasses": [
         "ReviewCallCapTests",
@@ -28167,6 +28169,7 @@
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliProfileTests",
+        "ReviewContextPlanTests",
         "ReviewCredentialProfileTests",
         "ReviewDelegationRunnerApiTests",
         "ReviewFinalPromptTests",
@@ -28183,7 +28186,6 @@
         "ReviewReviewerActivityTests",
         "ReviewRoutedGroupingTests",
         "ReviewSignInApiTests",
-        "ReviewTraceCostTests",
         "ReviewVerifyUnitsTests"
       ]
     },
@@ -28981,6 +28983,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewContextMetrics.cs",
+      "classes": [
+        "ReviewContextPlanTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewContextPlanSteps.cs",
       "classes": [
         "ReviewContextPlanTests"
@@ -29071,7 +29079,7 @@
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewDiffWindowTests",
+        "ReviewContextPlanTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewFindingPlacementViewTests",
@@ -29110,6 +29118,7 @@
       "path": "server/Application/Review/Execution/ReviewRunUsage.cs",
       "classes": [
         "ReviewCallCapTests",
+        "ReviewContextPlanTests",
         "ReviewCostSummaryTests",
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",

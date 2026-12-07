@@ -687,6 +687,16 @@ order (byte-identical across groups, #162) and puts a file only one group's chec
 plan ledger is the node's output: the side panel table, `contextPlan` on the execution DTO, `antiphon.context_plan.*` on
 the run trace and the BYOA node context; the pack ledger has a `context-plan` row per file.
 
+Follow-up (measured: with 4 groups a 40k shared section roughly doubled the reviewers' cost, since each group wrote it to the
+prompt cache). The budget is `RunTokenBudget` (80k) over the groups expected to write the section, at most `SharedTokenBudget`.
+The plan counts the groups the group node will form (`ExpectedGroupCountAsync`: the same routes and grouping, without guard
+tiers). Every group is expected to write the section unless at least 3 reviewer calls after an iteration's first, in the repo's
+newest 20 runs, recorded their shared-prefix hit (#162 follow-up). Then one write plus the others' observed miss share is
+expected. The node summary gives the expected extra tokens per run for both the miss and the hit case (`+19.8k tokens x 4
+groups = 79.2k ...`). Collate records `contextMetrics` on every run (plan mode, groups, pack tokens, the shared section over
+the groups, prompt-cache reads and writes, prefix hit, reads held and missed, reads avoided), which is on the run DTO, the
+trace and the `{{reviewers.context}}` slot.
+
 ### 4.7 Reviewers
 
 - Read-only agent sessions on runner seats, with a checkout at the head SHA from the repo mirror.

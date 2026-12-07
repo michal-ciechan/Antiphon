@@ -2946,6 +2946,8 @@ public sealed class ReviewService(
             // GitHub #201: the reviewer calls' turns and tool calls, called out at the run's effective CostTurnsWarnAt.
             ReviewerActivity = ReviewReviewerActivityDto.From(Execution.ReviewReviewerActivity.From(run),
                 Execution.ReviewCostDisplay.TurnsWarnAtOf(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), run.Id),
+            // GitHub #172 follow-up: the context metrics each iteration's collate recorded, so API-started runs carry them too.
+            ContextMetrics = Execution.ReviewContextMetrics.Of(run),
         };
     }
 

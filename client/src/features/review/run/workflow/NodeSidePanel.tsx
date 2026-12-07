@@ -511,6 +511,14 @@ function ContextPlanFields({ plan }: { plan: ContextPlanDto }) {
       <Text size="xs" c="dimmed" data-field="plan-totals">
         {`${plan.mode}: ${count('Full')} full · ${count('Snippet')} snippet · ${count('Summary')} summary · ${count('Skip')} skip · shared ${fmtTokens(plan.sharedTokens)} of ${fmtTokens(plan.budgetTokens)} tokens`}
       </Text>
+      {plan.budget && plan.budget.groups > 0 && (
+        <Text size="xs" c="dimmed" data-field="plan-extra" style={WRAP_OUTPUT}>
+          {`Expected extra per run: +${fmtTokens(plan.sharedTokens)} tokens × ${plan.budget.groups} ${plan.budget.groups === 1 ? 'group' : 'groups'} = ${fmtTokens(plan.sharedTokens * plan.budget.groups)} if each group writes it to the prompt cache`
+            + (plan.budget.tokens < plan.budget.sharedTokenBudget
+              ? ` · budget ${fmtTokens(plan.budget.tokens)} = RunTokenBudget ${fmtTokens(plan.budget.runTokenBudget)} / ${plan.budget.expectedWrites} expected cache writes`
+              : '')}
+        </Text>
+      )}
       {plan.modelNote && <Text size="xs" c="dimmed" style={WRAP_OUTPUT}>{`Model: ${plan.modelNote}`}</Text>}
       <Box style={{ overflowX: 'auto' }}>
         <Table aria-label="Plan ledger" fz="xs" verticalSpacing={1} style={{ tableLayout: 'fixed' }}>

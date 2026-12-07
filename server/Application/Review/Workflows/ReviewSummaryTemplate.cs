@@ -147,7 +147,9 @@ internal sealed partial class ReviewSummaryTemplate
             // GitHub #201: the reviewer calls' counts and their one-line summary (numbers, escaped group and tool names).
             or "reviewers.calls" or "reviewers.turns" or "reviewers.toolCalls" or "reviewers.activity"
             // GitHub #162 follow-up: each reviewer call's prefix hit and first-turn cache read and write (numbers, escaped group names).
-            or "reviewers.prefixHits",
+            or "reviewers.prefixHits"
+            // GitHub #172 follow-up: the latest iteration's context metrics (numbers and the plan's mode).
+            or "reviewers.context",
     };
 
     /// <summary>The slots exactly one of which must stand alone in visible Markdown text: what the body is for.</summary>

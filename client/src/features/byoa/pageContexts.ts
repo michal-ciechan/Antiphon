@@ -321,6 +321,13 @@ function executionItem(e: NodeExecutionDto, runId: string): ByoaItem {
             contextPlanFiles: e.contextPlan.planLedger.length,
             contextPlanSharedTokens: e.contextPlan.sharedTokens,
             contextPlanBudgetTokens: e.contextPlan.budgetTokens,
+            // GitHub #172 follow-up: the groups the budget was sized for and the shared section over them (extra tokens per run).
+            ...(e.contextPlan.budget
+              ? {
+                  contextPlanGroups: e.contextPlan.budget.groups,
+                  contextPlanExtraTokens: e.contextPlan.sharedTokens * e.contextPlan.budget.groups,
+                }
+              : {}),
           }
         : {}),
     },
