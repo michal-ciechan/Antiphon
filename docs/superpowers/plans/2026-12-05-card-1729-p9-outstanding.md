@@ -65,12 +65,12 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
 | `server/Application/Review/ReviewWorkflowService.cs` | open |
 | `server/Application/Review/ScheduledReviewRuns.cs` | open |
-| `server/Application/Services/AgedQueueRowExpiry.cs` | open |
-| `server/Application/Services/AgentBundleAttachments.cs` | open |
-| `server/Application/Services/AgentChannelService.cs` | open |
+| `server/Application/Services/AgedQueueRowExpiry.cs` | claimed: bottom z14 |
+| `server/Application/Services/AgentBundleAttachments.cs` | claimed: bottom z14 |
+| `server/Application/Services/AgentChannelService.cs` | claimed: bottom z14 |
 | `server/Application/Services/AgentControlService.cs` | open |
 | `server/Application/Services/AgentFilesService.cs` | open |
-| `server/Application/Services/AgentPinSnapshotLoader.cs` | open |
+| `server/Application/Services/AgentPinSnapshotLoader.cs` | claimed: bottom z14 |
 | `server/Application/Services/AgentReviewCheckpointService.cs` | open |
 | `server/Application/Services/AgentService.cs` | open |
 | `server/Application/Services/AgentSessionLaunchComposer.cs` | open |
@@ -79,8 +79,8 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentSessionRuntime.ReceiptReadiness.cs` | open |
 | `server/Application/Services/AgentSessionService.cs` | open |
 | `server/Application/Services/AgentSupervisorService.cs` | open |
-| `server/Application/Services/AgentTaskCardBinder.cs` | open |
-| `server/Application/Services/AgentTaskCheckService.cs` | open |
+| `server/Application/Services/AgentTaskCardBinder.cs` | claimed: bottom z14 |
+| `server/Application/Services/AgentTaskCheckService.cs` | claimed: bottom z14 |
 | `server/Application/Services/AgentTaskDispatcher.Admission.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.BootStall.cs` | open |
@@ -89,14 +89,14 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentTaskDispatcher.DesktopMemory.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.PermissionWait.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs` | open |
-| `server/Application/Services/AgentTaskInputService.cs` | open |
+| `server/Application/Services/AgentTaskInputService.cs` | claimed: bottom z14 |
 | `server/Application/Services/AgentTaskLandService.cs` | open |
-| `server/Application/Services/AgentTaskLandSourceResolver.cs` | open |
-| `server/Application/Services/AgentTaskPipelineStatusService.cs` | open |
+| `server/Application/Services/AgentTaskLandSourceResolver.cs` | claimed: bottom z14 |
+| `server/Application/Services/AgentTaskPipelineStatusService.cs` | claimed: bottom z14 |
 | `server/Application/Services/AgentTaskReplyService.CeilingHold.cs` | open |
 | `server/Application/Services/AgentTaskReplyService.cs` | open |
 | `server/Application/Services/AgentTaskService.cs` | open |
-| `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | open |
+| `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | claimed: bottom z14 |
 | `server/Application/Services/AgentTuiMetrics.cs` | done: 6043688301 (bottom z13) |
 | `server/Application/Services/ApiErrorStubText.cs` | done: 9c06273589 (bottom z13) |
 | `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | done: 22966031d9 (bottom z13) |
