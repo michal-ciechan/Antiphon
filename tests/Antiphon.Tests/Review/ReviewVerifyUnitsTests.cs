@@ -214,6 +214,53 @@ public class ReviewVerifyUnitsTests
         }
     }
 
+    [Test]
+    public async Task Verify_keeps_completed_scores_when_a_later_batch_answer_is_unreadable()
+    {
+        const string path = "Pool.txt";
+        var decisions = new ScriptedDecisions().Yes("unit_0", 0.10).Yes("unit_1", 0.90).Yes("unit_2", 0.98);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, decisions: decisions, extraPath: path,
+            scorers: [new() { Kind = ReviewContextScorerKind.DecisionModel, MaxQuestionChars = 340 }, new()]);
+        world.Host.FileContents[("head", path)] = "First excerpt.\n\nOther excerpt.\n\nThird excerpt.\n\nFinal excerpt.";
+        var walk = world.CreateWalk(new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9,
+            path, 7, null, true, "Final excerpt.", "Release timing", "Release runs too early.", null, [], "+ finding hunk"));
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var requests = decisions.Requests.ToArray();
+        requests.Length.ShouldBe(2);
+        requests[0].Questions.Select(question => question.Name).ShouldBe(["unit_0", "unit_1"]);
+        requests[1].Questions.Select(question => question.Name).ShouldBe(["unit_2", "unit_3"]);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        var selection = output.ContextSelections.ShouldNotBeNull().Single();
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        var units = selection.Units.ToDictionary(unit => unit.StartLine);
+        units[5].Unscored.ShouldBe(true);
+        units[7].Unscored.ShouldBe(true);
+        units[7].Anchor.ShouldBeTrue();
+        selection.UnscoredUnits.ShouldBe(2);
+        units[3].Unscored.ShouldBeNull();
+        units[3].Score.ShouldBe(900);
+        units[1].Unscored.ShouldBeNull();
+        units[1].Score.ShouldBe(100);
+        selection.Units.Select(unit => unit.StartLine).ShouldBe([7, 3, 1, 5]);
+
+        const string fallback = "decision-model:context-relevance left 2 of 4 units unscored (ranked last, by the heuristic): "
+            + "batch 2: no readable score for unit_3";
+        selection.Fallback.ShouldBe(fallback);
+        result.Summary.ShouldContain($"C1: {fallback}");
+
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), NodeId = "verify", Status = ReviewNodeStatus.Succeeded, Iteration = 1, Sequence = 2,
+            Summary = result.Summary, OutputJson = ReviewWalk.ToJson(output),
+        });
+        var verifySpan = ReviewTraceMapper.Map(walk.Run, DateTime.UtcNow).Spans.Single(span => span.Name == "verify");
+        var attributes = verifySpan.Attributes.ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
+        attributes["antiphon.context.fallbacks"].ShouldBeOfType<string[]>().ShouldBe([$"C1: {fallback}"]);
+    }
+
     /// <summary>LiteLLM's 400 when jev's System One input is over the model's limit (GitHub #168).</summary>
     private const string JevTooLarge =
         """{"error":{"message":"litellm.BadRequestError: TypesafeException - {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}}","type":null,"param":null,"code":"400"}}""";
