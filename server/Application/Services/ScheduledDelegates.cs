@@ -18,6 +18,10 @@ public interface IScheduledDelegates
     Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct);
 }
 
+/// <summary>The owned task insertion transaction confirmed rollback before starting commit.</summary>
+internal sealed class ScheduledAdmissionRolledBackException(Exception cause)
+    : Exception("Scheduled task admission rolled back after PostgreSQL lock contention.", cause);
+
 /// <summary>
 /// Delegate schedules over <see cref="AgentTaskService"/> honor ordinary task admission and its refusals.
 /// CARD-2194: each create runs in its own scope and database context. On the schedule service's context, a create whose save

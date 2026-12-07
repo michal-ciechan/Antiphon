@@ -8,8 +8,8 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Infrastructure.Orchestration;
 
 /// <summary>
-/// Drains <see cref="ScheduleFireQueue"/> and runs each claimed fire (CARD-0057 D4). A fire that
-/// throws is logged and DROPPED, never retried: the sweep already advanced NextFireAt.
+/// Drains <see cref="ScheduleFireQueue"/> and awaits each claimed fire, including delegate admission retries.
+/// An exception that escapes the schedule service is logged before the worker advances to the next claim.
 /// </summary>
 public sealed class ScheduleFireHostedService : BackgroundService
 {

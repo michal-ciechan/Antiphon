@@ -30,11 +30,11 @@ S2 owns uncertain commit reconciliation and both crash windows, after claim comm
 | --- | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
 | CP-1 | Historical test-only commit `a5ab3fa8a8` | `tests/Antiphon.Tests -> bin-c2186-r3-red/` | deadlock-witness | `/*/Antiphon.Tests.Application/ScheduleCardActionTests/scheduled_delegate_and_outbound_conversion_both_commit_when_an_expired_pin_is_cleared` | V-1 | 1 fails with 40P01 recorded on the failed fire | 1 | 12 |
 | CP-2 | Retry repair | `tests/Antiphon.Tests -> bin-c2186-retry-green/` | schedule-admission | `/*/Antiphon.Tests.Application/ScheduleCardActionTests/*` | V-1–V-4 | 57 pass | 57 | 13 |
-| CP-3 | Repair | CP-2 | named-integration | `/*/Antiphon.Tests.Application/(AgentTaskConcurrencyLimitTests)\|(ScheduleEndpointsTests)\|(OutboundConversionTaskTests)\|(RoutingPinServiceTests)\|(RoutingPinCreateTests)\|(RoutingPinCandidateCreateTests)/*` | V-3 | All six named classes run and pass | 47 | 4 |
+| CP-3 | Retry repair | CP-2 | named-integration | `/*/Antiphon.Tests.Application/(AgentTaskConcurrencyLimitTests*)\|(ScheduleEndpointsTests*)\|(OutboundConversionTaskTests*)\|(RoutingPinServiceTests*)\|(RoutingPinCreateTests*)\|(RoutingPinCandidateCreateTests*)/*` | V-3 | All six named classes run and pass | 79 | 4 |
 | CP-4 | Repair | CP-2 | lane-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-1 | 2 pass | 2 | 2 |
-| CP-5 | Repair | `tests/Antiphon.Tests.Invariants -> bin-c2186-r3-fixture/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-1 | 1 passes | 1 | 3 |
+| CP-5 | Retry repair | `tests/Antiphon.Tests.Invariants -> bin-c2186-retry-fixture/` | fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-1 | 1 passes | 1 | 3 |
 | CP-6 | Retry test-only commit | `tests/Antiphon.Tests -> bin-c2186-retry-red/` | admission-retry-witnesses | `/*/Antiphon.Tests.Application/ScheduleCardActionTests/scheduled_admission_*` | V-4 | 4 assertion failures on old behavior and 1 lost-ack pass | 5 | 12 |
-| CP-7 | Retry repair | CP-2 | schedule-sweep | `/*/Antiphon.Tests.Application/ScheduleSweepTests/*` | V-4 | ScheduleSweepTests passes | 1 | 3 |
+| CP-7 | Retry repair | CP-2 | schedule-sweep | `/*/Antiphon.Tests.Application/ScheduleSweepTests/*` | V-4 | ScheduleSweepTests passes | 18 | 3 |
 
 ## Performance budget
 

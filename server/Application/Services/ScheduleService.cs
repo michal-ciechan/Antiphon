@@ -25,6 +25,9 @@ public sealed class ScheduleService
     private static readonly CardStatus[] CardActionTargets =
         [CardStatus.Backlog, CardStatus.InProgress, CardStatus.Review];
 
+    private static readonly TimeSpan[] DelegateAdmissionRetryDelays =
+        [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
+
     private readonly IScheduleStore _store;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ScheduleFireQueue _queue;
@@ -180,11 +183,14 @@ public sealed class ScheduleService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Schedule fire {ScheduleId} #{FireNumber} failed", claim.ScheduleId, claim.FireNumber);
+            var detail = ex is ScheduledAdmissionRolledBackException
+                ? $"admission_busy: scheduled delegate admission rolled back on all {DelegateAdmissionRetryDelays.Length + 1} attempts"
+                : ex.Message;
             await CompleteFireAsync(
                 claim.ScheduleId,
                 claim.FireNumber,
                 ScheduleFireOutcome.Failed,
-                ex.Message,
+                detail,
                 queuedMessageId: null,
                 spawnedSessionId: null,
                 ct);
@@ -455,7 +461,7 @@ public sealed class ScheduleService
     /// </summary>
     private async Task FireDelegateAsync(Schedule schedule, FireClaim claim, CancellationToken ct)
     {
-        if (_delegates is null || DelegateRequestOf(schedule) is not { } request)
+        if (_delegates is not { } delegates || DelegateRequestOf(schedule) is not { } request)
         {
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Failed,
                 "the schedule has no delegate task request", null, null, ct);
@@ -472,7 +478,7 @@ public sealed class ScheduleService
         if (schedule.SkipIfPreviousOpen)
         {
             var previous = await _store.FindPreviousTaskAsync(schedule.Id, claim.FireNumber, ct);
-            if (previous?.TargetId is Guid open && await _delegates.IsOpenAsync(open, ct))
+            if (previous?.TargetId is Guid open && await delegates.IsOpenAsync(open, ct))
             {
                 await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.SkippedPreviousOpen,
                     $"task {open:D} from fire #{previous.FireNumber} is still open", null, null, ct);
@@ -482,7 +488,7 @@ public sealed class ScheduleService
 
         try
         {
-            var taskId = await _delegates.CreateAsync(request, ct);
+            var taskId = await CreateDelegateWithAdmissionRetryAsync(delegates, request, ct);
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Delegated,
                 $"created {request.Role} task {taskId:D}", null, null, ct, createdTaskId: taskId);
         }
@@ -492,6 +498,25 @@ public sealed class ScheduleService
             await CompleteFireAsync(schedule.Id, claim.FireNumber, ScheduleFireOutcome.Refused,
                 $"{ex.Code ?? "refused"}: {ex.Message}", null, null, ct);
         }
+    }
+
+    private async Task<Guid> CreateDelegateWithAdmissionRetryAsync(
+        IScheduledDelegates delegates, CreateAgentTaskRequest request, CancellationToken ct)
+    {
+        // Keep the claim open across backoff. Each create opens a fresh admission scope.
+        foreach (var delay in DelegateAdmissionRetryDelays)
+        {
+            try
+            {
+                return await delegates.CreateAsync(request, ct);
+            }
+            catch (ScheduledAdmissionRolledBackException)
+            {
+                await Task.Delay(delay, _time, ct);
+            }
+        }
+
+        return await delegates.CreateAsync(request, ct);
     }
 
     /// <summary>
