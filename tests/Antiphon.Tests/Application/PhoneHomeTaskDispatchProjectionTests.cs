@@ -576,7 +576,10 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.AddSingleton<AgentSessionRuntime>();
         if (spills is not null)
+        {
+            services.AddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
             services.AddSingleton(spills);
+        }
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
         services.AddSingleton<DelegationWorkspaceResolver>();
