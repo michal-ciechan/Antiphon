@@ -74,6 +74,9 @@ public static class ReviewFindingPlacementView
         };
         if (placement is Inline or Summary && !finding.Posted)
             reason += " Kept in Antiphon, not posted to the code host (a dry run, or the host takes no reviews).";
+        // GitHub #155 follow-up: shown on its facts score, but its round row's FactsBlock rule keeps it from blocking.
+        if (placement is Inline or Summary && policy is not null && ReviewRoundsPolicy.FactsBlockHold(finding, finding.RoundRaised, policy) is { } held)
+            reason += $" Shown as advice, not blocking: {held}.";
         return new(placement, reason, applied);
     }
 

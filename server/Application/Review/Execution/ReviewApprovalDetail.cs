@@ -43,6 +43,12 @@ public sealed record ApprovalDetailFacts
 
     public IReadOnlyList<ReviewFinding> Advice { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #155 follow-up: by finding key, why an advice finding shown on its facts score does not block (the round row's
+    /// <c>FactsBlock</c> rule, <see cref="ReviewRoundsPolicy.FactsBlockHold"/>); empty when the rule held none back.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> AdviceWhy { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The iteration's verify step; null when it did not run this iteration.</summary>
     public ApprovalDetailVerify? Verify { get; init; }
 
@@ -78,7 +84,8 @@ public static class ReviewApprovalDetail
     /// Gathers the rationale's facts from the walk: the latest categorisation, this iteration's simple-change verdict, selected
     /// checks and their reviewers' statuses, the needs-human-approval verdict, the run's policy stamp and the verify step.
     /// </summary>
-    public static ApprovalDetailFacts Gather(ReviewWalk walk, ApprovalVerdict? verdict, IReadOnlyList<ReviewFinding> advice)
+    public static ApprovalDetailFacts Gather(ReviewWalk walk, ApprovalVerdict? verdict, IReadOnlyList<ReviewFinding> advice,
+        IReadOnlyDictionary<string, string>? adviceWhy = null)
     {
         var run = walk.Run;
         var categorised = ReviewInputResolver.Read<CategorisationOutcome>(
@@ -129,6 +136,7 @@ public static class ReviewApprovalDetail
             Tier = ReviewPolicyLayering.RiskTierOf(run.EffectivePolicy),
             PathPolicies = ReviewPolicyLayering.LabelledLayersOf(run.EffectivePolicy),
             Advice = advice,
+            AdviceWhy = adviceWhy ?? new Dictionary<string, string>(),
             Verify = verify,
             Facts = verdict?.Facts?.Facts ?? [],
         };
@@ -264,10 +272,14 @@ public static class ReviewApprovalDetail
         return parts.Count == 0 ? "none applied" : string.Join(" · ", parts.Where(p => p.Length > 0));
     }
 
+    /// <summary>GitHub #155 follow-up: advice the FactsBlock rule held back names why it does not block.</summary>
     private static string Advice(ApprovalDetailFacts facts) => facts.Advice.Count == 0
         ? "none open"
-        : $"approved over {facts.Advice.Count} open {(facts.Advice.Count == 1 ? "finding" : "findings")} below the approval bar ("
-          + string.Join(", ", facts.Advice.Select(f => $"{L(f.Key)} {f.Severity.ToString().ToLowerInvariant()}")) + "), listed above";
+        : $"approved over {facts.Advice.Count} open {(facts.Advice.Count == 1 ? "finding" : "findings")} "
+          + (!facts.Advice.Any(f => facts.AdviceWhy.ContainsKey(f.Key)) ? "below the approval bar ("
+              : facts.Advice.Count == 1 ? "that does not block (" : "that do not block (")
+          + string.Join(facts.AdviceWhy.Count > 0 ? "; " : ", ", facts.Advice.Select(f => $"{L(f.Key)} {f.Severity.ToString().ToLowerInvariant()}"
+              + (facts.AdviceWhy.GetValueOrDefault(f.Key) is { } why ? $": {why}" : ""))) + "), listed above";
 
     private static string Verify(ApprovalDetailFacts facts) => facts.Verify switch
     {

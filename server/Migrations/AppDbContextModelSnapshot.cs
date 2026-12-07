@@ -8850,6 +8850,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<double?>("VerifierFacts")
                         .HasColumnType("double precision");
 
+                    b.Property<double?>("VerifierWorth")
+                        .HasColumnType("double precision");
+
                     b.HasKey("Id");
 
                     b.HasIndex("RunId", "Key")

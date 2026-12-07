@@ -105,6 +105,9 @@ public static class ReviewCarriedFindings
         if (!ReviewRoundsPolicy.AboveBar(f.Severity, score, bypass: false, bar))
             return carried ? $"below round {f.RoundRaised.ToString(CultureInfo.InvariantCulture)}'s bar"
                 : $"below round {round.ToString(CultureInfo.InvariantCulture)}'s bar (Rounds:CarryForward currentRound)";
+        // GitHub #155 follow-up: shown on its facts score, but the row's FactsBlock rule keeps it from blocking.
+        if (ReviewRoundsPolicy.FactsBlockHold(f, round, policy) is { } held)
+            return $"advice, {held}";
         return "advice, below the approval bar";
     }
 }

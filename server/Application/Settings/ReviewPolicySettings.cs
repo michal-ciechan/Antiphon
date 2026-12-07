@@ -1184,6 +1184,36 @@ public sealed class ReviewRoundBarSettings
     /// of the two) or <c>factsWhenVerified</c> (facts when the verifier scored the finding, else the reviewer's).
     /// </summary>
     public string PlacementScore { get; set; } = ReviewPlacementScore.Reviewer;
+
+    /// <summary>
+    /// GitHub #155 follow-up: whether a finding this row placed on the verifier's facts score may block. Facts answer "is it true",
+    /// not "should it block". Null or <c>placement</c> (the default, the behaviour before): it blocks like any finding that clears
+    /// the bar. <c>worthFloor</c>: it blocks only when the verifier's worth score is at least <see cref="FactsBlockWorthAtLeast"/>.
+    /// <c>minFactsWorth</c>: it blocks only when min(facts, worth) clears <see cref="MinConfidence"/> (and the approval bar's
+    /// <c>BlockMinConfidence</c>). A finding the rule holds back is still shown (inline or in the summary) as advice, and the
+    /// summaries say so. Blockers, bypass findings, findings placed on the reviewer's confidence and findings with no stored worth
+    /// score block as before. Any other value stops startup. Unset, it is left out of the policy tree, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FactsBlock { get; set; }
+
+    /// <summary>GitHub #155 follow-up: the worth floor (0 to 1) of <c>FactsBlock: worthFloor</c>; required with it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? FactsBlockWorthAtLeast { get; set; }
+}
+
+/// <summary>GitHub #155 follow-up: the values of <see cref="ReviewRoundBarSettings.FactsBlock"/>.</summary>
+public static class ReviewFactsBlock
+{
+    public const string Placement = "placement";
+    public const string WorthFloor = "worthFloor";
+    public const string MinFactsWorth = "minFactsWorth";
+
+    public static readonly IReadOnlyList<string> All = [Placement, WorthFloor, MinFactsWorth];
+
+    /// <summary>The canonical value, matched exactly; null (unset) is <see cref="Placement"/>, and an unknown value is null.</summary>
+    public static string? Parse(string? value) =>
+        value is null ? Placement : All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
 }
 
 /// <summary>GitHub #155: the values of <see cref="ReviewRoundBarSettings.PlacementScore"/> and the score names a finding records.</summary>

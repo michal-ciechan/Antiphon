@@ -986,7 +986,11 @@ public static class ReviewReviewSteps
             verificationByFinding[finding.Key] = assessment;
             // GitHub #155: the facts score is kept on the finding, so a later round's bar and the blocking rule can compare it.
             if (!finding.Posted && assessment.Facts is { } facts)
+            {
                 finding.VerifierFacts = facts;
+                // GitHub #155 follow-up: so is the worth score, for the round row's FactsBlock rule.
+                finding.VerifierWorth = assessment.Worth;
+            }
             if (VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy) == "summary-only")
                 verifierSummaryOnly.Add(finding.Key);
         }
@@ -1170,6 +1174,10 @@ public static class ReviewReviewSteps
             summary += $"; {byFacts} placed by the verifier's facts score ({bar.PlacementScore})";
         if (advice.Count > 0)
             summary += $"; {advice.Count} below the worth threshold posted inline as advice (WorthDemotedInline)";
+        // GitHub #155 follow-up: a finding placed on its facts score that the row's FactsBlock rule keeps from blocking is shown as advice.
+        var factsHeld = ReviewRoundsPolicy.FactsHeld(inline.Select(i => i.Finding).Concat(summaryOnly), run.Round, policy);
+        if (factsHeld.Count > 0)
+            summary += $"; {factsHeld.Count} shown but not blocking ({string.Join("; ", factsHeld)})";
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);

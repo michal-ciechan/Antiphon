@@ -38,6 +38,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         {
             if (ReviewPlacementScore.Parse(options.Post![i].PlacementScore) is null)
                 problems.Add($"{root}:Post:{i}:PlacementScore '{options.Post[i].PlacementScore}' is not {string.Join(", ", ReviewPlacementScore.All)}.");
+            FactsBlock(problems, $"{root}:Post:{i}", options.Post[i]);
         }
         Size(problems, root, options.LargeSizes, options.SizeExclude);
         CarryForward(problems, root, options.Rounds);
@@ -124,6 +125,20 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     {
         if (value is { } v && (double.IsNaN(v) || v is < 0 or > 1))
             problems.Add($"{prefix}:FixVerify:ReplyMinConfidence must be between 0 and 1.");
+    }
+
+    /// <summary>
+    /// GitHub #155 follow-up: a round row's <c>FactsBlock</c> is placement, worthFloor or minFactsWorth (null passes); worthFloor needs
+    /// <c>FactsBlockWorthAtLeast</c>, and a floor is between 0 and 1.
+    /// </summary>
+    internal static void FactsBlock(List<string> problems, string row, ReviewRoundBarSettings bar)
+    {
+        if (ReviewFactsBlock.Parse(bar.FactsBlock) is not { } mode)
+            problems.Add($"{row}:FactsBlock '{bar.FactsBlock}' is not {string.Join(", ", ReviewFactsBlock.All)}.");
+        else if (mode == ReviewFactsBlock.WorthFloor && bar.FactsBlockWorthAtLeast is null)
+            problems.Add($"{row}:FactsBlock worthFloor needs FactsBlockWorthAtLeast (0 to 1).");
+        if (bar.FactsBlockWorthAtLeast is { } floor && (double.IsNaN(floor) || floor is < 0 or > 1))
+            problems.Add($"{row}:FactsBlockWorthAtLeast must be between 0 and 1.");
     }
 
     /// <summary>GitHub #200: Rounds:CarryForward is raisedRound or currentRound; null (unset) passes.</summary>

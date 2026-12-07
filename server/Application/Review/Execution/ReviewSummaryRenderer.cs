@@ -72,8 +72,11 @@ internal static class ReviewSummaryRenderer
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
         // GitHub #197: each named policyPaths entry that applied to the run says so, with its reason; none adds nothing.
-        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried);
         var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        // GitHub #155 follow-up: findings shown on their facts score that the round row's FactsBlock rule keeps from blocking; with the
+        // rule off (the default) there are none and the body is unchanged.
+        var factsHeld = policy is null ? null : FactsHeld(ReviewRoundsPolicy.FactsHeld(inline.Concat(summaryOnly), walk.Run.Round, policy));
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld);
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
         // GitHub #193: each entry's "Not inline" reason is the rule that placed it (as the run page names it), not always the diff.
@@ -208,11 +211,14 @@ internal static class ReviewSummaryRenderer
     }
 
     private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null,
-        string? policyPaths = null, string? carried = null)
+        string? policyPaths = null, string? carried = null, string? factsHeld = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
             text.Append(newline).Append(below).Append(newline);
+        // GitHub #155 follow-up: posted findings that do not block because of the round row's FactsBlock rule.
+        if (factsHeld is not null)
+            text.Append(newline).Append(factsHeld).Append(newline);
         if (Verification(verify, verifySkipped) is { } verification)
             text.Append(newline).Append(verification).Append(newline);
         // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
@@ -326,6 +332,13 @@ internal static class ReviewSummaryRenderer
     }
 
     private static string? BelowBar(int count) => count > 0 ? $"{count} more below this round's bar are kept in Antiphon." : null;
+
+    /// <summary>
+    /// GitHub #155 follow-up: <c>**Shown, not blocking** · F2 minor: placed on facts 0.90, but worth 0.50 is below the blocking floor
+    /// 0.60 (FactsBlock worthFloor)</c>; null when the FactsBlock rule held none back. Server-written keys, severities and numbers only.
+    /// </summary>
+    private static string? FactsHeld(IReadOnlyList<string> held) =>
+        held.Count == 0 ? null : $"**Shown, not blocking** · {string.Join("; ", held)}";
 
     private static string? Verification(VerifyOutput? verify, bool skipped) => (skipped, verify) switch
     {

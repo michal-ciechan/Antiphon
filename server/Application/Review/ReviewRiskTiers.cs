@@ -451,6 +451,8 @@ public static class ReviewRiskTiers
             {
                 if (SeverityRank(row.Policy!.Post![j].MinSeverity) < 0)
                     problems.Add($"{key}:Policy:Post:{j}:MinSeverity '{row.Policy.Post[j].MinSeverity}' is not {string.Join(", ", Severities)}.");
+                // GitHub #155 follow-up: a tier's row may set FactsBlock too.
+                ReviewPolicySettingsValidator.FactsBlock(problems, $"{key}:Policy:Post:{j}", row.Policy.Post[j]);
             }
         }
 

@@ -489,6 +489,12 @@ public sealed class ReviewFinding
     public double? VerifierFacts { get; set; }
 
     /// <summary>
+    /// GitHub #155 follow-up: the verifier's worth score (GitHub #108), kept so a round row's <c>FactsBlock</c> can decide whether a
+    /// finding placed on its facts score blocks; null when the verifier did not score it, and for findings stored before it was kept.
+    /// </summary>
+    public double? VerifierWorth { get; set; }
+
+    /// <summary>
     /// GitHub #155: which score the posting bar compared, <c>reviewer</c> or <c>facts</c> (the round row's <c>PlacementScore</c>);
     /// null for a finding placed before it was recorded.
     /// </summary>

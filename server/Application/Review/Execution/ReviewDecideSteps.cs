@@ -84,8 +84,12 @@ public static class ReviewDecideSteps
         var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
         var carried = ReviewCarriedFindings.Of(findings, run.Round, policy, ReviewFixVerifySteps.Report(walk));
         var outcome = ReviewRoundsPolicy.Route(blocking.Count, run.BotOnlyRounds, policy);
+        // GitHub #155 follow-up: this round's findings shown on their facts score that the row's FactsBlock rule keeps from blocking
+        // (carried ones say so in the carried list).
+        var factsHeld = ReviewRoundsPolicy.FactsHeld(findings.Where(f => f.RoundRaised >= run.Round).OrderBy(f => f.CreatedAt), run.Round, policy);
         var summary = $"Round {run.Round}: {blocking.Count} open findings above the bar"
             + (blocking.Count > 0 ? $" ({string.Join(", ", blocking.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))})" : "")
+            + (factsHeld.Count > 0 ? $"; shown but not blocking: {string.Join("; ", factsHeld)}" : "")
             + (ReviewCarriedFindings.Describe(carried) is { } text ? $"; {text}" : "")
             + $"; bot-only rounds {run.BotOnlyRounds}/{policy.HumanGateAfterBotOnlyRounds}";
         return NodeResult.Ok(outcome, summary,
@@ -261,6 +265,9 @@ public static class ReviewDecideSteps
 
         // GitHub #91: open findings below the approval bar are advice; the approval names them.
         var advice = findings.Where(f => ReviewRoundsPolicy.IsAdvice(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
+        // GitHub #155 follow-up: advice shown on its facts score that the round row's FactsBlock rule keeps from blocking, and why.
+        var adviceWhy = advice.Select(f => (f.Key, Why: ReviewRoundsPolicy.FactsBlockHold(f, run.Round, policy)))
+            .Where(a => a.Why is not null).ToDictionary(a => a.Key, a => a.Why!, StringComparer.Ordinal);
         var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
         // GitHub #117: the rationale the approval question recorded for this iteration, when it said no person is needed.
         var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
@@ -273,15 +280,15 @@ public static class ReviewDecideSteps
             // GitHub #197: each named policyPaths entry that applied says so, in the default body and the template's {{defaultBody}}.
             // GitHub #198: the structured rationale follows the #117 one, folded; RationaleDetail minimal leaves the body as it was.
             var policyPaths = ReviewSummaryRenderer.PolicyPaths(run.EffectivePolicy, "\n");
-            var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice),
+            var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice, adviceWhy),
                 ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail));
-            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail);
+            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail, adviceWhy);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {
                 var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
                 var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
                 body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
-                    ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail), rationale, walk.Warnings) ?? body;
+                    ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy), rationale, walk.Warnings) ?? body;
             }
 
             await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);
@@ -292,7 +299,8 @@ public static class ReviewDecideSteps
         run.Status = ReviewRunStatus.Approved;
         return NodeResult.Ok(null,
             $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}"
-            + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))}" : ""),
+            + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
+                + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
     }
 
@@ -355,7 +363,7 @@ public static class ReviewDecideSteps
     /// minimal) the body is unchanged.
     /// </summary>
     public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
-        string? policyPaths = null, string? detail = null)
+        string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
@@ -364,9 +372,13 @@ public static class ReviewDecideSteps
             body += $"\n\n{detail.Trim()}";
         if (!string.IsNullOrWhiteSpace(policyPaths))
             body += $"\n\n{policyPaths.Trim()}";
+        // GitHub #155 follow-up: advice the round row's FactsBlock rule held back (shown on its facts score, not blocking) says why.
+        var held = adviceWhy is { Count: > 0 } && advice.Any(f => adviceWhy.ContainsKey(f.Key));
         if (advice.Count > 0)
-            body += "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
-                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+            body += (held ? "\n\nApproved over these open findings, which do not block (advice):\n"
+                    : "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n")
+                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"
+                    + (adviceWhy?.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")));
         return costFooter is null ? body : $"{body}\n\n{costFooter}";
     }
 
