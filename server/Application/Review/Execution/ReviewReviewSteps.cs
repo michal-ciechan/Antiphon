@@ -272,7 +272,8 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches), ct);
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches),
+                        resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
                     {

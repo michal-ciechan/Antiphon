@@ -25,8 +25,8 @@ public sealed record ChainReviewOutcome(ReviewAgentResult Result, ChainReviewTra
 /// group's checks is a schema failure, so the chain tries its next entry. Every other request goes to the inner runner.
 /// GitHub #153: the rejection says why (GitHub #151's reason check), and when the chain names a fallback tier
 /// (<see cref="ReviewAgentRequest.ChainFallbackTier"/>) and no entry gave a usable answer, the inner runner reviews the group at
-/// that tier instead of the reviewer failing. A later pass of that reviewer (a handle to poll, or a second attempt after an
-/// unreadable answer, which only the fallback can give) goes straight to the fallback.
+/// that tier instead of the reviewer failing. A later pass resumes the recorded fallback even if workspace admission was
+/// deferred before a handle was allocated. Polling a handle and retrying an unreadable answer also go straight to the fallback.
 /// GitHub #164: the chain's calls run under the group's <c>MaxMinutes</c> cap (<c>Review:Reviewers:Limits</c>, with its
 /// <c>Chains:&lt;chain&gt;</c> override): a chain still answering at the cap is stopped, and the group goes to its fallback tier when it
 /// has one, else completes with no findings, capped. A chain entry is one completion with no tools, so turns do not apply, and its
@@ -43,14 +43,17 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
 
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct) => (await RunTracedAsync(request, ct)).Result;
 
-    public async Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, CancellationToken ct)
+    public Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, CancellationToken ct) =>
+        RunTracedAsync(request, resumeFallback: false, ct);
+
+    internal async Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, bool resumeFallback, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Chain))
             return new(await inner.RunAsync(request, ct), null);
 
         var chain = request.Chain.Trim();
         var fallback = string.IsNullOrWhiteSpace(request.ChainFallbackTier) ? null : request.ChainFallbackTier.Trim();
-        if (fallback is not null && (request.Handle is not null || request.Attempt > 1))
+        if (fallback is not null && (resumeFallback || request.Handle is not null || request.Attempt > 1))
             return new(await inner.RunAsync(Fallback(request, fallback), ct), null);
 
         if (chains is null || !chains.IsConfigured(chain))
