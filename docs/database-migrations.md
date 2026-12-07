@@ -159,9 +159,36 @@ before inspecting the table. A refusal leaves the index and EF history
 untouched.
 
 1. Keep the previous server serving. Verify the published server SHA, the
-   database, the application schema, table owner and predecessor ledger entry
-   `20261207020000_AddReviewRunConfigBundles`. Confirm capacity on the database,
-   temporary and WAL volumes. Reserve at least 3 GiB or twice the measured
+   database, the application schema and table owner. Require the applied EF
+   ledger through the immediate predecessor of
+   `20261207030000_AddTranscriptEffectiveTimeIndex` in the published build's
+   ordered migration list.
+
+   From the repository root, set `published_sha` to the verified build's full
+   source SHA. This command reads its EF migration metadata and prints the ID
+   immediately before the transcript index migration. Stop if it prints no ID.
+
+   ```sh
+   git grep -h -F '[Migration("' "$published_sha" -- ':(glob)server/Migrations/*.Designer.cs' | awk -F '"' '{print $2}' | LC_ALL=C sort | awk '$0 == "20261207030000_AddTranscriptEffectiveTimeIndex" { if (previous) print previous; exit } { previous = $0 }'
+   ```
+
+   Run the ledger query in the verified database and application schema.
+
+   ```sql
+   SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId";
+   ```
+
+   Compare the result with the published build's ordered migration list through
+   that predecessor, inclusive. Omit the final `awk` stage above to print the
+   full list. Exclude only retained legacy IDs listed in
+   `server/Migrations/legacy-chain.txt` at the same SHA. Stop if the remaining
+   ledger differs from the expected prefix, including any missing or extra ID.
+   Use the predecessor ID only for this ledger check. If a production database
+   migration must be rolled back, restore the pre-migration snapshot. Never
+   run `dotnet ef database update <id>` against production.
+
+   Confirm capacity on the database, temporary and WAL volumes.
+   Reserve at least 3 GiB or twice the measured
    incremental peak, whichever is higher. Check for long transactions,
    same-table maintenance and replica lag. Assign one operator to the index
    throughout inspection, prebuild and recovery. Pause other DDL on the table
@@ -256,8 +283,8 @@ untouched.
 ### Manual index removal
 
 Application rollback uses the previous server version with the additive index
-still present. An EF downgrade adjusts migration history and leaves all
-indexes in place. To remove an index explicitly, keep the previous server
+still present. Production database rollback uses the snapshot restore in step 1.
+To remove an index explicitly, keep the previous server
 serving and pause other DDL on the table and its indexes throughout the
 procedure. Confirm that the candidate server no longer depends on the seek.
 

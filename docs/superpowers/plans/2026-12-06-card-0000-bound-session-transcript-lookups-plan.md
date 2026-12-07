@@ -63,16 +63,22 @@ These are cumulative statistics since the 2026-11-28 10:24 UTC reset, across ses
 
 ### S1 migration and production activation
 
-The SQL-only migration follows `20261207020000_AddReviewRunConfigBundles` and
-keeps its generated designer and model snapshot. For production, verify or
-prebuild a usable equivalent index while the previous server serves. The
-migration adopts it by full catalog identity and logs its name and OID.
+The SQL-only migration keeps its generated designer and model snapshot. For
+production, verify the applied ledger through the immediate predecessor of
+`20261207030000_AddTranscriptEffectiveTimeIndex` in the published build's ordered
+migration list. Use the operator procedure to identify that predecessor and
+compare the full ledger prefix. Roll back a production database migration by
+restoring its pre-migration snapshot. Never use the predecessor as an EF
+downgrade target in production. Verify or prebuild a usable equivalent index
+while the previous server serves. The migration adopts it by full catalog
+identity and logs its name and OID.
 Inline creation requires less than 8 MiB of total relation storage and at
 most 100,000 visible rows. Both paths apply short server-side timeouts before
 catalog access. A missing prebuild on a large table or an unsafe reserved
 name stops startup with the finding and operator procedure. One EF
-transaction holds the history lock through the insert. Downgrade retains
-the index and changes only EF history.
+transaction holds the history lock through the insert. In the isolated
+migration fixture, reversing just this migration retains the index and changes
+only EF history.
 [Operator procedure](../../database-migrations.md#transcript-effective-time-index)
 
 ### Summary activation and operator impact
