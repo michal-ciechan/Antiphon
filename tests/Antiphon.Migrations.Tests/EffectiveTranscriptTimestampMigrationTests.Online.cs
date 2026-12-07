@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -32,10 +33,15 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
         var data = await SeedAsync(db, 0, ct);
         var before = await ObservePredecessorAsync(db, ct);
+        var queries = new QueryCapture();
+        await using var reader = MigrationDatabase.Open(schema.ConnectionString, queries);
+        await using var services = BuildLoaderServices(schema.ConnectionString, queries);
+        await AssertExactReadsAsync(reader, services, queries, data, ct);
 
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(Target, ct);
         var installed = await AssertInstalledAsync(db, before, ct);
+        await AssertExactReadsAsync(reader, services, queries, data, ct);
         capture.Commands.Where(c => c.Sql.Contains("CREATE INDEX ", StringComparison.Ordinal))
             .ShouldHaveSingleItem().Transactional.ShouldBeTrue();
 
@@ -51,9 +57,6 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
         (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
         (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
-        var queries = new QueryCapture();
-        await using var reader = MigrationDatabase.Open(schema.ConnectionString, queries);
-        await using var services = BuildLoaderServices(schema.ConnectionString, queries);
         await AssertExactReadsAsync(reader, services, queries, data, ct);
     }
 
@@ -134,12 +137,15 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
     {
         await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
-        await SeedAsync(db, 0, ct);
+        var session = MakeSession(SessionStatus.Stopped);
+        db.AgentSessions.Add(session);
+        db.TranscriptEntries.Add(Entry(session.Id, 2, TranscriptKinds.AssistantText, null, At));
+        await db.SaveChangesAsync(ct);
         await using var connection = await ConnectAsync(schema.ConnectionString, ct);
         await ExecuteAsync(connection, unique
             ? $"""CREATE UNIQUE INDEX "{IndexName}" ON "TranscriptEntries" ("AgentSessionId", (COALESCE("Timestamp", "CreatedAt")));"""
             : $"""CREATE INDEX "{IndexName}" ON "TranscriptEntries" ("AgentSessionId", "CreatedAt");""", ct);
-        await AssertUnsafeIndexPreservedAsync(db, "does not match", ct);
+        await AssertUnsafeIndexPreservedAsync(db, unique ? "indisunique=t" : "does not match", ct);
     }
 
     [Test]
@@ -204,7 +210,12 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             await firstCommands.BeforeCreate.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
             secondRun = second.GetService<IMigrator>().MigrateAsync(Target, ct);
             await using var observer = await ConnectAsync(schema.ConnectionString, ct);
-            await using var blocking = new NpgsqlCommand("SELECT $1 = ANY(pg_blocking_pids($2))", observer);
+            await using var blocking = new NpgsqlCommand("""
+                SELECT $1 = ANY(pg_blocking_pids($2)) AND EXISTS (
+                    SELECT 1 FROM pg_locks WHERE pid = $2 AND NOT granted
+                        AND relation = '"__EFMigrationsHistory"'::regclass
+                );
+                """, observer);
             blocking.Parameters.Add(new NpgsqlParameter<int> { TypedValue = firstPid });
             blocking.Parameters.Add(new NpgsqlParameter<int> { TypedValue = secondPid });
             var wait = Stopwatch.StartNew();

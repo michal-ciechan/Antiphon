@@ -41,11 +41,11 @@ namespace Antiphon.Server.Migrations
         private const string RefuseUnsafeIndex = $$"""
             IF candidate.oid IS NOT NULL THEN
                 IF NOT candidate.matches THEN
-                    RAISE EXCEPTION 'Transcript effective-time index {{IndexName}} does not match the expected identity. See {{Procedure}}.'
-                        USING DETAIL = format('oid=%s kind=%s table=%s expected_table=%s owner=%s expected_owner=%s indisunique=%s indisexclusion=%s definition=%s',
-                            candidate.oid, candidate.relkind, candidate.indrelid, candidate.expected_table,
-                            candidate.relowner, candidate.expected_owner, candidate.indisunique,
-                            candidate.indisexclusion, candidate.definition);
+                    RAISE EXCEPTION 'Transcript effective-time index {{IndexName}} does not match the expected identity (oid=%, kind=%, table=%, owner=%, indisunique=%, indisexclusion=%). See {{Procedure}}.',
+                        candidate.oid, candidate.relkind, candidate.indrelid, candidate.relowner,
+                        candidate.indisunique, candidate.indisexclusion
+                        USING DETAIL = format('expected_table=%s expected_owner=%s definition=%s',
+                            candidate.expected_table, candidate.expected_owner, candidate.definition);
                 END IF;
                 IF NOT (candidate.indisvalid AND candidate.indisready AND candidate.indislive) THEN
                     RAISE EXCEPTION 'Transcript effective-time index {{IndexName}} is unusable (indisvalid=%, indisready=%, indislive=%). See {{Procedure}}.',

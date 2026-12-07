@@ -187,17 +187,17 @@ Each row maps one invariant to one control. All controls below require binding a
 | G-12 | Valid prebuild adoption executes zero index DDL. | PC-12. Drop the matching prebuild before returning from Up. Expect `Valid_prebuild_completes_without_index_ddl_while_maintenance_lock_is_held` red at apply because the drop tries to acquire a conflicting lock. |
 | G-13 | Startup and downgrade preserve an interrupted prebuild. | PC-13. Skip the validity/readiness/liveness refusal for a matching index. Expect `Interrupted_prebuild_survives_upgrade_and_downgrade` red at the expected Up exception. |
 | G-14 | Startup refuses to build a missing index above the row bound. | PC-14. Skip both row bound checks in Up. Expect `Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade` red at the expected Up exception. |
-| G-15 | Startup refuses different index definitions. | PC-15a. Skip Up’s identity refusal and expect the different-key case of `Wrong_index_identity_survives_upgrade_and_downgrade` red at the expected Up exception. PC-15b. Omit the uniqueness guard and require the matching-key unique case to fail that assertion. |
+| G-15 | Startup refuses different index definitions. | PC-15. Variant a. Skip Up’s identity refusal and expect the different-key case of `Wrong_index_identity_survives_upgrade_and_downgrade` red at the expected Up exception. Variant b. Omit the uniqueness guard and require the matching-key unique case to fail that assertion. |
 | G-16 | Startup preserves an unexpected legacy cleanup name. | PC-16. Remove the cleanup-name check in Up. Expect `Legacy_cleanup_name_is_preserved_and_blocks_automatic_creation` red at the expected Up exception. |
 | G-17 | D-2 upgrade preserves transcript identities, data and order. | PC-17. Delete a known transcript row during Up in the disposable clone. Expect `Small_table_migrates_and_downgrades_transactionally_without_changing_rows` red at the post-Up digest comparison. |
-| G-18 | Down refuses unsafe identity and large-table inline removal. | PC-18a. Skip the Down identity refusal and expect `Wrong_index_identity_survives_upgrade_and_downgrade` red at the expected Down exception. PC-18b. Skip both Down size checks and expect `Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade` red at the expected Down exception. |
+| G-18 | Down refuses unsafe identity and large-table inline removal. | PC-18. Variant a. Skip the Down identity refusal and expect `Wrong_index_identity_survives_upgrade_and_downgrade` red at the expected Down exception. Variant b. Skip both Down size checks and expect `Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade` red at the expected Down exception. |
 
 All 18 guards have mapped controls. PC-15 and PC-18 each have two variants. All 20 method-scoped cycles stay pending for the separately commissioned SourceLanding Mutation stage.
 
 ### Out of scope
 
 - S2–S5, summary maintenance, application code changes by TestDesign, raw `CreatedAt` maxima and production changes during verification. S1’s exact count and activity remain measured separately from its max seek.
-- Full-history and downstream checks follow the impact selector and rc. The ordinary Code lane runs CP-2 and uses TestDesign’s CP-1 red receipt.
+- Run the stage’s migration and impacted-class selections separately from CP-2. Wider adjacent and generic guard batches belong to rc. Retain TestDesign’s CP-1 red receipt.
 - A complete EF retry, collision, production-sized calibration and safe Down depend on the scaffolded migration and exact reviewed DDL. A test issuing a duplicate CREATE alone can characterize PostgreSQL idempotence. It cannot qualify the production migration.
 
 ### Existing tests affected
@@ -215,9 +215,7 @@ the plan launcher receives the known HTTP 422 on the assignment route. The
 S1 estimates are 12 minutes per cold row with up to 5 extra minutes for slot
 admission. The direct class uses bounded PostgreSQL Integration fixtures.
 Shared template creation and compilation dominate the class budget. The exact
-seed count and activity remain proportional to session history. Whole-history,
-downstream classes and guards have round-one results and are covered on rc
-under the current Code verification policy.
+seed count and activity remain proportional to session history. Use the migration impact selector for the additional stage rows. Broader coverage retains its round-one results and runs on rc.
 
 ### Online migration rehearsal and operator steps
 
