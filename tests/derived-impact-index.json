@@ -11341,9 +11341,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 86,
+      "classes": 87,
       "reason": "cap",
-      "owed": 61,
+      "owed": 62,
       "first": [
         "ReviewEvalVariantTests",
         "ReviewExecutionSummaryApiTests",
@@ -11360,6 +11360,7 @@
         "ByoaBearerAndHistoryTests",
         "ByoaKeyApiTests",
         "DecisionChainTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "LegacyMigrationChainTests",
         "MigrationWindowGuardTests",
         "NodeDecisionCallsTests",
@@ -44763,6 +44764,7 @@
     {
       "path": "src/Antiphon.Postgres/PostgresConnection.cs",
       "classes": [
+        "EffectiveTranscriptTimestampMigrationTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
         "InboxConversationMigrationTests",
@@ -48868,7 +48870,7 @@
       "path": "tests/Antiphon.Migrations.Tests/WholeMigrationHistoryTests.cs",
       "classes": [
         "BaselineEquivalenceTests",
-        "LegacyMigrationChainTests",
+        "EffectiveTranscriptTimestampMigrationTests",
         "MigrationWindowGuardTests"
       ]
     },
