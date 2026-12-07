@@ -282,7 +282,7 @@ public class DispatchSiblingInspectionTests
                         .InspectAsync(request, caller.Token);
                     return (r.Reason, r.Reason is not null);
                 }
-                var result = await new AgentTaskWorktreeBaseResolver(db, git, Options.Create(config), clock, gate)
+                var result = await new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), git, Options.Create(config), clock, gate)
                     .ResolveAsync(request, caller.Token);
                 return (result.Reason, result.Incomplete);
             }
@@ -804,7 +804,7 @@ public class DispatchSiblingInspectionTests
 
     private static Task<CardWorktreeBaseSelection> ResolveAsync(AppDbContext db, AgentTask request,
         ILandingGit? git = null) =>
-        new AgentTaskWorktreeBaseResolver(db, git ?? new LandingGit(),
+        new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), git ?? new LandingGit(),
             Options.Create(new GitSettings { DefaultBranch = "master" }))
             .ResolveAsync(request, CancellationToken.None);
 

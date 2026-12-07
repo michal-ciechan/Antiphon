@@ -641,6 +641,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<AreaMapLoader>();
         builder.Services.AddScoped<IDelegationWorktreeStore, DelegationWorktreeStore>();
         builder.Services.AddScoped<DelegationWorktreeService>();
+        builder.Services.AddScoped<IAgentTaskWorktreeBaseResolverStore, AgentTaskWorktreeBaseResolverStore>();
         builder.Services.AddScoped<AgentTaskWorktreeBaseResolver>();
         builder.Services.AddScoped<ICardSiblingInventoryStore, CardSiblingInventoryStore>();
         builder.Services.AddScoped<ICardSiblingInspectionStore, CardSiblingInspectionStore>();

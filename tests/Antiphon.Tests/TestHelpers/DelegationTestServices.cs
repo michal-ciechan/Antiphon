@@ -119,6 +119,7 @@ internal static class DelegationTestServices
         services.TryAddScoped<IDelegationWorktreeStore>(sp => sp.GetService<AppDbContext>() is { } db
             ? new DelegationWorktreeStore(db) : NoDatabaseDelegationWorktreeStore.Instance);
         services.TryAddScoped<DelegationWorktreeService>();
+        services.TryAddScoped<IAgentTaskWorktreeBaseResolverStore, AgentTaskWorktreeBaseResolverStore>();
         services.TryAddScoped<AgentTaskWorktreeBaseResolver>();
         services.TryAddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
         services.TryAddScoped<TaskWorkspaceContextResolver>();
