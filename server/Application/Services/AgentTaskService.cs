@@ -1770,7 +1770,6 @@ public sealed class AgentTaskService
         if (gateCreate && _dispatchConcurrency is not null)
             await _dispatchConcurrency.EnsureInitializedAsync(ct);
         IDbContextTransaction? gateTx = null;
-        DelegationOpenGate.Snapshot? openSnapshot = null;
         // The preview is advisory and dispatch recomputes it. Ordinary Git inspection
         // must not hold the card row or concurrency gate while subprocesses run.
         // CARD-1300: a closed or admission-changed card stops before that preview and
@@ -1889,9 +1888,7 @@ public sealed class AgentTaskService
                 task.SourceLandingSha = (await _sourceLanding.RequireSourceAsync(task, ct)).VerifiedSourceSha;
                 await _sourceLanding.RequireSupportAsync(task.RunnerId, ct);
             }
-            if (gateCreate)
-                openSnapshot = await _openGate!.EnsureCanCreateAsync(
-                    projectId, request.Role, request.IgnoreConcurrencyLimit, ct);
+            var openSnapshot = await LockTaskCreationAsync(task, scheduledFire, gateCreate, request.IgnoreConcurrencyLimit, ct);
             // Recover an already-linked handoff child before consulting Git again.
             if (!prepareBeforeLocks)
                 basePreview = await PrepareWorktreeBaseAsync(task, request, now, ct, fetchUnreadable: false);
@@ -1901,12 +1898,7 @@ public sealed class AgentTaskService
                 await _interimPolicy!.LatchOwnerLockedAsync(verificationAdmission.SubjectTaskId, ct);
 
         if (scheduledFire && _routingPins is not null)
-        {
-            // Order the final read and task insert against policy writes, including the first
-            // pin for a grain. Concurrent scheduled admissions can hold this shared lock.
-            await _db.Database.ExecuteSqlRawAsync("LOCK TABLE \"RoutingPins\" IN SHARE MODE", ct);
             await ScheduledDelegates.RefuseRoutingPinAsync(_routingPins, task.Role, task.CardId, ct);
-        }
 
         await AdmitWorkspaceAsync(task, ct, admissionWait);
         _db.AgentTasks.Add(task);
@@ -2025,6 +2017,23 @@ public sealed class AgentTaskService
             ObservedPlatform: task.ObservedPlatform,
             WorktreeBase: basePreview)
         { RequestedCeilingMinutes = task.RequestedCeilingMinutes };
+    }
+
+    private async Task<DelegationOpenGate.Snapshot?> LockTaskCreationAsync(
+        AgentTask task, bool scheduledFire, bool gateCreate, bool ignoreConcurrencyLimit, CancellationToken ct)
+    {
+        // CARD-2186 lock order in the insertion transaction:
+        // Scheduled fire: optional card row, then RoutingPins SHARE, then creation advisory gate.
+        // Outbound conversion: expired-pin write in the caller's transaction, then creation gate.
+        // Other creates and handoffs resolve pins before the insertion transaction. Concurrency
+        // settings take the gate without pins. Pin maintenance and dispatch never take this gate.
+        // SHARE orders the final pin read and insert against updates and the first pin for a grain.
+        if (scheduledFire && _routingPins is not null)
+            await _db.Database.ExecuteSqlRawAsync("LOCK TABLE \"RoutingPins\" IN SHARE MODE", ct);
+
+        return gateCreate
+            ? await _openGate!.EnsureCanCreateAsync(task.ProjectId, task.Role, ignoreConcurrencyLimit, ct)
+            : null;
     }
 
     // The general edit token also changes for title, description and ownership writes.
