@@ -15,7 +15,8 @@ namespace Antiphon.Tests.Review;
 /// <summary>
 /// GH-62 save guards on <c>POST /api/review-workflows/revisions</c>: the operator allow-list
 /// <c>Review:WorkflowEditors</c> for instance-wide saves (D-5), and the save concurrency token
-/// (<c>baseRevisionId</c>, 409 <c>workflow_save_conflict</c> unless <c>force</c>). Sign-in is off, so
+/// (<c>baseRevisionId</c>, 409 <c>workflow_save_conflict</c> unless <c>force</c>), plus the
+/// GH-179 <c>lockNodes</c> guard for repository saves. Sign-in is off, so
 /// every viewer has instance-wide access and the <c>X-Review-Viewer</c> header picks the login.
 /// </summary>
 [Category("Integration")]
@@ -97,6 +98,31 @@ public sealed class ReviewWorkflowSaveGuardApiTests(ReviewWorkflowSaveGuardApiTe
         (await ListTotalAsync(client, key, ct)).ShouldBe(4);
     }
 
+    [Test]
+    public async Task C2333_repository_save_refuses_a_changed_locked_gate(CancellationToken ct)
+    {
+        using var client = factory.CreateClient();
+        const string key = "https://github.example/api/v3/|6297";
+        var graph = await ReviewWorkflowScopedSaveApiTests.DraftAsync(client, "unlocked intake edit", ct);
+        var gateParams = graph["nodes"]!.AsArray().Single(node => node!["id"]!.GetValue<string>() == "merge-gate")!["params"]!;
+        gateParams["optional"]!.GetValue<bool>().ShouldBeTrue();
+
+        var first = await CreatedAsync(client,
+            new { scope = "Repository", repositoryKey = key, name = "pr-review", note = "unchanged locked gate", graph }, ct);
+
+        gateParams["optional"] = false;
+        using var refused = await PostAsync(client, "ops",
+            new { scope = "Repository", repositoryKey = key, name = "pr-review", note = "changed locked gate", graph, baseRevisionId = first }, ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync(ct));
+        (refused.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ct);
+        problem.GetProperty("code").GetString().ShouldBe("review_guard_rejected");
+        var detail = problem.GetProperty("detail").GetString();
+        detail.ShouldContain("changes node 'merge-gate'");
+        detail.ShouldContain("locked by instance (lockNodes merge-gate)");
+        (await ListTotalAsync(client, key, ct)).ShouldBe(1, "a rejected save stores no revision");
+    }
+
     private static async Task<Guid> CreatedAsync(HttpClient client, object body, CancellationToken ct)
     {
         using var response = await PostAsync(client, "ops", body, ct);
@@ -135,10 +161,13 @@ public sealed class ReviewWorkflowSaveGuardApiTests(ReviewWorkflowSaveGuardApiTe
                 options.AllowViewerHeader = true;
                 options.DefaultViewerLogin = "ops";
             });
-            // Bound like appsettings, so the allow-list is configuration only.
-            var editors = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["WorkflowEditors:0"] = "ops" }).Build();
-            services.AddSingleton<IConfigureOptions<ReviewSettings>>(new ConfigureFromConfigurationOptions<ReviewSettings>(editors));
+            // Bind the allow-list and node lock the same way as the Review appsettings section.
+            var review = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["WorkflowEditors:0"] = "ops",
+                ["Layers:Guards:LockNodes:0"] = "merge-gate",
+            }).Build();
+            services.AddSingleton<IConfigureOptions<ReviewSettings>>(new ConfigureFromConfigurationOptions<ReviewSettings>(review));
         }
     }
 }
