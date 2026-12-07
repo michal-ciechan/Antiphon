@@ -70,7 +70,7 @@ public static class ReviewFindingPlacementView
                 $"Posted before placements were recorded; read from its thread ({(placement == Inline ? "a code-host comment" : "no comment of its own")}).",
             BelowBar => BelowBarReason(finding, bar, applied),
             Summary => SummaryReason(finding, bar, policy, verification),
-            _ => InlineReason(finding, bar, applied, proxied),
+            _ => InlineReason(finding, bar, applied, proxied) + AdviceReason(finding, policy, verification, proxied),
         };
         if (placement is Inline or Summary && !finding.Posted)
             reason += " Kept in Antiphon, not posted to the code host (a dry run, or the host takes no reviews).";
@@ -91,16 +91,80 @@ public static class ReviewFindingPlacementView
         return $"Below round {round}'s posting bar: stored, not posted.";
     }
 
+    /// <summary>GitHub #193: why a finding that cleared its round's bar is listed in the summary only, checked in this order.</summary>
+    private enum SummaryCause { Nit, Worth, Analyzer, OutsideDiff }
+
+    private static (SummaryCause Cause, double Worth) CauseOf(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewPolicySettings? policy,
+        ReviewVerification? verification)
+    {
+        if (bar is not null && f.Severity == ReviewSeverity.Nit && !f.BypassesRoundBar && !bar.NitsInline)
+            return (SummaryCause.Nit, 0);
+        if (WorthDemoted(f, policy, verification) is { } worth)
+            return (SummaryCause.Worth, worth);
+        // GitHub #80: SARIF findings carry the static-analysis flag and are only kept on diff lines, so with Sarif:Placement
+        // summary that, not the diff, is why one is in the summary.
+        if (string.Equals(policy?.Sarif?.Placement, "summary", StringComparison.OrdinalIgnoreCase)
+            && f.Flags.Contains(ReviewSarif.Group, StringComparer.OrdinalIgnoreCase))
+            return (SummaryCause.Analyzer, 0);
+        return (SummaryCause.OutsideDiff, 0);
+    }
+
+    /// <summary>
+    /// The verifier's worth score when the worth rule (GitHub #108, <see cref="ReviewPolicySettings.WorthSummaryBelow"/>) demotes
+    /// the finding: a verified minor or nit outside the bypass categories rated below the threshold. Null when it does not.
+    /// </summary>
+    internal static double? WorthDemoted(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification) =>
+        policy is not null && verification is { Facts: not null, Worth: { } worth } && worth < policy.WorthSummaryBelow
+            && f.Severity < ReviewSeverity.Major && !f.BypassesRoundBar
+            ? worth
+            : null;
+
     private static string SummaryReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewPolicySettings? policy, ReviewVerification? verification)
     {
         var round = f.RoundRaised;
-        if (bar is not null && f.Severity == ReviewSeverity.Nit && !f.BypassesRoundBar && !bar.NitsInline)
-            return $"A nit that cleared round {round}'s bar; the round lists nits in the summary (nitsInline: false).";
-        if (policy is not null && verification is { Facts: not null, Worth: { } worth } && worth < policy.WorthSummaryBelow
-            && f.Severity < ReviewSeverity.Major && !f.BypassesRoundBar)
-            return $"Cleared round {round}'s bar, but the verifier rated it worth {Number(worth)}, below {Number(policy.WorthSummaryBelow)}: listed in the summary only.";
-        return $"Cleared round {round}'s bar, but its line is not in the diff (or analyzer findings are set to the summary) and no proxy line took it: listed in the summary only.";
+        var (cause, worth) = CauseOf(f, bar, policy, verification);
+        return cause switch
+        {
+            SummaryCause.Nit => $"A nit that cleared round {round}'s bar; the round lists nits in the summary (nitsInline: false).",
+            SummaryCause.Worth =>
+                $"Cleared round {round}'s bar, but the verifier rated it worth {Number(worth)}, below {Number(policy!.WorthSummaryBelow)}: listed in the summary only.",
+            SummaryCause.Analyzer =>
+                $"Cleared round {round}'s bar, but analyzer findings are set to the summary (Sarif:Placement summary): listed in the summary only.",
+            _ => $"Cleared round {round}'s bar, but its line is not in the diff and no proxy line took it: listed in the summary only.",
+        };
     }
+
+    /// <summary>
+    /// GitHub #193: the reason a summary-only finding is not inline, worded for the PR author: the same rule
+    /// <see cref="Describe"/> names on the run page. <paramref name="location"/> is the finding's <c>path:line</c> as the summary
+    /// shows it (already escaped for the summary's mode).
+    /// </summary>
+    internal static string NotInlineReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification, string location)
+    {
+        var bar = policy is null ? null : ReviewRoundsPolicy.BarFor(policy, f.RoundRaised);
+        var (cause, worth) = CauseOf(f, bar, policy, verification);
+        return cause switch
+        {
+            SummaryCause.Nit => "this round lists nits in the summary",
+            SummaryCause.Worth => $"the verifier rated it worth {Number(worth)}, below {Number(policy!.WorthSummaryBelow)}",
+            SummaryCause.Analyzer => "analyzer findings are listed in the summary",
+            _ => $"{location} is outside this PR's diff",
+        };
+    }
+
+    /// <summary>
+    /// GitHub #193: the note an in-diff finding the worth rule demoted carries when <see cref="ReviewPolicySettings.WorthDemotedInline"/>
+    /// posts it inline as advice instead of in the summary only; null when the finding is not such advice.
+    /// </summary>
+    internal static string? AdviceNote(ReviewFinding f, ReviewPolicySettings policy, ReviewVerification? verification) =>
+        policy.WorthDemotedInline && WorthDemoted(f, policy, verification) is { } worth
+            ? $"Advice: the verifier rated it worth {Number(worth)}, below {Number(policy.WorthSummaryBelow)}."
+            : null;
+
+    private static string AdviceReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification, bool proxied) =>
+        !proxied && policy is not null && AdviceNote(f, policy, verification) is not null
+            ? $" Posted as advice: the verifier rated it worth {Number(verification!.Worth!.Value)}, below {Number(policy.WorthSummaryBelow)} (WorthDemotedInline)."
+            : "";
 
     private static string InlineReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewRoundBarDto? applied, bool proxied)
     {

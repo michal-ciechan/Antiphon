@@ -41,7 +41,8 @@ internal static class ReviewSummaryRenderer
                 .ToDictionaryAsync(f => f.Key, StringComparer.Ordinal, ct);
         return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
             published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
-            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(ReviewFixVerifySteps.Report(walk)), inspect).Body;
+            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(ReviewFixVerifySteps.Report(walk)), inspect,
+            published?.VerificationByFinding).Body;
 
         List<ReviewFinding> Select(IReadOnlyList<string>? group) =>
             (group ?? []).Select(key => findings.GetValueOrDefault(key)).OfType<ReviewFinding>().ToList();
@@ -50,7 +51,8 @@ internal static class ReviewSummaryRenderer
     public static RenderedSummary Render(ReviewWalk walk, WorkflowNode node, ReviewPublishConfiguration? configuration, ReviewPublishInputs? inputs,
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
         string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null,
-        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null)
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null,
+        IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
         if (templateOverride.Text is { } overrideText)
@@ -66,6 +68,9 @@ internal static class ReviewSummaryRenderer
         var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
+        // GitHub #193: each entry's "Not inline" reason is the rule that placed it (as the run page names it), not always the diff.
+        Func<ReviewFinding, string, string> notInline = (finding, location) =>
+            ReviewFindingPlacementView.NotInlineReason(finding, policy, verificationByFinding?.GetValueOrDefault(finding.Key), location);
         // GitHub #114: usage figures from stored rows only. ShowCost off (the default) adds nothing, so the default body is the
         // legacy body byte for byte; footer adds one line after the default body's own footer, never to an authored template.
         var display = policy is null ? ReviewCostDisplay.Hidden : ReviewCostDisplay.For(policy);
@@ -83,7 +88,7 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details).Body + closing;
+            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline).Body + closing;
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -128,7 +133,7 @@ internal static class ReviewSummaryRenderer
             budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + closing + notice);
         }
 
-        var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details);
+        var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details, notInline);
         return new(standardHeader + overviewBlock + fallback.Body + closing + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
@@ -138,8 +143,8 @@ internal static class ReviewSummaryRenderer
                 ? $"{walk.Run.Subject.Repo} #{number}" : walk.Run.Subject.Repo),
             "round" => walk.Run.Round.ToString(CultureInfo.InvariantCulture),
             "iteration" => walk.Iteration.Iteration.ToString(CultureInfo.InvariantCulture),
-            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details).Body + footer).TrimEnd(),
-            "findings" => Findings(inline, summaryOnly, literal: true, newline, details: details).Body.TrimEnd(),
+            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body + footer).TrimEnd(),
+            "findings" => Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body.TrimEnd(),
             "belowBar" => BelowBar(belowBar) ?? "",
             "verification" => Verification(verify, verifySkipped) ?? "",
             "categorisation" => Categorisation(inputs?.Categorisation),
@@ -208,7 +213,8 @@ internal static class ReviewSummaryRenderer
     }
 
     private static (string Body, int SummaryOnlyCount, bool Truncated) Findings(IReadOnlyList<ReviewFinding> inline,
-        IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null, bool details = false)
+        IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null, bool details = false,
+        Func<ReviewFinding, string, string>? notInline = null)
     {
         var text = new StringBuilder();
         var inlineCount = AppendGroup(inline, $"Findings:{newline}", includeLine: false);
@@ -245,12 +251,14 @@ internal static class ReviewSummaryRenderer
 
         // GitHub #92: a summary-only finding at minor or above is posted in full, not as its title alone: the reason it is not
         // inline, its body and its suggested change, folded so the summary stays short. First-round nits keep one line.
+        // GitHub #193: the reason is the rule that placed it (worth, analyzer placement, or the diff), server-written text.
         string Details(ReviewFinding finding, string location)
         {
             if (finding.Severity < ReviewSeverity.Minor)
                 return "";
+            var reason = notInline?.Invoke(finding, location) ?? $"{location} is outside this PR's diff";
             var block = new StringBuilder()
-                .Append("  <details><summary>Not inline: ").Append(location).Append(" is outside this PR's diff</summary>")
+                .Append("  <details><summary>Not inline: ").Append(reason).Append("</summary>")
                 .Append(newline).Append(newline);
             foreach (var line in (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n'))
                 block.Append("  ").Append(Display(line)).Append(newline);

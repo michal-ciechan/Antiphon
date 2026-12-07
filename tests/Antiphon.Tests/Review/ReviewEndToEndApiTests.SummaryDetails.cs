@@ -86,4 +86,55 @@ public partial class ReviewEndToEndApiTests
             factory.Host.Capabilities = capabilities;
         }
     }
+
+    /// <summary>
+    /// GitHub #193: a minor at an added line that the verifier rated worth 0.40 (below WorthSummaryBelow 0.50) is in the summary
+    /// for its worth, and the summary says so, not "outside this PR's diff".
+    /// </summary>
+    [Test]
+    public async Task An_in_diff_minor_the_worth_rule_demoted_names_the_worth_in_the_summary()
+    {
+        var review = await WorthDemotedAsync(2370, worthDemotedInline: false);
+        review.Comments.ShouldBeEmpty("the worth rule lists it in the summary only");
+        review.Body.ShouldContain("- F1 minor · `src/Lease.cs:13`: The release can run twice");
+        review.Body.ShouldContain("<details><summary>Not inline: the verifier rated it worth 0.40, below 0.50</summary>");
+        review.Body.ShouldNotContain("outside this PR's diff");
+    }
+
+    /// <summary>GitHub #193: with WorthDemotedInline, the same finding is posted inline, as advice, and not in the summary.</summary>
+    [Test]
+    public async Task With_worth_demoted_inline_an_in_diff_minor_the_worth_rule_demoted_is_posted_inline_as_advice()
+    {
+        var review = await WorthDemotedAsync(2371, worthDemotedInline: true);
+        var comment = review.Comments.ShouldHaveSingleItem();
+        comment.Line.ShouldBe(13);
+        comment.Body.ShouldContain("_Advice: the verifier rated it worth 0.40, below 0.50._");
+        review.Body.ShouldNotContain("Listed here only");
+    }
+
+    private async Task<Antiphon.Server.Application.Interfaces.CodeHostReview> WorthDemotedAsync(int number, bool worthDemotedInline)
+    {
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "minor", 0.9, "src/Lease.cs", LeaseAnchor, "The release can run twice", "A second release throws."));
+        factory.Completions.Probability = name => name.StartsWith("worth_", StringComparison.Ordinal) ? 0.4 : 0.9;
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+        var (details, inline) = (policy.SummaryOnlyDetails, policy.WorthDemotedInline);
+        using var client = factory.CreateClient();
+        try
+        {
+            policy.SummaryOnlyDetails = true;
+            policy.WorthDemotedInline = worthDemotedInline;
+            var id = await StartAsync(client, "acme/widgets", number);
+            await WaitForAsync(client, id, "AwaitingFixes");
+            return pr.Read(p => p.Reviews.ShouldHaveSingleItem());
+        }
+        finally
+        {
+            (policy.SummaryOnlyDetails, policy.WorthDemotedInline) = (details, inline);
+            factory.Completions.Probability = _ => 0.9;
+        }
+    }
 }

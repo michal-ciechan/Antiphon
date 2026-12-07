@@ -9031,22 +9031,22 @@
       "reason": "cap",
       "owed": 10,
       "first": [
+        "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowOverlayTests",
         "SafeYamlTests",
-        "ReviewSummaryDetailsTests",
         "ReviewLiveGitHubTests"
       ],
       "owedClasses": [
+        "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewLiveGitHubTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewShippedChangesTests",
-        "ReviewSummaryDetailsTests",
         "ReviewVerifyUnitsTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
@@ -11415,14 +11415,14 @@
       "reason": "cap",
       "owed": 66,
       "first": [
+        "ReviewBaseMovedScopeTests",
         "ReviewCostSummaryTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewTraceExportApiTests",
         "ReviewExecutionTraceBuilderTests",
-        "ReviewLearnSignalSchemaTests",
-        "ReviewNodeCostSourceSchemaTests"
+        "ReviewLearnSignalSchemaTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
@@ -11438,6 +11438,7 @@
         "ReviewApprovalBarTests",
         "ReviewArtifactPruneApiTests",
         "ReviewArtifactPrunerTests",
+        "ReviewBaseMovedScopeTests",
         "ReviewCallCapTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeHostAuditTests",
@@ -11485,7 +11486,6 @@
         "ReviewSourcePinStoreTests",
         "ReviewStoredCredentialSchemaTests",
         "ReviewStoredCredentialTests",
-        "ReviewSummaryDetailsTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTraceExportApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -28126,6 +28126,7 @@
         "ReviewPromptNodeTests",
         "ReviewPublishSummaryTests",
         "ReviewRoutedGroupingTests",
+        "ReviewSummaryDetailsTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportApiTests",
         "ReviewTraceExportTests",
@@ -28656,7 +28657,8 @@
     {
       "path": "server/Application/Review/ReviewFindingPlacementView.cs",
       "classes": [
-        "ReviewFindingPlacementViewTests"
+        "ReviewFindingPlacementViewTests",
+        "ReviewSummaryDetailsTests"
       ]
     },
     {
@@ -28924,7 +28926,8 @@
         "ReviewApprovalBarTests",
         "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
-        "ReviewRoundsPolicyTests"
+        "ReviewRoundsPolicyTests",
+        "ReviewSummaryDetailsTests"
       ]
     },
     {
@@ -28948,7 +28951,8 @@
     {
       "path": "server/Application/Review/ReviewSarif.cs",
       "classes": [
-        "ReviewSarifTests"
+        "ReviewSarifTests",
+        "ReviewSummaryDetailsTests"
       ]
     },
     {
@@ -36568,7 +36572,6 @@
         "ReviewExtensionTests",
         "ReviewFileConventionsTests",
         "ReviewFindingPlacementViewTests",
-        "ReviewFixVerifierTests",
         "ReviewGuardTests",
         "ReviewPackDiffTests",
         "ReviewPolicyLayeringTests",
@@ -36579,6 +36582,7 @@
         "ReviewSarifTests",
         "ReviewSimpleChangeTests",
         "ReviewSizeTests",
+        "ReviewSummaryDetailsTests",
         "ReviewVerificationTests"
       ]
     },
@@ -38581,7 +38585,6 @@
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
       "classes": [
-        "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewEndToEndApiTests",
@@ -38597,6 +38600,7 @@
         "ReviewReplyIntentsTests",
         "ReviewSignInApiTests",
         "ReviewStoreTests",
+        "ReviewSummaryDetailsTests",
         "ReviewThreadRulesTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportTests",

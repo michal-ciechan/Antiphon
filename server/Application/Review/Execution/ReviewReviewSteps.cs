@@ -956,6 +956,8 @@ public static class ReviewReviewSteps
         var inline = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
         var summaryOnly = new List<ReviewFinding>();
         var belowBar = new List<ReviewFinding>();
+        // GitHub #193: in-diff findings the worth rule demoted, posted inline as advice under WorthDemotedInline, and their note.
+        var advice = new Dictionary<ReviewFinding, string>();
         foreach (var (finding, candidate) in created.Where(c => !c.Finding.Posted))
         {
             // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
@@ -967,10 +969,15 @@ public static class ReviewReviewSteps
             switch (ReviewRoundsPolicy.Place(finding.Severity, score, finding.BypassesRoundBar, placeInline, bar, ref nits))
             {
                 case ReviewPlacement.Inline:
-                    if (verifierSummaryOnly.Contains(finding.Key))
-                        summaryOnly.Add(finding);
-                    else
+                    if (!verifierSummaryOnly.Contains(finding.Key))
                         inline.Add((finding, candidate));
+                    else if (ReviewFindingPlacementView.AdviceNote(finding, policy, verificationByFinding.GetValueOrDefault(finding.Key)) is { } note)
+                    {
+                        advice[finding] = note;
+                        inline.Add((finding, candidate));
+                    }
+                    else
+                        summaryOnly.Add(finding);
                     break;
                 case ReviewPlacement.SummaryOnly:
                     summaryOnly.Add(finding);
@@ -1051,7 +1058,7 @@ public static class ReviewReviewSteps
 
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate,
-                fixCheck);
+                fixCheck, verificationByFinding: verificationByFinding);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);
@@ -1059,7 +1066,8 @@ public static class ReviewReviewSteps
             var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
                 ? new CodeHostReviewComment(host.Path, host.Line,
                     ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))
-                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))).ToList();
+                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line,
+                    CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), advice.GetValueOrDefault(i.Finding)))).ToList();
             // GitHub #135: never an empty-bodied review. An authored template can render nothing on a round whose only news is
             // the fix check (no new finding, the fix check outside the template): with inline comments the review keeps a heading,
             // and with none there is nothing to post.
@@ -1116,6 +1124,8 @@ public static class ReviewReviewSteps
         var byFacts = inline.Select(i => i.Finding).Concat(summaryOnly).Concat(belowBar).Count(f => f.PlacedBy == ReviewPlacementScore.Facts);
         if (byFacts > 0)
             summary += $"; {byFacts} placed by the verifier's facts score ({bar.PlacementScore})";
+        if (advice.Count > 0)
+            summary += $"; {advice.Count} below the worth threshold posted inline as advice (WorthDemotedInline)";
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
@@ -1239,13 +1249,16 @@ public static class ReviewReviewSteps
         child.CacheSavedUsd += cache.SavedUsd;
     }
 
-    private static string CommentBody(ReviewFinding finding, string? findingLink)
+    private static string CommentBody(ReviewFinding finding, string? findingLink, string? adviceNote = null)
     {
         var text = new StringBuilder()
             .Append("**").Append(finding.Key).Append(" · ").Append(finding.Severity.ToString().ToLowerInvariant()).Append("** ")
             .AppendLine(finding.Title)
-            .AppendLine()
-            .AppendLine(finding.Body.Trim());
+            .AppendLine();
+        // GitHub #193: an in-diff finding the worth rule demoted, posted inline as advice (WorthDemotedInline), says so first.
+        if (adviceNote is not null)
+            text.Append('_').Append(adviceNote).AppendLine("_").AppendLine();
+        text.AppendLine(finding.Body.Trim());
         if (!string.IsNullOrWhiteSpace(finding.Suggestion))
             text.AppendLine().AppendLine("```suggestion").AppendLine(finding.Suggestion.TrimEnd()).AppendLine("```");
         if (finding.CheckId is { } check)

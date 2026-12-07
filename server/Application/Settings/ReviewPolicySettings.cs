@@ -75,6 +75,13 @@ public sealed class ReviewPolicySettings
     public double? FactsDropBelow { get; set; }
     public double WorthSummaryBelow { get; set; } = 0.5;
 
+    /// <summary>
+    /// GitHub #193: when true, a finding whose line is in the diff and that the worth rule (<see cref="WorthSummaryBelow"/>) would
+    /// list in the summary only is posted inline instead, as advice: its comment opens with the verifier's worth score. Off (the
+    /// default) keeps the summary-only placement. Out-of-diff findings the worth rule demoted still stay in the summary.
+    /// </summary>
+    public bool WorthDemotedInline { get; set; }
+
     /// <summary>The group suffix budget: the selected checks' <c>@model</c> sections, in estimated tokens.</summary>
     public int GroupTokenBudget { get; set; } = 6000;
 
@@ -334,6 +341,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
         policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
         policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
+        policy.WorthDemotedInline = entry.WorthDemotedInline ?? WorthDemotedInline;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
@@ -425,6 +433,9 @@ public sealed class ReviewRepoPolicySettings
     public double? FactsDropBelow { get; set; }
 
     public double? WorthSummaryBelow { get; set; }
+
+    /// <summary>GitHub #193: this repo's <see cref="ReviewPolicySettings.WorthDemotedInline"/>.</summary>
+    public bool? WorthDemotedInline { get; set; }
 
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
