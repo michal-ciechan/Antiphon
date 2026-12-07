@@ -740,6 +740,8 @@ namespace Antiphon.Nightly
                 SaveOwn();
                 Line("EXIT " + exitCode.ToString(CultureInfo.InvariantCulture));
                 QualificationFiles.WriteRecord(files, files.Path.Combine(options.TaskRoot, "commission-exit.txt"), exitCode.ToString(CultureInfo.InvariantCulture));
+                try { StoppedRunSeal.Record(files, options, host.Processes); }
+                catch (Exception e) { Quietly("RESTART-SUPERVISION-ERROR " + e.Message); }
             }
             catch (Exception e)
             {

@@ -2,8 +2,8 @@
 // hash, the summary prefix and the timing root. Scripts call these directly; there is no PowerShell layer.
 //
 // Same checks, same refusal texts: the walk and every read are link-checked (HistoryLinkCache), every input is hashed
-// before and after it is read and again before the seed is written (chunk-file drift marks that chunk unfinished; plan,
-// owner and summary-prefix drift refuses), and the output must lie outside the run and timing directories. The seed's
+// before and after it is read, and the output must lie outside the run and timing directories. Restart credit uses
+// a quiescent evidence inventory revalidated before atomic publication and again on replay. The seed's
 // JSON is written by System.Text.Json, so its layout is not ConvertTo-Json's; its content hash is the same projection
 // (Newtonsoft's escaping of seven strings), so seeds written before still verify. The records are PsValue records
 // (PSObjects under PowerShell, PlainObjects for a plain caller such as the in-process tests).
@@ -35,7 +35,7 @@ namespace Antiphon.Nightly
         private const string Kind = "operator-seed-from-stopped-run";
         internal const string RestartPassed = "passed";
         internal const string RestartUnobserved = "unobserved";
-        internal const string RestartCreditVersion = "terminal-receipt-v1";
+        internal const string RestartCreditVersion = "sealed-evidence-v1";
         private const string RestartUnverified = "unverified";
         private const int PrefixLimit = 33554432;
         private static readonly Regex Sha40 = new Regex("^[a-f0-9]{40}$");
@@ -54,6 +54,53 @@ namespace Antiphon.Nightly
         private static readonly string[] RanToEnd = { "Completed", "Passed", "Failed" };
         private static StringComparison PathComparison =>
             Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        private static string RestartStem(object chunk) =>
+            PsValue.Str(PsValue.Prop(chunk, "suite")) + "-" + PsValue.Str(PsValue.Prop(chunk, "chunk"));
+
+        internal static HashSet<string> ValidateRestartCredit(object seed)
+        {
+            var credit = new HashSet<string>(StringComparer.Ordinal);
+            if (PsValue.Str(PsValue.Prop(seed, "restartCreditVersion")) != RestartCreditVersion) return credit;
+            var seal = PsValue.Prop(seed, "restartSeal");
+            var saved = PsValue.Str(PsValue.Prop(seal, "inventoryDigest"));
+            var root = PsValue.Str(PsValue.Prop(seal, "runRoot"));
+            var timing = PsValue.Str(PsValue.Prop(seal, "timingRoot"));
+            var runId = PsValue.Str(PsValue.Prop(seed, "sourceRunId"));
+            var sha = PsValue.Str(PsValue.Prop(seed, "sourceSha"));
+            var chunks = PsValue.AsArray(PsValue.Prop(seed, "chunks"));
+            if (!Sha64.IsMatch(saved) || !Path.IsPathFullyQualified(root)
+                || !chunks.Any(chunk => PsValue.Str(PsValue.Prop(chunk, "restartEvidence")) is RestartPassed or RestartUnobserved))
+                return credit;
+            try
+            {
+                var links = new HistoryLinkCache();
+                var force = HistoryNodeIdentity.ForceWindows;
+                var realTiming = timing.Length == 0 ? null : ResolveTimingRoot(root, timing, runId, force);
+                var inventory = new RestartEvidenceInventory(root, realTiming, links, force);
+                if (!inventory.Complete) return credit;
+                var (shared, byChunk) = inventory.Divide(chunks.Select(RestartStem));
+                var sameGeneration = saved == inventory.Digest;
+                if (!sameGeneration && shared != PsValue.Str(PsValue.Prop(seal, "sharedDigest"))) return credit;
+
+                var freshCredit = StoppedSeed.Utc(PsValue.Prop(seal, "sealedAt")) != null
+                    && StoppedRunSeal.Probe(root, runId, sha, inventory) == null;
+                if (!inventory.StillCurrent()) return credit;
+                foreach (var chunk in chunks)
+                {
+                    var stem = RestartStem(chunk);
+                    if (!sameGeneration && byChunk[stem] != PsValue.Str(PsValue.Prop(chunk, "restartInventoryDigest"))) continue;
+                    var evidence = PsValue.Str(PsValue.Prop(chunk, "restartEvidence"));
+                    if (evidence == RestartUnobserved || (evidence == RestartPassed && freshCredit)) credit.Add(stem);
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is NightlyRefusal || e is ArgumentException)
+            {
+                // The seed can still order failures when its source evidence is absent or unreadable.
+                credit.Clear();
+            }
+            return credit;
+        }
 
         // ---- hash, read ----
 
@@ -286,6 +333,8 @@ namespace Antiphon.Nightly
             private HashSet<string> _projectedTrxLeaves;
             private object _projection;
             private bool _unknownExecution, _projectionCurrent;
+            private bool _decisionInputsChanged, _decisionInputUninventoried;
+            private RestartEvidenceInventory _initialInventory;
             private readonly List<RcReceiptInventory> _receipts = new();
             private string _root;
             private string _timing;
@@ -350,7 +399,8 @@ namespace Antiphon.Nightly
                 if (_timing != null && UnderRoot(output, _timing)) throw new NightlyRefusal("seed-output-inside-source");
 
                 // The run directory and, when plans live beside it, the timing sibling: every entry link-checked.
-                var files = WalkEvidence();
+                _initialInventory = Inventory();
+                var files = _initialInventory.Files;
                 var planRoot = _timing ?? _root;
                 var plans = new List<HistoryWalkFile>();
                 foreach (var file in files) if (string.Equals(file.DirectoryName, planRoot, StringComparison.Ordinal) && IsPlanFile(file.Name)) plans.Add(file);
@@ -473,7 +523,22 @@ namespace Antiphon.Nightly
                 if (summaryPrefix != null && !string.Equals(PrefixSha(summaryPath, summaryPrefix.Length), summaryPrefix.Sha, StringComparison.Ordinal))
                     throw new NightlyRefusal("seed-summary-tampered");
 
-                CheckInventory(files, WalkEvidence(), chunks);
+                var final = Inventory();
+                var supervision = files.Any(file => file.FullName == Path.Combine(_root, StoppedRunSeal.Locator))
+                    || final.Files.Any(file => file.FullName == Path.Combine(_root, StoppedRunSeal.Locator));
+                var stable = !_decisionInputsChanged && _initialInventory.Digest == final.Digest && final.StillCurrent();
+                if (supervision && !stable) throw new NightlyRefusal("seed-evidence-inventory-changed");
+                var usable = stable && !_decisionInputUninventoried && _initialInventory.Complete && final.Complete;
+                var sealReason = !usable ? "evidence-inventory-unproven" : CheckQuiescence(final);
+                var now = DateTimeOffset.UtcNow;
+                if (sealReason == null && now.UtcDateTime - final.NewestWrite < StoppedRunSeal.QuietWindow)
+                    sealReason = "evidence-recent";
+                if (sealReason != null)
+                    foreach (var chunk in chunks)
+                        if ((string)chunk["restartEvidence"] == RestartPassed || !usable)
+                            chunk["restartEvidence"] = RestartUnverified;
+                var (shared, byChunk) = final.Divide(chunks.Select(RestartStem));
+                foreach (var chunk in chunks) chunk["restartInventoryDigest"] = byChunk[RestartStem(chunk)];
 
                 var evidencePaths = new List<string>(_inputs.Keys);
                 evidencePaths.Sort(ByName);
@@ -487,6 +552,14 @@ namespace Antiphon.Nightly
                 {
                     { "sourceObservedAtUtc", observed.ToString("o", CultureInfo.InvariantCulture) },
                     { "restartCreditVersion", RestartCreditVersion },
+                    { "restartSeal", new OrderedDictionary
+                        {
+                            { "runRoot", _root }, { "timingRoot", _timing },
+                            { "sealedAt", sealReason == null ? now.ToString("o", CultureInfo.InvariantCulture) : null },
+                            { "inventoryDigest", usable ? final.Digest : null }, { "sharedDigest", usable ? shared : null },
+                            { "reason", sealReason },
+                        }
+                    },
                     { "chunks", chunks.ToArray() },
                     { "failedTests", failed.ToArray() },
                     { "evidence", evidence.ToArray() },
@@ -502,11 +575,20 @@ namespace Antiphon.Nightly
                 Directory.CreateDirectory(parent);
                 NoLink(_links, parent, _force);
                 var bytes = SeedJson.Bytes(envelope, true);
-                using (var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                var temporary = Path.Combine(parent, ".stopped-seed-" + Guid.NewGuid().ToString("N") + ".tmp");
+                try
                 {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(true);
+                    using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush(true);
+                    }
+                    if (sealReason == null && CheckQuiescence(final) != null)
+                        throw new NightlyRefusal("seed-evidence-quiescence-changed");
+                    if (usable && !final.StillCurrent()) throw new NightlyRefusal("seed-evidence-inventory-changed");
+                    File.Move(temporary, output);
                 }
+                finally { File.Delete(temporary); }
                 return output;
             }
 
@@ -521,38 +603,22 @@ namespace Antiphon.Nightly
 
             private sealed record JournalChunk(TestPhaseJournalRecord Record, object Metadata, object Terminal, bool Current);
 
-            private HistoryWalkFile[] WalkEvidence()
-            {
-                var walk = _links.Walk(_timing == null ? new[] { _root } : new[] { _root, _timing }, _force, _barrier);
-                if (walk.Refusal != null) throw new NightlyRefusal(walk.Refusal);
-                return walk.Files;
-            }
+            private RestartEvidenceInventory Inventory() => new RestartEvidenceInventory(_root, _timing, _links, _force, _barrier);
 
-            private void CheckInventory(HistoryWalkFile[] initial, HistoryWalkFile[] final, List<OrderedDictionary> chunks)
+            private string CheckQuiescence(RestartEvidenceInventory inventory)
             {
-                var previous = initial.Select(file => file.FullName).ToHashSet(StringComparer.Ordinal);
-                var current = final.Select(file => file.FullName).ToHashSet(StringComparer.Ordinal);
-                var changed = final.Where(file => !previous.Contains(file.FullName))
-                    .Concat(initial.Where(file => !current.Contains(file.FullName))).ToArray();
-                if (changed.Any(file => IsPlanFile(file.Name) || file.Name == "groups-planned.json" || file.Name == "summary.json"
-                    || OwnerFile.IsMatch(file.Name) || IsExecutionProof(file)))
+                var reason = StoppedRunSeal.Probe(_root, SourceRunId, SourceSha, inventory);
+                if (reason != null) return reason;
+                var names = inventory.Files.Select(file => file.Name).ToHashSet(StringComparer.Ordinal);
+                foreach (var row in _journalRows.Values.SelectMany(rows => rows).Where(row => row.Terminal != null
+                    && Text(row.Terminal, "runId") == SourceRunId))
                 {
-                    foreach (var chunk in chunks) chunk["restartEvidence"] = RestartUnverified;
-                    return;
+                    var owner = TestPhaseRecords.OwnerObservationName(row.Record.FreshSuite, row.Record.FreshChunk,
+                        SourceRunId, Text(row.Terminal, "attempt"));
+                    if (!names.Contains(owner)) return "run-process-unproven";
                 }
-                var leaves = changed.Select(file => file.Name).ToHashSet(StringComparer.Ordinal);
-                foreach (var chunk in chunks)
-                {
-                    var stem = chunk["suite"] + "-" + chunk["chunk"];
-                    if (leaves.Contains(stem + ".trx") || leaves.Contains(stem + ".timing.json"))
-                        chunk["restartEvidence"] = RestartUnverified;
-                }
+                return null;
             }
-
-            private static bool IsExecutionProof(HistoryWalkFile file) =>
-                file.Name is "rc-chunk-receipts.json" or "groups-executed.json" or "groups-executed.state.json"
-                || file.FullName.Split(Path.DirectorySeparatorChar).Contains("groups-executed.journal", StringComparer.Ordinal)
-                    && (file.Name is "current.json" or "metadata.json" || IsJournalRecord(file));
 
             private static bool IsJournalRecord(HistoryWalkFile file) =>
                 file.Extension == ".json" && file.Name.Length == 13 && file.Name.Take(8).All(char.IsAsciiDigit);
@@ -1049,6 +1115,9 @@ namespace Antiphon.Nightly
                 try
                 {
                     digest = Sha(full);
+                    var inventoried = _initialInventory.InputDigest(full);
+                    if (inventoried == null) _decisionInputUninventoried = true;
+                    else if (inventoried != digest) _decisionInputsChanged = true;
                     var bytes = File.ReadAllBytes(full);
                     if (!string.Equals(TestPhaseRecords.Sha256Hex(bytes), digest, StringComparison.Ordinal)) throw new NightlyRefusal("seed-source-changed");
                     using (var reader = new StreamReader(new MemoryStream(bytes))) text = reader.ReadToEnd();

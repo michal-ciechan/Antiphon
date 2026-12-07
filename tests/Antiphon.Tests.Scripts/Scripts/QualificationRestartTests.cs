@@ -111,6 +111,12 @@ public sealed class QualificationRestartTests
             PlanResult result;
             try { result = world.Plan(run, world.B, world.D, impact); }
             finally { StoppedSeedFiles.ReadBarrier = null; }
+            if (variant == "changed-proof")
+            {
+                AssertInventoryRefusal(result);
+                World.AgeEvidence(run, timing);
+                result = world.Plan(run, world.B, world.D, impact);
+            }
             if (variant is "matching" or "matching-timing") AssertReaderSkipped(result, world.B, world.D);
             else negative.Add((variant, result));
         }
@@ -207,6 +213,13 @@ public sealed class QualificationRestartTests
             try
             {
                 var result = world.Plan(run, world.B, world.D, impact, carry);
+                if (variant == "changed-trx")
+                {
+                    AssertInventoryRefusal(result);
+                    StoppedSeedFiles.ReadBarrier = null;
+                    World.AgeEvidence(run, timing);
+                    result = world.Plan(run, world.B, world.D, impact, carry);
+                }
                 if (variant == "nonzero-offset") AssertReaderSkipped(result, world.B, world.D);
                 else negative.Add((variant, result));
                 if (variant == "legacy-finish-only-failure")
@@ -396,8 +409,10 @@ public sealed class QualificationRestartTests
         finally { StoppedSeedFiles.ReadBarrier = null; }
 
         File.Exists(failure).ShouldBeTrue();
-        AssertReaderScheduled(result);
-        AssertReaderScheduled(world.Plan(result.SeedPath, world.A, world.B, impact, fromSeed: true));
+        AssertInventoryRefusal(result);
+        var retry = world.Plan(run, world.A, world.B, impact);
+        AssertReaderScheduled(retry);
+        AssertReaderScheduled(world.Plan(retry.SeedPath, world.A, world.B, impact, fromSeed: true));
     }
 
     [Test]
@@ -420,10 +435,7 @@ public sealed class QualificationRestartTests
         finally { StoppedSeedFiles.ReadBarrier = null; }
 
         File.Exists(failure).ShouldBeTrue("the closed TRX was published after the final directory visit");
-        result.Code.ShouldBe(1, "the changed inventory must refuse export before any seed or selection is published");
-        result.Err.ShouldContain("seed-evidence-inventory-changed");
-        File.Exists(result.SeedPath).ShouldBeFalse();
-        File.Exists(Path.Combine(result.Directory, QualificationRestart.SelectionFile)).ShouldBeFalse();
+        AssertInventoryRefusal(result);
 
         var retry = world.Plan(run, world.A, world.B, impact);
         AssertReaderScheduled(retry);
@@ -443,6 +455,18 @@ public sealed class QualificationRestartTests
         World.ReaderTrx(Path.Combine(run, VerdictPath), FirstAttempt.AddMinutes(5), "Failed");
 
         AssertReaderReruns(world.Plan(direct.SeedPath, world.A, world.B, impact, fromSeed: true), "unrun", ReaderUnrun);
+
+        var other = world.StoppedRun("selective-replay", world.A, ("g-one", ReaderClass, "Passed"),
+            ("g-two", "Fixture.OtherTests", "Passed"));
+        var seeded = world.Plan(other, world.A, world.B, impact);
+        seeded.Code.ShouldBe(0, seeded.Err);
+        seeded.Restart("skip").Select(Id).ShouldBe(["g-one", "g-two"]);
+        World.ReaderTrx(Path.Combine(other, VerdictPath), FirstAttempt.AddMinutes(5), "Failed");
+        var replay = world.Plan(seeded.SeedPath, world.A, world.B, impact, fromSeed: true);
+        replay.Code.ShouldBe(0, replay.Err);
+        replay.Restart("run").Select(row => (Id(row), Field(row, "why"))).ShouldBe([("g-one", "unrun")]);
+        replay.Restart("skip").Select(Id).ShouldBe(["g-two"]);
+        replay.AssertCounts("COUNTS failed=0 unrun=1 impacted-passed=0 skipped-passed=1 carried=0");
     }
 
     [Test]
@@ -454,7 +478,7 @@ public sealed class QualificationRestartTests
     {
         using var world = new World(useFakeGit: true);
         var (run, timing) = world.PassingReaderRun(reason);
-        var (taskRoot, stateRoot) = World.PrepareSeal(run, timing,
+        var (_, stateRoot) = World.PrepareSeal(run, timing,
             terminal: reason != "run-state-not-terminal", liveChild: reason == "run-process-live");
         using var held = reason == "run-lock-held"
             ? new FileStream(Path.Combine(stateRoot, "run.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)
@@ -642,6 +666,15 @@ public sealed class QualificationRestartTests
         result.Carry()["chunks"]!.AsArray().ShouldBeEmpty();
     }
 
+    private static void AssertInventoryRefusal(PlanResult result)
+    {
+        result.Code.ShouldBe(1, "the changed inventory must refuse export before any seed or selection is published");
+        result.Err.ShouldContain("seed-evidence-inventory-changed");
+        File.Exists(result.SeedPath).ShouldBeFalse();
+        File.Exists(Path.Combine(result.Directory, QualificationRestart.SelectionFile)).ShouldBeFalse();
+        Directory.EnumerateFileSystemEntries(result.Directory).ShouldBeEmpty();
+    }
+
     private static void AssertReaderSkipped(PlanResult result, string passedSha, string carrySha)
     {
         result.Code.ShouldBe(0, result.Err);
@@ -752,14 +785,15 @@ public sealed class QualificationRestartTests
             return (run, timing);
         }
 
-        public static (string TaskRoot, string StateRoot) PrepareSeal(string run, string timing, bool terminal = true, bool liveChild = false)
+        public static (string TaskRoot, string StateRoot) PrepareSeal(string run, string? timing, bool terminal = true, bool liveChild = false)
         {
             var runId = Path.GetFileName(run);
             var taskRoot = Directory.CreateDirectory(run + "-task").FullName;
             var stateRoot = Directory.CreateDirectory(run + "-state").FullName;
+            var owner = JsonNode.Parse(File.ReadAllText(Path.Combine(run, "owner.json")))!;
             var state = new JsonObject
             {
-                ["runId"] = runId, ["logDir"] = run, ["phase"] = terminal ? "final" : "tests",
+                ["runId"] = runId, ["logDir"] = run, ["sha"] = Field(owner, "sha"), ["phase"] = terminal ? "final" : "tests",
                 ["completedAt"] = terminal ? Stamp(FirstAttempt.AddMinutes(10)) : null,
             }.ToJsonString();
             File.WriteAllText(Path.Combine(taskRoot, "own-last-run.json"), state);
@@ -770,7 +804,7 @@ public sealed class QualificationRestartTests
             if (liveChild)
             {
                 driver["pid"] = processes.CurrentPid;
-                driver["processStartedAt"] = Stamp(processes.StartTimeUtc(processes.CurrentPid)!.Value);
+                driver["processStartedAt"] = processes.StartTimeUtc(processes.CurrentPid)!.Value.ToString("O", CultureInfo.InvariantCulture);
             }
             File.WriteAllText(Path.Combine(taskRoot, "supervisor-identity.json"), supervisor.ToJsonString());
             File.WriteAllText(Path.Combine(taskRoot, "launch-child.json"), driver.ToJsonString());
@@ -780,10 +814,16 @@ public sealed class QualificationRestartTests
                 ["runId"] = runId, ["taskRoot"] = taskRoot, ["stateRoot"] = stateRoot,
                 ["hostId"] = processes.HostId(), ["bootId"] = processes.BootId(),
             }.ToJsonString());
-            foreach (var dir in new[] { run, timing })
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-2));
+            AgeEvidence(run, timing);
             return (taskRoot, stateRoot);
+        }
+
+        public static void AgeEvidence(string run, string? timing)
+        {
+            var enumeration = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var dir in timing == null ? new[] { run } : new[] { run, timing })
+                foreach (var file in Directory.EnumerateFiles(dir, "*", enumeration))
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-2));
         }
 
         public static string BindTimingRoot(string run, string sha)
@@ -810,7 +850,8 @@ public sealed class QualificationRestartTests
             try
             {
                 // Terminal status and TRX bytes are independent evidence.
-                var verdict = PsValue.Record(("ExitCode", 0), ("coverageComplete", true), ("testsPassed", true));
+                var verdict = PsValue.Record(("ExitCode", 0), ("coverageComplete", true), ("testsPassed", true),
+                    ("jobEmpty", true), ("childrenExited", true), ("outputDrained", true), ("rootExitedAtUtc", Stamp(FirstAttempt)));
                 if (result != null)
                 {
                     PsValue.SetNote(verdict, "result", result);
@@ -927,6 +968,12 @@ public sealed class QualificationRestartTests
 
         public PlanResult Plan(string source, string oldSha, string newSha, string impacted, string? carry = null, bool fromSeed = false)
         {
+            if (!fromSeed && File.Exists(Path.Combine(source, "owner.json"))
+                && !File.Exists(Path.Combine(source, "restart-supervision.json")))
+            {
+                var timing = Path.Combine(Path.GetDirectoryName(source)!, "timing-" + Path.GetFileName(source));
+                PrepareSeal(source, Directory.Exists(timing) ? timing : null);
+            }
             var directory = Path.Combine(Root, "out-" + Guid.NewGuid().ToString("N"));
             List<string> args = [fromSeed ? "--seed" : "--stopped-run-directory", source, "--old-sha", oldSha, "--new-sha", newSha,
                 "--repo", Repo, "--impacted", impacted, "--output-directory", directory];

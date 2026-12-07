@@ -120,7 +120,7 @@ namespace Antiphon.Nightly
                 .Where(t => !PsValue.IsTrue(PsValue.Prop(t, "historyOnly")))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
             var impacted = new HashSet<string>(impact.Entries.Select(e => RcImpactSelection.SimpleName(e.Class)), StringComparer.Ordinal);
-            var currentCredit = PsValue.Str(PsValue.Prop(seed, "restartCreditVersion")) == StoppedSeedFiles.RestartCreditVersion;
+            var verified = StoppedSeedFiles.ValidateRestartCredit(seed);
             bool Hit(Row row) => impact.Whole || row.Classes.Length == 0 || row.Classes.Any(c => impacted.Contains(RcImpactSelection.SimpleName(c)));
             var rows = new List<Row>();
             foreach (var chunk in PsValue.AsArray(PsValue.Prop(seed, "chunks")))
@@ -130,7 +130,8 @@ namespace Antiphon.Nightly
                     Suite = PsValue.Str(PsValue.Prop(chunk, "suite")), Chunk = PsValue.Str(PsValue.Prop(chunk, "chunk")),
                     Classes = PsValue.AsArray(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).Where(c => c.Length > 0).ToArray(),
                 };
-                var evidence = currentCredit ? PsValue.Str(PsValue.Prop(chunk, "restartEvidence")) : "";
+                var evidence = verified.Contains(row.Suite + "-" + row.Chunk)
+                    ? PsValue.Str(PsValue.Prop(chunk, "restartEvidence")) : "";
                 if (failed.Contains(row.Suite + "/" + row.Chunk)) row.Why = "failed";
                 else if (evidence == StoppedSeedFiles.RestartPassed)
                 {

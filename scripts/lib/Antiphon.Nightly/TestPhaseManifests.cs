@@ -477,7 +477,7 @@ namespace Antiphon.Nightly
                 var doc = TestPhaseRecords.OwnerDocument(verdict, suite, chunk, runId, attempt);
                 if (doc == null) return;
                 var dir = TimingDirectory(logRoot, Of(scope).QualificationTimingRoot);
-                var path = Join(dir, "owner-" + suite + "-" + chunk + "-" + PsValue.Str(doc["runId"]) + "-" + PsValue.Str(doc["attempt"]) + ".json");
+                var path = Join(dir, TestPhaseRecords.OwnerObservationName(suite, chunk, runId, attempt));
                 if (Regular(path)) return;
                 TestPhaseFiles.WriteTextAtomic(path, TestPhaseJson.Text(doc, 0));
             }

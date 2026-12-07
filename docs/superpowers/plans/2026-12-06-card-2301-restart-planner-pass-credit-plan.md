@@ -83,18 +83,33 @@ Use the portable scripts Integration lane. Both placement GETs succeeded and the
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2301-restart/` | scripts-restart-planner | `/*/Antiphon.Tests.Scripts/QualificationRestartTests/*` | V-1 through V-8, R-1 through R-10 | 16 passed, 0 failed/skipped | 16 | 8 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2301-r2-integration/` | restart-history | `/*/Antiphon.Tests.Scripts/(RcStoppedRunSeedTests)\|(NightlyCoreGoldenTests)\|(LiveLaneRunnerTests)/*` | Stopped history, golden fixtures, live-lane contract | 68 passed, 0 failed/skipped | 68 | 8 |
-| CP-3 | S1 | `tests/Antiphon.Tests -> bin-c2301-r2-integration/` | terminal-publication | `/*/Antiphon.Tests.Scripts.Nightly/NightlyChunkRunnerTests/(A_native_chunk_launches_its_host_under_owned_custody_and_records_a_complete_row)\|(An_unjoined_owned_child_ends_the_chunk_after_its_observation)\|(Group4CompletedHang)` | Runner journal terminal verdict publication | 3 passed, 0 failed/skipped | 3 | 1 |
+| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2301-r3-final/` | scripts-restart-planner | `/*/Antiphon.Tests.Scripts/QualificationRestartTests/*` | V-1 through V-12, R-1 through R-14 | 23 passed, 0 failed/skipped | 23 | 8 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2301-r3-integration/` | restart-history | `/*/Antiphon.Tests.Scripts/(RcStoppedRunSeedTests*)\|(NightlyCoreGoldenTests*)\|(LiveLaneRunnerTests*)/*` | Stopped history, golden fixtures, live-lane contract | 68 passed, 0 failed/skipped | 68 | 8 |
+| CP-3 | S1 | CP-2 | terminal-publication | `/*/Antiphon.Tests.Scripts.Nightly/NightlyChunkRunnerTests/(A_native_chunk_launches_its_host_under_owned_custody_and_records_a_complete_row*)\|(An_unjoined_owned_child_ends_the_chunk_after_its_observation*)\|(Group4CompletedHang*)` | Runner journal terminal verdict publication | 3 passed, 0 failed/skipped | 3 | 1 |
 
-The Round 2 checkpoint rows supersede the original 12-case manifest. CP-2 builds once and CP-3 reuses its source-verified output. The red row runs only the four `C2301_Round2_*` witnesses against the committed test-only slice.
+The Round 3 rows supersede the Round 2 checkpoint manifest. CP-2 builds once and CP-3 reuses its source-verified output. The red row runs only `C2301_Round3_*` against the committed pre-fix implementation with the directory-visit observation seam. Total estimated ordinary time is 17 minutes with a separate slot wait. The selections are bounded to four named classes and three exact custody cases, including the `nightly-live-lane` impact row. There is no whole-assembly run.
+
+### Round 3 verification
+
+| ID | Oracle |
+|---|---|
+| V-9 / R-11 | `C2301_Round3_Publication_after_final_directory_visit_refuses_the_export` publishes a closed failed TRX after the last enumeration of its directory. The planner refuses without a seed or selection. A fresh direct plan and replay schedule the chunk. |
+| V-10 / R-12 | `C2301_Round3_Publication_after_seed_creation_vetoes_replay` first proves the fresh skip. It adds a failed TRX after seed creation and requires replay to rerun the affected chunk. An unaffected second pass retains its own skip. |
+| V-11 / R-13 | `C2301_Round3_Unproven_quiescence_withholds_all_fresh_credit` independently leaves a real run lock held, records the current test host as the live launch driver, makes the projection recent, or leaves both terminal-state records in the tests phase. Direct planning and replay owe the chunk, with the reason recorded in the seed. |
+| V-12 / R-14 | `C2301_Round3_Quiescent_inventory_seals_and_replays_the_pass` requires a sealed generation with an inventory digest, the exact pass pin, and matching direct and replay COUNTS. V-2 covers raw IDs and V-5 covers the diagnostic identity path. V-4 retains inherited carry. |
+
+For this round, a fresh terminal PASS earns credit only when the originating host and boot match, the supervisor has joined the launch driver, the same run and pin have terminal state, the run lock is absent, the supervisor and recorded children are gone, and native owner evidence accounts for each journaled terminal chunk. The exporter's clock, read after inventory, must be at least 30 seconds past the newest evidence write. A supervised inventory mismatch refuses publication. An ordering-only export with older evidence retains its history and withholds fresh credit. Replay rechecks the source inventory and drops credit for changed chunks, or all chunks when a shared proof changes or the inventory is unavailable.
+
+For Mutation, PC-30 now requires an inventory refusal before retrying the changed proof. The remaining PC-1 through PC-31 variants retain their recorded intake or carry targets. Round 3 ordinary witnesses and receipts do not discharge any PC.
+
+### Round 2 verification
 
 | ID | Round 2 oracle |
 |---|---|
 | V-5 / R-7 | `C2301_Round2_Completed_but_hung_vetoes_both_case_identity_paths` requires an unrun row and empty skip/carry for the raw-ID and diagnostic cases, with independent journal, timing and sealed-receipt veto arms. |
 | V-6 / R-8 | `C2301_Round2_Journal_tail_prevents_inheriting_an_older_pass` restores the real projection and state files from before the second append. Direct planning and seed replay both mark the executed chunk unrun even with valid older carry. |
 | V-7 / R-9 | `C2301_Round2_A_failed_retry_cannot_be_ordered_before_pass_by_its_clock` schedules the chunk despite the failed retry's earlier UTC timestamp. V-3 proves the distinct case where a higher attempt of the same run can supersede a bound older failure. |
-| V-8 / R-10 | `C2301_Round2_A_new_candidate_during_export_vetoes_seed_and_replay` puts a nested failed TRX on disk after the exporter has enumerated candidates. Both direct planning and standalone replay schedule the chunk. |
+| V-8 / R-10 | `C2301_Round2_A_new_candidate_during_export_vetoes_seed_and_replay` puts a nested failed TRX on disk after the exporter has enumerated candidates. Round 3 requires the first export to refuse before publication, then a fresh direct plan and standalone replay schedule the chunk. |
 
 For Round 2, restart credit comes only from a bound terminal PASS in the runner journal. The timestamp precedence in the original D-2 and R-5 design describes the first-round implementation and historical evidence. The affected integration classes and the runner producer witnesses are bounded by CP-2 and CP-3. All PC-1 through PC-31 bindings remain pending for SourceLanding Mutation, including discovery of controls superseded by the terminal rule.
 

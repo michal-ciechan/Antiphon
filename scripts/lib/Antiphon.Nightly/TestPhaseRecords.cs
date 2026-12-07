@@ -256,6 +256,9 @@ namespace Antiphon.Nightly
         /// <summary>Write-TestPhaseOwnerObservation's file key for the attempt: the attempt, or '0' outside the pattern.</summary>
         public static string OwnerAttemptKey(string attempt) => AttemptPattern.IsMatch(attempt ?? "") ? attempt : "0";
 
+        internal static string OwnerObservationName(string suite, string chunk, string runId, string attempt) =>
+            "owner-" + suite + "-" + chunk + "-" + OwnerRunKey(runId) + "-" + OwnerAttemptKey(attempt) + ".json";
+
         private static OrderedDictionary BuildOwnerDocument(object verdict, string suite, string chunk, string runId, string attempt)
         {
             if (verdict == null) return null;

@@ -369,7 +369,7 @@ namespace Antiphon.Nightly
         /// The seed export's walk from <paramref name="roots"/> (empty names skipped): every entry checked, directories
         /// that are not links walked in turn, every other entry returned. Stops at the first refusal.
         /// </summary>
-        public HistoryWalk Walk(string[] roots, bool forceWindows, Action<string> afterDirectory = null)
+        public HistoryWalk Walk(string[] roots, bool forceWindows, Action<string> afterDirectory = null, Action<string> beforeDirectory = null)
         {
             var files = new List<HistoryWalkFile>();
             var pending = new Queue<string>();
@@ -380,6 +380,7 @@ namespace Antiphon.Nightly
             while (pending.Count > 0)
             {
                 var directory = pending.Dequeue();
+                beforeDirectory?.Invoke(directory);
                 var entries = new List<string>(System.IO.Directory.EnumerateFileSystemEntries(directory));
                 int count = entries.Count;
                 var chains = new List<string>[count];
