@@ -509,7 +509,7 @@ public class ReviewVerifyUnitsTests
         string distribution, int? score)
     {
         using var http = new HttpClient(new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK,
-            $$"""{"answers":{"unit_2":{"score":0,"probabilities":{{distribution}}},"unit_3":{"value":"4","probabilities":{"4":1} } }}""")),
+            $$$$$"""{"answers":{"unit_2":{"score":0,"probabilities":{{{{{distribution}}}}}},"unit_3":{"value":"4","probabilities":{"4":1}}}}""")),
             """{"unit_0":{"score":0,"probabilities":{"2":1}},"unit_1":{"score":3}}"""));
         using var world = WireWorld(options => new JevSystemOneClient(http, options), scoreReading: reading);
 
