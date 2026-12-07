@@ -15,13 +15,17 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
     private const string Project = "App/App.csproj";
     private static readonly string[] BuildArgs = ["build", Project, "--property:OutputPath=bin-clean-source/"];
 
+    // One real head-mode build carries both the source-inventory bypass (ignored, untracked and hard-linked
+    // inputs stay unread) and the default no-clean outcome (the row output and the warm folders stay).
     [Test]
-    public async Task C2274_head_row_does_not_read_ignored_or_untracked_source_files()
+    public async Task C2274_head_row_does_not_read_ignored_or_untracked_source_files_and_keeps_outputs_by_default()
     {
         var (repo, _) = CreateRepository();
         WriteSdkProject(repo, "");
-        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\n");
+        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\nobj/\n");
         var sha = Commit(repo);
+        foreach (var folder in WarmFolders)
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
         var cache = Directory.CreateDirectory(Path.Combine(repo, "bin")).FullName;
         for (var i = 0; i < 2048; i++)
             File.WriteAllText(Path.Combine(cache, $"cache-{i}.txt"), "warm build output");
@@ -57,10 +61,16 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         File.ReadAllText(outside).ShouldBe("external bytes");
         NativeHardLink.Observe(alias).ShouldBe(originalAlias, "the earlier output alias must retain its identity and link count");
         NativeHardLink.Observe(outside).ShouldBe(originalOutside, "the external file must retain its identity and link count");
+        AssertCleanedOnlyWhenRequested(repo, result.Report, cleanOutputs: false);
+        var (exit, output) = await ValidateRow(repo, sha);
+        exit.ShouldBe(0, output);
+        output.ShouldContain("sourceMode=head");
     }
 
+    // One real head-mode build carries the deprecated no-op alias with an ordinary MSBuild construct and the
+    // requested output clean (the row output goes, the warm folders stay).
     [Test]
-    public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct()
+    public async Task C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct_and_cleans_when_requested()
     {
         var (repo, _) = CreateRepository();
         WriteSdkProject(repo, """
@@ -69,9 +79,12 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
             </Target>
             <Target Name="FixtureInner" />
             """);
+        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\nobj/\n");
         var sha = Commit(repo);
+        foreach (var folder in WarmFolders)
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
 
-        var result = await RealRow(repo, sha, null, "--clean-source");
+        var result = await RealRow(repo, sha, null, "--clean-source", "--clean-outputs");
 
         result.Exit.ShouldBe(0, result.Output);
         result.Output.ShouldContain("--clean-source is deprecated");
@@ -79,6 +92,10 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         result.Report.Worktree.ShouldBe(repo);
         result.Report.Rows.Single().Executed.ShouldBe(1);
         ReportValidator.Validate(result.Report, sha).ShouldBeNull(result.Output);
+        AssertCleanedOnlyWhenRequested(repo, result.Report, cleanOutputs: true);
+        var (exit, output) = await ValidateRow(repo, sha);
+        exit.ShouldBe(0, output);
+        output.ShouldContain("sourceMode=head");
     }
 
     [Test]
@@ -141,28 +158,15 @@ public sealed class CheckpointCleanSourceTests : CheckpointTestBase
         driver.Calls.ShouldBeEmpty();
     }
 
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C2274_head_row_cleans_only_when_requested(bool cleanOutputs)
+    private static readonly string[] WarmFolders = ["bin", "obj", "bin-foreign"];
+
+    // The --clean-outputs contract: only the row's own output folder goes, and only when requested.
+    private static void AssertCleanedOnlyWhenRequested(string repo, ReportModel report, bool cleanOutputs)
     {
-        var (repo, _) = CreateRepository();
-        WriteSdkProject(repo, "");
-        File.AppendAllText(Path.Combine(repo, ".gitignore"), "bin/\nobj/\n");
-        var sha = Commit(repo);
-        foreach (var folder in new[] { "bin", "obj", "bin-foreign" })
-            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(repo, "App", folder)).FullName, "kept.txt"), "warm");
-
-        var result = await RealRow(repo, sha, null, cleanOutputs ? ["--clean-outputs"] : []);
-
-        result.Exit.ShouldBe(0, result.Output);
-        result.Report.CleanedOutputs.ShouldBe(cleanOutputs);
+        report.CleanedOutputs.ShouldBe(cleanOutputs);
         Directory.Exists(Path.Combine(repo, "App/bin-clean-source")).ShouldBe(!cleanOutputs);
-        foreach (var folder in new[] { "bin", "obj", "bin-foreign" })
+        foreach (var folder in WarmFolders)
             File.ReadAllText(Path.Combine(repo, "App", folder, "kept.txt")).ShouldBe("warm");
-        var (exit, output) = await ValidateRow(repo, sha);
-        exit.ShouldBe(0, output);
-        output.ShouldContain("sourceMode=head");
     }
 
     [Test]
