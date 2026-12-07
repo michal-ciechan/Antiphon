@@ -925,6 +925,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardTaskFileStore, CardTaskFileStore>();
         builder.Services.AddScoped<CardTaskFileService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
+        builder.Services.AddScoped<ICardCommentStore, CardCommentStore>();
         builder.Services.AddScoped<CardCommentService>();
         // GitHub #182: grill-with-ui questionnaires on cards, the agent UI surface, card proposals and the inbox.
         builder.Services.Configure<CardGrillSettings>(builder.Configuration.GetSection(CardGrillSettings.Section));
