@@ -293,6 +293,16 @@ public sealed class ReviewPolicySettings
     public string CostLayout { get; set; } = "compact";
 
     /// <summary>
+    /// GitHub #201 (the issue's <c>ShowCost:TurnsWarnAt</c>): with <c>ShowCost</c> <c>footer</c>, a reviewer call of this many agent turns
+    /// or more gets its own line under the cost line (its turns, tool calls, file reads and reads of files not in the pack, with a
+    /// link to its transcript); a capped call always does. Null (the default) is 20; 0 calls out capped calls only. Overridable per
+    /// repo (<c>Repos</c>) and in a policy layer or run override (<c>costTurnsWarnAt</c>). Unset, it is left out of the policy tree,
+    /// so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? CostTurnsWarnAt { get; set; }
+
+    /// <summary>
     /// GitHub #157: the credential profile (<c>Review:Credentials:Profiles</c>) this instance's runs use when neither the run
     /// nor its trigger source names one; null is <c>Default</c> (each provider's own key). A repo entry can set its own.
     /// </summary>
@@ -376,6 +386,7 @@ public sealed class ReviewPolicySettings
         policy.ShowCost = entry.ShowCost ?? ShowCost;
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
+        policy.CostTurnsWarnAt = entry.CostTurnsWarnAt ?? CostTurnsWarnAt;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
@@ -494,6 +505,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #114: <c>compact</c> or <c>table</c> for this repo.</summary>
     public string? CostLayout { get; set; }
+
+    /// <summary>GitHub #201: this repo's <see cref="ReviewPolicySettings.CostTurnsWarnAt"/>.</summary>
+    public int? CostTurnsWarnAt { get; set; }
 
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }

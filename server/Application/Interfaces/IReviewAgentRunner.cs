@@ -171,10 +171,17 @@ public sealed record ReviewAgentUsage(
     /// <summary>GitHub #173: the share of <see cref="OutputTokens"/> spent thinking, when the provider reports it; null otherwise.</summary>
     public long? ThinkingTokens { get; init; }
 
-    /// <summary>GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it; null for other transports.</summary>
+    /// <summary>
+    /// GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it. GitHub #201: also a
+    /// one-shot (<c>cli</c>) reviewer's agent turns and tool calls, counted on its event stream. Null when not counted (a delegated or
+    /// chain-routed reviewer, a model-call cache hit).
+    /// </summary>
     public int? Turns { get; init; }
 
     public int? ToolCalls { get; init; }
+
+    /// <summary>GitHub #201: <see cref="ToolCalls"/> by tool name (<c>Read</c> 22, <c>Grep</c> 14); null when not counted.</summary>
+    public IReadOnlyDictionary<string, int>? Tools { get; init; }
 }
 
 /// <summary>

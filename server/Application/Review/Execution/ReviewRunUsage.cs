@@ -30,11 +30,24 @@ internal sealed record ReviewCostDisplay(string Mode, string CurrencySymbol, str
     public bool ShowsSlots => Mode is Summary or Footer;
     public bool ShowsFooter => Mode == Footer;
 
+    /// <summary>
+    /// GitHub #201: <c>Review:Policy:CostTurnsWarnAt</c>: a reviewer call of this many turns or more is called out under the footer
+    /// (and in the <c>reviewers.callouts</c> slot); 0 calls out capped calls only.
+    /// </summary>
+    public int TurnsWarnAt { get; init; } = ReviewReviewerActivity.DefaultTurnsWarnAt;
+
     /// <summary>The display for <paramref name="policy"/>, already resolved for the repo. An unknown value is <c>off</c>.</summary>
     public static ReviewCostDisplay For(ReviewPolicySettings policy) => new(
         ParseMode(policy.ShowCost) ?? Off,
         CurrencySymbolProblem(policy.CostCurrencySymbol) is null ? policy.CostCurrencySymbol! : DefaultCurrencySymbol,
-        ParseLayout(policy.CostLayout) ?? Compact);
+        ParseLayout(policy.CostLayout) ?? Compact)
+    {
+        TurnsWarnAt = TurnsWarnAtOf(policy),
+    };
+
+    /// <summary>GitHub #201: the policy's <c>CostTurnsWarnAt</c>, else the default (20); a negative value (refused at startup) is the default.</summary>
+    public static int TurnsWarnAtOf(ReviewPolicySettings policy) =>
+        policy.CostTurnsWarnAt is >= 0 and var warnAt ? warnAt : ReviewReviewerActivity.DefaultTurnsWarnAt;
 
     public static string? ParseMode(string? value) => value?.Trim().ToLowerInvariant() switch
     {
@@ -144,6 +157,15 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public ReviewRunTiming Timing { get; init; } = ReviewRunTiming.None;
 
+    /// <summary>
+    /// GitHub #201: the reviewer calls that counted their agent turns and tool calls, with their reads from the context ledger; empty
+    /// when none did, so the footer is unchanged.
+    /// </summary>
+    public ReviewReviewerActivity Activity { get; init; } = ReviewReviewerActivity.None;
+
+    /// <summary>GitHub #201: the run's public page (<c>Review:PublicBaseUrl</c>), for the transcript links of the called-out calls; null without it.</summary>
+    public string? RunUrl { get; init; }
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -172,6 +194,7 @@ internal sealed record ReviewRunUsage(
             Capped = run.Nodes.Where(n => n.Outcome == ReviewNodeExecution.CappedOutcome).OrderBy(n => n.Sequence)
                 .Select(n => (n.ItemKey ?? n.NodeId, ReviewService.CapOf(n))).ToList(),
             Timing = ReviewRunTiming.From(run, workflow, now),
+            Activity = ReviewReviewerActivity.From(run),
         };
     }
 
@@ -301,33 +324,49 @@ internal sealed record ReviewRunUsage(
         return extra;
     }
 
-    /// <summary>The usage of the walk's run at the walk's clock.</summary>
-    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now(), walk.Workflow);
+    /// <summary>The usage of the walk's run at the walk's clock, with the run's public page when one is configured.</summary>
+    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now(), walk.Workflow) with
+    {
+        RunUrl = walk.Services?.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl is { } baseUrl
+            ? ReviewRunUrl.Create(baseUrl, walk.Run.Id)
+            : null,
+    };
 
     /// <summary>True for the slots that show cost or usage; they render only when ShowCost is summary or footer.</summary>
     public static bool IsUsageSlot(string name) =>
         name.StartsWith("cost.", StringComparison.Ordinal) || name.StartsWith("tokens.", StringComparison.Ordinal)
+        || name.StartsWith("reviewers.", StringComparison.Ordinal)
         || name is "calls" or "models" or "decisions.escalations";
 
     /// <summary>
-    /// The one-line footer (ShowCost footer) for the walk's run, or null when the effective policy does not ask for it.
-    /// <paramref name="point"/> names where the figures stop: <c>publish</c> or <c>approval</c>.
+    /// The footer (ShowCost footer) for the walk's run, or null when the effective policy does not ask for it: one line, then (GitHub
+    /// #201) one list item per reviewer call to look at (<see cref="Callouts"/>), each on its own line joined by
+    /// <paramref name="newline"/>. <paramref name="point"/> names where the figures stop: <c>publish</c> or <c>approval</c>.
     /// </summary>
-    public static string? FooterFor(ReviewWalk walk, ReviewPolicySettings policy, string point)
+    public static string? FooterFor(ReviewWalk walk, ReviewPolicySettings policy, string point, string newline = "\n")
     {
         var display = ReviewCostDisplay.For(policy);
         if (!display.ShowsFooter)
             return null;
-        var url = walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl is { } baseUrl
-            ? ReviewRunUrl.Create(baseUrl, walk.Run.Id)
-            : null;
-        return From(walk).Footer(display, point, walk.Run.Round, url);
+        var usage = From(walk);
+        var line = usage.Footer(display, point, walk.Run.Round, usage.RunUrl);
+        var callouts = usage.Callouts(display);
+        return callouts.Count == 0 ? line : line + newline + string.Join(newline, callouts.Select(c => "- " + c));
     }
+
+    /// <summary>
+    /// GitHub #201: one line per reviewer call to look at: capped (GitHub #164), or at or over <see cref="ReviewCostDisplay.TurnsWarnAt"/>
+    /// turns, with its tool calls, its file reads and those of files not in the pack (when the context ledger knows them), and a
+    /// link to its transcript. Empty when none is.
+    /// </summary>
+    public IReadOnlyList<string> Callouts(ReviewCostDisplay display) => Activity.Callouts(display.TurnsWarnAt, RunUrl);
 
     /// <summary>
     /// <c>Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers,
     /// answered by c · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](link)</c>
-    /// (the time part is <see cref="TimeText"/>, GitHub #194). The escalation part (GitHub #132) is left out when no answer escalated;
+    /// (the time part is <see cref="TimeText"/>, GitHub #194). GitHub #201: once any reviewer call counted its turns, a
+    /// <c>reviewers: 3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)</c> part comes before the round
+    /// (the GitHub #143 models follow it after <c>; </c>). The escalation part (GitHub #132) is left out when no answer escalated;
     /// it reads <c>2 escalated decision answers (+$0.01), answered by c</c> when the executions stored their calls (GitHub #128).
     /// </summary>
     public string Footer(ReviewCostDisplay display, string point, int round, string? runUrl)
@@ -354,11 +393,12 @@ internal sealed record ReviewRunUsage(
                 text.Append(" (+").Append(Money(extra, display)).Append(')');
             text.Append(", answered by ").Append(ModelList(EscalationModels()));
         }
+        // GitHub #201: the reviewer calls' agent turns and tool calls (total, the largest call, by tool), once any call counted them.
         // GitHub #143: which model each reviewer group used and why, once any group's model was chosen or fell back.
-        if (Reviewers.Any(r => r.Model.IsNotable))
-        {
-            text.Append(" · reviewers: ").Append(string.Join(", ", Reviewers.Select(ReviewerText)));
-        }
+        var activity = Activity.Text();
+        var notable = Reviewers.Any(r => r.Model.IsNotable) ? string.Join(", ", Reviewers.Select(ReviewerText)) : null;
+        if (activity is not null || notable is not null)
+            text.Append(" · reviewers: ").Append(string.Join("; ", new[] { activity, notable }.OfType<string>()));
         text.Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
             .Append(" · ").Append(TimeText());
         if (runUrl is not null)
@@ -391,8 +431,22 @@ internal sealed record ReviewRunUsage(
         "duration.waited.ci" => Duration(Timing.WaitedOn(ReviewRunTiming.Ci)),
         "duration.waited.base" => Duration(Timing.WaitedOn(ReviewRunTiming.Base)),
         "decisions.escalations" => EscalationSection(display),
+        // GitHub #201: the reviewer calls' turns and tool calls, and the calls to look at.
+        "reviewers.calls" => Count(Activity.Calls.Count),
+        "reviewers.turns" => Count(Activity.Turns),
+        "reviewers.toolCalls" => Count(Activity.ToolCalls),
+        "reviewers.activity" => Activity.Text() ?? "none",
+        "reviewers.callouts" => CalloutSection(display),
         _ => null,
     };
+
+    /// <summary>GitHub #201: the <c>reviewers.callouts</c> section: one entry per reviewer call to look at, or <b>None</b>.</summary>
+    private string CalloutSection(ReviewCostDisplay display)
+    {
+        const string title = "**Reviewer calls to look at, up to publish**";
+        var callouts = Callouts(display);
+        return callouts.Count == 0 ? title + " · None" : title + string.Concat(callouts.Select(c => "\n- " + c));
+    }
 
     /// <summary>
     /// GitHub #194: the footer's labelled time, work first: <c>work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since

@@ -342,6 +342,20 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(cap).toContain('101 turns · 2.10M in · $1.20 · 8.8 min')
     expect(screen.queryByTestId('cap-done')).toBeNull()
   })
+
+  it("shows a reviewer call's turns and tool calls by tool (GitHub #201), and nothing when it counted none", () => {
+    renderFor(
+      reviewerDef,
+      execution({
+        id: 'counted', nodeId: 'reviewer', kind: 'Agent', itemKey: 'correctness', inputTokens: 90_000, outputTokens: 2_000,
+        activity: { turns: 27, toolCalls: 38, tools: { Grep: 14, Read: 22, Glob: 2 } },
+      }),
+      execution({ id: 'seat', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', inputTokens: 900, outputTokens: 20 }),
+    )
+
+    expect(screen.getByTestId('activity-counted').textContent).toBe('27 turns · 38 tool calls (Read 22, Grep 14, Glob 2)')
+    expect(screen.queryByTestId('activity-seat')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {

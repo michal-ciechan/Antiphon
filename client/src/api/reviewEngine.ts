@@ -331,6 +331,11 @@ export interface NodeExecutionDto {
    * with its decision, reason, tokens and the rule or model that chose it). Absent or null for other executions.
    */
   contextPlan?: ContextPlanDto | null
+  /**
+   * GitHub #201: a reviewer call's agent turns, tool calls and calls per tool (one-shot cli and api reviewers). Absent or null for
+   * other executions and reviewers whose transport does not count them.
+   */
+  activity?: ReviewerActivityDto | null
 }
 
 /** GitHub #172: what the shared reviewer pack holds of one file besides the diff. */
@@ -640,6 +645,47 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   workflowHash?: string | null
   /** GitHub #178: SHA-256 of the effective policy stamped on the run */
   policyHash?: string | null
+  /**
+   * GitHub #201: the reviewer calls' agent turns and tool calls (the ShowCost footer's numbers): totals, calls per tool and each
+   * call with its reads, cap and whether it is called out. Absent or null when no reviewer call counted them.
+   */
+  reviewerActivity?: ReviewReviewerActivityDto | null
+}
+
+/** GitHub #201: a run's reviewer calls; `turnsWarnAt` is the effective Review:Policy:CostTurnsWarnAt. */
+export interface ReviewReviewerActivityDto {
+  calls: number
+  turns: number
+  toolCalls: number
+  /** calls per tool, most used first */
+  tools: Record<string, number>
+  turnsWarnAt: number
+  reviewers: ReviewReviewerCallDto[]
+}
+
+/** GitHub #201: one reviewer call. fileReads / readsOutsidePack are null when the context ledger knows nothing. */
+export interface ReviewReviewerCallDto {
+  executionId: string
+  group: string
+  iteration: number
+  turns: number
+  toolCalls: number
+  tools: Record<string, number>
+  fileReads?: number | null
+  readsOutsidePack?: number | null
+  filesOutsidePack?: number | null
+  cap?: ReviewCallCapDto | null
+  /** capped, or at or over turnsWarnAt turns */
+  flagged: boolean
+  /** the call's transcript page (GitHub #199) */
+  transcriptUrl: string
+}
+
+/** GitHub #201: a reviewer call's agent turns, tool calls and calls per tool, summed over its attempts. */
+export interface ReviewerActivityDto {
+  turns: number
+  toolCalls: number
+  tools?: Record<string, number> | null
 }
 
 /** GitHub #174-#177: the run's layer stamp, as far as the run page reads it. */

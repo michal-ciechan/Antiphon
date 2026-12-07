@@ -85,7 +85,7 @@ internal static class ReviewSummaryRenderer
         // legacy body byte for byte; footer adds one line after the default body's own footer, never to an authored template.
         var display = policy is null ? ReviewCostDisplay.Hidden : ReviewCostDisplay.For(policy);
         ReviewRunUsage? usage = null;
-        var costFooter = policy is not null && ReviewRunUsage.FooterFor(walk, policy, "publish") is { } costLine
+        var costFooter = policy is not null && ReviewRunUsage.FooterFor(walk, policy, "publish", newline) is { } costLine
             ? $"{newline}{costLine}{newline}"
             : "";
         var closing = footer + costFooter;

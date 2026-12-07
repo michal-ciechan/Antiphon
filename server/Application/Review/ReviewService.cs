@@ -2905,6 +2905,9 @@ public sealed class ReviewService(
                 .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
                 .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList(),
             Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),
+            // GitHub #201: the reviewer calls' turns and tool calls, called out at the run's effective CostTurnsWarnAt.
+            ReviewerActivity = ReviewReviewerActivityDto.From(Execution.ReviewReviewerActivity.From(run),
+                Execution.ReviewCostDisplay.TurnsWarnAtOf(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), run.Id),
         };
     }
 
@@ -2933,7 +2936,23 @@ public sealed class ReviewService(
             CredentialFingerprint = n.CredentialFingerprint,
             Cap = CapOf(n),
             ContextPlan = ReviewTraceMapper.ContextPlan(n),
+            Activity = ActivityOf(n),
         };
+    }
+
+    /// <summary>GitHub #201: a reviewer's turns and tool calls, from its stored output; null for any other execution.</summary>
+    public static Execution.ReviewerActivity? ActivityOf(ReviewNodeExecution n)
+    {
+        if (n.ItemKey is null || n.OutputJson is not { } json || !json.Contains("\"activity\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            return ReviewWalk.Output<ReviewerOutput>(n)?.Activity;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>GitHub #164: a capped reviewer's cap and totals, from its stored output; null for any other execution.</summary>

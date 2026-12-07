@@ -193,6 +193,10 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                 node.Iteration, node.Outcome, node.Provider, node.Model, node.InputTokens, node.OutputTokens,
                 node.CostUsd, durationMs = (node.CompletedAt - node.StartedAt)?.TotalMilliseconds,
                 decisionAnswers = includeDecisionAnswers ? DecisionAnswers(node.OutputJson) : null,
+                // GitHub #201: a reviewer's agent turns, tool calls and calls per tool, and (on collate) each group's file reads and
+                // those of files its pack did not hold (optional, additive; null otherwise).
+                activity = includeDecisionAnswers ? OutputProperty(node.OutputJson, "activity", JsonValueKind.Object) : null,
+                reviewerReads = includeDecisionAnswers ? OutputProperty(node.OutputJson, "reviewerReads", JsonValueKind.Array) : null,
                 // GitHub #136: the model-call cache status and the reason the step kept (optional, additive).
                 cache = node.CacheStatus is null ? null : new
                 {
@@ -232,17 +236,20 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
         return text[..length];
     }
 
-    private static JsonElement? DecisionAnswers(string? output)
+    private static JsonElement? DecisionAnswers(string? output) => OutputProperty(output, "decisionAnswers", JsonValueKind.Array);
+
+    /// <summary>The top-level <paramref name="name"/> of a node's output when it is of <paramref name="kind"/>; null otherwise.</summary>
+    private static JsonElement? OutputProperty(string? output, string name, JsonValueKind kind)
     {
-        if (output is null)
+        if (output is null || !output.Contains($"\"{name}\"", StringComparison.Ordinal))
             return null;
 
         try
         {
             using var doc = JsonDocument.Parse(output);
             return doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("decisionAnswers", out var answers) && answers.ValueKind == JsonValueKind.Array
-                    ? answers.Clone()
+                doc.RootElement.TryGetProperty(name, out var value) && value.ValueKind == kind
+                    ? value.Clone()
                     : null;
         }
         catch (JsonException)

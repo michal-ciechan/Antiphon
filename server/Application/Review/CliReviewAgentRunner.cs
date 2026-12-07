@@ -300,12 +300,25 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                         request.RunId, request.GroupKey, profile.Label, answer.Model, cap.Describe());
                 }
 
+                // GitHub #201: the call's agent turns and tool calls (by tool), as its stream reported them; the CLI's own turn count
+                // (a capped Claude Code result's num_turns) wins when it gave one.
+                int? callTurns, callTools;
+                IReadOnlyDictionary<string, int>? toolNames;
+                lock (run)
+                {
+                    var counted = run.LiveUsage.Turns > 0 || run.LiveUsage.ToolCalls > 0;
+                    callTurns = answer.Turns ?? (counted ? run.LiveUsage.Turns : null);
+                    callTools = counted || answer.Turns is not null ? run.LiveUsage.ToolCalls : null;
+                    toolNames = run.LiveUsage.ToolCalls > 0 ? new Dictionary<string, int>(run.LiveUsage.Tools, StringComparer.Ordinal) : null;
+                }
+
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
                     cost.Source)
                 {
                     CredentialFingerprint = answer.CredentialFingerprint,
                     CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
+                    Turns = callTurns, ToolCalls = callTools, Tools = toolNames,
                 }, null);
                 _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, prompt cache {CacheRead} read, {CacheWrite} written, {Uncached} uncached; ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
                     request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, promptCache?.Read,

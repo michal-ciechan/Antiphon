@@ -96,6 +96,47 @@ export function ConfigHashes({ run }: { run: ReviewRunDetailDto }) {
 }
 
 /**
+ * GitHub #201: the reviewer calls' agent turns and tool calls, with the largest call and each call called out (capped, or at or over
+ * Review:Policy:CostTurnsWarnAt turns) linked to its transcript page. Nothing when no reviewer call counted them.
+ */
+export function ReviewerActivity({ run }: { run: ReviewRunDetailDto }) {
+  const activity = run.reviewerActivity
+  if (!activity) return null
+  const largest = activity.reviewers.reduce<(typeof activity.reviewers)[number] | null>((max, c) => (max === null || c.turns > max.turns ? c : max), null)
+  const tools = Object.entries(activity.tools).map(([name, count]) => `${name} ${count}`).join(', ')
+  const label = [
+    `${activity.calls} reviewer calls, ${activity.turns} turns, ${activity.toolCalls} tool calls${tools ? ` (${tools})` : ''}`,
+    ...(largest ? [`max ${largest.turns} turns: ${largest.group} (iteration ${largest.iteration})`] : []),
+    `called out at ${activity.turnsWarnAt > 0 ? `${activity.turnsWarnAt} turns` : 'a cap only'} (Review:Policy:CostTurnsWarnAt)`,
+  ].join('\n')
+  const flagged = activity.reviewers.filter((c) => c.flagged)
+  return (
+    <Box maw={260} data-testid="review-run-reviewer-activity">
+      <Text size="10px" c="dimmed" tt="uppercase" fw={700} mb={2}>
+        Reviewers
+      </Text>
+      <Tooltip multiline w={360} withArrow label={label} style={{ whiteSpace: 'pre-line' }}>
+        <Text size="xs" ff="monospace">
+          {`${activity.turns} turns · ${activity.toolCalls} tools`}
+        </Text>
+      </Tooltip>
+      {flagged.map((c) => (
+        <Group key={c.executionId} gap={4} wrap="nowrap" data-testid={`review-run-reviewer-flagged-${c.executionId}`}>
+          <TbAlertTriangle size={12} color="var(--mantine-color-orange-5)" />
+          <Anchor component={Link} to={c.transcriptUrl} size="xs" target="_blank" rel="noreferrer"
+            title={c.cap ? `capped: ${c.cap.reason}` : `${c.turns} turns, at or over ${activity.turnsWarnAt}`}>
+            {`${c.group} ${c.turns} turns`}
+            {c.fileReads != null ? `, ${c.fileReads} reads` : ''}
+            {c.readsOutsidePack != null ? ` (${c.readsOutsidePack} not in pack)` : ''}
+            {c.cap ? ', capped' : ''}
+          </Anchor>
+        </Group>
+      ))}
+    </Box>
+  )
+}
+
+/**
  * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
  * "Request review round" (when given) opens the round modal, and "Close run" (when given) the close
  * confirmation; both hide on a Closed or Merged run.
@@ -234,6 +275,7 @@ export function RunHeader({
               </Text>
               <ModelBadges models={run.models} max={5} />
             </Box>
+            <ReviewerActivity run={run} />
             <ConfigHashes run={run} />
             <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
               Refresh

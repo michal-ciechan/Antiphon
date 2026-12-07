@@ -28,7 +28,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
-        CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
+        CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
         RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
@@ -72,7 +72,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.AddRange(ReviewRiskTiers.Problems($"{root}:Repos:{repo}:RiskTiers", entry.RiskTiers));
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
-            CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+            CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout, entry.CostTurnsWarnAt);
             RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
@@ -166,8 +166,12 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>
-    private static void CostDisplay(List<string> problems, string prefix, string? showCost, string? symbol, string? layout)
+    private static void CostDisplay(List<string> problems, string prefix, string? showCost, string? symbol, string? layout,
+        int? turnsWarnAt = null)
     {
+        // GitHub #201: the turn count at which a reviewer call is called out; 0 calls out capped calls only.
+        if (turnsWarnAt is < 0)
+            problems.Add($"{prefix}:CostTurnsWarnAt must not be negative; 0 calls out capped calls only.");
         if (showCost is not null && ReviewCostDisplay.ParseMode(showCost) is null)
             problems.Add($"{prefix}:ShowCost '{showCost}' is not off, summary or footer.");
         if (symbol is not null && ReviewCostDisplay.CurrencySymbolProblem(symbol) is { } bad)

@@ -12,6 +12,8 @@ internal sealed class ReviewCliLiveUsage
 
     private readonly Dictionary<string, Tokens> _messages = new(StringComparer.Ordinal);
     private readonly HashSet<string> _turns = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _toolIds = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, int> _tools = new(StringComparer.Ordinal);
     private readonly StringBuilder _text = new();
     private Tokens _total;
 
@@ -24,6 +26,14 @@ internal sealed class ReviewCliLiveUsage
     /// other than messages and reasoning).
     /// </summary>
     public int Turns { get; private set; }
+
+    /// <summary>
+    /// GitHub #201: the tool calls so far: Claude Code's <c>tool_use</c> blocks (once per block id), Codex's tool items (by item type).
+    /// </summary>
+    public int ToolCalls { get; private set; }
+
+    /// <summary>GitHub #201: <see cref="ToolCalls"/> by tool name (Claude Code) or item type (Codex).</summary>
+    public IReadOnlyDictionary<string, int> Tools => _tools;
 
     /// <summary>GitHub #164: every text block the model wrote so far, in order (Claude Code assistant text, Codex agent messages).</summary>
     public string Text => _text.ToString();
@@ -68,13 +78,17 @@ internal sealed class ReviewCliLiveUsage
                         {
                             if (String(block, "type") == "text" && String(block, "text") is { Length: > 0 } text)
                                 AppendText(text);
+                            // GitHub #201: a tool call; the same block seen again (same id) is not counted twice.
+                            else if (String(block, "type") == "tool_use" && (String(block, "id") is not { } toolId || _toolIds.Add(toolId)))
+                                AddTool(String(block, "name"));
                         }
                     }
 
                     break;
                 case "item.started" when Property(entry, "item") is { ValueKind: JsonValueKind.Object } item
-                                         && String(item, "type") is not (null or "agent_message" or "reasoning"):
+                                         && String(item, "type") is not (null or "agent_message" or "reasoning") and var itemType:
                     Turns++;
+                    AddTool(itemType);
                     break;
                 case "item.completed" when Property(entry, "item") is { ValueKind: JsonValueKind.Object } item
                                            && String(item, "type") == "agent_message" && String(item, "text") is { Length: > 0 } said:
@@ -108,6 +122,13 @@ internal sealed class ReviewCliLiveUsage
         {
             Models = [new ClaudeCliModelUsage(model, _total.Fresh, _total.Output, _total.CacheRead, _total.CacheWrite)],
         };
+    }
+
+    private void AddTool(string? name)
+    {
+        var key = string.IsNullOrWhiteSpace(name) ? "unknown" : name.Trim();
+        _tools[key] = _tools.GetValueOrDefault(key) + 1;
+        ToolCalls++;
     }
 
     private void AppendText(string text)

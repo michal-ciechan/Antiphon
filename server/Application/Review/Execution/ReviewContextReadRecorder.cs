@@ -12,11 +12,12 @@ namespace Antiphon.Server.Application.Review.Execution;
 /// retained transcripts, are stored per run iteration and group (<see cref="ReviewContextRead"/>) with whether its pack held them
 /// and the context plan's decision. The files a pack did not hold are the context plan's candidates on later runs of the repo,
 /// and the eval reads its reads columns from these rows. Without retained transcripts nothing is recorded. Best effort: a failure
-/// is logged and never fails collate.
+/// is logged and never fails collate. GitHub #201: the rows are returned, so collate keeps each group's read counts
+/// (<see cref="Summarise"/>) for the cost footer, the run page and the run API.
 /// </summary>
 public static class ReviewContextReadRecorder
 {
-    public static async Task<int> RecordAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
+    public static async Task<IReadOnlyList<ReviewContextRead>> RecordAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
     {
         try
         {
@@ -26,21 +27,33 @@ public static class ReviewContextReadRecorder
         {
             walk.Services.GetService<ILogger<ReviewWalkLog>>()?.LogWarning(
                 "Review run {RunId}: reviewer reads not recorded ({ErrorType})", walk.Run.Id, ex.GetType().Name);
-            return 0;
+            return [];
         }
     }
 
-    private static async Task<int> RecordCoreAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
+    /// <summary>
+    /// GitHub #201: per group, its file reads (the Read calls its transcripts made) and those of files its pack did not hold, with how
+    /// many such files; null when nothing was recorded, so the collate output is unchanged.
+    /// </summary>
+    public static IReadOnlyList<ReviewGroupReads>? Summarise(IReadOnlyList<ReviewContextRead> rows) =>
+        rows.Count == 0
+            ? null
+            : rows.GroupBy(r => r.GroupKey, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new ReviewGroupReads(g.Key, g.Sum(r => r.Reads), g.Where(r => !r.InPack).Sum(r => r.Reads),
+                    g.Count(r => !r.InPack && r.Reads > 0)))
+                .ToList();
+
+    private static async Task<IReadOnlyList<ReviewContextRead>> RecordCoreAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
     {
         if (walk.Db is null || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts)
-            return 0;
+            return [];
         var iteration = walk.Iteration.Iteration;
         var children = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == iteration && n.ItemKey != null
                 && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
             .GroupBy(n => n.ItemKey!).Select(g => g.MaxBy(n => n.Sequence)!).ToList();
         if (children.Count == 0)
-            return 0;
+            return [];
 
         var transcripts = new List<(string Group, string Text)>();
         foreach (var child in children)
@@ -55,7 +68,7 @@ public static class ReviewContextReadRecorder
         }
 
         if (transcripts.Count == 0)
-            return 0;
+            return [];
 
         var plan = ReviewContextPlanSteps.PlanOf(walk);
         var inDiff = (await walk.Db.ReviewPackLedgerEntries.AsNoTracking()
@@ -80,7 +93,7 @@ public static class ReviewContextReadRecorder
         var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, walk.Now(), transcripts, known, inDiff, plan);
         if (rows.Count > 0)
             await new Infrastructure.Data.ReviewContextReadStore(walk.Db).ReplaceAsync(walk.Run.Id, iteration, rows, ct);
-        return rows.Count;
+        return rows;
     }
 
     /// <summary>
@@ -130,3 +143,9 @@ public static class ReviewContextReadRecorder
 
     private static string Cut(string value, int max) => value.Length <= max ? value : value[..max];
 }
+
+/// <summary>
+/// GitHub #201: one reviewer group's reads in one iteration, from the context ledger (GitHub #172): its file reads (Read calls), those
+/// of files its pack did not hold, and how many such files. Kept on the collate output.
+/// </summary>
+public sealed record ReviewGroupReads(string Group, int Reads, int OutsidePack, int FilesOutsidePack);

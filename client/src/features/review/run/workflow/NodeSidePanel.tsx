@@ -56,6 +56,14 @@ function capTotalsText(cap: NonNullable<NodeExecutionDto['cap']>): string {
   return `${turns}${fmtTokens(cap.inputTokens)} in · ${fmtCostExact(cap.costUsd)} · ${cap.minutes.toFixed(1)} min`
 }
 
+/** GitHub #201: a reviewer call's '27 turns · 38 tool calls (Read 22, Grep 14, Glob 2)', or null when it counted none. */
+export function activityText(activity: NodeExecutionDto['activity']): string | null {
+  if (!activity) return null
+  const tools = Object.entries(activity.tools ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const byTool = tools.length > 0 ? ` (${tools.map(([name, count]) => `${name} ${count}`).join(', ')})` : ''
+  return `${activity.turns} turns · ${activity.toolCalls} tool calls${byTool}`
+}
+
 /** GitHub #136: where an execution's cache details (key manifest, nearest entries, a hit's origin) are read. */
 function cacheDetailsPath(runId: string, executionId: string): string {
   return `/api/review-runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(executionId)}/cache`
@@ -83,6 +91,7 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
   const meta = workflowStatusMeta(e.status, e.kind)
   const costSource = costSourceText(e.costSource)
   const promptCache = promptCacheText(e)
+  const activity = activityText(e.activity)
   return (
     <Table.Tr bg={current ? 'var(--mantine-color-default-hover)' : undefined}>
       <Table.Td>
@@ -151,6 +160,11 @@ function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExe
             data-testid={`prompt-cache-${e.id}`}
           >
             {promptCache}
+          </Text>
+        )}
+        {activity && (
+          <Text size="xs" ff="monospace" c="dimmed" title="The reviewer call's agent turns and tool calls (GitHub #201)" data-testid={`activity-${e.id}`}>
+            {activity}
           </Text>
         )}
       </Table.Td>

@@ -174,7 +174,39 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #178: SHA-256 of the effective policy stamped on the run (GitHub #160); null for a run from before it.</summary>
     public string? PolicyHash { get; init; }
+
+    /// <summary>
+    /// GitHub #201: the reviewer calls' agent turns and tool calls (the ShowCost footer's numbers, whatever ShowCost is): totals,
+    /// calls per tool and each call with its reads, cap and whether it is called out; null when no reviewer call counted them.
+    /// </summary>
+    public ReviewReviewerActivityDto? ReviewerActivity { get; init; }
 }
+
+/// <summary>
+/// GitHub #201: what a run's reviewer calls did. <see cref="TurnsWarnAt"/> is the effective <c>Review:Policy:CostTurnsWarnAt</c>; a
+/// call at or over it, or capped, is <see cref="ReviewReviewerCallDto.Flagged"/>. <see cref="Tools"/> is the calls per tool, most used first.
+/// </summary>
+public sealed record ReviewReviewerActivityDto(int Calls, int Turns, int ToolCalls, IReadOnlyDictionary<string, int> Tools, int TurnsWarnAt,
+    IReadOnlyList<ReviewReviewerCallDto> Reviewers)
+{
+    public static ReviewReviewerActivityDto? From(Execution.ReviewReviewerActivity activity, int turnsWarnAt, Guid runId) =>
+        activity.Calls.Count == 0
+            ? null
+            : new(activity.Calls.Count, activity.Turns, activity.ToolCalls,
+                activity.Tools.ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal), turnsWarnAt,
+                activity.Calls.Select(c => new ReviewReviewerCallDto(c.ExecutionId, c.Group, c.Iteration, c.Turns, c.ToolCalls,
+                    c.Tools.OrderByDescending(t => t.Value).ThenBy(t => t.Key, StringComparer.Ordinal)
+                        .ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal),
+                    c.FileReads, c.ReadsOutsidePack, c.FilesOutsidePack, c.Cap, c.IsFlagged(turnsWarnAt),
+                    ReviewTraceMapper.TranscriptPageUrl(runId, c.ExecutionId))).ToList());
+}
+
+/// <summary>
+/// GitHub #201: one reviewer call: its group, iteration, turns, tool calls (and per tool), its file reads and those of files its pack
+/// did not hold (null when the context ledger knows nothing), its cap (GitHub #164), whether it is called out, and its transcript page.
+/// </summary>
+public sealed record ReviewReviewerCallDto(Guid ExecutionId, string Group, int Iteration, int Turns, int ToolCalls, IReadOnlyDictionary<string, int> Tools,
+    int? FileReads, int? ReadsOutsidePack, int? FilesOutsidePack, Interfaces.ReviewCallCap? Cap, bool Flagged, string TranscriptUrl);
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
 
@@ -249,6 +281,12 @@ public sealed record NodeExecutionDto(
     /// decision, reason, tokens and the rule or model that chose it); null for any other execution.
     /// </summary>
     public ReviewContextPlanOutput? ContextPlan { get; init; }
+
+    /// <summary>
+    /// GitHub #201: a reviewer call's agent turns, tool calls and calls per tool, summed over its attempts; null for any other execution
+    /// and for a reviewer whose transport does not count them.
+    /// </summary>
+    public Execution.ReviewerActivity? Activity { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>

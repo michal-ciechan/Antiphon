@@ -269,6 +269,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 ThinkingTokens = totals.Thinking,
                 Turns = totals.Turns,
                 ToolCalls = totals.ToolCalls,
+                // GitHub #201: the tool calls by tool name.
+                Tools = totals.Tools.Count > 0 ? new Dictionary<string, int>(totals.Tools, StringComparer.Ordinal) : null,
             };
             if (outcome.Cap is { } cap)
             {
@@ -363,6 +365,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
                 var results = response.ToolCalls.Select(tools.Execute).ToList();
                 totals.ToolCalls += results.Count;
+                foreach (var toolCall in response.ToolCalls)
+                    totals.Tools[toolCall.Name] = totals.Tools.GetValueOrDefault(toolCall.Name) + 1;
                 transcript.Append(ResultsLine(results)).Append('\n');
                 turns.Add(new ReviewApiTurn(response.AssistantMessageJson, results));
             }
@@ -583,6 +587,9 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         public int Turns { get; private set; }
         public int ToolCalls { get; set; }
+
+        /// <summary>GitHub #201: <see cref="ToolCalls"/> by tool name.</summary>
+        public SortedDictionary<string, int> Tools { get; } = new(StringComparer.Ordinal);
         public long Input { get; private set; }
         public long Output { get; private set; }
         public long CacheRead { get; private set; }

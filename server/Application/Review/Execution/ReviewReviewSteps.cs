@@ -40,6 +40,31 @@ public sealed record ReviewerOutput(
     /// output held. Null for a reviewer that finished (and in outputs stored before GitHub #164).
     /// </summary>
     public ReviewCallCap? Cap { get; init; }
+
+    /// <summary>
+    /// GitHub #201: the reviewer call's agent turns and tool calls (by tool), summed over its attempts; null when the reviewer's
+    /// transport does not count them (delegated, chain-routed, a cache hit) and in outputs stored before GitHub #201.
+    /// </summary>
+    public ReviewerActivity? Activity { get; init; }
+}
+
+/// <summary>
+/// GitHub #201: what one reviewer call did: its agent turns (model responses), its tool calls and how many of each tool. Kept on the
+/// reviewer's output, so the cost footer, the run page, the run API and the node events read the same numbers.
+/// </summary>
+public sealed record ReviewerActivity(int Turns, int ToolCalls, IReadOnlyDictionary<string, int>? Tools = null)
+{
+    /// <summary><paramref name="total"/> plus one attempt's counts; <paramref name="total"/> unchanged when the attempt counted none.</summary>
+    public static ReviewerActivity? Add(ReviewerActivity? total, ReviewAgentUsage? usage)
+    {
+        if (usage is null || usage.Turns is null && usage.ToolCalls is null)
+            return total;
+        var tools = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (name, count) in (total?.Tools ?? new Dictionary<string, int>()).Concat(usage.Tools ?? new Dictionary<string, int>()))
+            tools[name] = tools.GetValueOrDefault(name) + count;
+        return new ReviewerActivity((total?.Turns ?? 0) + (usage.Turns ?? 0), (total?.ToolCalls ?? 0) + (usage.ToolCalls ?? 0),
+            tools.Count == 0 ? null : tools);
+    }
 }
 
 /// <summary>
@@ -168,6 +193,12 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
 {
     /// <summary>GitHub #115: what the reviewers' outstanding rows did to earlier findings; null when there were none.</summary>
     public IReadOnlyList<string>? Outstanding { get; init; }
+
+    /// <summary>
+    /// GitHub #201: each reviewer group's file reads in this iteration, and those of files its pack did not hold, from the context
+    /// ledger (GitHub #172); null when no transcript was retained (the ledger knows nothing) and in outputs stored before it.
+    /// </summary>
+    public IReadOnlyList<ReviewGroupReads>? ReviewerReads { get; init; }
 }
 
 public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified)
@@ -263,6 +294,8 @@ public static class ReviewReviewSteps
                 ChainFallbackReason = previous?.Model?.ChainFallbackReason,
             };
             var answers = previous?.DecisionAnswers;
+            // GitHub #201: the reviewer's turns and tool calls, summed over its attempts and kept on every output it stores.
+            var activity = previous?.Activity;
             try
             {
                 while (true)
@@ -287,6 +320,7 @@ public static class ReviewReviewSteps
                             answers = trace.Answers;
                     }
                     Usage(child, result.Usage);
+                    activity = ReviewerActivity.Add(activity, result.Usage);
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
@@ -295,7 +329,10 @@ public static class ReviewReviewSteps
                         unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = retrySummary;
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt) { Model = model, DecisionAnswers = answers });
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt)
+                        {
+                            Model = model, DecisionAnswers = answers, Activity = activity,
+                        });
                         break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
@@ -308,6 +345,7 @@ public static class ReviewReviewSteps
                         {
                             Model = model,
                             DecisionAnswers = answers,
+                            Activity = activity,
                         });
                         break;
                     }
@@ -333,6 +371,7 @@ public static class ReviewReviewSteps
                                 Model = model,
                                 DecisionAnswers = answers,
                                 Cap = cap,
+                                Activity = activity,
                             });
                         break;
                     }
@@ -369,6 +408,7 @@ public static class ReviewReviewSteps
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
                             Model = model,
                             DecisionAnswers = answers,
+                            Activity = activity,
                         });
                     break;
                 }
@@ -436,7 +476,8 @@ public static class ReviewReviewSteps
         var from = CollatedFanOutId(node);
         var childNodeId = walk.Workflow.Node(from)?.StringParam("node") ?? "reviewer";
         // GitHub #172: the files each reviewer opened, from its retained transcripts, for the context plan's history and the eval.
-        await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
+        // GitHub #201: each group's read counts (and those of files its pack left out) ride on the collate output.
+        var groupReads = ReviewContextReadRecorder.Summarise(await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct));
         var outputs = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
@@ -619,6 +660,7 @@ public static class ReviewReviewSteps
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
         {
             Outstanding = outstanding.Count > 0 ? outstanding : null,
+            ReviewerReads = groupReads,
         });
     }
 
