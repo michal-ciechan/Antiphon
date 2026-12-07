@@ -138,31 +138,47 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
     /// <summary>
     /// Reads the answers from <paramref name="text"/>: the JSON object may be fenced or surrounded by prose,
     /// and <c>answers</c> may be an array of <c>{name, value, p}</c> or an object keyed by name. Each
-    /// question gets an answer; a missing or invalid one is refused. No JSON object with <c>answers</c> is a
-    /// <see cref="DecisionFailureKind.SchemaFailure"/>.
+    /// question gets an answer; a missing or invalid one is refused. A missing answer collection or duplicate
+    /// answer name for a requested question is a <see cref="DecisionFailureKind.SchemaFailure"/>.
     /// </summary>
     public static IReadOnlyDictionary<string, DecisionAnswer> ParseAnswers(DecisionRequest request, string text, DecisionServedBy servedBy)
     {
-        var root = ReadObject(text)
+        using var document = ReadAnswerDocument(text)
             ?? throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The answer is not a JSON object.");
+        var root = DecisionResponseJson.ReadObject(document);
+        var requested = request.Questions.Select(question => question.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var entries = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+
+        bool AddRequestedName(string name)
+        {
+            if (!requested.Contains(name))
+                return false;
+            if (!seen.Add(name))
+                throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response has a duplicate answer name.");
+            return true;
+        }
+
         switch (root["answers"])
         {
             case JsonArray array:
                 foreach (var item in array.OfType<JsonObject>())
                 {
-                    if (Text(item["name"]) is { } name)
-                        entries.TryAdd(name.Trim(), item);
+                    if (Text(item["name"])?.Trim() is { } name && AddRequestedName(name))
+                        entries.Add(name, item);
                 }
 
                 break;
             case JsonObject byName:
-                foreach (var (name, node) in byName)
+                foreach (var (key, node) in byName)
                 {
+                    var name = key.Trim();
+                    if (!AddRequestedName(name))
+                        continue;
                     if (node is JsonObject item)
-                        entries.TryAdd(name.Trim(), item);
+                        entries.Add(name, item);
                     else if (node is JsonValue)
-                        entries.TryAdd(name.Trim(), new JsonObject { ["value"] = node.DeepClone() });
+                        entries.Add(name, new JsonObject { ["value"] = node.DeepClone() });
                 }
 
                 break;
@@ -210,7 +226,7 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
         new(question.Name, question.Kind, null, null, null, Refused: true, servedBy);
 
     /// <summary>The JSON object in the answer: inside its first code fence when there is one, from the first <c>{</c> to the last <c>}</c>.</summary>
-    private static JsonObject? ReadObject(string text)
+    private static JsonDocument? ReadAnswerDocument(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return null;
@@ -230,7 +246,7 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
             return null;
         try
         {
-            return JsonNode.Parse(body[open..(close + 1)]) as JsonObject;
+            return JsonDocument.Parse(body.AsMemory(open, close - open + 1));
         }
         catch (JsonException)
         {

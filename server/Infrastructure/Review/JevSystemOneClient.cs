@@ -100,16 +100,8 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             var body = await response.Content.ReadAsStringAsync(budget.Token);
             if (capture is not null)
                 capture.HttpBody = body;
-            JsonObject root;
-            try
-            {
-                root = JsonNode.Parse(body) as JsonObject
-                    ?? throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response is not a JSON object.");
-            }
-            catch (JsonException ex)
-            {
-                throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
-            }
+            using var document = ParseResponse(body);
+            var root = DecisionResponseJson.ReadObject(document);
 
             CompletionHttp.ReadResponseId(root);
             if (root["answers"] is not JsonObject answers)
@@ -131,6 +123,18 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         catch (OperationCanceledException) when (!callerToken.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             throw new DecisionProviderException(DecisionFailureKind.Timeout, "The HTTP client timed out.");
+        }
+    }
+
+    private static JsonDocument ParseResponse(string body)
+    {
+        try
+        {
+            return JsonDocument.Parse(body);
+        }
+        catch (JsonException ex)
+        {
+            throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
         }
     }
 
