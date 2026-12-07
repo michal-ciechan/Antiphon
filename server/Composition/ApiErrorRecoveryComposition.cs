@@ -16,6 +16,7 @@ public static class ApiErrorRecoveryComposition
         services.TryAddScoped<ITranscriptPromptSpanStore, TranscriptPromptSpanStore>();
         services.AddScoped<IApiErrorRecoveryStore, ApiErrorRecoveryStore>();
         services.AddScoped<IApiErrorRecoveryPromptReader, PromptReader>();
+        services.TryAddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
         services.AddScoped<IApiErrorRecoveryCapacity, Capacity>();
     }
 
@@ -25,19 +26,19 @@ public static class ApiErrorRecoveryComposition
             TranscriptPromptSpan.HasTurnPromptAfterAsync(store, work, sessionId, sequence, ct);
     }
 
-    // CapacityRecoveryService still supports context-based callers. Passing the scoped context
-    // preserves its existing transaction ownership checks and intermediate SaveChanges calls.
-    private sealed class Capacity(AppDbContext db, CapacityRecoveryService? recovery = null) : IApiErrorRecoveryCapacity
+    // CapacityRecoveryService's caller-store methods run on the scoped context's store, which keeps
+    // its existing transaction ownership checks and intermediate saves.
+    private sealed class Capacity(ICapacityRecoveryStore store, CapacityRecoveryService? recovery = null) : IApiErrorRecoveryCapacity
     {
         public bool IsEnabled => recovery is { IsEnabled: true };
 
         public Task SupersedeTaskWaitsAsync(Guid taskId, string reason, CancellationToken ct) =>
-            recovery is null ? Task.CompletedTask : recovery.SupersedeTaskWaitsOnAsync(db, taskId, reason, ct);
+            recovery is null ? Task.CompletedTask : recovery.SupersedeTaskWaitsOnAsync(store, taskId, reason, ct);
 
         public Task<CapacityRecoveryWait> EnsureWaitAsync(CapacityWaitRegistration registration, CancellationToken ct) =>
-            recovery!.EnsureWaitOnAsync(db, registration, ct);
+            recovery!.EnsureWaitOnAsync(store, registration, ct);
 
         public Task BumpWaveAsync(AgentKind kind, DateTime observedAt, CancellationToken ct) =>
-            recovery!.BumpWaveOnAsync(db, kind, observedAt, ct);
+            recovery!.BumpWaveOnAsync(store, kind, observedAt, ct);
     }
 }

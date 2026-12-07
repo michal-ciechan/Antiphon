@@ -439,7 +439,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         {
             if (_capacityRecovery is not null)
             {
-                await _capacityRecovery.EnsureWaitOnAsync(_db, new CapacityWaitRegistration
+                await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
                 {
                     ConsumerKey = $"agent:{agent.Id:N}",
                     ConsumerKind = CapacityWaitConsumerKind.StandingStart,

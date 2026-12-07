@@ -1234,6 +1234,7 @@ internal static class AntiphonComposition
         builder.Services.AddApiErrorRecoveryPersistence();
         builder.Services.AddSingleton<ApiErrorRecoveryService>();
         builder.Services.AddSingleton<CapacityRecoveryService>();
+        builder.Services.AddScoped<ICapacityRecoveryStore, CapacityRecoveryStore>();
         // CARD-0162: herdr status corroboration (Warning-only; never kills/retypes).
         builder.Services.AddScoped<IHerdrStatusCorroborationStore, HerdrStatusCorroborationStore>();
         builder.Services.AddSingleton<HerdrStatusCorroborationService>();

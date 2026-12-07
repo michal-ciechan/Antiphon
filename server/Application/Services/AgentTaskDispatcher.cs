@@ -691,7 +691,7 @@ public sealed partial class AgentTaskDispatcher
                     continue;
                 if (string.IsNullOrEmpty(runnerId)
                     && !await _capacityRecovery.TryClaimCountedSlotAsync(
-                        _db, localLimit, retainedReturn: true, ct))
+                        new CapacityRecoveryStore(_db), localLimit, retainedReturn: true, ct))
                     continue;
                 retained.CapacityWaitRetained = false;
                 resumedAny = true;
@@ -1022,7 +1022,7 @@ public sealed partial class AgentTaskDispatcher
                         if (_capacityRecovery is not null)
                         {
                             var hold = await _modelAvailability.GetActiveHoldAsync(task.AgentKind, alias, ct);
-                            await _capacityRecovery.EnsureWaitOnAsync(_db, new CapacityWaitRegistration
+                            await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
                             {
                                 ConsumerKey = $"task:{task.Id:N}",
                                 ConsumerKind = CapacityWaitConsumerKind.QueuedTask,
@@ -1999,7 +1999,7 @@ public sealed partial class AgentTaskDispatcher
         task.RequestedModelAlias = null; // a kind/level move launches the new ladder slug
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(
-                _db, task.Id, "rerouted-at-dispatch", ct, (chosen.Kind, chosen.Alias));
+                new CapacityRecoveryStore(_db), task.Id, "rerouted-at-dispatch", ct, (chosen.Kind, chosen.Alias));
         var index = 0;
         for (var i = 0; i < walk.Outcomes.Count; i++)
         {
@@ -2162,8 +2162,8 @@ public sealed partial class AgentTaskDispatcher
             if (_capacityRecovery is not null)
             {
                 await _capacityRecovery.SupersedeTaskWaitsOnAsync(
-                    _db, task.Id, "resumed-routing-blocked", ct, (chosen.Kind, chosen.Alias));
-                await _capacityRecovery.EnsureWaitOnAsync(_db, new CapacityWaitRegistration
+                    new CapacityRecoveryStore(_db), task.Id, "resumed-routing-blocked", ct, (chosen.Kind, chosen.Alias));
+                await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
                 {
                     ConsumerKey = $"task:{task.Id:N}",
                     ConsumerKind = CapacityWaitConsumerKind.RoutingBlockedTask,
@@ -8776,7 +8776,8 @@ public sealed partial class AgentTaskDispatcher
             && await FindUnfinishedCapacityWaitAsync(claimed, ct) is { } wait)
         {
             await _capacityRecovery.ReleaseClaimReservationOnAsync(
-                _db, claimed.Id, wait.ExecutionKind, "claim-not-launched", ct, _activeAdmissionCandidate?.Reservation);
+                new CapacityRecoveryStore(_db), claimed.Id, wait.ExecutionKind, "claim-not-launched", ct,
+                _activeAdmissionCandidate?.Reservation);
         }
 
         await transaction.CommitAsync(ct);
@@ -8799,7 +8800,7 @@ public sealed partial class AgentTaskDispatcher
             && await FindUnfinishedCapacityWaitAsync(claimed, ct) is { } wait)
         {
             var redemption = await _capacityRecovery.RedeemOnAsync(
-                _db, wait.Id, wait.ActionKey, wait.ExecutionKind,
+                new CapacityRecoveryStore(_db), wait.Id, wait.ActionKey, wait.ExecutionKind,
                 CapacityRedemptionPath.Dispatch, ct, consume: true, launchSessionId: sessionId,
                 expectedGrantVersion: _activeAdmissionCandidate?.Reservation?.GrantVersion);
             if (!redemption.Ok)

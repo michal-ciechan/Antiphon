@@ -287,6 +287,7 @@ internal sealed class C544World : IAsyncDisposable
             WorktreeBasePath = _worktreeRoot, WorktreeStaleAfterDays = 7, WorktreeJanitorIntervalHours = 24,
         });
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         services.AddApiErrorRecoveryPersistence();
         services.AddSingleton<ApiErrorRecoveryService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();

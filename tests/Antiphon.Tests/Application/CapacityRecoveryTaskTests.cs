@@ -196,7 +196,7 @@ public class CapacityRecoveryTaskTests
         }
 
         await db.SaveChangesAsync();
-        (await service.TryClaimCountedSlotAsync(db, 6, retainedReturn: false, CancellationToken.None))
+        (await service.TryClaimCountedSlotAsync(new CapacityRecoveryStore(db), 6, retainedReturn: false, CancellationToken.None))
             .ShouldBeTrue();
     }
 
@@ -226,7 +226,7 @@ public class CapacityRecoveryTaskTests
         }
 
         await db.SaveChangesAsync();
-        (await service.TryClaimCountedSlotAsync(db, 6, retainedReturn: false, CancellationToken.None))
+        (await service.TryClaimCountedSlotAsync(new CapacityRecoveryStore(db), 6, retainedReturn: false, CancellationToken.None))
             .ShouldBeFalse();
     }
 
@@ -320,6 +320,7 @@ public class CapacityRecoveryTaskTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c412-task-wt"),
         });
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();

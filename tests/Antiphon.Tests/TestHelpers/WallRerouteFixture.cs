@@ -296,6 +296,7 @@ internal static class WallRerouteFixture
             services.AddApiErrorRecoveryPersistence();
             services.AddSingleton<ApiErrorRecoveryService>();
             services.AddSingleton<CapacityRecoveryService>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             services.AddSingleton<IDelegateSessionStopper>(Stopper);
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddDelegationWorktreeGraph(new GitSettings

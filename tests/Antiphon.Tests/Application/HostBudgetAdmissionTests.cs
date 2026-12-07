@@ -88,7 +88,7 @@ public sealed partial class DispatchHoldVisibilityTests
             new FakeTimeProvider(new DateTimeOffset(at, TimeSpan.Zero)), new FakeLease(), maxConcurrent: 1);
         await SeedDispatchedAsync(schema, workspace.Path, at, runnerId: "server2");
         await using var db = CreateContext(schema);
-        (await world.Recovery.TryClaimCountedSlotAsync(db, 1, retainedReturn: true, CancellationToken.None))
+        (await world.Recovery.TryClaimCountedSlotAsync(new CapacityRecoveryStore(db), 1, retainedReturn: true, CancellationToken.None))
             .ShouldBeTrue();
     }
 

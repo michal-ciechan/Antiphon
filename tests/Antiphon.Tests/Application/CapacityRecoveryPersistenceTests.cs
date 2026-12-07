@@ -496,6 +496,7 @@ public class CapacityRecoveryPersistenceTests
         }));
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(schema.ConnectionString));
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         var provider = services.BuildServiceProvider();
         return (provider.GetRequiredService<CapacityRecoveryService>(), time);
     }

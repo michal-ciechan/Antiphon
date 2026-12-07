@@ -6182,6 +6182,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton<ApiErrorRecoveryService>();
             // Production (Program.cs) registers CapacityRecoveryService unconditionally.
             services.AddSingleton<CapacityRecoveryService>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             // The settle path's collaborators: merge-back, the Merge-task spawner, ephemeral cleanup.
             services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper>(Stopper);

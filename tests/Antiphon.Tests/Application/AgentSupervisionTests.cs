@@ -658,6 +658,7 @@ public class AgentSupervisionTests
         services.AddScoped<HerdrLaunchContextResolver>();
         services.AddScoped<AgentControlService>();
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         if (supervisorTimeProvider is null)
             services.AddScoped<AgentSupervisorService>();
         else

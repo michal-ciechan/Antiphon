@@ -2073,7 +2073,7 @@ public sealed partial class AgentTaskReplyService
                 }
             }
             if (services.GetService<CapacityRecoveryService>() is { } capacity)
-                await capacity.SupersedeTaskWaitsOnAsync(db, task.Id, "subscription-quota-blocked", ct);
+                await capacity.SupersedeTaskWaitsOnAsync(new CapacityRecoveryStore(db), task.Id, "subscription-quota-blocked", ct);
             db.AgentTaskEvents.Add(NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now));
             await db.SaveChangesAsync(ct);
             await DeliverToParentAsync(task, quotaReason, ct);
