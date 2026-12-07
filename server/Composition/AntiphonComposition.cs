@@ -51,6 +51,28 @@ namespace Antiphon.Server.Composition;
 
 internal static class AntiphonComposition
 {
+    /// <summary>
+    /// Every service registration the server makes, in order, ending with the review-only switches. Program calls this, and
+    /// ReviewOnlyStartupCompositionTests composes the same host to list its hosted services (GitHub #184).
+    /// </summary>
+    public static (PostgresConnection Application, PostgresConnection Admin, HangfirePostgresConnections? Hangfire) AddAntiphonServices(
+        this WebApplicationBuilder builder, string? rawConnectionString, PostgresConnectionSettings postgresConnectionSettings)
+    {
+        var (applicationPostgres, adminPostgres) = builder.AddAntiphonPersistence(rawConnectionString, postgresConnectionSettings);
+        builder.AddAntiphonCore();
+        builder.AddAntiphonRunners();
+        builder.AddAntiphonHttpHost(applicationPostgres);
+        builder.AddAntiphonApplication();
+        builder.AddAntiphonRuntime(applicationPostgres.ConnectionString);
+        builder.AddAntiphonGit();
+        builder.AddAntiphonWorkspaces();
+        builder.AddAntiphonIntegrations(applicationPostgres);
+        var hangfirePostgres = builder.AddAntiphonHost(rawConnectionString, postgresConnectionSettings);
+        // GitHub #184: ReviewOnly:Enabled / AntiphonMessaging:Enabled remove the runner and broker hosted services.
+        builder.ApplyAntiphonReviewOnlyMode();
+        return (applicationPostgres, adminPostgres, hangfirePostgres);
+    }
+
     public static (PostgresConnection Application, PostgresConnection Admin) AddAntiphonPersistence(
         this WebApplicationBuilder builder, string? rawConnectionString, PostgresConnectionSettings postgresConnectionSettings)
     {

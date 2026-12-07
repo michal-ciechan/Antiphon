@@ -82,6 +82,7 @@ public sealed class ReviewEngineScriptsTests
             ["Watchdog__Enabled"] = "false",
             ["HostStats__Enabled"] = "false",
             ["Supervision__Enabled"] = "false",
+            ["HostLoadHistory__Enabled"] = "false",
             ["Delegation__CheckInterpreterEnabled"] = "false",
             ["Delegation__DiagnoseEnabled"] = "false",
             ["Delegation__OutputDistillerEnabled"] = "false",

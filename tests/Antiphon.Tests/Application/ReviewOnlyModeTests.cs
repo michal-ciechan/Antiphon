@@ -2,6 +2,7 @@ using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Infrastructure.Agents;
+using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Server.Infrastructure.Supervision;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +46,24 @@ public sealed class ReviewOnlyModeTests
         provider.GetServices<IHostedService>().Select(s => s.GetType().Name).ToArray()
             .ShouldBe(new[] { nameof(KeptReviewService), nameof(ReviewOnlyComposition.StartupNotice) }, ignoreOrder: true);
         await AssertMessagingOffAsync(provider);
+    }
+
+    [Test]
+    public void Review_only_removes_a_runner_service_registered_through_a_factory()
+    {
+        // #184 follow-up: the host-load pump is registered as AddHostedService(sp => sp.GetRequiredService<HostLoadIngestPump>()).
+        var settings = new Dictionary<string, string?> { ["ReviewOnly:Enabled"] = "true" };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddHostedService(_ => new KeptReviewService());
+        services.AddHostedService(_ => (HostLoadIngestPump)null!);
+        services.AddAntiphonMessaging(Config(settings));
+
+        var removed = ReviewOnlyComposition.RemoveDisabledHostedServices(services, Config(settings));
+
+        removed.ShouldBe(new[] { nameof(HostLoadIngestPump) });
+        services.Where(d => d.ServiceType == typeof(IHostedService)).Select(ReviewOnlyComposition.ImplementationTypeOf)
+            .ShouldBe(new[] { typeof(KeptReviewService), typeof(ReviewOnlyComposition.StartupNotice) }, ignoreOrder: true);
     }
 
     [Test]

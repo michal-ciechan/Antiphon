@@ -2,6 +2,7 @@ using Antiphon.Messaging.Client;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Server.Infrastructure.Messaging;
 using Antiphon.Server.Infrastructure.Orchestration;
 using Antiphon.Server.Infrastructure.Supervision;
@@ -41,6 +42,17 @@ public static class ReviewOnlyComposition
         typeof(PhoneHomeRecoveryPump),
         typeof(RunnerAlarmHostedService),
         typeof(SeatOccupancyHostedService),
+        // Host-load history: the pump reads GET {runner}/host-stats/history every poll; the derived worker folds what it
+        // ingested. Both are gated only by HostLoadHistory:Enabled otherwise (#184 follow-up).
+        typeof(HostLoadIngestPump),
+        typeof(HostLoadDerivedWorker),
+        // Loops that read the runner with no session or task in hand, found by ReviewOnlyStartupCompositionTests:
+        // the orchestrator instructions snapshot (runner catalogue), the subscription usage sweep and the away digest
+        // (both list the runner's sessions), and the agent task dispatcher's maintenance sweeps (#184 follow-up).
+        typeof(OrchestratorInstructionsHostedService),
+        typeof(SubscriptionUsageMonitorHostedService),
+        typeof(AwayDigestHostedService),
+        typeof(AgentTaskDispatcherHostedService),
     ];
 
     /// <summary>Hosted services that need the channel broker.</summary>
@@ -86,7 +98,7 @@ public static class ReviewOnlyComposition
             var descriptor = services[i];
             if (descriptor.ServiceType == typeof(IHostedService)
                 && !descriptor.IsKeyedService
-                && descriptor.ImplementationType is { } type
+                && ImplementationTypeOf(descriptor) is { } type
                 && skipped.Contains(type))
             {
                 removed.Add(type.Name);
@@ -101,6 +113,25 @@ public static class ReviewOnlyComposition
         services.AddHostedService(sp => new StartupNotice(
             sp.GetRequiredService<ILogger<StartupNotice>>(), reviewOnly, messaging, removed));
         return removed;
+    }
+
+    /// <summary>
+    /// The type a non-keyed descriptor builds. A factory registration (<c>AddHostedService(sp =&gt; sp.GetRequiredService&lt;T&gt;())</c>,
+    /// as the host-load pump and the runner directory are registered) keeps <c>T</c> as its delegate's return type, the
+    /// same way <c>TryAddEnumerable</c> tells two factories apart. Null when nothing names it.
+    /// </summary>
+    internal static Type? ImplementationTypeOf(ServiceDescriptor descriptor)
+    {
+        if (descriptor.IsKeyedService)
+            return null;
+        if (descriptor.ImplementationType is { } type)
+            return type;
+        if (descriptor.ImplementationInstance is { } instance)
+            return instance.GetType();
+        return descriptor.ImplementationFactory?.GetType() is { IsGenericType: true } factory
+            && factory.GetGenericArguments() is [_, var built]
+            ? built
+            : null;
     }
 
     /// <summary>One line at start for each switch that is off, instead of a warning from each service on every tick.</summary>

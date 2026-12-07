@@ -9783,9 +9783,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 352,
+      "classes": 353,
       "reason": "cap",
-      "owed": 327,
+      "owed": 328,
       "first": [
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
@@ -10039,6 +10039,7 @@
         "RemotePoolFollowUpAdmissionTests",
         "RestartFailureClassificationTests",
         "ReviewLoopTests",
+        "ReviewOnlyStartupCompositionTests",
         "ReviewPackDispatchApiTests",
         "ReviewReadScopeTests",
         "ReviewReplyDispatcherPostgresTests",
@@ -34050,7 +34051,8 @@
         "DesktopLaunchMemoryAdmissionTests",
         "HostStatsEndpointTests",
         "HostStatsPollCancellationTests",
-        "HostStatsPollServiceTests"
+        "HostStatsPollServiceTests",
+        "ReviewOnlyStartupCompositionTests"
       ]
     },
     {
@@ -37513,6 +37515,12 @@
       ]
     },
     {
+      "path": "server/Application/Settings/PostgresSettings.cs",
+      "classes": [
+        "ReviewOnlyStartupCompositionTests"
+      ]
+    },
+    {
       "path": "server/Application/Settings/ProjectsSettings.cs",
       "classes": [
         "ProjectReadinessBatchTests"
@@ -38338,7 +38346,8 @@
     {
       "path": "server/Composition/ReviewOnlyComposition.cs",
       "classes": [
-        "ReviewOnlyModeTests"
+        "ReviewOnlyModeTests",
+        "ReviewOnlyStartupCompositionTests"
       ]
     },
     {
@@ -40675,6 +40684,7 @@
       "path": "server/Infrastructure/Agents/SessionReconciliationHostedService.cs",
       "classes": [
         "AgentTaskAssignmentEndpointTests",
+        "ReviewOnlyStartupCompositionTests",
         "ReviewPackDispatchApiTests"
       ]
     },
@@ -44548,7 +44558,9 @@
     {
       "path": "server/Infrastructure/HostLoad/HostLoadIngestPump.cs",
       "classes": [
-        "HostIoWaitAttentionTests"
+        "HostIoWaitAttentionTests",
+        "ReviewOnlyModeTests",
+        "ReviewOnlyStartupCompositionTests"
       ]
     },
     {
@@ -46911,7 +46923,8 @@
         "InboxConversationMigrationTests",
         "MessagingPostgresPolicyTests",
         "PostgresIdleTransactionTests",
-        "PostgresStartupSafetyTests"
+        "PostgresStartupSafetyTests",
+        "ReviewOnlyStartupCompositionTests"
       ]
     },
     {

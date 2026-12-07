@@ -141,28 +141,10 @@ try
     var postgresConnectionSettings = builder.Configuration.GetSection(PostgresSettings.SectionName)
         .Get<PostgresConnectionSettings>() ?? new PostgresConnectionSettings();
     var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-    var (applicationPostgres, adminPostgres) = builder.AddAntiphonPersistence(rawConnectionString, postgresConnectionSettings);
-
-    builder.AddAntiphonCore();
-
-    builder.AddAntiphonRunners();
-
-    builder.AddAntiphonHttpHost(applicationPostgres);
-
-    builder.AddAntiphonApplication();
-
-    builder.AddAntiphonRuntime(applicationPostgres.ConnectionString);
-
-    builder.AddAntiphonGit();
-
-    builder.AddAntiphonWorkspaces();
-
-    builder.AddAntiphonIntegrations(applicationPostgres);
-
-    var hangfirePostgres = builder.AddAntiphonHost(rawConnectionString, postgresConnectionSettings);
-
-    // GitHub #184: ReviewOnly:Enabled / AntiphonMessaging:Enabled remove the runner and broker hosted services.
-    builder.ApplyAntiphonReviewOnlyMode();
+    // Persistence, core, runners, HTTP host, application, runtime, git, workspaces, integrations, host, then the
+    // review-only switches (GitHub #184). ReviewOnlyStartupCompositionTests composes the same sequence.
+    var (applicationPostgres, adminPostgres, hangfirePostgres) =
+        builder.AddAntiphonServices(rawConnectionString, postgresConnectionSettings);
 
     configurationTiming.Complete();
     configurationTiming.Dispose();

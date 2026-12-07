@@ -538,6 +538,7 @@ namespace Antiphon.Nightly
                 Pair("Watchdog__Enabled", "false"),
                 Pair("HostStats__Enabled", "false"),
                 Pair("Supervision__Enabled", "false"),
+                Pair("HostLoadHistory__Enabled", "false"),
                 Pair("Delegation__CheckInterpreterEnabled", "false"),
                 Pair("Delegation__DiagnoseEnabled", "false"),
                 Pair("Delegation__OutputDistillerEnabled", "false"),

@@ -51,6 +51,8 @@ services:
       Watchdog__Enabled: "false"
       HostStats__Enabled: "false"
       Supervision__Enabled: "false"
+      # Review-only mode also skips the host-load history pump; set like the other runner switches (#184 follow-up).
+      HostLoadHistory__Enabled: "false"
       Delegation__CheckInterpreterEnabled: "false"
       Delegation__DiagnoseEnabled: "false"
       Delegation__OutputDistillerEnabled: "false"
