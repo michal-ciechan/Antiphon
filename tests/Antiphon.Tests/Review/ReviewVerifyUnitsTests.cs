@@ -472,6 +472,217 @@ public class ReviewVerifyUnitsTests
         units[7].Anchor.ShouldBeTrue();
     }
 
+    [Test]
+    [MethodDataSource(nameof(MalformedWireCases))]
+    public async Task Malformed_wire_falls_back_or_keeps_the_completed_batch(string dialect, string defect, bool firstBatch)
+    {
+        var jev = dialect == JevDialects.LiteLlmSystemOne;
+        var unit = firstBatch ? 0 : 2;
+        var valid = DecisionWire(jev, true, unit, []);
+        var bad = defect switch
+        {
+            "escaped high" => jev ? valid.Replace("""{"noul":0.1}""", """{"noul":0.1,"type":"\ud800"}""")
+                : valid.Replace("\"yes\"", "\"\\ud800\""),
+            "escaped low" => jev ? valid.Replace("""{"noul":0.1}""", """{"noul":0.1,"type":"\uDC00"}""")
+                : valid.Replace("\"yes\"", "\"\\uDC00\""),
+            "raw high" => Extra(valid, $"\"note\":\"{(char)0xd800}\""),
+            "raw low" => Extra(valid, $"\"note\":\"{(char)0xdc00}\""),
+            "invalid escape" => Extra(valid, """ "note":"\q" """),
+            "nested string" => Extra(valid, """ "meta":{"notes":["\udc00"]} """),
+            "property name" => Extra(valid, """ "meta":{"\ud800":0} """),
+            "invalid UTF-8" => Extra(valid, """ "note":"~" """),
+            "array root" => $"[{valid}]",
+            "scalar root" => "42",
+            "depth" => Extra(valid, "\"note\":" + new string('[', 65) + "0" + new string(']', 65)),
+            "large string" => Extra(valid, "\"note\":\"" + new string('x', 300_000) + "\""),
+            "oversize" => Extra(valid, "\"note\":\"" + new string('x', 4_200_000) + "\""),
+            "missing answers" => "{}",
+            "null answers" => """{"answers":null}""",
+            "scalar answers" => """{"answers":42}""",
+            "entry array" => valid.Replace(jev ? """{"noul":0.1}""" : """{"value":"yes","p":0.1}""", "[]"),
+            "value object" => jev ? valid.Replace("0.1", "{}") : valid.Replace("\"yes\"", "{}"),
+            "value null" => jev ? valid.Replace("0.1", "null") : valid.Replace("\"yes\"", "null"),
+            "value missing" => valid.Replace(jev ? """{"noul":0.1}""" : """{"value":"yes","p":0.1}""", "{}"),
+            "name number" => DecisionWire(jev, false, unit, []).Replace($"\"name\":\"unit_{unit}\"", "\"name\":42"),
+            "name null" => DecisionWire(jev, false, unit, []).Replace($"\"name\":\"unit_{unit}\"", "\"name\":null"),
+            "name missing" => DecisionWire(jev, false, unit, []).Replace($"\"name\":\"unit_{unit}\",", ""),
+            "type number" => valid.Replace("""{"noul":0.1}""", """{"noul":0.1,"type":42}"""),
+            "distribution array" => valid.Replace("""{"noul":0.1}""", """{"noul":0.1,"probabilities":[]}"""),
+            "distribution value" => valid.Replace("""{"noul":0.1}""", """{"noul":0.1,"probabilities":{"yes":[]}}"""),
+            _ => valid,
+        };
+
+        using var world = DecisionWireWorld(dialect, firstBatch ? [bad] : [DecisionWire(jev, true, 0, []), bad],
+            out var http, out var responses, (body, isLast) => isLast ? MalformedHttp(body, dialect, defect) : null);
+        using (http)
+        {
+            var (selection, result, walk) = await VerifyWireAsync(world);
+            responses.ShouldBeEmpty();
+            AssertWireFailure(selection, result, walk, firstBatch);
+        }
+    }
+
+    public static IEnumerable<(string, string, bool)> MalformedWireCases()
+    {
+        foreach (var firstBatch in new[] { true, false })
+        {
+            foreach (var dialect in WireDialects)
+            foreach (var defect in new[] { "escaped high", "escaped low", "nested string", "property name", "invalid escape",
+                         "scalar root", "array root", "depth", "large string", "oversize", "missing answers", "null answers",
+                         "scalar answers", "entry array", "value object", "value null", "value missing",
+                         "name number", "name null", "name missing" })
+                yield return (dialect, defect, firstBatch);
+
+            yield return (ReviewCompletionDialects.ClaudeCli, "raw high", firstBatch);
+            yield return (ReviewCompletionDialects.ClaudeCli, "raw low", firstBatch);
+            foreach (var defect in new[] { "invalid UTF-8", "type number", "distribution array", "distribution value" })
+                yield return (JevDialects.LiteLlmSystemOne, defect, firstBatch);
+            foreach (var defect in new[] { "invalid UTF-8", "message string", "message array", "message null", "message missing",
+                         "content number", "part type", "part text", "finish number", "usage array", "model number", "envelope string" })
+                yield return (ReviewCompletionDialects.OpenAiChat, defect, firstBatch);
+            foreach (var defect in new[] { "nested string", "anthropic details", "anthropic block" })
+                yield return (ReviewCompletionDialects.AnthropicMessages, defect, firstBatch);
+        }
+    }
+
+    private static HttpResponseMessage? MalformedHttp(string body, string dialect, string defect)
+    {
+        var content = JsonSerializer.Serialize(body);
+        string Chat(string message, string choice = "", string root = "") =>
+            "{\"choices\":[{\"message\":" + message + choice + "}]" + root + "}";
+        var goodMessage = "{\"content\":" + content + "}";
+        var raw = defect switch
+        {
+            "message string" => Chat("\"answer\""),
+            "message array" => Chat("[]"),
+            "message null" => Chat("null"),
+            "message missing" => """{"choices":[{}]}""",
+            "content number" => Chat("""{"content":42}"""),
+            "part type" => Chat("""{"content":[{"type":42,"text":"answer"}]}"""),
+            "part text" => Chat("""{"content":[{"type":"text","text":[]}]}"""),
+            "finish number" => Chat(goodMessage, ""","finish_reason":42"""),
+            "usage array" => Chat(goodMessage, root: ""","usage":[]"""),
+            "model number" => Chat(goodMessage, root: ""","model":42"""),
+            "envelope string" => Chat(goodMessage, root: ""","metadata":{"notes":["\ud800"]}"""),
+            "anthropic details" => """{"stop_reason":"refusal","stop_details":[]}""",
+            "anthropic block" => """{"content":[{"type":42,"text":"answer"}]}""",
+            _ => null,
+        };
+        if (defect == "invalid UTF-8")
+        {
+            var wire = dialect == JevDialects.LiteLlmSystemOne ? body : Chat(goodMessage);
+            var bytes = Encoding.UTF8.GetBytes(wire);
+            var marker = Array.IndexOf(bytes, (byte)'~');
+            marker.ShouldBeGreaterThanOrEqualTo(0);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([.. bytes[..marker], 0xed, 0xa0, 0x80, .. bytes[(marker + 1)..]]),
+            };
+        }
+        return raw is null ? null : Json(HttpStatusCode.OK, raw);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(AnswerNameCases))]
+    public async Task Wire_checks_all_answer_names_before_mapping(string dialect, bool map, string names, bool firstBatch)
+    {
+        var jev = dialect == JevDialects.LiteLlmSystemOne;
+        var unit = firstBatch ? 0 : 2;
+        string[] extras = names switch
+        {
+            "unknown aliases" => ["extra", " ＥＸＴＲＡ "],
+            "exact unknowns" => ["extra", "extra"],
+            "one unknown" => ["extra"],
+            "distinct unknowns" => ["extra", " extra_2 "],
+            "requested aliases" => [$" UNIT_{unit} "],
+            _ => throw new ArgumentOutOfRangeException(nameof(names)),
+        };
+        var reject = names is "unknown aliases" or "exact unknowns" or "requested aliases";
+        var candidate = DecisionWire(jev, map, unit, extras);
+        string[] wire = !firstBatch ? [DecisionWire(jev, true, 0, []), candidate]
+            : reject ? [candidate] : [candidate, DecisionWire(jev, true, 2, [])];
+
+        using var world = DecisionWireWorld(dialect, wire, out var http, out var responses);
+        using (http)
+        {
+            var (selection, result, walk) = await VerifyWireAsync(world);
+
+            responses.ShouldBeEmpty();
+            if (reject)
+            {
+                AssertWireFailure(selection, result, walk, firstBatch);
+                return;
+            }
+
+            AssertWireCalls(result, ["ok", "ok"]);
+            selection.Scorer.ShouldBe("decision-model:context-relevance");
+            selection.UnscoredUnits.ShouldBeNull();
+            selection.Fallback.ShouldBeNull();
+            selection.Units.Select(unit => unit.Score).Order().ShouldBe([100, 100, 900, 900]);
+        }
+    }
+
+    public static IEnumerable<(string, bool, string, bool)> AnswerNameCases()
+    {
+        foreach (var dialect in WireDialects)
+        foreach (var map in new[] { false, true })
+        foreach (var firstBatch in new[] { true, false })
+        foreach (var names in new[] { "unknown aliases", "exact unknowns", "one unknown", "distinct unknowns", "requested aliases" })
+            yield return (dialect, map, names, firstBatch);
+    }
+
+    private static readonly string[] WireDialects =
+        [ReviewCompletionDialects.ClaudeCli, ReviewCompletionDialects.OpenAiChat, JevDialects.LiteLlmSystemOne];
+
+    private static string Extra(string body, string member) => body.Insert(body.Length - 1, "," + member);
+
+    private static string DecisionWire(bool jev, bool map, int unit, string[] extra)
+    {
+        string Entry(string name, string probability)
+        {
+            var key = JsonSerializer.Serialize(name);
+            var value = jev ? $"\"noul\":{probability}" : $"\"value\":\"yes\",\"p\":{probability}";
+            return map ? key + ":{" + value + "}" : "{\"name\":" + key + "," + value + "}";
+        }
+        var members = new[] { Entry($"unit_{unit}", "0.1"), Entry($"unit_{unit + 1}", "0.9") }
+            .Concat(extra.Select(name => Entry(name, "0.99")));
+        var answers = string.Join(",", members);
+        return map ? "{\"answers\":{" + answers + "}}" : "{\"answers\":[" + answers + "]}";
+    }
+
+    private static VerifyWorld DecisionWireWorld(string dialect, string[] wire, out HttpClient http,
+        out Queue<string> responses, Func<string, bool, HttpResponseMessage?>? malformed = null)
+    {
+        var queue = responses = new Queue<string>(wire);
+        var client = http = new HttpClient(new StubHandler(_ =>
+        {
+            var body = queue.Dequeue();
+            return malformed?.Invoke(body, queue.Count == 0) ?? dialect switch
+            {
+                JevDialects.LiteLlmSystemOne => Json(HttpStatusCode.OK, body),
+                ReviewCompletionDialects.AnthropicMessages => Json(HttpStatusCode.OK,
+                    JsonSerializer.Serialize(new { content = new[] { new { type = "text", text = body } } })),
+                _ => ChatWire(body),
+            };
+        }));
+        return WireWorld(options => dialect switch
+        {
+            JevDialects.LiteLlmSystemOne => new JevSystemOneClient(client, options),
+            ReviewCompletionDialects.ClaudeCli => new ClaudeCliDecisionModel(new WireCli(queue), options),
+            _ => new ChatDecisionModel(client, options),
+        }, dialect);
+    }
+
+    private static void AssertWireFailure(ReviewFindingContext selection, NodeResult result, ReviewWalk walk, bool firstBatch)
+    {
+        AssertWireCalls(result, firstBatch ? ["schema-failure"] : ["ok", "schema-failure"]);
+        if (firstBatch)
+            selection.Scorer.ShouldBe("heuristic");
+        else
+            AssertPartialRanking(selection, 100, 900);
+        AssertFallback(selection, result, walk, $"batch {(firstBatch ? 1 : 2)}: unreadable decision response (schema failure)");
+    }
+
     private static HttpResponseMessage ChatWire(string text) =>
         Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
         {
@@ -535,12 +746,15 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
-    public async Task Verify_ignores_scores_cached_before_the_jev_index_upgrade()
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Verify_ignores_scores_cached_before_the_jev_index_upgrade(int legacyVersion)
     {
         var store = new ReviewModelCacheTests.MemoryStore();
         var index = "4";
+        var extras = "";
         using var http = new HttpClient(new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK,
-            $$$$"""{"answers":{"unit_2":{"score":0,"probabilities":{"{{{{index}}}}":1}},"unit_3":{"score":3}}}""")),
+            $$$$"""{"answers":{"unit_2":{"score":0,"probabilities":{"{{{{index}}}}":1}},"unit_3":{"score":3}{{{{extras}}}}}}""")),
             """{"unit_0":{"score":0,"probabilities":{"2":1}},"unit_1":{"score":3}}"""));
         RecordingDecisionModel model = null!;
         using var world = WireWorld(options => model = new RecordingDecisionModel(new JevSystemOneClient(http, options)),
@@ -567,19 +781,22 @@ public class ReviewVerifyUnitsTests
         request.Questions.Select(question => question.Name).ShouldBe(["unit_2", "unit_3"]);
         var provider = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>().Value.Providers[options.ProviderId];
         var oldMaterial = ReviewModelCacheKey.Decision(current.Epoch, options.ProviderId, provider, options.Model, null, request);
-        oldMaterial["schema"] = 1;
+        oldMaterial["schema"] = legacyVersion;
         var oldKey = ReviewModelCacheKey.Hash(oldMaterial);
-        // Schema v1 mapped native index "04" to the same option and serialized the same answer as "4".
+        // V1 mapped "04" as "4". V2 discarded unknown aliases before checking uniqueness.
         var legacy = cache.Entry(oldKey, current.Kind, current.Response, current.Provider, current.Model, current.Transport,
             current.InputTokens, current.OutputTokens, current.CostUsd, current.CostBasis, manifest: ReviewModelCacheManifest.Build(oldMaterial));
-        legacy.SchemaVersion = 1;
+        legacy.SchemaVersion = legacyVersion;
         store.Entries.Clear();
         await store.PutAsync(legacy, CancellationToken.None);
         model.Calls.Clear();
-        index = "04";
+        if (legacyVersion == 1)
+            index = "04";
+        else
+            extras = ""","extra":{"score":1}," EXTRA ":{"score":2}""";
 
         var (upgraded, result, upgradedWalk, upgradedCache) = await RunAsync();
-        upgraded.Units.Single(unit => unit.StartLine == 5).Score.ShouldNotBe(1000, "the v1 score must not reach the upgraded scorer");
+        upgraded.Units.Single(unit => unit.StartLine == 5).Score.ShouldNotBe(1000, "the old score must not reach the upgraded scorer");
         model.Calls.Select(call => string.Join(",", call.Request.Questions.Select(question => question.Name)))
             .ShouldBe(["unit_0,unit_1", "unit_2,unit_3"]);
         upgradedCache.HitKeys.ShouldNotContain(oldKey);
@@ -587,7 +804,7 @@ public class ReviewVerifyUnitsTests
         AssertPartialRanking(upgraded, 500, 750);
         AssertFallback(upgraded, result, upgradedWalk, "batch 2: unreadable decision response (schema failure)");
         upgraded.Units.ShouldAllBe(unit => unit.Score != 1000);
-        current.SchemaVersion.ShouldBe(2);
+        current.SchemaVersion.ShouldBe(ReviewModelCacheKey.SchemaVersion);
         current.Key.ShouldNotBe(oldKey);
         await cache.PruneAsync(CancellationToken.None);
         store.Entries.ShouldNotContainKey(oldKey);
