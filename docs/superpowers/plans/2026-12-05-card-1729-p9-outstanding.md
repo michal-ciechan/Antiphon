@@ -39,31 +39,31 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 
 | File | Status |
 |---|---|
-| `server/Application/Interfaces/IReviewStore.cs` | open |
-| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | open |
-| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | open |
-| `server/Application/Review/DelegationReviewAgentRunner.cs` | open |
-| `server/Application/Review/Execution/ReviewDecideSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | open |
-| `server/Application/Review/Execution/ReviewGateSummary.cs` | open |
-| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewReviewSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | open |
-| `server/Application/Review/Execution/ReviewStateTemplate.cs` | open |
-| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | open |
-| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | open |
-| `server/Application/Review/Execution/ReviewWalk.cs` | open |
-| `server/Application/Review/ReviewDemoSeeder.cs` | open |
-| `server/Application/Review/ReviewEvalService.cs` | open |
-| `server/Application/Review/ReviewFindingSync.cs` | open |
-| `server/Application/Review/ReviewIntakeResolutionService.cs` | open |
-| `server/Application/Review/ReviewModelCacheReadService.cs` | open |
-| `server/Application/Review/ReviewService.cs` | open |
+| `server/Application/Interfaces/IReviewStore.cs` | claimed: bottom z16 |
+| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | claimed: bottom z16 |
+| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | claimed: bottom z16 |
+| `server/Application/Review/DelegationReviewAgentRunner.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewDecideSteps.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewGateSummary.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewReviewSteps.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewStateTemplate.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | claimed: bottom z16 |
+| `server/Application/Review/Execution/ReviewWalk.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewDemoSeeder.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewEvalService.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewFindingSync.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewIntakeResolutionService.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewModelCacheReadService.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewService.cs` | claimed: bottom z16 |
 | `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
-| `server/Application/Review/ReviewTaskGateway.cs` | open |
-| `server/Application/Review/ReviewTriggerDispatcher.cs` | open |
-| `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
-| `server/Application/Review/ReviewWorkflowService.cs` | open |
+| `server/Application/Review/ReviewTaskGateway.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewTriggerDispatcher.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewWorkflowExecutor.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewWorkflowService.cs` | claimed: bottom z16 |
 | `server/Application/Review/ScheduledReviewRuns.cs` | done: a492674fb1 (bottom z15) |
 | `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
 | `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
