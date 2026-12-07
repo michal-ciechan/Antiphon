@@ -80,6 +80,26 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, IScheduledDe
         return new ValidationException(path, detail, "scheduled_delegate_request_invalid", detail);
     }
 
+    internal static async Task RefuseRoutingPinAsync(
+        RoutingPinService? routingPins, AgentTaskRole role, Guid? cardId, CancellationToken ct)
+    {
+        if (routingPins is null)
+            return;
+
+        var pin = await routingPins.FindActiveAsync(null, role, ct);
+        if (pin is null && cardId is Guid id
+            && await routingPins.FindActiveAsync(id, role, ct) is { Provenance: RoutingPinProvenance.Human } cardPin)
+        {
+            pin = cardPin;
+        }
+
+        if (pin is not null)
+        {
+            var detail = $"A Delegate schedule cannot use {RoutingPinService.Describe(pin, null)}.";
+            throw new ValidationException("delegate.role", detail, "routing_pin_applies", detail);
+        }
+    }
+
     public async Task<Guid> CreateAsync(CreateAgentTaskRequest request, CancellationToken ct)
     {
         // Previously stored schedules can still carry manual admission overrides.

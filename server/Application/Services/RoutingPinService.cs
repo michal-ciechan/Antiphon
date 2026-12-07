@@ -402,19 +402,11 @@ public sealed class RoutingPinService
         if (decision.Pin is { CardId: not null, Provenance: RoutingPinProvenance.Human })
             return;
 
-        EnforceForbiddenAlias(stage, ModelLevelAliases.For(kind, level),
-            "Choose another kind/level, or write a card pin (provenance Human) that deliberately overrides the stage rule for this card.");
-    }
-
-    internal static void EnforceScheduledForbiddenAlias(Decision decision, string alias)
-    {
-        if (decision.StagePin is { } stage)
-            EnforceForbiddenAlias(stage, alias, "Change the scheduled task's routing or update the stage rule.");
-    }
-
-    private static void EnforceForbiddenAlias(RoutingPin stage, string alias, string resolution)
-    {
         var forbidden = SplitForbidden(stage.ForbiddenAliases);
+        if (forbidden.Count == 0)
+            return;
+
+        var alias = ModelLevelAliases.For(kind, level);
         if (!forbidden.Contains(alias, StringComparer.OrdinalIgnoreCase))
             return;
 
@@ -422,7 +414,8 @@ public sealed class RoutingPinService
             ToRef(stage, null),
             $"{alias} is forbidden for {stage.Role} by the {Provenance(stage.Provenance)} stage-wide "
             + $"routing pin (\"{stage.Reason}\"; forbidden: {string.Join(", ", forbidden)}). "
-            + resolution);
+            + "Choose another kind/level, or write a card pin (provenance Human) that deliberately "
+            + "overrides the stage rule for this card.");
     }
 
     // --------------------------------------------------------------- shaping

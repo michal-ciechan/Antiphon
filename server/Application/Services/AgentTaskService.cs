@@ -883,6 +883,9 @@ public sealed class AgentTaskService
                 resolved.WorkingDirectory),
             ct);
 
+        if (scheduledFire)
+            await ScheduledDelegates.RefuseRoutingPinAsync(_routingPins, request.Role, binding.CardId, ct);
+
         var proposedCardState = binding.CardId is Guid proposedCardId
             ? await ReadCardAdmissionStateAsync(proposedCardId, ct)
             : null;
@@ -1036,14 +1039,6 @@ public sealed class AgentTaskService
 
                 request = request with { AgentKind = pinned.Kind };
             }
-        }
-
-        if (scheduledFire && pinDecision.StagePin is not null && pinnedStandingAgent is { } standing
-            && ModelAlias.Normalize(standing.Kind, standing.ModelId) is { } standingAlias)
-        {
-            RoutingPinService.EnforceScheduledForbiddenAlias(pinDecision, standingAlias);
-            // The standing agent keeps its exact alias across candidate tiers.
-            pinDecision = pinDecision with { StagePin = null };
         }
 
         // CARD-0644 D-3. A configured pin that names an existing agent is known only after the pin
@@ -1415,11 +1410,6 @@ public sealed class AgentTaskService
 
         requestedModelAlias ??= ExplicitDelegatableAlias(
             agentKind, request.Model, pinnedStandingAgent?.ModelId);
-        if (scheduledFire)
-        {
-            RoutingPinService.EnforceScheduledForbiddenAlias(pinDecision,
-                requestedModelAlias ?? DispatchModelAlias.Resolve(agentKind, level, pinnedStandingAgent?.ModelId));
-        }
 
         if (requestedModelAlias is not null
             && !explicitHoldApplied

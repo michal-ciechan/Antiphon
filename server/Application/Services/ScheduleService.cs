@@ -39,6 +39,7 @@ public sealed class ScheduleService
     private readonly DigestSettings _digest;
     private readonly ILogger<ScheduleService> _logger;
     private readonly IScheduledDelegates? _delegates;
+    private readonly RoutingPinService? _routingPins;
     private readonly Antiphon.Server.Application.Review.IScheduledReviewRuns? _reviewRuns;
 
     public ScheduleService(
@@ -56,9 +57,11 @@ public sealed class ScheduleService
         ILogger<ScheduleService> logger,
         CardService? cardService = null,
         IScheduledDelegates? delegates = null,
-        Antiphon.Server.Application.Review.IScheduledReviewRuns? reviewRuns = null)
+        Antiphon.Server.Application.Review.IScheduledReviewRuns? reviewRuns = null,
+        RoutingPinService? routingPins = null)
     {
         _delegates = delegates;
+        _routingPins = routingPins;
         _reviewRuns = reviewRuns;
         _store = store;
         _unitOfWork = unitOfWork;
@@ -447,7 +450,7 @@ public sealed class ScheduleService
 
     /// <summary>
     /// GitHub #98: create the schedule's agent task, as <c>POST /api/agent-tasks</c> would. Pipeline caps, quota and model holds
-    /// apply; a 409 is a Refused fire (the next occurrence tries again), never rerouted. With SkipIfPreviousOpen, a fire whose
+    /// apply. An admission refusal is recorded and the next occurrence tries again. With SkipIfPreviousOpen, a fire whose
     /// previous fire's task is still open is skipped.
     /// </summary>
     private async Task FireDelegateAsync(Schedule schedule, FireClaim claim, CancellationToken ct)
@@ -751,8 +754,7 @@ public sealed class ScheduleService
         {
             var merged = request.Delegate ?? DelegateRequestOf(row)
                 ?? throw new ValidationException("delegate", "A Delegate schedule needs a delegate task request.");
-            ScheduledDelegates.ValidateForSave(merged);
-            effectiveDelegate = RequireDelegateFields(merged);
+            effectiveDelegate = await ValidateDelegateForSaveAsync(merged, ct);
         }
 
         var now = UtcNow();
@@ -896,9 +898,10 @@ public sealed class ScheduleService
                 await ApplyCardFieldsAsync(row, request, persist, ct);
                 break;
             case ScheduleKind.Delegate:
-                if (persist)
-                    ScheduledDelegates.ValidateForSave(request.Delegate);
-                ApplyDelegateFields(row, RequireDelegateFields(request.Delegate), request.SkipIfPreviousOpen);
+                var delegateRequest = persist
+                    ? await ValidateDelegateForSaveAsync(request.Delegate, ct)
+                    : RequireDelegateFields(request.Delegate);
+                ApplyDelegateFields(row, delegateRequest, request.SkipIfPreviousOpen);
                 if (request.AcceptSpend)
                 {
                     row.SpendAcceptedAt = now;
@@ -967,6 +970,14 @@ public sealed class ScheduleService
             throw new SpendUnacknowledgedException(await BuildPreviewAsync(row, ct));
 
         return row;
+    }
+
+    private async Task<CreateAgentTaskRequest> ValidateDelegateForSaveAsync(CreateAgentTaskRequest? request, CancellationToken ct)
+    {
+        ScheduledDelegates.ValidateForSave(request);
+        var task = RequireDelegateFields(request);
+        await ScheduledDelegates.RefuseRoutingPinAsync(_routingPins, task.Role, cardId: null, ct);
+        return task;
     }
 
     /// <summary>
