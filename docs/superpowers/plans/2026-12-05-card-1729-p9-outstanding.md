@@ -109,18 +109,18 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AwayDigestNotifier.cs` | open |
 | `server/Application/Services/AwayDigestProjection.cs` | open |
 | `server/Application/Services/BlockedSeatEscalationNotifier.cs` | open |
-| `server/Application/Services/BlockedTaskNotifier.cs` | open |
-| `server/Application/Services/BootPromptDeliveryHistory.cs` | open |
+| `server/Application/Services/BlockedTaskNotifier.cs` | claimed: bottom z12 |
+| `server/Application/Services/BootPromptDeliveryHistory.cs` | claimed: bottom z12 |
 | `server/Application/Services/BootReplyWatch.cs` | done: b6c16412aa (top d48) |
 | `server/Application/Services/BootReplyWatchdogService.cs` | done: b6c16412aa (top d48) |
-| `server/Application/Services/CapacityEvidence.cs` | open |
-| `server/Application/Services/CapacityRecoveryService.cs` | open |
-| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | open |
-| `server/Application/Services/CardCommentService.cs` | open |
-| `server/Application/Services/CardDiagnosisSweep.cs` | open |
-| `server/Application/Services/CardDoneArtifactRoots.cs` | open |
-| `server/Application/Services/CardLifecycleTransitions.cs` | open |
-| `server/Application/Services/CardReviewService.cs` | open |
+| `server/Application/Services/CapacityEvidence.cs` | claimed: bottom z12 |
+| `server/Application/Services/CapacityRecoveryService.cs` | claimed: bottom z12 |
+| `server/Application/Services/CapacityRecoveryService.ObsoleteConsumers.cs` | claimed: bottom z12 |
+| `server/Application/Services/CardCommentService.cs` | claimed: bottom z12 |
+| `server/Application/Services/CardDiagnosisSweep.cs` | claimed: bottom z12 |
+| `server/Application/Services/CardDoneArtifactRoots.cs` | claimed: bottom z12 |
+| `server/Application/Services/CardLifecycleTransitions.cs` | claimed: bottom z12 |
+| `server/Application/Services/CardReviewService.cs` | claimed: bottom z12 |
 | `server/Application/Services/CardSiblingInspectionQueue.cs` | done: 18a340b580 (bottom z11) |
 | `server/Application/Services/CardSiblingInspectionService.cs` | done: 18a340b580 (bottom z11) |
 | `server/Application/Services/CardSiblingInventory.cs` | done: 18a340b580 (bottom z11) |
