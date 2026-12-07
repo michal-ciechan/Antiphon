@@ -442,7 +442,8 @@ public sealed class C0824RefOnlyIdentityTests
             await using var lease = (await leases.TryAcquireAsync(h.Fixture.Repository, default)).ShouldNotBeNull();
             var workspace = h.Services.GetRequiredService<ILandWorkspace>();
             h.Fixture.Git.Trace.Clear(); h.Fixture.Git.Commands.Clear();
-            var result = await new AgentTaskLandSourceResolver(db, h.Fixture.Git, leases, h.Clock, landWorkspace: workspace)
+            var result = await new AgentTaskLandSourceResolver(new AgentTaskLandSourceStore(db), new AgentTaskLandRequestStore(db),
+                new EfUnitOfWork(db), new EfRowLocks(db), h.Fixture.Git, leases, h.Clock, landWorkspace: workspace)
                 .ResolveAsync(task, request, lease, default);
             if (expected is null)
             {

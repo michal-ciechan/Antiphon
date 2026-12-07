@@ -709,7 +709,8 @@ public sealed class AgentTaskLandService
             }
             try
             {
-                var resolved = await new AgentTaskLandSourceResolver(_db, _landingGit, _leases, _clock,
+                var resolved = await new AgentTaskLandSourceResolver(new AgentTaskLandSourceStore(_db), new AgentTaskLandRequestStore(_db),
+                    new EfUnitOfWork(_db), new EfRowLocks(_db), _landingGit, _leases, _clock,
                     _gitSettings is null ? null : Options.Create(_gitSettings), _protocol.LandWorkspace, _boundary)
                     .ResolveAsync(task, request, ownership.Lease, ct);
                 if (resolved.StaleRequest) return LandRunResult.Complete;

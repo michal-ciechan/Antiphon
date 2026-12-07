@@ -886,6 +886,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<LlmProviderService>();
         builder.Services.AddScoped<IProjectStore, ProjectStore>();
         builder.Services.AddScoped<IAgentTaskLandRequestStore, AgentTaskLandRequestStore>();
+        builder.Services.AddScoped<IAgentTaskLandSourceStore, AgentTaskLandSourceStore>();
         builder.Services.AddScoped<IReviewPollingStore, ReviewPollingStore>();
         builder.Services.AddScoped<IReviewTriggerStore, ReviewTriggerStore>();
         builder.Services.AddScoped<IReviewTriggerCoverageStore, ReviewTriggerCoverageStore>();
