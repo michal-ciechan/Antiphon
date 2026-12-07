@@ -535,6 +535,89 @@ public class ReviewVerifyUnitsTests
     }
 
     [Test]
+    public async Task Verify_ignores_scores_cached_before_the_jev_index_upgrade()
+    {
+        var store = new ReviewModelCacheTests.MemoryStore();
+        var index = "4";
+        using var http = new HttpClient(new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK,
+            $$$$"""{"answers":{"unit_2":{"score":0,"probabilities":{"{{{{index}}}}":1}},"unit_3":{"score":3}}}""")),
+            """{"unit_0":{"score":0,"probabilities":{"2":1}},"unit_1":{"score":3}}"""));
+        RecordingDecisionModel model = null!;
+        using var world = WireWorld(options => model = new RecordingDecisionModel(new JevSystemOneClient(http, options)),
+            scoreReading: ReviewContextScoreReading.Mean, cacheStore: store);
+        var cache = world.Cache.ShouldNotBeNull();
+
+        var (fresh, _, walk, freshCache) = await RunAsync();
+        fresh.Fallback.ShouldBeNull();
+        fresh.Units.Single(unit => unit.StartLine == 5).Score.ShouldBe(1000);
+        var decisionLookups = freshCache.Lookups.Where(lookup => lookup.Kind == ReviewModelCacheKey.DecisionKind).ToArray();
+        decisionLookups.Select(lookup => lookup.Status).ShouldBe([ReviewModelCacheOutcome.Miss, ReviewModelCacheOutcome.Miss]);
+        model.Calls.Count.ShouldBe(2);
+        var current = store.Entries[decisionLookups[1].Key];
+
+        var (repeated, _, _, repeatedCache) = await RunAsync();
+        repeated.Fallback.ShouldBeNull();
+        repeated.Units.Single(unit => unit.StartLine == 5).Score.ShouldBe(1000);
+        repeatedCache.Lookups.Where(lookup => lookup.Kind == ReviewModelCacheKey.DecisionKind)
+            .Select(lookup => (lookup.Key, lookup.Status))
+            .ShouldBe(decisionLookups.Select(lookup => (lookup.Key, ReviewModelCacheOutcome.Hit)));
+        model.Calls.Count.ShouldBe(2);
+
+        var (request, options) = model.Calls[1];
+        request.Questions.Select(question => question.Name).ShouldBe(["unit_2", "unit_3"]);
+        var provider = walk.Services.GetRequiredService<IOptions<ReviewDecisionSettings>>().Value.Providers[options.ProviderId];
+        var oldMaterial = ReviewModelCacheKey.Decision(current.Epoch, options.ProviderId, provider, options.Model, null, request);
+        oldMaterial["schema"] = 1;
+        var oldKey = ReviewModelCacheKey.Hash(oldMaterial);
+        // Schema v1 mapped native index "04" to the same option and serialized the same answer as "4".
+        var legacy = cache.Entry(oldKey, current.Kind, current.Response, current.Provider, current.Model, current.Transport,
+            current.InputTokens, current.OutputTokens, current.CostUsd, current.CostBasis, manifest: ReviewModelCacheManifest.Build(oldMaterial));
+        legacy.SchemaVersion = 1;
+        store.Entries.Clear();
+        await store.PutAsync(legacy, CancellationToken.None);
+        model.Calls.Clear();
+        index = "04";
+
+        var (upgraded, result, upgradedWalk, upgradedCache) = await RunAsync();
+        upgraded.Units.Single(unit => unit.StartLine == 5).Score.ShouldNotBe(1000, "the v1 score must not reach the upgraded scorer");
+        model.Calls.Select(call => string.Join(",", call.Request.Questions.Select(question => question.Name)))
+            .ShouldBe(["unit_0,unit_1", "unit_2,unit_3"]);
+        upgradedCache.HitKeys.ShouldNotContain(oldKey);
+        AssertWireCalls(result, ["ok", "schema-failure"]);
+        AssertPartialRanking(upgraded, 500, 750);
+        AssertFallback(upgraded, result, upgradedWalk, "batch 2: unreadable decision response (schema failure)");
+        upgraded.Units.ShouldAllBe(unit => unit.Score != 1000);
+        current.SchemaVersion.ShouldBe(2);
+        current.Key.ShouldNotBe(oldKey);
+        await cache.PruneAsync(CancellationToken.None);
+        store.Entries.ShouldNotContainKey(oldKey);
+        store.Entries.ShouldNotContainKey(current.Key, "the malformed fresh response must not be cached");
+
+        async Task<(ReviewFindingContext Selection, NodeResult Result, ReviewWalk Walk, ReviewModelCacheContext Context)> RunAsync()
+        {
+            var context = new ReviewModelCacheContext(Guid.NewGuid(), dryRun: false, null);
+            (ReviewFindingContext Selection, NodeResult Result, ReviewWalk Walk) run;
+            using (ReviewModelCacheScope.Enter(context))
+                run = await VerifyWireAsync(world);
+            await cache.CommitAsync(context, CancellationToken.None);
+            return (run.Selection, run.Result, run.Walk, context);
+        }
+    }
+
+    private sealed class RecordingDecisionModel(IDecisionModel inner) : IDecisionModel
+    {
+        public List<(DecisionRequest Request, DecisionOptions Options)> Calls { get; } = [];
+
+        public bool Serves(string dialect) => inner.Serves(dialect);
+
+        public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            Calls.Add((request, options));
+            return inner.DecideAsync(request, options, ct);
+        }
+    }
+
+    [Test]
     [Arguments(408, "timeout", "secondary=timeout.")]
     [Arguments(503, "unavailable", "secondary=unavailable.")]
     [Arguments(429, "rate-limited", "secondary=rate-limited.")]
@@ -574,7 +657,7 @@ public class ReviewVerifyUnitsTests
 
     private static VerifyWorld WireWorld(Func<IOptions<ReviewDecisionSettings>, IDecisionModel> model,
         string dialect = JevDialects.LiteLlmSystemOne, ReviewContextScoreReading? scoreReading = null, bool secondProvider = false,
-        bool secondaryHasKey = true, int budgetTokens = 100) =>
+        bool secondaryHasKey = true, int budgetTokens = 100, IReviewModelCacheStore? cacheStore = null) =>
         new(ReviewVerifyContextMode.Units, budgetTokens, extraPath: "Pool.txt",
             scorers:
             [
@@ -587,7 +670,7 @@ public class ReviewVerifyUnitsTests
                 },
                 new(),
             ],
-            decisionModel: model,
+            cacheStore: cacheStore, decisionModel: model,
             configureDecisions: settings =>
             {
                 settings.Providers["fake"] = new()
@@ -1467,7 +1550,7 @@ public class ReviewVerifyUnitsTests
         public ScriptedCodeHost Host { get; } = new();
         public ScriptedPr PullRequest { get; }
         public ReviewIteration? PreviousIteration { get; set; }
-        /// <summary>The model cache the completion chain goes through (mode <c>always</c>), when a store was given.</summary>
+        /// <summary>The model cache the chains go through (mode <c>always</c>), when a store was given.</summary>
         public ReviewModelCache? Cache { get; }
 
         public VerifyWorld(ReviewVerifyContextMode mode, int budget, string? template = null,
@@ -1505,7 +1588,7 @@ public class ReviewVerifyUnitsTests
                 .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance, Cache))
                 .AddSingleton(Options.Create(decisionSettings))
                 .AddSingleton(new DecisionChain([decisionModel?.Invoke(Options.Create(decisionSettings)) ?? decisions ?? new ScriptedDecisions()],
-                    Options.Create(decisionSettings), TimeProvider.System, NullLogger<DecisionChain>.Instance))
+                    Options.Create(decisionSettings), TimeProvider.System, NullLogger<DecisionChain>.Instance, Cache))
                 .AddSingleton(Options.Create(new ReviewPolicySettings()))
                 .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
                     NullLogger<ReviewCheckCatalogue>.Instance))
