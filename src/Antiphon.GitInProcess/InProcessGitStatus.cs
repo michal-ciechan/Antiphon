@@ -387,7 +387,8 @@ internal static class InProcessGitStatus
 
     private delegate T? IndexReader<T>(ReadOnlySpan<byte> bytes) where T : class;
 
-    private static T? ReadIndex<T>(string checkout, IndexReader<T> parse, Func<Configuration, bool>? agrees = null) where T : class =>
+    private static T? ReadIndex<T>(string checkout, IndexReader<T> parse, Func<Configuration, bool>? agrees = null,
+        Action<Exception>? failed = null) where T : class =>
         Read(checkout, agrees, repo =>
         {
             var index = Path.Combine(repo.Info.Path, "index");
@@ -406,7 +407,7 @@ internal static class InProcessGitStatus
                 return parse(data);
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
-        }, indexOnly: true);
+        }, indexOnly: true, failed: failed);
 
     // Scope the parsed listing to the cleanup context. Every lookup passes the repository guards
     // and reads the whole index again, including when an index replacement has the same timestamp.
@@ -430,9 +431,10 @@ internal static class InProcessGitStatus
         /// Whether <c>git ls-files -z -- &lt;relatives&gt;</c> at <paramref name="checkout"/> would print anything, or null
         /// with <paramref name="declined"/> naming why git must answer: <c>repository</c> (a layout, config or
         /// environment that <see cref="Read{T}"/> leaves to git), <c>index-format</c> (an index <see cref="ListIndex"/>
-        /// does not read: version 3/4, split, sparse, a conflict, a gitlink, a bad checksum, an odd name) or
-        /// <c>case-only-match</c> (an entry equals a path, or lies under it, only when case is ignored: git matches a
-        /// pathspec case-sensitively, so that answer is git's to give).
+        /// does not read: version 3/4, split, sparse, a conflict, a gitlink, a bad checksum, an odd name),
+        /// <c>error &lt;type&gt;</c> (the read threw) or <c>case-only-match</c> (on Windows an entry equals a path, or
+        /// lies under it, only when case is ignored). The last is not git's answer either way: git matches a pathspec
+        /// case-sensitively, the filesystem does not. The caller decides (SafeDelete treats it as tracked).
         /// </summary>
         internal bool? Contains(string checkout, IReadOnlyCollection<string> relatives, out string? declined)
         {
@@ -444,7 +446,7 @@ internal static class InProcessGitStatus
                 var found = Contains(paths, relatives);
                 why = found is null ? "case-only-match" : null;
                 return found;
-            }, NoSafeDirectory) as bool?;
+            }, NoSafeDirectory, failed: ex => why = "error " + ex.GetType().Name) as bool?;
             declined = answer is null ? why : null;
             return answer;
         }
@@ -473,7 +475,7 @@ internal static class InProcessGitStatus
 
         // An entry equal to a path or under it ("path/..."); the empty path (the checkout root) names every entry.
         // The listing is sorted by PathOrder, so the entries matching ignoring case form one run from the lower
-        // bound. Only an ordinal (case-exact) match is git's match; a run of case variants alone is null: git's.
+        // bound. Only an ordinal (case-exact) match is git's match; a run of case variants alone is null (case-only).
         private static bool? Contains(string[] paths, IReadOnlyCollection<string> relatives)
         {
             var caseOnly = false;
@@ -578,7 +580,8 @@ internal static class InProcessGitStatus
     }
 
     private static T? Read<T>(string checkout, Func<Configuration, bool>? agrees, Func<Repository, T?> answer,
-        bool indexOnly = false, bool workTreeContent = false, IReadOnlyDictionary<string, string?>? childEnvironment = null)
+        bool indexOnly = false, bool workTreeContent = false, IReadOnlyDictionary<string, string?>? childEnvironment = null,
+        Action<Exception>? failed = null)
         where T : class
     {
         if (!InProcessGitReads.Enabled) return null;
@@ -619,6 +622,7 @@ internal static class InProcessGitStatus
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException or OperationCanceledException))
         {
+            failed?.Invoke(ex);
             return null;
         }
     }

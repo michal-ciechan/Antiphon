@@ -279,7 +279,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         if (toplevel.Length == 0)
             return "git-failed";
 
-        var listed = RunGit(git, toplevel, ["-C", toplevel, "ls-files", "-z", "--", full], timeoutMs);
+        var listed = RunGit(git, toplevel, [.. LsFiles(toplevel), full], timeoutMs);
         if (listed.Failure is not null)
             return listed.Failure;
         if (listed.ExitCode != 0)
@@ -292,6 +292,14 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     private bool? TrackedInProcess(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable) =>
         TrackedIndexAnswer(owner, fullPaths, gitExecutable, out _);
 
+    // The git tracked-path query. Deliberately stricter than plain git on Windows: git matches a pathspec
+    // case-sensitively, but NTFS opens C:\repo\SRC\x.cs as the tracked src/x.cs, so a delete or overwrite of a
+    // case variant would destroy a tracked file. --icase-pathspecs makes git call it tracked (a refusal).
+    // Linux and macOS directories that fold case (casefold, APFS) are not detected: there git's exact match stands.
+    internal string[] LsFiles(string at) => Io.Platform == CheckpointPlatform.Windows
+        ? ["-C", at, "--icase-pathspecs", "ls-files", "-z", "--"]
+        : ["-C", at, "ls-files", "-z", "--"];
+
     // The pathspec variables a git child inherits from this process: each changes how `ls-files -- <path>` matches.
     private static readonly string[] PathspecVariables =
         ["GIT_ICASE_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
@@ -303,8 +311,9 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     // set (pathspec-environment), the checkout is not spelled as its real path (owner-spelling: other case, a short
     // name, a link or subst drive, which git may resolve and compare differently), a path uses a pathspec glob
     // (pathspec-glob), lies outside the checkout (outside-checkout) or beyond a link (link-parent), the index or
-    // repository is one IndexPathLookup leaves to git (repository, index-format, case-only-match), or anything
-    // throws (error). Any answer given is git's: the decision tracked or not never differs.
+    // repository is one IndexPathLookup leaves to git (repository, index-format), or anything throws (error).
+    // An answer is the git query's (LsFiles): git's own, except that on Windows a path matching a tracked entry only
+    // ignoring case is tracked, as the case-insensitive filesystem makes it. Never less strict than git.
     internal bool? TrackedIndexAnswer(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable,
         out string? declined)
     {
@@ -368,7 +377,15 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
                     }
                 }
             }
-            return context.IndexPaths.Contains(owner, relatives, out declined);
+            var answer = context.IndexPaths.Contains(owner, relatives, out declined);
+            // An entry matching only ignoring case is the same file on Windows: tracked (a refusal), the same
+            // stricter-than-git direction as LsFiles' --icase-pathspecs. On ordinal platforms it cannot occur.
+            if (answer is null && declined == "case-only-match" && Io.Platform == CheckpointPlatform.Windows)
+            {
+                declined = null;
+                return true;
+            }
+            return answer;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -441,7 +458,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         if (TrackedInProcess(owner, paths, gitExecutable) is { } tracked)
             return tracked ? "tracked" : null;
 
-        var prefix = new[] { "-C", owner, "ls-files", "-z", "--" };
+        var prefix = LsFiles(owner);
         var batch = new List<string>(prefix);
         var matched = false;
         foreach (var path in paths)
