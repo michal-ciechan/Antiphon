@@ -1,7 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -10,7 +9,7 @@ namespace Antiphon.Server.Application.Review;
 /// <c>Review:DemoSeedEnabled</c>): ten runs across every status, with node executions, findings,
 /// responses and gates. Each call adds a fresh set.
 /// </summary>
-public sealed class ReviewDemoSeeder(AppDbContext db, IEventBus events, TimeProvider time, ReviewWorkflowService workflows, ReviewService reviews)
+public sealed class ReviewDemoSeeder(IReviewDemoSeedStore store, IUnitOfWork work, IEventBus events, TimeProvider time, ReviewWorkflowService workflows, ReviewService reviews)
 {
     private const string Jev = "jev-1.14.0";
     private const string Luna = "gpt-5.6-luna";
@@ -42,11 +41,11 @@ public sealed class ReviewDemoSeeder(AppDbContext db, IEventBus events, TimeProv
         foreach (var run in runs)
         {
             run.CostUsd = run.Nodes.Sum(n => n.CostUsd);
-            db.ReviewSubjects.Add(run.Subject);
-            db.ReviewRuns.Add(run);
+            store.AddSubject(run.Subject);
+            store.AddRun(run);
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         foreach (var run in runs)
             await events.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(run.Id), ct);
         return runs.Select(r => r.Id).ToList();

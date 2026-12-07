@@ -1569,6 +1569,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>
             sp.GetService<AppDbContext>() is { } pinDb ? new ReviewSourcePinStore(pinDb) : null!);
         builder.Services.AddScoped<ReviewSourcePinService>();
+        builder.Services.AddScoped<IReviewDemoSeedStore, ReviewDemoSeedStore>();
         builder.Services.AddScoped<ReviewDemoSeeder>();
         builder.Services.AddScoped<DecisionChain>();
         builder.Services.AddHttpClient<JevSystemOneClient>();
