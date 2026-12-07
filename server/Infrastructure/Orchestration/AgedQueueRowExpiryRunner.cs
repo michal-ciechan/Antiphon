@@ -12,6 +12,6 @@ internal sealed class AgedQueueRowExpiryRunner(AppDbContext db) : IAgedQueueRowE
 {
     public Task<AgedQueueRowExpiryDto> ExpireAsync(IServiceProvider queueServices, DateTime cutoff, bool apply,
         TimeSpan? lockWait, CancellationToken ct) =>
-        new AgedQueueRowExpiry(db, queueServices.GetRequiredService<SessionMessageQueueService>())
+        new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), queueServices.GetRequiredService<SessionMessageQueueService>())
             .ExpireAsync(cutoff, apply, lockWait, ct);
 }

@@ -1446,11 +1446,11 @@ public sealed partial class SessionMessageQueueService
                 await mutate(db, ct);
             var now = UtcNow();
             var ids = page.ToList();
-            var eligibleIds = await AgedQueueRowExpiry.Eligible(db, eligibilityCutoff, sessionId, ids, untypedOnly: true)
+            var eligibleIds = await AgedQueueRowQueries.Eligible(db, eligibilityCutoff, sessionId, ids, untypedOnly: true)
                 .Select(m => m.Id).ToListAsync(ct);
             if (eligibleIds.Count > 0)
             {
-                var written = await AgedQueueRowExpiry.Eligible(db, eligibilityCutoff, sessionId, eligibleIds, untypedOnly: true)
+                var written = await AgedQueueRowQueries.Eligible(db, eligibilityCutoff, sessionId, eligibleIds, untypedOnly: true)
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(m => m.Status, QueuedMessageStatus.Canceled)
                         .SetProperty(m => m.CanceledAt, now), ct);

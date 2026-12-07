@@ -774,6 +774,7 @@ internal static class AntiphonComposition
         // CARD-0747: operator sweep that settles aged terminal notes (dry run unless apply).
         builder.Services.AddScoped<ILandNoteExpirySweepStore, LandNoteExpirySweepStore>();
         builder.Services.AddScoped<IAgedQueueRowExpiryRunner, AgedQueueRowExpiryRunner>();
+        builder.Services.AddScoped<IAgedQueueRowExpiryStore, AgedQueueRowExpiryStore>();
         builder.Services.AddScoped<LandNoteExpirySweepService>();
         // CARD-1121: process-local negative receipt-scan proofs; a restart starts empty.
         builder.Services.AddSingleton<LandReceiptScanCache>();
