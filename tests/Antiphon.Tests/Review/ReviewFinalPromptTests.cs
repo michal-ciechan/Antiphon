@@ -132,7 +132,9 @@ public class ReviewFinalPromptTests
         // The parts as the call carried them, with the #173 cache breakpoints on the shared prefix and the group's checks.
         parts.Select(p => (p.Part, p.CacheBreakpoint)).ShouldBe([("system", false), ("shared-prefix", true), ("group-tail", true), ("user-message", false)]);
         parts[0].RequestPath.ShouldBe("system[0].text");
-        parts[1].RequestPath.ShouldBe("messages[0].content[0].text");
+        // GitHub #162 follow-up: the shared prefix rides as the second system block.
+        parts[1].RequestPath.ShouldBe("system[1].text");
+        parts[2].RequestPath.ShouldBe("messages[0].content[0].text");
         // Byte for byte: each part is the request's text at its place, its sections join to it, and the user parts are the prompt sent.
         ReviewFinalPrompts.Matches(body, parts).ShouldBeTrue();
         foreach (var part in parts)
@@ -184,6 +186,11 @@ public class ReviewFinalPromptTests
         var parsed = ReviewFinalPrompts.Parse(cli);
         (parsed.Dialect, parsed.System, parsed.User.Single().Text, parsed.User.Single().Path).ShouldBe(("cli", null, "Review this.", "prompt"));
         ReviewFinalPrompts.At(cli, "prompt").ShouldBe("Review this.");
+        // GitHub #162 follow-up: a shared prefix appended to the CLI's system prompt is the prompt's first part, ahead of stdin.
+        var split = new JsonObject { ["transport"] = "cli", ["prompt"] = "## Checks\n", ["appendSystemPrompt"] = "Brief and shared pack.\n" }.ToJsonString();
+        var parts = ReviewFinalPrompts.Parse(split).User;
+        parts.Select(p => (p.Text, p.Breakpoint, p.Path)).ShouldBe([("Brief and shared pack.\n", true, "appendSystemPrompt"), ("## Checks\n", false, "prompt")]);
+        ReviewFinalPrompts.At(split, "appendSystemPrompt").ShouldBe("Brief and shared pack.\n");
         var plain = ReviewFinalPrompts.Parse("@abf 1 decision-request/1.0\n=== end\n");
         (plain.Dialect, plain.User.Single().Path).ShouldBe(("text", ""));
     }

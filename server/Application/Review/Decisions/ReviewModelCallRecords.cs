@@ -213,6 +213,9 @@ internal static class ReviewModelCallRecords
             ["systemPrompt"] = initNode?["system_prompt"]?.DeepClone(),
             ["prompt"] = input,
         };
+        // GitHub #162 follow-up: the shared prefix the call appended to the CLI's system prompt, ahead of the prompt on stdin.
+        if (capture.AppendSystemPrompt is { } appended)
+            request["appendSystemPrompt"] = appended;
         return request.ToJsonString();
     }
 

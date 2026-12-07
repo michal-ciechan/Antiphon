@@ -45,6 +45,12 @@ public sealed record ReviewerOutput(
     /// transport does not count them (delegated, chain-routed, a cache hit) and in outputs stored before GitHub #201.
     /// </summary>
     public ReviewerActivity? Activity { get; init; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: the reviewer call's first turn against the provider's prompt cache (read, written) and the part of the shared
+    /// prefix it read (the latest attempt that reported it); null when its transport does not report it and in older outputs.
+    /// </summary>
+    public ReviewPrefixCacheUse? PrefixCache { get; init; }
 }
 
 /// <summary>
@@ -293,6 +299,8 @@ public static class ReviewReviewSteps
             var answers = previous?.DecisionAnswers;
             // GitHub #201: the reviewer's turns and tool calls, summed over its attempts and kept on every output it stores.
             var activity = previous?.Activity;
+            // GitHub #162 follow-up: the first turn against the prompt cache and the prefix hit, from the latest attempt that reported it.
+            var prefixCache = previous?.PrefixCache;
             try
             {
                 while (true)
@@ -318,6 +326,7 @@ public static class ReviewReviewSteps
                     }
                     Usage(child, result.Usage);
                     activity = ReviewerActivity.Add(activity, result.Usage);
+                    prefixCache = result.Usage?.PrefixCache ?? prefixCache;
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
@@ -328,7 +337,7 @@ public static class ReviewReviewSteps
                         child.Summary = retrySummary;
                         child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt)
                         {
-                            Model = model, DecisionAnswers = answers, Activity = activity,
+                            Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache,
                         });
                         break;
                     }
@@ -343,6 +352,7 @@ public static class ReviewReviewSteps
                             Model = model,
                             DecisionAnswers = answers,
                             Activity = activity,
+                            PrefixCache = prefixCache,
                         });
                         break;
                     }
@@ -369,6 +379,7 @@ public static class ReviewReviewSteps
                                 DecisionAnswers = answers,
                                 Cap = cap,
                                 Activity = activity,
+                                PrefixCache = prefixCache,
                             });
                         break;
                     }
@@ -406,6 +417,7 @@ public static class ReviewReviewSteps
                             Model = model,
                             DecisionAnswers = answers,
                             Activity = activity,
+                            PrefixCache = prefixCache,
                         });
                     break;
                 }

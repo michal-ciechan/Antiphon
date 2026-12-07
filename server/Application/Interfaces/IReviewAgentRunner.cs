@@ -188,6 +188,39 @@ public sealed record ReviewAgentUsage(
 
     /// <summary>GitHub #201: <see cref="ToolCalls"/> by tool name (<c>Read</c> 22, <c>Grep</c> 14); null when not counted.</summary>
     public IReadOnlyDictionary<string, int>? Tools { get; init; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: the call's first turn against the provider's prompt cache and how much of the shared prefix it read
+    /// from it; null when the transport did not report the first turn's usage (delegated, chain-routed, a cache hit).
+    /// </summary>
+    public ReviewPrefixCacheUse? PrefixCache { get; init; }
+}
+
+/// <summary>
+/// GitHub #162 follow-up: one reviewer call's first turn against the provider's prompt cache: the input tokens it read from the cache,
+/// wrote to it and sent uncached, the shared prefix's size (an estimate, four characters a token, as the packs count) and the part of
+/// it the first turn read from the cache (<see cref="Measure"/>). The run summary shows it as <c>prefix hit: 0 of 14.5k tokens</c>, so a
+/// deployment sees whether its reviewers after the first read the shared prefix (and whether its gateway keeps them on one backend).
+/// </summary>
+public sealed record ReviewPrefixCacheUse(long FirstTurnCacheRead, long FirstTurnCacheWrite, long FirstTurnUncached, long PrefixTokens,
+    long PrefixHitTokens)
+{
+    /// <summary>A token estimate: four characters a token, as the packs count.</summary>
+    public static long Tokens(int chars) => (chars + 3) / 4;
+
+    /// <summary>
+    /// The first turn's usage against a prompt whose shared prefix is <paramref name="prefixChars"/> long and whose group part (all
+    /// that follows it) is <paramref name="restChars"/> long. Whatever the first turn wrote or sent uncached beyond the group part's
+    /// size was the prefix sent again, so the prefix hit is the prefix less that excess, at most what the turn read (the CLI's own
+    /// system prompt and tools, read before the prefix, are not counted as a hit).
+    /// </summary>
+    public static ReviewPrefixCacheUse Measure(long read, long write, long uncached, int prefixChars, int restChars)
+    {
+        var prefix = Tokens(prefixChars);
+        var resent = Math.Max(0, write + uncached - Tokens(restChars));
+        var hit = Math.Clamp(prefix - resent, 0, Math.Min(prefix, Math.Max(0, read)));
+        return new ReviewPrefixCacheUse(read, write, uncached, prefix, hit);
+    }
 }
 
 /// <summary>

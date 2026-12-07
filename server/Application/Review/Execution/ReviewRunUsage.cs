@@ -84,6 +84,9 @@ internal sealed record ReviewReviewerUsage(string Group, string? UsedModel, Revi
 /// <summary>GitHub #162: input tokens read from the provider's prompt cache, written to it, and sent uncached.</summary>
 internal sealed record ReviewPromptCacheUsage(long Read, long Write, long Uncached);
 
+/// <summary>GitHub #162 follow-up: one reviewer call's first turn against the prompt cache (<see cref="ReviewPrefixCacheUse"/>).</summary>
+internal sealed record ReviewPrefixHit(string Group, int Iteration, ReviewPrefixCacheUse Use);
+
 /// <summary>One row of the by-stage or by-model view: actual (billed) and estimated (api-equivalent) cost apart.</summary>
 internal sealed record ReviewUsageRow(string Name, decimal Actual, decimal Estimated, long InputTokens, long OutputTokens, int Calls,
     IReadOnlyList<string> Models)
@@ -172,6 +175,12 @@ internal sealed record ReviewRunUsage(
     /// <summary>GitHub #201: the run's public page (<c>Review:PublicBaseUrl</c>), for the transcript links of the called-out calls; null without it.</summary>
     public string? RunUrl { get; init; }
 
+    /// <summary>
+    /// GitHub #162 follow-up: each reviewer call's first turn against the provider's prompt cache and its prefix hit, in execution order;
+    /// empty when no call reported it, so the footer is unchanged.
+    /// </summary>
+    public IReadOnlyList<ReviewPrefixHit> PrefixHits { get; init; } = [];
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -202,8 +211,64 @@ internal sealed record ReviewRunUsage(
                 .Select(n => (n.ItemKey ?? n.NodeId, ReviewService.CapOf(n))).ToList(),
             Timing = ReviewRunTiming.From(run, workflow, now),
             Activity = ReviewReviewerActivity.From(run),
+            PrefixHits = PrefixHitsOf(run),
         };
     }
+
+    /// <summary>GitHub #162 follow-up: see <see cref="PrefixHits"/>; from the stored reviewer outputs only.</summary>
+    private static IReadOnlyList<ReviewPrefixHit> PrefixHitsOf(ReviewRun run)
+    {
+        var hits = new List<ReviewPrefixHit>();
+        foreach (var execution in run.Nodes.Where(n => n.ItemKey is not null && n.OutputJson is { } json
+                         && json.Contains("\"prefixCache\"", StringComparison.Ordinal))
+                     .OrderBy(n => n.Sequence))
+        {
+            ReviewPrefixCacheUse? use;
+            try
+            {
+                use = System.Text.Json.JsonSerializer.Deserialize<StoredPrefixCache>(execution.OutputJson!, ReviewWalk.Json)?.PrefixCache;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                use = null;
+            }
+
+            if (use is not null)
+                hits.Add(new ReviewPrefixHit(execution.ItemKey!, execution.Iteration, use));
+        }
+
+        return hits;
+    }
+
+    private sealed record StoredPrefixCache(ReviewPrefixCacheUse? PrefixCache);
+
+    /// <summary>
+    /// GitHub #162 follow-up: <c>security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (first turn
+    /// 19.0k read, 17.7k written)</c>: per reviewer call, the part of the shared prefix its first turn read from the provider's cache, and
+    /// that turn's cache read and write. Null when no call reported it. Group names are literal text.
+    /// </summary>
+    internal string? PrefixHitText()
+    {
+        if (PrefixHits.Count == 0)
+            return null;
+        return string.Join("; ", PrefixHits.Select(hit =>
+        {
+            var name = ReviewSummaryRenderer.Literal(hit.Group);
+            if (PrefixHits.Count(h => h.Group == hit.Group) > 1)
+                name += $" (iteration {hit.Iteration.ToString(CultureInfo.InvariantCulture)})";
+            var use = hit.Use;
+            return $"{name} {Kilo(use.PrefixHitTokens)} of {Kilo(use.PrefixTokens)} tokens (first turn {Kilo(use.FirstTurnCacheRead)} read, "
+                + $"{Kilo(use.FirstTurnCacheWrite)} written)";
+        }));
+    }
+
+    /// <summary><c>950</c>, <c>14.5k</c>, <c>1.2M</c>.</summary>
+    internal static string Kilo(long tokens) => tokens switch
+    {
+        < 1_000 => tokens.ToString(CultureInfo.InvariantCulture),
+        < 1_000_000 => (tokens / 1_000d).ToString("0.#", CultureInfo.InvariantCulture) + "k",
+        _ => (tokens / 1_000_000d).ToString("0.#", CultureInfo.InvariantCulture) + "M",
+    };
 
     /// <summary>GitHub #164: <c>1 capped call: security MaxTurns 100 reached (101 turns, 2,100,000 input tokens, $1.20, 8.8 min)</c>.</summary>
     internal string? CappedText() =>
@@ -390,6 +455,10 @@ internal sealed record ReviewRunUsage(
         // GitHub #162: the prompt cache's part in the input tokens, once any call recorded it, so a cache regression shows.
         if (PromptCache is { } promptCache)
             text.Append(" · prompt cache: ").Append(PromptCacheText(promptCache));
+        // GitHub #162 follow-up: per reviewer call, how much of the shared prefix its first turn read from the cache, so a deployment sees
+        // whether the reviewers after the first read it (and whether its gateway keeps them on one backend).
+        if (PrefixHitText() is { } prefixHits)
+            text.Append(" · prefix hit: ").Append(prefixHits);
         // GitHub #164: the reviewer calls a per-call cap stopped, with the cap and their totals.
         if (CappedText() is { } capped)
             text.Append(" · ").Append(capped);
@@ -445,6 +514,8 @@ internal sealed record ReviewRunUsage(
         "reviewers.toolCalls" => Count(Activity.ToolCalls),
         "reviewers.activity" => Activity.Text() ?? "none",
         "reviewers.callouts" => CalloutSection(display),
+        // GitHub #162 follow-up: each reviewer call's prefix hit and first-turn cache read and write.
+        "reviewers.prefixHits" => PrefixHitText() ?? "none",
         _ => null,
     };
 

@@ -16,6 +16,14 @@ internal sealed class ReviewCliLiveUsage
     private readonly SortedDictionary<string, int> _tools = new(StringComparer.Ordinal);
     private readonly StringBuilder _text = new();
     private Tokens _total;
+    private string? _firstId;
+    private Tokens? _first;
+
+    /// <summary>
+    /// GitHub #162 follow-up: the first turn's input against the provider's prompt cache (Claude Code's first assistant message, Codex's
+    /// first <c>turn.completed</c>): read from the cache, written to it, sent uncached. Null before it is reported.
+    /// </summary>
+    public (long Read, long Write, long Uncached)? FirstTurn => _first is { } first ? (first.CacheRead, first.CacheWrite, first.Fresh) : null;
 
     public string? Model { get; private set; }
     public long InputTokens => _total.Input;
@@ -69,6 +77,9 @@ internal sealed class ReviewCliLiveUsage
                             var current = Tokens.Max(previous, Read(usage));
                             _messages[id] = current;
                             _total = _total.Add(current).Subtract(previous);
+                            _firstId ??= id;
+                            if (_firstId == id)
+                                _first = current;
                         }
                     }
 
@@ -98,7 +109,9 @@ internal sealed class ReviewCliLiveUsage
                     // Codex: cached_input_tokens are part of input_tokens.
                     var turn = Property(entry, "usage");
                     var cached = Number(turn, "cached_input_tokens");
-                    _total = _total.Add(new Tokens(Math.Max(0, Number(turn, "input_tokens") - cached), 0, cached, Number(turn, "output_tokens")));
+                    var completed = new Tokens(Math.Max(0, Number(turn, "input_tokens") - cached), 0, cached, Number(turn, "output_tokens"));
+                    _first ??= completed;
+                    _total = _total.Add(completed);
                     break;
                 case "result" when Property(entry, "usage") is { ValueKind: JsonValueKind.Object } total:
                     _total = Read(total);

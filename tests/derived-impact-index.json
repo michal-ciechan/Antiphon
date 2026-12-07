@@ -3526,21 +3526,23 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "ReviewFileConventionsTests",
         "ReviewCrossCheckDedupeTests"
       ],
       "owedClasses": [
-        "ReviewCrossCheckDedupeTests"
+        "ReviewCrossCheckDedupeTests",
+        "ReviewFileConventionsTests"
       ]
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "ReviewCallCapTests",
         "ReviewCliFailureWorkflowTests",
@@ -3548,8 +3550,8 @@
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
         "ReviewPolicyLayeringTests",
-        "ReviewRoutedGroupingTests",
-        "ReviewTraceCostTests"
+        "ReviewPromptPrefixCacheTests",
+        "ReviewRoutedGroupingTests"
       ],
       "owedClasses": [
         "ReviewCallCapTests",
@@ -3558,6 +3560,7 @@
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
         "ReviewPolicyLayeringTests",
+        "ReviewPromptPrefixCacheTests",
         "ReviewRoutedGroupingTests",
         "ReviewTraceCostTests",
         "ReviewTraceDiffMapperTests",
@@ -9173,13 +9176,13 @@
       "owed": 19,
       "first": [
         "ReviewPackDiffTests",
+        "ReviewPromptPrefixCacheTests",
         "ReviewReplyIntentsTests",
         "ReviewSarifTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewContextPlanTests",
-        "ReviewExtensionTests"
+        "ReviewContextPlanTests"
       ],
       "owedClasses": [
         "ReviewCallCapTests",
@@ -29065,12 +29068,12 @@
         "ReviewDiffWindowTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
-        "ReviewFileConventionsTests",
         "ReviewFindingPlacementViewTests",
         "ReviewModelRoutingTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPromptInputTests",
         "ReviewPromptNodeTests",
+        "ReviewPromptPrefixCacheTests",
         "ReviewPublishSummaryTests",
         "ReviewReviewerActivityTests",
         "ReviewRoutedGroupingTests",
@@ -29143,6 +29146,7 @@
         "ReviewModelPricingTests",
         "ReviewModelRoutingTests",
         "ReviewPolicyPathLabelTests",
+        "ReviewPromptPrefixCacheTests",
         "ReviewPublishSummaryTests",
         "ReviewReviewerActivityTests",
         "ReviewRiskTierTests",
@@ -29930,6 +29934,12 @@
       "classes": [
         "ReviewFinalPromptTests",
         "ReviewPromptChangeServiceUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewPromptPrefix.cs",
+      "classes": [
+        "ReviewPromptPrefixCacheTests"
       ]
     },
     {
@@ -44721,6 +44731,7 @@
         "ReviewMirrorCheckoutGitTests",
         "ReviewMirrorCheckoutTests",
         "ReviewModelPricingTests",
+        "ReviewPromptPrefixCacheTests",
         "ReviewTracePropagationTests"
       ]
     },
@@ -44731,6 +44742,7 @@
         "ReviewCliProfileTests",
         "ReviewCredentialProfileTests",
         "ReviewModelPricingTests",
+        "ReviewPromptPrefixCacheTests",
         "ReviewTracePropagationTests"
       ]
     },

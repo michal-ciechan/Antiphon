@@ -143,19 +143,28 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         };
 
     /// <summary>The prompt: the brief as the CLI reviewers get it, its parts, and where the pack starts in it.</summary>
-    internal sealed record ApiPrompt(string System, string Text, int? PackStart, IReadOnlyList<ReviewApiSegment> Segments);
+    internal sealed record ApiPrompt(string System, string Text, int? PackStart, IReadOnlyList<ReviewApiSegment> Segments)
+    {
+        /// <summary>GitHub #162 follow-up: the shared prefix (the first part when the pack is inline), else empty.</summary>
+        public string Shared => PackStart is null ? "" : Segments.FirstOrDefault()?.Text ?? "";
+    }
 
     /// <summary>
     /// The reviewer's prompt: the brief with the pack inline (the same text the <c>cli</c> transport sends), cut into the shared
     /// prefix (everything up to the end of the pack's shared section, which every group of the iteration sends byte for byte), the
     /// group's own part up to the end of its checks, and the rest (its policy and the group footer). The first two carry a cache
-    /// breakpoint. Without pack spans, the brief ahead of the pack is the shared prefix.
+    /// breakpoint. Without pack spans, the brief ahead of the pack is the shared prefix. GitHub #162 follow-up: with
+    /// <paramref name="sharedAsSystem"/> (<c>Review:Reviewers:PrefixAsSystemPrompt</c> = <c>auto</c>, the default) the shared prefix is a
+    /// system part (its own cached system block for <c>anthropic-messages</c>).
     /// </summary>
-    internal static ApiPrompt Prompt(ReviewAgentRequest request, ReviewAgentSettings options, bool tools)
+    internal static ApiPrompt Prompt(ReviewAgentRequest request, ReviewAgentSettings options, bool tools, bool sharedAsSystem = true)
     {
         var (text, _, packStart) = DelegationReviewAgentRunner.FormatBrief(request, options, inlineLimit: int.MaxValue, hasCheckout: tools);
         var system = SystemPrompt + (tools ? ToolsNote : "");
-        return new(system, text, packStart, Cut(request, text, packStart));
+        var segments = Cut(request, text, packStart);
+        if (sharedAsSystem && packStart is not null && segments.Count > 1)
+            segments = [segments[0] with { System = true }, .. segments.Skip(1)];
+        return new(system, text, packStart, segments);
     }
 
     /// <summary>
@@ -165,23 +174,10 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// </summary>
     internal static IReadOnlyList<ReviewApiSegment> Cut(ReviewAgentRequest request, string text, int? packStart)
     {
-        if (packStart is not { } start)
+        if (ReviewPromptPrefix.SharedEnd(request, text, packStart) is not { } shared)
             return [new(text)];
 
-        var pack = request.Pack.TrimEnd();
-        int? Offset(int? packIndex)
-        {
-            if (packIndex is not { } index || index <= 0 || index > pack.Length)
-                return null;
-            var head = pack[..index].ReplaceLineEndings("\n");
-            return text.AsSpan(start).StartsWith(head, StringComparison.Ordinal) ? start + head.Length : null;
-        }
-
-        var spans = request.PackSpans ?? [];
-        var groupStart = spans.Where(s => s.Source is "checks" or "check-context").Select(s => (int?)s.Start).Min();
-        var checksEnd = spans.Where(s => s.Source == "checks").Select(s => (int?)(s.Start + s.Length)).Max();
-        var shared = Offset(groupStart) ?? start;
-        var checks = Offset(checksEnd) is { } end && end > shared ? end : (int?)null;
+        var checks = ReviewPromptPrefix.ChecksEnd(request, text, packStart) is { } end && end > shared ? end : (int?)null;
         var segments = new List<ReviewApiSegment> { new(text[..shared], CacheBreakpoint: true) };
         if (checks is { } cut)
         {
@@ -253,13 +249,22 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             }
 
             var tools = directory is null ? null : new ReviewApiTools(directory, maxToolChars);
-            var prompt = Prompt(request, options, tools is not null);
+            var prompt = Prompt(request, options, tools is not null, _reviewers?.Value.SharedPrefixAsSystem ?? true);
             var caps = (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, endpoint.Model, null, request.GroupKey);
             var target = await TargetAsync(request, prompt, stopping);
-            var outcome = await LoopAsync(request, client, endpoint, prompt, tools, caps, timeout, target, run, stopping);
+            // GitHub #162 follow-up: the cache affinity key a load-balancing gateway can route on, so the reviewers sharing the prefix
+            // reach the backend that cached it.
+            var affinity = ReviewPromptPrefix.AffinityHeader(_reviewers?.Value, request, prompt.Shared);
+            var headers = affinity is { } header ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [header.Key] = header.Value } : null;
+            var outcome = await LoopAsync(request, client, endpoint, prompt, tools, caps, timeout, target, run, headers, stopping);
             await WriteOutputAsync(target, endpoint, outcome);
 
             var totals = outcome.Totals;
+            // GitHub #162 follow-up: the first turn against the prompt cache, and how much of the shared prefix it read.
+            var prefixCache = totals.First is { } first
+                ? ReviewPrefixCacheUse.Measure(first.CacheReadTokens, first.CacheWriteTokens, first.UncachedInputTokens, prompt.Shared.Length,
+                    prompt.Text.Length - prompt.Shared.Length)
+                : null;
             var usage = new ReviewAgentUsage(endpoint.Provider, totals.ResolvedModel ?? endpoint.Model, ReviewTransport.Http, totals.Input,
                 totals.Output, totals.Cost, "actual", CostSource: totals.CostSource)
             {
@@ -271,6 +276,7 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 ToolCalls = totals.ToolCalls,
                 // GitHub #201: the tool calls by tool name.
                 Tools = totals.Tools.Count > 0 ? new Dictionary<string, int>(totals.Tools, StringComparer.Ordinal) : null,
+                PrefixCache = prefixCache,
             };
             if (outcome.Cap is { } cap)
             {
@@ -282,9 +288,11 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
             Finish(run, outcome.Text, usage, null);
             _logger.LogInformation("Review run {RunId} reviewer {Group}: {Call} answered in {Turns} turns with {ToolCalls} tool calls ({Input} in: " +
-                "{CacheRead} cache read, {CacheWrite} cache written, {Uncached} uncached; {Output} out, {Thinking} thinking; ${Cost} from {CostSource})",
+                "{CacheRead} cache read, {CacheWrite} cache written, {Uncached} uncached; {Output} out, {Thinking} thinking; ${Cost} from {CostSource}; " +
+                "prefix hit {PrefixHit} of {PrefixTokens} tokens on the first turn)",
                 request.RunId, request.GroupKey, call, totals.Turns, totals.ToolCalls, totals.Input, totals.CacheRead, totals.CacheWrite,
-                totals.Input - totals.CacheRead - totals.CacheWrite, totals.Output, totals.Thinking, totals.Cost, totals.CostSource);
+                totals.Input - totals.CacheRead - totals.CacheWrite, totals.Output, totals.Thinking, totals.Cost, totals.CostSource,
+                prefixCache?.PrefixHitTokens, prefixCache?.PrefixTokens);
         }
         catch (CompletionProviderException ex)
         {
@@ -327,7 +335,8 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// the reviewer timeout) cancels a call in flight. A capped loop ends with the latest text the model wrote.
     /// </summary>
     private async Task<LoopOutcome> LoopAsync(ReviewAgentRequest request, IReviewApiModel client, ReviewApiEndpoint endpoint, ApiPrompt prompt,
-        ReviewApiTools? tools, ReviewCallLimits caps, TimeSpan timeout, ArtifactTarget? target, Run run, CancellationToken stopping)
+        ReviewApiTools? tools, ReviewCallLimits caps, TimeSpan timeout, ArtifactTarget? target, Run run, IReadOnlyDictionary<string, string>? headers,
+        CancellationToken stopping)
     {
         var totals = new Totals();
         var turns = new List<ReviewApiTurn>();
@@ -342,7 +351,10 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             while (true)
             {
-                var call = new ReviewApiRequest(endpoint, prompt.System, prompt.Segments, tools is null ? [] : ReviewApiTools.Definitions, turns.ToList());
+                var call = new ReviewApiRequest(endpoint, prompt.System, prompt.Segments, tools is null ? [] : ReviewApiTools.Definitions, turns.ToList())
+                {
+                    Headers = headers,
+                };
                 var response = await CallAsync(client, call, totals.Turns, target, callStop.Token);
                 totals.Add(response);
                 // GitHub #162: the provider has the prompt, so its shared prefix is cached: the other reviewers may start.
@@ -599,8 +611,12 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public string? CostSource { get; private set; }
         public string? ResolvedModel { get; private set; }
 
+        /// <summary>GitHub #162 follow-up: the first response's usage (the first turn against the prompt cache).</summary>
+        public DecisionUsage? First { get; private set; }
+
         public void Add(ReviewApiResponse response)
         {
+            First ??= response.Usage;
             Turns++;
             Input += response.Usage.InputTokens;
             Output += response.Usage.OutputTokens;

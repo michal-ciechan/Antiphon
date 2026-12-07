@@ -32,6 +32,11 @@ namespace Antiphon.Server.Application.Review;
 /// <c>Review:Reviewers:PrefixWarmup</c> = <c>auto</c> the first reviewer per CLI profile and model starts alone and the others
 /// follow its first output event (<see cref="ReviewReviewerSettings.PrefixWarmup"/>). The usage records the call's prompt-cache
 /// read, write and uncached input tokens.
+/// GitHub #162 follow-up: the provider's cache matches at block ends only, so Claude Code gets the shared prefix as appended system
+/// text (<c>--append-system-prompt-file</c>, its own cached block) and only the group's part on stdin
+/// (<see cref="ReviewReviewerSettings.PrefixAsSystemPrompt"/>); every call carries the cache affinity key a gateway can route on
+/// (<see cref="ReviewReviewerSettings.CacheAffinity"/>, through <c>ANTHROPIC_CUSTOM_HEADERS</c>), and the usage records the first
+/// turn's cache read and write and the prefix hit (<see cref="ReviewPrefixCacheUse"/>).
 /// </summary>
 public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsyncDisposable
 {
@@ -234,10 +239,25 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             await AcquireFolderAsync(directory, repoPath, ct => _checkout.AddAsync(repoPath!, remote,
                 request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, ct), stopping);
 
+            string? systemFile = null;
             try
             {
                 var (prompt, _, packStart) = DelegationReviewAgentRunner.FormatBrief(request, options,
                     inlineLimit: int.MaxValue, hasCheckout: repoPath is not null);
+                // GitHub #162 follow-up: the provider's prompt cache matches at block ends, not at any byte prefix, and the CLI sends the
+                // prompt as one user block, so a shared prefix inside it is never read by the next reviewer. Claude Code gets the shared
+                // prefix as appended system text (its own cached block) and only the group's part on stdin.
+                var sharedEnd = ReviewPromptPrefix.SharedEnd(request, prompt, packStart) ?? 0;
+                var shared = prompt[..sharedEnd];
+                if (profile.Name == ReviewCliProfiles.ClaudeCodeName && (_reviewers?.Value.SharedPrefixAsSystem ?? true)
+                    && sharedEnd > 0 && sharedEnd < prompt.Length)
+                    systemFile = await WriteSystemPromptAsync(request, shared, stopping);
+                var stdin = systemFile is null ? prompt : prompt[sharedEnd..];
+                // GitHub #162 follow-up: the cache affinity key a load-balancing gateway can route on (ANTHROPIC_CUSTOM_HEADERS).
+                var affinity = ReviewPromptPrefix.AffinityHeader(_reviewers?.Value, request, shared);
+                var headers = affinity is { } header
+                    ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [header.Key] = header.Value }
+                    : null;
                 // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
                 var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
@@ -258,10 +278,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 string? capLimit = null;
                 try
                 {
-                    answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested)
+                    answer = await CallAsync(request, new(stdin, model, ReviewerTools, directory, timeout, requested)
                     {
                         LaunchEnvironment = environment, MaxTurns = caps.MaxTurns, MaxBudgetUsd = caps.MaxCostUsd, Stop = capStop.Token,
-                    }, packStart!.Value, profile, run, stopping);
+                        AppendSystemPromptFile = systemFile, CustomHeaders = headers,
+                    }, prompt, systemFile is null ? null : shared, packStart!.Value, profile, run, stopping);
                     capLimit = answer.CapReason;
                 }
                 catch (ClaudeCliException ex) when (ex.Kind == ClaudeCliFailureKind.Capped)
@@ -305,12 +326,17 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // (a capped Claude Code result's num_turns) wins when it gave one.
                 int? callTurns, callTools;
                 IReadOnlyDictionary<string, int>? toolNames;
+                ReviewPrefixCacheUse? prefixCache;
                 lock (run)
                 {
                     var counted = run.LiveUsage.Turns > 0 || run.LiveUsage.ToolCalls > 0;
                     callTurns = answer.Turns ?? (counted ? run.LiveUsage.Turns : null);
                     callTools = counted || answer.Turns is not null ? run.LiveUsage.ToolCalls : null;
                     toolNames = run.LiveUsage.ToolCalls > 0 ? new Dictionary<string, int>(run.LiveUsage.Tools, StringComparer.Ordinal) : null;
+                    // GitHub #162 follow-up: the first turn against the prompt cache, and how much of the shared prefix it read.
+                    prefixCache = run.LiveUsage.FirstTurn is { } first
+                        ? ReviewPrefixCacheUse.Measure(first.Read, first.Write, first.Uncached, shared.Length, prompt.Length - shared.Length)
+                        : null;
                 }
 
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
@@ -320,14 +346,17 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     CostTable = cost.Table,
                     CredentialFingerprint = answer.CredentialFingerprint,
                     CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
-                    Turns = callTurns, ToolCalls = callTools, Tools = toolNames,
+                    Turns = callTurns, ToolCalls = callTools, Tools = toolNames, PrefixCache = prefixCache,
                 }, null);
-                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, prompt cache {CacheRead} read, {CacheWrite} written, {Uncached} uncached; ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, prompt cache {CacheRead} read, {CacheWrite} written, {Uncached} uncached; prefix hit {PrefixHit} of {PrefixTokens} tokens on the first turn ({FirstRead} read, {FirstWrite} written); ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
                     request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, promptCache?.Read,
-                    promptCache?.Write, promptCache?.Uncached, cost.CostUsd, cost.Source, answer.CostUsd, answer.CliName, answer.CliVersion);
+                    promptCache?.Write, promptCache?.Uncached, prefixCache?.PrefixHitTokens, prefixCache?.PrefixTokens, prefixCache?.FirstTurnCacheRead,
+                    prefixCache?.FirstTurnCacheWrite, cost.CostUsd, cost.Source, answer.CostUsd, answer.CliName, answer.CliVersion);
             }
             finally
             {
+                if (systemFile is not null)
+                    TryDeleteFile(systemFile);
                 await ReleaseFolderAsync(directory, repoPath);
             }
         }
@@ -370,6 +399,34 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
 
     /// <summary>GitHub #162: the working folder every reviewer of the request's run iteration shares.</summary>
     internal string FolderFor(ReviewAgentRequest request) => Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}");
+
+    /// <summary>
+    /// GitHub #162 follow-up: writes the shared prefix (UTF-8, no byte order mark) to a file of its own under the work root, outside every
+    /// reviewer's working folder, for <c>--append-system-prompt-file</c>: one per run iteration, reviewer group and attempt
+    /// (<c>system-prompts/&lt;run&gt;-&lt;iteration&gt;-&lt;group&gt;-a&lt;attempt&gt;.md</c>), so a call's argv names it the same way each time.
+    /// The CLI reads its text, so the path is not part of the prompt.
+    /// </summary>
+    private async Task<string> WriteSystemPromptAsync(ReviewAgentRequest request, string text, CancellationToken ct)
+    {
+        var folder = Path.Combine(_root, "system-prompts");
+        Directory.CreateDirectory(folder);
+        var safe = new string(request.GroupKey.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').Take(40).ToArray());
+        var group = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(request.GroupKey)))[..8];
+        var file = Path.Combine(folder, $"{request.RunId:N}-{request.Iteration}-{safe}-{group}-a{request.Attempt}.md");
+        await File.WriteAllTextAsync(file, text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false), ct);
+        return file;
+    }
+
+    private static void TryDeleteFile(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
 
     /// <summary>
     /// GitHub #162: the first prefix warm-up per run iteration, CLI profile and model leads; a later reviewer of the same key follows
@@ -470,8 +527,10 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         TryDelete(directory);
     }
 
-    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run,
-        CancellationToken ct)
+    /// <param name="prompt">The whole brief (the prompt artifact and its spans); <see cref="ClaudeCliRequest.Prompt"/> is its part on stdin.</param>
+    /// <param name="appendedSystem">GitHub #162 follow-up: the shared prefix sent as appended system text, kept on the call record; else null.</param>
+    private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, string prompt, string? appendedSystem, int packStart,
+        ReviewCliProfile profile, Run run, CancellationToken ct)
     {
         call = call with
         {
@@ -510,8 +569,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             return await _cli.RunAsync(call, ct);
         }
         var attempt = Math.Max(request.Attempt, lastRetained + 1);
-        await ReviewPromptArtifacts.WriteAsync(_artifacts, location, attempt, call.Prompt,
-            PromptSpans(request, call.Prompt, packStart), _excludePullRequestText, null, ct);
+        await ReviewPromptArtifacts.WriteAsync(_artifacts, location, attempt, prompt,
+            PromptSpans(request, prompt, packStart), _excludePullRequestText, null, ct);
         var transcript = _excludePullRequestText ? null : new ReviewCliTranscript(_artifacts, location, attempt, _time);
         ReviewCliTranscript? native = null;
         using var snapshotStop = new CancellationTokenSource();
@@ -578,6 +637,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             var record = new ReviewModelCallCapture
             {
                 CallId = Guid.NewGuid(), Input = call.Prompt, CliOutput = raw, CliInitEvent = init, CliVersion = answer?.CliVersion,
+                AppendSystemPrompt = appendedSystem,
             };
             var usage = answer is null ? null : new DecisionUsage(answer.InputTokens, answer.OutputTokens)
             {

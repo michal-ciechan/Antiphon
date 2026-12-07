@@ -43,7 +43,8 @@ public class ApiReviewAgentRunnerTests
         using var http = new HttpClient(handler);
         var artifacts = new MemoryArtifacts();
         var root = NewRoot();
-        await using var runner = Runner([new ReviewApiHttpModel(() => http)], Settings(), root, artifacts, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        await using var runner = Runner([new ReviewApiHttpModel(() => http)], Settings(), root, artifacts,
+            new ReviewReviewerSettings { PrefixWarmup = "off", CacheAffinity = "pack" });
         try
         {
             var location = new ReviewArtifactLocation(RunId, Guid.NewGuid(), 2, DateTime.UtcNow);
@@ -58,18 +59,29 @@ public class ApiReviewAgentRunnerTests
             var bodies = handler.Sent.Select(s => JsonNode.Parse(s.Body)!.AsObject()).ToList();
             bodies[0]["model"]!.GetValue<string>().ShouldBe("claude-opus-5-5");
             bodies[0]["system"]![0]!["text"]!.GetValue<string>().ShouldBe(ApiReviewAgentRunner.SystemPrompt);
+            bodies[0]["system"]![0]!.AsObject().ContainsKey("cache_control").ShouldBeFalse();
             bodies[0].ContainsKey("tools").ShouldBeFalse("the tool loop is off by default");
+            // GitHub #162 follow-up: the shared prefix is its own cached system block; the group's part is the user message.
+            var systems = bodies.Select(b => b["system"]!.AsArray()).ToList();
+            systems[0].Count.ShouldBe(2);
+            systems[0][1]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the shared pack section");
             var blocks = bodies.Select(b => b["messages"]![0]!["content"]!.AsArray()).ToList();
-            blocks[0].Count.ShouldBe(3);
-            blocks[0][0]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the shared pack section");
-            blocks[0][1]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the group's checks");
-            blocks[0][2]!.AsObject().ContainsKey("cache_control").ShouldBeFalse();
-            var shared = blocks[0][0]!["text"]!.GetValue<string>();
+            blocks[0].Count.ShouldBe(2);
+            blocks[0][0]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the group's checks");
+            blocks[0][1]!.AsObject().ContainsKey("cache_control").ShouldBeFalse();
+            var shared = systems[0][1]!["text"]!.GetValue<string>();
             shared.ShouldEndWith(SharedPack);
-            shared.ShouldBe(blocks[1][0]!["text"]!.GetValue<string>(), "the shared prefix is byte-identical for every group of the iteration");
-            blocks[0][1]!["text"]!.GetValue<string>().ShouldBe("## Checks\n### SEED-0001\nLook for security problems.\n");
-            blocks[1][1]!["text"]!.GetValue<string>().ShouldContain("### SEED-0002");
-            blocks[0][2]!["text"]!.GetValue<string>().ShouldContain("You are reviewer group security");
+            shared.ShouldBe(systems[1][1]!["text"]!.GetValue<string>(), "the shared prefix is byte-identical for every group of the iteration");
+            blocks[0][0]!["text"]!.GetValue<string>().ShouldBe("## Checks\n### SEED-0001\nLook for security problems.\n");
+            blocks[1][0]!["text"]!.GetValue<string>().ShouldContain("### SEED-0002");
+            blocks[0][1]!["text"]!.GetValue<string>().ShouldContain("You are reviewer group security");
+            // GitHub #162 follow-up: the same cache affinity key (a hash of the shared prefix) on every reviewer call of the iteration.
+            var affinity = handler.Sent.Select(s => s.Headers[ReviewReviewerSettings.DefaultCacheAffinityHeader]).ToList();
+            affinity[0].ShouldStartWith("pack-");
+            affinity[1].ShouldBe(affinity[0]);
+            security.PrefixCache.ShouldNotBeNull().PrefixHitTokens.ShouldBe(0, "the first turn wrote the whole prompt");
+            security.PrefixCache!.FirstTurnCacheWrite.ShouldBe(9_000);
+            security.PrefixCache.PrefixTokens.ShouldBe(ReviewPrefixCacheUse.Tokens(shared.Length));
 
             security.Transport.ShouldBe(ReviewTransport.Http);
             security.Provider.ShouldBe("review-api");

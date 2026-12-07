@@ -125,6 +125,9 @@ public sealed record ReviewRunOverrides
             ChainFallback = string.IsNullOrWhiteSpace(own.ChainFallback) ? instance.ChainFallback : own.ChainFallback.Trim(),
             PrefixWarmup = instance.PrefixWarmup,
             PrefixWarmupMaxWaitSeconds = instance.PrefixWarmupMaxWaitSeconds,
+            PrefixAsSystemPrompt = instance.PrefixAsSystemPrompt,
+            CacheAffinity = instance.CacheAffinity,
+            CacheAffinityHeader = instance.CacheAffinityHeader,
             Limits = instance.Limits,
         };
         foreach (var (key, route) in own.Categories)

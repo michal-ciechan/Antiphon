@@ -440,7 +440,9 @@ public class ClaudeCliTransportTests
         {
             lock (Requests)
             {
-                Requests.Add(request);
+                // GitHub #162 follow-up: the shared prefix rides as appended system text (a file read during the call); the recorded
+                // prompt is the whole text the model sees, system part first.
+                Requests.Add(request.AppendSystemPromptFile is { } file ? request with { Prompt = File.ReadAllText(file) + request.Prompt } : request);
                 DirectoryExisted.Add(Directory.Exists(request.WorkingDirectory));
             }
 

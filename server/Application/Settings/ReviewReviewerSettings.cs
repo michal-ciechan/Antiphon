@@ -50,6 +50,54 @@ public sealed class ReviewReviewerSettings
         || value.Trim().Equals(PrefixWarmupOff, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// GitHub #162 follow-up: <c>auto</c> (the default) or <c>off</c>. The provider's prompt cache matches at cache breakpoints (block
+    /// ends), not at any byte prefix, so a shared prefix inside one user block is never read by the next reviewer. With <c>auto</c> the
+    /// shared prefix (the brief and the pack's shared section) is its own cached block: the <c>claude-code</c> CLI profile gets it as
+    /// appended system text (<c>--append-system-prompt-file</c>) with only the group's part on stdin, and the <c>api</c> transport's
+    /// <c>anthropic-messages</c> dialect sends it as a second system block with a <c>cache_control</c> breakpoint. <c>off</c> sends the whole
+    /// brief as the user message (the CLI) or the first user block (the api transport), as before. Other CLI profiles and
+    /// <c>openai-chat</c> (which caches by prefix) are unchanged either way.
+    /// </summary>
+    public string PrefixAsSystemPrompt { get; set; } = PrefixWarmupAuto;
+
+    /// <summary>GitHub #162 follow-up: true for <c>auto</c> (or no value); false for <c>off</c>.</summary>
+    public bool SharedPrefixAsSystem => !string.Equals(PrefixAsSystemPrompt?.Trim(), PrefixWarmupOff, StringComparison.OrdinalIgnoreCase);
+
+    public const string CacheAffinityOff = "off";
+    public const string CacheAffinityRun = "run";
+    public const string CacheAffinityPack = "pack";
+    public const string DefaultCacheAffinityHeader = "x-session-affinity";
+
+    /// <summary>
+    /// GitHub #162 follow-up: the routing key sent with every reviewer call so a load-balancing gateway can keep the reviewers that share
+    /// a prompt prefix on one backend deployment (each deployment has its own prompt cache, so a call routed elsewhere writes the
+    /// prefix again). <c>pack</c>: <c>pack-</c> and the first 16 hex characters of the SHA-256 of the shared prefix, so reviewers (and
+    /// later runs) with the same prefix share a key; <c>run</c>: <c>run-</c> and the run id; <c>off</c> (the default, since the key only
+    /// helps once the gateway routes on it): no header, as before. The key goes in <see cref="CacheAffinityHeader"/>: a request header on
+    /// the <c>api</c> transport, and through <c>ANTHROPIC_CUSTOM_HEADERS</c> (added to any value already set) for the <c>claude-code</c> CLI
+    /// profile. The gateway must be set up to route on it (sticky sessions / session affinity); without that the header is ignored.
+    /// </summary>
+    public string CacheAffinity { get; set; } = CacheAffinityOff;
+
+    /// <summary>GitHub #162 follow-up: the header that carries <see cref="CacheAffinity"/>'s key (<c>x-session-affinity</c>).</summary>
+    public string CacheAffinityHeader { get; set; } = DefaultCacheAffinityHeader;
+
+    /// <summary>GitHub #162 follow-up: <c>off</c>, <c>run</c> or <c>pack</c> (no value is <c>off</c>); null for an unknown value.</summary>
+    public static string? ParseCacheAffinity(string? value) => string.IsNullOrWhiteSpace(value)
+        ? CacheAffinityOff
+        : value.Trim().ToLowerInvariant() switch
+        {
+            CacheAffinityOff => CacheAffinityOff,
+            CacheAffinityRun => CacheAffinityRun,
+            CacheAffinityPack => CacheAffinityPack,
+            _ => null,
+        };
+
+    /// <summary>GitHub #162 follow-up: a header name is an HTTP token: ASCII letters, digits and <c>!#$%&amp;'*+-.^_`|~</c>.</summary>
+    public static bool IsHeaderName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Trim().All(c => c < 128 && (char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c)));
+
+    /// <summary>
     /// GitHub #164: <c>Review:Reviewers:Limits</c>, the per-call caps on one reviewer call (turns, input tokens, cost, minutes), with
     /// overrides per tier, model, completion chain and reviewer group. A call that reaches a cap is stopped cleanly: the findings it
     /// already produced are kept and its node is marked <c>capped</c>.
@@ -203,6 +251,17 @@ public sealed class ReviewReviewerSettingsValidator(IOptions<ReviewAgentSettings
                 $"'{ReviewReviewerSettings.PrefixWarmupAuto}' (the default) or '{ReviewReviewerSettings.PrefixWarmupOff}'.");
         if (options.PrefixWarmupMaxWaitSeconds < 0)
             problems.Add($"{ReviewReviewerSettings.SectionName}:PrefixWarmupMaxWaitSeconds must not be negative.");
+        // GitHub #162 follow-up: the shared prefix as system text is auto or off; the cache affinity key is off, run or pack, in a valid header.
+        if (!ReviewReviewerSettings.IsKnownPrefixWarmup(options.PrefixAsSystemPrompt))
+            problems.Add($"{ReviewReviewerSettings.SectionName}:PrefixAsSystemPrompt '{options.PrefixAsSystemPrompt!.Trim()}' is not known; use " +
+                $"'{ReviewReviewerSettings.PrefixWarmupAuto}' (the default) or '{ReviewReviewerSettings.PrefixWarmupOff}'.");
+        var affinity = ReviewReviewerSettings.ParseCacheAffinity(options.CacheAffinity);
+        if (affinity is null)
+            problems.Add($"{ReviewReviewerSettings.SectionName}:CacheAffinity '{options.CacheAffinity!.Trim()}' is not known; use " +
+                $"'{ReviewReviewerSettings.CacheAffinityOff}' (the default), '{ReviewReviewerSettings.CacheAffinityPack}' or '{ReviewReviewerSettings.CacheAffinityRun}'.");
+        else if (affinity != ReviewReviewerSettings.CacheAffinityOff && !ReviewReviewerSettings.IsHeaderName(options.CacheAffinityHeader))
+            problems.Add($"{ReviewReviewerSettings.SectionName}:CacheAffinityHeader '{options.CacheAffinityHeader?.Trim()}' is not a valid header name " +
+                $"(for example '{ReviewReviewerSettings.DefaultCacheAffinityHeader}').");
         // GitHub #164: no negative per-call cap.
         if (options.Limits is { } limits)
             problems.AddRange(limits.Problems(ReviewReviewerSettings.SectionName));

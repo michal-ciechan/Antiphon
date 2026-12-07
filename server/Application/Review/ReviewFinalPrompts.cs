@@ -192,8 +192,12 @@ public static class ReviewFinalPrompts
             {
                 if (JsonNode.Parse(body) is JsonObject root)
                 {
+                    // GitHub #162 follow-up: a shared prefix the call appended to the CLI's system prompt is the prompt's first part.
                     if (Text(root["transport"]) == "cli" && Text(root["prompt"]) is { } prompt)
-                        return new("cli", Text(root["systemPrompt"]), Text(root["systemPrompt"]) is null ? null : "systemPrompt", [(prompt, false, "prompt")], null);
+                        return new("cli", Text(root["systemPrompt"]), Text(root["systemPrompt"]) is null ? null : "systemPrompt",
+                            Text(root["appendSystemPrompt"]) is { } appended
+                                ? [(appended, true, "appendSystemPrompt"), (prompt, false, "prompt")]
+                                : [(prompt, false, "prompt")], null);
                     if (root["messages"] is JsonArray messages)
                         return root["system"] is not null || messages.OfType<JsonObject>().FirstOrDefault()?["content"] is JsonArray
                             ? Anthropic(root, messages)
@@ -212,17 +216,28 @@ public static class ReviewFinalPrompts
     {
         string? system = null;
         string? systemPath = null;
+        var user = new List<(string, bool, string)>();
         if (root["system"] is JsonArray blocks && blocks.Count > 0)
         {
-            system = string.Concat(blocks.OfType<JsonObject>().Select(b => Text(b["text"]) ?? ""));
-            systemPath = blocks.Count == 1 ? "system[0].text" : "system[*].text";
+            // GitHub #162 follow-up: an api reviewer's shared prefix is a second system block with a cache breakpoint (the first carries
+            // none); it is the prompt's first part, as it was when it led the user message.
+            if (blocks.Count == 2 && blocks[0] is JsonObject lead && lead["cache_control"] is null && Text(lead["text"]) is { } leadText
+                && blocks[1] is JsonObject prefix && prefix["cache_control"] is not null && Text(prefix["text"]) is { } prefixText)
+            {
+                (system, systemPath) = (leadText, "system[0].text");
+                user.Add((prefixText, true, "system[1].text"));
+            }
+            else
+            {
+                system = string.Concat(blocks.OfType<JsonObject>().Select(b => Text(b["text"]) ?? ""));
+                systemPath = blocks.Count == 1 ? "system[0].text" : "system[*].text";
+            }
         }
         else if (Text(root["system"]) is { } text)
         {
             (system, systemPath) = (text, "system");
         }
 
-        var user = new List<(string, bool, string)>();
         var first = messages.OfType<JsonObject>().Select((m, i) => (m, i)).FirstOrDefault(x => Text(x.m["role"]) == "user");
         if (first.m is not null)
         {
@@ -552,7 +567,10 @@ public static class ReviewFinalPrompts
         if (ReviewAgentTransports.IsApi(transport))
         {
             var prompt = ApiReviewAgentRunner.Prompt(request, agents, agents.Api.Tools);
-            return (prompt.System, prompt.Segments.Select((s, i) => (s.Text, s.CacheBreakpoint, (string?)$"messages[0].content[{i}].text")).ToList(), transport,
+            // GitHub #162 follow-up: the shared prefix rides as the second system block; the user blocks are numbered after it.
+            var inSystem = prompt.Segments.Count(s => s.System);
+            return (prompt.System, prompt.Segments.Select((s, i) => (s.Text, s.CacheBreakpoint,
+                    (string?)(s.System ? $"system[{i + 1}].text" : $"messages[0].content[{i - inSystem}].text"))).ToList(), transport,
                 CliReviewAgentRunner.PromptSpans(request, prompt.Text, prompt.PackStart));
         }
 

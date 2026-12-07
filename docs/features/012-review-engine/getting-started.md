@@ -277,6 +277,8 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
 | `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` (and GitHub #173 `api`, until the first answer) reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
 | `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
+| `PrefixAsSystemPrompt` | GitHub #162 follow-up: `auto` (default) or `off`. With `auto` the shared prefix is its own cached block: appended system text for the `claude-code` CLI profile (`--append-system-prompt-file`, only the group's part on stdin), a second system block with a breakpoint for the `api` transport's `anthropic-messages` dialect. `off`: the whole brief is one user block, as before. |
+| `CacheAffinity`, `CacheAffinityHeader` | GitHub #162 follow-up: the routing key every reviewer call carries so a load-balancing gateway keeps the reviewers that share a prefix on one backend (each backend has its own prompt cache): `off` (default, no header), `pack` (a hash of the shared prefix) or `run` (the run id), in the header `x-session-affinity` (a request header on the `api` transport, an `ANTHROPIC_CUSTOM_HEADERS` line for the `claude-code` CLI profile). The gateway must be set up to route on it. |
 | `Limits:MaxTurns`, `Limits:MaxInputTokens`, `Limits:MaxCostUsd`, `Limits:MaxMinutes` | GitHub #164: per-call caps on one reviewer call. Defaults: 100 turns and 30 minutes, no token or cost cap (about 3x the p95 of normal calls, which take 8 to 32 turns and a few minutes, so they never touch one). 0 turns a cap off. Overrides, most specific first: `Limits:Groups:<group>` (the key, or its name before `@`), `Limits:Chains:<chain>`, `Limits:Models:<model>`, `Limits:Tiers:<tier>`. Claude Code gets `--max-turns` and `--max-budget-usd`; other caps stop the call on the stream's running totals (input tokens; cost when a `Review:Providers` price row prices the model; Codex tool calls as turns) or the clock, killing the process tree as the timeout does. A capped call is not a failure: the findings its partial output holds are kept, the reviewer node is `capped` with the reason and the call's totals (node panel, `ShowCost` footer, eval report), and the fan-out warns. A chain-routed group gets `MaxMinutes` only (a chain entry is one completion with no tools) and goes to its fallback tier when capped. Delegated reviewers are not capped. |
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
@@ -660,6 +662,28 @@ picks checks.
   (`Review:Reviewers:PrefixWarmup` orders the starts so the first one's prefix is cached before the others send theirs). Each
   reviewer node records its prompt-cache read, write and uncached input tokens; the node panel shows them under the tokens, and
   the `ShowCost` footer adds `prompt cache: N read, N written, N uncached` once any call recorded them.
+  GitHub #162 follow-up: the provider's prompt cache matches at cache breakpoints (the ends of content blocks), not at an arbitrary
+  character prefix, and `claude -p` sends its whole stdin prompt as one user block with its breakpoint at the end. So with
+  `Review:Reviewers:PrefixAsSystemPrompt` = `auto` (the default) the `claude-code` profile gets the shared prefix (the brief and
+  the pack up to the group's own part) as appended system text, `--append-system-prompt-file <file>` (a file under the work root,
+  outside the checkout, removed after the call), and only the group's part on stdin; the system prompt then ends with the shared
+  prefix and its own breakpoint, which the next reviewer's lookup can match. The `api` transport (#173, `anthropic-messages`)
+  sends the shared prefix as a second system block with a `cache_control` breakpoint. `off` keeps the whole brief in one user
+  block, as before. Codex and `openai-chat` (prefix-cached providers) are unchanged.
+  **Gateway backend affinity.** Behind a load-balancing gateway (LiteLLM and similar) that spreads calls over several backend
+  deployments, each deployment has its own prompt cache, so a reviewer routed to another deployment writes the prefix again even
+  with the layout above (a probe of one gateway: 8 reads in 18 identical calls). Cross-reviewer cache reads need the gateway to
+  route the calls that share a prefix to one deployment: set `Review:Reviewers:CacheAffinity` to `pack` (`pack-` and a hash of the
+  shared prefix, so reviewers and later runs with the same prefix share a key) or `run` (`run-` and the run id), and configure the
+  gateway's sticky routing / session affinity on the header `Review:Reviewers:CacheAffinityHeader` (`x-session-affinity`). Every
+  reviewer call then carries it: the `api` transport as a request header, the `claude-code` profile as a `Name: Value` line in
+  `ANTHROPIC_CUSTOM_HEADERS` (after any value the server or the credential profile already sets). `off` (the default) sends no
+  header, as before; a gateway that does not route on the header ignores it.
+  Each reviewer output records its first turn against the cache and the prefix hit (the part of the shared prefix that turn read,
+  estimated at four characters a token), and the `ShowCost` footer adds `prefix hit: security 0 of 14.5k tokens (first turn 0
+  read, 36.8k written); data-loss 14.5k of 14.5k tokens (first turn 19k read, 17.7k written)` (also the inline slot
+  `{{reviewers.prefixHits}}`). The first reviewer of an iteration always shows 0; a later one at 0 means its gateway or layout
+  missed the cache.
 - **`delegation`** runs each reviewer as a read-only Antiphon agent task on a session runner, with
   Claude Code, Codex or Grok. It needs two things:
   - an Antiphon project whose `GitRepositoryUrl` ends in `owner/name`, or a `Repos` row naming the
@@ -4051,6 +4075,7 @@ for this iteration.
 | `{{duration.waited.author}}`, `{{duration.waited.human}}`, `{{duration.waited.ci}}`, `{{duration.waited.base}}` | GitHub #194. The waited time by who was waited on: a gate waits on a person (`human`); a wait node on its `waitsOn` param, else on the author (`await-fixes` and `await-merge`). Nothing in the default workflow waits on CI or the base, so those are `0s` unless a wait node says `waitsOn: ci` or `waitsOn: base` |
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
 | `{{reviewers.calls}}`, `{{reviewers.turns}}`, `{{reviewers.toolCalls}}`, `{{reviewers.activity}}` | GitHub #201. The reviewer calls that counted their agent turns and tool calls (one-shot `cli` and `api` reviewers), their turns and tool calls, and the footer's one-line summary (`3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`, or `none`). Needs `ShowCost` |
+| `{{reviewers.prefixHits}}` | GitHub #162 follow-up. Per reviewer call, the part of the shared prompt prefix its first turn read from the provider's cache and that turn's cache read and write (`security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (...)`, or `none`). Needs `ShowCost` |
 | `{{reviewers.callouts}}` | GitHub #201. Section slot: one entry per reviewer call at or over `CostTurnsWarnAt` turns or capped, with its tool calls, file reads, reads of files not in the pack and a transcript link, or **None**. Needs `ShowCost` |
 | `{{decisions.escalations}}` | GitHub #132. Section slot: each decision answer a later chain entry gave (GitHub #104 traces), with its stage, question, the providers it was handed off from and the model that answered, or **None**. `CostLayout` picks a list or a table. It shows no per-escalation cost; the `ShowCost` footer gives the escalated calls' extra cost when they were stored (GitHub #128). Needs `ShowCost` |
 
