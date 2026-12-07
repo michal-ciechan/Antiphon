@@ -171,8 +171,8 @@ namespace Antiphon.LiveLane
         /// CodexContractTests row; selection set provider.codex.tui-live gained the class), and the catalog and policy hashes
         /// were resealed.
         /// </summary>
-        // CARD-2269 adds the Linux-only Debug authority and native journal witness to the execution policy.
-        public const string Pinned = "193e3a08478d51f4870e3537173f7faf23d5dc2fc574788ca89df40b68f4bfbd";
+        // CARD-2269 records the native Linux Debug census witness in the execution policy.
+        public const string Pinned = "744e3a83337096d6779b0e9516dcc9417d32d311bbf05d1088a5bb4be648c81c";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

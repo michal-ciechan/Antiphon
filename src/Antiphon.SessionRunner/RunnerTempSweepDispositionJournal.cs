@@ -7,10 +7,8 @@ namespace Antiphon.SessionRunner;
 
 /// <summary>The runner keeps a disposition on its state volume until the server records it.</summary>
 internal sealed class RunnerTempSweepDispositionJournal(string root,
-    Func<TempSweepDisposition, CancellationToken, Task> reconcile)
+    Func<TempSweepDisposition, CancellationToken, Task> reconcile, Action<string>? beforeMutation = null)
 {
-    internal Action<TempSweepDisposition>? BeforeDebugCommit { get; init; }
-
     internal async Task ReconcileAsync(CancellationToken ct)
     {
         try
@@ -31,7 +29,12 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
                     ?? throw new JsonException("Missing disposition record.");
                 if (Path.GetFileNameWithoutExtension(path) != record.Id.ToString("N"))
                     throw new IOException("Disposition filename and identity disagree.");
+                // A legacy Debug journal is operator evidence. Leave it in place.
+                if (record.Family == DebugEvidenceRetentionRequest.Family
+                    || DebugEvidenceRetentionRequest.IncludesProductionPath(record.Path))
+                    continue;
                 await reconcile(record, ct);
+                beforeMutation?.Invoke(path);
                 RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(path, leaf);
             }
         }
@@ -42,14 +45,12 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
     }
 
     internal async Task RemoveAsync(PhoneHomeTempSweepRequest request, string path, string family,
-        RunnerWorkspaceNoFollowDelete.LinuxLeaf leaf, long bytes, Func<Task> remove, CancellationToken ct,
-        Guid? taskId = null, DateTime? newestWriteUtc = null, TimeProvider? clock = null,
-        Action<TempSweepDisposition>? recorded = null)
+        RunnerWorkspaceNoFollowDelete.LinuxLeaf leaf, long bytes, Func<Task> remove, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var run = request.Execution?.RunId ?? throw new RetentionAuthorityUnavailableException();
         var intent = new TempSweepDisposition(Guid.NewGuid(), run, request.RequestId, leaf.Identity, path, family,
-            taskId.HasValue ? 0 : bytes, "intent", taskId, NewestWriteUtc: newestWriteUtc);
+            bytes, "intent");
         Persist(intent, create: true);
         try
         {
@@ -57,20 +58,10 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
         }
         catch
         {
-            Finish(intent with { Outcome = "interrupted" });
+            Persist(intent with { Outcome = "interrupted" }, create: false);
             throw;
         }
-        Finish(intent with { Outcome = TempSweepCodes.Removed, Bytes = bytes });
-
-        void Finish(TempSweepDisposition disposition)
-        {
-            if (clock is not null)
-                disposition = disposition with { CompletedAtUtc = clock.GetUtcNow().UtcDateTime };
-            if (taskId.HasValue)
-                BeforeDebugCommit?.Invoke(disposition);
-            Persist(disposition, create: false);
-            recorded?.Invoke(disposition);
-        }
+        Persist(intent with { Outcome = TempSweepCodes.Removed }, create: false);
     }
 
     private void VerifyRoot()
@@ -86,6 +77,7 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
     {
         try
         {
+            beforeMutation?.Invoke(root);
             var existed = Directory.Exists(root);
             Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             VerifyRoot();

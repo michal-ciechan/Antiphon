@@ -13,7 +13,7 @@ public static class OperatorCredential
     public static bool HeaderMatches(HttpContext http, PhoneHomeRunnerSettings settings)
         => HeaderMatches(http, settings, readExistingOnly: false);
 
-    private static bool HeaderMatches(HttpContext http, PhoneHomeRunnerSettings settings, bool readExistingOnly)
+    internal static bool HeaderMatches(HttpContext http, PhoneHomeRunnerSettings settings, bool readExistingOnly)
     {
         var provided = http.Request.Headers[OperatorTokenFile.Header].ToString();
         if (readExistingOnly && string.IsNullOrEmpty(provided))

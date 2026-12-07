@@ -68,7 +68,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         if (metadata.Identity != proof.Identity || metadata.Uid != uid || metadata.Permissions != 0x1c0)
             throw new Refusal("debug_lease_unproven", directory);
 
-        var flags = 2 | NoFollowNonBlocking; // O_RDWR
+        var flags = NoFollowNonBlocking | (create ? 2 : 0); // Create with O_RDWR, otherwise inspect with O_RDONLY.
         var raw = create ? openatCreate(fd, name, flags | CreateExclusive, 0x180) : -1;
         if (!create || raw < 0 && Marshal.GetLastPInvokeError() == 17) // EEXIST
             raw = openat(fd, name, flags);
@@ -106,7 +106,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         return error == 17 ? false : throw Failure("mkdir", path, error);
     }
 
-    internal static byte[] ReadDebugMarker(string path, LinuxLeaf leaf, string name, uint uid, int limit)
+    internal static byte[] ReadOwnedRegularFile(string path, LinuxLeaf leaf, string name, uint uid, int limit)
     {
         using var parent = OpenLinuxPath(path);
         var fd = parent.DangerousGetHandle().ToInt32();
@@ -122,7 +122,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         if (LinuxMetadata(raw) != listed || TempSweepNative.MountId(raw, "") != leaf.Mount)
             Changed(path);
         using var stream = new FileStream(file, FileAccess.Read);
-        var bytes = new byte[limit + 1];
+        var bytes = new byte[(int)listed.Size + 1];
         var length = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
         if (length != listed.Size || LinuxMetadata(raw) != listed || LinuxMetadata(fd, name) != listed
             || ReadLinuxLeaf(path) != leaf)
@@ -146,20 +146,28 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         stream.Flush(flushToDisk: true);
     }
 
-    internal static IReadOnlyList<string> ListDebugEvidenceNames(string path, LinuxLeaf proof, int limit, CancellationToken ct)
+    internal static IReadOnlyList<string> ListDebugEvidenceNames(string path, LinuxLeaf proof, string? after,
+        int limit, CancellationToken ct)
     {
         using var directory = OpenLinuxPath(path);
         var fd = directory.DangerousGetHandle().ToInt32();
         if (LinuxMetadata(fd).Identity != proof.Identity || TempSweepNative.MountId(fd, "") != proof.Mount)
             Changed(path);
-        var names = new List<string>();
-        foreach (var entry in Directory.EnumerateFileSystemEntries("/proc/self/fd/" + fd, "*", ListOnly).Take(limit))
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var entry in Directory.EnumerateFileSystemEntries("/proc/self/fd/" + fd, "*", ListOnly))
         {
             ct.ThrowIfCancellationRequested();
-            names.Add(Path.GetFileName(entry));
+            var name = Path.GetFileName(entry);
+            if (name.Contains('\ufffd', StringComparison.Ordinal))
+                throw new Refusal("debug_name_encoding_unproven", path);
+            if (after is not null && string.CompareOrdinal(name, after) <= 0)
+                continue;
+
+            names.Add(name);
+            if (names.Count > limit)
+                names.Remove(names.Max!);
         }
-        names.Sort(StringComparer.Ordinal);
-        return names;
+        return names.ToArray();
     }
 
     [DllImport("libc", EntryPoint = "openat", SetLastError = true)]

@@ -5,11 +5,10 @@ using static Antiphon.SessionRunner.RunnerWorkspaceNoFollowDelete;
 
 namespace Antiphon.SessionRunner;
 
-/// <summary>Managed writer, reader, and sweep custody over the same stable Linux lock inode.</summary>
+/// <summary>Managed writer, reader, and census custody over the same stable Linux lock inode.</summary>
 internal sealed class DebugEvidenceCustody(string root, string locks, int uid)
 {
     internal const string Marker = ".antiphon-debug-evidence-owner";
-    internal const string ProductionRoot = "/work/debug-evidence";
     internal const string LockDirectoryName = ".antiphon-debug-evidence-locks";
     private static readonly Regex NamePattern = new(@"^task-[0-9a-f]{8}\z", RegexOptions.CultureInvariant);
     private sealed record Registration(int Version, Guid TaskId, string Identity);
@@ -17,7 +16,7 @@ internal sealed class DebugEvidenceCustody(string root, string locks, int uid)
     internal string Root => root;
 
     internal static DebugEvidenceCustody Production() =>
-        new(ProductionRoot, "/work/" + LockDirectoryName, TempSweepNative.EffectiveUid());
+        new(DebugEvidenceRetentionRequest.ProductionRoot, "/work/" + LockDirectoryName, TempSweepNative.EffectiveUid());
 
     internal static string Name(Guid taskId) => "task-" + taskId.ToString("N")[..8];
 
@@ -47,7 +46,7 @@ internal sealed class DebugEvidenceCustody(string root, string locks, int uid)
             throw new Refusal("outside_scope", path);
         try
         {
-            var bytes = ReadDebugMarker(path, leaf, Marker, (uint)uid, limit: 512);
+            var bytes = ReadOwnedRegularFile(path, leaf, Marker, (uint)uid, limit: 512);
             var marker = JsonSerializer.Deserialize<Registration>(bytes, PhoneHomeFraming.Json);
             if (marker is { Version: 1 } && marker.TaskId != Guid.Empty && marker.Identity == leaf.Identity
                 && Name(marker.TaskId) == Path.GetFileName(path))

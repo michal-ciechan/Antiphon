@@ -264,18 +264,13 @@
     },
     {
       "platform": "windows",
-      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Debug_evidence_sweep_removes_only_the_old_registered_unheld_task",
-      "reasonPrefix": "CARD-2269 uses native no-follow inventory, a fixture symlink and independent flock handles"
+      "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Debug_evidence_census_guards",
+      "reasonPrefix": "CARD-2269 exercises Linux no-follow census metadata on a private evidence root"
     },
     {
       "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.C2126EvidenceRetentionTests.Evidence_retention_checks_each_safety_boundary",
       "reasonPrefix": "CARD-2126 uses native Linux no-follow deletion in private fixtures"
-    },
-    {
-      "platform": "windows",
-      "test": "Antiphon.Tests.Application.C1677TempSweepServerTests.Debug_evidence_authority_rechecks_task_card_and_dependency_holds",
-      "reasonPrefix": "CARD-2269 correlates Linux custody and the physical unlink journal with the server receipt"
     },
     {
       "platform": "windows",

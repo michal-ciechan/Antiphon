@@ -56,23 +56,22 @@ public sealed class RunnerWorktreeRetentionTicks : IHostedService
 
     internal sealed record TickLockOwner(int ProcessId, DateTime BackendStartedAt);
 
-    internal sealed record TempPolicy(int MinAgeHours, bool EvidenceEnabled, int ReceiptAgeHours, int DebugEvidenceAgeDays,
+    internal sealed record TempPolicy(int MinAgeHours, bool EvidenceEnabled, int ReceiptAgeHours,
         int MaxEntries, long MaxBytes, HashSet<string> Exemptions, Dictionary<string, bool> Families)
     {
         internal static TempPolicy Capture(RunnerTempSweepSettings settings) => new(settings.MinAgeHours,
-            settings.EvidenceEnabled, settings.ReceiptAgeHours, settings.DebugEvidenceAgeDays, settings.MaxEntriesPerTick, settings.MaxBytesPerTick,
+            settings.EvidenceEnabled, settings.ReceiptAgeHours, settings.MaxEntriesPerTick, settings.MaxBytesPerTick,
             new(settings.ExemptPaths, StringComparer.Ordinal), new(settings.Families, StringComparer.Ordinal));
 
         internal bool Matches(RunnerTempSweepSettings settings) =>
             MinAgeHours == settings.MinAgeHours && EvidenceEnabled == settings.EvidenceEnabled
-            && DebugEvidenceAgeDays == settings.DebugEvidenceAgeDays
             && ReceiptAgeHours == settings.ReceiptAgeHours && MaxEntries == settings.MaxEntriesPerTick
             && MaxBytes == settings.MaxBytesPerTick && Exemptions.SetEquals(settings.ExemptPaths)
             && Families.Count == settings.Families.Count
             && Families.All(pair => settings.Families.TryGetValue(pair.Key, out var enabled) && enabled == pair.Value);
     }
 
-    internal sealed record TempBatch(Guid Run, string Runner, TickLockOwner Owner, TempPolicy Policy, HashSet<Guid>? DebugOwners = null);
+    internal sealed record TempBatch(Guid Run, string Runner, TickLockOwner Owner, TempPolicy Policy);
 
     internal bool OpenTempBatch(Guid batch, TempBatch facts) => _tempBatches.TryAdd(batch, facts);
 

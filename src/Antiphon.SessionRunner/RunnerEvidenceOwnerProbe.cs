@@ -38,11 +38,12 @@ internal sealed class RunnerEvidenceOwnerProbe(HttpClient http, PhoneHomeSetting
         }
     }
 
-    public Task<bool> IsTerminalAsync(Guid taskId, CancellationToken ct) => IsTerminalAsync(taskId, debug: false, ct);
+    public async Task<bool> IsTerminalAsync(Guid taskId, CancellationToken ct) =>
+        (await ReadOwnerAsync(taskId, debug: false, ct)).Terminal;
 
-    public Task<bool> IsDebugOwnerAsync(Guid taskId, CancellationToken ct) => IsTerminalAsync(taskId, debug: true, ct);
+    public Task<RunnerRetentionOwnerStatus> ReadDebugOwnerAsync(Guid taskId, CancellationToken ct) => ReadOwnerAsync(taskId, debug: true, ct);
 
-    private async Task<bool> IsTerminalAsync(Guid taskId, bool debug, CancellationToken ct)
+    private async Task<RunnerRetentionOwnerStatus> ReadOwnerAsync(Guid taskId, bool debug, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
@@ -61,7 +62,8 @@ internal sealed class RunnerEvidenceOwnerProbe(HttpClient http, PhoneHomeSetting
             using var response = await http.SendAsync(request, deadline.Token);
             response.EnsureSuccessStatusCode();
             var status = await response.Content.ReadFromJsonAsync<RunnerRetentionOwnerStatus>(deadline.Token);
-            return status is { Terminal: true } && status.TaskId == taskId && status.RunnerId == settings.RunnerId;
+            return status is not null && status.TaskId == taskId && status.RunnerId == settings.RunnerId
+                ? status : new(taskId, settings.RunnerId, false, "debug_owner_unproven");
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or UnauthorizedAccessException
             || ex is OperationCanceledException && !ct.IsCancellationRequested)

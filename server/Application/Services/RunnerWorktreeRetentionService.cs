@@ -29,7 +29,7 @@ namespace Antiphon.Server.Application.Services;
 /// switched off while it runs. CARD-1729 Phase 9: its persistence and tick lock are <see cref="IRunnerWorktreeRetentionStore"/>,
 /// and its saves go through <see cref="IUnitOfWork"/>, both resolved on the service's own scope.
 /// </summary>
-public sealed class RunnerWorktreeRetentionService
+public sealed partial class RunnerWorktreeRetentionService
 {
     public const string LaneMirror = "RunnerMirror";
     public const string LaneInventory = "RunnerInventory";
@@ -615,7 +615,6 @@ public sealed class RunnerWorktreeRetentionService
         var emergency = _diskPressure?.Read(runnerId)?.Emergency == true;
         EvidenceRetentionRequest? evidence = null;
         var generations = new Dictionary<Guid, Guid>();
-        HashSet<Guid>? debugOwners = null;
         if (policy.EvidenceEnabled)
         {
             var owners = await _store.ListEvidenceOwnersAsync(runnerId, EvidenceCutoff(policy.MinAgeHours), ct);
@@ -628,23 +627,6 @@ public sealed class RunnerWorktreeRetentionService
             evidence = new(owners.Select(owner => owner.Id).ToArray(), policy.ReceiptAgeHours, policy.Exemptions.ToArray(), emergency);
             if (sweepExecute)
                 generations = owners.ToDictionary(owner => owner.Id, owner => owner.ConcurrencyToken);
-            if (features.Contains(RunnerCapabilityFeatures.DebugEvidenceRetentionV1, StringComparer.Ordinal)
-                && features.Contains(RunnerCapabilityFeatures.TempSweepAuthorityV1, StringComparer.Ordinal))
-            {
-                var debug = await _store.ListDebugEvidenceOwnersAsync(runnerId,
-                    DebugEvidenceCutoff(policy.MinAgeHours, policy.DebugEvidenceAgeDays), ct);
-                if (debug.Count > 100_000)
-                {
-                    Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "debug_owner_census_limit", null, null, null, runnerId);
-                    await SaveRowsAsync();
-                    return;
-                }
-                debugOwners = debug.Select(owner => owner.Id).ToHashSet();
-                evidence = evidence with { Debug = new(policy.DebugEvidenceAgeDays, debugOwners.ToArray()) };
-                if (sweepExecute)
-                    foreach (var owner in debug)
-                        generations[owner.Id] = owner.ConcurrencyToken;
-            }
         }
         if (StopReason(execute: false, forced: false, tickStarted) is not null
             || !_settings.CurrentValue.TempSweep.Enabled || sweepExecute && !_settings.CurrentValue.TempSweep.Execute)
@@ -663,7 +645,7 @@ public sealed class RunnerWorktreeRetentionService
             Guid.NewGuid(), policy.MinAgeHours, emergency ? Math.Max(200, policy.MaxEntries) : policy.MaxEntries,
             emergency ? Math.Max(20L << 30, policy.MaxBytes) : policy.MaxBytes, families, evidence,
             sweepExecute ? new(run.Id, generations) : null);
-        if (sweepExecute && !_ticks.OpenTempBatch(request.RequestId, new(run.Id, runnerId, lockOwner!, policy, debugOwners)))
+        if (sweepExecute && !_ticks.OpenTempBatch(request.RequestId, new(run.Id, runnerId, lockOwner!, policy)))
             throw new InvalidOperationException("Temp sweep batch already active.");
         PhoneHomeTempSweepResponse? response = null;
         string? failure = null;
@@ -694,9 +676,11 @@ public sealed class RunnerWorktreeRetentionService
         }
 
         var root = (response.Root ?? "/tmp").TrimEnd('/');
-        var debugDispositions = new List<(TempSweepDisposition Receipt, string Reason)>();
         foreach (var candidate in response.Candidates)
         {
+            if (candidate.Family == DebugEvidenceRetentionRequest.Family
+                || DebugEvidenceRetentionRequest.IncludesProductionPath(candidate.Root ?? root))
+                continue;
             var (outcome, reason) = candidate.Verdict switch
             {
                 TempSweepCodes.Removed => (WorktreeResidueCandidateOutcome.Removed, TempSweepCodes.Removed),
@@ -705,27 +689,10 @@ public sealed class RunnerWorktreeRetentionService
                 _ => (WorktreeResidueCandidateOutcome.Deferred, "unknown"),
             };
             var path = (candidate.Root ?? root).TrimEnd('/') + "/" + candidate.Name;
-            var debug = candidate.Family == DebugEvidenceRetentionRequest.Family;
-            if (debug && (candidate.DispositionId.HasValue || outcome == WorktreeResidueCandidateOutcome.Removed))
-            {
-                var receipt = new TempSweepDisposition(candidate.DispositionId ?? Guid.Empty, run.Id, request.RequestId,
-                    candidate.DispositionIdentity ?? "", path, candidate.Family, candidate.Bytes,
-                    outcome == WorktreeResidueCandidateOutcome.Removed ? TempSweepCodes.Removed : "interrupted",
-                    candidate.TaskId, candidate.CompletedAtUtc, candidate.NewestWriteUtc);
-                if (!sweepExecute || candidate.TaskId is not { } owner || debugOwners?.Contains(owner) != true
-                    || !ValidDebugDisposition(receipt))
-                    Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "invalid_debug_disposition",
-                        null, path, null, runnerId).OperationId = request.RequestId;
-                else if (saveRows)
-                    debugDispositions.Add((receipt, reason));
-                // During an emergency before the run is persisted, the durable journal replays the audit.
-                continue;
-            }
             run.Candidates++;
             if (outcome == WorktreeResidueCandidateOutcome.Held)
                 run.Held++;
-            var detail = debug ? DebugEvidenceDetail(candidate.NewestWriteUtc, candidate.Bytes, now: Now())
-                : "temp:" + candidate.Family + ";bytes=" + candidate.Bytes;
+            var detail = "temp:" + candidate.Family + ";bytes=" + candidate.Bytes;
             var row = Row(run, LaneTemp, outcome, reason, candidate.TaskId, path, detail, runnerId);
             row.OperationId = request.RequestId;
             row.DirectoryRemoved = outcome == WorktreeResidueCandidateOutcome.Removed ? true : null;
@@ -740,19 +707,6 @@ public sealed class RunnerWorktreeRetentionService
         if (response.Truncated)
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId);
         await SaveRowsAsync();
-        if (debugDispositions.Count > 0)
-        {
-            var conflicts = new List<string>();
-            foreach (var (receipt, reason) in debugDispositions)
-                if (!await RecordDebugDispositionAsync(run, runnerId, receipt, reason, ct))
-                    conflicts.Add(receipt.Path);
-            await _store.RefreshRunAsync(run, ct);
-            foreach (var path in conflicts)
-                Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "conflicting_debug_disposition",
-                    null, path, null, runnerId).OperationId = request.RequestId;
-            if (conflicts.Count > 0)
-                await SaveRowsAsync();
-        }
         _logger.LogInformation(
             "Runner temp sweep {RunnerId} mode {Mode} emergency={Emergency}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) planned {Planned} ({PlannedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
             runnerId, request.Mode, emergency, response.Candidates.Count, sweepExecute ? response.Removed : 0,
@@ -775,20 +729,14 @@ public sealed class RunnerWorktreeRetentionService
             return active?.Policy.Matches(settings.TempSweep) == true ? active : null;
         }
 
-        if (ActiveBatch() is not { } batch)
+        if (request.Family is not null || ActiveBatch() is not { } batch)
             return new(false, false);
 
         var ownerCurrent = true;
         if (request.Owner is { } owner)
         {
-            var current = request.Family switch
-            {
-                DebugEvidenceRetentionRequest.Family when batch.DebugOwners?.Contains(owner) == true =>
-                    await _store.FindDebugEvidenceOwnerTokenAsync(runnerId,
-                        DebugEvidenceCutoff(batch.Policy.MinAgeHours, batch.Policy.DebugEvidenceAgeDays), owner, ct),
-                null => await _store.FindEvidenceOwnerTokenAsync(runnerId, EvidenceCutoff(batch.Policy.MinAgeHours), owner, ct),
-                _ => null,
-            };
+            var current = await _store.FindEvidenceOwnerTokenAsync(runnerId,
+                EvidenceCutoff(batch.Policy.MinAgeHours), owner, ct);
             ownerCurrent = batch.Policy.EvidenceEnabled && current.HasValue && current == request.Generation;
         }
 
@@ -805,24 +753,12 @@ public sealed class RunnerWorktreeRetentionService
             || disposition.Outcome is not ("intent" or "removed" or "interrupted"))
             return false;
 
-        var debug = disposition.Family == DebugEvidenceRetentionRequest.Family;
-        if (debug && !ValidDebugDisposition(disposition))
+        if (disposition.Family == DebugEvidenceRetentionRequest.Family
+            || DebugEvidenceRetentionRequest.IncludesProductionPath(disposition.Path))
             return false;
 
         var scope = "runner-retention:" + runnerId;
         var run = await _store.FindRunAsync(disposition.RunId, ct);
-        if (debug)
-        {
-            if (run is null && _settings.CurrentValue.Runners.Contains(runnerId, StringComparer.Ordinal))
-            {
-                var recovered = NewRun(disposition.RunId, runnerId, _settings.CurrentValue, execute: true);
-                recovered.FinishedAt = Now();
-                await _store.EnsureDebugRunAsync(recovered, ct);
-                run = await _store.FindRunAsync(disposition.RunId, ct);
-            }
-            // Run.Execute reflects mirror retention. Its mode cannot qualify a temp-sweep receipt.
-            return run?.Scope == scope && await RecordDebugDispositionAsync(run, runnerId, disposition, null, ct);
-        }
         if (run is null)
         {
             if (!_settings.CurrentValue.Runners.Contains(runnerId, StringComparer.Ordinal))
@@ -855,63 +791,27 @@ public sealed class RunnerWorktreeRetentionService
         return true;
     }
 
-    private async Task<bool> RecordDebugDispositionAsync(WorktreeResidueRun run, string runnerId,
-        TempSweepDisposition disposition, string? reason, CancellationToken ct)
-    {
-        var removed = disposition.Outcome == TempSweepCodes.Removed;
-        var outcome = removed ? WorktreeResidueCandidateOutcome.Removed : WorktreeResidueCandidateOutcome.Deferred;
-        var at = disposition.CompletedAtUtc ?? Now();
-        var detail = DebugEvidenceDetail(disposition.CompletedAtUtc.HasValue ? disposition.NewestWriteUtc : null,
-            removed ? disposition.Bytes : 0, at);
-        var receipt = new WorktreeResidueRunCandidate
-        {
-            Id = disposition.Id, RunId = run.Id, OperationId = disposition.BatchId, Lane = LaneTemp,
-            RunnerId = runnerId, TaskId = disposition.TaskId, Path = disposition.Path, Branch = detail,
-            EvaluatedAt = at, Outcome = outcome.ToString(), TargetId = disposition.Id, EndpointIdentity = disposition.Identity,
-            ReasonCode = reason ?? (removed ? TempSweepCodes.Removed : "temp_disposition_" + disposition.Outcome),
-            DirectoryRemoved = removed ? true : null,
-        };
-        if (await _store.InsertDebugReceiptAsync(receipt, ct))
-            return true;
-
-        var existing = await _store.FindDebugReceiptAsync(disposition.Id, ct);
-        return existing is not null && existing.RunId == receipt.RunId && existing.OperationId == receipt.OperationId
-            && existing.Lane == receipt.Lane && existing.RunnerId == runnerId && existing.TaskId == receipt.TaskId
-            && existing.Path == receipt.Path && existing.EndpointIdentity == receipt.EndpointIdentity
-            && existing.Outcome == receipt.Outcome && existing.Branch == receipt.Branch;
-    }
-
-    private static string DebugEvidenceDetail(DateTime? newest, long bytes, DateTime now) =>
-        newest is { } write
-            ? FormattableString.Invariant($"temp:{DebugEvidenceRetentionRequest.Family};bytes={bytes};unit=logical;newestWriteUtc={write:O};ageHours={(now - write).TotalHours:F2}")
-            : $"temp:{DebugEvidenceRetentionRequest.Family};bytes=unknown;unit=logical;newestWriteUtc=unknown;ageHours=unknown";
-
-    private static bool ValidDebugDisposition(TempSweepDisposition disposition) =>
-        disposition.Id != Guid.Empty && disposition.TaskId is { } owner && owner != Guid.Empty
-        && disposition.Identity is { Length: > 0 and <= 40 }
-        && disposition.Path is { Length: > 1 and <= 1000 } && RunnerTempSweepPath(disposition.Path)
-        && Path.GetFileName(Path.GetDirectoryName(disposition.Path)) == "debug-evidence"
-        && Path.GetFileName(disposition.Path) == "task-" + owner.ToString("N")[..8]
-        && disposition.Bytes >= 0 && (disposition.Outcome != TempSweepCodes.Removed || disposition.CompletedAtUtc.HasValue);
-
     private static bool RunnerTempSweepPath(string path) =>
         path.StartsWith('/') && !path.Any(char.IsControl) && !path.Split('/').Skip(1).Any(part => part is "" or "." or "..");
 
     public async Task<RunnerRetentionOwnerStatus> GetEvidenceOwnerAsync(string runnerId, Guid taskId, CancellationToken ct, bool debug = false)
     {
         var settings = _settings.CurrentValue;
-        var eligible = settings.Enabled && settings.TempSweep.Enabled && settings.TempSweep.EvidenceEnabled
-            && settings.Runners.Contains(runnerId, StringComparer.Ordinal)
-            && (debug ? await _store.FindDebugEvidenceOwnerTokenAsync(runnerId,
-                    DebugEvidenceCutoff(settings.TempSweep.MinAgeHours, settings.TempSweep.DebugEvidenceAgeDays), taskId, ct) is not null
-                : await _store.IsEvidenceOwnerAsync(runnerId, EvidenceCutoff(settings.TempSweep.MinAgeHours), taskId, ct));
-        return new(taskId, runnerId, eligible);
+        var allowed = DebugCensusEnabled(settings, runnerId);
+        if (debug)
+        {
+            var reason = allowed
+                ? await _store.GetDebugEvidenceOwnerRefusalAsync(runnerId,
+                    EvidenceCutoff(Math.Max(settings.TempSweep.MinAgeHours, settings.TempSweep.DebugEvidenceAgeDays * 24)), taskId, ct)
+                : "debug_census_disabled";
+            return new(taskId, runnerId, reason is null, reason);
+        }
+        return new(taskId, runnerId, allowed
+            && await _store.IsEvidenceOwnerAsync(runnerId, EvidenceCutoff(settings.TempSweep.MinAgeHours), taskId, ct));
     }
 
     /// <summary>An evidence owner finished at or before this instant (the store's owner filter is the CARD-1677 S2 one).</summary>
     private DateTime EvidenceCutoff(int minAgeHours) => Now().AddHours(-minAgeHours);
-
-    private DateTime DebugEvidenceCutoff(int minAgeHours, int days) => EvidenceCutoff(Math.Max(minAgeHours, days * 24));
 
     /// <summary>
     /// Review A-2/A-3: re-read before every request, so the kill switch and the tick budget act between requests. The

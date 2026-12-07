@@ -58,6 +58,7 @@ public sealed class C1677TempSweepDispatchTests
         var adapter = new PhoneHomeRuntimeAdapter(runtime, RunnerBuildIdentity.Resolve(), tempSweep: s.Sweep()) { TempSweepIsLinux = isLinux };
         PhoneHomeRuntimeAdapter.TempSweepFeatures(isLinux).Contains(RunnerCapabilityFeatures.TempSweepV1).ShouldBe(isLinux);
         adapter.Capabilities().Features.ShouldNotBeNull().Contains(RunnerCapabilityFeatures.TempSweepV1).ShouldBe(isLinux);
+        adapter.Capabilities().Features.ShouldNotBeNull().Contains(RunnerCapabilityFeatures.DebugEvidenceCensusV1).ShouldBe(isLinux);
 
         var reply = await Dispatcher(adapter).DispatchAsync(Frame(Request(execute: false)), ct);
         if (isLinux)

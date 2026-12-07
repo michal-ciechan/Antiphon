@@ -221,6 +221,38 @@ public sealed class RunnerWorkspaceRetention
         return new PhoneHomeWorkspaceRetentionInventoryResponse(entries, complete);
     }
 
+
+    internal async Task<IReadOnlyList<string>?> ReadWorktreeRegistrationsAsync(CancellationToken ct)
+    {
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var repository in _service.RunnerRepositories(requireComplete: true))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!RunnerCompletedCardWorkspaceRemoval.UnlinkedPath(Path.Combine(repository, ".git")))
+                    return null;
+                var list = await Inspect(repository, ct, "worktree", "list", "--porcelain", "-z");
+                if (list is not { ExitCode: 0 } || list.Value.Stdout.Length > 4 * 1024 * 1024)
+                    return null;
+                foreach (var field in list.Value.Stdout.Split('\0').Where(field => field.StartsWith("worktree ", StringComparison.Ordinal)))
+                {
+                    var path = field["worktree ".Length..];
+                    if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path)
+                        return null;
+                    paths.Add(Path.TrimEndingDirectorySeparator(path));
+                    if (paths.Count > 20_000)
+                        return null;
+                }
+            }
+            return paths.Count > 0 ? paths.ToArray() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------- checks
 
     /// <summary>Step 1 confinement, before any filesystem or git read of the tree.</summary>

@@ -196,16 +196,26 @@ public static class AgentTaskEndpoints
         // Runners must already name it). It never executes, whatever Execute says; rows land in a residue run.
         tasks.MapPost("/worktree-residue/runner-retention/{runnerId}/preview", async (
             string runnerId,
+            bool? debugEvidence,
+            string? continuation,
             HttpContext http,
             AgentTaskService service,
             RunnerWorktreeRetentionService retention,
+            IOptions<PhoneHomeRunnerSettings> operatorSettings,
             CancellationToken ct) =>
         {
+            if (debugEvidence == true)
+            {
+                OperatorCredential.Require(http, operatorSettings.Value, "The Debug evidence census requires the operator credential.",
+                    readExistingOnly: true);
+                return Results.Ok(await retention.RunDebugCensusAsync(runnerId, continuation, ct));
+            }
+
             var caller = await ResolveCallerAsync(http, service, ct);
             if (caller.Task is not null)
                 throw new ForbiddenException("A child task token cannot preview runner retention.", "caller_scope");
             return Results.Ok(await retention.RunPreviewAsync(runnerId, ct));
-        });
+        }).WithMetadata(new DebugCensusPreviewEndpoint());
 
         // CARD-1794 (4). The sanctioned one-shot reclaim: one Execute tick for one allow-listed runner, operator only.
         // Enabled must be on and Runners must name it; it executes even while the scheduled job is DryRun. CARD-1796:
@@ -273,7 +283,7 @@ public static class AgentTaskEndpoints
             return Results.NoContent();
         });
 
-        tasks.MapGet("/retention-owner/{id}", ReadRetentionOwnerAsync);
+        tasks.MapGet("/retention-owner/{id}", ReadRetentionOwnerAsync).WithMetadata(new DebugCensusOwnerEndpoint());
 
         // {id} is a string, not :guid — a delegate only ever SEES 8-char short ids (the completion
         // note, the board chip), so -Status and -Reply must accept them or they are unusable.

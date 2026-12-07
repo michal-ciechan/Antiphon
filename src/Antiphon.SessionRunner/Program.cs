@@ -99,7 +99,8 @@ builder.Services.AddSingleton<IPhoneHomeRuntimeSurface>(sp =>
         tempSweep = RunnerTempSweep.CreateForRunner(retention.RetiringRoot, "/tmp",
             sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value, runtime, workspace, owners.IsTerminalAsync,
             phoneHome.WorkspaceSlots.EvidenceRetentionDays);
-        tempSweep.DebugOwnerIsCurrent = owners.IsDebugOwnerAsync;
+        tempSweep.DebugOwner = owners.ReadDebugOwnerAsync;
+        tempSweep.DebugWorktrees = retention.ReadWorktreeRegistrationsAsync;
         tempSweep.DebugCustody = DebugEvidenceCustody.Production();
         tempSweep.CheckExecutionAsync = owners.CheckExecutionAsync;
         tempSweep.Dispositions = new RunnerTempSweepDispositionJournal(

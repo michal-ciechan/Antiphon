@@ -12,9 +12,10 @@ internal static partial class RunnerWorkspaceNoFollowDelete
 {
     internal sealed record Entry(string Path, bool Directory, string? Hash, string? Identity = null, long Size = -1,
         string? WriteStamp = null, DateTime? ModifiedUtc = null);
-    internal sealed class Refusal(string reason, string path) : IOException(reason + ": " + path)
+    internal sealed class Refusal(string reason, string path, bool budgetLimited = false) : IOException(reason + ": " + path)
     {
         internal string Reason { get; } = reason;
+        internal bool BudgetLimited { get; } = budgetLimited;
     }
     private sealed record Metadata(string Identity, bool Directory, bool Regular, long Size, string WriteStamp,
         DateTime? ModifiedUtc = null, int Kind = 0, long Device = 0, uint Uid = 0, long Links = 0, int Permissions = 0);
@@ -27,7 +28,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         internal void Add(Metadata info, string path)
         {
             if (++Entries > 100_000 || (Bytes += info.Size) > (metadataOnly ? 20L << 30 : 1L << 30))
-                throw new Refusal("unproven_content", path + " (inventory limit)");
+                throw new Refusal("unproven_content", path + " (inventory limit)", budgetLimited: true);
         }
     }
 
@@ -281,7 +282,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
             return entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToArray();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { throw new Refusal("unproven_content", root + " (inventory deadline)"); }
+        { throw new Refusal("unproven_content", root + " (inventory deadline)", budgetLimited: true); }
     }
 
     private static async Task WalkLinuxAsync(int parent, string relative, List<Entry> entries,
@@ -391,8 +392,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
-        string? protectRepositoriesUnder = null, bool registration = false, uint? requiredUid = null,
-        Action<string>? beforeNativeUnlink = null)
+        string? protectRepositoriesUnder = null, bool registration = false)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
@@ -431,8 +431,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
                 parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
                 strictLinks: expectedLeaf is not null, protectRepositories: protectRepositoriesUnder is not null,
-                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration,
-                requiredUid: requiredUid, beforeNativeUnlink: beforeNativeUnlink);
+                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
         }
     }
 
@@ -440,8 +439,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         Dictionary<string, Entry> allowed, Action<string>? beforeEntry, string? rootIdentity, CancellationToken ct,
         bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
         Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks,
-        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false,
-        uint? requiredUid = null, Action<string>? beforeNativeUnlink = null)
+        bool protectRepositories, bool allowRepositoryRoot = false, bool registration = false)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -449,8 +447,6 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         checkParent();
         var listed = LinuxMetadata(parent, name);
         CheckMount(parent, name, listed, device, mount, readMount);
-        if (requiredUid.HasValue && listed.Uid != requiredUid.Value)
-            throw new Refusal("foreign_owner", relative);
         // Preserve the existing late-link contract: unlink only the link itself.
         // No other non-regular replacement may be read or deleted.
         if (!listed.Directory && !listed.Regular)
@@ -514,8 +510,7 @@ internal static partial class RunnerWorkspaceNoFollowDelete
                     RequireNoLinuxGitEntry(Path.Combine(relative, childName), allowRepositoryRoot, registration);
                 await DeleteLinuxAsync(childFd, childName, Path.Combine(relative, childName),
                     root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
-                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories,
-                    requiredUid: requiredUid, beforeNativeUnlink: beforeNativeUnlink);
+                    authorizeUnlink, confirmBeforeUnlink, strictLinks, protectRepositories);
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -533,9 +528,6 @@ internal static partial class RunnerWorkspaceNoFollowDelete
         var named = LinuxMetadata(parent, name);
         if ((!info.Directory && current != info) || named != current) Changed(relative);
         CheckMount(parent, name, named, device, mount, readMount);
-        if (requiredUid.HasValue && named.Uid != requiredUid.Value)
-            throw new Refusal("foreign_owner", relative);
-        beforeNativeUnlink?.Invoke(Path.Combine(root, relative));
         UnlinkLinux(parent, name, info.Directory);
     }
 

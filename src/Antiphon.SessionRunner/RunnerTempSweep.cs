@@ -167,10 +167,10 @@ public sealed class RunnerTempSweep
     private RunnerScratchClonePolicy? _scratchPolicy;
     private readonly RunnerEvidenceRetention _evidenceRetention;
     internal Func<Guid, CancellationToken, Task<bool>>? OwnerIsTerminal { get; init; }
-    internal Func<Guid, CancellationToken, Task<bool>>? DebugOwnerIsCurrent { get; set; }
+    internal Func<Guid, CancellationToken, Task<RunnerRetentionOwnerStatus>>? DebugOwner { get; set; }
+    internal Func<CancellationToken, Task<IReadOnlyList<string>?>>? DebugWorktrees { get; set; }
+    private readonly string _debugLedgerRoot;
     internal DebugEvidenceCustody DebugCustody { get; set; }
-    internal Action<string>? BeforeDebugLease { get; set; }
-    internal Action<string>? BeforeDebugNativeUnlink { get; set; }
 
     public RunnerTempSweep(string tempRoot, IReadOnlyList<TempFamily> families, IWorkspaceHolderScan holders,
         Func<string, int?> ownerUid, int runnerUid, TimeProvider clock, TempSweepLimits limits,
@@ -187,6 +187,7 @@ public sealed class RunnerTempSweep
         _retiringRoot = retiringRoot.Replace('\\', '/').TrimEnd('/');
         var workRoot = Path.GetDirectoryName(_retiringRoot)!;
         _evidenceRetention = new RunnerEvidenceRetention(workRoot, _tempRoot, holders, ownerUid, runnerUid, clock, VerifyTerminalAsync);
+        _debugLedgerRoot = Path.Combine(workRoot, "workspace-slots");
         DebugCustody = new DebugEvidenceCustody(Path.Combine(workRoot, "debug-evidence"),
             Path.Combine(workRoot, DebugEvidenceCustody.LockDirectoryName), runnerUid);
     }
@@ -234,6 +235,22 @@ public sealed class RunnerTempSweep
 
     public async Task<PhoneHomeTempSweepResponse> SweepAsync(PhoneHomeTempSweepRequest request, CancellationToken ct)
     {
+        // The Debug branch has no access to the retention turn or the disposition journal.
+        if (request.Evidence?.Debug is { } debug)
+        {
+            if (request.Mode != TempSweepModes.DryRun || request.Execution is not null)
+                return new(request.Mode, [], [], Complete: false, Reason: "execution_not_supported_in_this_version",
+                    Root: DebugCustody.Root);
+            if (!OperatingSystem.IsLinux() || debug.AgeDays is < 1 or > 365
+                || request.MinAgeHours is < 1 or > 87_600 || request.MaxEntries < 1 || request.MaxBytes < 1
+                || request.Evidence.Exemptions is null || request.Evidence.Exemptions.Any(path => !ValidExemption(path)))
+                return new(request.Mode, [], [], Complete: false, Reason: TempSweepCodes.RequestInvalid,
+                    Root: DebugCustody.Root);
+            return await _evidenceRetention.CensusDebugAsync(request, debug, DebugCustody, _debugLedgerRoot,
+                DebugOwner, DebugWorktrees, ReadMountId, Math.Min(request.MaxEntries, _limits.MaxEntries),
+                Math.Min(request.MaxBytes, _limits.MaxBytes), ct);
+        }
+
         await _sweepTurn.WaitAsync(ct);
         try { return await SweepUnderTurnAsync(request, ct); }
         finally { _sweepTurn.Release(); }
@@ -258,14 +275,10 @@ public sealed class RunnerTempSweep
         var evidence = request.Evidence;
         if (evidence is not null && (!OperatingSystem.IsLinux() || evidence.Owners is null
                 || evidence.Exemptions is null || evidence.ReceiptAgeHours is < 1 or > 87_600
-                || evidence.Debug is { } debugPolicy && (debugPolicy.AgeDays is < 1 or > 365 || debugPolicy.Owners is null)
                 || evidence.Exemptions.Any(path => !ValidExemption(path))))
             return new PhoneHomeTempSweepResponse(request.Mode, [], [], Complete: false, Reason: TempSweepCodes.RequestInvalid,
                 Detail: "invalid or unsupported evidence policy", Root: _tempRoot);
-        Task AuthorizeUnlinkAsync(Guid? owner, string path, CancellationToken token) =>
-            CheckUnlinkAsync(owner, path, family: null, token);
-
-        async Task CheckUnlinkAsync(Guid? owner, string path, string? family, CancellationToken token)
+        async Task AuthorizeUnlinkAsync(Guid? owner, string path, CancellationToken token)
         {
             if (!execute || CheckExecutionAsync is null)
                 return;
@@ -278,7 +291,7 @@ public sealed class RunnerTempSweep
                     throw new RunnerWorkspaceNoFollowDelete.Refusal("owner_not_terminal", path);
                 generation = expected;
             }
-            var status = await CheckExecutionAsync(new(run, request.RequestId, owner, generation, family), token);
+            var status = await CheckExecutionAsync(new(run, request.RequestId, owner, generation), token);
             if (!status.Active)
                 throw new RetentionAuthorityUnavailableException();
             if (owner is not null && !status.OwnerCurrent)
@@ -298,14 +311,10 @@ public sealed class RunnerTempSweep
         }
 
         var holderSnapshot = new Lazy<Func<string, HolderScan>>(() => _holders.Capture(ct));
-        RunnerEvidenceRetention.DebugSweep? debug = evidence?.Debug is null ? null : new(DebugCustody, DebugOwnerIsCurrent,
-            CheckExecutionAsync is null ? null : (owner, path, token) =>
-                CheckUnlinkAsync(owner, path, DebugEvidenceRetentionRequest.Family, token),
-            ReadMountId, BeforeDebugLease, BeforeDebugNativeUnlink, _limits.MaxReportedKept);
         var evidenceResult = evidence is null
             ? (Rows: new List<TempSweepCandidate>(), Count: 0, Bytes: 0L, Truncated: false, AuthorityLost: false)
             : await _evidenceRetention.SweepAsync(request, maxEntries, maxBytes, path => holderSnapshot.Value(path),
-                CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, debug, ct);
+                CheckExecutionAsync is null ? null : AuthorizeUnlinkAsync, Dispositions, ct);
         if (evidenceResult.AuthorityLost)
             return new PhoneHomeTempSweepResponse(request.Mode, evidenceResult.Rows, [], Complete: false,
                 Removed: evidenceResult.Count, RemovedBytes: evidenceResult.Bytes,

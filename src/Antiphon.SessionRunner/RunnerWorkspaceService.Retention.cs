@@ -5,16 +5,25 @@ namespace Antiphon.SessionRunner;
 public sealed partial class RunnerWorkspaceService
 {
     /// <summary>CARD-1677 S1: the runner repositories retention and its inventory may name (primary first).</summary>
-    internal IReadOnlyList<string> RunnerRepositories()
+    internal IReadOnlyList<string> RunnerRepositories(bool requireComplete = false)
     {
         var repositories = new List<string> { _repository };
         try
         {
-            if (Directory.Exists(_policy.RepositoriesRoot))
-                repositories.AddRange(Directory.EnumerateDirectories(_policy.RepositoriesRoot)
-                    .Where(path => Directory.Exists(Path.Combine(path, ".git"))));
+            if (requireComplete || Directory.Exists(_policy.RepositoriesRoot))
+            {
+                var directories = Directory.EnumerateDirectories(_policy.RepositoriesRoot);
+                if (requireComplete)
+                {
+                    var bounded = directories.Take(129).ToArray();
+                    if (bounded.Length > 128)
+                        throw new IOException("Runner repository inventory exceeded its bound.");
+                    directories = bounded;
+                }
+                repositories.AddRange(directories.Where(path => Directory.Exists(Path.Combine(path, ".git"))));
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (!requireComplete && (ex is IOException or UnauthorizedAccessException))
         {
             // The caller treats a missing repository as "not registered", which keeps the tree.
         }

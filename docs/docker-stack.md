@@ -1360,7 +1360,6 @@ on the next contact.
 | Material | Minimum age | Eligibility |
 |---|---:|---|
 | Task evidence and slot receipts | 7 days | `/work/{evidence,review-evidence,code-evidence,merge-evidence,test-evidence}/task-<id>` or `/work/retained/<32hex>`. The server census and runner's task API reread must identify a terminal owner. The slot receipt setting can extend this age. |
-| Registered Debug task evidence | 3 days by default | Exact `/work/debug-evidence/task-<8 lowercase hex>` directory with the original full task ID and inode marker. The later of task completion and newest file write must meet both `DebugEvidenceAgeDays` (1–365) and `MinAgeHours`. The Debug task must be terminal, unheld and uniquely resolved. A card-bound task needs a Done card with no relevant Attention or open dependencies. |
 | Heavy children of task evidence | 24 hours | Known immediate build, dependency, source-copy and archive names inside a terminal task's evidence directory. A Git directory or linked checkout keeps the candidate. |
 | Registered review scratch checkout | 24 hours | Registered temp name, absent owner mirror, terminal owner, clean standalone clone with live-origin publication proof. |
 | Registered producer temp files and dirs | 24 hours | Exact producer family, runner-owned, old and unheld. Task-bound scratch also needs the owner proof described below. |
@@ -1459,31 +1458,48 @@ runners only by reentering through this command on the shared volume. A busy or 
 refuses access before the command starts. Resolve the task and generation again before a later
 attempt. Every command that reads or writes managed evidence must enter this way.
 
-The writer registers a newly created directory with `.antiphon-debug-evidence-owner`. An old
-unmarked directory, an unreadable marker or an ambiguous ID stays report-only. Do not add
-markers to old evidence. Keep the stable files in `/work/.antiphon-debug-evidence-locks` after
-a deletion. The sweep holds the matching exclusive lock through native unlink and journal
-persistence. Before commissioning a dependency expressed only in a brief or path, register
-its path under `RunnerWorktreeRetention:TempSweep:ExemptPaths`.
+The writer registers a newly created directory with `.antiphon-debug-evidence-owner`. Leave unmanaged
+or ambiguous entries in place. The census tests existing leases and reports busy or unknown custody.
+Before commissioning a dependency expressed only in a brief or path, register its path under
+`RunnerWorktreeRetention:TempSweep:ExemptPaths`.
 
-Activate the qualified server and matching Linux runner together. Check `GET /api/version` and
-the runner status and catalogue for `evidenceRetentionV1`, `tempSweepAuthorityV1` and
-`debugEvidenceRetentionV1`. Keep `RunnerWorktreeRetention:TempSweep:Execute=false`. With the
-resolved runner ID and server origin, request a preview and inspect every page for that run.
+After activating the reviewed server and Linux runner builds, check the version and runner catalogue for
+`debugEvidenceCensusV1`. This capability supports one on-demand inventory of the exact
+`/work/debug-evidence` root. The allow-listed runner and the existing `Enabled`, `TempSweep:Enabled`
+and `TempSweep:EvidenceEnabled` settings admit the request. The age floor is the larger of
+`TempSweep:MinAgeHours` and `TempSweep:DebugEvidenceAgeDays` (default 3 days, range 1–365).
+`TempSweep:Execute` governs the other temp families. A Debug execution request is refused.
+
+Request a page with the operator credential. Use the protected local copy of the existing operator
+token file and leave shell tracing off.
 
 ```sh
-curl -fsS --max-time 900 -X POST "$server_origin/api/agent-tasks/worktree-residue/runner-retention/$runner_id/preview"
-curl -fsS "$server_origin/api/agent-tasks/worktree-residue/runs/$run_id?page=$page"
+debug_census() {
+    sed '1s/^/X-Antiphon-Operator-Token: /' "$operator_token_file" |
+        curl -fsS --max-time 420 --header @- -X POST \
+          --url-query 'debugEvidence=true' "$@" \
+          "$server_origin/api/agent-tasks/worktree-residue/runner-retention/$runner_id/preview"
+}
+debug_census
+# When the previous response supplies a continuation:
+debug_census --url-query "continuation=$continuation"
 ```
 
-Verify that every Debug `would_remove` row matches its reviewed terminal task, marker, lease,
-age and current holds. Confirm the planned logical bytes and zero removals. If the report has
-no eligible registered entries, use a controlled registered sample. Confirm that producers and
-readers contend for the same lease during runner handoff, and that the deployed holder scan
-reports complete. Execution is an operator choice after accepting the full temp-sweep preview.
-`RunnerWorktreeRetention__TempSweep__Execute=true` applies to all eligible temp-sweep families.
-Observe the first execution and reconcile the rows by disposition ID. Restore
-`RunnerWorktreeRetention__TempSweep__Execute=false` if a result or its authority is uncertain.
+Save each page response for the housekeeping brief. The response includes the exact root, escaped
+names when necessary, a primary refusal per kept entry, verified owner when known, logical bytes
+and newest write/age when measured. Each call appends a bounded summary retrievable by its
+`runId`. The candidate details are in the page response. Follow continuations from the first
+page in order. **An incomplete census must not be acted on.** An incomplete response without a
+continuation ends the census and requires a fresh pass after addressing its reason. A root or
+policy change or runner restart invalidates the continuation and requires a fresh first page.
+
+After completing the census, the operator may commission the standing housekeeping Custom
+delegate on the owning host. Supply only exact literal paths for the reviewed would-qualify
+entries. Reverify parent, leaf, no-follow identity, age, owner, quarantine, Git registration,
+delivery and current holders immediately before acting. Preserve every refusal and every path
+whose current state cannot be proven. The operator authorizes that separate action. Automated
+Debug evidence execution is deferred to S2.
+
 
 #### Runner repository gc (CARD-1817)
 

@@ -210,81 +210,84 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
         return owners.Select(owner => (owner.Id, owner.ConcurrencyToken)).ToList();
     }
 
-    public async Task<List<(Guid Id, Guid ConcurrencyToken)>> ListDebugEvidenceOwnersAsync(string runnerId, DateTime cutoff,
-        CancellationToken ct)
+    public async Task<string?> GetDebugEvidenceOwnerRefusalAsync(string runnerId, DateTime cutoff,
+        Guid taskId, CancellationToken ct)
     {
-        var owners = await EligibleDebugEvidenceOwners(runnerId, cutoff)
-            .OrderBy(task => task.Id).Select(task => new { task.Id, task.ConcurrencyToken }).Take(100_001).ToListAsync(ct);
-        return owners.Select(owner => (owner.Id, owner.ConcurrencyToken)).ToList();
-    }
+        var eligible = EligibleEvidenceOwners(runnerId, cutoff);
+        var facts = await db.AgentTasks.AsNoTracking()
+            .Where(task => task.Id == taskId && task.RunnerId == runnerId && task.Role == AgentTaskRole.Debug)
+            .Select(task => new
+            {
+                Collision = db.AgentTasks.Any(other => other.Id != task.Id
+                    && other.Id.ToString().Substring(0, 8) == task.Id.ToString().Substring(0, 8)),
+                Eligible = eligible.Any(candidate => candidate.Id == task.Id),
+                Terminal = Terminal.Contains(task.Status),
+                AgeKnown = task.CompletedAt != null,
+                Old = task.CompletedAt <= cutoff,
+                ReportMissing = task.Result == null && task.ResultFilePath != null,
+                SlotUnknown = task.RemoteWorkspaceSlotId != null
+                    && (task.RemoteWorkspaceSlotGeneration == null || task.RemoteWorkspaceSlotGeneration <= 0
+                        || task.RemoteWorkspaceSlotReleasedAt == null),
+                CardHeld = task.CardId != null && !db.Cards.Any(card => card.Id == task.CardId && card.Status == CardStatus.Done),
+                Attention = db.AgentTasks.Any(related => (related.Id == task.Id
+                    || task.CardId != null && related.CardId == task.CardId)
+                    && related.Status == AgentTaskStatus.Failed && related.DispatchedAt == null && related.NextCheckAt != null),
+                DeliveryHeld = db.AgentTasks.Any(source => (source.Id == task.Id
+                    || task.CardId != null && source.CardId == task.CardId)
+                    && (db.SessionQueuedMessages.Any(message =>
+                        (message.Origin == QueuedMessageOrigin.Delegation || message.Origin == QueuedMessageOrigin.Check)
+                        && (source.Id == message.SourceTaskId || message.SourceTaskId == null
+                            && message.Origin == QueuedMessageOrigin.Check
+                            && message.ConversationKey == "check:" + source.Id.ToString().Replace("-", ""))
+                        && (message.Status != QueuedMessageStatus.Sent
+                            || (message.DeliveryVerdict != DeliveryVerdict.Delivered && message.DeliveryVerdict != DeliveryVerdict.LateConfirmed)))
+                        || db.AgentTaskDispatchWarningIntents.Any(intent => intent.TaskId == source.Id && intent.MaterializedAt == null)
+                        || db.AgentTaskLandNotifications.Any(notification => notification.TaskId == source.Id
+                            && notification.State != LandNotificationState.NotRequired
+                            && (notification.State != LandNotificationState.Confirmed || notification.ConfirmedAt == null))
+                        || source.ReplyTo == AgentTaskReplyTo.Session && Terminal.Contains(source.Status)
+                            && (source.ParentSessionId == null || source.ReceivedReportCompletedAt != source.CompletedAt
+                                || source.ReceivedReportSessionId != source.ParentSessionId || source.ReceivedReportPromptSequence == null)
+                            && !db.AgentTaskLandNotifications.Any(notification =>
+                                notification.TaskId == source.Id && notification.ParentSessionId == source.ParentSessionId
+                                && notification.Kind == LandNotificationKind.TaskCompletion
+                                && notification.State == LandNotificationState.Confirmed
+                                && notification.ConfirmedAt != null && notification.ConfirmingPromptSequence != null
+                                && db.AgentTaskEvents.Any(evt => evt.Id == notification.SourceEventId
+                                    && evt.AgentTaskId == source.Id && evt.At == source.CompletedAt)))),
+                Dependent = db.AgentTasks.Any(dependent => dependent.Id != task.Id && Open.Contains(dependent.Status)
+                    && (dependent.RepairSourceTaskId == task.Id || dependent.VerificationSubjectTaskId == task.Id
+                        || dependent.FollowUpOfTaskId == task.Id || dependent.WorktreeBaseTaskId == task.Id
+                        || dependent.RequestedWorktreeBaseTaskId == task.Id
+                        || task.CardId != null && dependent.CardId == task.CardId
+                        || dependent.Role == AgentTaskRole.Review && task.WorktreeBranch != null
+                            && (dependent.WorktreeBaseBranch == task.WorktreeBranch
+                                || dependent.WorktreeBaseRef == task.WorktreeBranch
+                                || dependent.WorktreeBaseRequestedRef == task.WorktreeBranch
+                                || dependent.WorktreeBranch == task.WorktreeBranch
+                                || dependent.WorktreeBaseRef == "refs/heads/" + task.WorktreeBranch
+                                || dependent.WorktreeBaseRequestedRef == "refs/heads/" + task.WorktreeBranch))),
+            }).SingleOrDefaultAsync(ct);
 
-    public Task<Guid?> FindDebugEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>
-        EligibleDebugEvidenceOwners(runnerId, cutoff).Where(task => task.Id == taskId)
-            .Select(task => (Guid?)task.ConcurrencyToken).SingleOrDefaultAsync(ct);
-
-    public async Task<bool> InsertDebugReceiptAsync(WorktreeResidueRunCandidate receipt, CancellationToken ct) =>
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            WITH recorded AS (
-                INSERT INTO "WorktreeResidueRunCandidates"
-                    ("Id", "RunId", "Lane", "Outcome", "ReasonCode", "TaskId", "Path", "Branch", "DirectoryRemoved",
-                     "EvaluatedAt", "TargetId", "EndpointIdentity", "RunnerId", "OperationId")
-                VALUES ({receipt.Id}, {receipt.RunId}, {receipt.Lane}, {receipt.Outcome}, {receipt.ReasonCode},
-                        {receipt.TaskId}, {receipt.Path}, {receipt.Branch}, {receipt.DirectoryRemoved}, {receipt.EvaluatedAt},
-                        {receipt.TargetId}, {receipt.EndpointIdentity}, {receipt.RunnerId}, {receipt.OperationId})
-                ON CONFLICT ("Id") DO NOTHING
-                RETURNING "RunId", "DirectoryRemoved"
-            )
-            UPDATE "WorktreeResidueRuns" run
-            SET "Candidates" = run."Candidates" + 1,
-                "Removed" = run."Removed" + CASE WHEN recorded."DirectoryRemoved" THEN 1 ELSE 0 END,
-                "Deferred" = run."Deferred" + CASE WHEN recorded."DirectoryRemoved" THEN 0 ELSE 1 END
-            FROM recorded WHERE run."Id" = recorded."RunId"
-            """, ct) == 1;
-
-    public Task EnsureDebugRunAsync(WorktreeResidueRun run, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "WorktreeResidueRuns"
-                ("Id", "Scope", "StartedAt", "FinishedAt", "Execute", "Preview", "ActionBudget", "ActionsAccepted",
-                 "Candidates", "Held", "Deferred", "Queued", "Refused", "Partial", "Removed")
-            VALUES ({run.Id}, {run.Scope}, {run.StartedAt}, {run.FinishedAt}, TRUE, FALSE, {run.ActionBudget}, 0,
-                    0, 0, 0, 0, 0, 0, 0)
-            ON CONFLICT ("Id") DO NOTHING
-            """, ct);
-
-    public Task<WorktreeResidueRunCandidate?> FindDebugReceiptAsync(Guid id, CancellationToken ct) =>
-        db.WorktreeResidueRunCandidates.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, ct);
-
-    public Task RefreshRunAsync(WorktreeResidueRun run, CancellationToken ct) => db.Entry(run).ReloadAsync(ct);
-
-    private IQueryable<AgentTask> EligibleDebugEvidenceOwners(string runnerId, DateTime cutoff)
-    {
-        var owedReports = CallerWakeStore.OwedReports(db, DateTime.MaxValue);
-        return EligibleEvidenceOwners(runnerId, cutoff).Where(task => task.Role == AgentTaskRole.Debug
-            && !db.AgentTasks.Any(other => other.Id != task.Id
-                && other.Id.ToString().Substring(0, 8) == task.Id.ToString().Substring(0, 8))
-            && (task.CardId == null || db.Cards.Any(card => card.Id == task.CardId && card.Status == CardStatus.Done))
-            && !db.AgentTasks.Any(related => (related.Id == task.Id || task.CardId != null && related.CardId == task.CardId)
-                && related.Status == AgentTaskStatus.Failed && related.DispatchedAt == null && related.NextCheckAt != null)
-            && !owedReports.Any(owed => owed.Id == task.Id
-                || task.CardId != null && owed.CardId == task.CardId)
-            && !db.SessionQueuedMessages.Any(message => message.Status == QueuedMessageStatus.Pending
-                && (message.Origin == QueuedMessageOrigin.Delegation || message.Origin == QueuedMessageOrigin.Check)
-                && db.AgentTasks.Any(source => (source.Id == task.Id || task.CardId != null && source.CardId == task.CardId)
-                    && (source.Id == message.SourceTaskId || message.SourceTaskId == null && message.Origin == QueuedMessageOrigin.Check
-                        && message.ConversationKey == "check:" + source.Id.ToString().Replace("-", ""))))
-            && !db.AgentTasks.Any(dependent => dependent.Id != task.Id && Open.Contains(dependent.Status)
-                && (dependent.RepairSourceTaskId == task.Id || dependent.VerificationSubjectTaskId == task.Id
-                    || dependent.FollowUpOfTaskId == task.Id || dependent.WorktreeBaseTaskId == task.Id
-                    || dependent.RequestedWorktreeBaseTaskId == task.Id
-                    || dependent.Role == AgentTaskRole.Review && dependent.VerificationSubjectTaskId == null
-                       && dependent.RepairSourceTaskId == null && dependent.FollowUpOfTaskId == null
-                       && dependent.WorktreeBaseTaskId == null && dependent.RequestedWorktreeBaseTaskId == null
-                       && (task.CardId != null && dependent.CardId == task.CardId
-                           || task.WorktreeBranch != null && (dependent.WorktreeBaseBranch == task.WorktreeBranch
-                               || dependent.WorktreeBaseRef == task.WorktreeBranch || dependent.WorktreeBaseRequestedRef == task.WorktreeBranch
-                               || dependent.WorktreeBranch == task.WorktreeBranch
-                               || dependent.WorktreeBaseRef == "refs/heads/" + task.WorktreeBranch
-                               || dependent.WorktreeBaseRequestedRef == "refs/heads/" + task.WorktreeBranch)))));
+        if (facts is null)
+            return "debug_owner_unproven";
+        if (facts.Collision)
+            return "debug_owner_ambiguous";
+        if (facts.SlotUnknown)
+            return "debug_slot_custody_unknown";
+        if (facts.DeliveryHeld)
+            return "debug_delivery_unconfirmed";
+        if (facts.CardHeld || facts.Attention || facts.Dependent)
+            return "debug_task_or_card_held";
+        if (!facts.Terminal)
+            return "debug_owner_not_terminal";
+        if (!facts.AgeKnown)
+            return "debug_owner_completion_unknown";
+        if (!facts.Old)
+            return "debug_owner_too_young";
+        if (facts.ReportMissing)
+            return "debug_owner_report_unavailable";
+        return facts.Eligible ? null : "debug_owner_held";
     }
 
     public Task<Guid?> FindEvidenceOwnerTokenAsync(string runnerId, DateTime cutoff, Guid taskId, CancellationToken ct) =>

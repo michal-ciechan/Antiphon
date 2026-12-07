@@ -3,6 +3,9 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.Security;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Api.Middleware;
@@ -29,6 +32,12 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
     {
         if (settings.CurrentValue.Auth.IsGitHub && NeedsSignIn(context.Request.Path))
         {
+            if (HasDebugCensusCredential(context))
+            {
+                await next(context);
+                return;
+            }
+
             // GitHub #113: a BYOA key (ByoaKeyMiddleware has already refused a bad one) stands in for the session, with the
             // repository claims its owner had when the key was made.
             if (context.User.Identity is { IsAuthenticated: true, AuthenticationType: ReviewViewer.AuthScheme or ByoaAuth.Scheme })
@@ -53,6 +62,20 @@ public sealed class ReviewSignInGateMiddleware(RequestDelegate next, IOptionsMon
         await next(context);
     }
 
+    private static bool HasDebugCensusCredential(HttpContext context)
+    {
+        var metadata = context.GetEndpoint()?.Metadata;
+        if (metadata?.GetMetadata<DebugCensusOwnerEndpoint>() is not null
+            && context.Request.Query["family"] == DebugEvidenceRetentionRequest.Family)
+            return context.RequestServices.GetRequiredService<PhoneHomeRunnerDirectory>().AuthenticateSecret(
+                context.Request.Query["runnerId"].ToString(), context.Request.Headers[PhoneHomeProtocol.SecretHeader].ToString());
+
+        return metadata?.GetMetadata<DebugCensusPreviewEndpoint>() is not null
+            && bool.TryParse(context.Request.Query["debugEvidence"], out var preview) && preview
+            && OperatorCredential.HeaderMatches(context,
+                context.RequestServices.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>().Value, readExistingOnly: true);
+    }
+
     private static bool HasDelegationCredential(HttpContext context)
     {
         var metadata = context.GetEndpoint()?.Metadata;
@@ -72,3 +95,9 @@ internal sealed class RepositoryReviewEndpoint;
 
 /// <summary>The handler authorizes the token and returns only its own task assignment.</summary>
 internal sealed class CurrentTaskAssignmentEndpoint;
+
+/// <summary>Debug owner status is authenticated against the requesting runner in the handler.</summary>
+internal sealed class DebugCensusOwnerEndpoint;
+
+/// <summary>The operator credential admits only the Debug preview branch of this endpoint.</summary>
+internal sealed class DebugCensusPreviewEndpoint;

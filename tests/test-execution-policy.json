@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "a83bc522f85b0b14ce2df512807f9ede0fed8e72f3a4e862797e1b670c38825f",
+  "policyHash": "44f722208424ec0e3a466783a683c96a4125b1f8be5e59ca669591ed0317d15e",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1137,7 +1137,7 @@
           "class": "C2126EvidenceRetentionTests",
           "methods": [
             "Adjacent_evidence_parent_is_outside_scope",
-            "Debug_evidence_sweep_removes_only_the_old_registered_unheld_task",
+            "Debug_evidence_census_guards",
             "Diagnostic_disposition_requires_dead_pid_and_fifo_type",
             "Evidence_retention_checks_each_safety_boundary",
             "Expired_process_scan_keeps_the_registered_candidate",
@@ -1155,7 +1155,6 @@
           "suite": "antiphon",
           "class": "C1677TempSweepServerTests",
           "methods": [
-            "Debug_evidence_authority_rechecks_task_card_and_dependency_holds",
             "Owner_http_outage_stops_the_whole_batch_after_the_first_disposition",
             "Real_retention_transport_preserves_authority_and_reconciles_dispositions",
             "Shipped_temp_sweep_previews_then_explicit_execute_removes_only_eligible_files"
