@@ -3022,6 +3022,17 @@ send now (the run's groups with `runId`), with the text a run generates as one p
 /api/review-config/prompts/diff` compares two of either (a run against the repo now, or the current layers against a candidate
 bundle), section by section and line by line.
 
+An execution answered from the model cache (#118) made no call of its own. The view shows the prompt of the call that first made
+the answer: the cache entry names its origin run, execution and (for a decision or completion) call, and that call's stored request
+is read and labelled as usual (`source: cache-hit`, with `cacheOrigin`). When it cannot be read (the entry was pruned, the origin
+run is out of your scope, or it kept no call record), the execution is still listed as a cache hit with what is known, and a
+reviewer's prompt is rebuilt from its own stored pack. A decision call is labelled by its parts too: a System One body (the
+litellm and Jev dialects) is decoded field by field (`state`, then each question's `question` instructions and `criteria`, with no
+JSON escapes), and the one-shot CLI and chat transports' typed-question prompt is cut into its header, state, question blocks and
+answer format. The state is labelled with the state template the step rendered (its layer and `.tpl` file), and each question
+with its source: a check's selector (the select step) with the check's layer, or a categorise question from the built-in set,
+`Review:Decisions:Categorise` or the repo's `.antiphon/review/categorise.json`.
+
 **Request a change.** Click a section and describe the change in words ("tell the security reviewer to ignore test-only secrets in
 fixtures"). `POST /api/review-prompt-changes` asks the change agent (`Review:Layers:PromptChangeChain`, by default
 `completions-deep`, the top tier) to pick the layer the change belongs in among those you may write (the repo's `.antiphon/review`

@@ -71,6 +71,13 @@ public sealed class ReviewModelCache(
             ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request), ConfigHashes, ReviewModelCacheKey.PromptKinds));
     }
 
+    /// <summary>
+    /// GitHub #181 follow-up: the step's origin with the call making the answer (the chain wraps each call in its #171 capture, so the
+    /// final prompts view can show that call's request for a later hit).
+    /// </summary>
+    internal static ReviewModelCacheOrigin CallOrigin(ReviewModelCacheContext context) =>
+        ReviewModelCallCapture.Current is { CallId: var id } && id != Guid.Empty ? context.Origin with { CallId = id } : context.Origin;
+
     /// <summary>GitHub #177: the current step's per-kind layer hashes; null outside a step or for a run with no bundles.</summary>
     private static IReadOnlyDictionary<string, string>? ConfigHashes => ReviewModelCacheScope.Current?.ConfigHashes;
 
@@ -341,7 +348,7 @@ internal sealed class CachingDecisionModel(IDecisionModel inner, ReviewModelCach
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.DecisionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
-                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: context.Origin), null);
+                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: ReviewModelCache.CallOrigin(context)), null);
         }
 
         return result;
@@ -395,7 +402,7 @@ internal sealed class CachingCompletionModel(ICompletionModel inner, ReviewModel
         {
             context.Queue(cache.Entry(key, ReviewModelCacheKey.CompletionKind, JsonSerializer.Serialize(result, ReviewModelCache.Json),
                 result.ServedBy.Provider, result.ServedBy.ResolvedModel, result.ServedBy.Transport, result.Usage.InputTokens,
-                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: context.Origin), result.Text);
+                result.Usage.OutputTokens, result.CostUsd, result.CostBasis, manifest: keyed.Manifest, origin: ReviewModelCache.CallOrigin(context)), result.Text);
         }
 
         return result;

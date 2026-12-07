@@ -66,6 +66,28 @@ function PromptView({ prompt, onPick }: { prompt: FinalPrompt; onPick: (t: Chang
   const linked = Array.from(new Map(prompt.parts.flatMap((p) => p.sections).filter((s) => s.link || s.commitLink).map((s) => [s.source, s])).values())
   return (
     <Stack gap={6}>
+      {prompt.cacheOrigin && (
+        <Group gap={6} data-testid="cache-origin">
+          <Badge size="xs" color="teal" variant="light">
+            cache hit
+          </Badge>
+          <Text size="xs">
+            {prompt.cacheOrigin.runId ? (
+              <>
+                prompt from run{' '}
+                <Anchor size="xs" href={`/reviews/${encodeURIComponent(prompt.cacheOrigin.runId)}`}>
+                  {prompt.cacheOrigin.runId.slice(0, 8)}
+                </Anchor>
+                {prompt.cacheOrigin.nodeId ? ` (${prompt.cacheOrigin.nodeId}${prompt.cacheOrigin.itemKey ? `/${prompt.cacheOrigin.itemKey}` : ''})` : ''}
+                {prompt.cacheOrigin.callId ? `, call ${prompt.cacheOrigin.callId.slice(0, 8)}` : ''}
+              </>
+            ) : (
+              'prompt from an unknown or unreadable run'
+            )}
+            {prompt.cacheOrigin.promptFrom === 'reconstructed' ? "; shown rebuilt from this execution's pack" : ''}
+          </Text>
+        </Group>
+      )}
       <Group gap={6} wrap="wrap">
         <Badge size="xs" variant="outline">
           {prompt.source}
@@ -93,15 +115,26 @@ function PromptView({ prompt, onPick }: { prompt: FinalPrompt; onPick: (t: Chang
           {p}
         </Text>
       ))}
-      {prompt.parts.map((part) => (
-        <Box key={part.part} data-testid={`final-part-${part.part}`}>
+      {prompt.parts.length === 0 && (
+        <Text size="xs" c="dimmed">
+          No prompt text could be read for this execution.
+        </Text>
+      )}
+      {prompt.parts.map((part, index) => (
+        <Box key={`${index}-${part.part}`} data-testid={`final-part-${part.part}${part.name ? `-${part.name}` : ''}`}>
           <Group gap={6}>
             <Text size="xs" fw={600}>
               {part.part}
+              {part.name ? `: ${part.name}` : ''}
             </Text>
             <Text size="xs" c="dimmed">
               {part.tokens.toLocaleString()} tokens
             </Text>
+            {part.requestPath && part.requestPath.startsWith('/') && (
+              <Code fz="xs" c="dimmed">
+                {part.requestPath}
+              </Code>
+            )}
             {part.cacheBreakpoint && (
               <Badge size="xs" color="green" variant="light">
                 cache breakpoint
@@ -390,6 +423,11 @@ export function FinalPromptsPanel({ run }: { run: ReviewRunDetailDto }) {
                     <Text size="xs" c="dimmed">
                       {p.tokens.toLocaleString()} tokens
                     </Text>
+                    {p.cacheOrigin && (
+                      <Badge size="xs" color="teal" variant="light">
+                        cache hit
+                      </Badge>
+                    )}
                   </Group>
                 </Accordion.Control>
                 <Accordion.Panel>

@@ -278,21 +278,39 @@ export interface FinalPromptSection {
 
 /** GitHub #181: one part of a final prompt as the call carried it. */
 export interface FinalPromptPart {
-  /** system | shared-prefix | group-tail | user-message | turns */
+  /** system | shared-prefix | group-tail | user-message | turns, or for a System One decision body: state | question | criteria */
   part: string
   text: string
   sections: FinalPromptSection[]
   cacheBreakpoint: boolean
   tokens: number
+  /** a field path in the stored request, or a JSON pointer (/questions/reach/instructions) for a System One body's decoded fields */
   requestPath?: string | null
+  /** the question a question or criteria part belongs to */
+  name?: string | null
+}
+
+/** GitHub #181 follow-up: where the answer of an execution served from the model cache (#118) was first made. */
+export interface FinalPromptCacheOrigin {
+  key?: string | null
+  /** origin-call (the prompt is that call's stored request) | reconstructed (rebuilt from this execution's pack) | none */
+  promptFrom: string
+  cachedAt?: string | null
+  runId?: string | null
+  executionId?: string | null
+  callId?: string | null
+  nodeId?: string | null
+  itemKey?: string | null
+  iteration?: number | null
 }
 
 export interface FinalPrompt {
   key: string
   nodeId: string
-  /** call-request | input | reconstructed | preview */
+  /** call-request | input | reconstructed | cache-hit | preview */
   source: string
   parts: FinalPromptPart[]
+  cacheOrigin?: FinalPromptCacheOrigin | null
   group?: string | null
   executionId?: string | null
   iteration?: number | null

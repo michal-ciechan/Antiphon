@@ -37,6 +37,15 @@ public static class ReviewFinalPromptParts
     public const string GroupTail = "group-tail";
     public const string UserMessage = "user-message";
     public const string Turns = "turns";
+
+    /// <summary>GitHub #181 follow-up: a System One decision call's state (its <c>state</c> field, decoded).</summary>
+    public const string State = "state";
+
+    /// <summary>GitHub #181 follow-up: one System One question's instructions (<c>questions.&lt;name&gt;.instructions</c>, decoded).</summary>
+    public const string Question = "question";
+
+    /// <summary>GitHub #181 follow-up: one System One question's allowed values or levels (<c>questions.&lt;name&gt;.criteria</c>), one per line.</summary>
+    public const string Criteria = "criteria";
 }
 
 /// <summary>
@@ -70,7 +79,36 @@ public sealed record ReviewFinalPromptPart(string Part, string Text, IReadOnlyLi
 {
     public bool CacheBreakpoint { get; init; }
     public int Tokens { get; init; }
+
+    /// <summary>
+    /// Where the part sits in the stored request: a field path (<c>system[0].text</c>, <c>messages[0].content</c>), or a JSON pointer
+    /// (<c>/questions/reach/instructions</c>) for a System One body's decoded fields.
+    /// </summary>
     public string? RequestPath { get; init; }
+
+    /// <summary>GitHub #181 follow-up: the question a <c>question</c> or <c>criteria</c> part belongs to.</summary>
+    public string? Name { get; init; }
+}
+
+/// <summary>
+/// GitHub #181 follow-up: where the answer of an execution served from the model cache (#118) was first made, so whose prompt is shown:
+/// the entry's key and date, and the run, execution and call that made it (null when that run is gone or the viewer may not read it).
+/// <see cref="PromptFrom"/> is <c>origin-call</c> (the parts are that call's stored request), <c>reconstructed</c> (rebuilt from this
+/// execution's stored pack) or <c>none</c> (no prompt could be read; the execution is still listed).
+/// </summary>
+public sealed record ReviewFinalPromptCacheOrigin(string? Key, string PromptFrom)
+{
+    public const string OriginCall = "origin-call";
+    public const string Reconstructed = "reconstructed";
+    public const string None = "none";
+
+    public DateTime? CachedAt { get; init; }
+    public Guid? RunId { get; init; }
+    public Guid? ExecutionId { get; init; }
+    public Guid? CallId { get; init; }
+    public string? NodeId { get; init; }
+    public string? ItemKey { get; init; }
+    public int? Iteration { get; init; }
 }
 
 /// <summary>GitHub #181: another model call of the same node execution (a later turn of a tool loop, a fallback).</summary>
@@ -79,11 +117,17 @@ public sealed record ReviewFinalPromptCall(Guid CallId, int Sequence, string? Ki
 /// <summary>
 /// GitHub #181: the final prompt of one node (a reviewer group, a decision or completion call): its parts down to the text sent.
 /// <see cref="Source"/> says what it was read from: <c>call-request</c> (the stored request body, #171), <c>input</c> (the stored prompt of a
-/// transport that keeps no call record), <c>reconstructed</c> (rebuilt from the stored pack, as the transport builds it) or <c>preview</c>
+/// transport that keeps no call record), <c>reconstructed</c> (rebuilt from the stored pack, as the transport builds it), <c>cache-hit</c>
+/// (answered from the model cache: the prompt of the call that first made the answer, see <see cref="CacheOrigin"/>) or <c>preview</c>
 /// (what a run would send now). <see cref="MatchesRequest"/> is true when every part's sections join to the request's text byte for byte.
 /// </summary>
 public sealed record ReviewFinalPrompt(string Key, string NodeId, string Source, IReadOnlyList<ReviewFinalPromptPart> Parts)
 {
+    public const string CacheHitSource = "cache-hit";
+
+    /// <summary>GitHub #181 follow-up: for a <c>cache-hit</c>, where the answer and the prompt shown came from.</summary>
+    public ReviewFinalPromptCacheOrigin? CacheOrigin { get; init; }
+
     public string? Group { get; init; }
     public Guid? ExecutionId { get; init; }
     public int? Iteration { get; init; }
@@ -154,9 +198,36 @@ public sealed record ReviewFinalPromptDiffDto(string Left, string Right, bool Sa
 /// <summary>GitHub #181: a known piece of text a final prompt may hold (any of <see cref="Texts"/>), with its label.</summary>
 internal sealed record ReviewPromptSource(IReadOnlyList<string> Texts, ReviewFinalPromptSection Label, bool ToEnd = false);
 
-/// <summary>GitHub #181: a stored request split as a model call carries it.</summary>
+/// <summary>
+/// GitHub #181: a stored request split as a model call carries it. GitHub #181 follow-up: a System One decision body (the litellm and
+/// Jev dialects: <c>{model, state, questions}</c>) has no messages; its string fields are <see cref="Fields"/>, decoded.
+/// </summary>
 internal sealed record ReviewParsedRequest(string Dialect, string? System, string? SystemPath, IReadOnlyList<(string Text, bool Breakpoint, string Path)> User,
-    string? Turns);
+    string? Turns, IReadOnlyList<ReviewDecisionField>? Fields = null);
+
+/// <summary>
+/// GitHub #181 follow-up: one decoded field of a System One decision body: its part (<c>state</c>, <c>question</c>, <c>criteria</c>), the
+/// question's name and type, the text and its JSON pointer in the body.
+/// </summary>
+internal sealed record ReviewDecisionField(string Part, string? Name, string? Type, string Text, string Path);
+
+/// <summary>
+/// GitHub #181 follow-up: what labels a decision call's pieces: the state template the step rendered (when it did; else the step's
+/// built-in state) and each question's source (a check's selector, a categorise question of the built-in, instance or repo policy).
+/// </summary>
+internal sealed class ReviewDecisionLabels(string nodeId, ReviewFinalPromptSection? template, string? rendered,
+    Func<string, string, ReviewFinalPromptSection> question)
+{
+    /// <summary>The state's label: the rendered state template when the state is its text, else the step's built-in state.</summary>
+    public ReviewFinalPromptSection State(string state) =>
+        template is not null && rendered is not null && Same(rendered, state)
+            ? template
+            : new("", ReviewFinalPromptKinds.TemplateVariable, $"{nodeId} state (built in, filled with the run's values)") { Layer = ReviewPromptAnchors.BuiltIn };
+
+    public ReviewFinalPromptSection Question(string name, string text) => question(name, text);
+
+    private static bool Same(string a, string b) => a.ReplaceLineEndings("\n").TrimEnd() == b.ReplaceLineEndings("\n").TrimEnd();
+}
 
 /// <summary>
 /// GitHub #181: the pure parts of the final prompt view: reading a stored request (#171) into its parts, labelling each piece of text
@@ -202,6 +273,9 @@ public static class ReviewFinalPrompts
                         return root["system"] is not null || messages.OfType<JsonObject>().FirstOrDefault()?["content"] is JsonArray
                             ? Anthropic(root, messages)
                             : OpenAi(messages);
+                    // GitHub #181 follow-up: a System One decision body (litellm and Jev dialects): its string fields, decoded.
+                    if (Text(root["state"]) is not null && root["questions"] is JsonObject)
+                        return SystemOne(root);
                 }
             }
             catch (JsonException)
@@ -259,6 +333,58 @@ public static class ReviewFinalPrompts
         return new("anthropic-messages", system, systemPath, user, rest is { Count: > 0 } ? rest.ToJsonString() : null);
     }
 
+    /// <summary>
+    /// GitHub #181 follow-up: a System One body as readable fields: the state, then each question's instructions and its allowed values
+    /// or levels (<see cref="CriteriaText"/>), each with its JSON pointer, so each part is the body's decoded field byte for byte.
+    /// </summary>
+    private static ReviewParsedRequest SystemOne(JsonObject root)
+    {
+        var fields = new List<ReviewDecisionField> { new(ReviewFinalPromptParts.State, null, null, Text(root["state"])!, "/state") };
+        foreach (var (name, node) in (JsonObject)root["questions"]!)
+        {
+            if (node is not JsonObject question)
+                continue;
+            var type = Text(question["type"]);
+            var at = "/questions/" + Pointer(name);
+            if (Text(question["instructions"]) is { } instructions)
+                fields.Add(new(ReviewFinalPromptParts.Question, name, type, instructions, at + "/instructions"));
+            if (CriteriaText(question["criteria"]) is { Length: > 0 } criteria)
+                fields.Add(new(ReviewFinalPromptParts.Criteria, name, type, criteria, at + "/criteria"));
+        }
+
+        return new("system-one", null, null, [], null, fields);
+    }
+
+    /// <summary>
+    /// A System One question's criteria as lines: a choice's <c>- "value": description</c> (as the CLI decision prompt lists options), a
+    /// score's levels numbered from 1. Null for anything else.
+    /// </summary>
+    internal static string? CriteriaText(JsonNode? criteria)
+    {
+        var text = new StringBuilder();
+        switch (criteria)
+        {
+            case JsonObject choice:
+                foreach (var (value, description) in choice)
+                {
+                    text.Append("- \"").Append(value).Append('"');
+                    if (Text(description) is { Length: > 0 } said)
+                        text.Append(": ").Append(said);
+                    text.Append('\n');
+                }
+
+                return text.ToString();
+            case JsonArray levels:
+                for (var i = 0; i < levels.Count; i++)
+                    text.Append(i + 1).Append(". ").Append(Text(levels[i]) ?? levels[i]?.ToJsonString() ?? "").Append('\n');
+                return text.ToString();
+            default:
+                return null;
+        }
+    }
+
+    private static string Pointer(string name) => name.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+
     private static ReviewParsedRequest OpenAi(JsonArray messages)
     {
         string? system = null;
@@ -293,6 +419,14 @@ public static class ReviewFinalPrompts
         try
         {
             JsonNode? node = JsonNode.Parse(body);
+            // GitHub #181 follow-up: a JSON pointer names a System One field: a string decoded, a question's criteria as its lines.
+            if (path.StartsWith('/'))
+            {
+                foreach (var step in path[1..].Split('/'))
+                    node = node is JsonObject map ? map[step.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal)] : null;
+                return Text(node) ?? CriteriaText(node);
+            }
+
             if (path == "system[*].text")
                 return node?["system"] is JsonArray blocks ? string.Concat(blocks.OfType<JsonObject>().Select(b => Text(b["text"]) ?? "")) : null;
             foreach (var step in path.Split('.'))
@@ -362,6 +496,204 @@ public static class ReviewFinalPrompts
     }
 
     private static ReviewFinalPromptSection Sized(ReviewFinalPromptSection section) => section with { Tokens = Tokens(section.Text) };
+
+    /// <summary>The first line of the typed-question prompt the one-shot CLI and chat decision transports send.</summary>
+    internal const string DecisionPromptHeader = "Answer typed questions about the state below for the Antiphon review engine.";
+
+    /// <summary>
+    /// GitHub #181 follow-up: a System One decision body's parts, each the body's decoded field (no JSON escapes): the state, then each
+    /// question's instructions and its allowed values or levels, labelled by <paramref name="labels"/>.
+    /// </summary>
+    internal static IReadOnlyList<ReviewFinalPromptPart> DecisionParts(IReadOnlyList<ReviewDecisionField> fields, ReviewDecisionLabels labels)
+    {
+        var parts = new List<ReviewFinalPromptPart>();
+        foreach (var field in fields)
+        {
+            ReviewFinalPromptSection label;
+            if (field.Part == ReviewFinalPromptParts.State)
+                label = labels.State(field.Text);
+            else
+            {
+                var instructions = fields.FirstOrDefault(f => f.Part == ReviewFinalPromptParts.Question && f.Name == field.Name)?.Text ?? "";
+                label = labels.Question(field.Name ?? "", instructions);
+                label = label with
+                {
+                    Source = $"{label.Source} ({field.Type ?? "question"}{(field.Part == ReviewFinalPromptParts.Criteria ? ": allowed values" : "")})",
+                };
+            }
+
+            parts.Add(new ReviewFinalPromptPart(field.Part, field.Text, [Sized(label with { Text = field.Text })])
+            {
+                Tokens = Tokens(field.Text), RequestPath = field.Path, Name = field.Name,
+            });
+        }
+
+        return parts;
+    }
+
+    /// <summary>
+    /// GitHub #181 follow-up: the typed-question prompt of the one-shot CLI and chat decision transports (<c>ClaudeCliDecisionModel.Prompt</c>)
+    /// cut into labelled sections that join to it: the built-in header, the state (inside its fence), each question block and the answer
+    /// format. Null when <paramref name="text"/> is not that prompt.
+    /// </summary>
+    internal static IReadOnlyList<ReviewFinalPromptSection>? DecisionPromptSections(string text, ReviewDecisionLabels labels)
+    {
+        const string stateHeading = "\n# State\n";
+        const string questionsHeading = "\n\n# Questions\n";
+        if (!text.StartsWith(DecisionPromptHeader, StringComparison.Ordinal))
+            return null;
+        var heading = text.IndexOf(stateHeading, StringComparison.Ordinal);
+        if (heading < 0)
+            return null;
+        var fenceStart = heading + stateHeading.Length;
+        var fenceEnd = text.IndexOf('\n', fenceStart);
+        if (fenceEnd < 0 || text[fenceStart..fenceEnd] is not { Length: >= 3 } fence || fence.Any(c => c != '`'))
+            return null;
+        var stateStart = fenceEnd + 1;
+        var stateEnd = text.IndexOf("\n" + fence + questionsHeading, stateStart, StringComparison.Ordinal);
+        if (stateEnd < 0)
+            return null;
+        var questionsStart = stateEnd + fence.Length + 1 + questionsHeading.Length;
+        var answer = text.IndexOf("\n# Answer\n", questionsStart - 1, StringComparison.Ordinal);
+        if (answer < 0)
+            return null;
+
+        var builtIn = new ReviewFinalPromptSection("", ReviewFinalPromptKinds.BuiltIn, "decision prompt (one-shot CLI and chat transports)")
+        {
+            Layer = ReviewPromptAnchors.BuiltIn,
+        };
+        var sections = new List<ReviewFinalPromptSection>();
+        void Add(int from, int to, ReviewFinalPromptSection label)
+        {
+            if (to > from)
+                sections.Add(Sized(label with { Text = text[from..to] }));
+        }
+
+        Add(0, stateStart, builtIn);
+        Add(stateStart, stateEnd, labels.State(text[stateStart..stateEnd]));
+        Add(stateEnd, questionsStart, builtIn);
+
+        // Question blocks start at an unindented "N. name: <name>" line; their kind, options and instructions lines are indented.
+        var starts = new List<(int At, string Name)>();
+        for (var at = questionsStart; at < answer;)
+        {
+            var end = text.IndexOf('\n', at);
+            end = end < 0 || end > answer ? answer : end;
+            var line = text[at..end];
+            var dot = line.IndexOf(". name: ", StringComparison.Ordinal);
+            if (dot > 0 && line[..dot].All(char.IsAsciiDigit))
+                starts.Add((at, line[(dot + ". name: ".Length)..]));
+            at = end + 1;
+        }
+
+        Add(questionsStart, starts.Count > 0 ? starts[0].At : answer, builtIn);
+        for (var i = 0; i < starts.Count; i++)
+        {
+            var (at, name) = starts[i];
+            var end = i + 1 < starts.Count ? starts[i + 1].At : answer;
+            var block = text[at..end];
+            var asked = block.IndexOf("\n   question:\n", StringComparison.Ordinal);
+            var instructions = asked < 0 ? "" : string.Join("\n", block[(asked + "\n   question:\n".Length)..].TrimEnd('\n').Split('\n')
+                .Select(l => l.StartsWith("     ", StringComparison.Ordinal) ? l[5..] : l));
+            var label = labels.Question(name, instructions);
+            Add(at, end, label with { Source = $"{label.Source} (question)" });
+        }
+
+        Add(answer, text.Length, builtIn with { Source = "decision prompt answer format (one-shot CLI and chat transports)" });
+        return sections;
+    }
+
+    /// <summary>
+    /// GitHub #181 follow-up: a decision call's parts with the typed-question prompt (one-shot CLI, chat) labelled section by section;
+    /// other parts as they are.
+    /// </summary>
+    internal static IReadOnlyList<ReviewFinalPromptPart> LabelDecisionPrompt(IReadOnlyList<ReviewFinalPromptPart> parts, ReviewDecisionLabels labels) =>
+        parts.Select(p => p.Part == ReviewFinalPromptParts.UserMessage && DecisionPromptSections(p.Text, labels) is { } sections
+            ? p with { Sections = sections }
+            : p).ToList();
+
+    /// <summary>
+    /// GitHub #181 follow-up: a decision step's labels: its state template as rendered (the step's <c>template-render</c> artifact, when it
+    /// rendered one) with the layer and file it came from, and each question's source: a check's selector (the select step's
+    /// <c>applies_*</c> questions) with its layer, file and commit; a categorise question from the built-in set, the instance's
+    /// <c>Review:Decisions:Categorise</c> or the repo's <c>.antiphon/review/categorise.json</c>; else the step's built-in wording.
+    /// </summary>
+    internal static ReviewDecisionLabels DecisionLabels(ReviewEffectiveConfigDto view, string nodeId, string? templateRender, ReviewCategoriseSettings? instance)
+    {
+        ReviewFinalPromptSection? template = null;
+        string? rendered = null;
+        if (templateRender is not null)
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<Execution.ReviewTemplateRender>(templateRender, Execution.ReviewWalk.Json) is { Rendered: { } text } render)
+                {
+                    rendered = text;
+                    var setBy = (render.Source ?? "").Split(", patched by ")[0];
+                    var layer = setBy == ReviewLayerKinds.Repo
+                        ? view.Layers.FirstOrDefault(l => l.Kind == ReviewLayerKinds.Repo)
+                        : view.Layers.FirstOrDefault(l => l.Label == setBy);
+                    var (file, link) = layer is { Kind: not (ReviewEffectiveConfig.SystemLayer or ReviewEffectiveConfig.InstanceLayer) }
+                        ? FileIn(view, layer, $"{ReviewBundleLayout.PromptsFolder}{render.Template}.tpl")
+                        : (null, null);
+                    template = new ReviewFinalPromptSection("", ReviewFinalPromptKinds.TemplateVariable,
+                        $"{render.Template} state template ({render.Source}), rendered with the run's values")
+                    {
+                        Layer = layer?.Label ?? setBy, SetBy = layer?.Label ?? setBy, File = file, Link = link, Commit = layer?.Sha, CommitLink = layer?.Link,
+                    };
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        var checks = (view.PromptInputs?.Checks ?? []).GroupBy(c => Execution.ReviewSelectionSteps.AppliesName(c.Id), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var rows = view.Checks.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        return new ReviewDecisionLabels(nodeId, template, rendered, (name, text) =>
+        {
+            if (checks.TryGetValue(name, out var check))
+                return CheckLabel(view, check, rows.GetValueOrDefault(check.Id), $"check {check.Id}: when it applies (its selector)");
+            if (ReviewCategorisation.Questions.FirstOrDefault(q => q.Name == name) is { } builtIn)
+            {
+                var said = text.Trim();
+                if (said == builtIn.Instructions.Trim())
+                    return new("", ReviewFinalPromptKinds.BuiltIn, $"categorise question {name}") { Layer = ReviewPromptAnchors.BuiltIn };
+                if (instance?.Questions.TryGetValue(name, out var configured) == true && configured.Instructions?.Trim() == said)
+                    return new("", ReviewFinalPromptKinds.Instance, $"categorise question {name} (Review:Decisions:Categorise)")
+                    {
+                        Layer = ReviewEffectiveConfig.InstanceLayer, SetBy = ReviewEffectiveConfig.InstanceLayer,
+                    };
+                var repo = view.Layers.FirstOrDefault(l => l.Kind == ReviewLayerKinds.Repo);
+                var (file, link) = FileIn(view, repo, "categorise.json");
+                return new("", ReviewLayerKinds.Repo, $"categorise question {name} (the repo's categorise policy)")
+                {
+                    Layer = repo?.Label ?? ReviewLayerKinds.Repo, SetBy = repo?.Label ?? ReviewLayerKinds.Repo, File = file, Link = link,
+                    Commit = repo?.Sha, CommitLink = repo?.Link,
+                };
+            }
+
+            return new("", ReviewFinalPromptKinds.TemplateVariable, $"{nodeId} question {name} (the step's built-in wording with the run's values)")
+            {
+                Layer = ReviewPromptAnchors.BuiltIn,
+            };
+        });
+    }
+
+    /// <summary>A check's label as a final prompt section: the layer that set it, its patches, file, commit and guard.</summary>
+    private static ReviewFinalPromptSection CheckLabel(ReviewEffectiveConfigDto view, ReviewCheck check, ReviewEffectiveCheck? row, string source)
+    {
+        var layer = row?.Layer ?? check.Layer;
+        var patchedBy = row?.PatchedBy ?? check.PatchedBy ?? [];
+        var setBy = patchedBy.Count > 0 ? ReviewEffectiveConfig.PatcherLayer(patchedBy[^1]) : layer;
+        var stack = view.Layers.FirstOrDefault(l => l.Label == setBy) ?? view.Layers.FirstOrDefault(l => l.Label == layer);
+        return new ReviewFinalPromptSection("", patchedBy.Count > 0 ? ReviewFinalPromptKinds.Patch : ReviewFinalPromptKinds.OfLayer(layer), source)
+        {
+            Layer = layer, SetBy = setBy, PatchedBy = patchedBy, Target = ReviewPromptTargets.Check(check.Id), File = row?.File, Link = row?.Link,
+            Commit = stack?.Sha, CommitLink = stack?.Link, Guard = row?.Guard,
+        };
+    }
 
     /// <summary>
     /// <paramref name="text"/> cut into labelled pieces that join to it: each source (in prompt order) is found at or after the end of the
@@ -486,18 +818,8 @@ public static class ReviewFinalPrompts
         {
             if (!checks.TryGetValue(id, out var check))
                 continue;
-            var row = rows.GetValueOrDefault(id);
-            var layer = row?.Layer ?? check.Layer;
-            var patchedBy = row?.PatchedBy ?? check.PatchedBy ?? [];
-            var target = ReviewPromptTargets.Check(check.Id);
-            var setBy = patchedBy.Count > 0 ? ReviewEffectiveConfig.PatcherLayer(patchedBy[^1]) : layer;
-            var stack = view.Layers.FirstOrDefault(l => l.Label == setBy) ?? view.Layers.FirstOrDefault(l => l.Label == layer);
-            sources.Add(Source([Execution.ReviewSelectionSteps.CheckBlock(check)], new ReviewFinalPromptSection("",
-                patchedBy.Count > 0 ? ReviewFinalPromptKinds.Patch : ReviewFinalPromptKinds.OfLayer(layer), $"check {check.Id}: {check.Title}")
-            {
-                Layer = layer, SetBy = setBy, PatchedBy = patchedBy, Target = target, File = row?.File, Link = row?.Link,
-                Commit = stack?.Sha, CommitLink = stack?.Link, Guard = row?.Guard,
-            }));
+            sources.Add(Source([Execution.ReviewSelectionSteps.CheckBlock(check)],
+                CheckLabel(view, check, rows.GetValueOrDefault(id), $"check {check.Id}: {check.Title}")));
         }
 
         if (view.Prompts.FirstOrDefault(p => p.Target == ReviewPromptTargets.Reviewer) is { } reviewer)

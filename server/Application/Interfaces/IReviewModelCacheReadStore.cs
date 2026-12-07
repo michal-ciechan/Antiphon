@@ -5,8 +5,11 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <summary>An earlier execution of the same logical call, as read for an explanation.</summary>
 public sealed record ReviewModelCachePeer(Guid ExecutionId, Guid RunId, int Iteration, DateTime? StartedAt, string? Status, string Key, string? OutputJson);
 
-/// <summary>GitHub #136: where a cached answer was first made: the run, and the execution (node, item, iteration) when known.</summary>
-public sealed record ReviewModelCacheOrigin(Guid RunId, Guid? ExecutionId, string? NodeId, string? ItemKey, int? Iteration);
+/// <summary>
+/// GitHub #136: where a cached answer was first made: the run, and the execution (node, item, iteration) when known. GitHub #181
+/// follow-up: <see cref="CallId"/> is the decision or completion call that made it (its #171 record names the request sent), when known.
+/// </summary>
+public sealed record ReviewModelCacheOrigin(Guid RunId, Guid? ExecutionId, string? NodeId, string? ItemKey, int? Iteration, Guid? CallId = null);
 
 /// <summary>An execution's cache columns, as the cache explanation route reads them.</summary>
 public sealed record ReviewModelCacheExecutionRow(string NodeId, string? ItemKey, int Iteration, DateTime? StartedAt, string? CacheStatus,
