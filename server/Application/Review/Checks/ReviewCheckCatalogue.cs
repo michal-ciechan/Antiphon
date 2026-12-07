@@ -31,14 +31,17 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
 
     /// <param name="instanceChecksPath">GitHub #165: a run's own instance checks folder, read in place of <c>Review:InstanceChecksPath</c>.</param>
     /// <param name="bundles">GitHub #174: the run's layer bundles in layer order (org, team, facets, repo); none keeps today's layers exactly.</param>
+    /// <param name="observe">GitHub #178: false for an effective-configuration view or preview, which reads the catalogue without
+    /// reporting a catalogue change (no run used it).</param>
     public async Task<ReviewCheckSet> LoadAsync(CodeHostBinding binding, string baseSha, CancellationToken ct, string? instanceChecksPath = null,
-        IReadOnlyList<Layers.ReviewBundle>? bundles = null)
+        IReadOnlyList<Layers.ReviewBundle>? bundles = null, bool observe = true)
     {
         var problems = new List<string>();
         var instance = LoadInstance(problems, instanceChecksPath);
 
         var repo = new List<ReviewCheck>();
-        if (binding.Host.Capabilities.CanReadFiles)
+        // GitHub #178: a preview without a base SHA has no repo layer (a run always has one).
+        if (binding.Host.Capabilities.CanReadFiles && baseSha.Length > 0)
         {
             var paths = await binding.Host.ListFilesAsync(binding.Target, baseSha, RepoChecksDirectory, ct);
             foreach (var path in paths.Where(p => p.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
@@ -75,7 +78,7 @@ public sealed class ReviewCheckCatalogue(IOptions<ReviewSettings> settings, ILog
         var (checks, sources) = bundleLayers.Count == 0 && repoPatch is null && checkPatches is null
             ? Layer(seeds, external, instance, repo)
             : Layer(seeds, external, instance, bundleLayers, repo, repoPatch, problems, checkPatches, layerItems, repoBundle?.Lock);
-        if (configEvents is { Enabled: true })
+        if (observe && configEvents is { Enabled: true })
         {
             var target = binding.Target;
             var key = "repo:" + (target.Repository?.Key ?? target.Repo.ToLowerInvariant());

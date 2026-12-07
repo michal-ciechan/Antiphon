@@ -119,6 +119,18 @@ public static class ByoaGuides
             | Findings for scoring: posted, not posted and dropped | `GET {{BASE_URL}}/api/review-runs/{id}/findings/export` | reviews.read |
             | A reviewer group's context pack (Markdown) | `GET {{BASE_URL}}/api/review-runs/{id}/packs/{iteration}/{group}` | reviews.read |
 
+            ## Effective configuration
+
+            What configured a run, kind by kind (checks, prompts, workflow graph, model routing, policy), each value with the layer that set
+            it (system, instance, org, team, facet, repo, run), the bundle commit and link, and the lock state of every override.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | The configuration a run used (from its stamp): checks, prompts, workflow, models, policy, lock states and hashes | `GET {{BASE_URL}}/api/review-runs/{id}/config` | reviews.read |
+            | The configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles), without running | `POST {{BASE_URL}}/api/review-config/preview` | reviews.read |
+            | What differs between two runs, two previews, or a run and a preview (`{ "left": { "runId": "..." }, "right": { "preview": { ... } } }`) | `POST {{BASE_URL}}/api/review-config/diff` | reviews.read |
+            | The run's effective policy alone, each value with its source layer | `GET {{BASE_URL}}/api/review-runs/{id}/policy` | reviews.read |
+
             ## Dry runs
 
             A dry run sends nothing to the code host. Prefer it whenever you only need to see what a review would say.

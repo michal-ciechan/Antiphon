@@ -69,6 +69,15 @@ function runRoutes(runId: string): ByoaApiRoute[] {
     },
     { method: 'GET', path: `/api/review-runs/${runId}/artifacts.zip`, description: "every execution's artifacts (model-call input and output, packs, transcripts) as one zip", scope: 'reviews.read' },
     { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
+    // GitHub #178: the effective configuration the run used, a preview of what a run would get now, and a diff of two.
+    {
+      method: 'GET',
+      path: `/api/review-runs/${runId}/config`,
+      description: 'the effective configuration the run used: checks, prompts, workflow, models and policy, each value with the layer (and commit) that set it, lock states and hashes',
+      scope: 'reviews.read',
+    },
+    { method: 'POST', path: '/api/review-config/preview', description: 'the configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles)', scope: 'reviews.read' },
+    { method: 'POST', path: '/api/review-config/diff', description: 'what differs between two runs or previews ({ left: { runId }, right: { preview } })', scope: 'reviews.read' },
     { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'publish a dry run: posts its recorded review to the code host (approve=true also approves and needs reviews.approve)', scope: 'reviews.write' },
     { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
     // GitHub #145 item 3.
@@ -142,6 +151,7 @@ export function reviewRunContribution(run: ReviewRunDetailDto, findings: ReviewF
       { label: 'Workflow tab', href: `/reviews/${run.id}?tab=workflow` },
       { label: 'Timeline tab', href: `/reviews/${run.id}?tab=timeline` },
       { label: 'Trace tab', href: `/reviews/${run.id}?tab=trace` },
+      { label: 'Effective config tab', href: `/reviews/${run.id}?tab=config` },
       ...(run.subject.url ? [{ label: 'Pull request', href: run.subject.url }] : []),
     ],
     apiRoutes: [

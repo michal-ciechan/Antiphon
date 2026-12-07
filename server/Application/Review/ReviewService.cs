@@ -2813,6 +2813,8 @@ public sealed class ReviewService(
             TriggerPolicyReason = summary.TriggerPolicyReason,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             ConfigBundles = Layers.ReviewConfigBundleStamp.Read(run.ConfigBundles),
+            WorkflowHash = run.WorkflowHash,
+            PolicyHash = run.PolicyHash,
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
             Existing = existing,

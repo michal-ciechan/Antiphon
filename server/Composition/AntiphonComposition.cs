@@ -1490,6 +1490,8 @@ internal static class AntiphonComposition
             sp.GetService<AppDbContext>() is { } policyDb ? new ReviewPolicyStore(policyDb) : null!);
         builder.Services.AddScoped<ReviewPolicyResolver>();
         builder.Services.AddScoped<ReviewPolicyService>();
+        // GitHub #178: the effective configuration view and preview of every kind.
+        builder.Services.AddScoped<ReviewEffectiveConfigService>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
         // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
         // there is nothing to select) and the agent that re-merges a layer when its upstream moves.

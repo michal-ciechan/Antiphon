@@ -168,6 +168,12 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     /// and facets chosen and why, and what was left out; null when no bundle is configured.
     /// </summary>
     public Layers.ReviewConfigBundleStamp? ConfigBundles { get; init; }
+
+    /// <summary>GitHub #178: SHA-256 of the workflow graph the run started on (the run header shows it with the config hashes).</summary>
+    public string? WorkflowHash { get; init; }
+
+    /// <summary>GitHub #178: SHA-256 of the effective policy stamped on the run (GitHub #160); null for a run from before it.</summary>
+    public string? PolicyHash { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);

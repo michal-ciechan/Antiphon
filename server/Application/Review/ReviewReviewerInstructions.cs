@@ -19,6 +19,12 @@ public sealed record ReviewerInstructions(string Section, IReadOnlyList<string> 
 
     /// <summary>GitHub #176: the resolved prompt for the run's stamp (provenance and patch records); null when nothing was anchored or patched.</summary>
     public ReviewPromptStampEntry? Prompt { get; init; }
+
+    /// <summary>
+    /// GitHub #178: <see cref="Section"/> cut into the pieces each layer wrote (the heading, each layer's text, each anchored or
+    /// patched section with who patched it), in order; they join to <see cref="Section"/>. Empty without instructions.
+    /// </summary>
+    public IReadOnlyList<ReviewPromptSegment> Segments { get; init; } = [];
 }
 
 /// <summary>
@@ -128,6 +134,8 @@ public static class ReviewReviewerInstructions
         var section = new StringBuilder();
         var spans = new List<ReviewPromptSpan>();
         var names = new List<string>();
+        // GitHub #178: where each layer's piece starts, for the effective configuration view.
+        var marks = new List<(int At, ReviewPromptSegment Segment)> { (0, new ReviewPromptSegment("", ReviewPromptAnchors.BuiltIn)) };
         foreach (var (name, document) in resolution.Documents)
         {
             var rendered = document.Render();
@@ -138,6 +146,7 @@ public static class ReviewReviewerInstructions
                 section.Append('\n').AppendLine(Heading)
                     .AppendLine("These apply to every check above. Where they conflict, a later layer wins: the repo layer over the instance layers.");
             names.Add(name);
+            marks.Add((section.Length, new ReviewPromptSegment("", LayerOf(name))));
             section.AppendLine().Append("## ").Append(Title(name)).AppendLine();
             var at = section.Length;
             var lead = rendered.Length - rendered.TrimStart().Length;
@@ -149,6 +158,8 @@ public static class ReviewReviewerInstructions
                 var end = Math.Clamp(offset - lead, 0, trimmed.Length);
                 if (end > start && (part.Anchor is not null || part.PatchedBy.Count > 0))
                     spans.Add(new ReviewPromptSpan(SpanSource(part), at + start, end - start));
+                if (end > start)
+                    marks.Add((at + start, new ReviewPromptSegment("", part.Layer, part.Anchor) { PatchedBy = part.PatchedBy }));
             }
 
             section.AppendLine(trimmed);
@@ -162,6 +173,7 @@ public static class ReviewReviewerInstructions
         {
             SectionSpans = spans.Count == 0 ? null : spans,
             Prompt = resolution.Entry(),
+            Segments = ReviewPromptSegment.Slice(content, marks),
         };
     }
 
@@ -172,11 +184,16 @@ public static class ReviewReviewerInstructions
             return ReviewerInstructions.None;
         var section = new StringBuilder().Append('\n').AppendLine(Heading)
             .AppendLine("These apply to every check above. Where they conflict, a later layer wins: the repo layer over the instance layers.");
+        var marks = new List<(int At, ReviewPromptSegment Segment)> { (0, new ReviewPromptSegment("", ReviewPromptAnchors.BuiltIn)) };
         foreach (var (name, text) in layers)
+        {
+            marks.Add((section.Length, new ReviewPromptSegment("", LayerOf(name))));
             section.AppendLine().Append("## ").Append(Title(name)).AppendLine().AppendLine(text.Trim());
+        }
+
         var content = section.ToString();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
-        return new ReviewerInstructions(content, layers.Select(l => l.Name).ToList(), hash);
+        return new ReviewerInstructions(content, layers.Select(l => l.Name).ToList(), hash) { Segments = ReviewPromptSegment.Slice(content, marks) };
     }
 
     /// <summary>GitHub #176: a pack span's source for an anchored section: <c>policy#do-not-flag org org@sha12; append by team ...@sha12</c>.</summary>

@@ -2578,10 +2578,38 @@ candidate to that team and names a facet). Run the suite with that variant and w
 as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** the effective configuration view (#178), guards for checks, workflow, models and prompts and guards
-declared by lower layers (#179), tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the
-repo layer written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole
-`checks/` or `.tpl` copies.
+**Not built yet:** guards for checks, workflow, models and prompts and guards declared by lower layers (#179), tiers and
+reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer written by Antiphon (repos are
+not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies.
+
+#### Effective configuration: what set each value (GitHub #178)
+
+With org, team, facet and repo layers, the run page's **Effective config** tab (it replaces the Policy tab; `?tab=policy`
+still opens its Policy section) shows every kind the run used, each row with the layer that set it and its commit:
+
+- **Layers**: system (built-in defaults), instance, each bundle the run read (repo, folder, commit with a link, why it
+  applies, a candidate marked), the repo layer at the base SHA and the run's own overrides; the hash of each kind and the
+  config hash; the lock state (#177) of every override and what the run did about it.
+- **Checks**: each resolved check as `default`, `added`, `replaced` (and what it replaced), `patched` or `disabled`, the
+  layer whose definition the run reads with its file and link, and each field (severity, status, requiresHuman, model,
+  triggers, prompt) with the layer that set it: a `checks.patch.yaml` field shows the patching layer.
+- **Prompts**: the reviewer brief (with a neutral run identity; the final prompt a reviewer received is #181), the reviewer
+  instructions, every check prompt and the state templates, full text coloured by the layer that set each section: an
+  anchored patch shows its layer over the section it patched (`setBy`), the writer and the patch records on hover.
+- **Workflow**: every node as `default`, `added`, `inserted`, `replaced`, `overridden`, `set`, `skipped` or `removed`, with
+  the layer that did it.
+- **Models**: per check the tier, chain or profile and the rule that chose it (front matter, a `paths` glob, a
+  `categories` row or the severity rule) with the layer that set the rule; the run's reviewer groups.
+- **Policy**: GitHub #160's view, each value with its source layer.
+- **Diff**: this run against another run, or against a preview of the repo now (optionally with a candidate team bundle
+  commit), kind by kind and value by value, with the layer that set each side.
+
+The same data is `GET /api/review-runs/{id}/config`, read from the run's stamp (the bundles at the stamped commits), so
+it does not move when the layers do. `POST /api/review-config/preview` with `{ repo, baseSha, changedPaths, team?,
+facets?, bundles? }` resolves what a run would get now without running: its `recordedConfigHash` is the config hash a run
+of the same repo, base and paths records, and its `hashes` match that run's view kind by kind. `POST
+/api/review-config/diff` compares two runs, two previews or one of each. The run header shows the recorded config hash and
+one hash per kind (with the graph and policy hashes) and links to the tab.
 
 ### Review prompt templates (GitHub #102)
 

@@ -81,6 +81,25 @@ public static class ReviewWorkflowOverlay
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(overlayYaml.ReplaceLineEndings("\n")))).ToLowerInvariant();
 
     /// <summary>
+    /// GitHub #178: the nodes an overlay takes out of the graph (<c>skip</c>, then <c>remove</c>), which the effective graph no longer
+    /// holds, so the effective configuration view can say which layer took each out; empty for an overlay that does not read.
+    /// </summary>
+    public static IReadOnlyList<(string Node, string Change)> Dropped(string overlayYaml)
+    {
+        try
+        {
+            if (SafeYaml.Load(overlayYaml).Documents is not [{ RootNode: YamlMappingNode root }, ..])
+                return [];
+            return Strings(root, "skip").Select(n => (n, "skipped")).Concat(Strings(root, "remove").Select(n => (n, "removed")))
+                .Where(d => d.Item1.Length > 0).ToList();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
     /// GitHub #174: applies each layer's overlay, in layer order, on top of <paramref name="baseline"/> (the upstream default with the
     /// instance overlay). A layer whose overlay conflicts, or whose graph <paramref name="validate"/> refuses, is left out and the stack
     /// stops there: the result is the graph of the layers before it (the last good graph), with every layer's result.
