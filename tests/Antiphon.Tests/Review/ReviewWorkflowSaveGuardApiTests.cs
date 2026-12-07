@@ -117,7 +117,7 @@ public sealed class ReviewWorkflowSaveGuardApiTests(ReviewWorkflowSaveGuardApiTe
         (refused.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
         var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ct);
         problem.GetProperty("code").GetString().ShouldBe("review_guard_rejected");
-        var detail = problem.GetProperty("detail").GetString();
+        var detail = problem.GetProperty("detail").GetString().ShouldNotBeNull();
         detail.ShouldContain("changes node 'merge-gate'");
         detail.ShouldContain("locked by instance (lockNodes merge-gate)");
         (await ListTotalAsync(client, key, ct)).ShouldBe(1, "a rejected save stores no revision");

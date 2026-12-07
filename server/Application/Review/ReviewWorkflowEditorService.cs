@@ -71,16 +71,22 @@ public sealed class ReviewWorkflowEditorService(
         if (!validation.Valid)
             return (null, validation);
 
-        // GitHub #179: a repository's (or one run's) saved graph sits below the instance and the org layer: it may not drop a node their
-        // guards lock (lockNodes). An instance-wide save is the instance's own.
+        // GitHub #179: repository and next-round revisions must keep the definitions locked by the instance or org layer.
         if (request.Scope != ReviewWorkflowScope.Instance && settings is not null)
         {
             var org = layerResolver is null ? null : await layerResolver.OrgBundleAsync([], ct);
             var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, org is null ? [] : [org]);
             var index = request.Scope == ReviewWorkflowScope.NextRound ? Layers.ReviewGuardSet.RunIndex : guards.RepoIndex;
-            if (workflows.MissingLockedNodes(definition, guards, index) is { Count: > 0 } missing)
-                throw new BadRequestException($"The workflow drops {string.Join(", ", missing.Select(m => $"node '{m.Target}', locked by {m.Layer} ({m.Describe()})"))}; "
-                    + "a repository or run workflow must keep every locked node.", "review_guard_rejected");
+            var (missing, changed) = workflows.LockedNodeEdits(definition, guards, index);
+            if (missing.Count > 0 || changed.Count > 0)
+            {
+                var detail = changed.Count == 0
+                    ? $"The workflow drops {DescribeLockedNodes(missing)}; a repository or run workflow must keep every locked node."
+                    : $"The {request.Scope} workflow changes {DescribeLockedNodes(changed)}"
+                        + (missing.Count > 0 ? $" and drops {DescribeLockedNodes(missing)}" : "")
+                        + "; a repository or run workflow must keep every locked node unchanged.";
+                throw new BadRequestException(detail, "review_guard_rejected");
+            }
         }
 
         var revision = new ReviewWorkflowRevision
@@ -162,6 +168,9 @@ public sealed class ReviewWorkflowEditorService(
         if (viewer.RepositoryKeys?.Contains(repositoryKey!) != true)
             throw new ForbiddenException("You need access to the repository to save its workflow.", "review_workflow_repo_scope");
     }
+
+    private static string DescribeLockedNodes(IEnumerable<Layers.ReviewGuardRule> rules) =>
+        string.Join(", ", rules.Select(rule => $"node '{rule.Target}', locked by {rule.Layer} ({rule.Describe()})"));
 
     // Intake, Refresh and RequestRound create the entry execution as `intake` (ReviewIntake.NodeId), and
     // the executor enters at the first node running Intake: exactly one such node, with that id (GH-62 S3, D-3).

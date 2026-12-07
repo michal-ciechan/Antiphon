@@ -140,13 +140,44 @@ public sealed class ReviewWorkflowService
     /// GitHub #179: the locked nodes <paramref name="graph"/> lacks that the effective default holds (a guard's <c>lockNodes</c>): a graph
     /// a lower layer saved or a run chose may not drop them. Empty when it keeps every one (or no guard locks a node).
     /// </summary>
-    public IReadOnlyList<Layers.ReviewGuardRule> MissingLockedNodes(WorkflowDefinition graph, Layers.ReviewGuardSet? guards, int layerIndex)
+    public IReadOnlyList<Layers.ReviewGuardRule> MissingLockedNodes(WorkflowDefinition graph, Layers.ReviewGuardSet? guards, int layerIndex) =>
+        [.. LockedBaselineNodes(guards, layerIndex).Where(locked => graph.Node(locked.Rule.Target) is null).Select(locked => locked.Rule)];
+
+    /// <summary>The locked definitions a candidate save drops or changes relative to the effective default.</summary>
+    internal (IReadOnlyList<Layers.ReviewGuardRule> Missing, IReadOnlyList<Layers.ReviewGuardRule> Changed) LockedNodeEdits(
+        WorkflowDefinition graph, Layers.ReviewGuardSet guards, int layerIndex)
     {
-        if (guards is null || guards.LockedNodes.Count == 0)
-            return [];
+        var missing = new List<Layers.ReviewGuardRule>();
+        var changed = new List<Layers.ReviewGuardRule>();
+        foreach (var (rule, baseline) in LockedBaselineNodes(guards, layerIndex))
+        {
+            var candidate = graph.Node(rule.Target);
+            if (candidate is null)
+                missing.Add(rule);
+            else if (!SameNodeDefinition(baseline, candidate))
+                changed.Add(rule);
+        }
+        return (missing, changed);
+    }
+
+    private IEnumerable<(Layers.ReviewGuardRule Rule, WorkflowNode Node)> LockedBaselineNodes(Layers.ReviewGuardSet? guards, int layerIndex)
+    {
+        if (guards?.LockedNodes is not { Count: > 0 } rules)
+            yield break;
+
         var baseline = ResolveEffective().Workflow ?? Default;
-        return guards.LockedNodes.Where(r => r.LayerIndex < layerIndex && baseline.Node(r.Target) is not null && graph.Node(r.Target) is null)
-            .GroupBy(r => r.Target, StringComparer.Ordinal).Select(g => g.First()).ToList();
+        foreach (var group in rules.Where(rule => rule.LayerIndex < layerIndex).GroupBy(rule => rule.Target, StringComparer.Ordinal))
+        {
+            if (baseline.Node(group.Key) is { } node)
+                yield return (group.First(), node);
+        }
+    }
+
+    private static bool SameNodeDefinition(WorkflowNode baseline, WorkflowNode candidate)
+    {
+        using var baselineJson = JsonDocument.Parse(Layers.ReviewLayerDrift.NodeText(baseline));
+        using var candidateJson = JsonDocument.Parse(Layers.ReviewLayerDrift.NodeText(candidate));
+        return JsonElement.DeepEquals(baselineJson.RootElement, candidateJson.RootElement);
     }
 
     private void Report(string key, string template, params object[] args)
