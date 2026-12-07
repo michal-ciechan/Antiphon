@@ -134,6 +134,46 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public ReviewLayerGuardSettings Guards { get; set; } = new();
 
+    /// <summary>GitHub #160 follow-up: stored org and team policy layers are layers of their own in the database (today's behaviour).</summary>
+    public const string PolicyEditsDatabase = "database";
+
+    /// <summary>
+    /// GitHub #160 follow-up: the org and team bundles' <c>policy.yaml</c> are the org and team policy layers. A stored org or team layer
+    /// whose bundle is configured is the policy editor's copy (runs do not read it), and a write opens a pull request on the bundle.
+    /// </summary>
+    public const string PolicyEditsPullRequest = "pull-request";
+
+    /// <summary>
+    /// GitHub #160 follow-up: where the org and team policy layers live. <see cref="PolicyEditsDatabase"/> (the default): in the database
+    /// (<c>/api/review-policy/layers</c>), each a layer before its bundle's <c>policy.yaml</c>. <see cref="PolicyEditsPullRequest"/>: in the
+    /// bundle repo, reviewed and owned there and read at the bundle's pinned commit; <c>PUT /api/review-policy/layers/{org|team}/{key}</c>
+    /// for a scope whose bundle is configured (<see cref="Org"/>, a <see cref="Teams"/> entry) opens a pull request writing the bundle's
+    /// <c>policy.yaml</c> <c>policy:</c> section and keeps the revision (who, when, why, the pull request) as the editor's copy. A team
+    /// with no bundle keeps its stored layer.
+    /// </summary>
+    public string PolicyEdits { get; set; } = PolicyEditsDatabase;
+
+    public bool PolicyEditsOpenPullRequests => string.Equals(PolicyEdits?.Trim(), PolicyEditsPullRequest, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #160 follow-up: the bundle that owns the stored <paramref name="scope"/> layer <paramref name="key"/> with
+    /// <see cref="PolicyEditsPullRequest"/>: the org bundle for <c>org</c>, the team's bundle for <c>team</c>; null in database mode or
+    /// when that scope has no bundle (the stored layer is then a layer of its own, as before).
+    /// </summary>
+    public ReviewBundleSourceSettings? PolicyBundle(string scope, string key)
+    {
+        if (!PolicyEditsOpenPullRequests)
+            return null;
+        if (scope == "org")
+            return Org;
+        if (scope != "team" || string.IsNullOrWhiteSpace(key))
+            return null;
+        var slug = key.Contains('/') ? key[(key.IndexOf('/') + 1)..] : key;
+        return Teams.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase)).Value
+            ?? Teams.FirstOrDefault(t => string.Equals(t.Key, slug, StringComparison.OrdinalIgnoreCase)).Value
+            ?? Teams.FirstOrDefault(t => string.Equals(t.Key, DefaultTeam, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
     public bool IsConfigured => Org is not null || Teams.Count > 0 || Facets is not null || RepoBundle;
 
     public string EffectiveMergeChain => string.IsNullOrWhiteSpace(MergeChain) ? DefaultMergeChain : MergeChain.Trim();
@@ -154,6 +194,8 @@ public sealed class ReviewLayerSettings
             problems.Add($"{SectionName}:MergeMaxDiffLines is {MergeMaxDiffLines}; use 0 (no limit) or more.");
         if (!string.Equals(MergeDelivery?.Trim(), DeliverDraft, StringComparison.OrdinalIgnoreCase) && !DeliversPullRequests)
             problems.Add($"{SectionName}:MergeDelivery is '{MergeDelivery}'; use {DeliverDraft} or {DeliverPullRequest}.");
+        if (!string.Equals(PolicyEdits?.Trim(), PolicyEditsDatabase, StringComparison.OrdinalIgnoreCase) && !PolicyEditsOpenPullRequests)
+            problems.Add($"{SectionName}:PolicyEdits is '{PolicyEdits}'; use {PolicyEditsDatabase} or {PolicyEditsPullRequest}.");
         for (var i = 0; i < FacetOrder.Count; i++)
         {
             if (!IsFacetName(FacetOrder[i]))

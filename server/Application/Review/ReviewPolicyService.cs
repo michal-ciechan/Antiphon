@@ -1,15 +1,34 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>GitHub #160: one stored policy layer (or one of its revisions).</summary>
 public sealed record ReviewPolicyLayerDto(string Scope, string Key, int Revision, JsonObject? Policy, string UpdatedBy, DateTime UpdatedAt,
-    string? Reason, bool Deleted);
+    string? Reason, bool Deleted)
+{
+    /// <summary>
+    /// GitHub #160 follow-up: with <c>Review:Layers:PolicyEdits</c> <c>pull-request</c>, the bundle that owns this org or team layer: runs
+    /// read its <c>policy.yaml</c>, and this stored copy is the policy editor's. Null when the stored layer is a layer of its own.
+    /// </summary>
+    public ReviewPolicyBundleEdit? Bundle { get; init; }
+}
+
+/// <summary>
+/// GitHub #160 follow-up: the bundle file a stored org or team layer is written to (<see cref="Repo"/>, <see cref="Path"/> on
+/// <see cref="BaseRef"/>, the default branch when null; <see cref="BundleSha"/> the commit the edit was made against), and the pull
+/// request a write opened there (null fields before any write, or when the file already held the policy).
+/// </summary>
+public sealed record ReviewPolicyBundleEdit(string Repo, string Path, string? BaseRef, string? BundleSha = null, int? PullRequestNumber = null,
+    string? PullRequestUrl = null, string? Branch = null, string? Note = null);
 
 /// <summary>GitHub #160: <c>PUT /api/review-policy/layers/{scope}/{key}</c>: the layer's whole policy and why it changed.</summary>
 public sealed record ReviewPolicyLayerWriteRequest(JsonObject? Policy, string? Reason = null);
@@ -34,6 +53,9 @@ public sealed record ReviewRunPolicyDto(Guid RunId, bool Stamped, string Hash, s
 /// the effective policy of a run, and a preview for a repo, team and graph. Org and graph layers, and lowering a gate in a
 /// team layer or a run's overrides, need a policy administrator (instance-wide access, on <c>Review:WorkflowEditors</c> when
 /// set, not a BYOA key); a team's members may write its layer within the instance guards.
+/// GitHub #160 follow-up: with <c>Review:Layers:PolicyEdits</c> <c>pull-request</c>, an org or team layer whose bundle is configured lives
+/// in the bundle repo: a write is checked the same way, then opens a pull request on the bundle writing its <c>policy.yaml</c>
+/// <c>policy:</c> section, and the stored revision (who, when, why and the pull request) is the editor's copy, which runs do not read.
 /// </summary>
 public sealed class ReviewPolicyService(
     ReviewPolicyResolver resolver,
@@ -43,17 +65,21 @@ public sealed class ReviewPolicyService(
     ReviewViewer viewer,
     TimeProvider time,
     ReviewTriggerSnapshot? triggers = null,
-    Layers.ReviewLayerResolver? layerResolver = null)
+    Layers.ReviewLayerResolver? layerResolver = null,
+    CodeHostRouter? router = null,
+    IOptions<ReviewSettings>? settings = null)
 {
     public static bool IsPolicyAdmin(ReviewReadScope reads, ReviewViewer viewer) => ReviewService.IsCredentialAdmin(reads, viewer);
 
     public async Task<IReadOnlyList<ReviewPolicyLayerDto>> ListLayersAsync(CancellationToken ct) =>
-        (await store.ListAsync(ct)).Select(ToDto).ToList();
+        (await store.ListAsync(ct)).Select(l => ToDto(l) with { Bundle = BundleOf(l.Scope, l.Key) }).ToList();
 
     public async Task<ReviewPolicyLayerDto> GetLayerAsync(string scope, string key, CancellationToken ct)
     {
         (scope, key) = Normalize(scope, key);
-        return await store.FindAsync(scope, key, ct) is { } layer ? ToDto(layer) : throw new NotFoundException("Review policy layer", $"{scope}/{key}");
+        return await store.FindAsync(scope, key, ct) is { } layer
+            ? ToDto(layer) with { Bundle = BundleOf(scope, key) }
+            : throw new NotFoundException("Review policy layer", $"{scope}/{key}");
     }
 
     public async Task<IReadOnlyList<ReviewPolicyLayerDto>> RevisionsAsync(string scope, string key, CancellationToken ct)
@@ -97,8 +123,134 @@ public sealed class ReviewPolicyService(
             above.AddRange(ReviewPolicyResolver.BundleLayers(org, ReviewPolicyLayering.OrgLayer, [], []));
         ReviewPolicyLayering.Resolve(resolver.Instance, null,
             [.. above, new ReviewPolicyLayerInput(scope, key, policy, Strict: true, MayLowerGates: admin, Detail: $"{scope} {key}")]);
+        if (settings?.Value.Layers?.PolicyBundle(scope, key) is { } bundle)
+            return await ProposeAsync(scope, key, policy, request.Reason?.Trim(), bundle, ct);
         var written = await store.WriteAsync(scope, key, policy.ToJsonString(), viewer.Login, request.Reason?.Trim(), time.GetUtcNow().UtcDateTime, ct);
         return ToDto(written!);
+    }
+
+    /// <summary>
+    /// GitHub #160 follow-up: the org or team layer as a pull request on its bundle: the bundle's <c>policy.yaml</c> (read at the tip of the
+    /// bundle's ref, else at its pinned commit) with its <c>policy:</c> section set to <paramref name="policy"/> and its other sections kept,
+    /// on a new branch from the bundle's ref. The stored revision keeps who, when and why, with the pull request's link; a file that already
+    /// holds the policy opens nothing. A pinned bundle reads the change once its pin is moved to the merged commit.
+    /// </summary>
+    private async Task<ReviewPolicyLayerDto> ProposeAsync(string scope, string key, JsonObject policy, string? reason,
+        ReviewBundleSourceSettings bundle, CancellationToken ct)
+    {
+        if (router is null || string.IsNullOrWhiteSpace(bundle.Repo))
+            throw new BadRequestException($"The {scope} layer {key} lives in its bundle, which names no repo the code host can open a pull request on.",
+                "review_policy_edit_no_host");
+        var edit = BundleOf(scope, key)!;
+        CodeHostBinding binding;
+        try
+        {
+            binding = router.Resolve(bundle.Host, edit.Repo, null, null, null);
+        }
+        catch (CodeHostException ex)
+        {
+            throw new BadRequestException($"No code host serves {edit.Repo}: {ex.Message}", "review_policy_edit_no_host");
+        }
+
+        if (!binding.Host.Capabilities.CanOpenPullRequests)
+            throw new BadRequestException($"The code host of {edit.Repo} cannot open pull requests; edit {edit.Path} in the bundle repo.",
+                "review_policy_edit_no_host");
+
+        // The file as it stands where the pull request starts: the ref's tip (a floating or pinned bundle with a ref), else the pin.
+        string? sha = null;
+        string? current = null;
+        if (binding.Host.Capabilities.CanReadFiles)
+        {
+            try
+            {
+                sha = edit.BaseRef is { } baseRef ? (await binding.Host.CompareAsync(binding.Target, baseRef, baseRef, ct)).ToSha : bundle.Sha?.Trim();
+            }
+            catch (CodeHostException ex)
+            {
+                throw new BadRequestException($"The bundle's ref {edit.BaseRef} on {edit.Repo} could not be read: {ex.Message}", "review_policy_edit_failed");
+            }
+
+            if (sha is { Length: > 0 })
+            {
+                try
+                {
+                    current = await binding.Host.ReadFileAsync(binding.Target, sha, edit.Path, ct);
+                }
+                catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.Unsupported or CodeHostFailureKind.TooLarge)
+                {
+                    current = null;
+                }
+            }
+        }
+
+        string text;
+        try
+        {
+            text = ReviewPolicyBundleFile.WithPolicy(current, policy,
+                $"Review policy of the {scope} layer {key} (GitHub #160). The policy: section is written by Antiphon's policy editor; review it here.");
+        }
+        catch (FormatException ex)
+        {
+            throw new BadRequestException(ex.Message, "review_policy_edit_failed");
+        }
+
+        var now = time.GetUtcNow().UtcDateTime;
+        if (current is not null && text.ReplaceLineEndings("\n") == current.ReplaceLineEndings("\n"))
+        {
+            var same = await store.WriteAsync(scope, key, policy.ToJsonString(), viewer.Login, reason, now, ct);
+            return ToDto(same!) with { Bundle = edit with { BundleSha = sha, Note = $"{edit.Path} already holds this policy; no pull request was opened." } };
+        }
+
+        var before = ReviewTriggerRepoFile.ParsePolicy(current).Policy ?? new JsonObject();
+        var changes = ReviewPolicyLayering.Diff(before, policy);
+        var slug = Regex.Replace(key.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        var branch = $"antiphon/policy-{scope}-{(slug.Length > 40 ? slug[..40] : slug)}-{Guid.NewGuid().ToString("N")[..8]}";
+        var body = new StringBuilder()
+            .AppendLine($"A review policy change of the {scope} layer `{key}`, made in Antiphon's policy editor (GitHub #160) by {viewer.Login}.").AppendLine()
+            .AppendLine($"**Why:** {(string.IsNullOrWhiteSpace(reason) ? "(no reason given)" : reason)}").AppendLine()
+            .AppendLine($"**File:** `{edit.Path}` (only its `policy:` section changes).").AppendLine()
+            .AppendLine("| Path | Before | After |").AppendLine("|---|---|---|");
+        foreach (var change in changes.Take(200))
+            body.AppendLine($"| `{change.Path}` | {Cell(change.Before)} | {Cell(change.After)} |");
+        if (changes.Count > 200)
+            body.AppendLine($"| ... | {changes.Count - 200} more | |");
+        body.AppendLine().AppendLine(bundle.Sha is { Length: > 0 }
+            ? $"The bundle is pinned (`Review:Layers` `Sha` {Layers.ReviewBundle.Short(bundle.Sha.Trim())}): runs read this change once the pin moves to the merged commit."
+            : $"The bundle floats on `{edit.BaseRef}`: runs read this change once it is merged.");
+        CodeHostOpenedPullRequest opened;
+        try
+        {
+            opened = await binding.Host.OpenPullRequestAsync(binding.Target, new CodeHostPullRequestDraft(branch, edit.BaseRef,
+                $"Review policy: {scope} {key}", body.ToString().ReplaceLineEndings("\n"),
+                new Dictionary<string, string>(StringComparer.Ordinal) { [edit.Path] = text },
+                $"review policy: {scope} {key}{(string.IsNullOrWhiteSpace(reason) ? "" : $" ({(reason.Length > 60 ? reason[..60] : reason)})")}"), ct);
+        }
+        catch (CodeHostException ex)
+        {
+            throw new BadRequestException($"Opening the pull request on {edit.Repo} failed: {ex.Message}", "review_policy_edit_failed");
+        }
+
+        // The revision keeps who, when and why, with the pull request: the history is the bundle's, this is the editor's record of it.
+        var link = $" (pull request {opened.Url ?? $"{edit.Repo}#{opened.Number}"})";
+        var recorded = (reason ?? "").Length + link.Length > 1000 ? reason![..(1000 - link.Length)] + link : (reason ?? "proposed") + link;
+        var written = await store.WriteAsync(scope, key, policy.ToJsonString(), viewer.Login, recorded, now, ct);
+        return ToDto(written!) with
+        {
+            Bundle = edit with { BundleSha = sha, PullRequestNumber = opened.Number, PullRequestUrl = opened.Url, Branch = opened.Branch },
+        };
+
+        static string Cell(JsonNode? value) => value is null ? "(unset)" : $"`{value.ToJsonString().Replace("|", "\\|", StringComparison.Ordinal)}`";
+    }
+
+    /// <summary>GitHub #160 follow-up: the bundle file that owns a stored org or team layer (pull-request policy edits), or null.</summary>
+    private ReviewPolicyBundleEdit? BundleOf(string scope, string key)
+    {
+        if (settings?.Value.Layers?.PolicyBundle(scope, key) is not { } bundle || string.IsNullOrWhiteSpace(bundle.Repo))
+            return null;
+        var root = scope == ReviewPolicyLayering.OrgLayer ? Layers.ReviewBundleLayout.Root(bundle.Path) : Layers.ReviewLayerResolver.Template(bundle.Path, team: key);
+        var path = root.Length == 0 ? Layers.ReviewBundleLayout.PolicyFile : $"{root}/{Layers.ReviewBundleLayout.PolicyFile}";
+        return new ReviewPolicyBundleEdit(bundle.Repo.Trim(), path, string.IsNullOrWhiteSpace(bundle.Ref) ? null : bundle.Ref.Trim(),
+            Note: $"Runs read the {scope} bundle's {path} on {bundle.Repo.Trim()}; this stored copy is the policy editor's.");
     }
 
     public async Task DeleteLayerAsync(string scope, string key, string? reason, CancellationToken ct)

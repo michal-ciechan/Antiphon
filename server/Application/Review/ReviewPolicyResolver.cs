@@ -15,6 +15,9 @@ namespace Antiphon.Server.Application.Review;
 /// <c>policyPaths</c> entry), and the run overrides. Everything but the instance is read per call, so a change applies to the
 /// next run without a restart. GitHub #196: then the change's risk tier (<see cref="ReviewRiskTiers"/>), whose policy block is a
 /// layer after the repo file.
+/// GitHub #160 follow-up: with <c>Review:Layers:PolicyEdits</c> <c>pull-request</c>, the stored org layer is not read when the org bundle
+/// is configured, nor the stored team layer when the team has a bundle: the bundle's <c>policy.yaml</c> at its pinned commit is that
+/// layer, and the stored copy is the policy editor's (<see cref="ReviewPolicyService"/> opens a pull request on the bundle with it).
 /// </summary>
 public sealed class ReviewPolicyResolver(
     IOptions<ReviewPolicySettings> policy,
@@ -22,7 +25,8 @@ public sealed class ReviewPolicyResolver(
     IReviewPolicyStore? store = null,
     ReviewTriggerSnapshot? triggers = null,
     ILogger<ReviewPolicyResolver>? logger = null,
-    ReviewFileClassifier? classifier = null)
+    ReviewFileClassifier? classifier = null,
+    IOptions<ReviewSettings>? review = null)
 {
     /// <summary>What a resolution reads: the run's repo, base, changed paths, workflow, team and overrides.</summary>
     /// <param name="Team">An explicit <c>org/team</c>; null looks up the repo's layer team when any team layer is stored.</param>
@@ -111,6 +115,9 @@ public sealed class ReviewPolicyResolver(
         void AddStored(string scope, string key)
         {
             if (stored.FirstOrDefault(l => l.Scope == scope && l.Key == key) is not { } layer)
+                return;
+            // GitHub #160 follow-up: a stored org or team layer the bundle owns is the editor's copy; the bundle's policy.yaml is the layer.
+            if (review?.Value.Layers?.PolicyBundle(scope, key) is not null)
                 return;
             JsonObject? tree = null;
             try

@@ -1845,7 +1845,11 @@ then the workflow revision id), the **repo file** `.antiphon/review/policy.yaml`
 run's own `policyOverrides` (`POST /api/review-runs`, dry runs and eval starts). Org, team and graph
 layers live in the database with revisions (`/api/review-policy/layers`); each write is the next
 revision with who, when and why, and the next run uses it without a restart. Instance settings stay
-restart-bound.
+restart-bound. The org and team bundles' `policy.yaml` (GitHub #174) sit after the stored org and
+team layers, and language/framework **facet** bundles (GitHub #175, chosen from the diff) between
+the team and the graph layers. With `Review:Layers:PolicyEdits` `pull-request` the org and team
+layers are the bundles' `policy.yaml` and a write opens a pull request on the bundle (see "Org and
+team policy in the bundle repo" under the layered configuration bundles).
 
 Every layer has the shape of `Review:Policy` in camelCase JSON (YAML in the repo file):
 
@@ -2674,6 +2678,34 @@ reaches that team's repos only, after the instance's layers.
 - **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
   team bundle after the stored team layer, facets after the team, before the graph layers and the repo file. A layer
   that breaks an instance guard or the schema is left out with a warning, like a stored layer.
+  With `PolicyEdits: pull-request` (below) the bundle's `policy.yaml` is the org or team layer and the stored layer is not read.
+
+**Org and team policy in the bundle repo (GitHub #160 follow-up).** `Review:Layers:PolicyEdits` says where the org and team
+policy layers live. `database` (the default, today's behaviour): stored layers (`/api/review-policy/layers`), each applied
+before its bundle's `policy.yaml`. `pull-request`: the org bundle's and each team bundle's `policy.yaml` is that layer, read
+at the bundle's pinned commit (or the commit its ref resolves to at intake), so its history and ownership are the bundle
+repo's (`teams/<team>/` of a shared repo, or a team's own repo). The database is then the policy editor:
+`PUT /api/review-policy/layers/{org|team}/{key}` for a layer whose bundle is configured is checked exactly as before (schema,
+instance guards, the org bundle's policy and guards for a team, who may lower a gate), then opens a pull request on the
+bundle repo that sets the `policy:` section of its `policy.yaml` (read at the tip of the bundle's `Ref`, else at its `Sha`;
+`policyPaths`, `riskTiers`, `triggers` and comments are kept) on a branch from the bundle's `Ref`. The pull request lists
+each changed value; the stored revision keeps who, when and why with the pull request's link, and runs do not read it. A
+pinned bundle reads the change once its `Sha` moves to the merged commit. A team with no bundle keeps its stored layer as
+before, and graph layers stay in the database. `GET /api/review-policy/layers` names the bundle file of each such layer.
+
+```json
+"Review": {
+  "Layers": {
+    "Org":   { "repo": "acme/review-config", "path": "company", "ref": "main" },
+    "Teams": { "default": { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" } },
+    "PolicyEdits": "pull-request"
+  }
+}
+```
+
+Guards follow the same files: an org or team bundle's `layer.yaml` `guards:` (GitHub #179, below) holds the layers below it
+(facets, graph, the repo file, run overrides) to its policy bounds and to its locked checks, workflow nodes, minimum model
+tiers and prompt anchors; a lower layer can only add guards, never drop or loosen a parent's.
 - **Checks**: seeds, pinned sources and instance checks, then each bundle in layer order (its `checks/` add or replace by
   id, then its `checks.patch.yaml` patches everything below it), then the repo's checks and the repo bundle's patch. A
   patched check records the layer (`changed by team acme/payments@<sha12>`); a disabled one has status `disabled` and is
