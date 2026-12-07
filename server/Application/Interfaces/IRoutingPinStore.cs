@@ -13,6 +13,9 @@ public interface IRoutingPinStore
     /// <summary>Uncleared pins of the role for this card (or the stage-wide grain when null), tracked.</summary>
     Task<List<RoutingPin>> ListActiveForGrainAsync(Guid? cardId, AgentTaskRole role, CancellationToken ct);
 
+    /// <summary>The live stage or bound-card pin for scheduled admission, preferring the stage for diagnostics.</summary>
+    Task<RoutingPin?> FindForScheduledAdmissionAsync(Guid? cardId, AgentTaskRole role, DateTime now, CancellationToken ct);
+
     /// <summary>
     /// Uncleared pins, untracked, ordered by role then card: all of them, or (with a card) that card's and the
     /// stage-wide rows, optionally one role's.

@@ -93,6 +93,9 @@ public sealed class RoutingPinService
 
     // ---------------------------------------------------------------- reads
 
+    internal Task<RoutingPin?> FindForScheduledAdmissionAsync(Guid? cardId, AgentTaskRole role, CancellationToken ct) =>
+        _store.FindForScheduledAdmissionAsync(cardId, role, UtcNow(), ct);
+
     /// <summary>
     /// The one active pin for a grain, expiring a <see cref="RoutingPin.NotAfter"/> that has
     /// passed on the way past (lazy clear, same shape as a model hold's).

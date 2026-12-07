@@ -86,14 +86,7 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, IScheduledDe
         if (routingPins is null)
             return;
 
-        var pin = await routingPins.FindActiveAsync(null, role, ct);
-        if (pin is null && cardId is Guid id
-            && await routingPins.FindActiveAsync(id, role, ct) is { Provenance: RoutingPinProvenance.Human } cardPin)
-        {
-            pin = cardPin;
-        }
-
-        if (pin is not null)
+        if (await routingPins.FindForScheduledAdmissionAsync(cardId, role, ct) is { } pin)
         {
             var detail = $"A Delegate schedule cannot use {RoutingPinService.Describe(pin, null)}.";
             throw new ValidationException("delegate.role", detail, "routing_pin_applies", detail);

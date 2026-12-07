@@ -883,6 +883,8 @@ public sealed class AgentTaskService
                 resolved.WorkingDirectory),
             ct);
 
+        // Refuse an already-visible pin before preparing the unpinned route. The definitive
+        // decision is made in the task insertion transaction.
         if (scheduledFire)
             await ScheduledDelegates.RefuseRoutingPinAsync(_routingPins, request.Role, binding.CardId, ct);
 
@@ -949,7 +951,7 @@ public sealed class AgentTaskService
         // Require sees is the pinned one. A live follow-up is already running as whatever it was
         // launched as, so its inherited kind/level are the "request" a pin is compared against.
         var pinDecision = RoutingPinService.Decision.None;
-        if (_routingPins is not null)
+        if (_routingPins is not null && !scheduledFire)
         {
             pinDecision = await _routingPins.ResolveAsync(
                 binding.CardId,
@@ -1781,7 +1783,7 @@ public sealed class AgentTaskService
         CardWorktreeBaseSelection? basePreview = prepareBeforeLocks
             ? await PrepareWorktreeBaseAsync(task, request, now, ct, fetchUnreadable: true) : null;
         PipelineHandoffAction? handoff = null;
-        if (gateCreate || task.SourceLandingOperationId is not null || verificationAdmission is not null
+        if (scheduledFire || gateCreate || task.SourceLandingOperationId is not null || verificationAdmission is not null
             || task.CardId is not null || handoffActionId is not null)
         {
             gateTx = _db.Database.CurrentTransaction is null
@@ -1897,6 +1899,14 @@ public sealed class AgentTaskService
             // the owner row lock the land admission also takes, or neither exists.
             if (verificationAdmission is not null)
                 await _interimPolicy!.LatchOwnerLockedAsync(verificationAdmission.SubjectTaskId, ct);
+
+        if (scheduledFire && _routingPins is not null)
+        {
+            // Order the final read and task insert against policy writes, including the first
+            // pin for a grain. Concurrent scheduled admissions can hold this shared lock.
+            await _db.Database.ExecuteSqlRawAsync("LOCK TABLE \"RoutingPins\" IN SHARE MODE", ct);
+            await ScheduledDelegates.RefuseRoutingPinAsync(_routingPins, task.Role, task.CardId, ct);
+        }
 
         await AdmitWorkspaceAsync(task, ct, admissionWait);
         _db.AgentTasks.Add(task);

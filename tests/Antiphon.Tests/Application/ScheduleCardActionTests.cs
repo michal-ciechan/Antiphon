@@ -13,6 +13,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -279,8 +280,9 @@ public class ScheduleCardActionTests
     [Arguments("Auto card pin")]
     public async Task scheduled_delegate_refuses_a_routing_pin_and_admits_once_after_removal(string policy)
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
-        await using var world = await World.CreateAsync(realDelegates: true, clock: clock);
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(-2));
+        var launches = policy == "Human card pin" ? new DispatcherAdmissionFixture.RecordingSink() : null;
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock, launchSink: launches);
         var card = await world.SeedCardAsync(CardStatus.Backlog);
         var schedule = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with
         {
@@ -345,6 +347,9 @@ public class ScheduleCardActionTests
         fires[1].CreatedTaskId.ShouldBe(created.Id);
         created.Role.ShouldBe(AgentTaskRole.Plan);
         created.CardId.ShouldBe(card.Id);
+
+        if (launches is not null)
+            await world.AssertFirstPromptAsync(created, launches);
     }
 
     [Test]
@@ -1003,7 +1008,8 @@ public class ScheduleCardActionTests
             bool realDelegates = false,
             IInterceptor? interceptor = null,
             int maxOpenTasks = 6,
-            TimeProvider? clock = null)
+            TimeProvider? clock = null,
+            IAgentTaskLaunchSink? launchSink = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-sched-card-{Guid.NewGuid():N}");
@@ -1057,6 +1063,7 @@ public class ScheduleCardActionTests
                             Kind = "Raw",
                             Exe = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
                         },
+                        ["claude"] = new AgentDefinition { Kind = "ClaudeCode", Exe = "claude" },
                     },
                 }));
             services.AddSingleton<AgentRegistry>();
@@ -1129,6 +1136,12 @@ public class ScheduleCardActionTests
                 services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();
                 services.AddScoped<IScheduledDelegates, ScheduledDelegates>();
             }
+            if (launchSink is not null)
+            {
+                services.AddSingleton(launchSink);
+                services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = tempRoot });
+                services.AddScoped<AgentTaskDispatcher>();
+            }
             if (reviewRuns is not null)
                 services.AddSingleton(reviewRuns);
             services.AddSingleton<ScheduleFireQueue>();
@@ -1161,6 +1174,57 @@ public class ScheduleCardActionTests
                 if (claim.ScheduleId == scheduleId)
                     await Schedules.FireAsync(claim, CancellationToken.None);
             }
+        }
+
+        public async Task AssertFirstPromptAsync(AgentTask created, DispatcherAdmissionFixture.RecordingSink launches)
+        {
+            var ct = CancellationToken.None;
+            created.Status.ShouldBe(AgentTaskStatus.Queued);
+            created.AgentId.ShouldBeNull();
+            created.AgentSessionId.ShouldBeNull();
+
+            await using var scope = _provider.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+            (await dispatcher.TickAsync(ct)).Dispatched.ShouldBe(1);
+
+            var sessionId = launches.Sessions.ShouldHaveSingleItem();
+            var dispatched = (await TasksAsync()).ShouldHaveSingleItem();
+            dispatched.Id.ShouldBe(created.Id);
+            dispatched.Status.ShouldBe(AgentTaskStatus.Dispatched);
+            dispatched.AgentSessionId.ShouldBe(sessionId);
+            dispatched.AgentId.ShouldNotBeNull();
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var brief = await db.SessionQueuedMessages.AsNoTracking()
+                .SingleAsync(m => m.ExecutionTaskId == created.Id, ct);
+            brief.AgentSessionId.ShouldBe(sessionId);
+            brief.Status.ShouldBe(QueuedMessageStatus.Pending);
+            brief.Body.ShouldContain(DelegationReportFormatter.TaskMarker(created.Id));
+            brief.Body.ShouldContain(created.Goal);
+
+            // Attach the test transport to the exact session allocated by the dispatcher.
+            await using var transport = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
+            {
+                ConnectionString = _schema.ConnectionString,
+                PreserveDatabaseOnDispose = true,
+                AttachSessionId = sessionId,
+                AttachAgentId = dispatched.AgentId,
+                ClaudeDialogObservation = true,
+            });
+            await transport.Queue.FlushSessionAsync(sessionId, ct);
+            transport.Adapter.SubmittedBodies.ShouldBeEmpty();
+            (await db.AgentSessions.Where(s => s.Id == sessionId && s.Status == SessionStatus.Starting)
+                .ExecuteUpdateAsync(update => update.SetProperty(s => s.Status, SessionStatus.Running), ct)).ShouldBe(1);
+
+            await transport.Queue.FlushSessionAsync(sessionId, ct);
+            await transport.Queue.FlushSessionAsync(sessionId, ct);
+            var prompt = (await db.TranscriptEntries.AsNoTracking()
+                .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt)
+                .Select(t => t.Text)
+                .ToListAsync(ct)).ShouldHaveSingleItem();
+            PromptSubmissionMatch.IsCompleteIn(brief.Body, prompt!).ShouldBeTrue();
+            (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == brief.Id, ct))
+                .DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
         }
 
         public async Task<ScheduleDto> SeedLegacyDelegateAsync(CreateScheduleRequest request, CreateAgentTaskRequest storedTask)

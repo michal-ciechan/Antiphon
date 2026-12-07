@@ -164,6 +164,13 @@ public sealed class RoutingPinServiceUnitTests
                 && (role is null || p.Role == role)).ToList());
         }
 
+        public Task<RoutingPin?> FindForScheduledAdmissionAsync(Guid? cardId, AgentTaskRole role, DateTime now, CancellationToken ct) =>
+            Task.FromResult(Pins.Where(p => p.Role == role && p.ClearedAt == null
+                && (p.CardId == null || p.CardId == cardId)
+                && (p.NotAfter == null || p.NotAfter > now))
+                .OrderBy(p => p.CardId.HasValue)
+                .FirstOrDefault());
+
         public Task<List<RoutingPin>> ListExpiredAsync(DateTime now, CancellationToken ct) =>
             Task.FromResult(Pins.Where(p => p.ClearedAt == null && p.NotAfter != null && p.NotAfter <= now).ToList());
 

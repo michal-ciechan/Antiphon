@@ -17,6 +17,14 @@ public sealed class RoutingPinStore(AppDbContext db) : IRoutingPinStore
         return query.ToListAsync(ct);
     }
 
+    public Task<RoutingPin?> FindForScheduledAdmissionAsync(Guid? cardId, AgentTaskRole role, DateTime now, CancellationToken ct) =>
+        db.RoutingPins.AsNoTracking()
+            .Where(p => p.Role == role && p.ClearedAt == null
+                && (p.CardId == null || p.CardId == cardId)
+                && (p.NotAfter == null || p.NotAfter > now))
+            .OrderBy(p => p.CardId.HasValue)
+            .FirstOrDefaultAsync(ct);
+
     public Task<List<RoutingPin>> ListActiveAsync(Guid? cardId, AgentTaskRole? role, CancellationToken ct)
     {
         var query = db.RoutingPins.AsNoTracking().Where(p => p.ClearedAt == null);
