@@ -212,7 +212,7 @@ internal static partial class ReviewVerifyUnits
         var stateTokens = EstimateTokens(state.Length) + RequestOverheadTokens;
         var scores = new Dictionary<Unit, int>(ReferenceEqualityComparer.Instance);
         NodeUsage? usage = null;
-        string? failure = null;
+        string? sizeNote = null;
         string? stoppingReason = null;
         var requests = 0;
         for (var index = 0; index < pool.Count;)
@@ -236,7 +236,7 @@ internal static partial class ReviewVerifyUnits
             if (batch.Count == 0)
             {
                 // One unit alone is over the batch budget: it stays unscored and the rest are still asked.
-                failure ??= maxInputTokens is { } max
+                sizeNote ??= maxInputTokens is { } max
                     ? $"a unit alone is over the batch budget ({settings.MaxQuestionChars} characters, {max} input tokens)"
                     : $"a unit alone is over the batch budget ({settings.MaxQuestionChars} characters)";
                 index++;
@@ -246,13 +246,14 @@ internal static partial class ReviewVerifyUnits
                 break;
         }
 
-        if (stoppingReason is not null)
-            failure = failure is null ? stoppingReason : $"{stoppingReason}; {failure}";
+        var reason = stoppingReason ?? sizeNote;
+        if (stoppingReason is not null && sizeNote is not null)
+            reason = $"{stoppingReason}; {sizeNote}";
         if (scores.Count == 0)
-            return new(null, usage, 0, failure ?? "no unit was scored");
+            return new(null, usage, 0, reason ?? "no unit was scored");
         var missing = pool.Count - scores.Count;
         return new(scores, usage, missing,
-            missing == 0 ? null : $"left {missing} of {pool.Count} units unscored (ranked last, by the heuristic): {failure}");
+            missing == 0 ? null : $"left {missing} of {pool.Count} units unscored (ranked last, by the heuristic): {reason}");
 
         // A terminal request failure stops the remaining batches, including siblings in a split request.
         async Task<bool> AskAsync(List<(int Index, DecisionQuestion Question)> batch)
@@ -271,16 +272,14 @@ internal static partial class ReviewVerifyUnits
                     if (ex.Kind == DecisionFailureKind.SchemaFailure
                         || (ex.Kind is null && ex.Calls.LastOrDefault()?.Outcome == "schema-failure"))
                         stoppingReason = $"batch {batchNumber}: unreadable decision response (schema failure)";
-                    else if (ex.Kind == DecisionFailureKind.Rejected)
-                        stoppingReason = ex.Message;
                     else
-                        failure ??= ex.Message;
+                        stoppingReason = ex.Message;
                     return false;
                 }
                 if (batch.Count == 1)
                 {
                     // Too large even alone: this unit stays unscored; the next batches can still fit.
-                    failure ??= $"too large even as one question: {ex.Message}";
+                    sizeNote ??= $"too large even as one question: {ex.Message}";
                     return true;
                 }
                 // GitHub #168: too large for the provider: halve the batch and ask each half, down to one question.

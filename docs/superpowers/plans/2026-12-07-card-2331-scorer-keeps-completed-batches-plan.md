@@ -24,6 +24,7 @@ Fetched `origin/master` at `43d6a07b34f04af062f64b9c1363f54e3adf555d`. Both slic
 | Slice | Source | Direct test |
 | --- | --- | --- |
 | S1 | `server/Application/Review/ReviewVerifyUnits.cs` — update `ScoreAsync` and its private outcome comment. `BuildAsync` and `Rank` already accept partial maps. | `tests/Antiphon.Tests/Review/ReviewVerifyUnitsTests.cs` — add the single V-1 witness and reuse the named regressions. |
+| S3 | Share answer-name validation between CLI, chat and Jev, check native score index spelling in Jev, and preserve the terminal reason in `ScoreAsync`. | V-2 to V-4 and R-4 to R-5 through the real adapters and decision chain. |
 
 **Existing tests affected.** CP-1 covers the direct scorer tests named below. The test file matches the `test-lane-category` and `test-fixture-cleanup` rows. The derived index maps `ReviewVerifyUnits.cs` to `ReviewTraceExportTests`. Those wider checks belong to rc. No migration, public DTO or route, operation label, remote script function, or statement-budget change. [Impacted classes (CARD-1782)](../../testing-and-build.md#impacted-classes-card-1782)
 
@@ -73,6 +74,6 @@ Commit and push the wire witnesses before the production repair. Run CP-R3-RED o
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2331-green/` | portable-review-scorer | `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/(Verify_keeps_completed_scores_when_a_later_batch_answer_is_unreadable*)\|(A_token_oversized_batch_is_halved_until_it_fits_and_every_score_is_kept*)\|(A_unit_too_large_even_alone_stays_unscored_and_every_other_score_is_kept*)\|(Batches_are_budgeted_under_the_providers_max_input_tokens*)\|(Verify_uses_the_first_scorer_with_complete_answers*)` | V-1, R-1, R-2, R-3 | all 7 cases, 0 failed/skipped | 7 | 10 |
-| CP-2 | S3 | `tests/Antiphon.Tests -> bin-c2331-r3-green/` | portable-review-scorer | `/*/Antiphon.Tests.Review/(ReviewVerifyUnitsTests*)\|(ClaudeCliTransportTests*)\|(DecisionChainTests*)/*` | V-1 through V-4, R-1 through R-5 | direct cases, 0 failed/skipped | 138 | 15 |
+| CP-2 | S3 | `tests/Antiphon.Tests -> bin-c2331-r3-green/` | portable-review-scorer | `/*/Antiphon.Tests.Review/(ReviewVerifyUnitsTests*)\|(ClaudeCliTransportTests*)\|(DecisionChainTests*)/*` | V-1, V-2, V-3, V-4, R-1, R-2, R-3, R-4, R-5 | direct cases, 0 failed/skipped | 138 | 15 |
 | CP-3 | S3 | `CP-2` | test-lane-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | Unit/Integration classification on test edits | 2 passed | 2 | 1 |
 | CP-4 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c2331-invariants/` | test-fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | fixture cleanup custody on test edits | 1 passed | 1 | 3 |
