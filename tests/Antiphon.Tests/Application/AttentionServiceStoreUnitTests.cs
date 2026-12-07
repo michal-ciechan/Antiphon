@@ -73,9 +73,8 @@ public sealed class AttentionServiceStoreUnitTests
     };
 
     private static AttentionService Service(FakeStore store) =>
-        new(db: null!, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
-            Options.Create(new DelegationSettings()), new FakeTimeProvider(Now), NullLogger<AttentionService>.Instance,
-            store: store);
+        new(db: null!, store, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+            Options.Create(new DelegationSettings()), new FakeTimeProvider(Now), NullLogger<AttentionService>.Instance);
 
     private sealed class FakeStore : IAttentionStore
     {

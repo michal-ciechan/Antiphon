@@ -519,7 +519,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
         incident.Severity.ShouldBe(AlertSeverity.Critical);
         incident.Message.ShouldContain(native);
         incident.Message.ShouldNotContain(body);
-        var attention = new AttentionService(verify, h.Runner,
+        var attention = new AttentionService(verify, new AttentionStore(verify), h.Runner,
             h.Provider.GetRequiredService<IOptions<SupervisionSettings>>(),
             h.Provider.GetRequiredService<IOptions<DelegationSettings>>(),
             clock, NullLogger<AttentionService>.Instance);

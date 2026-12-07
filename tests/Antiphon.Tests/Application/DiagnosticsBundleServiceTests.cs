@@ -131,7 +131,7 @@ public class DiagnosticsBundleServiceTests
             new NoOpDirectoryWriter(),
             NullLogger<AgentService>.Instance);
         var attention = new AttentionService(
-            db,
+            db, new AttentionStore(db),
             runner,
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),

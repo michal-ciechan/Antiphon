@@ -144,7 +144,7 @@ public sealed partial class ChannelOutboundDeliveryTests
                     CompletedAt = now.AddMinutes(-10),
                 });
                 await db.SaveChangesAsync();
-                var attention = new AttentionService(db, new RefusingSessionRunnerClient(),
+                var attention = new AttentionService(db, new AttentionStore(db), new RefusingSessionRunnerClient(),
                     Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
                     TimeProvider.System, NullLogger<AttentionService>.Instance);
                 var projection = new AwayDigestProjection(new AwayDigestProjectionStore(db), attention,

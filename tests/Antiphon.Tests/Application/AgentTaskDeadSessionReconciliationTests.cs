@@ -1196,8 +1196,9 @@ public class AgentTaskDeadSessionReconciliationTests
 
         public async Task<List<AttentionItemDto>> AttentionItemsAsync()
         {
+            var context = CreateContext();
             var service = new AttentionService(
-                CreateContext(), new FakeRunnerClient(), Options.Create(new SupervisionSettings()),
+                context, new AttentionStore(context), new FakeRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), TimeProvider.System,
                 NullLogger<AttentionService>.Instance);
             var result = await service.GetAsync(CancellationToken.None);

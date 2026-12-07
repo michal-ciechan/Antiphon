@@ -343,7 +343,7 @@ public sealed class SeatOccupancyAttentionTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         return await new AttentionService(
-            db, new AttentionServiceTests.FakeRunnerClient(),
+            db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             new FakeTimeProvider(Now), NullLogger<AttentionService>.Instance,
             seats: seats,

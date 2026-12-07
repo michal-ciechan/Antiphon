@@ -16,11 +16,11 @@ public sealed class BlockedTaskNotifierStore(AppDbContext db) : IBlockedTaskNoti
             .Where(AgentTaskRoles.NotSpecialist)
             .ToListAsync(ct);
 
-    public Task<List<AgentTaskEvent>> ListEventsAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct)
+    public Task<List<AgentTaskEvent>> ListEventsAsync(IReadOnlyCollection<Guid> requestedTaskIds, CancellationToken ct)
     {
-        // A List parameter, as the notifier passed it, so the query and its parameter stay the same.
-        var ids = taskIds as List<Guid> ?? taskIds.ToList();
-        return db.AgentTaskEvents.AsNoTracking().Where(e => ids.Contains(e.AgentTaskId)).ToListAsync(ct);
+        // A List local named taskIds, as the notifiers captured it, so the query and its parameter (@__taskIds_0) stay the same.
+        var taskIds = requestedTaskIds as List<Guid> ?? requestedTaskIds.ToList();
+        return db.AgentTaskEvents.AsNoTracking().Where(e => taskIds.Contains(e.AgentTaskId)).ToListAsync(ct);
     }
 
     public void AddEvent(AgentTaskEvent taskEvent) => db.AgentTaskEvents.Add(taskEvent);

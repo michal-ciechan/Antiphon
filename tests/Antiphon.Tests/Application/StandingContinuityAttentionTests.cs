@@ -40,7 +40,7 @@ public class StandingContinuityAttentionTests
         for (var i = 0; i < 2; i++)
         {
             await using var db = f.Db();
-            var service = new AttentionService(db, f.Harness.Runner, Options.Create(new SupervisionSettings()),
+            var service = new AttentionService(db, new AttentionStore(db), f.Harness.Runner, Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), TimeProvider.System, NullLogger<AttentionService>.Instance);
             var row = (await service.GetAsync(default)).Items.Where(x => x.AgentId == f.Agent.Id
                 && x.Kind == AttentionKind.StandingContinuityDecision).ShouldHaveSingleItem();

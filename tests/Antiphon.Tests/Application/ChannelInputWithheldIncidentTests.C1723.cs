@@ -171,7 +171,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
             var incidents = await verify.AgentIncidents.Where(i => i.FailureReason == "ChannelWithheldScanFailed")
                 .ToListAsync(ct);
             incidents.ShouldAllBe(i => i.Kind == AgentIncidentKind.ChannelReplyLost && i.Severity == AlertSeverity.Critical);
-            var attention = new AttentionService(verify, h.Runner,
+            var attention = new AttentionService(verify, new Antiphon.Server.Infrastructure.Data.AttentionStore(verify), h.Runner,
                 h.Provider.GetRequiredService<IOptions<SupervisionSettings>>(),
                 h.Provider.GetRequiredService<IOptions<DelegationSettings>>(), clock, NullLogger<AttentionService>.Instance);
             var rows = (await attention.GetAsync(ct, includeProgressProbe: false)).Items.Where(i =>

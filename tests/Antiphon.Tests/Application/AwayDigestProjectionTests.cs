@@ -241,7 +241,7 @@ public class AwayDigestProjectionTests
             var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
             var time = TimeProvider.System;
             var attention = new AttentionService(
-                db, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+                db, new AttentionStore(db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), time, NullLogger<AttentionService>.Instance);
             var projection = new AwayDigestProjection(
                 new AwayDigestProjectionStore(db), attention, new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(db), time), Options.Create(new DelegationSettings()));

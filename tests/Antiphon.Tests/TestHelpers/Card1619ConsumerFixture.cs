@@ -348,7 +348,7 @@ internal static class Card1619ConsumerFixture
         {
             await using var db = CreateContext();
             var service = new AttentionService(
-                db, new FakeRunnerClient(_schema.ConnectionString), Options.Create(new SupervisionSettings()),
+                db, new AttentionStore(db), new FakeRunnerClient(_schema.ConnectionString), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), TimeProvider.System,
                 NullLogger<AttentionService>.Instance);
             var result = await service.GetAsync(CancellationToken.None);

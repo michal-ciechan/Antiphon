@@ -228,7 +228,7 @@ public sealed class TaskInputWeakArmBoundaryTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(f.ConnectionString));
         var tasks = await db.AgentTasks.AsNoTracking().OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).ToListAsync();
-        var service = new AttentionService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+        var service = new AttentionService(db, new AttentionStore(db), new BridgeQueueHarness.EmptyRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             TimeProvider.System, NullLogger<AttentionService>.Instance);
         var method = typeof(AttentionService).GetMethod("BuildTaskInputUnreadableItemsAsync",

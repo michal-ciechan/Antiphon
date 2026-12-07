@@ -51,7 +51,7 @@ public class CapacityRecoveryAttentionTests
         exhausted.State.ShouldBe(CapacityRecoveryWaitState.Exhausted);
         exhausted.AdmissionCount.ShouldBe(service.MaxAttempts);
         exhausted.OutcomeReason.ShouldBe("max-episode-attempts");
-        var attention = new AttentionService(db, new BridgeQueueHarness.EmptyRunnerClient(),
+        var attention = new AttentionService(db, new AttentionStore(db), new BridgeQueueHarness.EmptyRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             time, NullLogger<AttentionService>.Instance);
         var items = await attention.GetAsync(CancellationToken.None);
@@ -92,7 +92,7 @@ public class CapacityRecoveryAttentionTests
         AttentionKind.CapacityRecoveryExhausted.ShouldBe((AttentionKind)32);
 
         var attention = new AttentionService(
-            db,
+            db, new AttentionStore(db),
             new BridgeQueueHarness.EmptyRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),

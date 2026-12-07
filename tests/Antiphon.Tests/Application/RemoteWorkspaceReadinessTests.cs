@@ -248,7 +248,7 @@ public sealed class RemoteWorkspaceReadinessTests
     private static async Task<IReadOnlyList<AttentionItemDto>> AttentionAsync(Rig rig)
     {
         await using var db = rig.NewDb();
-        return (await new AttentionService(db, new AttentionServiceTests.FakeRunnerClient(),
+        return (await new AttentionService(db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             new FakeTimeProvider(DateTimeOffset.UtcNow.AddSeconds(302)), NullLogger<AttentionService>.Instance)
             .GetAsync(default, includeProgressProbe: false)).Items;

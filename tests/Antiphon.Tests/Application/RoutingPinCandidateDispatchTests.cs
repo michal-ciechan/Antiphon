@@ -397,7 +397,7 @@ public sealed class RoutingPinCandidateDispatchTests
         await db.SaveChangesAsync();
 
         var items = await new AttentionService(
-            db,
+            db, new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),
@@ -458,7 +458,7 @@ public sealed class RoutingPinCandidateDispatchTests
         await db.SaveChangesAsync();
 
         var items = await new AttentionService(
-            db,
+            db, new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),

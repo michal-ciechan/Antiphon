@@ -241,7 +241,7 @@ public class AwayDigestNotifierTests
             Messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             var options = Options.Create(settings);
             var attention = new AttentionService(
-                Db, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+                Db, new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), clock, NullLogger<AttentionService>.Instance);
             var projection = new AwayDigestProjection(
                 new AwayDigestProjectionStore(Db), attention, new SubscriptionUsageReader(new Antiphon.Server.Infrastructure.Data.SubscriptionUsageSampleReader(Db), clock), Options.Create(new DelegationSettings()));

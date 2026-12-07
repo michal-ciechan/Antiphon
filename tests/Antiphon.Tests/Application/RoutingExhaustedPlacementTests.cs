@@ -126,7 +126,7 @@ public sealed class RoutingExhaustedPlacementTests
         await using var read = s.Context();
         var detail = await s.Kit.Service(read).GetAsync(created.Id, CancellationToken.None);
         detail.Summary.Status.ShouldBe(AgentTaskStatus.Blocked);
-        var attention = await new AttentionService(read, s.Directory.Client,
+        var attention = await new AttentionService(read, new AttentionStore(read), s.Directory.Client,
             Options.Create(new SupervisionSettings()), Options.Create(s.Kit.Settings), TimeProvider.System,
             NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         var row = attention.Items.Single(x => x.Kind == AttentionKind.RoutingExhausted && x.TaskId == created.Id);

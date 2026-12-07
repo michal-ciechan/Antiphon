@@ -73,7 +73,8 @@ internal sealed partial class RunnerSeatReleaseFixture : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(AttentionLogs);
         builder.Services.AddScoped(_ => Db());
-        builder.Services.AddScoped(sp => new AttentionService(sp.GetRequiredService<AppDbContext>(),
+        builder.Services.AddScoped<IAttentionStore, AttentionStore>();
+        builder.Services.AddScoped(sp => new AttentionService(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<IAttentionStore>(),
             new AttentionServiceTests.FakeRunnerClient(), Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), Time, sp.GetRequiredService<ILogger<AttentionService>>()));
         builder.Services.AddSingleton<AttentionSummaryCache>();

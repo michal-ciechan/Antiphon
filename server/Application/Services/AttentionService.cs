@@ -174,6 +174,7 @@ public sealed partial class AttentionService
 
     public AttentionService(
         AppDbContext db,
+        IAttentionStore store,
         ISessionRunnerClient runnerClient,
         IOptions<SupervisionSettings> supervision,
         // The deadlines are READ from delegation settings, never restated here (CARD-0020 S2/S3) —
@@ -195,8 +196,7 @@ public sealed partial class AttentionService
         IConfiguration? configuration = null,
         LandVerificationWaits? landWaits = null,
         IHerdrLane? herdrLane = null,
-        HostIoWaitAttentionState? hostIoWaitAttention = null,
-        IAttentionStore? store = null)
+        HostIoWaitAttentionState? hostIoWaitAttention = null)
     {
         _landWaits = landWaits;
         _herdr = herdrLane ?? HerdrLane.PolicyOnly;
@@ -206,7 +206,7 @@ public sealed partial class AttentionService
         _configuration = configuration;
         _providerWait = providerWait;
         _db = db;
-        _store = store ?? new AttentionStore(db);
+        _store = store;
         _runnerClient = runnerClient;
         _supervision = supervision.Value;
         _delegation = delegation.Value;

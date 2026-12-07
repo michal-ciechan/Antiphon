@@ -89,7 +89,7 @@ public sealed partial class DispatcherLockedQueueTests
         (await StatusAsync(fixture, oldest)).ShouldBe(AgentTaskStatus.Queued);
         (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == oldest && e.Type == AgentTaskEventType.Failed))
             .ShouldBeFalse();
-        var attention = new AttentionService(db, fixture.Host.Local, Options.Create(new SupervisionSettings()),
+        var attention = new AttentionService(db, new AttentionStore(db), fixture.Host.Local, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), fixture.Clock, NullLogger<AttentionService>.Instance);
         (await attention.GetAsync(default, includeProgressProbe: false)).Items
             .ShouldContain(item => item.Kind == AttentionKind.DispatchHeld && item.TaskId == oldest);
