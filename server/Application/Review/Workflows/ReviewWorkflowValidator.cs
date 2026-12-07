@@ -221,8 +221,10 @@ public static class ReviewWorkflowValidator
                 || (node.Params.ContainsKey("optional") && !bool.TryParse(node.StringParam("optional"), out _))
                 || (node.Params.ContainsKey("gateKind") && (!Enum.TryParse<ReviewGateKind>(node.StringParam("gateKind"), true, out var kind)
                     || !Enum.IsDefined(kind))),
-            ReviewNodeKind.Wait => ReviewDecideSteps.WaitOutcomes(node) is var events && (events.Count == 0
-                || events.Any(evt => !ReviewDecideSteps.WaitEvents.Contains(evt))),
+            ReviewNodeKind.Wait => (ReviewDecideSteps.WaitOutcomes(node) is var events && (events.Count == 0
+                    || events.Any(evt => !ReviewDecideSteps.WaitEvents.Contains(evt))))
+                // GitHub #194: who the wait is for in the cost footer's waited time.
+                || (node.Params.ContainsKey(ReviewRunTiming.WaitsOnParam) && ReviewRunTiming.ParseParty(node.StringParam(ReviewRunTiming.WaitsOnParam)) is null),
             ReviewNodeKind.FanOut => (node.StringParam("over") is { } over && over != "groups")
                 || (graph.Node(node.StringParam("node") ?? "") is { } child && (child.Kind != ReviewNodeKind.Agent || child.Run is not null)),
             _ => false,

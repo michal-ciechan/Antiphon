@@ -11415,8 +11415,8 @@
       "reason": "cap",
       "owed": 66,
       "first": [
+        "ReviewSummaryDetailsTests",
         "ReviewBaseMovedScopeTests",
-        "ReviewCostSummaryTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewExecutionSummaryApiTests",
@@ -11443,7 +11443,6 @@
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeHostAuditTests",
         "ReviewContextReadSchemaTests",
-        "ReviewCostSummaryTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileSchemaTests",
@@ -11486,6 +11485,7 @@
         "ReviewSourcePinStoreTests",
         "ReviewStoredCredentialSchemaTests",
         "ReviewStoredCredentialTests",
+        "ReviewSummaryDetailsTests",
         "ReviewTraceDiffMapperTests",
         "ReviewTraceExportApiTests",
         "ReviewTriggerPolicyApiTests",
@@ -28138,6 +28138,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewRunTiming.cs",
+      "classes": [
+        "ReviewCostSummaryTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewRunUsage.cs",
       "classes": [
         "ReviewCallCapTests",
@@ -38587,6 +38593,7 @@
       "classes": [
         "ReviewCallCapWorkflowTests",
         "ReviewContextPlanTests",
+        "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewExtensionTests",
@@ -38600,7 +38607,6 @@
         "ReviewReplyIntentsTests",
         "ReviewSignInApiTests",
         "ReviewStoreTests",
-        "ReviewSummaryDetailsTests",
         "ReviewThreadRulesTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportTests",

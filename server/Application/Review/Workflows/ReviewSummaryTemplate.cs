@@ -140,7 +140,10 @@ internal sealed partial class ReviewSummaryTemplate
         ReviewSummaryTemplateKind.Approval => name is "run.title" or "run.subject" or "round" or "iteration" or "runLink",
         _ => name is "run.title" or "run.subject" or "round" or "iteration"
             or "cost.total" or "cost.actual" or "cost.estimated" or "cost.round" or "cost.iteration"
-            or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink",
+            or "tokens.input" or "tokens.output" or "calls" or "models" or "duration.run" or "duration.iteration" or "runLink"
+            // GitHub #194: the run's time split into work, model calls, waits (by who was waited on) and the wall clock.
+            or "duration.sinceStart" or "duration.work" or "duration.models" or "duration.waited" or "duration.waited.author"
+            or "duration.waited.human" or "duration.waited.ci" or "duration.waited.base",
     };
 
     /// <summary>The slots exactly one of which must stand alone in visible Markdown text: what the body is for.</summary>

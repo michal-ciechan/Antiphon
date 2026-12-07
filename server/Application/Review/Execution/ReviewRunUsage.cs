@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.DependencyInjection;
@@ -137,11 +138,17 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public IReadOnlyList<(string Group, ReviewCallCap? Cap)> Capped { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #194: the run's time split into the engine's work (with its model calls), the time it waited and on whom, from
+    /// the stored executions. <see cref="RunDuration"/> stays the wall clock since the run started.
+    /// </summary>
+    public ReviewRunTiming Timing { get; init; } = ReviewRunTiming.None;
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
 
-    public static ReviewRunUsage From(ReviewRun run, ReviewIteration iteration, DateTime now)
+    public static ReviewRunUsage From(ReviewRun run, ReviewIteration iteration, DateTime now, WorkflowDefinition? workflow = null)
     {
         var used = run.Nodes.Where(HasUsage).OrderBy(n => n.Sequence).ToList();
         var roundIterations = run.Iterations.Where(i => i.Round == run.Round).Select(i => i.Iteration).ToHashSet();
@@ -164,6 +171,7 @@ internal sealed record ReviewRunUsage(
             PromptCache = PromptCacheOf(used),
             Capped = run.Nodes.Where(n => n.Outcome == ReviewNodeExecution.CappedOutcome).OrderBy(n => n.Sequence)
                 .Select(n => (n.ItemKey ?? n.NodeId, ReviewService.CapOf(n))).ToList(),
+            Timing = ReviewRunTiming.From(run, workflow, now),
         };
     }
 
@@ -294,7 +302,7 @@ internal sealed record ReviewRunUsage(
     }
 
     /// <summary>The usage of the walk's run at the walk's clock.</summary>
-    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now());
+    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now(), walk.Workflow);
 
     /// <summary>True for the slots that show cost or usage; they render only when ShowCost is summary or footer.</summary>
     public static bool IsUsageSlot(string name) =>
@@ -318,7 +326,8 @@ internal sealed record ReviewRunUsage(
 
     /// <summary>
     /// <c>Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers,
-    /// answered by c · round 2 · 3m12s · [run](link)</c>. The escalation part (GitHub #132) is left out when no answer escalated;
+    /// answered by c · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](link)</c>
+    /// (the time part is <see cref="TimeText"/>, GitHub #194). The escalation part (GitHub #132) is left out when no answer escalated;
     /// it reads <c>2 escalated decision answers (+$0.01), answered by c</c> when the executions stored their calls (GitHub #128).
     /// </summary>
     public string Footer(ReviewCostDisplay display, string point, int round, string? runUrl)
@@ -351,7 +360,7 @@ internal sealed record ReviewRunUsage(
             text.Append(" · reviewers: ").Append(string.Join(", ", Reviewers.Select(ReviewerText)));
         }
         text.Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
-            .Append(" · ").Append(Duration(RunDuration));
+            .Append(" · ").Append(TimeText());
         if (runUrl is not null)
             text.Append(" · [run](<").Append(runUrl).Append(">)");
         return text.ToString();
@@ -371,10 +380,52 @@ internal sealed record ReviewRunUsage(
         "tokens.output" => Count(Run.OutputTokens),
         "calls" => Count(Run.Calls),
         "models" => ModelList(Run.Models),
-        "duration.run" => Duration(RunDuration),
+        // GitHub #194: duration.run is the alias of duration.sinceStart (the wall clock, waits included).
+        "duration.run" or "duration.sinceStart" => Duration(RunDuration),
         "duration.iteration" => Duration(IterationDuration),
+        "duration.work" => Duration(Timing.Work),
+        "duration.models" => Duration(Timing.Models),
+        "duration.waited" => Duration(Timing.WaitedTotal),
+        "duration.waited.author" => Duration(Timing.WaitedOn(ReviewRunTiming.Author)),
+        "duration.waited.human" => Duration(Timing.WaitedOn(ReviewRunTiming.Human)),
+        "duration.waited.ci" => Duration(Timing.WaitedOn(ReviewRunTiming.Ci)),
+        "duration.waited.base" => Duration(Timing.WaitedOn(ReviewRunTiming.Base)),
         "decisions.escalations" => EscalationSection(display),
         _ => null,
+    };
+
+    /// <summary>
+    /// GitHub #194: the footer's labelled time, work first: <c>work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since
+    /// start</c>. The models part shows once model calls took a second or more; the waited part only when the run waited a second
+    /// or more, with each party's share in brackets when it waited on more than one (<c>waited 1h29m (1h24m on author, 5m00s on a
+    /// person)</c>).
+    /// </summary>
+    internal string TimeText()
+    {
+        var text = new StringBuilder("work ").Append(Duration(Timing.Work));
+        if (Timing.Models >= OneSecond)
+            text.Append(" (models ").Append(Duration(Timing.Models)).Append(')');
+        if (Timing.WaitedTotal >= OneSecond)
+        {
+            var parties = ReviewRunTiming.Parties.Where(p => Timing.WaitedOn(p) >= OneSecond).ToList();
+            text.Append(" · waited ").Append(Duration(Timing.WaitedTotal));
+            if (parties.Count == 1)
+                text.Append(" on ").Append(PartyLabel(parties[0]));
+            else if (parties.Count > 1)
+                text.Append(" (").Append(string.Join(", ", parties.Select(p => $"{Duration(Timing.WaitedOn(p))} on {PartyLabel(p)}"))).Append(')');
+        }
+        return text.Append(" · ").Append(Duration(RunDuration)).Append(" since start").ToString();
+    }
+
+    private static readonly TimeSpan OneSecond = TimeSpan.FromSeconds(1);
+
+    private static string PartyLabel(string party) => party switch
+    {
+        ReviewRunTiming.Author => "author",
+        ReviewRunTiming.Human => "a person",
+        ReviewRunTiming.Ci => "CI",
+        ReviewRunTiming.Base => "the base",
+        _ => party,
     };
 
     /// <summary>2 decimal places, or 4 under 0.01 so a cheap call never shows as zero; the symbol is escaped literal text.</summary>
