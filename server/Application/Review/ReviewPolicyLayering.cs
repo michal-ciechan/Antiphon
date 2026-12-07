@@ -20,7 +20,14 @@ namespace Antiphon.Server.Application.Review;
 /// <paramref name="MayLowerGates"/> may not loosen an approval or human gate.
 /// </summary>
 public sealed record ReviewPolicyLayerInput(string Layer, string Key, JsonObject Policy, int? Revision = null, bool Strict = false,
-    bool MayLowerGates = true, string? Detail = null);
+    bool MayLowerGates = true, string? Detail = null)
+{
+    /// <summary>
+    /// GitHub #179: the policy guards this layer declares (its <c>layer.yaml</c> <c>guards.policy</c>), which bind every layer after it,
+    /// measured from the policy as it stands after this layer. A layer with an empty policy and guards only declares them.
+    /// </summary>
+    public IReadOnlyList<ReviewPolicyGuard> Guards { get; init; } = [];
+}
 
 /// <summary>GitHub #160: one effective policy value and the layer it came from (<c>default</c>, <c>instance</c>, <c>org</c>, <c>team</c>, <c>graph</c>, <c>repo</c>, <c>run</c>).</summary>
 public sealed record ReviewPolicyValue(string Path, JsonNode? Value, string Source, string? Detail = null);
@@ -41,6 +48,12 @@ public sealed record ReviewResolvedPolicy(string Hash, JsonObject Policy, IReadO
     /// <summary>A layer above the instance was applied: the run reads this policy instead of the live instance policy.</summary>
     [JsonIgnore]
     public bool Layered => Layers.Any(l => l.Applied && l.Layer is not (ReviewPolicyLayering.DefaultLayer or ReviewPolicyLayering.InstanceLayer));
+
+    /// <summary>
+    /// GitHub #179: each value a guard refused (the instance's <c>Review:Policy:Guards</c> or a layer's <c>guards.policy</c>): the run uses
+    /// the guarded value and the layer's other values; null when no guard acted.
+    /// </summary>
+    public IReadOnlyList<Layers.ReviewGuardDecision>? Guards { get; init; }
 }
 
 /// <summary>
@@ -57,6 +70,9 @@ public static class ReviewPolicyLayering
     public const string InstanceLayer = "instance";
     public const string OrgLayer = "org";
     public const string TeamLayer = "team";
+
+    /// <summary>GitHub #174: a language/framework facet bundle's policy, between the team and the graph layers.</summary>
+    public const string FacetLayer = "facet";
     public const string GraphLayer = "graph";
     public const string RepoLayer = "repo";
     public const string RunLayer = "run";
@@ -220,10 +236,22 @@ public static class ReviewPolicyLayering
         var warnings = new List<string>();
         var current = instanceTree;
         var baseline = layers.Count == 0 ? [] : Problems(ToSettings(instanceTree)).ToHashSet(StringComparer.Ordinal);
+        // GitHub #179: the guards in force, each measured from the policy as its layer left it: the instance's first, then each layer's own.
+        var active = new List<ActiveGuard>();
+        for (var i = 0; i < (instance.Guards?.Count ?? 0); i++)
+            active.Add(new(instance.Guards![i], $"{ReviewPolicySettings.SectionName}:Guards:{i}", InstanceLayer, instanceValues));
+        var decisions = new List<Layers.ReviewGuardDecision>();
         foreach (var layer in layers)
         {
             var label = layer.Detail ?? $"{layer.Layer} {layer.Key}";
             var policy = Reparse(layer.Policy);
+            // A layer that only declares guards (layer.yaml with no policy.yaml) changes nothing and is not an applied layer.
+            if (policy.Count == 0 && layer.Guards.Count > 0)
+            {
+                Declare(layer, label, current);
+                continue;
+            }
+
             var problems = new List<string>();
             var forbidden = new List<string>();
             foreach (var key in InstanceOnlyKeys.Where(policy.ContainsKey))
@@ -243,7 +271,44 @@ public static class ReviewPolicyLayering
             var candidateValues = LeafMap(candidate);
             var touched = Leaves(policy).Select(l => l.Path).Distinct(StringComparer.Ordinal)
                 .Where(candidateValues.ContainsKey).Select(path => (path, candidateValues[path])).ToList();
-            problems.AddRange(GuardProblems(instance.Guards ?? [], instanceValues, touched, label));
+            var violations = GuardViolations(active, touched, label).ToList();
+            // GitHub #179: a stored layer or file (not strict) loses only the values a guard refuses; the run uses the guarded value for
+            // each and the layer's other values. A strict layer (an API write, run overrides) is refused whole with every violation.
+            if (violations.Count > 0 && !layer.Strict && Revert(candidate, current, violations.Select(v => v.Path)) is { } reverted)
+            {
+                var before = LeafMap(current);
+                foreach (var violation in violations)
+                {
+                    decisions.Add(new Layers.ReviewGuardDecision(Layers.ReviewGuardKinds.Policy,
+                        $"{Layers.ReviewGuardRules.Policy} {violation.Guard.Guard.Path} ({Layers.ReviewGuardSet.PolicyBounds(violation.Guard.Guard)})",
+                        violation.Guard.Layer, label, violation.Path, $"set {Show(violation.Value)}", Layers.ReviewGuardDecision.Refused)
+                        { Message = $"{violation.Message} The run uses {Show(before.GetValueOrDefault(violation.Path))}." });
+                    warnings.Add($"{violation.Message} The guard refused this value; the run uses {Show(before.GetValueOrDefault(violation.Path))}.");
+                }
+
+                var refusedPaths = violations.Select(v => v.Path).ToHashSet(StringComparer.Ordinal);
+                candidate = reverted;
+                candidateValues = LeafMap(candidate);
+                touched = touched.Where(t => !refusedPaths.Contains(t.path)).Where(t => candidateValues.ContainsKey(t.path))
+                    .Select(t => (t.path, candidateValues[t.path])).ToList();
+                violations.Clear();
+                if (touched.Count == 0)
+                {
+                    applied.Add(new(layer.Layer, layer.Key, layer.Revision, false, layer.Detail, "every value refused by guards"));
+                    Declare(layer, label, current);
+                    continue;
+                }
+            }
+
+            foreach (var violation in violations)
+            {
+                problems.Add(violation.Message);
+                decisions.Add(new Layers.ReviewGuardDecision(Layers.ReviewGuardKinds.Policy,
+                    $"{Layers.ReviewGuardRules.Policy} {violation.Guard.Guard.Path} ({Layers.ReviewGuardSet.PolicyBounds(violation.Guard.Guard)})",
+                    violation.Guard.Layer, label, violation.Path, $"set {Show(violation.Value)}", Layers.ReviewGuardDecision.Refused)
+                    { Message = $"{violation.Message} The layer was left out." });
+            }
+
             if (!layer.MayLowerGates)
                 forbidden.AddRange(Loosened(current, candidate).Select(p => $"{label}: {p} needs a review policy administrator."));
             try
@@ -265,7 +330,9 @@ public static class ReviewPolicyLayering
             current = candidate;
             foreach (var (path, _) in touched)
                 sources[path] = (layer.Layer, label);
-            applied.Add(new(layer.Layer, layer.Key, layer.Revision, true, layer.Detail));
+            applied.Add(new(layer.Layer, layer.Key, layer.Revision, true, layer.Detail,
+                decisions.Any(d => d.Layer == label) ? "guards refused some values" : null));
+            Declare(layer, label, current);
         }
 
         var values = Leaves(current).Select(leaf => sources.TryGetValue(leaf.Path, out var source)
@@ -273,7 +340,71 @@ public static class ReviewPolicyLayering
             : new ReviewPolicyValue(leaf.Path, leaf.Value?.DeepClone(), DefaultLayer)).ToList();
         var upper = applied.Where(a => a.Applied && a.Layer is not (DefaultLayer or InstanceLayer)).Select(a => a.Detail ?? $"{a.Layer} {a.Key}").ToList();
         var label2 = upper.Count == 0 ? instanceSource : $"{instanceSource} + {string.Join(" + ", upper)}";
-        return new ReviewResolvedPolicy(Hash(current), current, values, applied, warnings, label2);
+        return new ReviewResolvedPolicy(Hash(current), current, values, applied, warnings, label2) { Guards = decisions.Count == 0 ? null : decisions };
+
+        // GitHub #179: the layer's own guards bind the layers after it, measured from the policy as it stands now.
+        void Declare(ReviewPolicyLayerInput layer, string label, JsonObject now)
+        {
+            if (layer.Guards.Count == 0)
+                return;
+            var at = LeafMap(now);
+            var owner = label.EndsWith(" guards", StringComparison.Ordinal) ? label[..^" guards".Length] : label;
+            for (var i = 0; i < layer.Guards.Count; i++)
+                active.Add(new(layer.Guards[i], $"{Layers.ReviewBundleLayout.LayerFile} guards.policy[{i}]", owner, at));
+        }
+    }
+
+    /// <summary>GitHub #179: a policy guard in force: the guard, where it is declared, the layer that set it, and the values it is measured from.</summary>
+    private sealed record ActiveGuard(ReviewPolicyGuard Guard, string Key, string Layer, IReadOnlyDictionary<string, JsonNode?> Baseline);
+
+    private sealed record Violation(ActiveGuard Guard, string Path, JsonNode? Value, string Message);
+
+    /// <summary>
+    /// GitHub #179: <paramref name="candidate"/> with each of <paramref name="paths"/> set back to its value in <paramref name="current"/>
+    /// (removed where it had none), or null when a path cannot be set back (the caller leaves the whole layer out).
+    /// </summary>
+    private static JsonObject? Revert(JsonObject candidate, JsonObject current, IEnumerable<string> paths)
+    {
+        var result = candidate.DeepClone().AsObject();
+        var before = LeafMap(current);
+        foreach (var path in paths.Distinct(StringComparer.Ordinal))
+        {
+            if (!SetAt(result, Segments(path), before.TryGetValue(path, out var value) ? value?.DeepClone() : null, before.ContainsKey(path)))
+                return null;
+        }
+
+        return result;
+    }
+
+    private static bool SetAt(JsonObject tree, List<string> segments, JsonNode? value, bool exists)
+    {
+        JsonNode? node = tree;
+        for (var i = 0; i < segments.Count - 1; i++)
+        {
+            node = Step(node, segments[i]);
+            if (node is null)
+                return false;
+        }
+
+        if (node is not JsonObject parent || segments.Count == 0 || segments[^1].StartsWith('['))
+            return false;
+        if (exists)
+            parent[segments[^1]] = value;
+        else
+            parent.Remove(segments[^1]);
+        return true;
+
+        static JsonNode? Step(JsonNode? at, string segment)
+        {
+            if (!segment.StartsWith('['))
+                return at is JsonObject o ? o[segment] : null;
+            var inner = segment.Trim('[', ']');
+            var eq = inner.IndexOf('=');
+            if (eq <= 0 || at is not JsonArray rows)
+                return null;
+            var (key, id) = (inner[..eq], inner[(eq + 1)..]);
+            return rows.OfType<JsonObject>().FirstOrDefault(r => r[key] is { } k && KeyText(k) == id);
+        }
     }
 
     private static void Reject(ReviewPolicyLayerInput layer, string label, List<string> problems, List<string> forbidden, List<string> warnings,
@@ -479,46 +610,52 @@ public static class ReviewPolicyLayering
 
     // ---- Guards and gates ----
 
-    private static IEnumerable<string> GuardProblems(IReadOnlyList<ReviewPolicyGuard> guards, Dictionary<string, JsonNode?> instance,
-        IReadOnlyList<(string Path, JsonNode? Value)> touched, string label)
+    /// <summary>
+    /// GitHub #160, #179: each value of <paramref name="touched"/> a guard in force refuses, with a message naming the path, the value, the
+    /// guard, where it is declared and the layer that set it (<c>the instance</c> for <c>Review:Policy:Guards</c>). One per path.
+    /// </summary>
+    private static IEnumerable<Violation> GuardViolations(IReadOnlyList<ActiveGuard> guards, IReadOnlyList<(string Path, JsonNode? Value)> touched, string label)
     {
-        for (var i = 0; i < guards.Count; i++)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var active in guards)
         {
-            var guard = guards[i];
+            var guard = active.Guard;
             var pattern = Segments(guard.Path ?? "");
-            var key = $"{ReviewPolicySettings.SectionName}:Guards:{i}";
+            var key = active.Key;
+            var owner = active.Layer == InstanceLayer ? "the instance" : active.Layer;
+            var at = active.Layer == InstanceLayer ? "the instance" : $"the {active.Layer}";
             foreach (var (path, value) in touched)
             {
-                if (!Matches(pattern, Segments(path)))
+                if (seen.Contains(path) || !Matches(pattern, Segments(path)))
                     continue;
-                instance.TryGetValue(path, out var before);
+                active.Baseline.TryGetValue(path, out var before);
+                string? message = null;
                 if (guard.Locked && !JsonNode.DeepEquals(before, value))
-                {
-                    yield return $"{label}: {path} is locked by the instance ({key}) at {Show(before)}; {Show(value)} is refused.";
-                    continue;
-                }
-
-                if (Number(value) is { } number)
+                    message = $"{label}: {path} is locked by {owner} ({key}) at {Show(before)}; {Show(value)} is refused.";
+                else if (Number(value) is { } number)
                 {
                     if (guard.Min is { } min && number < min)
-                        yield return $"{label}: {path} = {Show(value)} is below the instance minimum {min.ToString(CultureInfo.InvariantCulture)} ({key}).";
-                    if (guard.Max is { } max && number > max)
-                        yield return $"{label}: {path} = {Show(value)} is above the instance maximum {max.ToString(CultureInfo.InvariantCulture)} ({key}).";
-                    if (Number(before) is { } was && (guard.RaiseOnly && number < was || guard.LowerOnly && number > was))
-                        yield return $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from the instance value {Show(before)} ({key}); {Show(value)} is refused.";
+                        message = $"{label}: {path} = {Show(value)} is below {(active.Layer == InstanceLayer ? "the instance" : $"{owner}'s")} minimum {min.ToString(CultureInfo.InvariantCulture)} ({key}).";
+                    else if (guard.Max is { } max && number > max)
+                        message = $"{label}: {path} = {Show(value)} is above {(active.Layer == InstanceLayer ? "the instance" : $"{owner}'s")} maximum {max.ToString(CultureInfo.InvariantCulture)} ({key}).";
+                    else if (Number(before) is { } was && (guard.RaiseOnly && number < was || guard.LowerOnly && number > was))
+                        message = $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from {at} value {Show(before)} ({key}); {Show(value)} is refused.";
                 }
                 else if (Flag(value) is { } flag && Flag(before) is { } wasSet
                          && (guard.RaiseOnly && wasSet && !flag || guard.LowerOnly && !wasSet && flag))
                 {
-                    yield return $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from the instance value {Show(before)} ({key}).";
+                    message = $"{label}: {path} may only be {(guard.RaiseOnly ? "raised" : "lowered")} from {at} value {Show(before)} ({key}).";
                 }
                 else if (value is JsonArray list && before is JsonArray prior)
                 {
                     if (guard.RaiseOnly && prior.FirstOrDefault(item => !list.Any(x => JsonNode.DeepEquals(x, item))) is { } removed)
-                        yield return $"{label}: {path} may only add to the instance list ({key}); removing {Show(removed)} is refused.";
-                    if (guard.LowerOnly && list.FirstOrDefault(item => !prior.Any(x => JsonNode.DeepEquals(x, item))) is { } added)
-                        yield return $"{label}: {path} may only remove from the instance list ({key}); adding {Show(added)} is refused.";
+                        message = $"{label}: {path} may only add to {at} list ({key}); removing {Show(removed)} is refused.";
+                    else if (guard.LowerOnly && list.FirstOrDefault(item => !prior.Any(x => JsonNode.DeepEquals(x, item))) is { } added)
+                        message = $"{label}: {path} may only remove from {at} list ({key}); adding {Show(added)} is refused.";
                 }
+
+                if (message is not null && seen.Add(path))
+                    yield return new Violation(active, path, value, message);
             }
         }
     }

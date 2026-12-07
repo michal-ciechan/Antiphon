@@ -10,8 +10,9 @@ namespace Antiphon.Server.Application.Settings;
 /// </summary>
 public sealed class ReviewAgentCliProfileValidator : IValidateOptions<ReviewAgentSettings>
 {
+    // GitHub #173: and every transport route names a known transport, and an api transport in use can call.
     public ValidateOptionsResult Validate(string? name, ReviewAgentSettings options) =>
-        ReviewCliProfileValidation.Result(options.CliProfileProblems());
+        ReviewCliProfileValidation.Result([.. options.CliProfileProblems(), .. options.TransportProblems()]);
 }
 
 /// <summary>GitHub #120: the <c>claude-cli</c> decision providers' <c>CliProfile</c> (<c>Review:Decisions:Providers:&lt;id&gt;:CliProfile</c>).</summary>

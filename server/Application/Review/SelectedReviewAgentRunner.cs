@@ -12,14 +12,33 @@ namespace Antiphon.Server.Application.Review;
 /// when the scope ended: the executor's pass ended, and its <c>Dispose</c> cancelled the reviewer
 /// that the pass had just started. The singleton is now disposed only with the container, at
 /// shutdown.
+/// GitHub #173: the transport is chosen per reviewer (<see cref="ReviewAgentSettings.TransportFor"/>: the run's own, then the
+/// group, repo, tier and instance), and a poll goes to the runner whose handle it holds.
 /// </summary>
 public sealed class SelectedReviewAgentRunner(IServiceProvider services, IOptions<ReviewAgentSettings> settings) : IReviewAgentRunner
 {
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct) =>
-        Selected().RunAsync(request, ct);
+        Selected(request).RunAsync(request, ct);
 
-    private IReviewAgentRunner Selected() =>
-        ReviewAgentTransports.IsCli(settings.Value.Transport)
-            ? services.GetRequiredService<CliReviewAgentRunner>()
-            : services.GetRequiredService<DelegationReviewAgentRunner>();
+    private IReviewAgentRunner Selected(ReviewAgentRequest request)
+    {
+        if (request.Handle is { Length: > 0 } handle)
+        {
+            if (handle.StartsWith(ApiReviewAgentRunner.HandlePrefix, StringComparison.Ordinal))
+                return services.GetRequiredService<ApiReviewAgentRunner>();
+            if (handle.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal))
+                return services.GetRequiredService<CliReviewAgentRunner>();
+        }
+
+        return TransportOf(settings.Value, request) switch
+        {
+            ReviewAgentTransports.Api => services.GetRequiredService<ApiReviewAgentRunner>(),
+            ReviewAgentTransports.Cli => services.GetRequiredService<CliReviewAgentRunner>(),
+            _ => services.GetRequiredService<DelegationReviewAgentRunner>(),
+        };
+    }
+
+    /// <summary>GitHub #173: the transport <paramref name="request"/> runs on.</summary>
+    public static string TransportOf(ReviewAgentSettings settings, ReviewAgentRequest request) =>
+        settings.TransportFor(request.Transport, request.GroupKey, request.Repo, request.Tier).Transport;
 }

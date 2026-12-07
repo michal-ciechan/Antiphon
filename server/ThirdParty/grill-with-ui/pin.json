@@ -1,0 +1,18 @@
+{
+  "name": "grill-with-ui",
+  "source": "https://github.com/jasonku09/grill-with-ui",
+  "repo": "jasonku09/grill-with-ui",
+  "ref": "main",
+  "commit": "fc0de407ff3ca5c981304afba0ecf059ed5ce6cd",
+  "license": "MIT",
+  "note": "Vendored byte-identical from the commit above (git blob bytes, LF). Never edit these files: every Antiphon difference lives in the adapter (docs/features/016-card-grill/design.md). A pin bump refreshes every file below from the new commit and rewrites these hashes.",
+  "files": {
+    "page.html": { "sha256": "51dfc5433d1923141d8a67116cc287a0d2eae5df24547a59480df80adceaf585", "blob": "0e9f22cea15c463a3ade42c36172860ee264b26d", "role": "served" },
+    "SKILL.md": { "sha256": "7af6cf49cd8df81684827d4329dda06742b89076dd3c0a07b192c2f374b62119", "blob": "199e34d5a904ee59d4a8f2961bc7c415c7414c94", "role": "served" },
+    "visual-brief.md": { "sha256": "3ea2bbf991186301df022f02f2f2ba7cd72c4cb43c01ed482705cb355deed347", "blob": "09523ca39699fee7877ccdf585457b6a44c272d7", "role": "served" },
+    "markdown.mjs": { "sha256": "45911d7d171bac5181b0708090a5b00f080ec4f11d58df7aa6d5aae1b90ca447", "blob": "5bfc43c5f4b16f43e559d3a5d052d3e0b12aa875", "role": "reference" },
+    "server.mjs": { "sha256": "029d309ae6c8a0c7d0e4df149239e41ffb1fe7898493fad21399a3a2d70aafcd", "blob": "53f870b247a2a55286288bbdd347fb7a3d8f260c", "role": "reference" },
+    "LICENSE": { "sha256": "06a4e46b26cf4f552944921ac335cd524d8516347d13bbc3df2202c1ce72f3c0", "blob": "40e58caad406cbf998628883dece5e767ee6b4b7", "role": "license" },
+    "README.md": { "sha256": "1aeca5987ccbcbe5f44dd76e50bbb4c9d20da4c081684248117d41594c47e6a9", "blob": "424933694cc8b2e29aac48faf389d4fa77f071f2", "role": "reference" }
+  }
+}

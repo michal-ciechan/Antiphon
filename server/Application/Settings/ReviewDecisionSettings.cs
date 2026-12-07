@@ -223,6 +223,13 @@ public sealed class ReviewDecisionProvider
     /// <summary>The proxy retries for us (<c>retry: proxy-managed</c>): no backoff retry on 429/529.</summary>
     public bool ProxyManagedRetry { get; set; }
 
+    /// <summary>
+    /// GitHub #171: also send the call's ids in the request body's <c>metadata</c> (LiteLLM logs it and strips it). Every HTTP
+    /// call already sends the <c>x-litellm-call-id</c> header. Unset: on for <c>openai-chat</c> (except api.openai.com, which
+    /// refuses metadata without stored completions), off for Jev, whose System One body has no such field.
+    /// </summary>
+    public bool? ProxyMetadata { get; set; }
+
     /// <summary>Price table when the response carries no cost header. TypeSafe: $0.042 per million input tokens.</summary>
     public decimal InputPricePerMillionUsd { get; set; } = 0.042m;
 
@@ -405,10 +412,25 @@ public sealed class ReviewCompletionProvider
     /// <summary><c>anthropic-messages</c>: <c>output_config.effort</c> (low, medium, high, xhigh, max); absent sends none.</summary>
     public string? Effort { get; set; }
 
+    /// <summary>
+    /// GitHub #171: also send the call's ids in the request body's <c>metadata</c> (LiteLLM logs it and strips it). Every HTTP
+    /// call already sends the <c>x-litellm-call-id</c> header. Unset: on for <c>openai-chat</c> (except api.openai.com, which
+    /// refuses metadata without stored completions), off for <c>anthropic-messages</c> (its metadata takes a user id only).
+    /// </summary>
+    public bool? ProxyMetadata { get; set; }
+
     /// <summary>The price table when the response carries no cost header (USD per million tokens).</summary>
     public decimal InputPricePerMillionUsd { get; set; }
 
     public decimal OutputPricePerMillionUsd { get; set; }
+
+    /// <summary>
+    /// GitHub #173: the price-table rates for prompt-cache reads and writes (USD per million tokens). Absent, they are priced at
+    /// <see cref="InputPricePerMillionUsd"/>, as before.
+    /// </summary>
+    public decimal? CacheReadPricePerMillionUsd { get; set; }
+
+    public decimal? CacheWritePricePerMillionUsd { get; set; }
 
     /// <summary><c>delegation</c>: the agent program of the answering task.</summary>
     public Domain.Enums.AgentKind? AgentKind { get; set; }
@@ -533,6 +555,12 @@ public sealed class ReviewSettings
     public List<ReviewRepoInstructionsSettings> RepoReviewerInstructions { get; set; } = [];
 
     /// <summary>
+    /// GitHub #174: layered configuration bundles (org, team, facet and repo) for prompts, checks, workflow, models and policy.
+    /// Nothing is configured by default.
+    /// </summary>
+    public ReviewLayerSettings Layers { get; set; } = new();
+
+    /// <summary>
     /// GitHub #154: the trust context (threat model) every reviewer applies, for instance "a private network with known
     /// users, so treat read-side isolation findings as notes". It joins the reviewer instructions as their "Trust context"
     /// layer. Empty, the default: reviewers are told no trust context and review the code on its own terms.
@@ -586,6 +614,8 @@ public sealed class ReviewSettings
                 problems.Add($"{SectionName}:RepoReviewerInstructions:{i} ('{entry.Name}') needs a Path and at least one entry in Repos.");
         }
 
+        // GitHub #174: the layer bundle sources.
+        problems.AddRange(Layers?.Problems() ?? []);
         return problems;
     }
 

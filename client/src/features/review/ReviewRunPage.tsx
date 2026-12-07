@@ -17,7 +17,7 @@ import { RequestRoundModal } from './run/RequestRoundModal'
 import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
 import { RunActivity } from './components/RunActivity'
-import { PolicyTab } from './run/PolicyTab'
+import { ConfigTab } from './run/ConfigTab'
 import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
@@ -25,7 +25,7 @@ import { useNow } from './useNow'
 import { personLabel } from './reviewFormat'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
-const TABS = ['findings', 'workflow', 'timeline', 'trace', 'policy'] as const
+const TABS = ['findings', 'workflow', 'timeline', 'trace', 'config'] as const
 type Tab = (typeof TABS)[number]
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
@@ -63,7 +63,8 @@ function RunSkeleton() {
 }
 
 /**
- * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace / Policy tabs (?tab=). `?finding=<key>`
+ * /reviews/:runId — one run: header, gate, and the Findings / Workflow / Timeline / Trace / Effective config tabs (?tab=; GitHub #178:
+ * ?tab=policy opens the Effective config tab on its Policy section). `?finding=<key>`
  * opens the Findings tab on that finding (the link in each inline comment and thread reply, GH-59). The
  * viewer is `GET /api/review-me`; what they may decide comes from each gate's `viewerCanDecide`.
  */
@@ -71,7 +72,9 @@ export function ReviewRunPage() {
   useReviewLiveUpdates()
   const { runId } = useParams<{ runId: string }>()
   const [params, setParams] = useSearchParams()
-  const tab: Tab = TABS.find((t) => t === params.get('tab')) ?? 'findings'
+  // GitHub #178: the Policy tab (GitHub #160) is now the Policy section of the Effective config tab.
+  const legacyPolicy = params.get('tab') === 'policy'
+  const tab: Tab = legacyPolicy ? 'config' : (TABS.find((t) => t === params.get('tab')) ?? 'findings')
   const now = useNow()
   const me = useReviewMe()
   const run = useReviewRun(runId)
@@ -170,8 +173,8 @@ export function ReviewRunPage() {
           <Tabs.Tab value="trace" leftSection={<TbListTree size={14} />}>
             Trace
           </Tabs.Tab>
-          <Tabs.Tab value="policy" leftSection={<TbAdjustments size={14} />}>
-            Policy
+          <Tabs.Tab value="config" leftSection={<TbAdjustments size={14} />}>
+            Effective config
           </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="findings" pt="sm">
@@ -208,9 +211,9 @@ export function ReviewRunPage() {
           {/* GitHub #124: fetched only while visible; a sessions trace can be large */}
           {tab === 'trace' && <TraceTab run={r} />}
         </Tabs.Panel>
-        <Tabs.Panel value="policy" pt="sm">
-          {/* GitHub #160: the effective review policy, each value with its source layer */}
-          {tab === 'policy' && <PolicyTab runId={r.id} />}
+        <Tabs.Panel value="config" pt="sm">
+          {/* GitHub #178: the effective configuration of every kind, each value with the layer that set it (#160's policy is one section) */}
+          {tab === 'config' && <ConfigTab run={r} initialSection={legacyPolicy ? 'policy' : undefined} />}
         </Tabs.Panel>
       </Tabs>
       <style>{PULSE_CSS}</style>

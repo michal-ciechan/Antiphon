@@ -275,6 +275,98 @@ public sealed class ReviewTraceExportTests
     }
 
     /// <summary>
+    /// GitHub #171: a call span carries its call id, the attempt and record part that keep it, the record's routes, the
+    /// provider's call id and the token split; with content on, its input and output are the record's request and response.
+    /// </summary>
+    [Test]
+    public async Task A_call_span_carries_its_record_link_and_with_content_its_stored_request_and_response()
+    {
+        var (run, nodes) = SampleRun();
+        var verify = nodes.Verify;
+        verify.Status = ReviewNodeStatus.Succeeded;
+        verify.CompletedAt = T0.AddMinutes(14);
+        var callId = Guid.NewGuid();
+        string[] parts =
+        [
+            "input", "output", ReviewArtifactParts.CallRequest(callId), ReviewArtifactParts.CallResponse(callId), ReviewArtifactParts.CallRecord(callId),
+        ];
+        verify.OutputJson = NodeDecisionFields.Write(new { kept = 1 }, [],
+        [
+            new DecisionCall("verify", 0, "jev", "Http", "typesafe/jev", "ok", ["holds"], 400, 30, 0.001m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = verify.StartedAt!.Value.AddSeconds(1), ArtifactAttempt = 2, ArtifactParts = parts, CallId = callId,
+                ProviderCallId = "litellm-42", CacheReadTokens = 300, CacheWriteTokens = 50,
+            },
+            new DecisionCall("verify", 0, "jev", "Http", "typesafe/jev", "ok", ["holds"], 10, 1, 0m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = verify.StartedAt!.Value.AddSeconds(3), ArtifactAttempt = 3, ArtifactParts = ["input", "output"],
+            },
+        ]);
+
+        var trace = ReviewTraceMapper.Map(run, Now);
+        var calls = trace.Spans.Where(s => s.ParentSpanId == SpanOf(trace, verify).SpanId).ToList();
+        var call = calls[0];
+        var executions = $"/api/review-runs/{run.Id}/executions/{verify.Id}";
+        Attr(call, "antiphon.call.id").ShouldBe(callId.ToString("D"));
+        Attr(call, "antiphon.attempt").ShouldBe(2L);
+        Attr(call, "antiphon.artifact.part").ShouldBe(ReviewArtifactParts.CallRecord(callId));
+        Attr(call, "antiphon.call.record_url").ShouldBe($"{executions}/calls/{callId:D}");
+        Attr(call, "antiphon.call.request_url").ShouldBe($"{executions}/artifacts/{ReviewArtifactParts.CallRequest(callId)}?attempt=2");
+        Attr(call, "antiphon.call.response_url").ShouldBe($"{executions}/artifacts/{ReviewArtifactParts.CallResponse(callId)}?attempt=2");
+        Attr(call, "antiphon.call.provider_call_id").ShouldBe("litellm-42");
+        Attr(call, "gen_ai.response.id").ShouldBe("litellm-42");
+        Attr(call, "gen_ai.usage.cache_read.input_tokens").ShouldBe(300L);
+        Attr(call, "gen_ai.usage.cache_creation.input_tokens").ShouldBe(50L);
+        call.Attributes.Where(a => a.Key.StartsWith("antiphon.artifact.call_", StringComparison.Ordinal)).ShouldBeEmpty("call parts have stable keys");
+        Has(calls[1], "antiphon.call.id").ShouldBeFalse("a call kept before records existed has no call id");
+
+        var store = new InMemoryReviewStore();
+        store.Runs.Add(run);
+        var artifacts = new TraceArtifacts();
+        artifacts.Parts[(verify.Id, 2, ReviewArtifactParts.CallRequest(callId))] = """{"model":"jev","state":"the diff"}""";
+        artifacts.Parts[(verify.Id, 2, ReviewArtifactParts.CallResponse(callId))] = """{"answers":{"holds":{"noul":0.9}}}""";
+        artifacts.Parts[(verify.Id, 3, "input")] = "older request";
+        artifacts.Parts[(verify.Id, 3, "output")] = "older response";
+        var reads = Reads(store);
+        var service = new ReviewTraceExportService(store, reads, Outsider, TimeProvider.System,
+            Options.Create(new ReviewDecisionSettings()), Options.Create(new ReviewCompletionSettings()),
+            new ReviewExecutionArtifactReadService(store, reads, Outsider, artifacts));
+
+        var withContent = Spans(await service.ExportAsync(run.Id, "jsonl", sessions: false, content: true, CancellationToken.None));
+        var exported = withContent.Single(s => s.TryGetProperty("antiphon.call.id", out _)).Clone();
+        exported.GetProperty("input.value").GetString().ShouldBe("""{"model":"jev","state":"the diff"}""");
+        exported.GetProperty("input.mime_type").GetString().ShouldBe("application/json");
+        exported.GetProperty("output.value").GetString().ShouldBe("""{"answers":{"holds":{"noul":0.9}}}""");
+        var older = withContent.Single(s => s.TryGetProperty("antiphon.artifact.attempt", out var a) && a.GetInt64() == 3);
+        older.GetProperty("input.value").GetString().ShouldBe("older request", "a call without a record falls back to its attempt");
+
+        var without = Spans(await service.ExportAsync(run.Id, "jsonl", sessions: false, content: false, CancellationToken.None));
+        without.Single(s => s.TryGetProperty("antiphon.call.id", out _)).TryGetProperty("input.value", out _).ShouldBeFalse();
+
+        static List<JsonElement> Spans(ReviewTraceDocument document) => document.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1)
+            .Select(line => JsonDocument.Parse(line).RootElement.GetProperty("attributes").Clone()).ToList();
+    }
+
+    private sealed class TraceArtifacts : IReviewArtifactStore
+    {
+        public Dictionary<(Guid Execution, int Attempt, string Part), string> Parts { get; } = [];
+        public bool Enabled => true;
+        public int MaxBytes => int.MaxValue;
+        public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
+        {
+            Parts[(location.ExecutionId, attempt, part)] = text;
+            return Task.CompletedTask;
+        }
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewArtifactPart>>(Parts.Keys.Where(key => key.Execution == location.ExecutionId)
+                .Select(key => new ReviewArtifactPart(key.Attempt, key.Part)).ToArray());
+        public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            Task.FromResult(Parts.GetValueOrDefault((location.ExecutionId, attempt, part)));
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// GitHub #169: a chain that moved past a failed entry and the verify scorer that gave up on the decision model (its
     /// GitHub #168 reasons) each show as an <c>antiphon.fallback</c> event on the node and an instant child span.
     /// </summary>

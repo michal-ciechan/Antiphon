@@ -42,11 +42,63 @@ internal static class ReviewStateTemplate
     {
         // A PR cannot edit its own prompt.
         var repo = await walk.ReadPinnedReviewFileAsync($".antiphon/review/prompts/{name}.tpl", ct);
+        var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
+        var instance = settings?.StateTemplates.GetValueOrDefault(name);
+        if (await LayeredTemplateAsync(walk, name, instance, repo, ct) is { } layered)
+            return layered;
         if (repo is not null)
             return new(repo, "repo");
 
-        var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
-        return new(settings?.StateTemplates.GetValueOrDefault(name), "instance");
+        return new(instance, "instance");
+    }
+
+    /// <summary>
+    /// GitHub #176: the template through the run's layer bundles: the instance's, then each org, team and facet bundle's own copy
+    /// (<c>prompts/&lt;name&gt;.tpl</c>, replacing it whole) and anchored patches (<c>template:&lt;name&gt;</c>), then the repo's copy
+    /// and the repo bundle's patches, in layer order. The resolved template is recorded on the run's stamp; a conflict keeps the
+    /// template resolved before it and is a warning. Null when no bundle holds a copy or a patch of it: today's resolution.
+    /// </summary>
+    private static async Task<ReviewTemplateSource?> LayeredTemplateAsync(ReviewWalk walk, string name, string? instance, string? repo,
+        CancellationToken ct)
+    {
+        var bundles = await walk.BundlesAsync(ct);
+        if (bundles.Count == 0)
+            return null;
+        var target = Layers.ReviewPromptTargets.Template(name);
+        var set = Layers.ReviewPromptPatchSet.From(bundles, walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.Layers);
+        var copies = bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo && b.TemplateFile(name) is not null).ToList();
+        if (copies.Count == 0 && !set.For(target).Any())
+            return null;
+
+        var resolution = new Layers.ReviewPromptResolution(target, set);
+        var source = "instance";
+        if (instance is not null)
+            resolution.Add("instance", Layers.ReviewPromptAnchors.Parse(instance, "instance"));
+        foreach (var bundle in bundles.Where(b => b.Kind != Layers.ReviewLayerKinds.Repo))
+        {
+            if (bundle.TemplateFile(name) is { } copy)
+            {
+                resolution.Replace(bundle.Label, Layers.ReviewPromptAnchors.Parse(copy, bundle.Label));
+                source = bundle.Label;
+            }
+
+            resolution.ApplyLayer(bundle.Label);
+        }
+
+        if (repo is not null)
+        {
+            resolution.Replace("repo", Layers.ReviewPromptAnchors.Parse(repo, "repo"));
+            source = "repo";
+        }
+
+        resolution.ApplyLayer(bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label);
+        resolution.ApplyRemaining();
+        walk.RecordPrompt(resolution.Entry());
+        foreach (var conflict in resolution.Entry().Conflicts())
+            walk.Warnings.Add($"Review {name} template patch conflict (the template resolved before it is used): {conflict}");
+        var patchedBy = resolution.Records.Where(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied).Select(r => r.Layer).Distinct().ToList();
+        return new(resolution.Documents.Count == 0 ? null : resolution.Documents[^1].Doc.RenderMarked(),
+            patchedBy.Count == 0 ? source : $"{source}, patched by {string.Join(", ", patchedBy)}");
     }
 
     private static async Task<ReviewTemplateSnapshot?> SnapshotAsync(ReviewWalk walk, CancellationToken ct)
@@ -220,7 +272,8 @@ internal static class ReviewStateTemplate
                     ?? await walk.ReadPinnedReviewFileAsync("docs/CODEOWNERS", token), 2_000),
             };
 
-            var (state, sizes) = await RenderAsync(template, sections, renderToken, BindCall,
+            // GitHub #176: anchor markers ({{!-- @section: id --}} or <!-- @section: id -->) name sections for patches; never rendered.
+            var (state, sizes) = await RenderAsync(Layers.ReviewPromptAnchors.Strip(template), sections, renderToken, BindCall,
                 walk.TemplateSnapshot?.TruncationPriority ?? settings?.StateTemplateTruncationPriority, input => truncated.Add(input));
             inspect?.Invoke(sizes, truncated.ToArray());
             if (preview is null)

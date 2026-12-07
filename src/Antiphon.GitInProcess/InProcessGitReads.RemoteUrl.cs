@@ -33,7 +33,7 @@ internal static partial class InProcessGitReads
     private static readonly System.Text.RegularExpressions.Regex RemoteName = new(
         "^[A-Za-z0-9_][A-Za-z0-9._-]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    private static readonly string[] RepositoryRedirects =
+    internal static readonly IReadOnlyList<string> RepositoryRedirects =
     [
         "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM",

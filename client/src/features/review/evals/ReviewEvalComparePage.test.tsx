@@ -72,6 +72,20 @@ describe('EvalComparisonTable (GitHub #165)', () => {
     expect(within(row).getByText('1/2 passed')).toBeInTheDocument()
   })
 
+  it('shows the CLI-vs-API A/B measures per variant: findings, missed must-finds and latency (GitHub #173)', () => {
+    const ab: ReviewEvalComparisonDto = {
+      ...comparison,
+      columns: [
+        { ...comparison.columns[0], label: 'cli', findings: stat(3), missedMustFinds: stat(0), latencySeconds: stat(240) },
+        { ...comparison.columns[1], label: 'api', findings: stat(2, 1, 3, 2), missedMustFinds: stat(1), latencySeconds: stat(45) },
+      ],
+    }
+    renderWithProviders(<EvalComparisonTable comparison={ab} />)
+    const suite = screen.getByTestId('comparison-suite-row')
+    const lines = within(suite).getAllByTestId('comparison-ab').map((e) => e.textContent)
+    expect(lines).toEqual(['findings 3 · missed 0 · latency 4.0m', 'findings 2 (1–3) · missed 1 · latency 45s'])
+  })
+
   it('opens a case to each expectation with every run, the finding it matched and its transcript, but no links into an import', async () => {
     renderWithProviders(<EvalComparisonTable comparison={comparison} />)
     expect(screen.queryByTestId('comparison-expectation-row')).not.toBeInTheDocument()

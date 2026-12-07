@@ -1,0 +1,379 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+/// <summary>
+/// GitHub #182 acceptance, end to end through the HTTP API on a real card: an agent starts a grill and gets a link; two people
+/// answer and the card shows each answer and the disagreement, which the decider settles; a question whose condition an answer
+/// rules out is never in that person's page state; sends made with no agent attached queue and are delivered when one is; a
+/// thread question reaches the agent and its reply and follow-up question appear; an unknown send action is queued, not refused;
+/// the agent's proposal is a diff and accepting it is a card revision; agent-provided HTML is served sandboxed and talks back
+/// only through the bridge.
+/// </summary>
+[NotInParallel]
+[ClassDataSource<CardGrillApiTests.GrillWebAppFactory>(Shared = SharedType.PerTestSession)]
+[Category("Integration")]
+public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory factory)
+{
+    private Guid _projectId;
+
+    [Before(Test)]
+    public async Task ResetAsync()
+    {
+        await factory.ResetAsync();
+        factory.Agent.Reset();
+    }
+
+    [After(Test)]
+    public async Task CleanupAsync()
+    {
+        if (_projectId == Guid.Empty)
+            return;
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var boardIds = await db.Boards.Where(b => b.ProjectId == _projectId).Select(b => b.Id).ToListAsync();
+        var cardIds = await db.Cards.Where(c => boardIds.Contains(c.BoardId)).Select(c => c.Id).ToListAsync();
+        await db.Set<InboxItem>().Where(i => i.CardId != null && cardIds.Contains(i.CardId.Value)).ExecuteDeleteAsync();
+        await db.CardRevisions.Where(r => cardIds.Contains(r.CardId)).ExecuteDeleteAsync();
+        await db.Cards.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
+        await db.BoardWorkflowDefinitions.Where(d => boardIds.Contains(d.BoardId)).ExecuteDeleteAsync();
+        await db.BoardColumns.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
+        await db.Boards.Where(b => boardIds.Contains(b.Id)).ExecuteDeleteAsync();
+        await db.Projects.Where(p => p.Id == _projectId).ExecuteDeleteAsync();
+        _projectId = Guid.Empty;
+    }
+
+    private const string RoundOne = """
+        {"agent":{"status":"waiting"},"questions":[
+          {"id":"q1","round":1,"title":"Where do drafts live?","body":"Everything else hangs on it.","level":"careful","levelReason":"high stakes, close call",
+           "options":[{"k":"A","text":"Postgres"},{"k":"B","text":"Files"}],"rec":{"option":"A","why":"One store to back up."}},
+          {"id":"q2","round":1,"title":"How are file drafts backed up?","showIf":{"q":"q1","in":["B"]},
+           "options":[{"k":"A","text":"Nightly copy"},{"k":"B","text":"Git"}],"rec":{"option":"B","why":"History for free."}},
+          {"id":"q3","round":1,"title":"Who may edit?","options":[{"k":"A","text":"Owner"},{"k":"B","text":"Anyone"}],"rec":{"option":"A","why":"Fewer surprises."}}]}
+        """;
+
+    [Test]
+    public async Task Two_people_answer_the_card_shows_both_and_the_disagreement_branching_hides_an_out_of_scope_question_and_the_decider_settles()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var start = await agent.PostAsJsonAsync($"/api/cards/{card.Id}/grill", new
+        {
+            topic = "Draft storage", intent = "Decide where drafts live.", people = new[] { "alice", "bob" }, decider = "carol",
+            patch = JsonNode.Parse(RoundOne),
+        });
+        start.StatusCode.ShouldBe(HttpStatusCode.Created, await start.Content.ReadAsStringAsync());
+        var started = (await start.Content.ReadFromJsonAsync<JsonObject>())!;
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        pageUrl.ShouldBe($"/api/cards/{card.Id}/grill/{sessionId}/page");
+        ((int)started["summary"]!["questions"]!).ShouldBe(3);
+
+        using var alice = Client("alice");
+        using var bob = Client("bob");
+        using var carol = Client("carol");
+        using var mallory = Client("mallory");
+        (await mallory.GetAsync(pageUrl)).StatusCode.ShouldBe(HttpStatusCode.NotFound, "only the people asked open it");
+        var page = await alice.GetStringAsync(pageUrl);
+        page.ShouldContain("Antiphon grill adapter");
+        page.ShouldContain("Send to Agent", Case.Sensitive, "upstream's page itself");
+        (await alice.GetFromJsonAsync<JsonArray>("/api/inbox"))!.ShouldContain(i => (string)i!["kind"]! == "grill-asked");
+
+        (await Send(alice, pageUrl, """{"actions":[{"q":"q1","type":"answer","kind":"accept"}]}""")).ShouldBe(1);
+        var bobAnswer = await bob.PostAsJsonAsync($"/api/cards/{card.Id}/grill/{sessionId}/answers", new { question = "q1", option = "B", note = "Files diff well." });
+        bobAnswer.StatusCode.ShouldBe(HttpStatusCode.OK, await bobAnswer.Content.ReadAsStringAsync());
+
+        var status = (await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        var q1 = Question(status, "q1");
+        ((bool)q1["disputed"]!).ShouldBeTrue("alice picked A and bob B");
+        ((string)q1["status"]!).ShouldBe("reopened");
+        q1["answers"]!.AsArray().Select(a => $"{a!["by"]}={a["label"]}").ShouldBe(["alice=A: Postgres", "bob=B: Files"]);
+        (await carol.GetFromJsonAsync<JsonArray>("/api/inbox"))!.ShouldContain(i => (string)i!["kind"]! == "grill-disagreement");
+
+        // Branching: q2 is shown only if q1 is B. Alice answered A: never in her state. Bob answered B: it is in his.
+        var aliceState = JsonNode.Parse(await alice.GetStringAsync($"{pageUrl}/state"))!;
+        Ids(aliceState).ShouldBe(["q1", "q3"]);
+        ((string)aliceState["note"]!).ShouldContain("q2 (shown only if q1 is B)");
+        ((string)Question(aliceState, "q1")["status"]!).ShouldBe("answered", "her own answer shows on her page");
+        Ids(JsonNode.Parse(await bob.GetStringAsync($"{pageUrl}/state"))!).ShouldBe(["q1", "q2", "q3"]);
+
+        // Only the owner or the decider settles.
+        (await alice.PostAsJsonAsync($"/api/cards/{card.Id}/grill/{sessionId}/questions/q1/settle", new { option = "A" })).StatusCode
+            .ShouldBe(HttpStatusCode.Forbidden);
+        var settled = await carol.PostAsJsonAsync($"/api/cards/{card.Id}/grill/{sessionId}/questions/q1/settle", new { option = "B", reason = "Files diff well." });
+        settled.StatusCode.ShouldBe(HttpStatusCode.OK, await settled.Content.ReadAsStringAsync());
+        var decided = (await settled.Content.ReadFromJsonAsync<JsonObject>())!;
+        ((string)decided["settledBy"]!).ShouldBe("carol");
+        ((string)decided["status"]!).ShouldBe("answered");
+        ((string)decided["decisionLabel"]!).ShouldBe("B: Files");
+
+        var decisions = (await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/decisions"))!;
+        ((string)decisions["markdown"]!).ShouldContain("**q1 Where do drafts live?**: B: Files. Why: Files diff well. (decided by carol)");
+    }
+
+    [Test]
+    public async Task Sends_queue_without_an_agent_reach_it_when_attached_and_its_thread_reply_and_follow_up_question_appear()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        using var alice = Client("alice");
+
+        JsonNode.Parse(await alice.GetStringAsync($"{pageUrl}/listener"))!["listening"]!.GetValue<bool>().ShouldBeFalse("no agent attached");
+        (await Send(alice, pageUrl, """{"actions":[{"q":"q3","type":"thread","text":"What does each option cost us?"}]}""")).ShouldBe(1);
+        (await Send(alice, pageUrl, """{"actions":[{"type":"summarize","detail":"a newer page's action"}]}""")).ShouldBe(2, "an unknown action is queued, not refused");
+        factory.Agent.Messages.ShouldBeEmpty();
+        var pending = (await agent.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/grill/{sessionId}/pending"))!;
+        pending.Select(p => (int)p!["seq"]!).ShouldBe([1, 2]);
+        var thread = pending[0]!["actions"]![0]!;
+        ((string)thread["by"]!).ShouldBe("alice");
+        ((bool)thread["recorded"]!).ShouldBeTrue("the message is already in the thread with its author");
+        var q3Thread = Question(JsonNode.Parse(await alice.GetStringAsync($"{pageUrl}/state"))!, "q3")["thread"]!.AsArray();
+        ((string)q3Thread.Single()!["by"]!).ShouldBe("alice");
+
+        factory.Agent.Attached = true;
+        JsonNode.Parse(await alice.GetStringAsync($"{pageUrl}/listener"))!["listening"]!.GetValue<bool>().ShouldBeTrue();
+        var resumed = await agent.PostAsync($"/api/cards/{card.Id}/grill/{sessionId}/resume", null);
+        ((int)(await resumed.Content.ReadFromJsonAsync<JsonObject>())!["delivered"]!).ShouldBe(2);
+        var message = factory.Agent.Messages.Single().Message;
+        message.ShouldContain("\"seq\":1");
+        message.ShouldContain("\"type\":\"summarize\"");
+        message.ShouldContain($"/api/cards/{card.Id}/grill/{sessionId}/patch");
+
+        var patched = await agent.PostAsync($"/api/cards/{card.Id}/grill/{sessionId}/patch", new StringContent("""
+            {"agent":{"status":"waiting","handled":2},"questions":[
+              {"id":"q3","thread":[{"who":"agent","text":"Owner-only costs nothing; anyone needs an audit log."}]},
+              {"id":"q4","round":2,"deps":["q3"],"title":"Do we need an audit log?","options":[{"k":"A","text":"Yes"},{"k":"B","text":"No"}],
+               "rec":{"option":"A","why":"Cheap insurance."}}]}
+            """, Encoding.UTF8, "application/json"));
+        patched.StatusCode.ShouldBe(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+        ((int)(await patched.Content.ReadFromJsonAsync<JsonObject>())!["handled"]!).ShouldBe(2);
+        var state = JsonNode.Parse(await alice.GetStringAsync($"{pageUrl}/state"))!;
+        Question(state, "q3")["thread"]!.AsArray().Select(m => (string)m!["who"]!).ShouldBe(["user", "agent"]);
+        Ids(state).ShouldContain("q4", "the follow-up question the agent added from the thread");
+
+        var refused = await agent.PostAsync($"/api/cards/{card.Id}/grill/{sessionId}/patch", new StringContent("""{"questions":[{"id":"q9","status":"open"}]}"""));
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        ((string)JsonNode.Parse(await refused.Content.ReadAsStringAsync())!["detail"]!).ShouldContain("no question \"q9\" in state.json");
+
+        (await Send(alice, pageUrl, """{"actions":[{"q":"q4","type":"answer","kind":"option","option":"A"}]}""")).ShouldBe(3);
+        factory.Agent.Messages.Count.ShouldBe(2, "an attached agent gets each send as it is made");
+        (await alice.PostAsync($"{pageUrl}/send", new StringContent("""{"actions":[]}"""))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var forged = new HttpRequestMessage(HttpMethod.Post, $"{pageUrl}/send") { Content = new StringContent("""{"actions":[{"type":"finish"}]}""") };
+        forged.Headers.Add("Origin", "null");
+        (await alice.SendAsync(forged)).StatusCode.ShouldBe(HttpStatusCode.Forbidden, "the sandboxed visual's opaque origin");
+    }
+
+    [Test]
+    public async Task The_agents_proposed_requirements_are_a_diff_and_accepting_them_saves_a_card_revision()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", decider = "carol", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var proposed = await agent.PostAsJsonAsync($"/api/cards/{card.Id}/proposals", new
+        {
+            sessionId, checkpoint = "final", reason = "From the grill's decisions",
+            description = "Body\n\n## Requirements\n- Drafts live in files, backed up with git.\n", designDoc = "# Draft storage design",
+        });
+        proposed.StatusCode.ShouldBe(HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
+        var proposal = (await proposed.Content.ReadFromJsonAsync<JsonObject>())!;
+        ((string)proposal["diff"]!).ShouldContain("+## Requirements");
+        ((string)proposal["diff"]!).ShouldContain(" Body");
+        using var carol = Client("carol");
+        (await carol.GetFromJsonAsync<JsonArray>("/api/inbox?unread=true"))!.ShouldContain(i => (string)i!["kind"]! == "card-proposal");
+
+        using var alice = Client("alice");
+        (await alice.PostAsJsonAsync($"/api/cards/{card.Id}/proposals/{proposal["id"]}/accept", new { })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var before = await RevisionCountAsync(card.Id);
+        var accepted = await carol.PostAsJsonAsync($"/api/cards/{card.Id}/proposals/{proposal["id"]}/accept", new { });
+        accepted.StatusCode.ShouldBe(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+        var result = (await accepted.Content.ReadFromJsonAsync<JsonObject>())!;
+        ((string)result["status"]!).ShouldBe("accepted");
+        ((int)result["revisionNumber"]!).ShouldBe(before + 1);
+        var updated = (await carol.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}"))!;
+        ((string)updated["description"]!).ShouldContain("Drafts live in files");
+        var revisions = (await carol.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/revisions"))!;
+        revisions.ShouldContain(r => (string?)r!["editedBy"] == "carol" && ((string?)r["description"] ?? "") == "Body");
+        (await carol.PostAsJsonAsync($"/api/cards/{card.Id}/proposals/{proposal["id"]}/reject", new { })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var told = (await agent.GetFromJsonAsync<JsonArray>($"/api/cards/{card.Id}/grill/{sessionId}/pending"))!;
+        told.SelectMany(e => e!["actions"]!.AsArray()).ShouldContain(a => (string)a!["type"]! == "proposal" && (string)a["status"]! == "accepted");
+    }
+
+    [Test]
+    public async Task Agent_provided_HTML_is_served_sandboxed_and_reaches_Antiphon_only_through_the_bridge()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        var pageUrl = (string)started["pageUrl"]!;
+        using var alice = Client("alice");
+        (await alice.GetAsync($"{pageUrl}/visual")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        const string html = "<!doctype html><html><head><title>v1</title></head><body><script>fetch('/api/cards').catch(()=>{})</script>Draft flow</body></html>";
+        var published = await agent.PostAsJsonAsync($"/api/cards/{card.Id}/agent-pages", new { name = "visual", kind = "html", content = html, sessionId });
+        published.StatusCode.ShouldBe(HttpStatusCode.Created, await published.Content.ReadAsStringAsync());
+        ((int)(await published.Content.ReadFromJsonAsync<JsonObject>())!["version"]!).ShouldBe(1);
+        (await agent.PostAsJsonAsync($"/api/cards/{card.Id}/agent-pages", new { name = "visual", kind = "html", content = html.Replace("v1", "v2"), sessionId }))
+            .StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        var visual = await alice.GetAsync($"{pageUrl}/visual");
+        visual.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var csp = visual.Headers.GetValues("Content-Security-Policy").Single();
+        csp.ShouldStartWith("sandbox allow-scripts");
+        csp.ShouldContain("connect-src 'none'");
+        (await visual.Content.ReadAsStringAsync()).ShouldContain("<title>v2</title>");
+
+        var host = await alice.GetStringAsync($"/api/cards/{card.Id}/agent-pages/visual?v=1");
+        host.ShouldContain("sandbox=\"allow-scripts\"");
+        host.ShouldContain("/content?v=1");
+        var content = await alice.GetAsync($"/api/cards/{card.Id}/agent-pages/visual/content?v=1");
+        content.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("sandbox allow-scripts");
+        (await content.Content.ReadAsStringAsync()).ShouldContain("window.antiphon=");
+
+        var bridged = await alice.PostAsJsonAsync($"/api/cards/{card.Id}/agent-pages/visual/bridge",
+            new { type = "answer", question = "q3", answer = new { kind = "option", option = "B" } });
+        bridged.StatusCode.ShouldBe(HttpStatusCode.OK, await bridged.Content.ReadAsStringAsync());
+        var status = (await alice.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        Question(status, "q3")["answers"]!.AsArray().Single()!["by"]!.GetValue<string>().ShouldBe("alice");
+        (await alice.PostAsJsonAsync($"/api/cards/{card.Id}/agent-pages/visual/bridge", new { type = "delete-card" })).StatusCode
+            .ShouldBe(HttpStatusCode.UnprocessableEntity, "the bridge takes answer, thread and info only");
+        using var forged = new HttpRequestMessage(HttpMethod.Post, $"/api/cards/{card.Id}/agent-pages/visual/bridge")
+        {
+            Content = JsonContent.Create(new { type = "info", text = "from the sandbox directly" }),
+        };
+        forged.Headers.Add("Origin", "null");
+        (await alice.SendAsync(forged)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var schema = await agent.PostAsJsonAsync($"/api/cards/{card.Id}/agent-pages", new
+        {
+            name = "rank-backends", kind = "schema",
+            content = """{"title":"Rank the backends","questions":[{"id":"r1","title":"Order them","kind":"ranking","options":[{"k":"A","text":"Postgres"},{"k":"B","text":"Files"}]}]}""",
+        });
+        schema.StatusCode.ShouldBe(HttpStatusCode.Created, await schema.Content.ReadAsStringAsync());
+        (await alice.GetStringAsync($"/api/cards/{card.Id}/agent-pages/rank-backends/content")).ShouldContain("data-kind=\"ranking\"");
+    }
+
+    [Test]
+    public async Task The_skill_route_serves_the_adapter_notes_and_upstreams_unmodified_skill()
+    {
+        using var client = Client("alice");
+        var skill = await client.GetStringAsync("/api/card-grill/skill");
+        skill.ShouldStartWith("# grill-with-ui on an Antiphon card (adapter notes)");
+        skill.ShouldContain(Antiphon.Server.Application.Core.GrillUpstream.ReadText("SKILL.md"));
+    }
+
+    // ---- helpers ----
+
+    private HttpClient Client(string viewer)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Review-Viewer", viewer);
+        return client;
+    }
+
+    private static async Task<int> Send(HttpClient client, string pageUrl, string body)
+    {
+        var response = await client.PostAsync($"{pageUrl}/send", new StringContent(body, Encoding.UTF8, "application/json"));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var sent = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        ((bool)sent["ok"]!).ShouldBeTrue();
+        return (int)sent["seq"]!;
+    }
+
+    private static async Task<JsonObject> StartAsync(HttpClient client, string card, object request)
+    {
+        var response = await client.PostAsJsonAsync($"/api/cards/{card}/grill", request);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+    }
+
+    private static JsonNode Question(JsonNode status, string id) =>
+        (status["questions"] ?? status["state"]!["questions"])!.AsArray().First(q => (string)q!["id"]! == id)!;
+
+    private static IReadOnlyList<string> Ids(JsonNode state) => state["questions"]!.AsArray().Select(q => (string)q!["id"]!).ToList();
+
+    private async Task<int> RevisionCountAsync(Guid cardId)
+    {
+        using var scope = factory.Services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<CardService>().GetByIdAsync(cardId, CancellationToken.None)).RevisionCount;
+    }
+
+    private async Task<CardDto> SeedAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+        var project = new Project
+        {
+            Id = Guid.NewGuid(), Name = $"Grill Project {Guid.NewGuid():N}", GitRepositoryUrl = "https://example.test/repo.git",
+            LocalRepositoryPath = Path.Combine(Path.GetTempPath(), $"antiphon-grill-{Guid.NewGuid():N}"), BaseBranch = "main", CreatedAt = now, UpdatedAt = now,
+        };
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+        _projectId = project.Id;
+        var board = await scope.ServiceProvider.GetRequiredService<BoardService>()
+            .CreateAsync(new CreateBoardRequest(project.Id, $"Grill Board {Guid.NewGuid():N}"), CancellationToken.None);
+        return await scope.ServiceProvider.GetRequiredService<CardService>()
+            .CreateAsync(board.Id, new CreateCardRequest(null, "Draft storage", "Body"), CancellationToken.None);
+    }
+
+    /// <summary>The card's agent: attached or not, and every message Antiphon delivered to it.</summary>
+    public sealed class FakeCardAgent : ICardAgentNotifier
+    {
+        public Guid SessionId { get; } = Guid.NewGuid();
+
+        public volatile bool Attached;
+
+        public ConcurrentQueue<(Guid CardId, string Message)> Messages { get; } = new();
+
+        public void Reset()
+        {
+            Attached = false;
+            Messages.Clear();
+        }
+
+        public Task<Guid?> AttachedSessionAsync(Guid cardId, CancellationToken ct) => Task.FromResult(Attached ? SessionId : (Guid?)null);
+
+        public Task<Guid?> TryNotifyAsync(Guid cardId, string message, CancellationToken ct)
+        {
+            if (!Attached)
+                return Task.FromResult<Guid?>(null);
+            Messages.Enqueue((cardId, message));
+            return Task.FromResult<Guid?>(SessionId);
+        }
+    }
+
+    public sealed class GrillWebAppFactory : AntiphonWebAppFactory
+    {
+        public FakeCardAgent Agent { get; } = new();
+
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            services.RemoveAll<ICardAgentNotifier>();
+            services.AddSingleton<ICardAgentNotifier>(Agent);
+            services.PostConfigure<ReviewSettings>(s => s.AllowViewerHeader = true);
+            services.PostConfigure<CardGrillSettings>(s => s.Upstream.Watch = false);
+        }
+    }
+}

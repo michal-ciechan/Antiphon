@@ -81,8 +81,14 @@ internal static class AntiphonComposition
             .Validate(s => s.RetentionDays is >= 1 and <= 36500 && s.MaxPublishAttempts >= 1,
                 "Review Kafka events require RetentionDays (1–36500) and a positive MaxPublishAttempts.")
             .ValidateOnStart();
+        // GitHub #185: the schedule engine's event queue, and the save interceptor that feeds it card, task and review events.
+        builder.Services.AddSingleton<ScheduleEventQueue>();
+        builder.Services.AddSingleton<IScheduleEventSink>(services => services.GetRequiredService<ScheduleEventQueue>());
+        builder.Services.AddSingleton(services => new ScheduleEventCapture(
+            services.GetRequiredService<IScheduleEventSink>(), services.GetService<TimeProvider>() ?? TimeProvider.System));
         builder.Services.AddDbContext<AppDbContext>((services, options) =>
         {
+            options.AddInterceptors(services.GetRequiredService<ScheduleEventCapture>());
             if (services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value.Enabled)
                 options.AddInterceptors(services.GetRequiredService<ReviewOutboxCapture>());
             options.AddInterceptors(services.GetRequiredService<SessionStateCommandMetrics>(),
@@ -203,7 +209,8 @@ internal static class AntiphonComposition
         builder.Services.AddOptions<ReviewAgentSettings>()
             .Bind(builder.Configuration.GetSection(ReviewAgentSettings.SectionName))
             .Validate(s => ReviewAgentTransports.IsKnown(s.Transport),
-                $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default) or '{ReviewAgentTransports.Cli}'.")
+                $"{ReviewAgentSettings.SectionName}:Transport must be '{ReviewAgentTransports.Delegation}' (the default), '{ReviewAgentTransports.Cli}' "
+                + $"or '{ReviewAgentTransports.Api}'.")
             .ValidateOnStart();
         // GitHub #120: an unknown CLI profile, or one that cannot keep a reviewer read-only, stops startup with its key.
         builder.Services.AddSingleton<IValidateOptions<ReviewAgentSettings>, ReviewAgentCliProfileValidator>();
@@ -260,6 +267,11 @@ internal static class AntiphonComposition
                                 (scorer.LevelDescriptions.Length == 5 && scorer.LevelDescriptions.All(level => !string.IsNullOrWhiteSpace(level))))))),
                 "Review context selection requires known modes, valid scorers and positive token budgets.")
             .ValidateOnStart();
+        // GitHub #172: the context-plan node (off by default); a bad mode or budget stops startup with its key.
+        builder.Services.AddOptions<ReviewContextPlanSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewContextPlanSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewContextPlanSettings>, ReviewContextPlanSettingsValidator>();
         // GitHub #138: file classes for the decision diff window (and #137's size exclusions); a bad class name or glob stops startup.
         builder.Services.AddOptions<ReviewFileSettings>()
             .Bind(builder.Configuration.GetSection(ReviewFileSettings.SectionName))
@@ -535,6 +547,8 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<OrchestratorInstructionsHostedService>();
         builder.Services.AddSingleton<IRepositoryFenceObserver>(sp => sp.GetRequiredService<AlarmWakeQueue>());
         builder.Services.AddSingleton<IRunnerAlarmExclusion, RunnerStateAlarmExclusion>();
+        // GitHub #184: a review-only host has no session runner, so the desktop row is never probed.
+        var desktopRunnerOff = ReviewOnlyComposition.IsReviewOnly(builder.Configuration);
         builder.Services.AddSingleton<PhoneHomeRunnerDirectory>(sp => new PhoneHomeRunnerDirectory(
             sp.GetRequiredService<SessionRunnerHttpClient>(),
             sp.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>(),
@@ -544,7 +558,8 @@ internal static class AntiphonComposition
             sp.GetRequiredService<ILogger<PhoneHomeRunnerDirectory>>(),
             sp.GetService<IRunnerEligibilityObserver>(),
             sp.GetRequiredService<DesktopRunnerHostPollClient>(),
-            sp.GetRequiredService<IAgentKindIntegrations>()));
+            sp.GetRequiredService<IAgentKindIntegrations>(),
+            desktopRunnerOff: desktopRunnerOff));
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
         builder.Services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
@@ -901,6 +916,15 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardTaskFileService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.ICardFileRepository, Antiphon.Server.Infrastructure.Git.CardFileRepository>();
         builder.Services.AddScoped<CardCommentService>();
+        // GitHub #182: grill-with-ui questionnaires on cards, the agent UI surface, card proposals and the inbox.
+        builder.Services.Configure<CardGrillSettings>(builder.Configuration.GetSection(CardGrillSettings.Section));
+        builder.Services.AddScoped<ICardGrillStore, CardGrillStore>();
+        builder.Services.AddScoped<IInboxStore, InboxStore>();
+        builder.Services.AddScoped<ICardAgentNotifier, CardAgentSessionNotifier>();
+        builder.Services.AddScoped<CardGrillService>();
+        builder.Services.AddScoped<CardAgentPageService>();
+        builder.Services.AddScoped<CardGrillUpstreamService>();
+        builder.Services.AddScoped<IReviewWatchedSourceProvider, CardGrillUpstreamSource>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.
         builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();
@@ -1232,6 +1256,8 @@ internal static class AntiphonComposition
         // Channel bridge: external chats (Telegram via the messaging gateway; more providers later) mapped
         // to agents. The Kafka client + reply dispatcher are always registered (construction is lazy and
         // connection-free); the consuming hosted service only runs when ChannelBridge:Enabled is true.
+        // GitHub #184: AntiphonMessaging:Enabled false (the review-only default) builds no Kafka client, and
+        // ReviewOnlyComposition removes the outbound and bridge hosted services.
         builder.Services.AddSingleton<IValidateOptions<ChannelBridgeSettings>, ChannelBridgeSettingsValidator>();
         builder.Services.AddOptions<ChannelBridgeSettings>()
             .Bind(builder.Configuration.GetSection(ChannelBridgeSettings.SectionName))
@@ -1484,6 +1510,18 @@ internal static class AntiphonComposition
             sp.GetService<AppDbContext>() is { } policyDb ? new ReviewPolicyStore(policyDb) : null!);
         builder.Services.AddScoped<ReviewPolicyResolver>();
         builder.Services.AddScoped<ReviewPolicyService>();
+        // GitHub #178: the effective configuration view and preview of every kind.
+        builder.Services.AddScoped<ReviewEffectiveConfigService>();
+        // GitHub #181: the final prompts of a run and a preview, and prompt change requests turned into pull requests by the change agent.
+        builder.Services.AddScoped<ReviewFinalPromptService>();
+        builder.Services.AddScoped<ReviewPromptChangeService>();
+        builder.Services.AddScoped<IReviewPromptChangeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewPromptChangeAgent>();
+        // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
+        // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
+        // there is nothing to select) and the agent that re-merges a layer when its upstream moves.
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Layers.ReviewLayerResolver>();
+        builder.Services.AddSingleton<IReviewFacetSelector, Antiphon.Server.Application.Review.Layers.ReviewFacetSelector>();
+        builder.Services.AddScoped<IReviewLayerMergeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewLayerMergeAgent>();
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>
@@ -1522,6 +1560,10 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IReviewGitCredentials, GitHubReviewGitCredentials>();
         builder.Services.AddSingleton<IReviewCheckout, GitReviewCheckout>();
         builder.Services.AddSingleton<CliReviewAgentRunner>();
+        // GitHub #173: the api transport: direct model API calls (anthropic-messages, openai-chat) with an optional tool loop.
+        builder.Services.AddHttpClient(ReviewApiHttpModel.ClientName, c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
+        builder.Services.AddSingleton<IReviewApiModel, ReviewApiHttpModel>();
+        builder.Services.AddSingleton<ApiReviewAgentRunner>();
         builder.Services.AddScoped<DelegationReviewAgentRunner>();
         // Not a factory returning the singleton: a scope disposes what its factory returns, which cancelled
         // every running claude -p reviewer at the end of each executor pass (SelectedReviewAgentRunner).

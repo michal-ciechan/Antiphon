@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Review;
@@ -41,6 +42,27 @@ public record ReviewEvalVariantDefinition
     /// <summary>GitHub #118: <c>use</c>, <c>refresh</c> or <c>bypass</c>.</summary>
     public string? ModelCache { get; init; }
 
+    /// <summary>GitHub #172: the context plan's mode for the case runs: <c>off</c>, <c>rules</c> or <c>model</c>.</summary>
+    public string? ContextPlanMode { get; init; }
+
+    /// <summary>
+    /// GitHub #173: the reviewer transport of every group of the case runs: <c>cli</c> (a CLI agent) or <c>api</c> (direct model API
+    /// calls, <c>Review:Agents:Api</c>), or <c>delegation</c>; for a CLI-vs-API A/B, two variants that differ only here.
+    /// </summary>
+    public string? ReviewerTransport { get; init; }
+
+    /// <summary>
+    /// GitHub #174 (point 8): candidate layer bundles: an org, team or facet layer read from another ref, sha, repo or folder for each
+    /// case run, so a suite runs with the candidate layer against a variant (or none) with the current one.
+    /// </summary>
+    public List<Layers.ReviewBundleOverride>? Bundles { get; init; }
+
+    /// <summary>
+    /// GitHub #175: the team (<c>org/team</c>) whose bundle the case runs use, and facets to force (<c>facets</c>) or leave out
+    /// (<c>excludeFacets</c>), over what Antiphon picks from the repo-to-team map and the diff.
+    /// </summary>
+    public Layers.ReviewLayerSelection? LayerSelection { get; init; }
+
     /// <summary>The definition's own fields (no name or bookkeeping), for storage.</summary>
     public ReviewEvalVariantDefinition ToDefinition() => new()
     {
@@ -50,6 +72,9 @@ public record ReviewEvalVariantDefinition
         Reviewers = Reviewers is { IsEmpty: false } ? Reviewers : null,
         WorkflowRevisionId = WorkflowRevisionId is { } revision && revision != Guid.Empty ? revision : null,
         CliProfile = Blank(CliProfile), CredentialProfile = Blank(CredentialProfile), ModelCache = Blank(ModelCache),
+        ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
+        Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
+        LayerSelection = LayerSelection?.Normalized(),
     };
 
     /// <summary>The run overrides (check set, chains, reviewer routing) this variant gives each case run; null when it gives none.</summary>
@@ -57,6 +82,9 @@ public record ReviewEvalVariantDefinition
     {
         ChecksFolder = Blank(ChecksFolder), CheckIds = CheckIds is { Count: > 0 } ids ? ids : null,
         DecisionChain = Blank(DecisionChain), CompletionChain = Blank(CompletionChain), Reviewers = Reviewers,
+        ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
+        Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
+        LayerSelection = LayerSelection?.Normalized(),
     } is { IsEmpty: false } overrides ? overrides : null;
 
     public static ReviewEvalVariantDefinition Read(string json) =>
@@ -65,6 +93,9 @@ public record ReviewEvalVariantDefinition
     public string ToJson() => JsonSerializer.Serialize(ToDefinition(), ReviewWalk.Json);
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>GitHub #173: a known transport in its canonical spelling; an unknown one is kept as written, so validation names it.</summary>
+    private static string? Transport(string? value) => ReviewAgentTransports.Normalize(value) ?? Blank(value);
 }
 
 /// <summary>GitHub #165: <c>POST /api/review-evals/variants</c> (create or replace by name) and <c>PUT .../variants/{name}</c>.</summary>
@@ -104,7 +135,8 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             CreatedAt = variant.CreatedAt, UpdatedAt = variant.UpdatedAt,
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
-            CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache,
+            CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
+            ReviewerTransport = d.ReviewerTransport, Bundles = d.Bundles, LayerSelection = d.LayerSelection,
         };
     }
 }

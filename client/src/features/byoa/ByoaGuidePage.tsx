@@ -11,6 +11,7 @@ const GUIDES: { area: string; title: string }[] = [
   { area: 'reviews', title: 'Reviews' },
   { area: 'cards-and-agents', title: 'Cards and agents' },
   { area: 'experiments', title: 'Experiments' },
+  { area: 'schedules', title: 'Schedules' },
 ]
 
 /**

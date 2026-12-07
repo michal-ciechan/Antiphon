@@ -20,7 +20,15 @@ import { fmtStat } from './evalFormat'
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const num = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1))
 
-function Measures({ s }: { s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd'> }) {
+const secs = (v: number) => (v >= 60 ? `${(v / 60).toFixed(1)}m` : `${Math.round(v)}s`)
+
+function Measures({
+  s,
+}: {
+  s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd' | 'findings' | 'missedMustFinds' | 'latencySeconds'>
+}) {
+  const hasFindings = (s.findings?.n ?? 0) > 0
+  const hasLatency = (s.latencySeconds?.n ?? 0) > 0
   return (
     <Stack gap={0}>
       <Text size="xs" ff="monospace">
@@ -32,6 +40,48 @@ function Measures({ s }: { s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'must
       <Text size="xs" ff="monospace" c="dimmed">
         noise {fmtStat(s.noise, num)} · {fmtStat(s.costUsd, fmtCost)}
       </Text>
+      {/* GitHub #173: the A/B columns: findings raised, must-finds missed and the reviewers' wall time. */}
+      {(hasFindings || hasLatency) && (
+        <Text size="xs" ff="monospace" c="dimmed" data-testid="comparison-ab">
+          {hasFindings && s.findings && s.missedMustFinds
+            ? `findings ${fmtStat(s.findings, num)} · missed ${fmtStat(s.missedMustFinds, num)}`
+            : ''}
+          {hasFindings && hasLatency ? ' · ' : ''}
+          {hasLatency && s.latencySeconds ? `latency ${fmtStat(s.latencySeconds, secs)}` : ''}
+        </Text>
+      )}
+    </Stack>
+  )
+}
+
+/**
+ * GitHub #172: the context columns of one eval: reviewer Read / Grep calls (on files the pack held, and on files it did not),
+ * the reads avoided against the first column, the share of opened files the context plan marked skip, and the packs' and prompt
+ * cache's tokens. Nothing when the eval measured none.
+ */
+function ContextMeasures({ c }: { c: ReviewEvalComparisonColumnDto }) {
+  const tokens = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`)
+  const hasReads = (c.reads?.n ?? 0) > 0
+  const hasTokens = (c.firstRequestTokens?.n ?? 0) > 0
+  if (!hasReads && !hasTokens) return null
+  return (
+    <Stack gap={0} mt={4} data-testid="comparison-context">
+      {hasReads && c.reads && c.heldReads && c.missedReads && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          reads {fmtStat(c.reads, num)} (held {fmtStat(c.heldReads, num)}, missed {fmtStat(c.missedReads, num)})
+          {c.readsAvoided != null ? ` · avoided ${num(c.readsAvoided)}` : ''}
+        </Text>
+      )}
+      {hasReads && c.planSkipShare && (c.planSkipShare.n ?? 0) > 0 && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          opened but planned skip {fmtStat(c.planSkipShare, pct)}
+        </Text>
+      )}
+      {hasTokens && c.firstRequestTokens && c.cacheReadTokens && c.cacheWriteTokens && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          packs {fmtStat(c.firstRequestTokens, tokens)} · cache {fmtStat(c.cacheReadTokens, tokens)} read, {fmtStat(c.cacheWriteTokens, tokens)} written
+        </Text>
+      )}
     </Stack>
   )
 }
@@ -115,6 +165,7 @@ export function EvalComparisonTable({ comparison }: { comparison: ReviewEvalComp
               {columns.map((c) => (
                 <Table.Td key={c.evalId}>
                   <Measures s={c} />
+                  <ContextMeasures c={c} />
                 </Table.Td>
               ))}
             </Table.Tr>

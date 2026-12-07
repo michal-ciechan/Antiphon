@@ -326,6 +326,41 @@ export interface NodeExecutionDto {
    * appended warning block. Paging stops here so the warnings, shown separately, are not shown twice.
    */
   summaryLength?: number | null
+  /**
+   * GitHub #172: a context-plan execution's plan: its mode, the shared budget and what was used, and the plan ledger (every file
+   * with its decision, reason, tokens and the rule or model that chose it). Absent or null for other executions.
+   */
+  contextPlan?: ContextPlanDto | null
+}
+
+/** GitHub #172: what the shared reviewer pack holds of one file besides the diff. */
+export type ContextPlanDecision = 'Full' | 'Snippet' | 'Summary' | 'Skip'
+
+/** GitHub #172: one plan ledger row. `by` is the rule (`rule:changed-production`, ...) or `model` that chose the decision. */
+export interface ContextPlanEntryDto {
+  path: string
+  class: string
+  role: string
+  decision: ContextPlanDecision
+  reason: string
+  tokens: number
+  by: string
+  changed?: boolean
+  units?: { id: string; name: string; startLine: number; endLine: number; tokens: number }[] | null
+  checks?: string[] | null
+}
+
+/** GitHub #172: the context-plan node's output. */
+export interface ContextPlanDto {
+  mode: string
+  budgetTokens: number
+  sharedTokens: number
+  planLedger: ContextPlanEntryDto[]
+  chain?: string | null
+  modelNote?: string | null
+  modelAdjusted?: number
+  historyCandidates?: number
+  overBudget?: number
 }
 
 /** One page of a stored execution text: `nextOffset` (Unicode scalars) is null at the end. No total is sent. */
@@ -335,7 +370,15 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript' | 'transcript-native' | `transcript-range-${string}`
+/** GitHub #171: `call-{callId}` is a model call's record; `-request` and `-response` its exact request and raw response. */
+export type ExecutionArtifactPart =
+  | 'pack'
+  | 'input'
+  | 'output'
+  | 'transcript'
+  | 'transcript-native'
+  | `transcript-range-${string}`
+  | `call-${string}`
 
 export interface RetainedReviewTranscriptDto {
   part: ExecutionArtifactPart
@@ -436,6 +479,14 @@ export interface DecisionCallTrace {
   /** GitHub #169: the execution's artifact attempt that kept this call's request and response. */
   artifactAttempt?: number | null
   artifactParts?: string[] | null
+  /** GitHub #171: the id Antiphon gave the call (its record parts, and the `x-litellm-call-id` sent to the proxy). */
+  callId?: string | null
+  /** GitHub #171: the provider's or proxy's own id for the call. */
+  providerCallId?: string | null
+  /** GitHub #171: the cached shares of the input and the thinking share of the output. */
+  cacheReadTokens?: number | null
+  cacheWriteTokens?: number | null
+  thinkingTokens?: number | null
 }
 
 export interface DecisionAnswerTrace {
@@ -580,6 +631,23 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   foundByOthers?: number
   /** GitHub #118: what the run's cached model calls cost when first made (saved, not in costUsd) */
   cacheSavedUsd?: number
+  /**
+   * GitHub #174-#177: the layer bundles the run read, with (GitHub #177) one hash per kind and the config hash; null when no layer
+   * bundle is configured.
+   */
+  configBundles?: ReviewConfigBundleStampDto | null
+  /** GitHub #178: SHA-256 of the workflow graph the run started on */
+  workflowHash?: string | null
+  /** GitHub #178: SHA-256 of the effective policy stamped on the run */
+  policyHash?: string | null
+}
+
+/** GitHub #174-#177: the run's layer stamp, as far as the run page reads it. */
+export interface ReviewConfigBundleStampDto {
+  team?: string | null
+  configHash?: string | null
+  kinds?: Record<string, string> | null
+  drift?: string[] | null
 }
 
 export interface FindingEventDto {

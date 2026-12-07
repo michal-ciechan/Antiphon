@@ -341,10 +341,12 @@ public sealed class CheckpointTempRootSweepTests : CheckpointTestBase
         var sandbox = TempDir();
         var index = new CheckpointTempRootSweep(sandbox);
         var legacyEntries = new List<string>();
+        // A disposed root leaves neither its directory nor its index entry, only its legacy line. Naming the
+        // 700 roots without creating them reaches that same state (Candidate, delete, Unregister) without
+        // 700 marker and index publications; the orphan below creates the index directory as before.
         for (var i = 0; i < 700; i++)
         {
-            var disposed = Candidate(sandbox);
-            Directory.Delete(disposed, recursive: true);
+            var disposed = Path.Combine(sandbox, "c723-" + Guid.CreateVersion7().ToString("N"));
             index.Unregister(disposed);
             legacyEntries.Add(JsonSerializer.Serialize(disposed));
         }

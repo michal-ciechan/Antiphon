@@ -54,6 +54,9 @@
     <EmbeddedResource Include="Application\Review\Checks\Seed\**\*.md">
       <LogicalName>Antiphon.Server.Review.Checks.Seed/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <!-- GitHub #182: grill-with-ui, vendored byte-identical; Antiphon.Server.Core embeds it (GrillUpstream). -->
+    <None Remove="ThirdParty\**" />
+    <Content Remove="ThirdParty\**" />
     <!-- CARD-0306: per-launch remoteControlAtStartup:false overlay. Path, never inline JSON.
          Update, not Include: the SDK already globs this as Content. TargetPath flattens it
          next to the assembly so ApplyOff can resolve AppContext.BaseDirectory + filename. -->

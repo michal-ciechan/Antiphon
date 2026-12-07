@@ -61,7 +61,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly IOptions<ReviewSettings>? _review;
     private readonly IOptions<ReviewReviewerSettings>? _reviewers;
     private readonly Dictionary<string, SharedFolder> _folders = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, Warmup> _warmups = new(StringComparer.Ordinal);
+    private readonly ReviewPrefixWarmups _warmups;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
@@ -84,6 +84,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
+        _warmups = new ReviewPrefixWarmups(reviewers, time, logger);
     }
 
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
@@ -205,7 +206,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _ = stop.CancelAsync();
     }
 
-    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, Run run, Warmup? follow, CancellationToken stopping)
+    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, Run run, ReviewPrefixWarmups.Gate? follow,
+        CancellationToken stopping)
     {
         var options = _settings.Value;
         var model = run.Model;
@@ -217,7 +219,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         try
         {
             if (follow is not null)
-                await FollowWarmupAsync(request, follow, stopping);
+                await _warmups.FollowAsync(request, follow, stopping);
             await _slots.WaitAsync(stopping);
             acquired = true;
             lock (run)
@@ -358,34 +360,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// GitHub #162: the first prefix warm-up per run iteration, CLI profile and model leads; a later reviewer of the same key follows
     /// it. Both are null with <c>Review:Reviewers:PrefixWarmup</c> = <c>off</c>.
     /// </summary>
-    private (Warmup? Lead, Warmup? Follow) JoinWarmup(ReviewAgentRequest request, ReviewCliProfile profile, string model)
-    {
-        if (_reviewers?.Value is { WarmsPrefix: false })
-            return (null, null);
-        var mine = new Warmup(_time.GetUtcNow());
-        var current = _warmups.GetOrAdd($"{request.RunId:N}/{request.Iteration}/{profile.Name}/{model}", mine);
-        return ReferenceEquals(current, mine) ? (mine, null) : (null, current);
-    }
-
-    /// <summary>GitHub #162: waits for the first reviewer's first output event, its end, or the warm-up's longest wait.</summary>
-    private async Task FollowWarmupAsync(ReviewAgentRequest request, Warmup follow, CancellationToken stopping)
-    {
-        if (follow.Opened.IsCompleted)
-            return;
-        var limit = TimeSpan.FromSeconds(Math.Max(0, _reviewers?.Value.PrefixWarmupMaxWaitSeconds ?? new ReviewReviewerSettings().PrefixWarmupMaxWaitSeconds));
-        var waited = Stopwatch.GetTimestamp();
-        try
-        {
-            await follow.Opened.WaitAsync(limit, _time, stopping);
-            _logger.LogInformation("Review run {RunId} reviewer {Group}: starts after the first reviewer's first output ({Seconds:0.0}s; prefix warm-up)",
-                request.RunId, request.GroupKey, Stopwatch.GetElapsedTime(waited).TotalSeconds);
-        }
-        catch (TimeoutException)
-        {
-            _logger.LogInformation("Review run {RunId} reviewer {Group}: starts without the first reviewer's output after {Seconds}s " +
-                "(Review:Reviewers:PrefixWarmupMaxWaitSeconds)", request.RunId, request.GroupKey, limit.TotalSeconds);
-        }
-    }
+    private (ReviewPrefixWarmups.Gate? Lead, ReviewPrefixWarmups.Gate? Follow) JoinWarmup(ReviewAgentRequest request, ReviewCliProfile profile,
+        string model) =>
+        _warmups.Join($"{request.RunId:N}/{request.Iteration}/{profile.Name}/{model}");
 
     /// <summary>
     /// GitHub #162: joins the shared folder <paramref name="directory"/>, cutting it first when no reviewer holds it (the checkout, or
@@ -528,6 +505,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         ClaudeCliRawOutput? raw = null;
         ClaudeCliResult? answer = null;
         string? error = null;
+        string? init = null;
+        var startedAt = _time.GetUtcNow().UtcDateTime;
         var timedOut = false;
         var capped = false;
         try
@@ -543,6 +522,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 },
                 CaptureEventLineAsync = async line =>
                 {
+                    // GitHub #171: the CLI's system/init event is part of the request its call record keeps.
+                    if (init is null && Decisions.ReviewModelCallRecords.IsCliInit(line))
+                        init = line;
                     await call.CaptureEventLineAsync!(line);
                     if (transcript is not null) await transcript.CaptureAsync(line);
                 },
@@ -577,6 +559,22 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
             await ReviewModelCallArtifacts.RecordRetainedAsync(_artifacts, location, attempt, _excludePullRequestText,
                 "reviewer", profile.Provider, "OneShot", answer?.Model ?? call.Model, status);
+            // GitHub #171: the one-shot reviewer call's own record: the prompt with the CLI's init event, its result event, usage split.
+            var record = new ReviewModelCallCapture
+            {
+                CallId = Guid.NewGuid(), Input = call.Prompt, CliOutput = raw, CliInitEvent = init, CliVersion = answer?.CliVersion,
+            };
+            var usage = answer is null ? null : new DecisionUsage(answer.InputTokens, answer.OutputTokens)
+            {
+                CacheReadTokens = answer.Models?.Sum(m => m.CacheReadTokens) ?? 0,
+                CacheWriteTokens = answer.Models?.Sum(m => m.CacheWriteTokens) ?? 0,
+            };
+            await Decisions.ReviewModelCallRecords.WriteAsync(_artifacts, location, attempt, _excludePullRequestText, record,
+                new Decisions.ReviewModelCallRecordInput(record.CallId, attempt - 1, "reviewer", profile.Provider, "OneShot", call.Model,
+                    null, null, startedAt, Stopwatch.GetElapsedTime(start), status,
+                    answer is null || usage is null ? null : new CompletionResult(answer.Text, usage, answer.CostUsd, "cli-reported",
+                        new DecisionServedBy(profile.Provider, "OneShot", answer.Model)),
+                    error, null, null));
         }
     }
 
@@ -663,11 +661,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 _runs.TryRemove(key, out _);
         }
 
-        foreach (var (key, warmup) in _warmups)
-        {
-            if (warmup.Created < cutoff)
-                _warmups.TryRemove(key, out _);
-        }
+        _warmups.Forget(cutoff);
     }
 
     private static void TryDelete(string directory)
@@ -682,17 +676,6 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
-    /// <summary>GitHub #162: one prefix warm-up: opened by the first reviewer's first output event, or by its end.</summary>
-    private sealed class Warmup(DateTimeOffset created)
-    {
-        private readonly TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public DateTimeOffset Created { get; } = created;
-        public Task Opened => _opened.Task;
-
-        public void Open() => _opened.TrySetResult();
-    }
-
     /// <summary>GitHub #162: one shared working folder: its holders, and everyone holding or waiting for it.</summary>
     private sealed class SharedFolder
     {
@@ -704,7 +687,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private sealed class Run(string model)
     {
         public string Model { get; } = model;
-        public Warmup? Lead { get; set; }
+        public ReviewPrefixWarmups.Gate? Lead { get; set; }
         public DateTime? StartedAt { get; set; }
         public ReviewCliLiveUsage LiveUsage { get; } = new();
         public Task? Work { get; set; }

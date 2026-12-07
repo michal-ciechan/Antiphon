@@ -9,7 +9,7 @@
 workflow: pr-review
 version: 1
 sections:
-  intake:  { title: Intake, nodes: [intake, delta, fix-verify, conventions, simple-change, categorise, select, group, packs] }
+  intake:  { title: Intake, nodes: [intake, delta, fix-verify, conventions, simple-change, categorise, select, context-plan, group, packs] }
   review:  { title: Review, nodes: [review, reviewer, collate, verify, compose-summary, publish], collapsed: true }
   decide:  { title: Decide, nodes: [route, await-fixes, record-drift, needs-human-approval, bot-approve, human-approve, human-review] }
   branch:  { title: Branch maintenance, nodes: [merge-gate, base-moved, base-drift, update-branch, merge, await-merge], collapsed: true }
@@ -21,6 +21,7 @@ nodes:
   simple-change: { kind: code, run: SimpleChange, outputs: [simple, normal], description: "Applies the repo's simple-change rules (Review:Policy SimpleChange) to the diff with no model call. A change they fully explain skips categorise, select and review." }
   categorise:    { kind: decision, run: Categorise, chain: decisions-default, onFailure: continue, description: "Asks Jev for the change kind, risk areas and blast radius in one batched call." }
   select:        { kind: decision, run: SelectChecks, chain: decisions-default, onFailure: continue, description: "Prefilters the check catalogue by triggers, then asks which candidate checks apply." }
+  context-plan:  { kind: decision, run: ContextPlan, chain: decisions-default, onFailure: continue, description: "Decides per file what the reviewer packs hold besides the diff (full, snippet, summary or skip) from file classes, references to the changed code, the checks' declared files and files reviewers opened before, with a reason per file. Off by default (Review:ContextPlan:Mode)." }
   group:         { kind: code, run: GroupChecks, description: "Bin-packs the selected checks into reviewer groups by category and token budget." }
   packs:         { kind: code, run: BuildPacks, description: "Writes one context pack per reviewer group: a shared prefix plus the group's checks." }
   review:        { kind: fan-out, over: groups, node: reviewer, policy: all, description: "Runs one reviewer per group and waits for all of them." }
@@ -68,7 +69,7 @@ nodes:
   await-merge:   { kind: wait, on: [merge, close, push, base-moved], description: "Holds the approved PR until it's merged or closed. Keeps the approval while only the base branch moves." }
 edges:
   - intake -> delta -> fix-verify -> conventions -> simple-change
-  - simple-change[normal] -> categorise -> select -> group -> packs -> review -> collate -> verify -> compose-summary -> publish -> route
+  - simple-change[normal] -> categorise -> select -> context-plan -> group -> packs -> review -> collate -> verify -> compose-summary -> publish -> route
   - route[bot-round-limit] -> human-review
   - route[findings] -> await-fixes
   - route[clean] -> needs-human-approval

@@ -402,3 +402,31 @@ describe('NodeSidePanel model-call cache reason (GitHub #136)', () => {
     expect(screen.queryByRole('link', { name: /^Model-call cache details/ })).toBeNull()
   })
 })
+
+describe('NodeSidePanel context plan (GitHub #172)', () => {
+  const planDef: WorkflowNodeDto = { id: 'context-plan', kind: 'Decision', run: 'ContextPlan', description: 'Plans the pack context.', params: {} }
+
+  it('lists every file of the plan ledger with its decision, reason, tokens and the rule that chose it', () => {
+    renderFor(
+      planDef,
+      execution({
+        id: 'plan', nodeId: 'context-plan', outcome: null, summary: 'Context plan (rules): 1 full, 0 snippet, 1 summary, 0 skip',
+        contextPlan: {
+          mode: 'rules', budgetTokens: 40_000, sharedTokens: 1_200,
+          planLedger: [
+            { path: 'src/Billing/Tax.cs', class: 'Production', role: 'changed', decision: 'Full', reason: 'production file, changed in this scope', tokens: 1_200, by: 'rule:changed-production' },
+            { path: 'Approvals/A.verified.txt', class: 'Snapshot', role: 'changed', decision: 'Summary', reason: 'snapshot/fixture file, changed (+1 -0); summarised', tokens: 24, by: 'rule:summarised-class' },
+          ],
+        },
+      }),
+    )
+
+    const group = screen.getByRole('group', { name: 'Context plan' })
+    expect(within(group).getByText('rules: 1 full · 0 snippet · 1 summary · 0 skip · shared 1.2k of 40.0k tokens')).toBeTruthy()
+    const rows = within(screen.getByRole('table', { name: 'Plan ledger' })).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.getAttribute('data-decision'))).toEqual(['Full', 'Summary'])
+    expect(rows[0].textContent).toContain('src/Billing/Tax.cs (production, changed): production file, changed in this scope')
+    expect(rows[0].textContent).toContain('rule:changed-production')
+    expect(rows[1].textContent).toContain('rule:summarised-class')
+  })
+})

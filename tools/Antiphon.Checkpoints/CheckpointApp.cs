@@ -603,7 +603,8 @@ public static class CheckpointApp
         { return await RetainPublicationFailure(ex).ConfigureAwait(false); }
         if (buildObservation is not null)
             runtime.BuildObservationPublication.Queue(token => buildObservation.PublishAsync(
-                runtime.BuildObservationJournal, Console.Error.WriteLine, cleanupStartedAt, cleanupEndedAt, model.CleanedOutputs, token));
+                runtime.BuildObservationJournal, Console.Error.WriteLine, cleanupStartedAt, cleanupEndedAt, model.CleanedOutputs, token),
+                runtime.TimeProvider);
         return model.ExitCode;
         }
         finally

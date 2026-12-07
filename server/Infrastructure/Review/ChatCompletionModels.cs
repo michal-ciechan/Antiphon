@@ -49,6 +49,8 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             body["max_tokens"] = provider.MaxOutputTokens;
         if (requestLogprobs)
             body["logprobs"] = true;
+        // GitHub #171: the call's ids in the body's metadata, which a LiteLLM proxy logs (and does not forward).
+        CompletionHttp.AddProxyMetadata(body, provider.ProxyMetadata ?? !CompletionHttp.IsOpenAi(credential.BaseUrl));
 
         using var message = new HttpRequestMessage(HttpMethod.Post, ChatEndpoint(credential.BaseUrl))
         {
@@ -60,6 +62,7 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
         using (response)
         {
+            CompletionHttp.ReadResponseId(root);
             var choice = root["choices"] is JsonArray { Count: > 0 } choices ? choices[0] as JsonObject : null;
             if (choice is null)
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response has no choices.");
@@ -69,11 +72,8 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
             if (string.IsNullOrWhiteSpace(text))
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer is empty.");
 
-            var usage = new DecisionUsage(CompletionHttp.Long(root["usage"], "prompt_tokens"), CompletionHttp.Long(root["usage"], "completion_tokens"));
-            var cost = response.Headers.TryGetValues(CostHeader, out var values)
-                && decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var header)
-                    ? header
-                    : CompletionHttp.PriceTable(usage, provider);
+            var usage = CompletionHttp.OpenAiUsage(root["usage"]);
+            var cost = CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
             return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
             {
@@ -128,7 +128,7 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
 /// <c>POST {baseUrl}/v1/messages</c> with <c>x-api-key</c> (or a bearer token for a gateway) and
 /// <c>anthropic-version</c>. The default model is Claude Haiku 5.5. The answer is the text blocks;
 /// a refusal or an answer cut off at <c>max_tokens</c> is a schema failure, so the chain moves on. The
-/// cost is the provider's price table. The key is never logged.
+/// cost is a proxy's <c>x-litellm-response-cost</c> header, else the provider's price table (GitHub #173). The key is never logged.
 /// </summary>
 public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<ReviewCompletionSettings> settings) : ICompletionModel
 {
@@ -162,6 +162,8 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
         };
         if (!string.IsNullOrWhiteSpace(provider.Effort))
             body["output_config"] = new JsonObject { ["effort"] = provider.Effort.Trim().ToLowerInvariant() };
+        // GitHub #171: the Messages API's metadata takes a user id only, so the call's ids go in it only when a gateway asks.
+        CompletionHttp.AddProxyMetadata(body, provider.ProxyMetadata ?? false);
 
         using var message = new HttpRequestMessage(HttpMethod.Post, MessagesEndpoint(credential.BaseUrl))
         {
@@ -180,6 +182,7 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
         var (root, response) = await CompletionHttp.SendAsync(http, message, ct);
         using (response)
         {
+            CompletionHttp.ReadResponseId(root);
             var stop = root["stop_reason"] is JsonValue s && s.TryGetValue<string>(out var reason) ? reason : null;
             if (stop == "refusal")
             {
@@ -197,12 +200,11 @@ public sealed class AnthropicMessagesCompletionModel(HttpClient http, IOptions<R
             if (string.IsNullOrWhiteSpace(text))
                 throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer has no text.");
 
-            var u = root["usage"];
-            var usage = new DecisionUsage(
-                CompletionHttp.Long(u, "input_tokens") + CompletionHttp.Long(u, "cache_creation_input_tokens") + CompletionHttp.Long(u, "cache_read_input_tokens"),
-                CompletionHttp.Long(u, "output_tokens"));
+            // GitHub #171: the input is all of it (uncached, cache writes and cache reads), with the cached shares kept apart.
+            // GitHub #173: with the thinking share of the output, and the proxy's cost header ahead of the (split) price table.
+            var usage = CompletionHttp.AnthropicUsage(root["usage"]);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
-            return new CompletionResult(text, usage, CompletionHttp.PriceTable(usage, provider), "actual",
+            return new CompletionResult(text, usage, CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider), "actual",
                 new DecisionServedBy(options.ProviderId, "Http", resolved));
         }
     }
@@ -250,11 +252,13 @@ internal static class CompletionHttp
             capture.Credential = message.Headers.Authorization?.Parameter
                 ?? (message.Headers.TryGetValues("x-api-key", out var keys) ? keys.FirstOrDefault() : null);
         }
+        AddCallIdHeader(message);
 
         HttpResponseMessage response;
         try
         {
             response = await http.SendAsync(message, ct);
+            ReadCallIdHeader(response);
         }
         catch (HttpRequestException ex)
         {
@@ -346,6 +350,96 @@ internal static class CompletionHttp
     public static long Long(JsonNode? node, string name) =>
         node?[name] is JsonValue value && value.TryGetValue<long>(out var n) ? n : 0;
 
+    /// <summary>
+    /// GitHub #171: an OpenAI-style <c>usage</c> (prompt and completion tokens, also as LiteLLM and System One report it) with
+    /// its cached share (<c>prompt_tokens_details.cached_tokens</c>, or the Anthropic-style cache fields a proxy passes on)
+    /// and its reasoning share (<c>completion_tokens_details.reasoning_tokens</c>).
+    /// </summary>
+    public static DecisionUsage OpenAiUsage(JsonNode? usage)
+    {
+        long First(params string[] names)
+        {
+            foreach (var name in names)
+                if (Long(usage, name) is > 0 and var n)
+                    return n;
+            return 0;
+        }
+
+        var cached = Long(usage?["prompt_tokens_details"], "cached_tokens");
+        return new DecisionUsage(First("prompt_tokens", "input_tokens"), First("completion_tokens", "output_tokens"))
+        {
+            CacheReadTokens = cached > 0 ? cached : Long(usage, "cache_read_input_tokens"),
+            CacheWriteTokens = Long(usage, "cache_creation_input_tokens"),
+            ThinkingTokens = Long(usage?["completion_tokens_details"], "reasoning_tokens"),
+        };
+    }
+
+    /// <summary>True for OpenAI's own API host, which refuses <c>metadata</c> unless completions are stored.</summary>
+    public static bool IsOpenAi(string? baseUrl) =>
+        Uri.TryCreate(baseUrl?.Trim(), UriKind.Absolute, out var uri) && uri.Host.Equals("api.openai.com", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #171: the call's ids as the body's <c>metadata</c>, when <paramref name="send"/> and a call is being recorded.</summary>
+    public static void AddProxyMetadata(JsonObject body, bool send)
+    {
+        if (!send || ReviewModelCallCapture.Current is not { CallId: var id } capture || id == Guid.Empty)
+            return;
+        var metadata = new JsonObject();
+        foreach (var (key, value) in capture.ProxyMetadata())
+            metadata[key] = value;
+        body["metadata"] = metadata;
+    }
+
+    /// <summary>GitHub #171: Antiphon's call id as <c>x-litellm-call-id</c>, so the proxy's logs name the same call.</summary>
+    public static void AddCallIdHeader(HttpRequestMessage message)
+    {
+        if (ReviewModelCallCapture.Current is { CallId: var id } && id != Guid.Empty)
+        {
+            message.Headers.Remove(ReviewModelCallCapture.CallIdHeader);
+            message.Headers.TryAddWithoutValidation(ReviewModelCallCapture.CallIdHeader, id.ToString("D"));
+        }
+    }
+
+    /// <summary>GitHub #171: the proxy's call id from the response's <c>x-litellm-call-id</c> header, when it sends one.</summary>
+    public static void ReadCallIdHeader(HttpResponseMessage response)
+    {
+        if (ReviewModelCallCapture.Current is { } capture
+            && response.Headers.TryGetValues(ReviewModelCallCapture.CallIdHeader, out var values)
+            && values.FirstOrDefault() is { Length: > 0 and <= 200 } id)
+            capture.ProviderCallId = id;
+    }
+
+    /// <summary>GitHub #171: the response body's <c>id</c> as the provider's call id, when no proxy header named one.</summary>
+    public static void ReadResponseId(JsonObject root)
+    {
+        if (ReviewModelCallCapture.Current is { ProviderCallId: null } capture
+            && root["id"] is JsonValue value && value.TryGetValue<string>(out var id) && id is { Length: > 0 and <= 200 })
+            capture.ProviderCallId = id;
+    }
+
+    /// <summary>GitHub #173: the price table over the usage split (cache reads and writes at their own rates when set, else the input rate).</summary>
     public static decimal PriceTable(DecisionUsage usage, ReviewCompletionProvider provider) =>
-        (usage.InputTokens * provider.InputPricePerMillionUsd + usage.OutputTokens * provider.OutputPricePerMillionUsd) / 1_000_000m;
+        ReviewTokenPricing.Price(usage, provider.InputPricePerMillionUsd, provider.OutputPricePerMillionUsd,
+            provider.CacheReadPricePerMillionUsd, provider.CacheWritePricePerMillionUsd);
+
+    /// <summary>GitHub #173: the proxy's <c>x-litellm-response-cost</c> header, when the response carries a number there.</summary>
+    public static decimal? ProxyCost(HttpResponseMessage response) =>
+        response.Headers.TryGetValues(OpenAiChatCompletionModel.CostHeader, out var values)
+        && decimal.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var cost)
+            ? cost
+            : null;
+
+    /// <summary>
+    /// GitHub #171 / #173: an Anthropic Messages <c>usage</c>: the input is all of it (uncached, cache writes and cache reads) with
+    /// the cached shares apart, and the output's thinking share (<c>output_tokens_details.thinking_tokens</c>) when reported.
+    /// </summary>
+    public static DecisionUsage AnthropicUsage(JsonNode? usage)
+    {
+        long fresh = Long(usage, "input_tokens"), write = Long(usage, "cache_creation_input_tokens"), read = Long(usage, "cache_read_input_tokens");
+        return new DecisionUsage(fresh + write + read, Long(usage, "output_tokens"))
+        {
+            CacheReadTokens = read,
+            CacheWriteTokens = write,
+            ThinkingTokens = Long(usage?["output_tokens_details"], "thinking_tokens"),
+        };
+    }
 }

@@ -115,6 +115,36 @@ describe('a model call span links its retained request and response (GitHub #169
     expect(page).toHaveBeenLastCalledWith('run-1', 'exec-1', 'input', 3, 0)
   })
 
+  // GitHub #171: a call span with its own record opens the exact request and the raw response by its call parts.
+  it('opens the full request and response of a call with its own record', async () => {
+    const callId = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const hex = callId.replace(/-/g, '')
+    const attributes = {
+      'antiphon.artifact.execution_id': 'exec-1',
+      'antiphon.artifact.attempt': 4,
+      'antiphon.artifact.parts': ['input', 'output', `call-${hex}-request`, `call-${hex}-response`, `call-${hex}`],
+      'antiphon.call.id': callId,
+    }
+    const link = callArtifactLink(attributes)
+    expect(link).toEqual({
+      executionId: 'exec-1',
+      attempt: 4,
+      parts: ['input', 'output'],
+      call: { id: callId, request: `call-${hex}-request`, response: `call-${hex}-response` },
+    })
+    expect(callArtifactLink({ ...attributes, 'antiphon.artifact.parts': ['input', 'output'] })).toEqual({ executionId: 'exec-1', attempt: 4, parts: ['input', 'output'] })
+
+    renderWithProviders(<CallArtifacts runId="run-1" link={link!} />)
+    expect(screen.getByTestId('call-id')).toHaveTextContent(callId)
+    expect(screen.queryByRole('button', { name: 'Request' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Open full request' }))
+    expect(await screen.findByRole('region', { name: 'Open full request, attempt 4' })).toBeInTheDocument()
+    await vi.waitFor(() => expect(page).toHaveBeenLastCalledWith('run-1', 'exec-1', `call-${hex}-request`, 4, 0))
+    await userEvent.click(screen.getByRole('button', { name: 'Open full response' }))
+    expect(await screen.findByRole('region', { name: 'Open full response, attempt 4' })).toBeInTheDocument()
+    await vi.waitFor(() => expect(page).toHaveBeenLastCalledWith('run-1', 'exec-1', `call-${hex}-response`, 4, 0))
+  })
+
   it('shows a fallback span with its reason and no artifact link', async () => {
     renderWithProviders(withSpanExtras())
 

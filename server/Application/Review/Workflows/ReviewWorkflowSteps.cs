@@ -73,6 +73,9 @@ internal static class ReviewWorkflowSteps
         ["SimpleChange"] = new(new(ReviewNodeKind.Code, ["simple", "normal"]), ReviewIntakeSteps.SimpleChangeAsync),
         ["Categorise"] = new(new(ReviewNodeKind.Decision, ReviewCategorisation.ChangeKinds, DecisionWithEmptyDefault), ReviewIntakeSteps.CategoriseAsync),
         [SelectChecks] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault), ReviewSelectionSteps.SelectChecksAsync),
+        // GitHub #172: what each reviewer pack holds besides the diff (off by default; Review:ContextPlan:Mode).
+        [ReviewContextPlanSteps.Step] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault, RequiredSteps: [SelectChecks]),
+            ReviewContextPlanSteps.PlanAsync),
         [GroupChecks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [SelectChecks]), ReviewSelectionSteps.GroupChecksAsync),
         [BuildPacks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [GroupChecks]), ReviewSelectionSteps.BuildPacksAsync),
         [CollateFindings] = new(new(ReviewNodeKind.Join, []), ReviewReviewSteps.CollateAsync),

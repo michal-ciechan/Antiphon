@@ -20,6 +20,9 @@ public partial class AppDbContext
     public DbSet<ReviewWorkflowRevision> ReviewWorkflowRevisions => Set<ReviewWorkflowRevision>();
     public DbSet<ReviewContextPack> ReviewContextPacks => Set<ReviewContextPack>();
     public DbSet<ReviewPackLedgerEntry> ReviewPackLedgerEntries => Set<ReviewPackLedgerEntry>();
+
+    /// <summary>GitHub #172: files reviewers opened or searched, per run iteration and group, from their transcripts.</summary>
+    public DbSet<ReviewContextRead> ReviewContextReads => Set<ReviewContextRead>();
     public DbSet<ReviewSourcePinEvent> ReviewSourcePinEvents => Set<ReviewSourcePinEvent>();
     public DbSet<ReviewModelCacheEntry> ReviewModelCacheEntries => Set<ReviewModelCacheEntry>();
 
@@ -46,6 +49,9 @@ public partial class AppDbContext
 
     public DbSet<ReviewEvalImport> ReviewEvalImports => Set<ReviewEvalImport>();
 
+    /// <summary>GitHub #181: prompt change requests, their proposals and pull requests.</summary>
+    public DbSet<ReviewPromptChangeRequest> ReviewPromptChangeRequests => Set<ReviewPromptChangeRequest>();
+
     private static void ConfigureReviewEngineModel(ModelBuilder model)
     {
         ConfigureReviewTriggerModel(model);
@@ -58,6 +64,37 @@ public partial class AppDbContext
             e.Property(v => v.DefinitionJson).HasColumnType("jsonb");
             e.Property(v => v.UpdatedBy).HasMaxLength(200);
             e.HasIndex(v => v.Name).IsUnique();
+        });
+        model.Entity<ReviewPromptChangeRequest>(e =>
+        {
+            e.ToTable("ReviewPromptChangeRequests");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Host).HasConversion<string>().HasMaxLength(16);
+            e.Property(r => r.Repo).HasMaxLength(200);
+            e.Property(r => r.Target).HasMaxLength(200);
+            e.Property(r => r.Anchor).HasMaxLength(64);
+            e.Property(r => r.PromptKey).HasMaxLength(200);
+            e.Property(r => r.Request).HasMaxLength(4000);
+            e.Property(r => r.RequestedBy).HasMaxLength(200);
+            e.Property(r => r.Status).HasMaxLength(16);
+            e.Property(r => r.LayerKind).HasMaxLength(16);
+            e.Property(r => r.Layer).HasMaxLength(300);
+            e.Property(r => r.LayerRepo).HasMaxLength(200);
+            e.Property(r => r.FilePath).HasMaxLength(500);
+            e.Property(r => r.Why).HasMaxLength(4000);
+            e.Property(r => r.Summary).HasMaxLength(1000);
+            e.Property(r => r.Guard).HasMaxLength(500);
+            e.Property(r => r.Problem).HasMaxLength(2000);
+            e.Property(r => r.PreviewJson).HasColumnType("jsonb");
+            e.Property(r => r.Model).HasMaxLength(200);
+            e.Property(r => r.CostUsd).HasPrecision(18, 6);
+            e.Property(r => r.PullRequestUrl).HasMaxLength(500);
+            e.Property(r => r.Branch).HasMaxLength(200);
+            e.Property(r => r.EvalVariant).HasMaxLength(64);
+            e.Property(r => r.EvalId).HasMaxLength(32);
+            e.Property(r => r.ConfirmedBy).HasMaxLength(200);
+            e.HasIndex(r => new { r.Repo, r.CreatedAt });
+            e.HasIndex(r => r.RunId);
         });
         model.Entity<ReviewEvalImport>(e =>
         {
@@ -154,7 +191,8 @@ public partial class AppDbContext
         {
             e.ToTable("ReviewArtifactBlobs");
             e.HasKey(row => new { row.RunId, row.ExecutionId, row.Iteration, row.Attempt, row.Part });
-            e.Property(row => row.Part).HasMaxLength(16);
+            // GitHub #171: 64 fits a model call's record parts (call-{32 hex}-response) and transcript ranges.
+            e.Property(row => row.Part).HasMaxLength(64);
             e.Property(row => row.Body).HasColumnType("bytea");
             e.HasIndex(row => row.LastWrittenAt);
         });
@@ -238,6 +276,8 @@ public partial class AppDbContext
             e.Property(r => r.EvalCase).HasMaxLength(64);
             e.Property(r => r.EvalVariant).HasMaxLength(64);
             e.Property(r => r.RunOverrides).HasColumnType("jsonb");
+            // GitHub #174: the layer bundles the run read.
+            e.Property(r => r.ConfigBundles).HasColumnType("jsonb");
             e.HasIndex(r => r.EvalId);
             e.HasIndex(r => new { r.EvalSuite, r.EvalVariant });
             e.HasOne(r => r.Subject).WithMany().HasForeignKey(r => r.SubjectId).OnDelete(DeleteBehavior.Restrict);
@@ -322,6 +362,19 @@ public partial class AppDbContext
             e.Property(l => l.Reason).HasMaxLength(1000);
             e.HasOne<ReviewRun>().WithMany().HasForeignKey(l => l.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(l => new { l.RunId, l.Iteration });
+        });
+
+        model.Entity<ReviewContextRead>(e =>
+        {
+            e.ToTable("ReviewContextReads");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Repo).HasMaxLength(256);
+            e.Property(r => r.GroupKey).HasMaxLength(200);
+            e.Property(r => r.Path).HasMaxLength(1000);
+            e.Property(r => r.PlanDecision).HasMaxLength(16);
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.RunId, r.Iteration });
+            e.HasIndex(r => new { r.Repo, r.CreatedAt });
         });
 
         model.Entity<ReviewFinding>(e =>

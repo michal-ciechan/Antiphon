@@ -27,6 +27,10 @@ public interface IReviewAgentRunner
 /// that chain, with no checkout); <see cref="ModelProfile"/> a CLI profile they chose, which the <c>cli</c> transport puts after the
 /// run's own profile and the <c>delegation</c> transport maps to an agent kind. <see cref="Tier"/> may also be a named tier such as <c>cheap</c>.
 /// GitHub #153: <see cref="ChainFallbackTier"/> is the tier whose reviewer agent answers when <see cref="Chain"/> gives no usable answer.
+/// GitHub #173: <see cref="Transport"/> is the run's own reviewer transport (<c>cli</c>, <c>api</c>, <c>delegation</c>; an eval variant's
+/// A/B choice), ahead of the group, repo, tier and instance transports; null: no run-level choice.
+/// GitHub #176: <see cref="BriefPatches"/> are the layers' anchored patches of the reviewer brief that applied cleanly at the packs
+/// step, in layer order; null or empty: the built-in brief, byte for byte.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -51,9 +55,33 @@ public sealed record ReviewAgentRequest(
     IReadOnlyList<ReviewPromptSpan>? PackSpans = null,
     string? Chain = null,
     string? ModelProfile = null,
-    string? ChainFallbackTier = null);
+    string? ChainFallbackTier = null,
+    string? Transport = null,
+    IReadOnlyList<ReviewPromptPatch>? BriefPatches = null);
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
+
+/// <summary>
+/// GitHub #176: one operation of an anchored prompt patch: <see cref="Op"/> is <c>append</c>, <c>prepend</c>, <c>replace</c> or
+/// <c>remove</c> of the section named <see cref="Anchor"/>, with <see cref="Body"/> the text it adds (empty for <c>remove</c>).
+/// </summary>
+public sealed record ReviewPromptPatchOp(string Op, string Anchor, string Body);
+
+/// <summary>
+/// GitHub #176: one patch file (<c>prompts/*.patch.md</c>) of a layer bundle: the layer it comes from (its label and position in the
+/// run's layer order), the file, the prompt it patches (<c>reviewer-brief</c>, <c>reviewer</c>, <c>check:&lt;id&gt;</c> or
+/// <c>template:&lt;name&gt;</c>), and its operations; or, for a prompt without anchors, a whole-file <see cref="Extends"/> whose
+/// <see cref="ExtendsBody"/> is added at the end. A <see cref="ReviewAgentRequest.BriefPatches"/> entry is a patch of the brief.
+/// </summary>
+public sealed record ReviewPromptPatch(string Layer, int LayerIndex, string File, string Target, IReadOnlyList<ReviewPromptPatchOp> Ops)
+{
+    public bool Extends { get; init; }
+
+    public string? ExtendsBody { get; init; }
+
+    /// <summary>Why the file cannot apply (no front matter, an unknown prompt, a bad operation); null for a patch that can.</summary>
+    public string? Problem { get; init; }
+}
 
 public enum ReviewAgentStatus
 {
@@ -139,6 +167,14 @@ public sealed record ReviewAgentUsage(
 
     /// <inheritdoc cref="CacheReadTokens"/>
     public long? UncachedInputTokens { get; init; }
+
+    /// <summary>GitHub #173: the share of <see cref="OutputTokens"/> spent thinking, when the provider reports it; null otherwise.</summary>
+    public long? ThinkingTokens { get; init; }
+
+    /// <summary>GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it; null for other transports.</summary>
+    public int? Turns { get; init; }
+
+    public int? ToolCalls { get; init; }
 }
 
 /// <summary>

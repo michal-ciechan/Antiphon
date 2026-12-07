@@ -1,0 +1,132 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Antiphon.Server.Application.Review.Execution;
+
+/// <summary>
+/// GitHub #172: after the reviewers of an iteration finish (collate), the files each group opened or searched, read from its
+/// retained transcripts, are stored per run iteration and group (<see cref="ReviewContextRead"/>) with whether its pack held them
+/// and the context plan's decision. The files a pack did not hold are the context plan's candidates on later runs of the repo,
+/// and the eval reads its reads columns from these rows. Without retained transcripts nothing is recorded. Best effort: a failure
+/// is logged and never fails collate.
+/// </summary>
+public static class ReviewContextReadRecorder
+{
+    public static async Task<int> RecordAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
+    {
+        try
+        {
+            return await RecordCoreAsync(walk, childNodeId, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            walk.Services.GetService<ILogger<ReviewWalkLog>>()?.LogWarning(
+                "Review run {RunId}: reviewer reads not recorded ({ErrorType})", walk.Run.Id, ex.GetType().Name);
+            return 0;
+        }
+    }
+
+    private static async Task<int> RecordCoreAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
+    {
+        if (walk.Db is null || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts)
+            return 0;
+        var iteration = walk.Iteration.Iteration;
+        var children = walk.Run.Nodes
+            .Where(n => n.NodeId == childNodeId && n.Iteration == iteration && n.ItemKey != null
+                && n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
+            .GroupBy(n => n.ItemKey!).Select(g => g.MaxBy(n => n.Sequence)!).ToList();
+        if (children.Count == 0)
+            return 0;
+
+        var transcripts = new List<(string Group, string Text)>();
+        foreach (var child in children)
+        {
+            var location = ReviewArtifactLocation.For(walk.Run, child);
+            var parts = await artifacts.ListAsync(location, ct);
+            foreach (var part in Choose(parts))
+            {
+                if (await artifacts.ReadAsync(location, part.Attempt, part.Part, ct) is { Length: > 0 } text)
+                    transcripts.Add((child.ItemKey!, text));
+            }
+        }
+
+        if (transcripts.Count == 0)
+            return 0;
+
+        var plan = ReviewContextPlanSteps.PlanOf(walk);
+        var inDiff = (await walk.Db.ReviewPackLedgerEntries.AsNoTracking()
+                .Where(l => l.RunId == walk.Run.Id && l.Iteration == iteration && l.Included && l.Source == "diff")
+                .Select(l => l.Path).ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            known.UnionWith(await walk.TemplateHeadPathsAsync(ct) ?? []);
+        }
+        catch (CodeHostException)
+        {
+        }
+
+        var scope = await walk.ScopeAsync(ct);
+        known.UnionWith(scope.Files.Select(f => f.Path));
+        known.UnionWith(inDiff);
+        if (plan is not null)
+            known.UnionWith(plan.PlanLedger.Select(e => e.Path));
+
+        var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, walk.Now(), transcripts, known, inDiff, plan);
+        if (rows.Count > 0)
+            await new Infrastructure.Data.ReviewContextReadStore(walk.Db).ReplaceAsync(walk.Run.Id, iteration, rows, ct);
+        return rows.Count;
+    }
+
+    /// <summary>
+    /// One row per group and file its transcripts read or searched: the counts, whether the pack held it (its whole diff, or the
+    /// plan's full file or snippet) and the plan's decision for it.
+    /// </summary>
+    internal static List<ReviewContextRead> Rows(Guid runId, int iteration, string repo, DateTime now,
+        IEnumerable<(string Group, string Text)> transcripts, IReadOnlySet<string> known, IReadOnlySet<string> inDiff, ReviewContextPlanOutput? plan)
+    {
+        var planned = (plan?.PlanLedger ?? []).GroupBy(e => e.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var rows = new List<ReviewContextRead>();
+        foreach (var group in transcripts.GroupBy(t => t.Group, StringComparer.Ordinal))
+        {
+            var reads = group.SelectMany(t => ReviewTranscriptReads.Parse(t.Text, known)).ToList();
+            foreach (var file in reads.GroupBy(r => r.Path, StringComparer.Ordinal))
+            {
+                var entry = planned.GetValueOrDefault(file.Key);
+                var held = entry is { Decision: ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet };
+                rows.Add(new ReviewContextRead
+                {
+                    Id = Guid.NewGuid(),
+                    RunId = runId,
+                    Iteration = iteration,
+                    Repo = Cut(repo, 256),
+                    GroupKey = Cut(group.Key, 200),
+                    Path = Cut(file.Key, 1000),
+                    Reads = file.Count(r => r.Tool == ReviewTranscriptRead.Read),
+                    Greps = file.Count(r => r.Tool == ReviewTranscriptRead.Grep),
+                    InPack = inDiff.Contains(file.Key) || held,
+                    PlanDecision = entry?.DecisionName,
+                    CreatedAt = now,
+                });
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>Per attempt, the one-shot stream in preference to the CLI's native file (the same run), plus every delegated range.</summary>
+    internal static IEnumerable<ReviewArtifactPart> Choose(IReadOnlyList<ReviewArtifactPart> parts) =>
+        parts.Where(p => ReviewArtifactParts.IsTranscript(p.Part)).GroupBy(p => p.Attempt).SelectMany(g =>
+        {
+            var stream = g.Where(p => p.Part == ReviewArtifactParts.Transcript)
+                .Concat(g.Where(p => p.Part == ReviewArtifactParts.NativeTranscript)).Take(1);
+            return g.Where(p => p.Part is not (ReviewArtifactParts.Transcript or ReviewArtifactParts.NativeTranscript)).Concat(stream);
+        });
+
+    private static string Cut(string value, int max) => value.Length <= max ? value : value[..max];
+}

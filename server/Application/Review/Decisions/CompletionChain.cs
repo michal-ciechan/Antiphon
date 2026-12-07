@@ -95,7 +95,7 @@ public sealed class CompletionChain(
             var startedAt = _time.GetUtcNow().UtcDateTime;
             CompletionResult result;
             string? rejected = null;
-            var link = new ReviewModelCallLink();
+            var link = new ReviewModelCallLink { Chain = chain, Entry = index };
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -127,9 +127,7 @@ public sealed class CompletionChain(
                     Stopwatch.GetElapsedTime(started))
                 {
                     StartedAt = startedAt,
-                    ArtifactAttempt = link.Attempt,
-                    ArtifactParts = DecisionChain.Parts(link),
-                });
+                }.Linked(link));
                 throw new CompletionChainCanceledException(calls, ex, ct);
             }
             catch (CompletionProviderException ex)
@@ -142,9 +140,7 @@ public sealed class CompletionChain(
                     StartedAt = startedAt,
                     HttpStatus = ex.StatusCode,
                     ErrorReason = reason,
-                    ArtifactAttempt = link.Attempt,
-                    ArtifactParts = DecisionChain.Parts(link),
-                });
+                }.Linked(link));
                 if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
                     var status = DecisionChain.StatusText(ex.StatusCode, reason);
@@ -171,9 +167,7 @@ public sealed class CompletionChain(
                 StartedAt = startedAt,
                 Reason = rejected,
                 PublicDiagnostic = rejected,
-                ArtifactAttempt = link.Attempt,
-                ArtifactParts = DecisionChain.Parts(link),
-            });
+            }.Linked(link, result.Usage));
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);
         }

@@ -92,9 +92,30 @@ describe('workflowNodeSelection model-call cache', () => {
       '/api/review-runs/run-1/executions/exec-1/output',
       '/api/review-runs/run-1/executions/exec-1/transcripts',
       '/api/review-runs/run-1/executions/exec-1/artifacts',
+      // GitHub #171: the execution's model-call records.
+      '/api/review-runs/run-1/executions/exec-1/calls',
       '/api/review-runs/run-1/executions/exec-1/trace?content=true',
     ])
     expect((selection.apiRoutes ?? []).every((r) => r.method === 'GET' && r.scope === 'reviews.read')).toBe(true)
+  })
+
+  // GitHub #172: a context-plan node's ledger is in the page context, one item per file with its reason.
+  it('lists the context plan ledger of a context-plan execution', () => {
+    const selection = workflowNodeSelection('run-1', 'context-plan', null, [
+      exec({
+        nodeId: 'context-plan',
+        contextPlan: {
+          mode: 'rules', budgetTokens: 40_000, sharedTokens: 1_200,
+          planLedger: [{ path: 'src/Tax.cs', class: 'Production', role: 'changed', decision: 'Full', reason: 'production file, changed in this scope', tokens: 1_200, by: 'rule:changed-production' }],
+        },
+      }),
+    ])
+
+    const execution = selection.items.find((i) => i.kind === 'execution')!
+    expect(execution.fields).toMatchObject({ contextPlanMode: 'rules', contextPlanFiles: 1, contextPlanSharedTokens: 1_200 })
+    const file = selection.items.find((i) => i.kind === 'context-plan-file')!
+    expect(file).toMatchObject({ id: 'src/Tax.cs', label: 'full src/Tax.cs', body: 'production file, changed in this scope' })
+    expect(file.fields).toMatchObject({ decision: 'full', by: 'rule:changed-production', tokens: 1_200 })
   })
 })
 

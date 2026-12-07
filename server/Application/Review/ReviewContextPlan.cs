@@ -1,0 +1,439 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Settings;
+
+namespace Antiphon.Server.Application.Review;
+
+/// <summary>GitHub #172: what the shared reviewer pack holds of one file besides the diff.</summary>
+public enum ReviewContextPlanDecision
+{
+    /// <summary>The whole file at the head.</summary>
+    Full,
+
+    /// <summary>The listed units (members, functions, sections) only.</summary>
+    Snippet,
+
+    /// <summary>One line: the file, its class and why it matters.</summary>
+    Summary,
+
+    /// <summary>Nothing: considered and left out.</summary>
+    Skip,
+}
+
+/// <summary>GitHub #172: why a file is a context-plan candidate.</summary>
+public static class ReviewContextPlanRoles
+{
+    /// <summary>Changed in the reviewed scope.</summary>
+    public const string Changed = "changed";
+
+    /// <summary>A test of a changed file (by name, or it names a changed symbol).</summary>
+    public const string Test = "test";
+
+    /// <summary>A caller or consumer: it names a changed symbol.</summary>
+    public const string Consumer = "consumer";
+
+    /// <summary>A selected check's <c>relatedFiles</c>.</summary>
+    public const string Declared = "declared";
+
+    /// <summary>Opened by reviewers of this repo in earlier runs while their pack did not hold it.</summary>
+    public const string History = "history";
+
+    /// <summary>In a changed file's folder or imports, naming no changed symbol.</summary>
+    public const string Related = "related";
+}
+
+/// <summary>GitHub #172: one unit a snippet holds (its id is the unit id the splitters give: <c>path:start-end</c>).</summary>
+public sealed record ReviewContextPlanUnit(string Id, string Name, int StartLine, int EndLine, int Tokens);
+
+/// <summary>GitHub #172: one file the plan considers, with what the rules and the model need to decide on it.</summary>
+public sealed record ReviewContextPlanCandidate(string Path, ReviewFileClass Class, string Role, int Chars)
+{
+    public bool Changed => Role == ReviewContextPlanRoles.Changed;
+    public bool Deleted { get; init; }
+    public int Added { get; init; }
+    public int Removed { get; init; }
+
+    /// <summary>The units a snippet would hold, best first: a changed file's changed units, another file's units naming changed symbols.</summary>
+    public IReadOnlyList<ReviewContextPlanUnit> Units { get; init; } = [];
+
+    /// <summary>The file's unit headers, for the model (signatures, not code).</summary>
+    public IReadOnlyList<string> Signatures { get; init; } = [];
+
+    /// <summary>The changed symbols the file names.</summary>
+    public IReadOnlyList<string> Symbols { get; init; } = [];
+
+    /// <summary>The selected checks that declared the file (<c>relatedFiles</c>).</summary>
+    public IReadOnlyList<string> Checks { get; init; } = [];
+
+    /// <summary>How many earlier runs' reviewers opened the file while their pack did not hold it.</summary>
+    public int HistoryRuns { get; init; }
+}
+
+/// <summary>
+/// GitHub #172: one row of the plan ledger: the file, what the pack holds of it, why, the tokens that costs, and which rule (or
+/// the model) chose it.
+/// </summary>
+public sealed record ReviewContextPlanEntry(string Path, ReviewFileClass Class, string Role, ReviewContextPlanDecision Decision, string Reason,
+    int Tokens, string By)
+{
+    public bool Changed { get; init; }
+
+    /// <summary>A snippet's units; null for any other decision.</summary>
+    public IReadOnlyList<ReviewContextPlanUnit>? Units { get; init; }
+
+    /// <summary>The checks that declared the file; a file only one group's checks declared goes in that group's tail, not the shared section.</summary>
+    public IReadOnlyList<string>? Checks { get; init; }
+
+    /// <summary>Lower-case decision, as the transcript reads and the eval store it.</summary>
+    [JsonIgnore]
+    public string DecisionName => Decision.ToString().ToLowerInvariant();
+}
+
+/// <summary>GitHub #172: the context-plan node's output: the mode, the shared budget and what was used, and the plan ledger.</summary>
+public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int SharedTokens, IReadOnlyList<ReviewContextPlanEntry> PlanLedger)
+{
+    /// <summary>The decision chain the model mode asked; null in rules mode.</summary>
+    public string? Chain { get; init; }
+
+    /// <summary>Why the model did not adjust the plan (unavailable, nothing left to decide); null when it did or was not asked.</summary>
+    public string? ModelNote { get; init; }
+
+    /// <summary>How many files the model's answers changed.</summary>
+    public int ModelAdjusted { get; init; }
+
+    /// <summary>How many candidates came from earlier runs' reads.</summary>
+    public int HistoryCandidates { get; init; }
+
+    /// <summary>How many full files or snippets did not fit the shared budget and were summarised.</summary>
+    public int OverBudget { get; init; }
+
+    public int Count(ReviewContextPlanDecision decision) => PlanLedger.Count(e => e.Decision == decision);
+
+    /// <summary>The node summary: "Context plan (rules): 4 full, 2 snippet, 218 summary, 3 skip; shared 12.3k of 40.0k tokens" and notes.</summary>
+    public string Describe()
+    {
+        var text = new StringBuilder().Append("Context plan (").Append(Mode).Append("): ")
+            .Append(Count(ReviewContextPlanDecision.Full)).Append(" full, ").Append(Count(ReviewContextPlanDecision.Snippet)).Append(" snippet, ")
+            .Append(Count(ReviewContextPlanDecision.Summary)).Append(" summary, ").Append(Count(ReviewContextPlanDecision.Skip)).Append(" skip; shared ")
+            .Append(Tokens(SharedTokens)).Append(" of ").Append(Tokens(BudgetTokens)).Append(" tokens");
+        if (OverBudget > 0)
+            text.Append("\n").Append(OverBudget).Append(" over the shared budget, summarised");
+        if (HistoryCandidates > 0)
+            text.Append("\n").Append(HistoryCandidates).Append(" candidates from files reviewers opened in earlier runs");
+        if (Chain is not null)
+            text.Append("\nModel (chain ").Append(Chain).Append("): ").Append(ModelNote ?? $"adjusted {ModelAdjusted} files");
+        foreach (var entry in PlanLedger.Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet).Take(12))
+            text.Append("\n- ").Append(entry.DecisionName).Append(' ').Append(entry.Path).Append(": ").Append(entry.Reason);
+        return text.ToString();
+    }
+
+    private static string Tokens(int tokens) => tokens >= 1_000
+        ? (tokens / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "k"
+        : tokens.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// GitHub #172: the context plan's decisions, pure. Rules first: a deleted file is skipped (its diff is in the pack); snapshots,
+/// fixtures and generated files are summarised; a changed production file under <c>FullFileMaxChars</c> is held in full, and so
+/// is a changed test; larger ones hold their changed units. Tests of the changed files are full; callers and consumers hold the
+/// units that name a changed symbol; a check's declared file is full; a file reviewers opened in earlier runs holds its units
+/// naming a changed symbol, else it is full when small; a file related only by folder or import is skipped. The model mode then
+/// lets one decision call change any decision no hard rule made. Last, the full files and snippets fill the shared budget in
+/// priority order (changed production, tests, callers and consumers, declared, history, the rest); what does not fit is
+/// summarised and says so.
+/// </summary>
+public static class ReviewContextPlanner
+{
+    public const string RuleDeleted = "rule:deleted";
+    public const string RuleSummarisedClass = "rule:summarised-class";
+    public const string RuleChangedProduction = "rule:changed-production";
+    public const string RuleChangedTest = "rule:changed-test";
+    public const string RuleChangedOther = "rule:changed-other";
+    public const string RuleTest = "rule:test-of-changed";
+    public const string RuleConsumer = "rule:consumer";
+    public const string RuleDeclared = "rule:declared";
+    public const string RuleHistory = "rule:history";
+    public const string RuleRelated = "rule:related";
+    public const string ByModel = "model";
+    public const string ByBudget = "budget";
+
+    /// <summary>The characters a file's heading and fence add in the shared section.</summary>
+    private const int FileOverheadChars = 48;
+
+    /// <summary>A summary line's tokens.</summary>
+    private const int SummaryTokens = 24;
+
+    /// <summary>Rules that the model may not change: what the issue fixes (snapshots summarised, changed code and tests in full).</summary>
+    public static bool IsHard(ReviewContextPlanEntry entry) => entry.By is RuleDeleted or RuleSummarisedClass
+        || (entry.By is RuleChangedProduction or RuleChangedTest && entry.Decision == ReviewContextPlanDecision.Full);
+
+    /// <summary>The rules' decision for every candidate.</summary>
+    public static List<ReviewContextPlanEntry> Rules(IReadOnlyList<ReviewContextPlanCandidate> candidates, ReviewFileClassifier classifier,
+        ReviewContextPlanSettings settings) => candidates.Select(c => Rule(c, classifier, settings)).ToList();
+
+    internal static ReviewContextPlanEntry Rule(ReviewContextPlanCandidate c, ReviewFileClassifier classifier, ReviewContextPlanSettings settings)
+    {
+        var label = ReviewFileClassifier.Label(c.Class) + " file";
+        var cap = settings.FullFileMaxChars;
+        if (c.Deleted)
+            return Entry(c, ReviewContextPlanDecision.Skip, $"{label}, deleted in this change; its diff is in the pack", RuleDeleted);
+        if (c.Changed && classifier.IsSummarised(c.Class))
+            return Entry(c, ReviewContextPlanDecision.Summary, $"{label}, changed (+{c.Added} -{c.Removed}); summarised", RuleSummarisedClass);
+        if (c.Changed && c.Class is ReviewFileClass.Production or ReviewFileClass.Test)
+        {
+            var rule = c.Class == ReviewFileClass.Production ? RuleChangedProduction : RuleChangedTest;
+            var what = c.Class == ReviewFileClass.Production ? "production file, changed in this scope" : "test file, changed in this scope";
+            if (c.Chars > 0 && c.Chars <= cap)
+                return Entry(c, ReviewContextPlanDecision.Full, what, rule);
+            if (c.Units.Count > 0)
+                return Snippet(c, $"{what}; over FullFileMaxChars ({c.Chars} characters), its changed units only", rule, settings);
+            return Entry(c, ReviewContextPlanDecision.Summary,
+                c.Chars == 0 ? $"{what}; not readable at the head" : $"{what}; over FullFileMaxChars ({c.Chars} characters) with no changed unit found", rule);
+        }
+
+        if (c.Changed)
+            return Entry(c, ReviewContextPlanDecision.Summary, $"{label}, changed (+{c.Added} -{c.Removed}); its diff is in the pack", RuleChangedOther);
+
+        var names = c.Symbols.Count == 0 ? "" : $"; names {string.Join(", ", c.Symbols.Take(6))}";
+        var history = c.HistoryRuns > 0 ? $"; opened by reviewers in {c.HistoryRuns} earlier {(c.HistoryRuns == 1 ? "run" : "runs")} while not in their pack" : "";
+        switch (c.Role)
+        {
+            case ReviewContextPlanRoles.Test:
+                if (c.Chars > 0 && c.Chars <= cap)
+                    return Entry(c, ReviewContextPlanDecision.Full, $"test of a changed file{names}{history}", RuleTest);
+                return c.Units.Count > 0
+                    ? Snippet(c, $"test of a changed file, over FullFileMaxChars; the units naming changed symbols{names}{history}", RuleTest, settings)
+                    : Entry(c, ReviewContextPlanDecision.Summary, $"test of a changed file, over FullFileMaxChars{history}", RuleTest);
+            case ReviewContextPlanRoles.Consumer:
+                return c.Units.Count > 0
+                    ? Snippet(c, $"caller or consumer of the change{names}{history}", RuleConsumer, settings)
+                    : Entry(c, ReviewContextPlanDecision.Summary, $"caller or consumer of the change{names}{history}", RuleConsumer);
+            case ReviewContextPlanRoles.Declared:
+                var declared = $"declared by check {string.Join(", ", c.Checks)} (relatedFiles){history}";
+                if (c.Chars > 0 && c.Chars <= cap)
+                    return Entry(c, ReviewContextPlanDecision.Full, declared, RuleDeclared);
+                return c.Units.Count > 0
+                    ? Snippet(c, $"{declared}; over FullFileMaxChars, the units naming changed symbols", RuleDeclared, settings)
+                    : Entry(c, ReviewContextPlanDecision.Summary, $"{declared}; over FullFileMaxChars", RuleDeclared);
+            case ReviewContextPlanRoles.History:
+                var opened = $"opened by reviewers in {c.HistoryRuns} earlier {(c.HistoryRuns == 1 ? "run" : "runs")} while not in their pack{names}";
+                if (c.Units.Count > 0)
+                    return Snippet(c, opened, RuleHistory, settings);
+                return c.Chars > 0 && c.Chars <= cap / 4
+                    ? Entry(c, ReviewContextPlanDecision.Full, opened, RuleHistory)
+                    : Entry(c, ReviewContextPlanDecision.Summary, $"{opened}; large and names no changed symbol", RuleHistory);
+            default:
+                return Entry(c, ReviewContextPlanDecision.Skip, $"in a changed file's folder or imports; names no changed symbol{history}", RuleRelated);
+        }
+    }
+
+    /// <summary>
+    /// The model's answers (value per path) over the rules: any file no hard rule decided takes the model's choice, with the rule's
+    /// reason kept; a snippet asked of a file with no units is a summary. Returns the entries and how many changed.
+    /// </summary>
+    public static (List<ReviewContextPlanEntry> Entries, int Adjusted) Adjust(IReadOnlyList<ReviewContextPlanEntry> entries,
+        IReadOnlyList<ReviewContextPlanCandidate> candidates, IReadOnlyDictionary<string, string> answers, ReviewContextPlanSettings settings)
+    {
+        var byPath = candidates.ToDictionary(c => c.Path, StringComparer.Ordinal);
+        var adjusted = 0;
+        var result = new List<ReviewContextPlanEntry>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (IsHard(entry) || !answers.TryGetValue(entry.Path, out var value) || !TryParse(value, out var decision)
+                || !byPath.TryGetValue(entry.Path, out var c))
+            {
+                result.Add(entry);
+                continue;
+            }
+
+            if (decision == ReviewContextPlanDecision.Snippet && c.Units.Count == 0)
+                decision = ReviewContextPlanDecision.Summary;
+            if (decision == ReviewContextPlanDecision.Full && c.Chars == 0)
+                decision = ReviewContextPlanDecision.Summary;
+            if (decision == entry.Decision)
+            {
+                result.Add(entry with { Reason = $"{entry.Reason}; the model agreed" });
+                continue;
+            }
+
+            adjusted++;
+            var reason = $"model chose {decision.ToString().ToLowerInvariant()} (the rules said {entry.DecisionName}: {entry.Reason})";
+            result.Add(decision == ReviewContextPlanDecision.Snippet
+                ? Snippet(c, reason, ByModel, settings) with { Checks = entry.Checks }
+                : Entry(c, decision, reason, ByModel) with { Checks = entry.Checks });
+        }
+
+        return (result, adjusted);
+    }
+
+    public static bool TryParse(string? value, out ReviewContextPlanDecision decision)
+    {
+        decision = ReviewContextPlanDecision.Summary;
+        var trimmed = (value ?? "").Trim();
+        return trimmed.Length > 0 && !char.IsDigit(trimmed[0]) && Enum.TryParse(trimmed, ignoreCase: true, out decision) && Enum.IsDefined(decision);
+    }
+
+    /// <summary>The fill order: changed production, tests (changed or not), callers and consumers, declared, history, the rest.</summary>
+    public static int Priority(ReviewContextPlanEntry entry) => entry.Role switch
+    {
+        ReviewContextPlanRoles.Changed when entry.Class == ReviewFileClass.Production => 0,
+        ReviewContextPlanRoles.Changed when entry.Class == ReviewFileClass.Test => 1,
+        ReviewContextPlanRoles.Test => 1,
+        ReviewContextPlanRoles.Consumer => 2,
+        ReviewContextPlanRoles.Declared => 3,
+        ReviewContextPlanRoles.History => 4,
+        ReviewContextPlanRoles.Changed => 5,
+        _ => 6,
+    };
+
+    /// <summary>
+    /// Fills <paramref name="budget"/> tokens with the full files and snippets in priority order (then path); one that does not
+    /// fit is summarised and its reason says so. The ledger comes back in the shared section's order: class, then path.
+    /// </summary>
+    public static (List<ReviewContextPlanEntry> Entries, int Used, int Over) Fill(IReadOnlyList<ReviewContextPlanEntry> entries, int budget)
+    {
+        var result = entries.ToArray();
+        var used = 0;
+        var over = 0;
+        foreach (var index in Enumerable.Range(0, result.Length).OrderBy(i => Priority(result[i])).ThenBy(i => result[i].Path, StringComparer.Ordinal))
+        {
+            var entry = result[index];
+            if (entry.Decision is not (ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet))
+                continue;
+            if (used + entry.Tokens <= budget)
+            {
+                used += entry.Tokens;
+                continue;
+            }
+
+            over++;
+            result[index] = entry with
+            {
+                Decision = ReviewContextPlanDecision.Summary,
+                Units = null,
+                Tokens = SummaryTokens,
+                By = $"{entry.By}+{ByBudget}",
+                Reason = $"{entry.Reason}; {entry.DecisionName} ({entry.Tokens} tokens) is over the shared budget "
+                    + $"(Review:ContextPlan:SharedTokenBudget {budget}, {used} used), summarised",
+            };
+        }
+
+        return (Ordered(result).ToList(), used, over);
+    }
+
+    /// <summary>The shared section's stable order: class rank, then path.</summary>
+    public static IEnumerable<ReviewContextPlanEntry> Ordered(IEnumerable<ReviewContextPlanEntry> entries) =>
+        entries.OrderBy(e => ReviewFileClassifier.Rank(e.Class)).ThenBy(e => e.Class).ThenBy(e => e.Path, StringComparer.Ordinal);
+
+    private static ReviewContextPlanEntry Entry(ReviewContextPlanCandidate c, ReviewContextPlanDecision decision, string reason, string by) =>
+        new(c.Path, c.Class, c.Role, decision, reason, decision switch
+        {
+            ReviewContextPlanDecision.Full => (c.Chars + c.Path.Length + FileOverheadChars + 3) / 4,
+            ReviewContextPlanDecision.Summary => SummaryTokens,
+            _ => 0,
+        }, by)
+        {
+            Changed = c.Changed,
+            Checks = c.Checks.Count > 0 ? c.Checks : null,
+        };
+
+    private static ReviewContextPlanEntry Snippet(ReviewContextPlanCandidate c, string reason, string by, ReviewContextPlanSettings settings)
+    {
+        var units = c.Units.Take(settings.SnippetMaxUnits).ToList();
+        return new ReviewContextPlanEntry(c.Path, c.Class, c.Role, ReviewContextPlanDecision.Snippet,
+            $"{reason}; units {string.Join(", ", units.Select(u => $"{u.Name} ({u.StartLine}-{u.EndLine})"))}",
+            units.Sum(u => u.Tokens) + (c.Path.Length + FileOverheadChars + 3) / 4, by)
+        {
+            Changed = c.Changed,
+            Units = units,
+            Checks = c.Checks.Count > 0 ? c.Checks : null,
+        };
+    }
+}
+
+/// <summary>
+/// GitHub #172: the context plan's text in the packs. The shared section holds every full file and snippet no single group owns,
+/// in the ledger's stable order (class, then path), then the summaries, so it is the same bytes for every group of a run (#162);
+/// a file only one group's checks declared goes in that group's tail instead.
+/// </summary>
+public static class ReviewContextPlanText
+{
+    /// <summary>The most single summary lines the shared section lists; the rest are counted.</summary>
+    public const int MaxSummaryLines = 40;
+
+    /// <summary>
+    /// The shared section. <paramref name="content"/> gives a held entry's text (the whole file, or its units with headers), or null
+    /// when it could not be read at the head (it is then listed as unreadable). <paramref name="shared"/> says whether an entry is in
+    /// the shared section (not one group's).
+    /// </summary>
+    public static string Shared(ReviewContextPlanOutput plan, Func<ReviewContextPlanEntry, string?> content, Func<ReviewContextPlanEntry, bool> shared)
+    {
+        var held = plan.PlanLedger.Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet && shared(e)).ToList();
+        var summaries = plan.PlanLedger.Where(e => e.Decision == ReviewContextPlanDecision.Summary).ToList();
+        var text = new StringBuilder().Append("\n## Context plan\n")
+            .Append("Besides the diff, the context plan (Review:ContextPlan, ").Append(plan.Mode).Append(") holds ")
+            .Append(held.Count(e => e.Decision == ReviewContextPlanDecision.Full)).Append(" files in full and ")
+            .Append(held.Count(e => e.Decision == ReviewContextPlanDecision.Snippet)).Append(" as snippets below, at the head, so you need not open them; ")
+            .Append(summaries.Count).Append(" are summarised and ").Append(plan.Count(ReviewContextPlanDecision.Skip))
+            .Append(" were considered and left out. Open any other file you need.\n");
+        foreach (var entry in held)
+            AppendFile(text, entry, content(entry));
+
+        if (summaries.Count > 0)
+        {
+            text.Append("\n### Summarised\n");
+            foreach (var group in summaries.Where(e => e.By == ReviewContextPlanner.RuleSummarisedClass).GroupBy(e => e.Class).OrderBy(g => g.Key))
+                text.Append("- ").Append(group.Count().ToString(CultureInfo.InvariantCulture)).Append(' ').Append(ReviewFileClassifier.Label(group.Key))
+                    .Append(' ').Append(DiffWindowClass.Noun(group.Count())).Append(" changed: summarised (see the changed files list)\n");
+            var lines = summaries.Where(e => e.By != ReviewContextPlanner.RuleSummarisedClass).ToList();
+            foreach (var entry in lines.Take(MaxSummaryLines))
+                text.Append("- ").Append(entry.Path).Append(" (").Append(ReviewFileClassifier.Label(entry.Class)).Append(", ").Append(entry.Role)
+                    .Append("): ").Append(entry.Reason).Append('\n');
+            if (lines.Count > MaxSummaryLines)
+                text.Append("- ... ").Append((lines.Count - MaxSummaryLines).ToString(CultureInfo.InvariantCulture))
+                    .Append(" more summarised files (the plan ledger on the context-plan node lists them)\n");
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>One group's tail: the held files only its checks declared; empty when it has none.</summary>
+    public static string GroupTail(IReadOnlyList<ReviewContextPlanEntry> entries, Func<ReviewContextPlanEntry, string?> content)
+    {
+        if (entries.Count == 0)
+            return "";
+        var text = new StringBuilder().Append("\n## Context for these checks (context plan)\n");
+        foreach (var entry in entries)
+            AppendFile(text, entry, content(entry));
+        return text.ToString();
+    }
+
+    private static void AppendFile(StringBuilder text, ReviewContextPlanEntry entry, string? body)
+    {
+        text.Append("\n### ").Append(entry.Path).Append(" (").Append(ReviewFileClassifier.Label(entry.Class)).Append(", ").Append(entry.Role)
+            .Append("; ").Append(entry.DecisionName).Append(")\n");
+        if (body is null)
+        {
+            text.Append("(not readable at the head; open it if you need it)\n");
+            return;
+        }
+
+        var fence = Fence(body);
+        text.Append(fence).Append('\n').Append(body.TrimEnd()).Append('\n').Append(fence).Append('\n');
+    }
+
+    /// <summary>A code fence longer than any backtick run in <paramref name="body"/>.</summary>
+    private static string Fence(string body)
+    {
+        var longest = 0;
+        var run = 0;
+        foreach (var ch in body)
+        {
+            run = ch == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        return new string('`', Math.Max(3, longest + 1));
+    }
+}

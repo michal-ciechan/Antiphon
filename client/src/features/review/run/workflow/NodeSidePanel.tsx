@@ -3,7 +3,7 @@ import { useState, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
-import type { DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import type { ContextPlanDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -464,14 +464,66 @@ function PromptFields({ prompt, inputs, continued }: { prompt: NodePromptDto; in
   )
 }
 
+/** GitHub #172: the most plan ledger rows the panel lists before "show all". */
+const PLAN_LEDGER_PREVIEW = 25
+
+/**
+ * GitHub #172: the context plan's ledger: every file with what the shared reviewer pack holds of it (full, snippet, summary or
+ * skip), why, the tokens it costs and the rule or model that chose it.
+ */
+function ContextPlanFields({ plan }: { plan: ContextPlanDto }) {
+  const [all, setAll] = useState(false)
+  const rows = all ? plan.planLedger : plan.planLedger.slice(0, PLAN_LEDGER_PREVIEW)
+  const count = (d: string) => plan.planLedger.filter((e) => e.decision === d).length
+  return (
+    <Stack gap={4} role="group" aria-label="Context plan">
+      <Text size="xs" c="dimmed" data-field="plan-totals">
+        {`${plan.mode}: ${count('Full')} full · ${count('Snippet')} snippet · ${count('Summary')} summary · ${count('Skip')} skip · shared ${fmtTokens(plan.sharedTokens)} of ${fmtTokens(plan.budgetTokens)} tokens`}
+      </Text>
+      {plan.modelNote && <Text size="xs" c="dimmed" style={WRAP_OUTPUT}>{`Model: ${plan.modelNote}`}</Text>}
+      <Box style={{ overflowX: 'auto' }}>
+        <Table aria-label="Plan ledger" fz="xs" verticalSpacing={1} style={{ tableLayout: 'fixed' }}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th w={64}>Decision</Table.Th>
+              <Table.Th>File and reason</Table.Th>
+              <Table.Th w={56} ta="right">Tokens</Table.Th>
+              <Table.Th w={110}>By</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((e) => (
+              <Table.Tr key={e.path} data-decision={e.decision}>
+                <Table.Td>{e.decision.toLowerCase()}</Table.Td>
+                <Table.Td style={WRAP_OUTPUT}>
+                  <Text size="xs" ff="monospace" span>{e.path}</Text>
+                  <Text size="xs" c="dimmed" span>{` (${e.class.toLowerCase()}, ${e.role}): ${e.reason}`}</Text>
+                </Table.Td>
+                <Table.Td ta="right" ff="monospace">{fmtTokens(e.tokens)}</Table.Td>
+                <Table.Td ff="monospace" style={WRAP_OUTPUT}>{e.by}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Box>
+      {plan.planLedger.length > PLAN_LEDGER_PREVIEW && (
+        <Button size="compact-xs" variant="subtle" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${plan.planLedger.length} files`}
+        </Button>
+      )}
+    </Stack>
+  )
+}
+
 function ExecutionOutput({ execution, current, runId, inputs }: { execution: NodeExecutionDto; current: boolean; runId?: string; inputs: string[] }) {
   const body = summaryWithoutLegacyWarnings(execution)
   const warnings = execution.warnings ?? []
   const decision = decisionFields(execution.decision)
   const prompt = execution.prompt ?? null
   const approval = approvalFields(execution.approval)
+  const plan = execution.contextPlan ?? null
   const hasBody = body.length > OUTPUT_PAGE_SIZE || body.trim().length > 0
-  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval) return null
+  if (!hasBody && warnings.length === 0 && !decision && !prompt && !approval && !plan) return null
 
   return (
     <Paper withBorder p="xs" style={{
@@ -484,6 +536,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
       </Text>
       {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
       {approval && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ApprovalFields approval={approval} /></Box>}
+      {plan && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ContextPlanFields plan={plan} /></Box>}
       {prompt && (
         <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}>
           <PromptFields prompt={prompt} inputs={inputs} continued={execution.status === 'FailedContinued'} />

@@ -196,6 +196,34 @@ public sealed class ReviewEvalService(
             throw new ValidationException("checksFolder", $"Checks folder '{folder}' is not an existing absolute folder on this server.");
         if (overrides.CheckIds is { } ids && (ids.Count > 500 || ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 200)))
             throw new ValidationException("checkIds", "checkIds lists at most 500 non-blank check ids.");
+        // GitHub #174: candidate layer bundles name a known layer and something to read differently, one candidate per layer
+        // (per facet for facets).
+        if (overrides.Bundles is { Count: > 0 } bundles)
+        {
+            if (bundles.Count > 20)
+                throw new ValidationException("bundles", "bundles lists at most 20 layer candidates.");
+            if (bundles.Select(b => b.Problem()).OfType<string>().FirstOrDefault() is { } bundleProblem)
+                throw new ValidationException("bundles", bundleProblem);
+            if (bundles.GroupBy(b => (b.Kind, b.Kind == Layers.ReviewLayerKinds.Facet ? b.Name?.Trim() : null)).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                throw new ValidationException("bundles", $"bundles names the {twice.Key.Kind} layer{(twice.Key.Item2 is { } facet ? $" {facet}" : "")} more than once.");
+        }
+
+        // GitHub #175: the variant's team is org/team, its facets are facet names, and none is both forced and excluded.
+        if (overrides.LayerSelection?.Problem() is { } selectionProblem)
+            throw new ValidationException("layerSelection", selectionProblem);
+
+        // GitHub #172: the context plan's mode for the case runs.
+        if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
+            throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
+        // GitHub #173: the A/B reviewer transport is a known one, and an api arm has an endpoint it can call.
+        if (overrides.ReviewerTransport is { } transport)
+        {
+            if (ReviewAgentTransports.Normalize(transport) is not { } known)
+                throw new ValidationException("reviewerTransport", $"Reviewer transport '{transport}' is not cli, api or delegation.");
+            var agents = agentSettings?.Value ?? new ReviewAgentSettings();
+            if (known == ReviewAgentTransports.Api && agents.Api.Problems($"{ReviewAgentSettings.SectionName}:Api") is { Count: > 0 } apiProblems)
+                throw new ValidationException("reviewerTransport", $"The api reviewer transport cannot call: {string.Join(" ", apiProblems)}");
+        }
         if (overrides.DecisionChain is { } decision && decisionSettings?.Value.Chains is { } decisions
             && !(decisions.TryGetValue(decision, out var entries) && entries.Count > 0))
             throw new ValidationException("decisionChain", $"Decision chain '{decision}' is not configured (Review:Decisions:Chains).");
@@ -215,6 +243,20 @@ public sealed class ReviewEvalService(
                 .Select(r => $"reviewers '{r.Key}': completion chain '{r.Value.Chain}' is not configured (Review:Completions:Chains)."));
             if (problems.Count > 0)
                 throw new ValidationException("reviewers", string.Join(" ", problems));
+            // GitHub #179: a variant's category route may not go below the instance's minimum tier for that category (the runs would
+            // raise it anyway; a write that tries is refused with the guard and the layer that set it).
+            var tiers = (agentSettings?.Value ?? new ReviewAgentSettings()).EffectiveTiers;
+            var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, []);
+            var below = guards.Rules.Where(r => r.Rule == Layers.ReviewGuardRules.MinModelTier && r.Scope == "categories")
+                .SelectMany(r => routes.Categories.Where(c => string.Equals(c.Key, r.Target, StringComparison.OrdinalIgnoreCase))
+                    .Select(c => (Rule: r, Route: c.Value)))
+                .Where(x => Layers.ReviewModelTiers.Rank(x.Route.Tier is { Length: > 0 } ? Checks.ReviewModelChoice.TierKind
+                        : x.Route.Chain is { Length: > 0 } ? Checks.ReviewModelChoice.ChainKind : Checks.ReviewModelChoice.ProfileKind,
+                    x.Route.Tier ?? x.Route.Chain ?? x.Route.Profile, tiers) < Layers.ReviewModelTiers.Rank(x.Rule.Tier, tiers))
+                .Select(x => $"reviewers '{x.Rule.Target}' routes below the minimum tier {x.Rule.Tier} set by {x.Rule.Layer} ({x.Rule.Describe()}).")
+                .ToList();
+            if (below.Count > 0)
+                throw new ValidationException("reviewers", string.Join(" ", below));
         }
     }
 
@@ -703,11 +745,15 @@ public sealed class ReviewEvalService(
             .ToDictionaryAsync(g => g.RunId, g => g.Saved, ct);
 
         // GitHub #153: each run's reviewer groups as its latest fan-out recorded them.
-        var fanOuts = (await db.ReviewNodeExecutions.AsNoTracking()
+        var fanOutRows = (await db.ReviewNodeExecutions.AsNoTracking()
                 .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.FanOut && n.ItemKey == null && n.OutputJson != null)
                 .ToListAsync(ct))
             .GroupBy(n => n.RunId)
-            .ToDictionary(g => g.Key, g => ReviewWalk.Output<FanOutOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Groups);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First());
+        var fanOuts = fanOutRows.ToDictionary(r => r.Key, r => ReviewWalk.Output<FanOutOutput>(r.Value)?.Groups);
+        // GitHub #173: the reviewers' wall time, for the A/B comparison's latency.
+        var latency = fanOutRows.Where(r => r.Value.StartedAt is not null && r.Value.CompletedAt is not null)
+            .ToDictionary(r => r.Key, r => (double?)Math.Round((r.Value.CompletedAt!.Value - r.Value.StartedAt!.Value).TotalSeconds, 1));
 
         // GitHub #164: each run's reviewer calls stopped at a per-call cap.
         var capped = (await db.ReviewNodeExecutions.AsNoTracking()
@@ -716,6 +762,9 @@ public sealed class ReviewEvalService(
             .GroupBy(n => n.RunId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Iteration).ThenBy(n => n.Sequence)
                 .Select(n => $"{n.ItemKey ?? n.NodeId}: {ReviewService.CapOf(n)?.Describe() ?? "capped"}").ToList());
+
+        // GitHub #172: each run's reviewer reads, plan quality and pack and cache tokens.
+        var context = await ContextUseAsync(runIds, ct);
 
         var pinned = new Dictionary<Guid, WorkflowDefinition>();
         var scores = new Dictionary<Guid, ReviewEvalCaseScore>();
@@ -748,10 +797,38 @@ public sealed class ReviewEvalService(
             {
                 Groups = fanOuts.GetValueOrDefault(runId),
                 Capped = capped.GetValueOrDefault(runId),
+                Context = state is null ? null : context.GetValueOrDefault(runId),
+                LatencySeconds = latency.GetValueOrDefault(runId),
             };
         }
 
         return scores;
+    }
+
+    /// <summary>
+    /// GitHub #172: per run, the reviewers' Read / Grep calls (recorded from their transcripts at collate), split by whether the pack
+    /// held the file, the files opened that the context plan had marked skip, the packs' tokens (each reviewer's first request), and
+    /// the prompt cache's reads and writes and every node's tokens.
+    /// </summary>
+    private async Task<Dictionary<Guid, ReviewEvalContextUse>> ContextUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    {
+        var reads = (await new ReviewContextReadStore(db).ForRunsAsync(runIds, ct)).ToLookup(r => r.RunId);
+        var packs = await db.ReviewContextPacks.AsNoTracking().Where(p => runIds.Contains(p.RunId))
+            .GroupBy(p => p.RunId).Select(g => new { RunId = g.Key, Tokens = g.Sum(p => (long)p.TokenEstimate) })
+            .ToDictionaryAsync(g => g.RunId, g => g.Tokens, ct);
+        var nodes = await db.ReviewNodeExecutions.AsNoTracking().Where(n => runIds.Contains(n.RunId))
+            .GroupBy(n => n.RunId)
+            .Select(g => new
+            {
+                RunId = g.Key,
+                CacheRead = g.Sum(n => n.PromptCacheReadTokens ?? 0),
+                CacheWrite = g.Sum(n => n.PromptCacheWriteTokens ?? 0),
+                Total = g.Sum(n => n.InputTokens + n.OutputTokens),
+            })
+            .ToDictionaryAsync(g => g.RunId, ct);
+        return runIds.Distinct().ToDictionary(id => id, id => nodes.TryGetValue(id, out var n)
+            ? ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), n.CacheRead, n.CacheWrite, n.Total)
+            : ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), 0, 0, 0));
     }
 
     private IReadOnlyList<ReviewEvalCase> LoadSuite(string suite)

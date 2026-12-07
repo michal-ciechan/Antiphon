@@ -83,6 +83,12 @@ public static class NodeDecisionFields
             ErrorReason = c.ErrorReason is null ? null : Cut(c.ErrorReason),
             ArtifactAttempt = c.ArtifactAttempt,
             ArtifactParts = c.ArtifactParts?.Select(Cut).ToList(),
+            // GitHub #171: the call's id (naming its record parts), the provider's id for it and its token split.
+            CallId = c.CallId,
+            ProviderCallId = c.ProviderCallId is null ? null : Cut(c.ProviderCallId),
+            CacheReadTokens = c.CacheReadTokens,
+            CacheWriteTokens = c.CacheWriteTokens,
+            ThinkingTokens = c.ThinkingTokens,
         }).ToList();
 
     /// <summary>

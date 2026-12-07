@@ -41,10 +41,16 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=antiphon;Username=antiphon;Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required};No Reset On Close=true
-      # Review-only: no session runner, broker, Hangfire or janitor (as scripts/review-standalone.ps1 runs it).
+      # Review-only: no session runner, broker, Hangfire or janitor (as scripts/antiphon review-standalone runs it).
+      # ReviewOnly__Enabled skips the runner and broker hosted services and turns AntiphonMessaging off (GitHub #184).
+      ReviewOnly__Enabled: "true"
+      AntiphonMessaging__Enabled: "false"
       SessionRunner__BaseUrl: http://127.0.0.1:1
       SessionRunner__Enabled: "false"
       PhoneHomeRunner__Enabled: "false"
+      Watchdog__Enabled: "false"
+      HostStats__Enabled: "false"
+      Supervision__Enabled: "false"
       Delegation__CheckInterpreterEnabled: "false"
       Delegation__DiagnoseEnabled: "false"
       Delegation__OutputDistillerEnabled: "false"
@@ -61,7 +67,6 @@ services:
       ChannelBridge__Enabled: "false"
       Digest__Enabled: "false"
       GitHub__Enabled: "false"
-      AntiphonMessaging__BootstrapServers: 127.0.0.1:1
       Git__WorkspacePath: /state/work
       Git__WorktreeBasePath: /state/work/worktrees
       Serilog__LogPath: /state/logs

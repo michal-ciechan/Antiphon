@@ -105,6 +105,8 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
             var spans = trace.Spans.ToList();
             if (sessions && artifacts is not null)
                 spans.AddRange(await OneShotTranscriptsAsync(run, trace, now, providers, options, ct));
+            if (content && artifacts is not null)
+                spans = await CallContentAsync(run, spans, options, ct);
             trace = trace with { Spans = TranscriptTraceFinisher.FinishRunTrace(spans, options) };
         }
         // GitHub #166: each transcript turn's estimated cost, and where each model-cache hit's answer was made.
@@ -140,6 +142,74 @@ public sealed class ReviewTraceExportService(IReviewStore store, ReviewReadScope
             added.AddRange(own.Where(span => span.SpanId != nodeSpan));
         }
         return added;
+    }
+
+    /// <summary>GitHub #171: at most this many model-call spans get their request and response as content in one export.</summary>
+    public const int MaxCallContentSpans = 500;
+
+    /// <summary>
+    /// GitHub #171: with content on, each model-call span's <c>input.value</c> and <c>output.value</c> from the call's stored
+    /// record (its <c>call-{id}-request</c> and <c>-response</c> parts; a call kept before records existed falls back to its
+    /// attempt's <c>input</c> and <c>output</c>), redacted again and capped like transcript content. Read through the same
+    /// artifact rules as the artifact routes (nothing while pull request text is excluded).
+    /// </summary>
+    private async Task<List<ReviewTraceSpan>> CallContentAsync(ReviewRun run, List<ReviewTraceSpan> spans, TranscriptTraceOptions options,
+        CancellationToken ct)
+    {
+        var nodes = run.Nodes.ToDictionary(node => node.Id);
+        var read = 0;
+        for (var index = 0; index < spans.Count && read < MaxCallContentSpans; index++)
+        {
+            var span = spans[index];
+            if (!TryCallLink(span, out var executionId, out var attempt, out var callId) || !nodes.TryGetValue(executionId, out var node))
+                continue;
+            read++;
+            var execution = new ReviewExecutionRef(node.Id, run.Id, node.Iteration, node.Kind, node.ItemKey, node.Transport, node.OutputJson,
+                ReviewArtifactLocation.For(run, node));
+            var (request, response) = await artifacts!.ReadCallContentAsync(execution, attempt, callId, ct);
+            if (request is null && response is null)
+                continue;
+            var draft = TraceSpanDraft.From(span);
+            CallContent(draft, TranscriptTraceKeys.InputValue, TranscriptTraceKeys.InputMimeType, request, options);
+            CallContent(draft, TranscriptTraceKeys.OutputValue, TranscriptTraceKeys.OutputMimeType, response, options);
+            spans[index] = draft.ToSpan();
+        }
+        return spans;
+    }
+
+    private static void CallContent(TraceSpanDraft span, string key, string mimeKey, string? text, TranscriptTraceOptions options)
+    {
+        var json = text?.TrimStart() is { Length: > 0 } trimmed && (trimmed[0] == '{' || trimmed[0] == '[');
+        if (TranscriptContent.Prepare(options, text, json) is not { } value)
+            return;
+        span.Set(key, value.Text);
+        span.Set(mimeKey, json ? "application/json" : "text/plain");
+        if (value.Truncated)
+            span.Set(TranscriptTraceKeys.ContentTruncated, true);
+    }
+
+    /// <summary>A model-call span's execution, artifact attempt and (GitHub #171) call id; false for any other span.</summary>
+    private static bool TryCallLink(ReviewTraceSpan span, out Guid executionId, out int attempt, out Guid? callId)
+    {
+        executionId = Guid.Empty;
+        attempt = 0;
+        callId = null;
+        string? execution = null, call = null;
+        long? number = null;
+        foreach (var (key, value) in span.Attributes)
+        {
+            switch (key)
+            {
+                case "antiphon.artifact.execution_id": execution = value as string; break;
+                case "antiphon.artifact.attempt": number = value as long?; break;
+                case "antiphon.call.id": call = value as string; break;
+            }
+        }
+        if (!Guid.TryParse(execution, out executionId) || number is not (> 0 and <= int.MaxValue))
+            return false;
+        attempt = (int)number.Value;
+        callId = Guid.TryParse(call, out var parsed) ? parsed : null;
+        return true;
     }
 }
 
@@ -422,6 +492,21 @@ public static partial class ReviewTraceMapper
             if (scoring.Unscored > 0)
                 attributes.Add(new("antiphon.context.unscored_units", (long)scoring.Unscored));
         }
+        // GitHub #172: the context plan's ledger: each file's decision, reason, tokens and the rule (or the model) that chose it.
+        if (ContextPlan(node) is { } plan)
+        {
+            attributes.Add(new("antiphon.context_plan.mode", plan.Mode));
+            attributes.Add(new("antiphon.context_plan.budget_tokens", (long)plan.BudgetTokens));
+            attributes.Add(new("antiphon.context_plan.shared_tokens", (long)plan.SharedTokens));
+            foreach (var planned in Enum.GetValues<ReviewContextPlanDecision>())
+                attributes.Add(new($"antiphon.context_plan.{planned.ToString().ToLowerInvariant()}", (long)plan.Count(planned)));
+            attributes.Add(new("antiphon.context_plan.ledger", plan.PlanLedger.Take(MaxPlanLedgerRows)
+                .Select(e => Bounded($"{e.DecisionName} {e.Path}: {e.Reason} ({e.Tokens} tokens, {e.By})", MaxPlanLedgerChars)).ToArray()));
+            if (plan.PlanLedger.Count > MaxPlanLedgerRows)
+                attributes.Add(new("antiphon.context_plan.ledger_omitted", (long)(plan.PlanLedger.Count - MaxPlanLedgerRows)));
+            if (plan.ModelNote is { } note)
+                attributes.Add(new("antiphon.context_plan.model_note", Bounded(note)));
+        }
 
         var events = new List<ReviewTraceEvent>();
         foreach (var warning in node.Warnings ?? [])
@@ -486,6 +571,20 @@ public static partial class ReviewTraceMapper
             // GitHub #169: the execution's artifact attempt that kept this call's request and response (or error body).
             if (call.ArtifactAttempt is { } artifactAttempt)
                 callAttributes.AddRange(ArtifactLink(runId, node.Id, artifactAttempt, call.ArtifactParts));
+            // GitHub #171: the call's own id (its record parts, and the proxy's x-litellm-call-id), the provider's id and the token split.
+            if (call.CallId is { } callId)
+                callAttributes.AddRange(CallRecordLink(runId, node.Id, callId, call.ArtifactAttempt, call.ArtifactParts));
+            if (call.ProviderCallId is { } providerCallId)
+            {
+                callAttributes.Add(new("antiphon.call.provider_call_id", providerCallId));
+                callAttributes.Add(new("gen_ai.response.id", providerCallId));
+            }
+            if (call.CacheReadTokens is { } cacheRead)
+                callAttributes.Add(new("gen_ai.usage.cache_read.input_tokens", cacheRead));
+            if (call.CacheWriteTokens is { } cacheWrite)
+                callAttributes.Add(new("gen_ai.usage.cache_creation.input_tokens", cacheWrite));
+            if (call.ThinkingTokens is { } thinking)
+                callAttributes.Add(new("antiphon.usage.thinking_tokens", thinking));
             if (call.Chain is not null)
             {
                 callAttributes.Add(new("antiphon.call.chain", call.Chain));
@@ -544,6 +643,11 @@ public static partial class ReviewTraceMapper
         public string? ErrorReason { get; init; }
         public int? ArtifactAttempt { get; init; }
         public IReadOnlyList<string>? ArtifactParts { get; init; }
+        public Guid? CallId { get; init; }
+        public string? ProviderCallId { get; init; }
+        public long? CacheReadTokens { get; init; }
+        public long? CacheWriteTokens { get; init; }
+        public long? ThinkingTokens { get; init; }
     }
 
     private static (IReadOnlyList<TraceCall> Calls, int Omitted) StoredCalls(ReviewNodeExecution node)
@@ -556,6 +660,11 @@ public static partial class ReviewTraceMapper
                 ErrorReason = a.ErrorReason,
                 ArtifactAttempt = a.ArtifactAttempt,
                 ArtifactParts = a.ArtifactParts,
+                CallId = a.CallId,
+                ProviderCallId = a.ProviderCallId,
+                CacheReadTokens = a.CacheReadTokens,
+                CacheWriteTokens = a.CacheWriteTokens,
+                ThinkingTokens = a.ThinkingTokens,
             }).ToList(), 0);
 
         var (calls, omitted) = NodeDecisionFields.ReadCalls(node);
@@ -567,6 +676,11 @@ public static partial class ReviewTraceMapper
             ErrorReason = c.ErrorReason,
             ArtifactAttempt = c.ArtifactAttempt,
             ArtifactParts = c.ArtifactParts,
+            CallId = c.CallId,
+            ProviderCallId = c.ProviderCallId,
+            CacheReadTokens = c.CacheReadTokens,
+            CacheWriteTokens = c.CacheWriteTokens,
+            ThinkingTokens = c.ThinkingTokens,
         }).ToList(), calls.Count > 0 ? omitted : 0);
     }
 
@@ -606,10 +720,32 @@ public static partial class ReviewTraceMapper
     }
 
     /// <summary>Engine-written text for an attribute: redacted and cut to <see cref="SummaryLimit"/>.</summary>
-    private static string Bounded(string text)
+    private static string Bounded(string text) => Bounded(text, SummaryLimit);
+
+    private static string Bounded(string text, int limit)
     {
         var redacted = Redactor.Redact(text);
-        return redacted.Length > SummaryLimit ? redacted[..SummaryLimit] : redacted;
+        return redacted.Length > limit ? redacted[..limit] : redacted;
+    }
+
+    /// <summary>GitHub #172: the most plan ledger rows a context-plan span carries, and the longest row.</summary>
+    internal const int MaxPlanLedgerRows = 400;
+
+    internal const int MaxPlanLedgerChars = 400;
+
+    /// <summary>GitHub #172: a context-plan node's output; null for any other node.</summary>
+    internal static ReviewContextPlanOutput? ContextPlan(ReviewNodeExecution node)
+    {
+        if (node.OutputJson is not { Length: > 0 } json || !json.Contains("\"planLedger\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewContextPlanOutput>(json, ReviewWalk.Json) is { PlanLedger: not null } plan ? plan : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static bool IsModelCall(ReviewNodeExecution node) =>

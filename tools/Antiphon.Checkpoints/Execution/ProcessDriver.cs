@@ -60,6 +60,11 @@ public sealed class ProcessDriver : IConfinedDriver
     public string? DotnetShim { get; init; }
     internal Func<string, string>? StandaloneStamp { get; init; }
 
+    // Test harness only (internal; reached through InternalsVisibleTo, never set by the tool): adjusts a
+    // non-clean child's start info after the production build policy, for example to let a test session's
+    // real builds share one warm compiler server. Unset, every child keeps the cold production environment.
+    internal Func<ProcessStartInfo, CancellationToken, Task>? TestStartOverride { get; init; }
+
     public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
         Confines(request)
             ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments)
@@ -142,7 +147,11 @@ public sealed class ProcessDriver : IConfinedDriver
 
         var buildEnvironment = new Antiphon.Build.BuildDriverEnvironment();
         if (cleanSdk is null)
+        {
             buildEnvironment.Apply(psi);
+            if (TestStartOverride is not null)
+                await TestStartOverride(psi, cancellationToken).ConfigureAwait(false);
+        }
         if (!string.IsNullOrEmpty(buildEnvironment.Preparation))
             AppendLog(request.LogPath, buildEnvironment.Preparation);
 

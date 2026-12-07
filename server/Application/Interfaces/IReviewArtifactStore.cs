@@ -34,6 +34,35 @@ public static class ReviewArtifactParts
     public static bool IsTranscript(string part) => part is Transcript or NativeTranscript
         || part.StartsWith(RangePrefix, StringComparison.Ordinal)
            && Guid.TryParseExact(part.AsSpan(RangePrefix.Length), "N", out _);
+
+    private const string CallPrefix = "call-";
+    private const string CallRequestSuffix = "-request";
+    private const string CallResponseSuffix = "-response";
+
+    /// <summary>GitHub #171: one model call's record (<c>call-{callId}</c>, JSON): ids, usage split, cost, outcome.</summary>
+    public static string CallRecord(Guid callId) => CallPrefix + callId.ToString("N");
+
+    /// <summary>GitHub #171: the exact request a model call sent (<c>call-{callId}-request</c>), redacted.</summary>
+    public static string CallRequest(Guid callId) => CallRecord(callId) + CallRequestSuffix;
+
+    /// <summary>GitHub #171: the raw response or error body a model call got (<c>call-{callId}-response</c>), redacted.</summary>
+    public static string CallResponse(Guid callId) => CallRecord(callId) + CallResponseSuffix;
+
+    /// <summary>GitHub #171: true for a model-call record, request or response part.</summary>
+    public static bool IsCall(string part) => TryParseCall(part, out _, out _);
+
+    /// <summary>GitHub #171: the call id a call part names and which piece it is (<c>record</c>, <c>request</c> or <c>response</c>).</summary>
+    public static bool TryParseCall(string part, out Guid callId, out string piece)
+    {
+        callId = Guid.Empty;
+        piece = "";
+        if (!part.StartsWith(CallPrefix, StringComparison.Ordinal) || part.Length < CallPrefix.Length + 32)
+            return false;
+        var rest = part.AsSpan(CallPrefix.Length + 32);
+        piece = rest.Length == 0 ? "record" : rest.SequenceEqual(CallRequestSuffix) ? "request"
+            : rest.SequenceEqual(CallResponseSuffix) ? "response" : "";
+        return piece.Length > 0 && Guid.TryParseExact(part.AsSpan(CallPrefix.Length, 32), "N", out callId);
+    }
 }
 
 /// <summary>

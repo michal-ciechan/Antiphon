@@ -67,8 +67,12 @@ public sealed class ReviewModelCache(
         if (provider.Dialect.Equals(ReviewDecisionSettings.ClaudeCliDialect, StringComparison.OrdinalIgnoreCase)
             && (version = await VersionAsync(provider.CliProfile, ct)) is null)
             return null;
-        return Keyed(ReviewModelCacheKey.DecisionKind, ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request));
+        return Keyed(ReviewModelCacheKey.DecisionKind, ReviewModelCacheKey.WithConfig(
+            ReviewModelCacheKey.Decision(Epoch, options.ProviderId, provider, options.Model, version, request), ConfigHashes, ReviewModelCacheKey.PromptKinds));
     }
+
+    /// <summary>GitHub #177: the current step's per-kind layer hashes; null outside a step or for a run with no bundles.</summary>
+    private static IReadOnlyDictionary<string, string>? ConfigHashes => ReviewModelCacheScope.Current?.ConfigHashes;
 
     internal async Task<ReviewModelCacheKeyed?> CompletionKeyAsync(CompletionRequest request, CompletionOptions options, CancellationToken ct)
     {
@@ -78,14 +82,26 @@ public sealed class ReviewModelCache(
         if (provider.Dialect.Equals(ReviewCompletionDialects.ClaudeCli, StringComparison.OrdinalIgnoreCase)
             && (version = await VersionAsync(provider.CliProfile, ct)) is null)
             return null;
-        return Keyed(ReviewModelCacheKey.CompletionKind, ReviewModelCacheKey.Completion(Epoch, options.ProviderId, provider, options.Model, version, request));
+        return Keyed(ReviewModelCacheKey.CompletionKind, ReviewModelCacheKey.WithConfig(
+            ReviewModelCacheKey.Completion(Epoch, options.ProviderId, provider, options.Model, version, request), ConfigHashes, ReviewModelCacheKey.PromptKinds));
     }
 
     internal async Task<ReviewModelCacheKeyed?> ReviewerKeyAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         var options = agents.Value;
         ReviewerAgent agent;
-        if (ReviewAgentTransports.IsCli(options.Transport))
+        var transport = SelectedReviewAgentRunner.TransportOf(options, request);
+        if (transport == ReviewAgentTransports.Api)
+        {
+            // GitHub #173: an api reviewer is keyed on its endpoint, model and tool loop, never shared with a CLI or delegated answer.
+            var api = options.Api;
+            agent = new ReviewerAgent(null, api.Tools && CliReviewAgentRunner.RepoPath(request, options) is not null)
+            {
+                Api = new ReviewerApiAgent(api.Dialect, api.Provider, api.ModelFor(request.Tier, options.TierLadder(request.Tier)).Value, api.Effort,
+                    api.MaxOutputTokens, api.Tools),
+            };
+        }
+        else if (transport == ReviewAgentTransports.Cli)
         {
             ReviewCliProfile profile;
             try
@@ -108,7 +124,8 @@ public sealed class ReviewModelCache(
             agent = new ReviewerAgent(null, HasCheckout: true);
         }
 
-        return Keyed(ReviewModelCacheKey.ReviewerKind, ReviewModelCacheKey.Reviewer(Epoch, options, request, agent));
+        return Keyed(ReviewModelCacheKey.ReviewerKind, ReviewModelCacheKey.WithConfig(
+            ReviewModelCacheKey.Reviewer(Epoch, options, request, agent), ConfigHashes, ReviewModelCacheKey.ReviewerKinds));
     }
 
     /// <summary>GitHub #136: the key of <paramref name="material"/> with its manifest.</summary>

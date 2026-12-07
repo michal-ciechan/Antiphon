@@ -183,4 +183,103 @@ public sealed class ScheduleStore(AppDbContext db) : IScheduleStore
 
     public Task<Agent> ResolveStandingAgentAsync(string reference, string field, CancellationToken ct) =>
         StandingAgentResolver.ResolveAsync(db, reference, field, ct);
+
+    // ---- GitHub #185 ----
+
+    // Transcript kinds that are queue and turn bookkeeping, not work (TranscriptWorkingStateQuery.ActivityPredicate's list).
+    private static readonly string[] Bookkeeping =
+        ["TurnEnd", "TurnTitle", "SessionRestartBoundary", "QueuedUserPrompt", "QueueEnqueue", "QueueDequeue", "QueueRemove", "CompactBoundary"];
+
+    private static readonly AgentTaskStatus[] TerminalTask = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
+
+    public Task<List<Schedule>> ListEventSchedulesAsync(IReadOnlyCollection<ScheduleTriggerEvent> kinds, CancellationToken ct)
+    {
+        var wanted = kinds.Select(k => (ScheduleTriggerEvent?)k).ToList();
+        return db.Schedules.AsNoTracking()
+            .Where(s => s.Enabled && s.Repeat == ScheduleRepeat.Event && wanted.Contains(s.TriggerEvent))
+            .ToListAsync(ct);
+    }
+
+    public Task<int> ArmAsync(Guid id, DateTime now, string eventJson, CancellationToken ct) =>
+        db.Schedules.Where(s => s.Id == id && s.Enabled && s.Repeat == ScheduleRepeat.Event)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.NextFireAt, now)
+                .SetProperty(t => t.PendingEventJson, eventJson)
+                .SetProperty(t => t.UpdatedAt, now), ct);
+
+    public Task<bool> HadActivitySinceAsync(Guid sessionId, DateTime since, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .AnyAsync(e => e.AgentSessionId == sessionId && (e.Timestamp ?? e.CreatedAt) > since && !Bookkeeping.Contains(e.Kind), ct);
+
+    public Task<DateTime?> FindPreviousClaimedAtAsync(Guid id, int fireNumber, CancellationToken ct) =>
+        db.ScheduleFires.AsNoTracking()
+            .Where(f => f.ScheduleId == id && f.FireNumber < fireNumber)
+            .OrderByDescending(f => f.FireNumber)
+            .Select(f => (DateTime?)f.ClaimedAt)
+            .FirstOrDefaultAsync(ct);
+
+    public Task<SchedulePreviousFire?> FindPreviousMessageAsync(Guid id, int fireNumber, CancellationToken ct) =>
+        db.ScheduleFires.AsNoTracking()
+            .Where(f => f.ScheduleId == id && f.FireNumber < fireNumber && f.QueuedMessageId != null)
+            .OrderByDescending(f => f.FireNumber)
+            .Select(f => new SchedulePreviousFire(f.FireNumber, f.QueuedMessageId))
+            .FirstOrDefaultAsync(ct);
+
+    public Task<bool> IsMessagePendingAsync(Guid messageId, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().AnyAsync(m => m.Id == messageId && m.Status == QueuedMessageStatus.Pending, ct);
+
+    public async Task<List<ScheduleCreatorEnd>> ListEndedCreatorsAsync(DateTime now, CancellationToken ct)
+    {
+        var tasks = await (
+                from s in db.Schedules.AsNoTracking()
+                where s.Enabled && s.CreatorEndedAt == null && s.CreatorTaskId != null
+                join t in db.AgentTasks.AsNoTracking() on s.CreatorTaskId equals t.Id
+                where TerminalTask.Contains(t.Status)
+                select new { s.Id, s.OnCreatorEnd, TaskId = t.Id, t.Status, t.ParentTaskId, t.ParentSessionId })
+            .ToListAsync(ct);
+        var keys = await (
+                from s in db.Schedules.AsNoTracking()
+                where s.Enabled && s.CreatorEndedAt == null && s.CreatorByoaKeyId != null
+                join k in db.ByoaKeys.AsNoTracking() on s.CreatorByoaKeyId equals k.Id
+                where k.RevokedAt != null || (k.ExpiresAt != null && k.ExpiresAt <= now)
+                select new { s.Id, s.OnCreatorEnd, k.Name, k.OwnerLogin, Revoked = k.RevokedAt != null })
+            .ToListAsync(ct);
+        return tasks.Select(t => new ScheduleCreatorEnd(t.Id, ScheduleCreatorKind.Task, t.OnCreatorEnd,
+                $"creating task {t.TaskId:D} finished ({t.Status})", t.ParentTaskId, t.ParentSessionId, null))
+            .Concat(keys.Select(k => new ScheduleCreatorEnd(k.Id, ScheduleCreatorKind.ByoaKey, k.OnCreatorEnd,
+                $"creating BYOA key '{k.Name}' {(k.Revoked ? "was revoked" : "expired")}", null, null, k.OwnerLogin)))
+            .ToList();
+    }
+
+    public async Task<Agent?> FindAgentBySessionAsync(Guid sessionId, CancellationToken ct)
+    {
+        var text = sessionId.ToString("D");
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.PersistentSessionId == text, ct);
+        if (agent is not null)
+            return agent;
+        var standing = await db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId).Select(s => s.StandingAgentId).FirstOrDefaultAsync(ct);
+        return standing is Guid id ? await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct) : null;
+    }
+
+    public async Task<HashSet<Guid>> ListDelegateAgentIdsAsync(Guid? taskId, Guid? sessionId, CancellationToken ct)
+    {
+        if (taskId is null && sessionId is null)
+            return [];
+        var sessions = await db.AgentTasks.AsNoTracking()
+            .Where(t => (taskId != null && t.ParentTaskId == taskId) || (sessionId != null && t.ParentSessionId == sessionId))
+            .Where(t => !TerminalTask.Contains(t.Status) && t.AgentSessionId != null)
+            .Select(t => t.AgentSessionId!.Value)
+            .ToListAsync(ct);
+        if (sessions.Count == 0)
+            return [];
+        var texts = sessions.Select(s => s.ToString("D")).ToList();
+        var agents = await db.Agents.AsNoTracking()
+            .Where(a => a.PersistentSessionId != null && texts.Contains(a.PersistentSessionId))
+            .Select(a => a.Id)
+            .ToListAsync(ct);
+        var standing = await db.AgentSessions.AsNoTracking()
+            .Where(s => sessions.Contains(s.Id) && s.StandingAgentId != null)
+            .Select(s => s.StandingAgentId!.Value)
+            .ToListAsync(ct);
+        return agents.Concat(standing).ToHashSet();
+    }
 }

@@ -47,11 +47,12 @@ public sealed class PolicyRefreshStore(AppDbContext db) : IPolicyRefreshStore
                     || (m.Origin == QueuedMessageOrigin.Channel && m.ChannelReplySettledAt == null)),
                 ct);
 
-    // CARD-1888 S4: the aggregate runs in SQL instead of reading every row of the session.
     public Task<DateTime?> ReadNewestTranscriptAtAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (DateTime?)(t.Timestamp ?? t.CreatedAt), ct);
+            .Select(t => (DateTime?)(t.Timestamp ?? t.CreatedAt))
+            .OrderByDescending(timestamp => timestamp)
+            .FirstOrDefaultAsync(ct);
 
     public Task<bool> HasPolicyActionSinceAsync(Guid agentId, DateTime since, CancellationToken ct) =>
         db.AgentIncidents.AsNoTracking()

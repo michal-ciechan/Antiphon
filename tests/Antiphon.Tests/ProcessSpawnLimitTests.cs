@@ -265,17 +265,22 @@ public class ProcessSpawnLimitTests
     }
 
     [Test]
-    [Arguments(1)]
-    [Arguments(2)]
-    [Arguments(4)]
-    [Arguments(8)]
-    [Arguments(24)]
-    [Arguments(64)]
-    public void Checkpoint_tool_lane_limit_stays_at_two_build_slots(int processorCount)
+    [Arguments(0, 2)]
+    [Arguments(1, 2)]
+    [Arguments(2, 2)]
+    [Arguments(4, 2)]
+    [Arguments(7, 2)]
+    [Arguments(8, 3)]
+    [Arguments(10, 3)]
+    [Arguments(11, 3)]
+    [Arguments(16, 3)]
+    [Arguments(24, 3)]
+    [Arguments(64, 3)]
+    public void Checkpoint_tool_lane_limit_scales_three_per_eight_processors(int processorCount, int expected)
     {
         var limit = CheckpointToolSpawnLimit.Resolve(processorCount, null);
-        limit.ShouldBe(CheckpointToolSpawnLimit.DefaultLimit);
-        limit.ShouldBe(2);
+        limit.ShouldBe(expected);
+        limit.ShouldBeInRange(CheckpointToolSpawnLimit.DefaultMinimum, CheckpointToolSpawnLimit.DefaultMaximum);
         new CheckpointToolSpawnLimit().Limit.ShouldBeInRange(
             CheckpointToolSpawnLimit.MinimumLimit, CheckpointToolSpawnLimit.MaximumLimit);
     }
@@ -287,8 +292,8 @@ public class ProcessSpawnLimitTests
     [Arguments("5", 4)]
     [Arguments("0", 1)]
     [Arguments(" 3 ", 3)]
-    [Arguments("garbage", 2)]
-    [Arguments("", 2)]
+    [Arguments("garbage", 3)]
+    [Arguments("", 3)]
     public void Checkpoint_tool_lane_limit_honours_the_override(string env, int expected)
     {
         CheckpointToolSpawnLimit.Resolve(24, env).ShouldBe(expected);

@@ -76,6 +76,16 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/publish-dry-runs", ByoaScopes.ReviewsRead,
             Note: "preview=true needs reviews.read; posting needs reviews.write, and reviews.approve with approve=true."),
         new("POST", "/api/review-workflows/validate", ByoaScopes.ReviewsDryRun),
+        // GitHub #178: a configuration preview and a diff only read (nothing runs, nothing is stored).
+        new("POST", "/api/review-config/preview", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-config/diff", ByoaScopes.ReviewsRead),
+        // GitHub #181: a final prompt preview and diff only read; a prompt change request runs the change agent and records a proposal, and
+        // confirming it opens a pull request, so both are writes.
+        new("POST", "/api/review-config/prompts", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-config/prompts/diff", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-prompt-changes/**", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-prompt-changes", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-prompt-changes/{id}/confirm", ByoaScopes.ReviewsWrite),
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),
@@ -101,6 +111,7 @@ public static class ByoaRouteScopes
         new("DELETE", "/api/review-triggers/rules/{scope}/{key}", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-triggers/explain", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-sources/**", ByoaScopes.ReviewsRead),
+        new("GET", "/api/review-layers/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-polling", ByoaScopes.ReviewsRead),
 
         // Cards: projects, boards and cards. Spawning work from a card is an agents write.
@@ -122,6 +133,28 @@ public static class ByoaRouteScopes
         new("POST", "/api/cards/{id}/relationships/{relationshipId}/remove", ByoaScopes.CardsWrite),
         new("POST", "/api/boards/{id}/cards", ByoaScopes.CardsWrite),
         new("POST", "/api/boards/{id}/card-order", ByoaScopes.CardsWrite),
+        // GitHub #182: grills on cards (start, the agent's patch, answers, threads, settling, follow-ups, the hosted page's sends),
+        // proposed card changes and agent pages are card writes; the skill, its upstream and the inbox are reads.
+        new("POST", "/api/cards/{id}/grill", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/patch", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/resume", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/answers", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/questions", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/questions/{questionId}/thread", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/questions/{questionId}/settle", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/questions/{questionId}/options", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/questions/{questionId}/reopen", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/propose", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/page/send", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/grill/{sessionId}/page/theme", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/proposals", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/proposals/{proposalId}/accept", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/proposals/{proposalId}/reject", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/agent-pages", ByoaScopes.CardsWrite),
+        new("POST", "/api/cards/{id}/agent-pages/{name}/bridge", ByoaScopes.CardsWrite),
+        new("GET", "/api/card-grill/**", ByoaScopes.CardsRead),
+        new("GET", "/api/inbox", ByoaScopes.CardsRead),
+        new("POST", "/api/inbox/{itemId}/read", ByoaScopes.CardsWrite),
 
         // Agents: agents, agent tasks and sessions.
         new("GET", "/api/agents/**", ByoaScopes.AgentsRead),
@@ -140,6 +173,17 @@ public static class ByoaRouteScopes
         new("POST", "/api/agent-tasks/{id}/read", ByoaScopes.AgentsWrite),
         new("POST", "/api/sessions/{id}/messages", ByoaScopes.AgentsWrite),
         new("POST", "/api/sessions/{id}/input", ByoaScopes.AgentsWrite),
+
+        // GitHub #185: schedules. A key reaches only its owner's own agents and cards (403 schedule_target_forbidden
+        // otherwise); the handler also needs schedules.spend (or experiments.run) for a schedule that spends on each fire, and
+        // cards.write for a card schedule.
+        new("GET", "/api/schedules/**", ByoaScopes.SchedulesRead),
+        new("POST", "/api/schedules/preview", ByoaScopes.SchedulesRead),
+        new("POST", "/api/schedules", ByoaScopes.SchedulesWrite,
+            Note: "Delegate and ReviewRun schedules and card starts also need schedules.spend (or experiments.run) and acceptSpend."),
+        new("PATCH", "/api/schedules/{id}", ByoaScopes.SchedulesWrite),
+        new("DELETE", "/api/schedules/{id}", ByoaScopes.SchedulesWrite),
+        new("POST", "/api/schedules/{id}/fire-now", ByoaScopes.SchedulesWrite),
     ];
 
     /// <summary>The rule for one request, or a refusal when no rule names it.</summary>

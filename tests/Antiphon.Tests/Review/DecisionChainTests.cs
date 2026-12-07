@@ -746,6 +746,41 @@ public class DecisionChainTests
         secondBody.Select(q => q.Key).ShouldBe(["change_kind", "reach"]);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_jev_call_sends_its_call_id_to_the_proxy_and_its_ids_in_the_body_only_when_asked(bool metadata)
+    {
+        // GitHub #171: the x-litellm-call-id header always; System One's body takes metadata only when the provider opts in.
+        string? header = null;
+        const string answered = """
+            { "id": "resp-jev-1", "model": "typesafe/jev",
+              "answers": { "change_kind": { "type": "choice", "choice": "docs", "confidence": 1.0 },
+                           "material": { "type": "noul", "noul": 0.07 },
+                           "reach": { "type": "score", "score": 1, "confidence": 0.7 } },
+              "usage": { "prompt_tokens": 400, "completion_tokens": 30, "prompt_tokens_details": { "cached_tokens": 300 } } }
+            """;
+        var handler = new FakeHandler(request =>
+        {
+            header = request.Headers.TryGetValues(ReviewModelCallCapture.CallIdHeader, out var values) ? values.Single() : null;
+            return Json(HttpStatusCode.OK, answered);
+        });
+        var settings = Settings(("jev", JevDialects.LiteLlmSystemOne, "https://proxy.example"));
+        settings.Value.Providers["jev"].ProxyMetadata = metadata ? true : null;
+
+        var result = await Chain(handler, settings).DecideAsync("test", SystemOneRequest, CancellationToken.None);
+
+        var call = result.Calls.ShouldHaveSingleItem();
+        var id = call.CallId.ShouldNotBeNull();
+        header.ShouldBe(id.ToString("D"));
+        var body = JsonNode.Parse(handler.Requests.ShouldHaveSingleItem().Body)!.AsObject();
+        body.ContainsKey("metadata").ShouldBe(metadata);
+        if (metadata)
+            body["metadata"]!["antiphon_call_id"]!.GetValue<string>().ShouldBe(id.ToString("D"));
+        call.ProviderCallId.ShouldBe("resp-jev-1");
+        (call.InputTokens, call.CacheReadTokens).ShouldBe((400L, (long?)300));
+    }
+
     private static DecisionChain Chain(FakeHandler handler, IOptions<ReviewDecisionSettings> settings) =>
         new([new JevSystemOneClient(new HttpClient(handler), settings), new StandingSeatDecisionModel()],
             settings, TimeProvider.System, NullLogger<DecisionChain>.Instance);

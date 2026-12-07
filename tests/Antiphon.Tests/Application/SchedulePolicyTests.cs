@@ -80,6 +80,53 @@ public sealed class SchedulePolicyTests
         ex.Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("Only a Delegate schedule"));
     }
 
+    [Test]
+    public async Task a_byoa_key_needs_a_spend_scope_for_a_delegate_schedule_and_is_recorded_as_its_creator()
+    {
+        // GitHub #185: schedules.write opens Prompt and Card schedules only; a schedule that spends needs schedules.spend
+        // (or experiments.run), whatever the key's owner may do.
+        var world = new PolicyWorld();
+        var keyId = Guid.NewGuid();
+        var writeOnly = new Antiphon.Server.Application.Core.SchedulePrincipal(ScheduleCreatorKind.ByoaKey, "alice", IsAdmin: true,
+            ByoaKeyId: keyId, Scopes: ["schedules.write"], KeyName: "ci");
+        var refused = await Should.ThrowAsync<ForbiddenException>(() =>
+            world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None, writeOnly));
+        refused.Code.ShouldBe("byoa_scope_required");
+        refused.Message.ShouldContain("schedules.spend");
+
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None,
+            writeOnly with { Scopes = ["schedules.spend"] });
+        created.CreatorKind.ShouldBe(ScheduleCreatorKind.ByoaKey);
+        created.CreatorByoaKeyId.ShouldBe(keyId);
+        created.CreatorLogin.ShouldBe("alice");
+        created.CreatedBy.ShouldBe("operator", "the request's own createdBy label is kept");
+
+        // Only an orchestrator token may schedule delegate tasks.
+        var worker = new Antiphon.Server.Application.Core.SchedulePrincipal(ScheduleCreatorKind.Task, null, IsAdmin: false,
+            TaskId: Guid.NewGuid(), MayDelegate: false);
+        (await Should.ThrowAsync<ForbiddenException>(() => world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true), CancellationToken.None, worker)))
+            .Message.ShouldContain("Only an orchestrator");
+    }
+
+    [Test]
+    public async Task in_minutes_makes_a_one_off_and_the_name_is_optional()
+    {
+        // GitHub #185: `schedule new --in 30m` without --name.
+        var world = new PolicyWorld();
+        var before = DateTime.UtcNow;
+        var created = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with
+        {
+            Name = "", Repeat = ScheduleRepeat.Once, EveryMinutes = null, AnchorAt = null, InMinutes = 30,
+        }, CancellationToken.None);
+        created.Repeat.ShouldBe(ScheduleRepeat.Once);
+        created.FireAt.ShouldNotBeNull().ShouldBeInRange(before.AddMinutes(30), DateTime.UtcNow.AddMinutes(30));
+        created.NextFireAt.ShouldBe(created.FireAt);
+        created.Name.ShouldBe("in 30m: Weekly review");
+
+        (await Should.ThrowAsync<ValidationException>(() => world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with { InMinutes = 30 },
+            CancellationToken.None))).Errors.Values.SelectMany(e => e).ShouldContain(e => e.Contains("inMinutes is a one-off"));
+    }
+
     private sealed class PolicyWorld
     {
         public InMemoryRows<Schedule> Rows { get; } = new(s => s.Id);
@@ -193,5 +240,23 @@ public sealed class SchedulePolicyTests
         public Task<bool> IsSessionWorkingAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Agent> ResolveStandingAgentAsync(string reference, string field, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<List<Schedule>> ListEventSchedulesAsync(IReadOnlyCollection<ScheduleTriggerEvent> kinds, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<int> ArmAsync(Guid id, DateTime now, string eventJson, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<bool> HadActivitySinceAsync(Guid sessionId, DateTime since, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<DateTime?> FindPreviousClaimedAtAsync(Guid id, int fireNumber, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<SchedulePreviousFire?> FindPreviousMessageAsync(Guid id, int fireNumber, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<bool> IsMessagePendingAsync(Guid messageId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<List<ScheduleCreatorEnd>> ListEndedCreatorsAsync(DateTime now, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Agent?> FindAgentBySessionAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<HashSet<Guid>> ListDelegateAgentIdsAsync(Guid? taskId, Guid? sessionId, CancellationToken ct) => throw new NotSupportedException();
     }
 }

@@ -199,7 +199,8 @@ public class CompletionModelTests
         result.Calls.Select(c => (c.Provider, c.Outcome)).ShouldBe([("litellm-chat", nameof(DecisionFailureKind.RateLimited)), ("anthropic", "ok")]);
         result.ServedBy.ShouldBe(new DecisionServedBy("anthropic", "Http", "claude-haiku-5-5"));
         result.CostUsd.ShouldBe((1000 * 0.10m + 60 * 0.50m) / 1_000_000m);
-        artifacts.Parts.Keys.OrderBy(key => key.Attempt).ThenBy(key => key.Part).ShouldBe(
+        // GitHub #171: each attempt also keeps the call's record, request and response (checked in the test below).
+        artifacts.Parts.Keys.Where(key => !ReviewArtifactParts.IsCall(key.Part)).OrderBy(key => key.Attempt).ThenBy(key => key.Part).ShouldBe(
             [(1, "input"), (1, "input-spans"), (1, "output"), (2, "input"), (2, "input-spans"), (2, "output")]);
         artifacts.Parts[(1, "input")].ShouldBe(handler.Sent.First().Body);
         artifacts.Parts[(1, "output")].ShouldContain("slow down ***");
@@ -210,7 +211,7 @@ public class CompletionModelTests
         // GitHub #169: each call names the artifact attempt that kept its request and response; a failed one its status and reason.
         result.Calls.Select(c => (c.ArtifactAttempt, c.HttpStatus, c.ErrorReason)).ShouldBe(
             [(1, 429, DecisionErrorReason.RateLimit), (2, null, null)]);
-        result.Calls.ShouldAllBe(c => c.ArtifactParts!.SequenceEqual(new[] { "input", "output" }));
+        result.Calls.ShouldAllBe(c => c.ArtifactParts!.Take(2).SequenceEqual(new[] { "input", "output" }));
 
         var sent = handler.Sent.Last();
         sent.Uri.ShouldBe("https://api.anthropic.com/v1/messages");
@@ -221,6 +222,131 @@ public class CompletionModelTests
         body.RootElement.GetProperty("max_tokens").GetInt32().ShouldBe(AnthropicMessagesCompletionModel.DefaultMaxTokens);
         body.RootElement.GetProperty("output_config").GetProperty("effort").GetString().ShouldBe("low");
         body.RootElement.TryGetProperty("temperature", out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Each_call_keeps_one_record_with_its_request_response_ids_and_cache_split_and_sends_its_id_to_the_proxy()
+    {
+        // GitHub #171: a rate-limited LiteLLM call falls back to the Messages API; each call has its own record.
+        var handler = new Handler(r =>
+        {
+            if (r.RequestUri!.Host == "llm.example")
+            {
+                var limited = Json(HttpStatusCode.TooManyRequests, """{ "error": { "message": "slow down", "type": "rate_limit_error" } }""");
+                limited.Headers.Add(ReviewModelCallCapture.CallIdHeader, "litellm-42");
+                return limited;
+            }
+            return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+            {
+                id = "msg_01",
+                model = "claude-haiku-5-5",
+                stop_reason = "end_turn",
+                content = new object[] { new { type = "text", text = Answer } },
+                usage = new { input_tokens = 50, cache_creation_input_tokens = 200, cache_read_input_tokens = 750, output_tokens = 60 },
+            }));
+        });
+        var settings = Settings(s =>
+        {
+            s.Providers["litellm-chat"] = LiteLlm();
+            s.Providers["anthropic"] = new ReviewCompletionProvider
+            {
+                Dialect = ReviewCompletionDialects.AnthropicMessages, Model = "claude-haiku-5-5", ApiKey = "sk-ant-test",
+                InputPricePerMillionUsd = 0.10m, OutputPricePerMillionUsd = 0.50m,
+            };
+            s.Chains["completions-cheap"] = [new() { Provider = "litellm-chat" }, new() { Provider = "anthropic" }];
+        });
+        var http = new HttpClient(handler);
+        var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings), new AnthropicMessagesCompletionModel(http, settings)],
+            settings, NullLogger<CompletionChain>.Instance);
+        var artifacts = new MemoryArtifacts();
+        var location = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 2, DateTime.UtcNow, NodeId: "verify");
+        using var scope = ReviewModelCallArtifacts.Enter(artifacts, location);
+
+        var result = await chain.CompleteAsync("completions-cheap", Request, CancellationToken.None);
+
+        var (limited, answered) = (result.Calls[0], result.Calls[1]);
+        var limitedId = limited.CallId.ShouldNotBeNull();
+        var answeredId = answered.CallId.ShouldNotBeNull();
+        limitedId.ShouldNotBe(answeredId);
+        // The call id goes to the proxy as x-litellm-call-id, and in the LiteLLM body's metadata with the run and execution.
+        handler.Sent[0].Headers[ReviewModelCallCapture.CallIdHeader].ShouldBe(limitedId.ToString("D"));
+        handler.Sent[1].Headers[ReviewModelCallCapture.CallIdHeader].ShouldBe(answeredId.ToString("D"));
+        using (var proxied = JsonDocument.Parse(handler.Sent[0].Body))
+        {
+            var metadata = proxied.RootElement.GetProperty("metadata");
+            metadata.GetProperty("antiphon_call_id").GetString().ShouldBe(limitedId.ToString("D"));
+            metadata.GetProperty("antiphon_run_id").GetString().ShouldBe(location.RunId.ToString("D"));
+            metadata.GetProperty("antiphon_execution_id").GetString().ShouldBe(location.ExecutionId.ToString("D"));
+        }
+        using (var direct = JsonDocument.Parse(handler.Sent[1].Body))
+            direct.RootElement.TryGetProperty("metadata", out _).ShouldBeFalse("the Messages API takes no metadata but a user id");
+        limited.ProviderCallId.ShouldBe("litellm-42");
+        answered.ProviderCallId.ShouldBe("msg_01");
+        // The Messages adapter keeps the cache split: all input as before, the cached shares apart.
+        (answered.InputTokens, answered.CacheReadTokens, answered.CacheWriteTokens).ShouldBe((1000L, (long?)750, (long?)200));
+        result.CostUsd.ShouldBe((1000 * 0.10m + 60 * 0.50m) / 1_000_000m);
+
+        var first = ReviewModelCallRecord.Parse(artifacts.Parts[(1, ReviewArtifactParts.CallRecord(limitedId))]).ShouldNotBeNull();
+        (first.CallId, first.RunId, first.ExecutionId, first.Iteration, first.NodeId, first.Attempt, first.CallSequence)
+            .ShouldBe((limitedId, location.RunId, location.ExecutionId, 2, "verify", 1, 0));
+        (first.Chain, first.Entry, first.Kind, first.Provider, first.Transport).ShouldBe(("completions-cheap", (int?)0, "completion", "litellm-chat", "Http"));
+        (first.Outcome, first.HttpStatus, first.ErrorClass, first.ErrorReason, first.ProviderCallId)
+            .ShouldBe(("rate-limited", (int?)429, "RateLimited", DecisionErrorReason.RateLimit, "litellm-42"));
+        first.ErrorMessage.ShouldNotBeNull().ShouldContain("slow down");
+        first.Usage.ShouldBeNull();
+        artifacts.Parts[(1, ReviewArtifactParts.CallRequest(limitedId))].ShouldBe(handler.Sent[0].Body);
+        artifacts.Parts[(1, ReviewArtifactParts.CallResponse(limitedId))].ShouldContain("slow down");
+
+        var second = ReviewModelCallRecord.Parse(artifacts.Parts[(2, ReviewArtifactParts.CallRecord(answeredId))]).ShouldNotBeNull();
+        (second.Outcome, second.Entry, second.CallSequence, second.ResolvedModel, second.ProviderCallId)
+            .ShouldBe(("ok", (int?)1, 1, "claude-haiku-5-5", "msg_01"));
+        second.Usage.ShouldBe(new ReviewModelCallUsage(1000, 50, 200, 750, 60, 0));
+        (second.CostUsd, second.CostBasis).ShouldBe(((decimal?)answered.CostUsd, "actual"));
+        (second.RequestPart, second.ResponsePart).ShouldBe((ReviewArtifactParts.CallRequest(answeredId), ReviewArtifactParts.CallResponse(answeredId)));
+        artifacts.Parts[(2, ReviewArtifactParts.CallRequest(answeredId))].ShouldBe(handler.Sent[1].Body);
+        artifacts.Parts[(2, ReviewArtifactParts.CallResponse(answeredId))].ShouldContain("\"msg_01\"");
+        artifacts.Parts.Values.ShouldAllBe(text => !text.Contains("sk-ant-test") && !text.Contains("sk-jev"));
+        // The call names its record parts, so its trace span can link them.
+        answered.ArtifactParts.ShouldNotBeNull().ShouldContain(ReviewArtifactParts.CallRecord(answeredId));
+        answered.ArtifactParts!.ShouldContain(ReviewArtifactParts.CallRequest(answeredId));
+    }
+
+    [Test]
+    public async Task A_one_shot_cli_call_record_keeps_the_cli_init_event_with_the_prompt_and_its_result_event()
+    {
+        // GitHub #171: the request a CLI sent is the prompt plus its own system/init event (tools, model); the response its result.
+        const string init = """{"type":"system","subtype":"init","model":"claude-opus","tools":["Read"]}""";
+        const string done = """{"type":"result","subtype":"success","result":"ok","usage":{"input_tokens":5}}""";
+        var settings = Settings(s =>
+        {
+            s.Providers["opus"] = new() { Dialect = ReviewCompletionDialects.ClaudeCli, Model = "opus" };
+            s.Chains["completions-cheap"] = [new() { Provider = "opus", Transport = "OneShot" }];
+        });
+        var cli = new StreamingCli(async request =>
+        {
+            await request.CaptureEventLineAsync!(init);
+            await request.CaptureEventLineAsync!(done);
+            request.CaptureOutput?.Invoke(new ClaudeCliRawOutput(0, init + "\n" + done + "\n", ""));
+            return new ClaudeCliResult(Answer, "claude-opus", 900, 40, 0.01m)
+            {
+                Models = [new ClaudeCliModelUsage("claude-opus", 100, 40, 700, 100)],
+            };
+        });
+        var chain = new CompletionChain([new ClaudeCliCompletionModel(cli, settings)], settings, NullLogger<CompletionChain>.Instance);
+        var artifacts = new MemoryArtifacts();
+        using var scope = ReviewModelCallArtifacts.Enter(artifacts, default);
+
+        var call = (await chain.CompleteAsync("completions-cheap", Request, CancellationToken.None)).Calls.ShouldHaveSingleItem();
+
+        var id = call.CallId.ShouldNotBeNull();
+        (call.CacheReadTokens, call.CacheWriteTokens).ShouldBe(((long?)700, (long?)100));
+        using var request = JsonDocument.Parse(artifacts.Parts[(1, ReviewArtifactParts.CallRequest(id))]);
+        request.RootElement.GetProperty("systemInit").GetProperty("tools")[0].GetString().ShouldBe("Read");
+        request.RootElement.GetProperty("prompt").GetString()!.ShouldContain("## diff (the change)");
+        artifacts.Parts[(1, ReviewArtifactParts.CallResponse(id))].ShouldBe(done);
+        var record = ReviewModelCallRecord.Parse(artifacts.Parts[(1, ReviewArtifactParts.CallRecord(id))]).ShouldNotBeNull();
+        record.Usage.ShouldBe(new ReviewModelCallUsage(900, 100, 100, 700, 40, 0));
+        record.Transport.ShouldBe("OneShot");
     }
 
     [Test]

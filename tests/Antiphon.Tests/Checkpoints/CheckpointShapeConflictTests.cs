@@ -526,7 +526,7 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
             "--name", name, "--project", "App/App.csproj",
             "--output-path", OutputPath, "--filter", filter,
             "--results-root", ".antiphon/tool-results", "--min-executed", min,
-        ], _git.ToolRuntime(output));
+        ], CheckpointWarmCompiler.ToolRuntime(_git, output));
         cancellationToken.ThrowIfCancellationRequested();
         return new RunResult(exit, output.ToString());
     }

@@ -400,5 +400,8 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         public void TruncateAnchored(string directory, string name, long length) =>
             _inner.TruncateAnchored(directory, name, length);
         public string? EnvironmentVariable(string name) => _inner.EnvironmentVariable(name);
+        // Every path answer is the native one (faults are only injected), so tracked-path checks read the
+        // index in process as production does instead of starting a git child per write.
+        public bool ReadsRealFileSystem => true;
     }
 }

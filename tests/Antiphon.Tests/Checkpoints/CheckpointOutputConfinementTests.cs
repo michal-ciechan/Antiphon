@@ -158,7 +158,7 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
             "--name", name, "--project", "App/App.csproj",
             "--output-path", OutputPath, "--filter", "/*/*/Unused/*",
             "--results-root", ".antiphon/tool-results", "--min-executed", "1",
-        ], _git.ToolRuntime(output));
+        ], CheckpointWarmCompiler.ToolRuntime(_git, output));
         cancellationToken.ThrowIfCancellationRequested();
         return (exit, output.ToString());
     }
@@ -301,6 +301,7 @@ public sealed class CheckpointOutputConfinementTests : CheckpointTestBase
         start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         start.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
         _git.Apply(start);
+        CheckpointWarmCompiler.Apply(start);
         var output = CheckpointFixtureProcess.Run(start, 120_000);
         output.Exit.ShouldBe(0, output.Stdout + output.Stderr);
     }

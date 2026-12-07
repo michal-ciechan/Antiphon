@@ -162,6 +162,18 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
     public decimal CacheSavedUsd { get; init; }
+
+    /// <summary>
+    /// GitHub #174: the layer bundles the run read (org, team, facets, repo: repo, folder, commit, pinned or floating, hash), the team
+    /// and facets chosen and why, and what was left out; null when no bundle is configured.
+    /// </summary>
+    public Layers.ReviewConfigBundleStamp? ConfigBundles { get; init; }
+
+    /// <summary>GitHub #178: SHA-256 of the workflow graph the run started on (the run header shows it with the config hashes).</summary>
+    public string? WorkflowHash { get; init; }
+
+    /// <summary>GitHub #178: SHA-256 of the effective policy stamped on the run (GitHub #160); null for a run from before it.</summary>
+    public string? PolicyHash { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
@@ -231,6 +243,12 @@ public sealed record NodeExecutionDto(
     /// stop (turns, input tokens, cost, minutes); null otherwise.
     /// </summary>
     public Interfaces.ReviewCallCap? Cap { get; init; }
+
+    /// <summary>
+    /// GitHub #172: a context-plan execution's plan: its mode, shared budget and use, and the plan ledger (every file with its
+    /// decision, reason, tokens and the rule or model that chose it); null for any other execution.
+    /// </summary>
+    public ReviewContextPlanOutput? ContextPlan { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>
@@ -481,6 +499,8 @@ public sealed record ReviewKpisDto(
 /// <summary>Manual intake (<c>POST /api/review-runs</c>).</summary>
 /// <param name="PolicyOverrides">GitHub #160: the run's own policy layer, in the shape of <c>Review:Policy</c> (camelCase), merged by
 /// key over every other layer, for example <c>{ "post": [{ "round": 1, "minConfidence": 0.4 }] }</c>.</param>
+/// <param name="LayerSelection">GitHub #175: the run's layer choices over what Antiphon picks: <c>team</c> (<c>org/team</c>),
+/// <c>facets</c> to apply and <c>excludeFacets</c> to leave out. Choosing the team or excluding a facet needs policy admin rights.</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -493,7 +513,8 @@ public sealed record CreateReviewRunRequest(
     string? CliProfile = null,
     string? ModelCache = null,
     string? CredentialProfile = null,
-    System.Text.Json.Nodes.JsonObject? PolicyOverrides = null);
+    System.Text.Json.Nodes.JsonObject? PolicyOverrides = null,
+    Layers.ReviewLayerSelection? LayerSelection = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

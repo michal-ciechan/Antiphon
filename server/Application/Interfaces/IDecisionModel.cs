@@ -67,7 +67,20 @@ public sealed record DecisionAnswer(
     bool Refused,
     DecisionServedBy? ServedBy = null);
 
-public sealed record DecisionUsage(long InputTokens, long OutputTokens);
+/// <summary>
+/// One call's tokens. <see cref="InputTokens"/> is all input, cached included; GitHub #171: the cached shares are apart
+/// (<see cref="CacheReadTokens"/>, <see cref="CacheWriteTokens"/>), so the uncached input is what is left
+/// (<see cref="UncachedInputTokens"/>), and <see cref="ThinkingTokens"/> is the share of the output spent thinking, when the
+/// provider reports it.
+/// </summary>
+public sealed record DecisionUsage(long InputTokens, long OutputTokens)
+{
+    public long CacheReadTokens { get; init; }
+    public long CacheWriteTokens { get; init; }
+    public long ThinkingTokens { get; init; }
+
+    public long UncachedInputTokens => Math.Max(0, InputTokens - CacheReadTokens - CacheWriteTokens);
+}
 
 /// <summary>
 /// A provider's answers. <see cref="CostBasis"/> is <c>actual</c> for HTTP and <c>api-equivalent</c>

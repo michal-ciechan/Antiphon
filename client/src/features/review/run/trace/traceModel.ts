@@ -202,11 +202,17 @@ export interface CallArtifactLink {
   executionId: string
   attempt: number
   parts: ('input' | 'output')[]
+  /**
+   * GitHub #171: the call's own record (present when the span names `antiphon.call.id` and the record was kept): the call id
+   * and its exact request (`call-{id}-request`) and raw response or error body (`call-{id}-response`) parts.
+   */
+  call?: { id: string; request: `call-${string}` | null; response: `call-${string}` | null }
 }
 
 /**
  * GitHub #169: a call span's link to its retained artifacts (`antiphon.artifact.execution_id`, `.attempt` and `.parts`), or
  * null when the span names none. Only the request and response parts are linked; transcripts have their own views.
+ * GitHub #171: a span with `antiphon.call.id` whose record parts were kept also links them.
  */
 export function callArtifactLink(attributes: Record<string, unknown>): CallArtifactLink | null {
   const executionId = attributes['antiphon.artifact.execution_id']
@@ -216,6 +222,14 @@ export function callArtifactLink(attributes: Record<string, unknown>): CallArtif
   const listed = attributes['antiphon.artifact.parts']
   const named = Array.isArray(listed) ? listed.filter((part): part is string => typeof part === 'string') : ['input', 'output']
   const parts = (['input', 'output'] as const).filter((part) => named.includes(part))
+  const callId = attributes['antiphon.call.id']
+  const hex = typeof callId === 'string' ? callId.replace(/-/g, '').toLowerCase() : ''
+  const kept = (suffix: string): `call-${string}` | null => {
+    const part = `call-${hex}${suffix}` as const
+    return hex && named.includes(part) ? part : null
+  }
+  const call = typeof callId === 'string' && hex ? { id: callId, request: kept('-request'), response: kept('-response') } : null
+  if (call && (call.request || call.response)) return { executionId, attempt, parts, call }
   return parts.length ? { executionId, attempt, parts } : null
 }
 

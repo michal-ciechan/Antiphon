@@ -48,6 +48,36 @@ public sealed record DecisionCall(
 
     /// <summary>GitHub #169: the artifact parts that attempt kept (<c>input</c>, <c>output</c>, transcripts).</summary>
     public IReadOnlyList<string>? ArtifactParts { get; init; }
+
+    /// <summary>
+    /// GitHub #171: the id Antiphon gave the call: sent to the proxy (<c>x-litellm-call-id</c>) and naming its record parts
+    /// (<c>call-{id}</c>, <c>-request</c>, <c>-response</c>) on <see cref="ArtifactAttempt"/>; null for a call never sent.
+    /// </summary>
+    public Guid? CallId { get; init; }
+
+    /// <summary>GitHub #171: the provider's or proxy's own id for the call; null when it named none.</summary>
+    public string? ProviderCallId { get; init; }
+
+    /// <summary>GitHub #171: the cached shares of <see cref="InputTokens"/> and the thinking share of the output; null when none.</summary>
+    public long? CacheReadTokens { get; init; }
+
+    /// <inheritdoc cref="CacheReadTokens"/>
+    public long? CacheWriteTokens { get; init; }
+
+    /// <inheritdoc cref="CacheReadTokens"/>
+    public long? ThinkingTokens { get; init; }
+
+    /// <summary>GitHub #169/#171: the call with its artifact link, call ids and (for an answered call) its token split.</summary>
+    internal DecisionCall Linked(ReviewModelCallLink link, DecisionUsage? usage = null) => this with
+    {
+        ArtifactAttempt = link.Attempt,
+        ArtifactParts = DecisionChain.Parts(link),
+        CallId = link.CallId,
+        ProviderCallId = link.ProviderCallId,
+        CacheReadTokens = usage is { CacheReadTokens: > 0 } ? usage.CacheReadTokens : null,
+        CacheWriteTokens = usage is { CacheWriteTokens: > 0 } ? usage.CacheWriteTokens : null,
+        ThinkingTokens = usage is { ThinkingTokens: > 0 } ? usage.ThinkingTokens : null,
+    };
 }
 
 /// <summary>
@@ -115,6 +145,21 @@ public sealed record DecisionCallTrace(
 
     /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactParts"/>; null for older rows.</summary>
     public IReadOnlyList<string>? ArtifactParts { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CallId"/>; null for older rows.</summary>
+    public Guid? CallId { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.ProviderCallId"/>; null for older rows.</summary>
+    public string? ProviderCallId { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CacheReadTokens"/>; null for older rows.</summary>
+    public long? CacheReadTokens { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CacheWriteTokens"/>; null for older rows.</summary>
+    public long? CacheWriteTokens { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.ThinkingTokens"/>; null for older rows.</summary>
+    public long? ThinkingTokens { get; init; }
 }
 
 /// <summary>The merged answers of a chain, one per question, and every call it made.</summary>
@@ -340,7 +385,7 @@ public sealed class DecisionChain(
         {
             var started = Stopwatch.GetTimestamp();
             var startedAt = time.GetUtcNow().UtcDateTime;
-            var link = new ReviewModelCallLink();
+            var link = new ReviewModelCallLink { Chain = chain, Entry = index };
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -364,9 +409,7 @@ public sealed class DecisionChain(
                     result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started))
                 {
                     StartedAt = startedAt,
-                    ArtifactAttempt = link.Attempt,
-                    ArtifactParts = Parts(link),
-                });
+                }.Linked(link, result.Usage));
                 return result;
             }
             catch (DecisionProviderException ex)
@@ -380,9 +423,7 @@ public sealed class DecisionChain(
                     StartedAt = startedAt,
                     HttpStatus = ex.StatusCode,
                     ErrorReason = reason,
-                    ArtifactAttempt = link.Attempt,
-                    ArtifactParts = Parts(link),
-                });
+                }.Linked(link));
                 if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
                     logger.LogError("Decision chain {Chain} entry {Entry} ({Provider}) rejected the request: {Status} {Reason} {Message}",

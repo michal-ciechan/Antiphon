@@ -160,6 +160,13 @@ public sealed class ReviewRun
     /// </summary>
     public string? RunOverrides { get; set; }
 
+    /// <summary>
+    /// GitHub #174: the layer bundles resolved at intake (jsonb): each org, team, facet and repo bundle read (repo, folder, commit,
+    /// pinned or floating, content hash), the team and facets chosen and why, and what was left out. The run reads its bundles at
+    /// these commits for its whole life; null when no bundle is configured (the run reads its configuration exactly as before).
+    /// </summary>
+    public string? ConfigBundles { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 
@@ -419,6 +426,35 @@ public sealed class ReviewPackLedgerEntry
     public double Score { get; set; }
     public int Tokens { get; set; }
     public bool Included { get; set; }
+}
+
+/// <summary>
+/// GitHub #172: a file one reviewer group opened (<c>Read</c>) or searched (<c>Grep</c>) in one run iteration, read from its
+/// retained transcript after the reviewers finished, with whether the group's pack already held it and the context plan's
+/// decision for it. Files reviewers opened that the pack did not hold become context-plan candidates on later runs of the repo.
+/// </summary>
+public sealed class ReviewContextRead
+{
+    public Guid Id { get; set; }
+    public Guid RunId { get; set; }
+    public int Iteration { get; set; }
+    public string Repo { get; set; } = "";
+    public string GroupKey { get; set; } = "";
+    public string Path { get; set; } = "";
+
+    /// <summary>Read calls (and file reads by shell: cat, sed, head) on the file.</summary>
+    public int Reads { get; set; }
+
+    /// <summary>Grep calls (and rg, grep by shell) that named the file.</summary>
+    public int Greps { get; set; }
+
+    /// <summary>Whether the group's pack held the file: its whole diff, or the context plan's full file or snippet.</summary>
+    public bool InPack { get; set; }
+
+    /// <summary>The context plan's decision for the file (<c>full</c>, <c>snippet</c>, <c>summary</c>, <c>skip</c>); null when it had none.</summary>
+    public string? PlanDecision { get; set; }
+
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>A finding raised by a reviewer (design 4.7, ABF review-findings/1).</summary>

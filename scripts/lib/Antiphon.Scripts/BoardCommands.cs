@@ -68,10 +68,11 @@ namespace Antiphon.Scripts
         internal static int RunProject(string[] args) =>
             ProjectCli.Run(ProjectCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken), Host(), new FileSystem(), Http());
 
-        // CARD-0057: exit 0 done; 1 a refused value, an unacknowledged spend or a failed request.
+        // CARD-0057: exit 0 done; 1 a refused value, an unacknowledged spend or a failed request. GitHub #185: it sends the BYOA
+        // key (ANTIPHON_API_KEY) and ANTIPHON_TOKEN as well as the task token, like the review read commands.
         internal static int RunSchedule(string[] args) =>
-            ScheduleCli.Run(ScheduleCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.GetEnvironmentVariable("ANTIPHON_AGENT_ID")), Host(),
-                new FileSystem(), Http());
+            ScheduleCli.Run(ScheduleCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.GetEnvironmentVariable("ANTIPHON_AGENT_ID"),
+                ReviewApiAuth.FromEnvironment(Environment.GetEnvironmentVariable)), Host(), new FileSystem(), Http());
 
         // CARD-0505: exit 0 done; 1 a refused value or a failed request (a 409 is not retried).
         internal static int RunDispatchConcurrency(string[] args) =>
@@ -82,8 +83,11 @@ namespace Antiphon.Scripts
             RoutingPinCli.Run(RoutingPinCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken), Host(), Http());
 
         // CARD-0051: exit 0 done; 1 a refused value, a missing file or a failed request (the server's detail on stderr).
+        // GitHub #182: `card grill start|status|patch` is the grilling questionnaire on a card (CardGrillCli).
         internal static int RunCard(string[] args) =>
-            CardCli.Run(CardCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http());
+            args.Length > 1 && args[1] == "grill"
+                ? CardGrillCli.Run(CardGrillCliOptions.Parse(args.Skip(2).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http())
+                : CardCli.Run(CardCliOptions.Parse(args.Skip(1).ToArray(), Api, TaskToken, Environment.CurrentDirectory), Host(), new FileSystem(), Http());
 
         // Exit 0 done; 1 a refused value, a missing file or a failed request; 2 a local refusal the script also answered with 2
         // (ceiling_invalid, workspace_switch_conflict, the runner, start-ref and base-override shapes, operator_token_unavailable).

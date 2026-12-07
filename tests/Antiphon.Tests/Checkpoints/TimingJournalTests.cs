@@ -8,10 +8,13 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 // CARD-1313 S4. The timing shard is a durable journal, not a test verdict.
+// Replay and publication budgets run on a manual clock here, so these cases share the host with
+// the parallel lanes; the process-global timing root variable stays with TestSetTimingTests.
 [Category("Unit")]
-[NotInParallel]
 public sealed class TimingJournalTests : CheckpointTestBase
 {
+    private readonly ControlledTimeProvider _clock = new();
+
     [Test]
     public async Task C1313_RootCustody()
     {
@@ -203,14 +206,14 @@ public sealed class TimingJournalTests : CheckpointTestBase
             await producer.WaitForExitAsync(CancellationToken.None);
         }
 
-        var read = await BuildObservationReplay.ReadAsync(root, deadline.Token);
+        var read = await BuildObservationReplay.ReadAsync(root, deadline.Token, _clock);
         read.Events.ShouldBeEmpty();
         read.CoverageReason.ShouldBe("observation-torn-stage:" + Path.GetFileName(partial));
 
         // Retained evidence may have been produced by the original writer.
         const string legacy = "legacy-torn.json";
         File.Move(partial, Path.Combine(spool, legacy));
-        read = await BuildObservationReplay.ReadAsync(root, deadline.Token);
+        read = await BuildObservationReplay.ReadAsync(root, deadline.Token, _clock);
         read.CoverageReason.ShouldBe("observation-invalid-stage:" + legacy);
     }
 
@@ -337,7 +340,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
                 $flags = [Reflection.BindingFlags]'NonPublic,Static'
                 $method = $journal.GetType().Assembly.GetType('Antiphon.Checkpoints.BuildObservationReplay').GetMethod('ReadAsync', $flags)
                 [Console]::WriteLine('ready')
-                $result = $method.Invoke($null, @($journalRoot, [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+                $result = $method.Invoke($null, @($journalRoot, [Threading.CancellationToken]::None, $null)).GetAwaiter().GetResult()
                 [Console]::WriteLine($result.CoverageReason)
                 exit 0
             }
@@ -380,7 +383,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
     public async Task C2103_replay_reports_unpublished_batch_tail()
     {
         var root = Fresh("batch-tail");
-        var observation = new CheckpointBuildObservation(root, "run", null, null, TimeProvider.System);
+        var observation = new CheckpointBuildObservation(root, "run", null, null, _clock);
         foreach (var build in new[] { "first", "second" })
             observation.Complete(observation.Begin("grouped-producer", build, "sample", SourceObservation.Unknown("fixture")),
                 "ok", "verified");
@@ -394,7 +397,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
             };
             return journal;
         }, TextWriter.Null.WriteLine);
-        var read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None);
+        var read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None, _clock);
         read.Events.Select(item => item.ProducingBuildId).ShouldBe(["first"]);
         read.CoverageReason.ShouldBe("observation-batch-incomplete");
     }
@@ -410,7 +413,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
             await TimingJournal.Open(CheckpointBuildObservation.JournalRoot(run))
                 .AppendAsync(Event($"existing-{i}", "build-observed", $"run-{i}"));
         }
-        var read = await BuildObservationReplay.ReadAsync(run!, CancellationToken.None);
+        var read = await BuildObservationReplay.ReadAsync(run!, CancellationToken.None, _clock);
         read.CoverageReason.ShouldBe("observation-read-bound-exceeded");
     }
 
@@ -430,7 +433,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
             pending.StartedAt = existing.StartedAt!.Value.AddDays(day + 1);
             WriteStage(spool, pending);
         }
-        var read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None);
+        var read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None, _clock);
         Directory.GetFiles(journal, "events.jsonl", SearchOption.AllDirectories).ShouldBe([before]);
         File.ReadAllBytes(before).ShouldBe(beforeBytes);
         Directory.GetFiles(spool, "*.json").Length.ShouldBe(BuildObservationReplay.TaskShardLimit + 1);
@@ -442,7 +445,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
         var stagedBytes = WriteStage(spool, Event("pending", "build-observed", "run"));
         using (var filler = File.Create(Path.Combine(journal, "filler.bin")))
             filler.SetLength(BuildObservationReplay.TaskShardLimit * CheckpointBuildObservation.ByteLimit - stagedBytes);
-        read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None);
+        read = await BuildObservationReplay.ReadAsync(root, CancellationToken.None, _clock);
         Directory.GetFiles(journal, "events.jsonl", SearchOption.AllDirectories).ShouldBeEmpty();
         Directory.GetFiles(spool, "*.json").Length.ShouldBe(1);
         read.CoverageReason.ShouldBe("observation-read-bound-exceeded");
