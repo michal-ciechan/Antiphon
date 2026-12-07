@@ -1279,6 +1279,8 @@ public static class ReviewReviewSteps
         child.CostBasis = usage.CostBasis;
         // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
+        // GitHub #152 follow-up: and which table priced it (both, when the attempts were priced by different tables).
+        child.CostTable = ReviewModelPricing.CombineTable(child.CostTable, usage.CostTable);
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }

@@ -220,6 +220,15 @@ public sealed record ReviewEvalCaseScore(
     /// policy stamp; null when none did.
     /// </summary>
     public IReadOnlyList<string>? PathPolicies { get; init; }
+
+    /// <summary>
+    /// GitHub #152 follow-up: the run's model calls by cost source and the table that priced them (a <c>Review:Providers</c> table's
+    /// name, the CLI and version whose built-in table did), with their count and cost; null when no call recorded a source.
+    /// </summary>
+    public IReadOnlyList<ReviewPricedCalls>? Pricing { get; init; }
+
+    /// <summary>GitHub #152 follow-up: <see cref="Pricing"/> as one line (<c>3 price table (gateway), 1 CLI (claude-code 2.1.261)</c>).</summary>
+    public string? PricedBy => Pricing is null ? null : ReviewModelPricing.Describe(Pricing, ReviewEvals.CallCount);
 }
 
 /// <summary>
@@ -307,6 +316,15 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #172: the cases' context columns summed (reads, plan quality, pack and cache tokens); null when no case has them.</summary>
     public ReviewEvalContextUse? Context { get; init; }
+
+    /// <summary>
+    /// GitHub #152 follow-up: the cases' model calls by cost source and the table that priced them, summed; null when no case
+    /// recorded any.
+    /// </summary>
+    public IReadOnlyList<ReviewPricedCalls>? Pricing { get; init; }
+
+    /// <summary>GitHub #152 follow-up: <see cref="Pricing"/> as one line (<c>40 price table (gateway), 2 CLI (claude-code 2.1.261)</c>).</summary>
+    public string? PricedBy => Pricing is null ? null : ReviewModelPricing.Describe(Pricing, ReviewEvals.CallCount);
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -625,7 +643,23 @@ public static partial class ReviewEvals
             Flips = cases.Sum(c => c.Flips?.Count ?? 0),
             CappedCalls = cases.Sum(c => c.Capped?.Count ?? 0),
             Context = ReviewEvalContextUse.Sum(cases.Select(c => c.Context)),
+            Pricing = SumPricing(cases.Select(c => c.Pricing)),
         };
+    }
+
+    /// <summary>GitHub #152 follow-up: a call count as the eval report writes it (<c>1,204</c>).</summary>
+    internal static string CallCount(int calls) => calls.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>GitHub #152 follow-up: priced calls summed by source and table; null when none has any.</summary>
+    public static IReadOnlyList<ReviewPricedCalls>? SumPricing(IEnumerable<IReadOnlyList<ReviewPricedCalls>?> pricings)
+    {
+        var rows = pricings.OfType<IReadOnlyList<ReviewPricedCalls>>().SelectMany(p => p).ToList();
+        return rows.Count == 0
+            ? null
+            : rows.GroupBy(r => (r.Source, r.Table))
+                .Select(g => new ReviewPricedCalls(g.Key.Source, g.Key.Table, g.Sum(r => r.Calls), g.Sum(r => r.CostUsd)))
+                .OrderBy(r => r.Source, StringComparer.Ordinal).ThenBy(r => r.Table ?? "", StringComparer.Ordinal)
+                .ToList();
     }
 
     /// <summary>Per case: expectations that passed in the baseline and fail now (regressions), and the reverse.</summary>

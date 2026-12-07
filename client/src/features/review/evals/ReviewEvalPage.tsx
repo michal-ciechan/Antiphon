@@ -54,6 +54,12 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           capped: {c}
         </Text>
       ))}
+      {/* GitHub #152 follow-up: which table priced the run's calls (a Review:Providers table, or the CLI's own by version) */}
+      {score.pricedBy && (
+        <Text size="xs" c="dimmed" data-testid="eval-case-priced-by" title="Calls by cost source and the table that priced them (GitHub #152)">
+          priced: {score.pricedBy}
+        </Text>
+      )}
       {/* GitHub #197: the named policyPaths entries that applied to this run */}
       {score.pathPolicies?.map((p) => (
         <Text key={`p:${p}`} size="xs" c="dimmed" data-testid="eval-case-path-policy">
@@ -163,6 +169,11 @@ export function ReviewEvalPage() {
                 : ''}
               {data.flips ? ` · ${data.flips} score ${data.flips === 1 ? 'flip' : 'flips'}` : ''}
               {data.cappedCalls ? ` · ${data.cappedCalls} capped ${data.cappedCalls === 1 ? 'call' : 'calls'}` : ''}
+            </Text>
+          )}
+          {data?.pricedBy && (
+            <Text size="xs" c="dimmed" data-testid="eval-priced-by" title="The eval's calls by cost source and the table that priced them (GitHub #152)">
+              priced: {data.pricedBy}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (

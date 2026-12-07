@@ -67,6 +67,15 @@ public sealed record DecisionCall(
     /// <inheritdoc cref="CacheReadTokens"/>
     public long? ThinkingTokens { get; init; }
 
+    /// <summary>
+    /// GitHub #152 follow-up: where <see cref="CostUsd"/> came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>)
+    /// and which table priced it; null when the provider did not say (HTTP dialects, failed calls).
+    /// </summary>
+    public string? CostSource { get; init; }
+
+    /// <inheritdoc cref="CostSource"/>
+    public string? CostTable { get; init; }
+
     /// <summary>GitHub #169/#171: the call with its artifact link, call ids and (for an answered call) its token split.</summary>
     internal DecisionCall Linked(ReviewModelCallLink link, DecisionUsage? usage = null) => this with
     {
@@ -409,6 +418,8 @@ public sealed class DecisionChain(
                     result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, Stopwatch.GetElapsedTime(started))
                 {
                     StartedAt = startedAt,
+                    CostSource = result.CostSource,
+                    CostTable = result.CostTable,
                 }.Linked(link, result.Usage));
                 return result;
             }

@@ -317,6 +317,13 @@ public sealed class ReviewNodeExecution
     public string? CostSource { get; set; }
 
     /// <summary>
+    /// GitHub #152 follow-up: which table priced <see cref="CostUsd"/>: a <c>Review:Providers:&lt;id&gt;</c> table's <c>Name</c> (else
+    /// the provider id), the CLI and version whose built-in table did (<c>claude-code 2.1.261</c>), or both joined by <c> + </c>.
+    /// Null when not recorded (unpriced, other transports, a cache hit, older rows).
+    /// </summary>
+    public string? CostTable { get; set; }
+
+    /// <summary>
     /// GitHub #157: the credential profile this execution's model calls ran under (after any spend-cap fallback). Null:
     /// <c>Default</c>, and every row written before GitHub #157.
     /// </summary>

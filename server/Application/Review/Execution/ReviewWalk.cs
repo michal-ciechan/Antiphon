@@ -91,6 +91,15 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
     /// </summary>
     public IReadOnlyList<DecisionCall> Calls { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #152 follow-up: where the calls' cost came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>), from
+    /// the calls that said (a <c>claude-cli</c> dialect's); null when none did.
+    /// </summary>
+    public string? CostSource => Calls.Aggregate((string?)null, (source, c) => ReviewModelPricing.Combine(source, c.CostSource));
+
+    /// <summary>GitHub #152 follow-up: which tables priced the calls (<see cref="ReviewModelPricing.CombineTable"/>); null when none said.</summary>
+    public string? CostTable => Calls.Aggregate((string?)null, (table, c) => ReviewModelPricing.CombineTable(table, c.CostTable));
+
     public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
     {
         AnswerTraces = result.AnswerTraces,

@@ -94,4 +94,18 @@ public sealed class ReviewEvalScoreStore(AppDbContext db) : IReviewEvalScoreStor
                 Total = g.Sum(n => n.InputTokens + n.OutputTokens),
             })
             .ToDictionaryAsync(g => g.RunId, ct);
+
+    public Task<List<ReviewEvalPricingRow>> PricingAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) =>
+        db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => runIds.Contains(n.RunId) && n.CostSource != null && n.CacheStatus != "hit")
+            .GroupBy(n => new { n.RunId, n.CostSource, n.CostTable })
+            .Select(g => new ReviewEvalPricingRow
+            {
+                RunId = g.Key.RunId,
+                Source = g.Key.CostSource!,
+                Table = g.Key.CostTable,
+                Calls = g.Count(),
+                CostUsd = g.Sum(n => n.CostUsd),
+            })
+            .ToListAsync(ct);
 }

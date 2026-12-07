@@ -1009,26 +1009,43 @@ provider under `Review:Decisions:Providers` and `Review:Completions:Providers`, 
 `Review:Agents:Cli` for the reviewers. Each step's calls show their basis in the node panel. Rows
 recorded before this change keep the basis they were stored with.
 
-**A price table for one-shot reviewers (GitHub #152).** The CLI's own figure can be wrong: Claude Code
-prices a model it does not know (a gateway id passed with `--model`) at its default rate, and Codex
-reports no cost at all. A price row under `Review:Providers:<provider>:Prices:<model>` prices a
-reviewer from its recorded tokens instead, in USD per million tokens. `<provider>` is the usage's
-provider (`claude-cli` for Claude Code, `codex-cli` for Codex). The model is matched as the call
-recorded it, then as it was requested (main model only), then a `*` row. A cache rate left unset is
-priced at `Input`. `PriceMultiplier` does not scale the table. A negative rate refuses to start.
+**A price table for one-shot CLI calls (GitHub #152).** The CLI's own figure can be wrong: Claude Code
+prices a model it does not know (a gateway id passed with `--model`) at its default rate, it prices a
+Claude model it does know from its own built-in table, which differs between CLI versions and from
+the gateway's (Claude Code 2.1.261 priced Opus at $5 / $0.50 / $6.25 / $25 per million input, cache
+read, cache write and output, about 1.5x the gateway's $4 / $0.20 / $5 / $20), and Codex reports no
+cost at all. A price row under `Review:Providers:<provider>:Prices:<model>` prices a call from its
+recorded tokens instead, in USD per million tokens: each model of the CLI's `modelUsage` (uncached
+input, cache read, cache write, output), Claude models included. This covers the one-shot reviewers
+and the `claude-cli` decision and completion dialects. `<provider>` is the usage's provider
+(`claude-cli` for Claude Code, `codex-cli` for Codex). The model is matched as the call recorded it,
+then by its base id (without a `[1m]` variant, an `@` version or a `-YYYYMMDD` date, so
+`claude-haiku-4-5` prices `claude-haiku-4-5-20251001`), then as it was requested (main model only),
+then a `*` row. A model with no row keeps the CLI's figure. A cache rate left unset is priced at
+`Input`. `PriceMultiplier` does not scale the table. A negative rate refuses to start.
 
 ```json
-"Review": { "Providers": { "claude-cli": { "Prices": {
+"Review": { "Providers": { "claude-cli": { "Name": "gateway 2026-12", "Prices": {
+  "claude-opus-4-6": { "Input": 4, "Output": 20, "CacheRead": 0.2, "CacheWrite": 5 },
   "gateway-strong": { "Input": 3, "Output": 15, "CacheRead": 0.3, "CacheWrite": 3.75 } } },
   "codex-cli": { "Prices": { "*": { "Input": 1.25, "Output": 10, "CacheRead": 0.125 } } } } }
 ```
 
-Each reviewer execution records where its cost came from: `cli` (the CLI's figure), `price-table`,
-`mixed` (some models each way) or `unpriced` (Codex with no row: the recorded $0 is not a real
-figure). The node panel shows it under the cost. Once any call is not `cli`, the ShowCost footer adds
-`priced: 2 price table, 1 unpriced`. With no row configured, costs are recorded exactly as before.
-The price table covers the one-shot reviewers only; the `claude-cli` decision and completion
-dialects still use the CLI's figure and `PriceMultiplier`.
+`Name` labels the table wherever it priced a call (default: the provider id). An instance without a
+gateway table, whose CLI is billed at the list price its built-in table knows, either configures no
+row or sets `Review:Providers:<provider>:TrustCliCost: true`, which keeps the CLI's own
+`total_cost_usd` (scaled by `PriceMultiplier`) even where a row matches. A CLI that reports no cost
+(Codex) is still priced from the rows.
+
+Each execution records where its cost came from: `cli` (the CLI's figure), `price-table`, `mixed`
+(some models each way) or `unpriced` (Codex with no row: the recorded $0 is not a real figure), and
+which table priced it: the table's `Name`, or the CLI and version whose built-in table did
+(`claude-code 2.1.261`), or both for a mixed call (`ReviewNodeExecutions.CostTable`, `costTable` on
+the execution). The node panel shows both under the cost, each model call's record (`call-{id}`)
+carries `costSource` and `costTable`, and once any call recorded its source the ShowCost footer adds
+`priced: 3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261), 1 unpriced`. The eval score
+carries the same per case (`pricing`, `pricedBy`) and summed over the eval, and the eval page shows
+it. With no row configured, costs are recorded exactly as before.
 
 ### Credential profiles (GitHub #157)
 

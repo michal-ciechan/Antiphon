@@ -275,7 +275,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 }
 
                 // GitHub #152: a Review:Providers price row overrides the CLI's own figure (wrong for a gateway model the CLI does
-                // not know, absent for Codex); the usage records which one it is.
+                // not know, wrong for a Claude model whenever the CLI's built-in table differs from the gateway's, absent for Codex);
+                // the usage records which one it is and which table priced it.
                 var cost = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, answer, options.Cli.PriceMultiplier);
                 // GitHub #157: a credential profile's key makes the call metered, whatever the server's own environment says.
                 var credentialEnvironment = ReviewCredentialEnvironment.ForCurrent(profile);
@@ -316,6 +317,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                     answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
                     cost.Source)
                 {
+                    CostTable = cost.Table,
                     CredentialFingerprint = answer.CredentialFingerprint,
                     CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
                     Turns = callTurns, ToolCalls = callTools, Tools = toolNames,
@@ -586,7 +588,12 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 new Decisions.ReviewModelCallRecordInput(record.CallId, attempt - 1, "reviewer", profile.Provider, "OneShot", call.Model,
                     null, null, startedAt, Stopwatch.GetElapsedTime(start), status,
                     answer is null || usage is null ? null : new CompletionResult(answer.Text, usage, answer.CostUsd, "cli-reported",
-                        new DecisionServedBy(profile.Provider, "OneShot", answer.Model)),
+                        new DecisionServedBy(profile.Provider, "OneShot", answer.Model))
+                    {
+                        // GitHub #152 follow-up: the record keeps the CLI's own figure, so it names the CLI table that priced it.
+                        CostSource = profile.ReportsCost ? ReviewModelPricing.Cli : ReviewModelPricing.Unpriced,
+                        CostTable = profile.ReportsCost ? ReviewModelPricing.CliTable(answer.CliName ?? profile.Name, answer.CliVersion) : null,
+                    },
                     error, null, null));
         }
     }

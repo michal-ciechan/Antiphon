@@ -253,6 +253,12 @@ public sealed record NodeExecutionDto(
     public string? CostSource { get; init; }
 
     /// <summary>
+    /// GitHub #152 follow-up: which table priced <see cref="CostUsd"/> (a <c>Review:Providers</c> table's name, the CLI and version
+    /// whose built-in table did, or both); null when not recorded.
+    /// </summary>
+    public string? CostTable { get; init; }
+
+    /// <summary>
     /// GitHub #162: the provider prompt cache's part in this execution's calls: input tokens read from the cache, written to it and
     /// sent uncached (each part of <see cref="InputTokens"/>); null when not recorded.
     /// </summary>

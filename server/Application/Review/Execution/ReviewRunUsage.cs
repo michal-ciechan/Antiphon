@@ -140,6 +140,12 @@ internal sealed record ReviewRunUsage(
     public IReadOnlyDictionary<string, int> CostSources { get; init; } = new Dictionary<string, int>(StringComparer.Ordinal);
 
     /// <summary>
+    /// GitHub #152 follow-up: the same calls by source and the table that priced them (a <c>Review:Providers</c> table's name, the
+    /// CLI and version whose built-in table did); executions that recorded no source are left out.
+    /// </summary>
+    public IReadOnlyList<ReviewPricedCalls> CostTables { get; init; } = [];
+
+    /// <summary>
     /// GitHub #162: the provider prompt cache's part in the run's calls (input tokens read from the cache, written to it, sent
     /// uncached), over the executions that recorded it; null when none did, so the footer is unchanged.
     /// </summary>
@@ -190,6 +196,7 @@ internal sealed record ReviewRunUsage(
             Reviewers = ReviewersOf(run),
             CostSources = used.Where(n => n.CacheStatus != CacheHit && n.CostSource is not null)
                 .GroupBy(n => n.CostSource!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
+            CostTables = PricedCalls(used.Where(n => n.CacheStatus != CacheHit)),
             PromptCache = PromptCacheOf(used),
             Capped = run.Nodes.Where(n => n.Outcome == ReviewNodeExecution.CappedOutcome).OrderBy(n => n.Sequence)
                 .Select(n => (n.ItemKey ?? n.NodeId, ReviewService.CapOf(n))).ToList(),
@@ -220,26 +227,27 @@ internal sealed record ReviewRunUsage(
     internal static string PromptCacheText(ReviewPromptCacheUsage cache) =>
         $"{Count(cache.Read)} read, {Count(cache.Write)} written, {Count(cache.Uncached)} uncached";
 
-    private static readonly IReadOnlyList<(string Source, string Label)> CostSourceLabels =
-    [
-        (ReviewModelPricing.PriceTable, "price table"),
-        (ReviewModelPricing.Mixed, "mixed"),
-        (ReviewModelPricing.Cli, "CLI"),
-        (ReviewModelPricing.Unpriced, "unpriced"),
-    ];
+    /// <summary>
+    /// GitHub #152 follow-up: the executions that recorded a cost source, by source and the table that priced them, with their
+    /// count and cost (the ShowCost footer and eval reports).
+    /// </summary>
+    internal static IReadOnlyList<ReviewPricedCalls> PricedCalls(IEnumerable<ReviewNodeExecution> executions) =>
+        executions.Where(n => n.CostSource is not null)
+            .GroupBy(n => (Source: n.CostSource!, Table: n.CostTable))
+            .Select(g => new ReviewPricedCalls(g.Key.Source, g.Key.Table, g.Count(), g.Sum(n => n.CostUsd)))
+            .ToList();
 
     /// <summary>
-    /// GitHub #152: <c>2 price table, 1 CLI, 1 unpriced</c>, or null when every recorded source is the CLI's own figure (the
-    /// default, so a run with no price table keeps today's footer).
+    /// GitHub #152: <c>2 price table, 1 CLI, 1 unpriced</c>. GitHub #152 follow-up: with the table that priced each
+    /// (<c>2 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261), 1 unpriced</c>), whenever any call recorded its source, the
+    /// CLI's own figure included (its built-in table differs by CLI version). Null when no call recorded one.
     /// </summary>
     internal string? CostSourceText()
     {
-        if (CostSources.Keys.All(source => source == ReviewModelPricing.Cli))
-            return null;
-        var known = CostSourceLabels.Where(l => CostSources.ContainsKey(l.Source)).Select(l => $"{Count(CostSources[l.Source])} {l.Label}");
-        var other = CostSources.Keys.Where(k => CostSourceLabels.All(l => l.Source != k)).Order(StringComparer.Ordinal)
-            .Select(k => $"{Count(CostSources[k])} {ReviewSummaryRenderer.Literal(k)}");
-        return string.Join(", ", known.Concat(other));
+        var rows = CostTables.Count > 0
+            ? CostTables
+            : CostSources.Select(s => new ReviewPricedCalls(s.Key, null, s.Value, 0m)).ToList();
+        return ReviewModelPricing.Describe(rows, calls => Count(calls), ReviewSummaryRenderer.Literal);
     }
 
     /// <summary>GitHub #143: the latest stored <see cref="ReviewerModel"/> per reviewer group, with the model its usage recorded.</summary>
@@ -376,7 +384,7 @@ internal sealed record ReviewRunUsage(
             .Append(Money(Run.Actual, display)).Append(" actual · ")
             .Append(Money(Run.Estimated, display)).Append(" estimated · ")
             .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models));
-        // GitHub #152: where the figures came from, once any call was priced from the price table or could not be priced.
+        // GitHub #152: where the figures came from and (follow-up) which table priced them, once any call recorded it.
         if (CostSourceText() is { } sources)
             text.Append(" · priced: ").Append(sources);
         // GitHub #162: the prompt cache's part in the input tokens, once any call recorded it, so a cache regression shows.

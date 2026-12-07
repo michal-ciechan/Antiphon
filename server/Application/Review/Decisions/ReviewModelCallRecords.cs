@@ -55,6 +55,16 @@ public sealed record ReviewModelCallRecord(
 {
     public const string SchemaName = "antiphon.model-call.v1";
 
+    /// <summary>
+    /// GitHub #152 follow-up: where <see cref="CostUsd"/> came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>)
+    /// and which table priced it (a <c>Review:Providers</c> table's name, or the CLI and version whose built-in table did); null when
+    /// the provider did not say.
+    /// </summary>
+    public string? CostSource { get; init; }
+
+    /// <inheritdoc cref="CostSource"/>
+    public string? CostTable { get; init; }
+
     public static ReviewModelCallRecord? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -168,7 +178,11 @@ internal static class ReviewModelCallRecords
                 usage.CacheReadTokens, usage.OutputTokens, usage.ThinkingTokens),
             cost, basis, capture.ProviderCallId, call.CorrelationId, outcome, call.Status, httpStatus, errorClass,
             httpStatus is { } code && outcome != "ok" ? DecisionErrorReason.Of(code, reason) : reason,
-            message, call.StartedAt, call.Duration.TotalMilliseconds, capture.CliVersion, exclude);
+            message, call.StartedAt, call.Duration.TotalMilliseconds, capture.CliVersion, exclude)
+        {
+            CostSource = call.Result switch { DecisionResult d => d.CostSource, CompletionResult c => c.CostSource, _ => null },
+            CostTable = call.Result switch { DecisionResult d => d.CostTable, CompletionResult c => c.CostTable, _ => null },
+        };
     }
 
     /// <summary>

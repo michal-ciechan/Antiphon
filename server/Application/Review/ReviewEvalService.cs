@@ -761,6 +761,12 @@ public sealed class ReviewEvalService(
         // GitHub #172: each run's reviewer reads, plan quality and pack and cache tokens.
         var context = await ContextUseAsync(runIds, ct);
 
+        // GitHub #152 follow-up: each run's priced calls by cost source and the table that priced them.
+        var pricing = (await scoring.PricingAsync(runIds, ct))
+            .GroupBy(r => r.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<ReviewPricedCalls>)g
+                .Select(r => new ReviewPricedCalls(r.Source, r.Table, r.Calls, r.CostUsd)).ToList());
+
         var pinned = new Dictionary<Guid, WorkflowDefinition>();
         var scores = new Dictionary<Guid, ReviewEvalCaseScore>();
         foreach (var (runId, c) in pairs)
@@ -793,6 +799,7 @@ public sealed class ReviewEvalService(
                 Context = state is null ? null : context.GetValueOrDefault(runId),
                 LatencySeconds = latency.GetValueOrDefault(runId),
                 PathPolicies = pathPolicies.Count == 0 ? null : pathPolicies,
+                Pricing = pricing.GetValueOrDefault(runId),
             };
         }
 

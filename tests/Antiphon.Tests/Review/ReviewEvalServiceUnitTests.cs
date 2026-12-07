@@ -101,5 +101,6 @@ public sealed class ReviewEvalServiceUnitTests
         public Task<List<ReviewNodeExecution>> EvidenceAsync(Guid runId, List<string> evidenceIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<Dictionary<Guid, long>> PackTokensAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<Dictionary<Guid, ReviewEvalNodeTokensRow>> NodeTokensAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<ReviewEvalPricingRow>> PricingAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct) => throw new NotSupportedException();
     }
 }

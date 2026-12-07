@@ -13,8 +13,11 @@ namespace Antiphon.Server.Infrastructure.Review;
 /// scratch folder, the provider's <c>Model</c> (for example <c>haiku</c>), the chain entry's timeout. The
 /// prompt is the instructions followed by each input as a labelled section and what the answer must be. It
 /// runs on the local Claude Code sign-in or the server's Anthropic key; its cost basis follows that (ClaudeCliCostBasis, GitHub #76).
+/// GitHub #152 follow-up: its cost comes from <paramref name="pricer"/> (the <c>Review:Providers</c> price table over the CLI's
+/// <c>modelUsage</c>, else the CLI's own figure); without one, the CLI's own figure as before.
 /// </summary>
-public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewCompletionSettings> settings) : ICompletionModel
+public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewCompletionSettings> settings, IReviewCallPricer? pricer = null)
+    : ICompletionModel
 {
     public bool Serves(string dialect) => dialect.Equals(ReviewCompletionDialects.ClaudeCli, StringComparison.OrdinalIgnoreCase);
 
@@ -37,10 +40,14 @@ public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewComp
             throw new CompletionProviderException(ClaudeCliScratch.FailureKind(ex.Kind), ex.Message) { PublicDiagnostic = ex.Message };
         }
 
-        return new CompletionResult(result.Text, ClaudeCliScratch.Usage(result),
-            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, provider.PriceMultiplier),
+        var cost = ClaudeCliScratch.Cost(pricer, provider.CliProfile, model.Trim(), result, provider.PriceMultiplier);
+        return new CompletionResult(result.Text, ClaudeCliScratch.Usage(result), cost.CostUsd,
             Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis),
-            new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model));
+            new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model))
+        {
+            CostSource = cost.Source == ClaudeCliScratch.NoSource ? null : cost.Source,
+            CostTable = cost.Table,
+        };
     }
 
     /// <summary>The instructions, then each input under its name, then what the answer must be.</summary>
@@ -57,9 +64,11 @@ public sealed class ClaudeCliCompletionModel(IClaudeCli cli, IOptions<ReviewComp
 /// <c>1 - p</c> for a no), choice is one of the allowed values, score is one of the level labels, each with
 /// <c>p</c> as its confidence. A missing or invalid answer is refused for that question only; output with
 /// no JSON answers at all is a schema failure, so the chain moves on. The probabilities are not
-/// calibrated (design 7.5); the cost basis follows how the CLI signs in (ClaudeCliCostBasis, GitHub #76).
+/// calibrated (design 7.5); the cost basis follows how the CLI signs in (ClaudeCliCostBasis, GitHub #76). GitHub #152 follow-up:
+/// the cost comes from <paramref name="pricer"/> as for completions.
 /// </summary>
-public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisionSettings> settings) : IDecisionModel
+public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisionSettings> settings, IReviewCallPricer? pricer = null)
+    : IDecisionModel
 {
     public bool Serves(string dialect) => dialect.Equals(ReviewDecisionSettings.ClaudeCliDialect, StringComparison.OrdinalIgnoreCase);
 
@@ -84,9 +93,13 @@ public sealed class ClaudeCliDecisionModel(IClaudeCli cli, IOptions<ReviewDecisi
 
         var servedBy = new DecisionServedBy(options.ProviderId, ClaudeCliScratch.Transport, result.Model);
         var answers = ParseAnswers(request, result.Text, servedBy);
-        return new DecisionResult(answers, ClaudeCliScratch.Usage(result),
-            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, provider.PriceMultiplier),
-            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis), servedBy);
+        var cost = ClaudeCliScratch.Cost(pricer, provider.CliProfile, model.Trim(), result, provider.PriceMultiplier);
+        return new DecisionResult(answers, ClaudeCliScratch.Usage(result), cost.CostUsd,
+            Antiphon.Server.Application.Review.ClaudeCliCostBasis.Resolve(provider.CostBasis), servedBy)
+        {
+            CostSource = cost.Source == ClaudeCliScratch.NoSource ? null : cost.Source,
+            CostTable = cost.Table,
+        };
     }
 
     /// <summary>The state, every question with its kind and allowed values or levels, and the JSON answer shape.</summary>
@@ -310,6 +323,18 @@ internal static class ClaudeCliScratch
         CacheReadTokens = result.Models?.Sum(m => m.CacheReadTokens) ?? 0,
         CacheWriteTokens = result.Models?.Sum(m => m.CacheWriteTokens) ?? 0,
     };
+
+    /// <summary>The source of a cost no pricer worked out: the CLI's own figure, with no source recorded (as before GitHub #152).</summary>
+    public const string NoSource = "";
+
+    /// <summary>
+    /// GitHub #152 follow-up: the call's cost from <paramref name="pricer"/> (the <c>Review:Providers</c> price table over the CLI's
+    /// per-model tokens, else the CLI's figure, with the table that priced it); without a pricer the CLI's figure scaled by
+    /// <paramref name="multiplier"/> and <see cref="NoSource"/>.
+    /// </summary>
+    public static ReviewPricedCost Cost(IReviewCallPricer? pricer, string? profileName, string model, ClaudeCliResult result, double? multiplier) =>
+        pricer?.Price(ReviewCliProfiles.Find(profileName) ?? ReviewCliProfiles.Default, model, result, multiplier)
+        ?? new ReviewPricedCost(Antiphon.Server.Application.Review.ClaudeCliCostBasis.Price(result.CostUsd, multiplier), NoSource);
 
     public static DecisionFailureKind FailureKind(ClaudeCliFailureKind kind) => kind switch
     {

@@ -95,6 +95,8 @@ interface NodeExecutionDto {
   cacheKey?: string | null /* GitHub #118: the first cached call's key (SHA-256 hex) */; cacheSavedUsd?: number /* GitHub #118: what the hits cost when first made */
   cacheReason?: string | null /* GitHub #136: the one-line reason for the cache status, kept when the step ran; details at GET .../nodes/{executionId}/cache */
   inputTokens: number; outputTokens: number; costUsd: number
+  costSource?: string | null /* GitHub #152: 'cli', 'price-table', 'mixed' or 'unpriced'; null when not recorded */
+  costTable?: string | null /* GitHub #152 follow-up: the table that priced costUsd: a Review:Providers table's Name, the CLI and version whose built-in table did ('claude-code 2.1.261'), or both */
   startedAt: string | null; completedAt: string | null; summary: string | null
   warnings?: string[] | null
   decision?: NodeDecisionDto | null /* GH-61: Decision executions; also a Completion execution with answer traces or stored calls (GitHub #104, #128) */

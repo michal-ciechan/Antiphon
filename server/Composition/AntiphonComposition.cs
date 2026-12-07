@@ -1598,6 +1598,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICompletionModel, DelegationCompletionModel>();
         // One-shot claude -p on the local Claude Code sign-in (dialect claude-cli, no key; Review:Agents:Cli:Command).
         builder.Services.AddSingleton<IClaudeCli, ClaudeCliProcess>();
+        // GitHub #152 follow-up: the claude-cli dialects are priced from the Review:Providers price table, as the reviewers are.
+        builder.Services.AddSingleton<IReviewCallPricer, ReviewCallPricer>();
         builder.Services.AddSingleton<ICompletionModel, ClaudeCliCompletionModel>();
         builder.Services.AddSingleton<IDecisionModel, ClaudeCliDecisionModel>();
         builder.Services.AddScoped<CompletionChain>();

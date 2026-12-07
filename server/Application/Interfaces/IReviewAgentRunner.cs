@@ -153,6 +153,12 @@ public sealed record ReviewAgentUsage(
     string? CliVersion = null,
     string? CostSource = null)
 {
+    /// <summary>
+    /// GitHub #152 follow-up: which table priced <see cref="CostUsd"/>: the <c>Review:Providers:&lt;id&gt;</c> table's name, the CLI
+    /// and version whose built-in table did (<c>claude-code 2.1.261</c>), or both for a mixed call; null when not known.
+    /// </summary>
+    public string? CostTable { get; init; }
+
     /// <summary>GitHub #158: the fingerprint of the credential profile key the reviewer's process was launched with; null when none.</summary>
     public string? CredentialFingerprint { get; init; }
 

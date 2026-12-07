@@ -241,7 +241,7 @@ public class ClaudeCliTransportTests
         done.Status.ShouldBe(ReviewAgentStatus.Completed);
         done.Text.ShouldBe(Findings);
         done.Usage.ShouldBe(new ReviewAgentUsage("claude-cli", "claude-opus-5-5", ReviewTransport.OneShot, 12_000, 300, 0.21m, "actual",
-                CostSource: ReviewModelPricing.Cli),
+                CostSource: ReviewModelPricing.Cli) { CostTable = "claude-code" },
             "GitHub #76: Review:Agents:Cli CostBasis wins over the environment and PriceMultiplier scales the 0.42 list price");
         var sent = cli.Requests.ShouldHaveSingleItem();
         sent.Model.ShouldBe("opus");

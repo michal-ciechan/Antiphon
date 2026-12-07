@@ -287,6 +287,11 @@ export interface NodeExecutionDto {
    */
   costSource?: string | null
   /**
+   * GitHub #152 follow-up: which table priced costUsd: a Review:Providers table's name (else its provider id), the CLI and version
+   * whose built-in table did ('claude-code 2.1.261'), or both joined by ' + '. Absent or null when not recorded.
+   */
+  costTable?: string | null
+  /**
    * GitHub #162: the provider prompt cache's part in the execution's calls: input tokens read from the cache, written to it and
    * sent uncached (each part of inputTokens). Absent or null when not recorded.
    */

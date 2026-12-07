@@ -416,6 +416,9 @@ public sealed class ReviewWorkflowExecutor(
             execution.OutputTokens = usage.OutputTokens;
             execution.CostUsd = usage.CostUsd;
             execution.CostBasis = usage.CostBasis;
+            // GitHub #152 follow-up: a claude-cli decision or completion says where its cost came from and which table priced it.
+            if (usage.CostSource is { } costSource)
+                (execution.CostSource, execution.CostTable) = (costSource, usage.CostTable);
             walk.Run.CostUsd += usage.CostUsd;
         }
 

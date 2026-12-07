@@ -53,6 +53,21 @@ export interface ReviewEvalCaseScoreDto {
   context?: ReviewEvalContextUseDto | null
   /** GitHub #197: the named policyPaths entries that applied ("Path policy 'name' applied: reason (ref)"); absent when none */
   pathPolicies?: string[] | null
+  /** GitHub #152 follow-up: the run's model calls by cost source and the table that priced them; absent when none recorded one */
+  pricing?: ReviewPricedCallsDto[] | null
+  /** GitHub #152 follow-up: pricing as one line ("3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261)") */
+  pricedBy?: string | null
+}
+
+/**
+ * GitHub #152 follow-up: how many calls one cost source ('cli', 'price-table', 'mixed', 'unpriced') and table (a
+ * Review:Providers table's name, or the CLI and version whose built-in table priced them) priced, and what they cost.
+ */
+export interface ReviewPricedCallsDto {
+  source: string
+  table: string | null
+  calls: number
+  costUsd: number
 }
 
 /**
@@ -127,6 +142,10 @@ export interface ReviewEvalScoreDto {
   cappedCalls?: number
   /** GitHub #172: the cases' reads, plan quality and pack and cache tokens, summed */
   context?: ReviewEvalContextUseDto | null
+  /** GitHub #152 follow-up: the cases' model calls by cost source and table, summed */
+  pricing?: ReviewPricedCallsDto[] | null
+  /** GitHub #152 follow-up: pricing as one line */
+  pricedBy?: string | null
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */

@@ -33,15 +33,17 @@ function cacheText(e: Pick<NodeExecutionDto, 'cacheStatus' | 'cacheKey' | 'cache
 
 /** GitHub #152: where an execution's cost came from, as shown under its cost. */
 const COST_SOURCE_TEXT: Record<string, { label: string; title: string }> = {
-  cli: { label: 'CLI figure', title: "The CLI's own cost figure (no Review:Providers price row matched the model)" },
+  cli: { label: 'CLI figure', title: "The CLI's own cost figure, from its built-in price table (no Review:Providers price row matched the model, or TrustCliCost is on)" },
   'price-table': { label: 'price table', title: 'Priced from the Review:Providers price table over the recorded tokens' },
   mixed: { label: 'price table + CLI', title: "Some models priced from the Review:Providers price table, the rest by the CLI's own figure" },
   unpriced: { label: 'unpriced', title: 'The CLI reports no cost and no Review:Providers price row matched: the cost is not known' },
 }
 
-function costSourceText(source: string | null | undefined): { label: string; title: string } | null {
+/** GitHub #152 follow-up: the source label with the table that priced the call ('price table · gateway 2026-12'). */
+function costSourceText(source: string | null | undefined, table?: string | null): { label: string; title: string } | null {
   if (!source) return null
-  return COST_SOURCE_TEXT[source] ?? { label: source, title: `Cost source: ${source}` }
+  const text = COST_SOURCE_TEXT[source] ?? { label: source, title: `Cost source: ${source}` }
+  return table ? { label: `${text.label} · ${table}`, title: `${text.title}. Priced by: ${table}` } : text
 }
 
 /** GitHub #162: 'cache 84k read · 5k write · 1k uncached', or null when the execution recorded no prompt cache use. */
@@ -89,7 +91,7 @@ function CacheReason({ e, runId }: { e: NodeExecutionDto; runId?: string }) {
 
 function ExecRow({ e, runId, current, now, showItem, showOutcome }: { e: NodeExecutionDto; runId?: string; current: boolean; now: number; showItem: boolean; showOutcome: boolean }) {
   const meta = workflowStatusMeta(e.status, e.kind)
-  const costSource = costSourceText(e.costSource)
+  const costSource = costSourceText(e.costSource, e.costTable)
   const promptCache = promptCacheText(e)
   const activity = activityText(e.activity)
   return (

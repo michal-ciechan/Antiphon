@@ -63,6 +63,19 @@ public sealed record ReviewEvalNodeTokensRow
 }
 
 /// <summary>
+/// GitHub #152 follow-up: a run's model-call executions (not cache hits) that recorded a cost source, by source and the table that
+/// priced them, with their count and cost.
+/// </summary>
+public sealed record ReviewEvalPricingRow
+{
+    public Guid RunId { get; init; }
+    public string Source { get; init; } = "";
+    public string? Table { get; init; }
+    public int Calls { get; init; }
+    public decimal CostUsd { get; init; }
+}
+
+/// <summary>
 /// CARD-1729 Phase 9, round (d): what <c>ReviewEvalService</c> reads to import, export, score and compare evals (GitHub #94,
 /// #118, #130, #136, #153, #156, #164, #165, #172, #173). Every read is untracked. Each method takes the run ids under the name
 /// and type the service captured (<c>ids</c>, <c>runIds</c>, <c>runId</c>, <c>evidenceIds</c>, <c>prefix</c>, <c>request</c>,
@@ -120,4 +133,7 @@ public interface IReviewEvalScoreStore
 
     /// <summary>Each run's prompt-cache reads and writes and its nodes' tokens, by run.</summary>
     Task<Dictionary<Guid, ReviewEvalNodeTokensRow>> NodeTokensAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
+    /// <summary>GitHub #152 follow-up: each run's priced executions by cost source and table (cache hits left out).</summary>
+    Task<List<ReviewEvalPricingRow>> PricingAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
 }

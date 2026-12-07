@@ -291,6 +291,18 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.queryByTestId('cost-source-plain')).toBeNull()
   })
 
+  it('names the table that priced each execution beside its source (GitHub #152 follow-up)', () => {
+    renderFor(
+      reviewerDef,
+      execution({ id: 'gw', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', costUsd: 3.4, costSource: 'price-table', costTable: 'gateway 2026-12' }),
+      execution({ id: 'cc', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'docs', costUsd: 5.1, costSource: 'cli', costTable: 'claude-code 2.1.261' }),
+    )
+
+    expect(screen.getByTestId('cost-source-gw').textContent).toBe('price table · gateway 2026-12')
+    expect(screen.getByTestId('cost-source-cc').textContent).toBe('CLI figure · claude-code 2.1.261')
+    expect(screen.getByTestId('cost-source-cc').getAttribute('title')).toContain('Priced by: claude-code 2.1.261')
+  })
+
   it('names the credential profile that paid for an execution (GitHub #157), and nothing on Default', () => {
     renderFor(
       reviewerDef,
