@@ -45,12 +45,13 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         yield return ("space dir", null, true);
         yield return ("unicodé", null, true);
         yield return ("Mixed", null, true);
-        // Case variants: git matches a pathspec case-sensitively; on Windows the lookup sees a case-only match and
-        // leaves it to git. On Linux the lookup is ordinal and answers (nothing there), as git does.
-        yield return ("DIR", windows ? "case-only-match" : null, false);
-        yield return ("mixed/case.txt", windows ? "case-only-match" : null, false);
-        yield return ("MIXED", windows ? "case-only-match" : null, false);
-        yield return ("A.TXT", windows ? "case-only-match" : null, false);
+        // Case variants: on Windows NTFS opens them as the tracked file, so they are tracked (a refusal), as the git
+        // query with --icase-pathspecs says too; plain git (case-sensitive) would not. On Linux both are ordinal.
+        yield return ("DIR", null, windows);
+        yield return ("mixed/case.txt", null, windows);
+        yield return ("MIXED", null, windows);
+        yield return ("A.TXT", null, windows);
+        yield return ("DIR/SUB/C.TXT", null, windows);
         yield return ("a*.txt", "pathspec-glob", false);
         yield return ("dir/[b].txt", "pathspec-glob", false);
         yield return ("dir/?.txt", "pathspec-glob", false);
@@ -96,12 +97,48 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         native.ExistingPathRefusal(Canonical(repo, "bin-c")).ShouldBeNull();
         forced.ExistingPathRefusal(Canonical(repo, "bin-c")).ShouldBeNull();
 
-        // Why case variants and pathspec variables decline: GIT_ICASE_PATHSPECS turns git's own answer around.
-        GitLists(repo, Canonical(repo, "DIR")).ShouldBeFalse("git matches case-sensitively");
-        GitLists(repo, Canonical(repo, "DIR"), ("GIT_ICASE_PATHSPECS", "1")).ShouldBeTrue("unless told otherwise");
+        // Plain git matches case-sensitively: why the git query adds --icase-pathspecs on Windows, and why a pathspec
+        // variable (which changes git's matching) declines.
+        GitLists(repo, Canonical(repo, "DIR"), icase: false).ShouldBeFalse("git matches case-sensitively");
+        GitLists(repo, Canonical(repo, "DIR"), icase: false, ("GIT_ICASE_PATHSPECS", "1")).ShouldBeTrue("unless told otherwise");
         new CheckpointDelete(new CheckpointCleanupContext(new PathspecEnvironmentIo(), new CheckpointNativeGitRunner()))
             .TrackedIndexAnswer(repo, [Canonical(repo, "a.txt")], null, out var environment).ShouldBeNull();
         environment.ShouldBe("pathspec-environment");
+        // The same through the process environment the git child inherits. "0" is git's false: a concurrent git child
+        // elsewhere in this process matches exactly as without it, while the lookup still declines on any value.
+        Environment.SetEnvironmentVariable("GIT_ICASE_PATHSPECS", "0");
+        try
+        {
+            native.TrackedIndexAnswer(repo, [Canonical(repo, "a.txt")], null, out var inherited).ShouldBeNull();
+            inherited.ShouldBe("pathspec-environment");
+        }
+        finally { Environment.SetEnvironmentVariable("GIT_ICASE_PATHSPECS", null); }
+        await Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task case_variants_of_tracked_paths_are_refused_on_windows_in_process_and_through_git()
+    {
+        if (!OperatingSystem.IsWindows()) return; // NTFS case folding; Linux paths are distinct files.
+        var repo = Repository();
+        Seed(repo, ["src/x.cs", "dir/b.txt"], ["bin-c/out.dll"]);
+        CheckpointFixtureProcess.Git(repo, "add", "--", "src/x.cs", "dir/b.txt");
+        var native = new CheckpointDelete(Native());
+        var forced = new CheckpointDelete(ForcedGit());
+        // A case variant of a tracked file and of a tracked directory: the caller's decision is a refusal, both ways.
+        foreach (var variant in new[] { "SRC/x.cs", "src/X.CS", "DIR", "Dir/B.txt" })
+        {
+            var full = Canonical(repo, variant);
+            native.PreflightRoots(repo, [full]).ShouldBe("tracked", "in-process preflight of " + variant);
+            forced.PreflightRoots(repo, [full]).ShouldBe("tracked", "git preflight of " + variant);
+            native.ExistingPathRefusal(full).ShouldBe("tracked", "in-process existing " + variant);
+            forced.ExistingPathRefusal(full).ShouldBe("tracked", "git existing " + variant);
+        }
+        // An untracked sibling stays deletable both ways.
+        native.PreflightRoots(repo, [Canonical(repo, "BIN-C")]).ShouldBeNull();
+        forced.PreflightRoots(repo, [Canonical(repo, "BIN-C")]).ShouldBeNull();
+        // The checkout itself spelled in another case: never "untracked" (git's answer or its refusal).
+        native.PreflightRoots(repo, [SwapCase(repo) + "\\src\\x.cs"]).ShouldNotBeNull();
         await Task.CompletedTask;
     }
 
@@ -161,7 +198,101 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         Declines(native, Layout(["config", "core.sparseCheckout", "true"]), "repository");
         Declines(native, Conflicted(), "index-format");
         Declines(native, WithGitlink(), "index-format");
+        Declines(native, Layout(["config", "core.worktree", "."]), "repository");
+        // Any safe.directory entry libgit2 can see declines. The suite isolates libgit2 from the machine's global and
+        // system files, so the entry here is repository-local (honoured by neither reader); the check sees every level.
+        Declines(native, Layout(["config", "safe.directory", "*"]), "repository");
         await Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task links_errors_and_parse_reuse_take_the_right_route()
+    {
+        var native = new CheckpointDelete(Native());
+
+        // A link part-way down the path: git refuses a pathspec beyond a symbolic link, so git answers.
+        var linked = Repository();
+        Seed(linked, ["real/x.txt"], []);
+        CheckpointFixtureProcess.Git(linked, "add", "--", ".");
+        var link = Path.Combine(linked, "jlink");
+        if (CreateDirectoryLink(link, Path.Combine(linked, "real")))
+        {
+            // The fixture teardown refuses a temp root holding a link: remove the link itself (not its target) here.
+            try { Route(native, linked, Path.Combine(link, "x.txt")).ShouldBe("link-parent"); }
+            finally { Directory.Delete(link); }
+        }
+        else
+            Console.WriteLine("link-parent: no directory link could be created here; route not exercised");
+
+        // An exception from the context's I/O (not only IOException) is a decline, never an answer.
+        var repo = Repository();
+        Seed(repo, ["dir/b.txt"], []);
+        CheckpointFixtureProcess.Git(repo, "add", "--", ".");
+        new CheckpointDelete(new CheckpointCleanupContext(new ThrowingIo(), new CheckpointNativeGitRunner()))
+            .TrackedIndexAnswer(repo, [Path.Combine(repo, "dir", "b.txt")], null, out var thrown).ShouldBeNull();
+        thrown.ShouldBe("error InvalidOperationException");
+        // An exception inside the index read is labelled an error too, not a repository layout.
+        if (OperatingSystem.IsWindows())
+        {
+            using (new FileStream(Path.Combine(repo, ".git", "index"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                native.TrackedIndexAnswer(repo, [Path.Combine(repo, "dir")], null, out var locked).ShouldBeNull();
+                locked.ShouldBe("error IOException");
+            }
+        }
+        native.TrackedIndexAnswer(repo, [Path.Combine(repo, "dir")], null, out var unlocked).ShouldBe(true);
+        unlocked.ShouldBeNull();
+
+        // One context's parse is reused only for identical index bytes, and the bytes alone decide ls-files: two
+        // checkouts sharing an index byte for byte give the same answers, and a change to one is seen at once.
+        var first = Repository();
+        Seed(first, ["a.txt", "dir/b.txt"], []);
+        CheckpointFixtureProcess.Git(first, "add", "--", ".");
+        var second = Repository();
+        File.Copy(Path.Combine(first, ".git", "index"), Path.Combine(second, ".git", "index"), overwrite: true);
+        foreach (var (root, probe, expected) in new[] { (first, "dir", true), (second, "dir", true), (second, "only-b.txt", false) })
+        {
+            native.TrackedIndexAnswer(root, [Path.Combine(root, probe)], null, out var reused).ShouldBe(expected, root + " " + probe);
+            reused.ShouldBeNull();
+            GitLists(root, Path.Combine(root, probe)).ShouldBe(expected, "git at " + root + " " + probe);
+        }
+        Seed(second, ["only-b.txt"], []);
+        CheckpointFixtureProcess.Git(second, "add", "--", "only-b.txt");
+        foreach (var (root, expected) in new[] { (second, true), (first, false) })
+        {
+            native.TrackedIndexAnswer(root, [Path.Combine(root, "only-b.txt")], null, out var fresh).ShouldBe(expected, root);
+            fresh.ShouldBeNull();
+            GitLists(root, Path.Combine(root, "only-b.txt")).ShouldBe(expected, "git at " + root);
+        }
+        native.TrackedIndexAnswer(first, [Path.Combine(first, "dir")], null, out _).ShouldBe(true);
+        await Task.CompletedTask;
+    }
+
+    // A Windows junction (no privilege needed) or a Unix symbolic link; false when neither can be made here.
+    private static bool CreateDirectoryLink(string link, string target)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateSymbolicLink(link, target);
+                return true;
+            }
+            var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in new[] { "/d", "/c", "mklink", "/J", link, target }) start.ArgumentList.Add(argument);
+            var made = CheckpointFixtureProcess.Run(start, 30_000);
+            return made.Exit == 0 && Directory.Exists(link);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private sealed class ThrowingIo : ForwardingNativeIo
+    {
+        public override bool DirectoryExists(string path) => throw new InvalidOperationException("injected");
+        public override bool ReadsRealFileSystem => true;
     }
 
     private string Layout(string[] change)
@@ -248,11 +379,16 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(repo, relative.Replace('/', Path.DirectorySeparatorChar))))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    // The same child SafeDelete's git path starts: hardened, at the checkout, `ls-files -z -- <full>`.
-    private static bool GitLists(string repo, string full, params (string Name, string Value)[] environment)
+    // The same child SafeDelete's git path starts (CheckpointDelete.LsFiles): hardened, at the checkout,
+    // `ls-files -z -- <full>`, with --icase-pathspecs on Windows unless icase is false (plain git).
+    private static bool GitLists(string repo, string full, bool? icase = null, params (string Name, string Value)[] environment)
     {
         var start = new ProcessStartInfo("git") { WorkingDirectory = repo };
-        foreach (var argument in new[] { "-C", repo, "ls-files", "-z", "--", full }) start.ArgumentList.Add(argument);
+        string[] query = icase ?? OperatingSystem.IsWindows()
+            ? ["-C", repo, "--icase-pathspecs", "ls-files", "-z", "--", full]
+            : ["-C", repo, "ls-files", "-z", "--", full];
+        if (icase is null) new CheckpointDelete(Native()).LsFiles(repo).Append(full).ShouldBe(query, "SafeDelete's own query");
+        foreach (var argument in query) start.ArgumentList.Add(argument);
         foreach (var (name, value) in environment) start.Environment[name] = value;
         var result = CheckpointProcessRunner.Run(start, 30_000, git: true);
         result.TimedOut.ShouldBeFalse();
