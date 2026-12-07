@@ -411,19 +411,10 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             throw InvalidAnswer(question, "has a mismatched question type");
 
         var scoreAnswer = question.Kind == DecisionQuestionKind.Score && obj?.ContainsKey("score") == true;
-        var probabilities = new Dictionary<string, double>(StringComparer.Ordinal);
-        if ((obj?["probabilities"] ?? obj?["distribution"]) is JsonObject distribution)
-        {
-            foreach (var (key, value) in distribution)
-            {
-                if (Number(value) is { } probability && probability is >= 0 and <= 1)
-                {
-                    var label = scoreAnswer && int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                        && index < question.Options.Count ? question.Options[index].Value : key;
-                    probabilities[label] = probability;
-                }
-            }
-        }
+        var distribution = obj?["probabilities"] ?? obj?["distribution"];
+        var probabilities = scoreAnswer
+            ? ReadNativeScoreProbabilities(question, distribution)
+            : ReadLabelProbabilities(distribution);
 
         if (question.Kind == DecisionQuestionKind.Noul)
         {
@@ -477,6 +468,45 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         if (confidence is null && probabilities.TryGetValue(valueText, out var probabilityForValue))
             confidence = probabilityForValue;
         return new DecisionAnswer(question.Name, question.Kind, valueText, confidence, probabilities.Count > 0 ? probabilities : null, false, servedBy);
+    }
+
+    private static Dictionary<string, double> ReadLabelProbabilities(JsonNode? distribution)
+    {
+        var probabilities = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (distribution is JsonObject labels)
+        {
+            foreach (var (label, value) in labels)
+                if (Number(value) is { } probability && probability is >= 0 and <= 1)
+                    probabilities[label] = probability;
+        }
+        return probabilities;
+    }
+
+    private static Dictionary<string, double> ReadNativeScoreProbabilities(DecisionQuestion question, JsonNode? distribution)
+    {
+        var probabilities = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (distribution is null)
+            return probabilities;
+        if (distribution is not JsonObject entries)
+            throw InvalidAnswer(question, "has an invalid score distribution");
+
+        var indexed = new Dictionary<int, double>();
+        foreach (var (key, value) in entries)
+        {
+            if (key.Any(character => !char.IsAsciiDigit(character))
+                || !int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index >= question.Options.Count)
+                throw InvalidAnswer(question, "has a probability index outside its levels");
+            var probability = Number(value);
+            if (probability is not (>= 0 and <= 1))
+                throw InvalidAnswer(question, "has an invalid score probability");
+            if (!indexed.TryAdd(index, probability.Value))
+                throw InvalidAnswer(question, "has a duplicate probability index");
+        }
+
+        foreach (var (index, probability) in indexed)
+            probabilities[question.Options[index].Value] = probability;
+        return probabilities;
     }
 
     private static DecisionProviderException InvalidAnswer(DecisionQuestion question, string problem) =>
