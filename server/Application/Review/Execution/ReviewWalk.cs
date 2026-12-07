@@ -8,8 +8,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
@@ -135,7 +133,7 @@ public sealed record DeltaInterdiff(string PreviousBase, string PreviousHead, in
 /// One run's walk: its tracked rows, the iteration being walked, and per-walk caches (the delta
 /// scope, the diffs, the check catalogue). Node steps read and write through it.
 /// </summary>
-public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, ReviewRun run, ReviewIteration iteration, WorkflowDefinition workflow,
+public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store, IUnitOfWork work, ReviewRun run, ReviewIteration iteration, WorkflowDefinition workflow,
     TimeProvider time)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -166,23 +164,24 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private AuthorChange? _templateInterdiff;
 
     public IServiceProvider Services { get; } = services;
-    public AppDbContext Db { get; } = db;
+    public IReviewWalkStore Store { get; } = store;
+
+    /// <summary>The walk's unit of work: its transactions and its save, over the context its <see cref="Store"/> reads.</summary>
+    public IUnitOfWork Work { get; } = work;
     public ReviewRun Run { get; } = run;
     public ReviewIteration Iteration { get; private set; } = iteration;
 
-    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
+    /// <summary>The run and iteration the walk is on, for the store's reads.</summary>
+    public ReviewWalkKey Key => new(Run, Iteration);
 
     internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
     {
-        await using var transaction = await Db.Database.BeginTransactionAsync(ct);
-        await LockIterationWriteAsync(Db, Run.Id, ct);
-        var current = await Db.ReviewRuns.AsNoTracking().AnyAsync(row => row.Id == Run.Id
-            && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
-            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
+        await using var transaction = await Work.BeginAsync(ct, joinExisting: false);
+        await Store.LockRunWriteAsync(Run.Id, ct);
+        var current = await Store.ReviewerIterationCurrentAsync(Run, Iteration, ct);
         if (!current)
             return false;
-        await Db.SaveChangesAsync(ct);
+        await Work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
     }
@@ -194,18 +193,17 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// </summary>
     internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
     {
-        await using var transaction = Db.Database.CurrentTransaction is null ? await Db.Database.BeginTransactionAsync(ct) : null;
-        await LockIterationWriteAsync(Db, Run.Id, ct);
-        var status = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id).Select(row => row.Status).SingleAsync(ct);
+        await using var transaction = await Work.BeginAsync(ct);
+        await Store.LockRunWriteAsync(Run.Id, ct);
+        var status = await Store.RunStatusAsync(Run, ct);
         if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
         {
-            Db.ChangeTracker.Clear();
+            Work.Discard();
             return false;
         }
 
-        await Db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await Work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
     public WorkflowDefinition Workflow { get; } = workflow;
@@ -386,7 +384,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             ItemKey = itemKey,
             Status = ReviewNodeStatus.Pending,
         };
-        Db.ReviewNodeExecutions.Add(execution);
+        Store.AddNodeExecution(execution);
         if (!Run.Nodes.Contains(execution))
             Run.Nodes.Add(execution);
         return execution;

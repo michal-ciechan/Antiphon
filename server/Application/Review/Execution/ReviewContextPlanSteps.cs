@@ -47,8 +47,8 @@ public static class ReviewContextPlanSteps
         var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct));
         var classifier = walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default;
         var checks = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
-        var history = settings.HistoryMaxFiles > 0 && walk.Db is not null
-            ? await new Infrastructure.Data.ReviewContextReadStore(walk.Db)
+        var history = settings.HistoryMaxFiles > 0 && walk.Store is not null
+            ? await walk.Store.ContextReads
                 .MissedAsync(walk.Run.Subject.Repo, walk.Run.Id, walk.Iteration.Iteration, settings.HistoryMaxFiles, ct)
             : [];
         var candidates = await GatherAsync(walk, scope, sections, classifier, checks, settings, history, ct);

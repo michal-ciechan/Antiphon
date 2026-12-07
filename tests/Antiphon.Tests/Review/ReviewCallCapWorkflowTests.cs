@@ -215,6 +215,9 @@ public sealed class ReviewCallCapWorkflowTests
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.AddProvider(new ReviewTestLog()));
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString)));
+        services.AddScoped<IReviewStore, ReviewStore>();
+        services.AddScoped<IReviewWalkStore, ReviewWalkStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<ICodeHost>(host);
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(clock);

@@ -4,7 +4,6 @@ using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -33,8 +32,7 @@ public static class ReviewFixVerifySteps
 
         // GitHub #146: Fixed findings are read too; the verifier keeps a person's unconfirmed Fixed and drops confirmed ones.
         var open = ReviewRoundsPolicy.OpenStatuses.Append(ReviewFindingStatus.Fixed).ToList();
-        var findings = await walk.Db.ReviewFindings.Include(f => f.Events)
-            .Where(f => f.RunId == walk.Run.Id && open.Contains(f.Status)).OrderBy(f => f.CreatedAt).ToListAsync(ct);
+        var findings = await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, open, ct);
         var head = walk.Iteration.HeadSha ?? walk.HeadSha;
         var scope = new FixVerifyScope(walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, previous.BaseSha, head, previous.HeadSha!,
             f => RaisedAt(walk.Run.Iterations, f, current))
@@ -48,7 +46,7 @@ public static class ReviewFixVerifySteps
                 : (finding, evidence, token) => ReviewExtensionSteps.CallAsync(walk, settings.Extension,
                     ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
         };
-        var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Db.ReviewFindingEvents.Add(e),
+        var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Store.AddFindingEvent(e),
             walk.Overrides?.DecisionChain is { Length: > 0 } runChain ? runChain : node.StringParam("chain"), ct);
         var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;
         var report = result.Report;
@@ -106,7 +104,7 @@ public static class ReviewFixVerifySteps
             return [];
         var verdicts = (Report(walk)?.Verdicts ?? []).ToDictionary(v => v.Key, StringComparer.OrdinalIgnoreCase);
         var trustAuthor = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed;
-        var findings = await walk.Db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == walk.Run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsWithEventsAsync(walk.Key, ct);
         var head = ReviewIntake.Short(walk.Iteration.HeadSha ?? walk.HeadSha);
         var notes = new List<string>();
         foreach (var (group, row) in rows)
@@ -129,7 +127,7 @@ public static class ReviewFixVerifySteps
                     finding.Status = ReviewFindingStatus.Fixed;
                     finding.UpdatedAt = walk.Now();
                     ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Fixed,
-                        $"At `{head}`, confirmed by the round's reviewer ({group}){detail}.", reply: true, walk.Now(), (_, e) => walk.Db.ReviewFindingEvents.Add(e));
+                        $"At `{head}`, confirmed by the round's reviewer ({group}){detail}.", reply: true, walk.Now(), (_, e) => walk.Store.AddFindingEvent(e));
                     notes.Add($"{finding.Key} fixed: confirmed by reviewer {group}");
                 }
                 else
@@ -144,7 +142,7 @@ public static class ReviewFixVerifySteps
                 finding.UpdatedAt = walk.Now();
                 ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Reply,
                     $"Reopened at `{head}`: {whose}the round's reviewer ({group}) says it is still present{detail}.", reply: true, walk.Now(),
-                    (_, e) => walk.Db.ReviewFindingEvents.Add(e));
+                    (_, e) => walk.Store.AddFindingEvent(e));
                 notes.Add($"{finding.Key} reopened: reviewer {group} challenged the " + (claim ? "person's Fixed" : "fixed verdict"));
             }
             else

@@ -544,7 +544,7 @@ public class ReviewFileConventionsTests
         var workflow = ReviewWorkflowYaml.LoadDefault();
         var run = new ReviewRun { Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1 } };
         var iteration = new ReviewIteration { Iteration = 1, BaseSha = baseSha, HeadSha = headSha };
-        var walk = new ReviewWalk(services, null!, run, iteration, workflow, TimeProvider.System);
+        var walk = new ReviewWalk(services, null!, null!, run, iteration, workflow, TimeProvider.System);
 
         var result = await ReviewFileConventions.CheckAsync(walk, workflow.Node("conventions").ShouldNotBeNull(), new(), CancellationToken.None);
         result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);

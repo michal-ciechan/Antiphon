@@ -118,7 +118,7 @@ public class ReviewPromptInputTests
     }
 
     private static ReviewWalk Walk(params ReviewNodeExecution[] rows) =>
-        new(null!, null!, new ReviewRun { Nodes = [.. rows] }, new ReviewIteration { Iteration = 2 },
+        new(null!, null!, null!, new ReviewRun { Nodes = [.. rows] }, new ReviewIteration { Iteration = 2 },
             ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
 
     private static ReviewNodeExecution Output(string id, int sequence, object output, ReviewNodeKind kind) =>

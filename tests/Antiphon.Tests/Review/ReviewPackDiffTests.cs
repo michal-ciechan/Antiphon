@@ -133,7 +133,7 @@ public class ReviewPackDiffTests
             Id = Guid.NewGuid(), Round = 1,
             Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 7, Title = "Tax rounding", AuthorLogin = "dev" },
         };
-        return new ReviewWalk(services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
+        return new ReviewWalk(services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
             ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
     }
 }

@@ -314,7 +314,7 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
 
         runs.MapPost("/{id:guid}/template-preview", async (Guid id, TemplatePreviewRequest request, HttpContext http,
-            ReviewReadScope reads, ReviewViewer viewer, IReviewStore store, AppDbContext db,
+            ReviewReadScope reads, ReviewViewer viewer, IReviewStore store, IReviewWalkStore walkStore, IUnitOfWork work,
             ReviewWorkflowService workflows, TimeProvider time, CancellationToken ct) =>
         {
             RequireInstance(reads, viewer, "Review template previews");
@@ -328,8 +328,8 @@ public static class ReviewRunEndpoints
                 : run.Iterations.MaxBy(item => item.Iteration);
             if (iteration is null)
                 return Results.NotFound();
-            var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-            var walk = new ReviewWalk(http.RequestServices, db, run, iteration, workflow, time);
+            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(http.RequestServices, walkStore, work, run, iteration, workflow, time);
             IReadOnlyDictionary<string, int>? sectionCharacters = null;
             IReadOnlyList<string>? truncated = null;
             try

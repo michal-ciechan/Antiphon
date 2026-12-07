@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -37,14 +36,13 @@ internal static class ReviewSummaryRenderer
         var published = ReviewInputResolver.Read<PublishOutput>(execution);
         var keys = (published?.Inline ?? []).Concat(published?.SummaryOnly ?? []).Distinct().ToList();
         Dictionary<string, ReviewFinding> findings = keys.Count == 0 ? new(StringComparer.Ordinal) :
-            await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == walk.Run.Id && keys.Contains(f.Key))
-                .ToDictionaryAsync(f => f.Key, StringComparer.Ordinal, ct);
+            await walk.Store.FindingsByKeyAsync(walk.Key, keys, ct);
         var report = ReviewFixVerifySteps.Report(walk);
         // GitHub #200: the carried findings, as publish lists them (none before round 2).
         string? carried = null;
-        if (walk.Run.Round > 1 && walk.Services is not null && walk.Db is not null)
+        if (walk.Run.Round > 1 && walk.Services is not null && walk.Store is not null)
         {
-            var earlier = await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == walk.Run.Id && f.RoundRaised < walk.Run.Round).ToListAsync(ct);
+            var earlier = await walk.Store.EarlierRoundFindingsAsync(walk.Key, ct);
             carried = ReviewCarriedFindings.SummarySection(
                 ReviewCarriedFindings.Of(earlier, walk.Run.Round, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, report));
         }

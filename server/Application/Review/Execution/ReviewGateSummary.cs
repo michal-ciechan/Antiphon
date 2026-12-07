@@ -5,7 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -256,7 +255,7 @@ internal static partial class ReviewGateSummary
     {
         var run = walk.Run;
         var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         var open = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).Select(f => f.Key).ToList();
         var report = ReviewFixVerifySteps.Report(walk);
         var fixedFindings = report?.Verdicts.Where(v => v.Verdict == FixVerifyVerdicts.Fixed)

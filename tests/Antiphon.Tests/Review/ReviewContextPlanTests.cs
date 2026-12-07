@@ -388,7 +388,7 @@ public class ReviewContextPlanTests
                     Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 7, Title = "Tax rounding", AuthorLogin = "dev", BaseSha = "base", HeadSha = "head",
                 },
             };
-            return new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head", Trigger = "opened" },
+            return new ReviewWalk(_services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head", Trigger = "opened" },
                 workflow, TimeProvider.System);
         }
 

@@ -7,7 +7,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -252,9 +251,7 @@ public static class ReviewReviewSteps
         var packRefs = packsOutput?.Packs ?? [];
         // GitHub #176: the layers' anchored patches of the reviewer brief, checked at the packs step; every group gets the same brief.
         var briefPatches = packsOutput?.BriefPatches;
-        var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
-            .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
-            .ToDictionaryAsync(p => p.GroupKey, ct);
+        var packs = await walk.Store.ContextPacksAsync(walk.Key, ct);
         // GitHub #118: the reviewer session behind the model-call cache (a pass-through when the cache is off).
         var agentSettings = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         // GitHub #143: a group whose checks chose a completion chain is answered by that chain (which has its own cache).
@@ -420,7 +417,7 @@ public static class ReviewReviewSteps
 
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
-                await Cache.ReviewModelCacheExplainer.AttachAsync(new Infrastructure.Data.ReviewModelCacheReadStore(walk.Db), subject, child, [cacheLookup], walk.Now(), logger, ct);
+                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Store.CacheReads, subject, child, [cacheLookup], walk.Now(), logger, ct);
 
             if (!await walk.SaveReviewerIfCurrentAsync(ct))
                 return NodeResult.Poll("The reviewer iteration ended.");
@@ -930,7 +927,7 @@ public static class ReviewReviewSteps
         var run = walk.Run;
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         var next = findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
@@ -975,7 +972,7 @@ public static class ReviewReviewSteps
                 CreatedAt = walk.Now(),
                 UpdatedAt = walk.Now(),
             };
-            walk.Db.ReviewFindings.Add(finding);
+            walk.Store.AddFinding(finding);
             findings.Add(finding);
             created.Add((finding, candidate));
         }

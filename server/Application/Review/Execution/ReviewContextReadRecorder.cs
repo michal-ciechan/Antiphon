@@ -1,7 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -45,7 +44,7 @@ public static class ReviewContextReadRecorder
 
     private static async Task<IReadOnlyList<ReviewContextRead>> RecordCoreAsync(ReviewWalk walk, string childNodeId, CancellationToken ct)
     {
-        if (walk.Db is null || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts)
+        if (walk.Store is null || walk.Services.GetService<IReviewArtifactStore>() is not { Enabled: true } artifacts)
             return [];
         var iteration = walk.Iteration.Iteration;
         var children = walk.Run.Nodes
@@ -71,9 +70,7 @@ public static class ReviewContextReadRecorder
             return [];
 
         var plan = ReviewContextPlanSteps.PlanOf(walk);
-        var inDiff = (await walk.Db.ReviewPackLedgerEntries.AsNoTracking()
-                .Where(l => l.RunId == walk.Run.Id && l.Iteration == iteration && l.Included && l.Source == "diff")
-                .Select(l => l.Path).ToListAsync(ct))
+        var inDiff = (await walk.Store.DiffLedgerPathsAsync(walk.Key, iteration, ct))
             .ToHashSet(StringComparer.Ordinal);
         var known = new HashSet<string>(StringComparer.Ordinal);
         try
@@ -92,7 +89,7 @@ public static class ReviewContextReadRecorder
 
         var rows = Rows(walk.Run.Id, iteration, walk.Run.Subject.Repo, walk.Now(), transcripts, known, inDiff, plan);
         if (rows.Count > 0)
-            await new Infrastructure.Data.ReviewContextReadStore(walk.Db).ReplaceAsync(walk.Run.Id, iteration, rows, ct);
+            await walk.Store.ContextReads.ReplaceAsync(walk.Run.Id, iteration, rows, ct);
         return rows;
     }
 

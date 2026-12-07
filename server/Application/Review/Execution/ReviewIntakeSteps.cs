@@ -254,7 +254,7 @@ public static class ReviewIntakeSteps
             SyncState = ReviewSyncState.Pending,
             CreatedAt = walk.Now(),
         };
-        walk.Db.ReviewFindingEvents.Add(evt);
+        walk.Store.AddFindingEvent(evt);
         finding.SyncState = ReviewSyncState.Pending;
     }
 
@@ -262,8 +262,7 @@ public static class ReviewIntakeSteps
     public static async Task<List<ReviewFinding>> OpenFindingsAsync(ReviewWalk walk, CancellationToken ct)
     {
         var open = ReviewRoundsPolicy.OpenStatuses.ToList();
-        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
-            walk.Db.ReviewFindings.Where(f => f.RunId == walk.Run.Id && open.Contains(f.Status)).OrderBy(f => f.CreatedAt), ct);
+        return await walk.Store.TrackedOpenFindingsAsync(walk.Key, open, ct);
     }
 
     private static int? PreviousIteration(ReviewWalk walk) =>

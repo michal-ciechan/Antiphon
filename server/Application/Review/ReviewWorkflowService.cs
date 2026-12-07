@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -166,10 +164,9 @@ public sealed class ReviewWorkflowService
         FromDto(JsonSerializer.Deserialize<WorkflowGraphDto>(graphJson, GraphJsonOptions)
             ?? throw new InvalidOperationException("The stored workflow revision holds no graph."));
 
-    internal async Task<WorkflowDefinition> LoadPinnedAsync(AppDbContext db, Guid? revisionId, CancellationToken ct)
+    internal async Task<WorkflowDefinition> LoadPinnedAsync(IReviewStore store, Guid? revisionId, CancellationToken ct)
     {
-        if (revisionId is { } id && await db.ReviewWorkflowRevisions.AsNoTracking()
-            .Where(revision => revision.Id == id).Select(revision => revision.GraphJson).SingleOrDefaultAsync(ct) is { } json)
+        if (revisionId is { } id && await store.PinnedGraphJsonAsync(id, ct) is { } json)
             return FromStoredGraph(json);
         return Default;
     }

@@ -6,7 +6,6 @@ using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
@@ -283,7 +282,7 @@ public static class ReviewSelectionSteps
         var sourceProblems = new List<string>();
         var sourceLayers = reviewSettings.Sources is { Count: > 0 } configuredSources
             ? await Checks.ReviewSources.LoadInstructionsAsync(walk.Services.GetRequiredService<CodeHostRouter>(), configuredSources, sourceProblems, ct,
-                await ReviewSourcePins.EffectiveAsync(new Infrastructure.Data.ReviewSourcePinStore(walk.Db), configuredSources, ct))
+                await ReviewSourcePins.EffectiveAsync(walk.Store.SourcePins, configuredSources, ct))
             : [];
         // GitHub #119: the instance's per-repo instructions sit between the instance-wide file and the repo's own.
         // GitHub #154: the repo's configured trust context (none by default) is a layer too, not part of the brief.
@@ -301,12 +300,14 @@ public static class ReviewSelectionSteps
             bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label);
         var (briefPatches, promptConflicts) = RecordPromptPatches(walk, patchSet, instructions);
 
-        var db = walk.Db;
+        var store = walk.Store;
         var iteration = walk.Iteration.Iteration;
-        await db.ReviewPackLedgerEntries.Where(l => l.RunId == walk.Run.Id && l.Iteration == iteration).ExecuteDeleteAsync(ct);
+        await store.DeletePackLedgerAsync(walk.Key, iteration, ct);
         foreach (var row in ledger)
-            db.ReviewPackLedgerEntries.Add(row);
-        var existing = await db.ReviewContextPacks.Where(p => p.RunId == walk.Run.Id && p.Iteration == iteration).ToListAsync(ct);
+        {
+            store.AddPackLedgerEntry(row);
+        }
+        var existing = await store.TrackedContextPacksAsync(walk.Key, iteration, ct);
 
         var refs = new List<PackRef>();
         foreach (var group in groups)
@@ -317,7 +318,7 @@ public static class ReviewSelectionSteps
             if (pack is null)
             {
                 pack = new ReviewContextPack { Id = Guid.NewGuid(), RunId = walk.Run.Id, Iteration = iteration, GroupKey = group.Key };
-                db.ReviewContextPacks.Add(pack);
+                store.AddContextPack(pack);
             }
 
             pack.Content = content;
@@ -329,7 +330,7 @@ public static class ReviewSelectionSteps
         }
 
         foreach (var stale in existing.Where(p => groups.All(g => g.Key != p.GroupKey)))
-            db.ReviewContextPacks.Remove(stale);
+            store.RemoveContextPack(stale);
 
         var included = ledger.Count(l => l.Included);
         execution.InputsHash = prefixHash;

@@ -137,7 +137,7 @@ public sealed class ReviewService(
         var counts = await FindingCountsAsync([id], ct);
         var costs = await CostsAsync([id], ct);
         var others = await db.ReviewFindings.CountAsync(f => f.RunId == id && f.Flags.Contains(ReviewThreadSync.ExternalFlag), ct);
-        var workflow = run.Gates.Count == 0 ? workflows.Default : await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+        var workflow = run.Gates.Count == 0 ? workflows.Default : await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var gateSubject = run.Gates.Count == 0
             ? GateAuthor(run.Subject.Repo, run.Subject.AuthorLogin)
             : await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
@@ -621,7 +621,7 @@ public sealed class ReviewService(
         if (Parked(run, current) is { Kind: ReviewNodeKind.Wait } wait)
         {
             // The run's pinned graph: a saved or overlaid wait may have an id the default lacks (GH-62 S3, D-4).
-            var awaits = (await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct)).Node(wait.NodeId)?.ListParam("on") ?? [];
+            var awaits = (await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)).Node(wait.NodeId)?.ListParam("on") ?? [];
             string? evt = null;
             string? detail = null;
             if (moved && awaits.Contains("push"))
@@ -672,7 +672,7 @@ public sealed class ReviewService(
         await using var iterationWrite = trigger is null ? null : await db.Database.BeginTransactionAsync(ct);
         if (trigger is not null)
         {
-            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             if (await db.ReviewIterations.AnyAsync(iteration => iteration.RunId == id && iteration.Iteration > current.Iteration, ct))
                 return;
 
@@ -807,7 +807,7 @@ public sealed class ReviewService(
         var now = Now();
         var source = marker is null ? $"requested by {who}" : $"requested by {who} ({marker})";
         IReadOnlyList<string> awaits = parked is { Kind: ReviewNodeKind.Wait }
-            ? (await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct)).Node(parked.NodeId)?.ListParam("on") ?? []
+            ? (await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)).Node(parked.NodeId)?.ListParam("on") ?? []
             : [];
         if (parked is not null && awaits.Contains("recheck") && run.BehindHeadSha is null && !reopen)
         {
@@ -903,7 +903,7 @@ public sealed class ReviewService(
         var now = Now();
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             var run = await db.ReviewRuns.SingleAsync(r => r.Id == id, ct);
             if (run.Status == ReviewRunStatus.Closed)
                 return await GetRunAsync(id, ct);
@@ -1014,7 +1014,7 @@ public sealed class ReviewService(
         var reviewed = false;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             var publishable = await PublishableDryRunAsync(id, strict, approve, requireOpen, ct);
             var (run, sha, binding) = (publishable.Run, publishable.Sha, publishable.Binding);
             var writes = ReviewDryRunCodeHost.Read(run);
@@ -1057,7 +1057,7 @@ public sealed class ReviewService(
         if (approval)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             var publishable = await PublishableDryRunAsync(id, requireRecorded: false, approve, requireOpen, ct);
             var (run, sha, binding) = (publishable.Run, publishable.Sha, publishable.Binding);
             var writes = ReviewDryRunCodeHost.Read(run);
@@ -1171,7 +1171,7 @@ public sealed class ReviewService(
 
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            await ReviewWalk.LockIterationWriteAsync(db, id, ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, id, ct);
             db.ChangeTracker.Clear();
             var (run, stop, openKey) = await PromotableAsync(id, approve, ct);
             var now = Now();
@@ -1503,7 +1503,7 @@ public sealed class ReviewService(
     }
 
     /// <summary>
-    /// CARD-2220: saves a finish or a reconcile under the run's write lock (<see cref="ReviewWalk.LockIterationWriteAsync"/>), so two
+    /// CARD-2220: saves a finish or a reconcile under the run's write lock (<see cref="ReviewWalkStore.LockRunWriteAsync(AppDbContext, Guid, CancellationToken)"/>), so two
     /// that overlap commit one after the other. With <paramref name="requireUnfinished"/>, a run another caller has already
     /// merged or closed saves nothing and false is returned. A bot reply that one committed since this one read the findings is
     /// not queued again (<see cref="DropRepeatedBotEventsAsync"/>).
@@ -1511,7 +1511,7 @@ public sealed class ReviewService(
     private async Task<bool> SaveClaimedAsync(Guid runId, bool requireUnfinished, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewWalk.LockIterationWriteAsync(db, runId, ct);
+        await ReviewWalkStore.LockRunWriteAsync(db, runId, ct);
         if (requireUnfinished)
         {
             var status = await db.ReviewRuns.AsNoTracking().Where(row => row.Id == runId).Select(row => row.Status).SingleAsync(ct);
@@ -1984,7 +1984,7 @@ public sealed class ReviewService(
         var effective = await EnsureEffectiveRevisionAsync(ct);
         if (overlays is { Count: > 0 })
         {
-            var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(db, effective.Id, ct);
+            var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(store, effective.Id, ct);
             var (graph, name, layerNotes, layerItems, layerGuards) = workflows.ResolveLayered(baseline, overlays, locks, guards);
             notes?.AddRange(layerNotes);
             items?.AddRange(layerItems);
@@ -2085,7 +2085,7 @@ public sealed class ReviewService(
                 .Select(r => new { r.WorkflowRevisionId, r.EffectivePolicy, r.Subject.Repo }).SingleAsync(ct);
             var revision = header.WorkflowRevisionId;
             runPolicy = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy;
-            var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
+            var workflow = await workflows.LoadPinnedAsync(store, revision, ct);
             var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
             var publishes = await db.ReviewNodeExecutions.AsNoTracking()
                 .Where(n => n.RunId == runId && publishIds.Contains(n.NodeId) && n.ItemKey == null
@@ -2117,7 +2117,7 @@ public sealed class ReviewService(
     {
         await reads.RequireRunAsync(runId, viewer, ct);
         var revision = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.WorkflowRevisionId).SingleAsync(ct);
-        var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
+        var workflow = await workflows.LoadPinnedAsync(store, revision, ct);
         var stages = workflow.Nodes
             .Where(n => n.Run is ReviewWorkflowSteps.CollateFindings or "VerifyFindings")
             .ToDictionary(n => n.Id, n => n.Run == ReviewWorkflowSteps.CollateFindings ? "collate" : "verify", StringComparer.Ordinal);
@@ -2334,7 +2334,7 @@ public sealed class ReviewService(
         var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Subject, tracked: false, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         var subject = run.Subject;
-        var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+        var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         string assignee;
         if (!string.IsNullOrWhiteSpace(login))
         {
@@ -2373,7 +2373,7 @@ public sealed class ReviewService(
             throw new ValidationException("reason", "Passing a review needs a reason.");
         var subjectOf = await store.RunHeaderAsync(Scope, gate.RunId, ct)
             ?? throw reads.NotFound("Review gate", gateId);
-        var workflow = await workflows.LoadPinnedAsync(db, subjectOf.WorkflowRevisionId, ct);
+        var workflow = await workflows.LoadPinnedAsync(store, subjectOf.WorkflowRevisionId, ct);
         var author = await GateSubjectAsync(subjectOf.Host, subjectOf.Repo, subjectOf.AuthorLogin, ct);
         var pass = new ReviewGatePass { Id = Guid.NewGuid(), GateId = gate.Id, Login = viewer.Login, Reason = reason.Trim(), At = Now() };
         db.Add(pass); // explicit Added: see Apply() on client-set Guid keys
@@ -2446,7 +2446,7 @@ public sealed class ReviewService(
             ?? throw reads.NotFound("Review gate", gateId);
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
             throw new ConflictException($"Review run {run.Id} is {run.Status}.", "review_run_finished");
-        var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+        var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
         var allowed = AllowedDecisions(gate, workflow);
         var gateSubject = await GateSubjectAsync(run.Subject.Host, run.Subject.Repo, run.Subject.AuthorLogin, ct);
         if (CannotDecideReason(gate, gateSubject with { PermissionRefusal = null }, allowed.Count > 0) is { } reason)
@@ -2530,7 +2530,7 @@ public sealed class ReviewService(
         // gate is still open, so of two racing decisions one wins and the other is refused; the winner posts the decision once.
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            await ReviewWalk.LockIterationWriteAsync(db, run.Id, ct);
+            await ReviewWalkStore.LockRunWriteAsync(db, run.Id, ct);
             var current = await db.ReviewGates.AsNoTracking().Where(g => g.Id == gate.Id).Select(g => g.Status).SingleAsync(ct);
             if (current == ReviewQueueItemStatus.Done)
             {
@@ -2722,7 +2722,7 @@ public sealed class ReviewService(
             {
                 var key = run.WorkflowRevisionId ?? Guid.Empty;
                 if (!pinned.TryGetValue(key, out workflow))
-                    pinned[key] = workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+                    pinned[key] = workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
             }
 
             gates[run.Id] = ReviewOpenGateDto.From(open[run.Id], workflow);

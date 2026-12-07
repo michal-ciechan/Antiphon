@@ -398,7 +398,7 @@ public class ReviewCostSummaryTests
                 new() { Id = Guid.NewGuid(), NodeId = "publish", Iteration = 3, Sequence = 6, Status = ReviewNodeStatus.Running },
             ],
         };
-        return new ReviewWalk(services, null!, run, current, ReviewWorkflowYaml.LoadDefault(), new FakeTimeProvider(Now));
+        return new ReviewWalk(services, null!, null!, run, current, ReviewWorkflowYaml.LoadDefault(), new FakeTimeProvider(Now));
     }
 
     private static DateTime At(int hour, int minute, double second) =>

@@ -795,7 +795,7 @@ public sealed class ReviewEvalService(
                     [], saved.GetValueOrDefault(run.Id));
                 var revision = run.WorkflowRevisionId ?? Guid.Empty;
                 if (!pinned.TryGetValue(revision, out var workflow))
-                    pinned[revision] = workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+                    pinned[revision] = workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
                 var packIds = workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToList();
                 var verifyIds = workflow.Nodes.Where(n => c.Expect.Verify.Count > 0 && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
                 var evidenceIds = packIds.Concat(verifyIds).Distinct().ToList();

@@ -179,7 +179,7 @@ public class ReviewSummaryDetailsTests
     private static ReviewWalk Walk(ReviewPolicySettings policy, string repo)
     {
         var services = new ServiceCollection().AddSingleton(Options.Create(policy)).BuildServiceProvider();
-        return new ReviewWalk(services, null!, new ReviewRun { Round = 1, Subject = new ReviewSubject { Repo = repo } },
+        return new ReviewWalk(services, null!, null!, new ReviewRun { Round = 1, Subject = new ReviewSubject { Repo = repo } },
             new ReviewIteration { Iteration = 1 }, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
     }
 

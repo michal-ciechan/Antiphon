@@ -238,6 +238,9 @@ internal sealed class InMemoryReviewStore : IReviewStore
             .Select(p => p.Content).SingleOrDefault());
     }
 
+    public Task<string?> PinnedGraphJsonAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Revisions.SingleOrDefault(r => r.Id == id)?.GraphJson);
+
     public Task<ReviewWorkflowRevision?> FindRevisionAsync(ReviewRunScope scope, Guid revisionId, CancellationToken ct)
     {
         var revision = Revisions.SingleOrDefault(r => r.Id == revisionId);

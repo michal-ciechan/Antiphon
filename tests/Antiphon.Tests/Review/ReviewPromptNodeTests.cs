@@ -263,7 +263,7 @@ public partial class ReviewPromptNodeTests
             Nodes = [.. rows ?? [], verify, execution],
             Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base-sha", HeadSha = "head-sha" },
         };
-        var walk = new ReviewWalk(services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base-sha", HeadSha = "head-sha" },
+        var walk = new ReviewWalk(services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base-sha", HeadSha = "head-sha" },
             WithPrompt(node, workflow, after), TimeProvider.System);
         return (walk, node, execution);
     }

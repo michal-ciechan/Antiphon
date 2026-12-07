@@ -4,7 +4,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -81,7 +80,7 @@ public static class ReviewDecideSteps
         if (!counted && RoundTriggers.Contains(walk.Iteration.Trigger))
             run.BotOnlyRounds += 1;
 
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
         var carried = ReviewCarriedFindings.Of(findings, run.Round, policy, ReviewFixVerifySteps.Report(walk));
         var outcome = ReviewRoundsPolicy.Route(blocking.Count, run.BotOnlyRounds, policy);
@@ -183,8 +182,7 @@ public static class ReviewDecideSteps
             Passed(mark, $"risk tier '{tier.Tier}' still covers every changed file");
         }
 
-        var conceded = await walk.Db.ReviewFindings.CountAsync(f => f.RunId == run.Id && f.Status == ReviewFindingStatus.Dismissed
-            && f.Events.Any(e => e.Action == ReviewFindingAction.Dispute), ct);
+        var conceded = await walk.Store.ConcededDisputesAsync(run, ct);
         mark = reasons.Count;
         if (conceded >= policy.HumanRequiredConcededDisputesAtLeast)
             reasons.Add($"{conceded} disputes conceded (HumanRequiredConcededDisputesAtLeast)");
@@ -251,7 +249,7 @@ public static class ReviewDecideSteps
         var extensions = await ApprovalExtensionsAsync(walk, policy.ApprovalExtensionCalls, ct);
         if (extensions.Blocked || extensions.Reasons.Count > 0)
             return NodeResult.Fail($"Bot approval refused: {string.Join("; ", extensions.Reasons)}.");
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         if (findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
         if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
@@ -400,8 +398,7 @@ public static class ReviewDecideSteps
                 new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded });
         }
 
-        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
-            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
+        var gate = await walk.Store.TrackedOpenGateAsync(walk.Key, new ReviewWalkNodeKey(node.Id), ct);
         var opened = gate is null;
         if (gate is null)
         {
@@ -417,7 +414,7 @@ public static class ReviewDecideSteps
                 OpenedAt = walk.Now(),
                 Reasons = reasons.ToList(),
             };
-            walk.Db.ReviewGates.Add(gate);
+            walk.Store.AddGate(gate);
         }
 
         var team = gate.TeamKey is { } t ? $" ({t})" : "";
@@ -511,9 +508,7 @@ public static class ReviewDecideSteps
     {
         if (ReviewWalk.Output<ApprovalRecord>(execution) is { ApprovedSha.Length: > 0 })
             return;
-        var gate = await walk.Db.ReviewGates.AsNoTracking()
-            .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve)
-            .OrderByDescending(g => g.DecidedAt).FirstOrDefaultAsync(ct);
+        var gate = await walk.Store.ApprovingGateAsync(walk.Key, execution, ct);
         var by = gate?.DecidedBy ?? "a human";
         // GitHub #133: an approval made through a BYOA key says so on the code host too.
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success,
