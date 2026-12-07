@@ -3,8 +3,9 @@ using Antiphon.Server.Domain.Entities;
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>
-/// CARD-1729 Phase 9, round (d): the reads and the add behind <c>BlockedTaskNotifier</c>, on the scoped context; the
-/// caller's unit of work saves each HumanNotified event.
+/// CARD-1729 Phase 9, round (d): the reads and the add behind <c>BlockedTaskNotifier</c> and
+/// <c>BlockedSeatEscalationNotifier</c> (the same three reads), on the scoped context; the
+/// caller's unit of work saves each event added (HumanNotified, BlockedSeatEscalated).
 /// </summary>
 public interface IBlockedTaskNotifierStore
 {
