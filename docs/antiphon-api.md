@@ -24,7 +24,9 @@ or (GitHub #133) as `Authorization: Bearer byoa_...`; a bearer token that does n
 It then runs as the key's owner, in every sign-in mode, limited to the key's scopes. A missing,
 malformed, unknown, revoked or expired key is 401 (`byoa_key_*`) and never falls back to the default
 viewer. A route the key's scopes do not open, or one never open to keys (keys, secrets, settings,
-sign-in, `/hubs`), is 403 (`byoa_scope_required`, `byoa_route_not_allowed`). A key over its
+sign-in, `/hubs`), is 403 (`byoa_scope_required`, `byoa_route_not_allowed`). A route that does not
+exist is still refused with 403, but with code `route_not_found` and the same body as the
+[unknown-route 404](#unknown-routes) (GitHub #180). A key over its
 per-minute limit is 429 `byoa_rate_limited` with `Retry-After`. Every request made with a key is
 recorded against the key. The guide index `GET /api/byoa` and `GET /api/byoa/guides/{area}` stay
 open in `GitHub` mode, like `/api/version`. See [BYOA](#byoa-bring-your-own-agent) below and the
@@ -47,6 +49,7 @@ every request reaches Kestrel as loopback (CARD-0653, CARD-0658).
 | Property casing | camelCase |
 | Enums | **names, not integers.** `JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false)` — `"High"`, not `2`. A numeric token is a 400, not a silent parse. |
 | Errors | RFC 9457 `application/problem+json` |
+| Unknown routes | 404 `route_not_found` under `/api`, `/hubs`, `/hangfire`, `/metrics` and `/health`; the client's `index.html` only for other paths ([below](#unknown-routes)) |
 | Health | `GET /health` (includes a PostgreSQL check) |
 | Real-time | SignalR at `/hubs/antiphon` |
 
@@ -66,7 +69,7 @@ every request reaches Kestrel as loopback (CARD-0653, CARD-0658).
 
 - `code` is present when the exception carried a **stable machine-readable code**. `conflict` and
   `validation_failed` are the generic ones; the specific ones worth branching on are
-  `herdr_refused`, `herdr_grok_native_session_missing`, `remote_control_refused`, `subscription_quota_low`, `provider_sign_in_required`, `concurrency_limit`, `card_identifier_ambiguous`, `channel_disabled`, `profile_not_found`,
+  `route_not_found` ([unknown routes](#unknown-routes)), `herdr_refused`, `herdr_grok_native_session_missing`, `remote_control_refused`, `subscription_quota_low`, `provider_sign_in_required`, `concurrency_limit`, `card_identifier_ambiguous`, `channel_disabled`, `profile_not_found`,
   `profile_resolution_unavailable`, `profile_revision_conflict`.
 - `errors` is present on validation failures (422), keyed by field.
 - Additional keys may be spliced in from an exception's `Extensions`.
@@ -79,6 +82,35 @@ found, **409** conflict (concurrency, or a refusal carrying a `code`), **422** v
 (`errors` present), **503** unavailable. Anything else is a 500 with the detail flattened to
 *"An unexpected error occurred."* and the real exception in the server log against the same
 `traceId`.
+
+### Unknown routes
+
+A request under a prefix the server owns (`/api`, `/hubs`, `/hangfire`, `/metrics`, `/health`) that
+matches no route is **404** `application/problem+json` with `Cache-Control: no-store` (GitHub #180).
+It used to be the client's `index.html` with 200, so a script that guessed a route had to sniff the
+body to learn it failed:
+
+```json
+{
+  "type":       "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+  "title":      "Not Found",
+  "status":     404,
+  "detail":     "No API route GET /api/no-such-route. Agents: GET /api/byoa lists the guides and the routes a key may call.",
+  "traceId":    "0HN7…",
+  "code":       "route_not_found",
+  "agentGuide": "/api/byoa"
+}
+```
+
+- The detail names the method and the path as sent; `agentGuide` points agents at the
+  [BYOA guide index](#byoa-bring-your-own-agent).
+- A wrong method on a route that exists is still **405** (routing answers it, not this fallback).
+- Only other paths fall back to the client's `index.html` with 200 (`/reviews/evals`, `/byoa/reviews`).
+  Static files are served first, and `/byoa/{area}.md` stays a server route beside the client's
+  `/byoa/{area}` pages.
+- A request made with a BYOA key is checked against the key's route table first, which refuses a route it
+  does not name (fail closed): an unknown route there is **403** with this same body and code. An
+  unknown route under an area the key may call (`GET /api/review-runs/{id}/no-such-part`) is the 404.
 
 ### Concurrency tokens
 

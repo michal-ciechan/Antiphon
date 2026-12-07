@@ -26,6 +26,7 @@ DTOs: `server/Application/Dtos/ByoaDtos.cs`.
 | 401 | `byoa_key_issuer_mismatch` | GitHub sign-in is on and the key was made under another issuer, or before sign-in was on |
 | 403 | `byoa_scope_required` | the route needs a scope the key does not hold (the detail names both) |
 | 403 | `byoa_route_not_allowed` | the route is never open to keys, or no row names it |
+| 403 | `route_not_found` | no row names it and no such route exists (GitHub #180): the detail says `No API route {method} {path}`, `agentGuide` is `/api/byoa`; an unknown route under a row the key may call is the plain 404 `route_not_found` ([unknown routes](../../antiphon-api.md#unknown-routes)) |
 | 429 | `byoa_rate_limited` | over the key's limit; `Retry-After` says how many seconds to wait |
 
 A bad key is always refused, even on a route that needs no sign-in: a request never falls back to the

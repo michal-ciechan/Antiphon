@@ -20,31 +20,49 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
     private const string Asset = "console.log('static asset');";
 
     [Test]
-    [Arguments("GET", "/api/does-not-exist")]
+    [Arguments("GET", "/api/no-such-route")]
+    [Arguments("GET", "/api/review-evals/no-such-list")]
     [Arguments("GET", "/api/cards/not-a-route-xyz/unknown-segment")]
     [Arguments("POST", "/api/does-not-exist")]
+    [Arguments("DELETE", "/api/does-not-exist")]
     [Arguments("GET", "/api")]
     [Arguments("GET", "/API/does-not-exist")]
     [Arguments("GET", "/api/does-not-exist.json")]
-    public async Task Missing_api_requests_return_problem_details(
+    [Arguments("GET", "/hubs/no-such-hub")]
+    [Arguments("POST", "/hubs/no-such-hub/negotiate")]
+    [Arguments("GET", "/metrics/no-such-metric")]
+    [Arguments("GET", "/health/no-such-check")]
+    public async Task Missing_server_routes_return_route_not_found_problem_details(
         string method, string path, CancellationToken cancellationToken)
     {
+        // GitHub #180: a JSON 404 naming the method and path, with the agent pointer, never index.html with 200.
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
         using var response = await factory.Client.SendAsync(request, cancellationToken);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound, text);
         (response.Headers.CacheControl?.NoStore == true).ShouldBeTrue();
         (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        text.ShouldNotContain("<title>");
+        using var body = JsonDocument.Parse(text);
         body.RootElement.GetProperty("status").GetInt32().ShouldBe(404);
         body.RootElement.GetProperty("title").GetString().ShouldBe("Not Found");
-        body.RootElement.GetProperty("code").GetString().ShouldBe("not_found");
+        body.RootElement.GetProperty("code").GetString().ShouldBe("route_not_found");
+        body.RootElement.GetProperty("detail").GetString()!.ShouldStartWith($"No API route {method} {path}.");
+        body.RootElement.GetProperty("detail").GetString()!.ShouldContain("GET /api/byoa");
+        body.RootElement.GetProperty("agentGuide").GetString().ShouldBe("/api/byoa");
+        body.RootElement.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
     }
 
     [Test]
     [Arguments("/")]
     [Arguments("/review/runs")]
+    [Arguments("/reviews/evals")]
+    [Arguments("/byoa/reviews")]
+    [Arguments("/byoa/keys")]
     [Arguments("/apiary")]
+    [Arguments("/hubsy")]
+    [Arguments("/healthy")]
     public async Task Client_routes_serve_index(string path, CancellationToken cancellationToken)
     {
         using var response = await factory.Client.GetAsync(path, cancellationToken);
@@ -77,6 +95,8 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
         using var version = await client.GetAsync("/api/version", cancellationToken);
         using var wrongMethod = await client.PostAsync("/api/version", content: null, cancellationToken);
         using var invalidCard = await client.GetAsync("/api/cards/not-a-route-xyz", cancellationToken);
+        using var guide = await client.GetAsync("/byoa/reviews.md", cancellationToken);
+        using var negotiate = await client.PostAsync("/hubs/antiphon/negotiate?negotiateVersion=1", content: null, cancellationToken);
 
         health.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await health.Content.ReadAsStringAsync(cancellationToken)).ShouldBe("Healthy");
@@ -85,6 +105,12 @@ public sealed class SpaFallbackTests(SpaFallbackTests.Factory factory)
         wrongMethod.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
         invalidCard.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (invalidCard.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        // The BYOA guide stays a server route under the client's /byoa pages, and SignalR still negotiates.
+        guide.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (guide.Content.Headers.ContentType?.MediaType).ShouldBe("text/markdown");
+        negotiate.StatusCode.ShouldBe(HttpStatusCode.OK, await negotiate.Content.ReadAsStringAsync(cancellationToken));
+        using var negotiated = JsonDocument.Parse(await negotiate.Content.ReadAsStringAsync(cancellationToken));
+        negotiated.RootElement.TryGetProperty("connectionToken", out _).ShouldBeTrue();
     }
 
     public sealed class Factory : AntiphonWebAppFactory

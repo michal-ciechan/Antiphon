@@ -40912,7 +40912,8 @@
     {
       "path": "server/Infrastructure/Data/RemoteSpillCourierStore.cs",
       "classes": [
-        "Phase9RemoteSpillCourierStoreTests"
+        "Phase9RemoteSpillCourierStoreTests",
+        "PhoneHomeTaskDispatchProjectionTests"
       ]
     },
     {

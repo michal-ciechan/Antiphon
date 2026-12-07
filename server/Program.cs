@@ -495,16 +495,19 @@ try
     spa.UseEndpoints(endpoints => endpoints.MapFallbackToFile("index.html"));
     var serveSpa = spa.Build();
 
+    // GitHub #180: an unmatched request under a prefix the server owns (/api, /hubs, ...) is a JSON 404 with code
+    // route_not_found; only other paths fall back to the client. A wrong method on a mapped route has routing's 405
+    // endpoint, so it never gets here.
     app.Use(next => context =>
     {
         if (context.GetEndpoint() is not null)
             return next(context);
 
         var path = context.Request.Path;
-        if (path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+        if (ServerRoutePrefixes.Owns(path))
         {
             context.Response.Headers.CacheControl = "no-store";
-            throw new NotFoundException("API route", path, "The requested API route was not found.");
+            throw new RouteNotFoundException(context.Request.Method, path.Value ?? "/");
         }
 
         return serveSpa(context);
