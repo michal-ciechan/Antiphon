@@ -218,6 +218,7 @@ public sealed class ReviewCallCapWorkflowTests
         services.AddScoped<IReviewStore, ReviewStore>();
         services.AddScoped<IReviewWalkStore, ReviewWalkStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IReviewWorkflowExecutorStore, ReviewWorkflowExecutorStore>();
         services.AddScoped<IReviewFindingSyncStore, ReviewFindingSyncStore>();
         services.AddSingleton<ICodeHost>(host);
         services.AddSingleton<IEventBus, MockEventBus>();

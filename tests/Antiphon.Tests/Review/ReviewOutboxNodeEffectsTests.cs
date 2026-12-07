@@ -116,8 +116,8 @@ public sealed class ReviewOutboxNodeEffectsTests
         using var db = CreateContext();
         var node = new ReviewNodeExecution { Id = Guid.NewGuid(), RunId = Guid.NewGuid(), NodeId = "policy", Iteration = 2 };
         var mismatch = new SimpleChangeMismatch("labels", "rules.yml", "tag", "unexpected", "^v", true);
-        ReviewWorkflowExecutor.CaptureNodeEffects(db, node, new SimpleChangeOutput(false, "repo", [], [], "pattern mismatch", [mismatch]));
-        ReviewWorkflowExecutor.CaptureNodeEffects(db, node, new ApprovalVerdict(true, ["labels requires a human"], [], "repo"));
+        ReviewWorkflowExecutor.CaptureNodeEffects(new ReviewWorkflowExecutorStore(db), node, new SimpleChangeOutput(false, "repo", [], [], "pattern mismatch", [mismatch]));
+        ReviewWorkflowExecutor.CaptureNodeEffects(new ReviewWorkflowExecutorStore(db), node, new ApprovalVerdict(true, ["labels requires a human"], [], "repo"));
 
         var events = db.ReviewOutboxEvents.Local.ToDictionary(row => row.Type);
         events.Count.ShouldBe(2);
@@ -140,8 +140,8 @@ public sealed class ReviewOutboxNodeEffectsTests
         var node = new ReviewNodeExecution { Id = Guid.NewGuid(), RunId = Guid.NewGuid(), NodeId = "verify", Iteration = 1 };
         var drop = new DroppedFinding("group", "check", "file.cs", "anchor", "disproved");
         var output = new VerifyOutput([], [drop, drop], true);
-        ReviewWorkflowExecutor.CaptureNodeEffects(db, node, output);
-        ReviewWorkflowExecutor.CaptureNodeEffects(db, node, output);
+        ReviewWorkflowExecutor.CaptureNodeEffects(new ReviewWorkflowExecutorStore(db), node, output);
+        ReviewWorkflowExecutor.CaptureNodeEffects(new ReviewWorkflowExecutorStore(db), node, output);
 
         var events = db.ReviewOutboxEvents.Local.ToArray();
         events.Length.ShouldBe(2);

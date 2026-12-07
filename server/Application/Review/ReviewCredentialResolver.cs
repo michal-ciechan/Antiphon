@@ -3,13 +3,12 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>GitHub #157: a profile's spend cap (the spend itself is <see cref="ReviewCredentialSpendQuery"/>).</summary>
+/// <summary>GitHub #157: a profile's spend cap (the spend itself is <see cref="IReviewCredentialSpendReader"/>).</summary>
 public static class ReviewCredentialSpend
 {
     /// <summary>The refusal for a profile at <paramref name="spent"/> against <paramref name="cap"/>, or null under the cap.</summary>
@@ -42,7 +41,7 @@ public sealed class ReviewCredentialResolver(
     IReviewStoredCredentialStore? storedCredentials = null,
     ReviewStoredCredentialVault? vault = null)
 {
-    public async Task<ReviewCredentialStep> ForStepAsync(AppDbContext db, ReviewRun run, CancellationToken ct)
+    public async Task<ReviewCredentialStep> ForStepAsync(IReviewCredentialSpendReader spend, ReviewRun run, CancellationToken ct)
     {
         var options = settings.CurrentValue;
         var name = options.Canonical(run.CredentialProfile);
@@ -63,14 +62,14 @@ public sealed class ReviewCredentialResolver(
         string? refusal = null;
         if (profile.SpendCapUsd is { } cap)
         {
-            var spent = await ReviewCredentialSpendQuery.SpentAsync(db, name, profile.SpendCapDays, time.GetUtcNow().UtcDateTime, ct);
+            var spent = await spend.SpentAsync(name, profile.SpendCapDays, time.GetUtcNow().UtcDateTime, ct);
             if (ReviewCredentialSpend.CapReached(label, spent, cap, profile.SpendCapDays) is { } reached)
             {
                 if (profile.FallbackToDefault && name is not null)
                 {
                     logger.LogWarning("Review run {RunId}: credential profile {Profile} reached its spend cap; this step runs on Default",
                         run.Id, label);
-                    var fallback = await ForStepAsync(db, CloneForDefault(run), ct);
+                    var fallback = await ForStepAsync(spend, CloneForDefault(run), ct);
                     return fallback with { Warning = $"Credential profile '{label}' reached its spend cap; this step ran on Default." };
                 }
 

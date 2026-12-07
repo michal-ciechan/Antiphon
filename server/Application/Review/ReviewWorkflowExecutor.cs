@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -48,7 +46,6 @@ public sealed class ReviewWorkflowExecutor(
     TimeProvider time,
     ILogger<ReviewWorkflowExecutor> logger, ReviewTriggerSnapshot? triggers = null) : BackgroundService
 {
-    private const int MaxRunsPerPass = 20;
     private const int MaxStepsPerWalk = 64;
     private readonly MemoryCache _extensionCalls = new(new MemoryCacheOptions { SizeLimit = 64 });
 
@@ -104,14 +101,9 @@ public sealed class ReviewWorkflowExecutor(
         List<Guid> candidates;
         await using (var scope = scopes.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
             var staleBefore = Now() - Lease;
-            candidates = await Claimable(db.ReviewRuns.AsNoTracking(), staleBefore)
-                .Where(r => r.Iterations.Any(i => i.HeadSha != null))
-                .OrderBy(r => r.UpdatedAt)
-                .Select(r => r.Id)
-                .Take(MaxRunsPerPass)
-                .ToListAsync(ct);
+            candidates = await store.ClaimableRunIdsAsync(staleBefore, ct);
         }
 
         var walked = 0;
@@ -119,9 +111,8 @@ public sealed class ReviewWorkflowExecutor(
         {
             ct.ThrowIfCancellationRequested();
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-            var claimed = await ClaimAsync(db, runId, emitEvents, ct);
+            var claimed = await ClaimAsync(scope.ServiceProvider, runId, emitEvents, ct);
             if (claimed != 1)
                 continue;
             try
@@ -160,24 +151,21 @@ public sealed class ReviewWorkflowExecutor(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
+            var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             var now = Now();
             var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await ReviewWalkStore.LockRunWriteAsync(db, runId, ct);
-            var running = db.ReviewNodeExecutions.Where(n => n.RunId == runId && n.Status == ReviewNodeStatus.Running);
-            await ReviewOutboxCapture.UpdateNodesAsync(db, running, emitEvents,
-                nodes => nodes.ExecuteUpdateAsync(update => update.SetProperty(n => n.Status, ReviewNodeStatus.Failed)
-                    .SetProperty(n => n.Summary, reason).SetProperty(n => n.CompletedAt, now), ct), ct);
-            var run = await db.ReviewRuns.SingleOrDefaultAsync(r => r.Id == runId
-                && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.Merged, ct);
+            await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+            await scope.ServiceProvider.GetRequiredService<IReviewWalkStore>().LockRunWriteAsync(runId, ct);
+            await store.FailRunningNodesAsync(runId, reason, now, emitEvents, ct);
+            var run = await store.TrackedOpenRunAsync(runId, ct);
             if (run is not null)
             {
                 run.Status = ReviewRunStatus.Failed;
                 run.WaitingOn = null;
                 run.UpdatedAt = now;
             }
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             await scope.ServiceProvider.GetRequiredService<IEventBus>()
                 .PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
@@ -188,61 +176,48 @@ public sealed class ReviewWorkflowExecutor(
         }
     }
 
-    /// <summary>Runs that are queued, or running under a lapsed lease. Parked and finished runs wait for an event.</summary>
-    private static IQueryable<ReviewRun> Claimable(IQueryable<ReviewRun> runs, DateTime staleBefore) =>
-        runs.Where(r => r.Status == ReviewRunStatus.Queued || (r.Status == ReviewRunStatus.Running && r.UpdatedAt < staleBefore));
-
-    private async Task<int> ClaimAsync(AppDbContext db, Guid runId, bool emitEvents, CancellationToken ct)
+    /// <summary>
+    /// Claims the run (queued, or running under a lapsed lease): one conditional update, or, when review events are on, the
+    /// queued claim and its status event in one transaction (a lapsed lease is renewed without an event).
+    /// </summary>
+    private async Task<int> ClaimAsync(IServiceProvider services, Guid runId, bool emitEvents, CancellationToken ct)
     {
+        var store = services.GetRequiredService<IReviewWorkflowExecutorStore>();
         var now = Now();
-        var claimable = Claimable(db.ReviewRuns, now - Lease).Where(r => r.Id == runId);
+        var staleBefore = now - Lease;
         if (!emitEvents)
-            return await claimable.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running)
-                .SetProperty(r => r.UpdatedAt, now), ct);
+            return await store.ClaimAsync(runId, now, staleBefore, ct);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var queued = await claimable.Where(r => r.Status == ReviewRunStatus.Queued)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Running).SetProperty(r => r.UpdatedAt, now), ct);
+        var work = services.GetRequiredService<IUnitOfWork>();
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        var queued = await store.ClaimQueuedAsync(runId, now, staleBefore, ct);
         if (queued == 0)
         {
-            var reclaimed = await claimable.Where(r => r.Status == ReviewRunStatus.Running)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.UpdatedAt, now), ct);
+            var reclaimed = await store.ReclaimRunningAsync(runId, now, staleBefore, ct);
             await transaction.CommitAsync(ct);
             return reclaimed;
         }
 
-        var claim = await db.ReviewRuns.Where(r => r.Id == runId).Select(r => new
-        {
-            r.Status, r.Stage, r.Round, r.DryRun,
-            // Use the same frontier ordering as the walk, excluding reviewer children.
-            ResumingPoll = r.Nodes
-                .Where(n => n.ItemKey == null && !r.Iterations.Any(i => i.Iteration > n.Iteration))
-                .OrderByDescending(n => n.Sequence)
-                .ThenByDescending(n => n.StartedAt ?? DateTime.MaxValue)
-                .Select(n => n.Kind == ReviewNodeKind.FanOut && n.Status == ReviewNodeStatus.Waiting)
-                .FirstOrDefault(),
-        }).SingleAsync(ct);
+        var claim = await store.ClaimStateAsync(runId, ct);
         if (!claim.ResumingPoll)
         {
-            ReviewOutboxCapture.Enqueue(db, runId, "review.run.status_changed",
+            store.EnqueueOutbox(runId, "review.run.status_changed",
                 new { status = claim.Status.ToString(), stage = claim.Stage.ToString(), claim.Round, claim.DryRun });
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
         }
         await transaction.CommitAsync(ct);
         return queued;
     }
 
     /// <summary>
-    /// The walk's context: the scoped one its store and unit of work were resolved over (the executor's own reads and the
-    /// outbox capture still run on it).
+    /// The walk's executor store: the scoped one, over the same unit of work as the walk's store (the executor's own reads and
+    /// the outbox capture run on it).
     /// </summary>
-    private static AppDbContext Db(ReviewWalk walk) => walk.Services.GetRequiredService<AppDbContext>();
+    private static IReviewWorkflowExecutorStore Store(ReviewWalk walk) => walk.Services.GetRequiredService<IReviewWorkflowExecutorStore>();
 
     private async Task WalkAsync(IServiceProvider services, Guid runId, CancellationToken ct)
     {
-        var db = services.GetRequiredService<AppDbContext>();
-        var run = await db.ReviewRuns.Include(r => r.Subject).Include(r => r.Iterations).Include(r => r.Nodes)
-            .AsSplitQuery().SingleAsync(r => r.Id == runId, ct);
+        var run = await services.GetRequiredService<IReviewWorkflowExecutorStore>().TrackedWalkRunAsync(runId, ct);
         var iteration = run.Iterations.MaxBy(i => i.Iteration)
             ?? throw new InvalidOperationException($"Review run {runId} has no iteration.");
         var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(services.GetRequiredService<IReviewStore>(), run.WorkflowRevisionId, ct);
@@ -343,7 +318,7 @@ public sealed class ReviewWorkflowExecutor(
         // GitHub #157: the run's credential profile for this step's model calls (its key, base URL and headers; refused past its
         // spend cap unless it falls back to Default). The execution records the profile it ran under.
         var credentials = walk.Services.GetService<ReviewCredentialResolver>() is { } credentialResolver
-            ? await credentialResolver.ForStepAsync(Db(walk), walk.Run, ct)
+            ? await credentialResolver.ForStepAsync(Store(walk).CredentialSpend, walk.Run, ct)
             : default;
         if (credentials.Warning is { } credentialWarning)
             walk.Warnings.Add(credentialWarning);
@@ -483,22 +458,24 @@ public sealed class ReviewWorkflowExecutor(
         }
 
         if (walk.Services.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true)
-            CaptureNodeEffects(Db(walk), execution, result.Output);
+        {
+            CaptureNodeEffects(Store(walk), execution, result.Output);
+        }
 
         await SaveAndPublishAsync(walk, ct);
         return proceed;
     }
 
-    internal static void CaptureNodeEffects(AppDbContext db, ReviewNodeExecution execution, object? output)
+    internal static void CaptureNodeEffects(IReviewWorkflowExecutorStore store, ReviewNodeExecution execution, object? output)
     {
         switch (output)
         {
             case ApprovalVerdict approval:
-                ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.needs_human.decided",
+                store.EnqueueOutbox(execution.RunId, "review.needs_human.decided",
                     new { execution.NodeId, execution.Iteration, needed = approval.Required, approval.Reasons, approval.PolicySource });
                 break;
             case SimpleChangeOutput simple:
-                ReviewOutboxCapture.Enqueue(db, execution.RunId,
+                store.EnqueueOutbox(execution.RunId,
                     simple.Simple ? "review.simple_change.matched" : "review.simple_change.rejected",
                     new
                     {
@@ -510,7 +487,7 @@ public sealed class ReviewWorkflowExecutor(
                 break;
             case VerifyOutput verify:
                 foreach (var (drop, index) in verify.Dropped.Select((drop, index) => (drop, index)))
-                    ReviewOutboxCapture.Enqueue(db, execution.RunId, "review.finding.dropped_by_verifier",
+                    store.EnqueueOutbox(execution.RunId, "review.finding.dropped_by_verifier",
                         new
                         {
                             executionId = execution.Id, execution.NodeId, execution.Iteration, index,
@@ -634,7 +611,7 @@ public sealed class ReviewWorkflowExecutor(
             run.BotOnlyRounds = 0;
         var number = Math.Max(run.Nodes.Select(n => n.Iteration).DefaultIfEmpty(0).Max(), run.Iterations.Select(i => i.Iteration).DefaultIfEmpty(0).Max()) + 1;
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = number, Round = run.Round, Trigger = trigger, StartedAt = Now() };
-        Db(walk).ReviewIterations.Add(iteration);
+        Store(walk).AddIteration(iteration);
         if (!run.Iterations.Contains(iteration))
             run.Iterations.Add(iteration);
         walk.MoveTo(iteration);
@@ -649,8 +626,7 @@ public sealed class ReviewWorkflowExecutor(
         // queued, so the next walk loads the new graph.
         if (trigger is "push" or "another-round" && run.PendingWorkflowRevisionId is { } pending)
         {
-            var revision = await Db(walk).ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == pending)
-                .Select(w => new { w.Id, w.Name, w.Hash }).FirstOrDefaultAsync(ct);
+            var revision = await Store(walk).PendingRevisionAsync(pending, ct);
             run.PendingWorkflowRevisionId = null;
             if (revision is not null)
             {
@@ -695,9 +671,7 @@ public sealed class ReviewWorkflowExecutor(
     /// </summary>
     private async Task<bool> SupersededAsync(ReviewWalk walk, CancellationToken ct)
     {
-        var current = await Db(walk).ReviewRuns.AsNoTracking().Where(r => r.Id == walk.Run.Id)
-            .Select(r => new { r.Status, Latest = r.Iterations.Max(i => i.Iteration) })
-            .SingleAsync(ct);
+        var current = await Store(walk).RunProgressAsync(walk.Key, ct);
         if (current.Latest <= walk.Iteration.Iteration && current.Status is ReviewRunStatus.Running or ReviewRunStatus.Approved)
             return false;
 
@@ -706,24 +680,16 @@ public sealed class ReviewWorkflowExecutor(
         var now = Now();
         // Use the persisted status so a stale executor cannot replace a refresh's retirement.
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await ReviewWalkStore.LockRunWriteAsync(db, walk.Run.Id, ct);
-        var retiring = db.ReviewNodeExecutions
-            .Where(node => node.RunId == walk.Run.Id && node.Iteration == walk.Iteration.Iteration
-                && (node.Status == ReviewNodeStatus.Running
-                    || advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
-                    && (node.Status == ReviewNodeStatus.Pending || node.Status == ReviewNodeStatus.Waiting)));
-        var updated = await ReviewOutboxCapture.UpdateNodesAsync(db, retiring, emitEvents,
-            nodes => nodes.ExecuteUpdateAsync(update => update
-                .SetProperty(node => node.Status, ReviewNodeStatus.Skipped)
-                .SetProperty(node => node.Outcome, node => advanced && node.Kind == ReviewNodeKind.Agent && node.ItemKey != null
-                    ? ReviewNodeExecution.SupersededOutcome : node.Outcome)
-                .SetProperty(node => node.CompletedAt, now)
-                .SetProperty(node => node.Summary, summary), ct), ct);
+        await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        await scope.ServiceProvider.GetRequiredService<IReviewWalkStore>().LockRunWriteAsync(walk.Run.Id, ct);
+        var updated = await store.RetireNodesAsync(walk.Key, advanced, summary, now, emitEvents, ct);
         if (emitEvents && updated > 0)
-            await db.SaveChangesAsync(ct);
+        {
+            await work.SaveAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         if (updated > 0)
             await PublishAsync(walk, ct);
@@ -789,7 +755,7 @@ public sealed class ReviewWorkflowExecutor(
 
         try
         {
-            var findings = await Db(walk).ReviewFindings.AsNoTracking().Where(f => f.RunId == run.Id).ToListAsync(ct);
+            var findings = await Store(walk).FindingsAsync(run, ct);
             var selected = ReviewWalk.Output<SelectOutput>(run.Nodes.Where(n => n.NodeId == "select"
                 && n.Kind == ReviewNodeKind.Decision && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
                 .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).FirstOrDefault())?.Selected ?? [];
