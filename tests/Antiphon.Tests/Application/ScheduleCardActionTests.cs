@@ -12,6 +12,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Files;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -385,6 +386,47 @@ public class ScheduleCardActionTests
     }
 
     [Test]
+    public async Task scheduled_delegate_and_outbound_conversion_both_commit_when_an_expired_pin_is_cleared()
+    {
+        var probe = new ConversionPinWriteBarrier();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var world = await World.CreateAsync(realDelegates: true, interceptor: probe, clock: clock);
+        var schedule = await world.Schedules.CreateAsync(DelegateSchedule(acceptSpend: true) with
+        {
+            Delegate = new CreateAgentTaskRequest("Plan while a Custom pin expires", Role: AgentTaskRole.Plan,
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        }, CancellationToken.None);
+        var pinId = await world.SeedRoutingPinAsync(new PutRoutingPinRequest(AgentTaskRole.Custom,
+            Provenance: RoutingPinProvenance.Human, AgentKind: AgentKind.ClaudeCode, ModelLevel: AgentModelLevel.High,
+            NotAfter: clock.GetUtcNow().AddMinutes(1)));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var deliveryId = await world.SeedOutboundConversionAsync();
+        probe.Armed = true;
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var conversion = world.CreateOutboundConversionAsync(deliveryId, deadline.Token);
+        var scheduled = FireWhenConversionHoldsPinWriteLockAsync();
+        await Task.WhenAll(conversion, scheduled);
+
+        var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fire.Detail);
+        var tasks = await world.TasksAsync();
+        tasks.Count.ShouldBe(2);
+        var plan = tasks.Where(t => t.Role == AgentTaskRole.Plan).ShouldHaveSingleItem();
+        fire.CreatedTaskId.ShouldBe(plan.Id);
+        var worker = tasks.Where(t => t.Role == AgentTaskRole.Custom).ShouldHaveSingleItem();
+        worker.Id.ShouldBe(await conversion);
+        worker.OutboundDeliveryId.ShouldBe(deliveryId);
+        await world.AssertConversionCommittedAsync(deliveryId, worker.Id, pinId);
+
+        async Task FireWhenConversionHoldsPinWriteLockAsync()
+        {
+            await probe.ConversionHasPinWriteLock.Task.WaitAsync(deadline.Token);
+            await world.FireNowAndRunAsync(schedule.Id, deadline.Token);
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task delegate_save_rejects_a_pinned_stage(bool patch)
@@ -719,6 +761,42 @@ public class ScheduleCardActionTests
         }
     }
 
+    private sealed class ConversionPinWriteBarrier : DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+        public TaskCompletionSource ConversionHasPinWriteLock { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _scheduleRequestsPinLock = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _conversionReachedGate;
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText == "LOCK TABLE \"RoutingPins\" IN SHARE MODE")
+            {
+                _scheduleRequestsPinLock.SetResult();
+            }
+            else if (Armed && !_conversionReachedGate && command.CommandText.StartsWith("SELECT pg_advisory_xact_lock(hashtext(", StringComparison.Ordinal)
+                && command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, DelegationOpenGate.AdvisoryLockKey)))
+            {
+                _conversionReachedGate = true;
+                // Inspect the conversion's own transaction before allowing it to request the gate.
+                await using var locks = command.Connection!.CreateCommand();
+                locks.Transaction = command.Transaction;
+                locks.CommandText = """
+                    SELECT EXISTS (SELECT 1 FROM pg_locks
+                        WHERE pid = pg_backend_pid() AND relation = '"RoutingPins"'::regclass
+                          AND mode = 'RowExclusiveLock' AND granted)
+                    """;
+                (await locks.ExecuteScalarAsync(cancellationToken)).ShouldBe(true);
+                ConversionHasPinWriteLock.SetResult();
+                await _scheduleRequestsPinLock.Task.WaitAsync(cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
     private static CreateScheduleRequest ReviewRunSchedule(bool acceptSpend, ScheduledReviewRunRequest? request = null) => new(
         Name: "nightly main review",
         Kind: ScheduleKind.ReviewRun,
@@ -1047,7 +1125,7 @@ public class ScheduleCardActionTests
             }));
             var delegation = new DelegationSettings
             {
-                AllowedRoots = launchSink is null ? [DelegateScriptRunner.RepoRoot] : [DelegateScriptRunner.RepoRoot, tempRoot],
+                AllowedRoots = [DelegateScriptRunner.RepoRoot, tempRoot],
                 MaxOpenTasks = maxOpenTasks,
             };
             if (launchSink is not null)
@@ -1166,14 +1244,71 @@ public class ScheduleCardActionTests
         }
 
         /// <summary>A manual fire, run at once (GitHub #98 tests fire one schedule several times).</summary>
-        public async Task FireNowAndRunAsync(Guid scheduleId)
+        public async Task FireNowAndRunAsync(Guid scheduleId, CancellationToken ct = default)
         {
-            await Schedules.FireNowAsync(scheduleId, CancellationToken.None);
+            await Schedules.FireNowAsync(scheduleId, ct);
             while (Queue.TryDequeue(out var claim))
             {
                 if (claim.ScheduleId == scheduleId)
-                    await Schedules.FireAsync(claim, CancellationToken.None);
+                    await Schedules.FireAsync(claim, ct);
             }
+        }
+
+        public async Task<Guid> SeedOutboundConversionAsync()
+        {
+            var ct = CancellationToken.None;
+            var inboundId = await SeedAgentAsync(keepSix: false);
+            await using var scope = _provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DispatchConcurrencySettingsService>().EnsureInitializedAsync(ct);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var board = await db.Boards.SingleAsync(b => b.Id == BoardId, ct);
+            var converter = new Agent
+            {
+                Id = Guid.NewGuid(), BoardId = BoardId, Name = "converter", Slug = "converter",
+                WorkingDirectory = _tempRoot, Kind = AgentKind.ClaudeCode, ModelLevel = AgentModelLevel.High,
+            };
+            var channel = new ChatChannel
+            {
+                Id = Guid.NewGuid(), Provider = "fake", ExternalId = "schedule-conversion", AgentId = inboundId,
+                CreatedAt = Now, UpdatedAt = Now,
+            };
+            var id = Guid.NewGuid();
+            var snapshot = await new ChannelOutboundFileStore(Path.Combine(_tempRoot, "outbound")).StageAsync(id,
+                new Antiphon.Messaging.ChannelReply { Channel = "fake", ConversationId = channel.ExternalId, Text = "Source" }, ct);
+            db.Agents.Add(converter);
+            db.ChatChannels.Add(channel);
+            db.ChannelOutboundDeliveries.Add(new ChannelOutboundDelivery
+            {
+                Id = id, SourceKey = id.ToString("N"), ChannelId = channel.Id, ProjectId = board.ProjectId,
+                InboundAgentId = inboundId, ConverterAgentId = converter.Id, SourceSessionId = Guid.NewGuid(),
+                SendKind = "main", ProfileName = "test", PromptRevision = new string('a', 64),
+                PromptText = "Prepare this delivery.", Trigger = "MarkdownSources",
+                InputPath = snapshot.ReplyPath, InputSha256 = snapshot.ReplySha256,
+                State = ChannelOutboundDeliveryState.Pending, CreatedAt = Now, DeadlineAt = Now.AddMinutes(3),
+                LeaseOwner = Guid.NewGuid(), LeaseUntil = Now.AddMinutes(3),
+            });
+            await db.SaveChangesAsync(ct);
+            return id;
+        }
+
+        public async Task<Guid> CreateOutboundConversionAsync(Guid deliveryId, CancellationToken ct)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var runner = new OutboundConversionTaskRunner(new OutboundConversionTaskStore(db), new EfUnitOfWork(db),
+                scope.ServiceProvider.GetRequiredService<AgentTaskService>());
+            return await runner.CreateAsync(await db.ChannelOutboundDeliveries.SingleAsync(d => d.Id == deliveryId, ct), ct);
+        }
+
+        public async Task AssertConversionCommittedAsync(Guid deliveryId, Guid taskId, Guid pinId)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var delivery = await db.ChannelOutboundDeliveries.SingleAsync(d => d.Id == deliveryId);
+            delivery.State.ShouldBe(ChannelOutboundDeliveryState.Converting);
+            delivery.ConversionTaskId.ShouldBe(taskId);
+            delivery.ConversionOutcome.ShouldBeNull();
+            (await db.RoutingPins.SingleAsync(p => p.Id == pinId)).ClearedAt.ShouldNotBeNull();
         }
 
         public async Task ClaimAndFireAsync(Guid scheduleId)
