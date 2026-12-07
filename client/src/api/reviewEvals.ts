@@ -51,6 +51,8 @@ export interface ReviewEvalCaseScoreDto {
   capped?: string[] | null
   /** GitHub #172: what the run's reviewers read and what its packs cost; absent for imported runs */
   context?: ReviewEvalContextUseDto | null
+  /** GitHub #197: the named policyPaths entries that applied ("Path policy 'name' applied: reason (ref)"); absent when none */
+  pathPolicies?: string[] | null
 }
 
 /**

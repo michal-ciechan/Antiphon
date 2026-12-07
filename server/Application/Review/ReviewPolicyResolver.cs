@@ -62,6 +62,8 @@ public sealed class ReviewPolicyResolver(
             var at = context.RepoFileContent is not null ? "preview" : Short(context.BaseSha);
             if (file.Problem is { } problem)
                 notes.Add($"repo {ReviewTriggerRepoFile.Path}@{at} was left out: {problem}");
+            // GitHub #197: what the file's reader passed over (an unknown entry key) is a warning, not a failure.
+            notes.AddRange(file.Warnings.Select(w => $"repo {ReviewTriggerRepoFile.Path}@{at}: {w}"));
             if (file.Policy is { } repoPolicy)
                 layers.Add(new(ReviewPolicyLayering.RepoLayer, context.Repo, repoPolicy, Detail: $"repo {ReviewTriggerRepoFile.Path}@{at}"));
             var paths = context.ChangedPaths ?? [];
@@ -72,7 +74,7 @@ public sealed class ReviewPolicyResolver(
                 matcher.AddIncludePatterns(entry.Match);
                 if (paths.Count > 0 && matcher.Match(paths).HasMatches)
                     layers.Add(new(ReviewPolicyLayering.RepoLayer, $"{context.Repo}:policyPaths[{i}]", entry.Policy,
-                        Detail: $"repo policyPaths[{i}] ({string.Join(", ", entry.Match)})"));
+                        Detail: entry.Detail($"repo policyPaths[{i}]")) { Label = entry.Label });
             }
         }
 
@@ -131,15 +133,17 @@ public sealed class ReviewPolicyResolver(
             var detail = $"{bundle.Label} {Layers.ReviewBundleLayout.PolicyFile}";
             if (file.Problem is { } problem)
                 notes.Add($"{detail} was left out: {problem}");
+            notes.AddRange(file.Warnings.Select(w => $"{detail}: {w}"));
             if (file.Policy is { } bundlePolicy)
                 layers.Add(new(scope, bundle.Label, bundlePolicy, Detail: detail));
             for (var i = 0; i < file.Paths.Count; i++)
             {
+                var entry = file.Paths[i];
                 var matcher = new Matcher(StringComparison.Ordinal);
-                matcher.AddIncludePatterns(file.Paths[i].Match);
+                matcher.AddIncludePatterns(entry.Match);
                 if (changedPaths.Count > 0 && matcher.Match(changedPaths).HasMatches)
-                    layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", file.Paths[i].Policy,
-                        Detail: $"{detail} policyPaths[{i}] ({string.Join(", ", file.Paths[i].Match)})"));
+                    layers.Add(new(scope, $"{bundle.Label}:policyPaths[{i}]", entry.Policy,
+                        Detail: entry.Detail($"{detail} policyPaths[{i}]")) { Label = entry.Label });
             }
         }
 

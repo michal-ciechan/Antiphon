@@ -11,10 +11,22 @@ using JsonObjectNode = System.Text.Json.Nodes.JsonObject;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>GitHub #160: the policy sections of <c>.antiphon/review/policy.yaml</c>; <see cref="Problem"/> when unreadable.</summary>
-public sealed record ReviewPolicyRepoFile(JsonObjectNode? Policy, IReadOnlyList<ReviewPolicyRepoPath> Paths, string? Problem);
+public sealed record ReviewPolicyRepoFile(JsonObjectNode? Policy, IReadOnlyList<ReviewPolicyRepoPath> Paths, string? Problem)
+{
+    /// <summary>GitHub #197: what was read past (an unknown key in a <c>policyPaths</c> entry), so a newer file still loads.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
-/// <summary>GitHub #160: a <c>policyPaths</c> entry: its layer applies when a changed file matches one of <see cref="Match"/>.</summary>
-public sealed record ReviewPolicyRepoPath(IReadOnlyList<string> Match, JsonObjectNode Policy);
+/// <summary>
+/// GitHub #160: a <c>policyPaths</c> entry: its layer applies when a changed file matches one of <see cref="Match"/>. GitHub #197: its
+/// optional <c>name</c>, <c>reason</c> and <c>ref</c> are <see cref="Label"/>.
+/// </summary>
+public sealed record ReviewPolicyRepoPath(IReadOnlyList<string> Match, JsonObjectNode Policy, ReviewLayerLabel? Label = null)
+{
+    /// <summary>How the layer is named in its source, warnings and guard decisions: <c>{prefix} 'name' (globs)</c>.</summary>
+    public string Detail(string prefix) =>
+        $"{prefix}{(Label?.Name is { } name ? $" '{name}'" : "")} ({string.Join(", ", Match)})";
+}
 
 internal static class ReviewTriggerRepoFile
 {
@@ -93,6 +105,8 @@ internal static class ReviewTriggerRepoFile
     /// <c>Review:Policy</c> (camelCase keys, as the API takes them); <c>policyPaths:</c> lists
     /// <c>{ match: [globs], policy: {...} }</c> entries, each applied after <c>policy:</c> when a changed file matches one
     /// of its globs. A file that cannot be read as such gives <see cref="ReviewPolicyRepoFile.Problem"/> and no layer.
+    /// GitHub #197: an entry may also say what it is (<c>name</c>, <c>reason</c>, <c>ref</c>); any other key is read past with a
+    /// warning, so a file written for a newer build still loads.
     /// </summary>
     public static ReviewPolicyRepoFile ParsePolicy(string? content)
     {
@@ -109,23 +123,31 @@ internal static class ReviewTriggerRepoFile
             if (root.Children.TryGetValue(new YamlScalarNode("policy"), out var section))
                 policy = ReviewPolicyLayering.FromYaml(section) as JsonObjectNode ?? throw new FormatException("The policy section must be a YAML mapping.");
             var paths = new List<ReviewPolicyRepoPath>();
+            var warnings = new List<string>();
             if (root.Children.TryGetValue(new YamlScalarNode("policyPaths"), out var entries))
             {
                 if (entries is not YamlSequenceNode sequence)
                     throw new FormatException("policyPaths must be a list of { match, policy } entries.");
-                foreach (var entry in sequence.Children)
+                for (var i = 0; i < sequence.Children.Count; i++)
                 {
-                    if (entry is not YamlMappingNode mapping
+                    if (sequence.Children[i] is not YamlMappingNode mapping
                         || !mapping.Children.TryGetValue(new YamlScalarNode("match"), out var match)
-                        || !mapping.Children.TryGetValue(new YamlScalarNode("policy"), out var entryPolicy)
-                        || mapping.Children.Count != 2)
-                        throw new FormatException("Each policyPaths entry needs exactly match (globs) and policy (a mapping).");
+                        || !mapping.Children.TryGetValue(new YamlScalarNode("policy"), out var entryPolicy))
+                        throw new FormatException("Each policyPaths entry needs match (globs) and policy (a mapping).");
+                    foreach (var key in mapping.Children.Keys)
+                    {
+                        var field = key is YamlScalarNode { Value: { } text } ? text : key.ToString();
+                        if (field is not ("match" or "policy") && !ReviewLayerLabel.Keys.Contains(field))
+                            warnings.Add($"policyPaths[{i}]: ignored the unknown key {JsonSerializer.Serialize(field)}.");
+                    }
+
                     string[] globs = match is YamlScalarNode single ? [Scalar(single)] : List(match);
                     paths.Add(new(globs, ReviewPolicyLayering.FromYaml(entryPolicy) as JsonObjectNode
-                        ?? throw new FormatException("A policyPaths policy must be a YAML mapping.")));
+                        ?? throw new FormatException("A policyPaths policy must be a YAML mapping."),
+                        ReviewLayerLabel.Read(mapping, $"policyPaths[{i}]")));
                 }
             }
-            return new(policy, paths, null);
+            return new(policy, paths, null) { Warnings = warnings };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {

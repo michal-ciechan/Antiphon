@@ -27,16 +27,31 @@ public sealed record ReviewPolicyLayerInput(string Layer, string Key, JsonObject
     /// measured from the policy as it stands after this layer. A layer with an empty policy and guards only declares them.
     /// </summary>
     public IReadOnlyList<ReviewPolicyGuard> Guards { get; init; } = [];
+
+    /// <summary>GitHub #197: what the entry says about itself (a named <c>policyPaths</c> entry); null when it says nothing.</summary>
+    public ReviewLayerLabel? Label { get; init; }
 }
 
-/// <summary>GitHub #160: one effective policy value and the layer it came from (<c>default</c>, <c>instance</c>, <c>org</c>, <c>team</c>, <c>graph</c>, <c>repo</c>, <c>run</c>).</summary>
-public sealed record ReviewPolicyValue(string Path, JsonNode? Value, string Source, string? Detail = null);
+/// <summary>
+/// GitHub #160: one effective policy value and the layer it came from (<c>default</c>, <c>instance</c>, <c>org</c>, <c>team</c>,
+/// <c>graph</c>, <c>repo</c>, <c>run</c>). GitHub #197: <paramref name="Label"/> is that layer's name, reason and ref, when it has them.
+/// </summary>
+public sealed record ReviewPolicyValue(string Path, JsonNode? Value, string Source, string? Detail = null, ReviewLayerLabel? Label = null);
 
 /// <summary>GitHub #160: one value that differs between two policy trees (a revision diff).</summary>
 public sealed record ReviewPolicyDiffEntry(string Path, JsonNode? Before, JsonNode? After);
 
-/// <summary>GitHub #160: a layer considered for a policy, its stored revision, and whether it was applied.</summary>
-public sealed record ReviewPolicyAppliedLayer(string Layer, string Key, int? Revision, bool Applied, string? Detail = null, string? Note = null);
+/// <summary>
+/// GitHub #160: a layer considered for a policy, its stored revision, and whether it was applied. GitHub #197: <paramref name="Label"/>
+/// is the layer's name, reason and ref (a named <c>policyPaths</c> entry).
+/// </summary>
+public sealed record ReviewPolicyAppliedLayer(string Layer, string Key, int? Revision, bool Applied, string? Detail = null, string? Note = null,
+    ReviewLayerLabel? Label = null)
+{
+    /// <summary>GitHub #197: <c>Path policy 'name' applied: reason (ref)</c> for a labelled layer; see <see cref="ReviewLayerLabel.Applied"/>.</summary>
+    public string? AppliedSentence(Func<string, string>? text = null, Func<string, string>? link = null) =>
+        Label?.Applied(Key.Contains(":policyPaths[", StringComparison.Ordinal) ? "Path policy" : "Policy layer", Detail ?? $"{Layer} {Key}", text, link);
+}
 
 /// <summary>
 /// GitHub #160: the effective policy of a run (or a preview): its hash, the merged tree, every value with its source layer,
@@ -201,6 +216,29 @@ public static class ReviewPolicyLayering
         };
     }
 
+    /// <summary>
+    /// GitHub #197: the applied layers of a run's stamp that carry a label (a named <c>policyPaths</c> entry), in layer order; empty for
+    /// none, no stamp or an unreadable one.
+    /// </summary>
+    public static IReadOnlyList<ReviewPolicyAppliedLayer> LabelledLayersOf(string? stampJson)
+    {
+        if (string.IsNullOrWhiteSpace(stampJson) || !stampJson.Contains("\"label\"", StringComparison.Ordinal))
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<ReviewResolvedPolicy>(stampJson, StampJson)?.Layers
+                .Where(l => l.Applied && l.Label is { IsEmpty: false }).ToList() ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>GitHub #197: <see cref="LabelledLayersOf"/> as plain sentences (<c>Path policy 'name' applied: reason (ref)</c>), for records.</summary>
+    public static IReadOnlyList<string> LabelledSentencesOf(string? stampJson) =>
+        LabelledLayersOf(stampJson).Select(l => l.AppliedSentence()!).ToList();
+
     /// <summary>The stamp stored on a run: the values carry their path and source only (the tree holds each value once).</summary>
     public static string StampOf(ReviewResolvedPolicy resolved) =>
         JsonSerializer.Serialize(resolved with { Values = resolved.Values.Select(v => v with { Value = null }).ToList() }, StampJson);
@@ -223,13 +261,13 @@ public static class ReviewPolicyLayering
         var defaultValues = LeafMap(defaults);
         var plainValues = LeafMap(plainTree);
         var instanceValues = LeafMap(instanceTree);
-        var sources = new Dictionary<string, (string Source, string? Detail)>(StringComparer.Ordinal);
+        var sources = new Dictionary<string, (string Source, string? Detail, ReviewLayerLabel? Label)>(StringComparer.Ordinal);
         foreach (var (path, value) in instanceValues)
         {
             sources[path] = defaultValues.TryGetValue(path, out var builtIn) && JsonNode.DeepEquals(builtIn, value)
-                ? (DefaultLayer, null)
+                ? (DefaultLayer, null, null)
                 : (InstanceLayer, plainValues.TryGetValue(path, out var plain) && JsonNode.DeepEquals(plain, value)
-                    ? ReviewPolicySettings.SectionName : instanceSource == InstanceLayer ? ReviewPolicySettings.SectionName : instanceSource);
+                    ? ReviewPolicySettings.SectionName : instanceSource == InstanceLayer ? ReviewPolicySettings.SectionName : instanceSource, null);
         }
 
         var applied = new List<ReviewPolicyAppliedLayer>
@@ -298,7 +336,7 @@ public static class ReviewPolicyLayering
                 violations.Clear();
                 if (touched.Count == 0)
                 {
-                    applied.Add(new(layer.Layer, layer.Key, layer.Revision, false, layer.Detail, "every value refused by guards"));
+                    applied.Add(new(layer.Layer, layer.Key, layer.Revision, false, layer.Detail, "every value refused by guards", layer.Label));
                     Declare(layer, label, current);
                     continue;
                 }
@@ -333,14 +371,14 @@ public static class ReviewPolicyLayering
 
             current = candidate;
             foreach (var (path, _) in touched)
-                sources[path] = (layer.Layer, label);
+                sources[path] = (layer.Layer, label, layer.Label);
             applied.Add(new(layer.Layer, layer.Key, layer.Revision, true, layer.Detail,
-                decisions.Any(d => d.Layer == label) ? "guards refused some values" : null));
+                decisions.Any(d => d.Layer == label) ? "guards refused some values" : null, layer.Label));
             Declare(layer, label, current);
         }
 
         var values = Leaves(current).Select(leaf => sources.TryGetValue(leaf.Path, out var source)
-            ? new ReviewPolicyValue(leaf.Path, leaf.Value?.DeepClone(), source.Source, source.Detail)
+            ? new ReviewPolicyValue(leaf.Path, leaf.Value?.DeepClone(), source.Source, source.Detail, source.Label)
             : new ReviewPolicyValue(leaf.Path, leaf.Value?.DeepClone(), DefaultLayer)).ToList();
         var upper = applied.Where(a => a.Applied && a.Layer is not (DefaultLayer or InstanceLayer)).Select(a => a.Detail ?? $"{a.Layer} {a.Key}").ToList();
         var label2 = upper.Count == 0 ? instanceSource : $"{instanceSource} + {string.Join(" + ", upper)}";
@@ -422,7 +460,7 @@ public static class ReviewPolicyLayering
         }
 
         warnings.Add($"{label} was left out: {string.Join(" ", problems.Concat(forbidden))}");
-        applied.Add(new(layer.Layer, layer.Key, layer.Revision, false, layer.Detail, "left out"));
+        applied.Add(new(layer.Layer, layer.Key, layer.Revision, false, layer.Detail, "left out", layer.Label));
     }
 
     private static JsonObject InstanceTree(ReviewPolicySettings settings) =>

@@ -5,11 +5,23 @@ export type PolicySourceLayer = 'default' | 'instance' | 'org' | 'team' | 'graph
 
 export type PolicyJson = string | number | boolean | null | PolicyJson[] | { [key: string]: PolicyJson }
 
+/**
+ * GitHub #197: what a layer entry says about itself (a `policyPaths` entry's `name`, `reason` and `ref`, a link to a doc or
+ * ticket). GitHub #196's risk tiers carry the same shape.
+ */
+export interface LayerLabel {
+  name?: string | null
+  reason?: string | null
+  ref?: string | null
+}
+
 export interface PolicyValue {
   path: string
   value?: PolicyJson
   source: PolicySourceLayer | string
   detail?: string | null
+  /** GitHub #197: the label of the layer that set this value, when it has one. */
+  label?: LayerLabel | null
 }
 
 export interface PolicyLayerRef {
@@ -19,6 +31,7 @@ export interface PolicyLayerRef {
   applied: boolean
   detail?: string | null
   note?: string | null
+  label?: LayerLabel | null
 }
 
 /** `GET /api/review-runs/{id}/policy`: the policy stamped on the run, each value with its source layer. */

@@ -201,13 +201,15 @@ public static class ReviewDecideSteps
         {
             // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
             // GitHub #135: the node's summaryTemplate places the #117 rationale ({{approval.rationale}}); an authored body gets no footer.
-            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"));
+            // GitHub #197: each named policyPaths entry that applied says so, in the default body and the template's {{defaultBody}}.
+            var policyPaths = ReviewSummaryRenderer.PolicyPaths(run.EffectivePolicy, "\n");
+            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {
                 var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
                 var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
                 body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
-                    ApprovalBody(run.Round, advice), rationale, walk.Warnings) ?? body;
+                    ApprovalBody(run.Round, advice, policyPaths: policyPaths), rationale, walk.Warnings) ?? body;
             }
 
             await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);
@@ -275,13 +277,17 @@ public static class ReviewDecideSteps
     /// <summary>
     /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
     /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
-    /// body; with none (ShowCost off or summary) the body is unchanged.
+    /// body; with none (ShowCost off or summary) the body is unchanged. GitHub #197: <paramref name="policyPaths"/> (the named
+    /// policyPaths entries that applied) follows the rationale; with none the body is unchanged.
     /// </summary>
-    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null)
+    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
+        string? policyPaths = null)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
             body += $"\n\n{rationale.Trim()}";
+        if (!string.IsNullOrWhiteSpace(policyPaths))
+            body += $"\n\n{policyPaths.Trim()}";
         if (advice.Count > 0)
             body += "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
                 + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));

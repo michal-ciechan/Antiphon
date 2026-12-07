@@ -811,12 +811,14 @@ public sealed class ReviewEvalService(
                 };
             }
 
+            var pathPolicies = ReviewPolicyLayering.LabelledSentencesOf(run?.EffectivePolicy);
             scores[runId] = ReviewEvals.Score(c, state) with
             {
                 Groups = fanOuts.GetValueOrDefault(runId),
                 Capped = capped.GetValueOrDefault(runId),
                 Context = state is null ? null : context.GetValueOrDefault(runId),
                 LatencySeconds = latency.GetValueOrDefault(runId),
+                PathPolicies = pathPolicies.Count == 0 ? null : pathPolicies,
             };
         }
 

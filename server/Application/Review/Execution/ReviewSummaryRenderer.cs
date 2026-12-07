@@ -64,7 +64,8 @@ internal static class ReviewSummaryRenderer
         var newline = authored ? "\n" : Environment.NewLine;
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
-        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck);
+        // GitHub #197: each named policyPaths entry that applied to the run says so, with its reason; none adds nothing.
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline));
         var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
@@ -199,7 +200,8 @@ internal static class ReviewSummaryRenderer
         return $"{body.TrimEnd()}{newline}{newline}{runLink}{newline}";
     }
 
-    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null)
+    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null,
+        string? policyPaths = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
@@ -209,7 +211,27 @@ internal static class ReviewSummaryRenderer
         // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
         if (fixCheck is not null)
             text.Append(newline).Append(fixCheck).Append(newline);
+        if (policyPaths is not null)
+            text.Append(newline).Append(policyPaths).Append(newline);
         return text.ToString();
+    }
+
+    /// <summary>
+    /// GitHub #197: one line per labelled policy layer (a named <c>policyPaths</c> entry) the run's stamp applied, such as
+    /// <c>Path policy 'example-simulator' applied: Majors and Minors are advice</c>; the name and reason are literal text and an
+    /// http(s) ref is a link. Null when none applied, so a run without one keeps its body byte for byte.
+    /// </summary>
+    internal static string? PolicyPaths(string? stampJson, string newline)
+    {
+        var lines = ReviewPolicyLayering.LabelledLayersOf(stampJson)
+            .Select(l => l.AppliedSentence(Literal, r => ReviewLayerLabel.HttpLink(r) is { } url ? $"[ref]({url})" : Literal(r))!)
+            .ToList();
+        return lines.Count switch
+        {
+            0 => null,
+            1 => lines[0],
+            _ => string.Join(newline, lines.Select(l => $"- {l}")),
+        };
     }
 
     private static (string Body, int SummaryOnlyCount, bool Truncated) Findings(IReadOnlyList<ReviewFinding> inline,

@@ -54,6 +54,12 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           capped: {c}
         </Text>
       ))}
+      {/* GitHub #197: the named policyPaths entries that applied to this run */}
+      {score.pathPolicies?.map((p) => (
+        <Text key={`p:${p}`} size="xs" c="dimmed" data-testid="eval-case-path-policy">
+          {p}
+        </Text>
+      ))}
       {diff?.regressions.map((r) => (
         <Text key={`r:${r}`} size="xs" c="red">
           regressed: {r}

@@ -57,6 +57,31 @@ describe('Policy tab', () => {
     expect(screen.getByTestId('policy-value-humanRequiredCategories')).toBeInTheDocument()
   })
 
+  it('shows a named policyPaths entry with its reason and ref on its layer and next to each value it set (GitHub #197)', async () => {
+    const label = { name: 'example-simulator (dev/non-prod only)', reason: 'Majors and Minors are advice', ref: 'https://wiki.example/sim' }
+    const detail = "repo policyPaths[0] 'example-simulator (dev/non-prod only)' (Example.Simulator/**)"
+    server.use(
+      http.get(`/api/review-runs/${RUN}/policy`, () =>
+        HttpResponse.json(
+          runPolicy({
+            values: [{ path: 'approval.blockAtLeast', value: 'blocker', source: 'repo', detail, label }],
+            layers: [{ layer: 'repo', key: 'acme/payments:policyPaths[0]', applied: true, detail, label }],
+            warnings: [],
+          }),
+        ),
+      ),
+    )
+    renderWithProviders(<PolicyTab runId={RUN} />)
+
+    const value = await screen.findByTestId('policy-value-label-approval.blockAtLeast')
+    expect(within(value).getByText('example-simulator (dev/non-prod only)')).toBeInTheDocument()
+    expect(value).toHaveTextContent('Majors and Minors are advice')
+    expect(within(value).getByRole('link', { name: 'https://wiki.example/sim' })).toHaveAttribute('href', 'https://wiki.example/sim')
+    const layers = screen.getByTestId('policy-layer-labels')
+    expect(within(layers).getByText('applied')).toBeInTheDocument()
+    expect(layers).toHaveTextContent('Majors and Minors are advice')
+  })
+
   it('marks a run from before the stamp', async () => {
     server.use(http.get(`/api/review-runs/${RUN}/policy`, () => HttpResponse.json(runPolicy({ stamped: false, warnings: [] }))))
     renderWithProviders(<PolicyTab runId={RUN} />)

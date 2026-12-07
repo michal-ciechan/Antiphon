@@ -1791,7 +1791,23 @@ policyPaths:
   - match: ["services/payments/**"]
     policy:
       humanRequiredCategories: { $merge: [payments] }
+  - match: ["Example.Simulator/**", "Example.Simulator.Tests/**"]
+    name: example-simulator (dev/non-prod only)   # optional (GitHub #197)
+    reason: Majors and Minors are advice           # optional: why the entry exists
+    ref: https://wiki.example.com/simulator        # optional: a doc or ticket
+    policy:
+      approval:
+        blockAtLeast: blocker
 ```
+
+- **Named path entries (GitHub #197).** A `policyPaths` entry, in the repo file or a bundle's
+  `policy.yaml`, may carry `name`, `reason` and `ref` (a link to a doc or ticket). They change no
+  value and no policy hash; they travel with the layer. The Policy tab and the effective config view
+  show them on the layer and next to each value it set; when the entry applied, the run summary and
+  the approval comment say so (`Path policy 'example-simulator (dev/non-prod only)' applied: Majors and
+  Minors are advice`), the eval score lists it on the case (`pathPolicies`) and the exported trace's
+  root span carries it (`antiphon.policy.paths`). Any other key in an entry is read past with a
+  warning on the run's policy, so a file written for a newer build still loads.
 
 - **Merge by key.** Objects merge per property. `post` rows merge by `round`, `simpleChange` rules by
   `id`, `shippedSources` by `sourceRepo` (and any list whose rows all carry `id`); other lists

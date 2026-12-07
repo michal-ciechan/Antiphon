@@ -230,6 +230,9 @@ public static partial class ReviewTraceMapper
     public const int StatusError = 2;
     public const int SummaryLimit = 1024;
 
+    /// <summary>GitHub #197: the root span's named policyPaths entries that applied (<c>Path policy 'name' applied: reason (ref)</c>).</summary>
+    public const string PolicyPathsKey = "antiphon.policy.paths";
+
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="providers">GitHub #131: resolves provider aliases to <c>gen_ai.provider.name</c>; null uses only the built-in names.</param>
@@ -359,6 +362,9 @@ public static partial class ReviewTraceMapper
         attributes.AddRange(Optional("antiphon.workflow.hash", run.WorkflowHash));
         attributes.AddRange(Optional("antiphon.run.cli_profile", run.CliProfile));
         attributes.AddRange(Optional("antiphon.run.model_cache", run.ModelCache));
+        // GitHub #197: each named policyPaths entry that applied to the run (name, reason and ref), so a backend can filter by it.
+        if (ReviewPolicyLayering.LabelledSentencesOf(run.EffectivePolicy) is { Count: > 0 } pathPolicies)
+            attributes.Add(new(PolicyPathsKey, pathPolicies.Select(p => Bounded(p)).ToArray()));
         // GitHub #165: an eval case run's labels, so a trace backend can group and filter evals by suite, case, variant and repeat.
         if (run.EvalId is { } evalId)
         {

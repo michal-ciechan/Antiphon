@@ -214,6 +214,12 @@ public sealed record ReviewEvalCaseScore(
 
     /// <summary>GitHub #173: the reviewers' wall time in seconds (the latest reviewer fan-out, start to end); null when not known.</summary>
     public double? LatencySeconds { get; init; }
+
+    /// <summary>
+    /// GitHub #197: the named policyPaths entries that applied to the run (<c>Path policy 'name' applied: reason (ref)</c>), from its
+    /// policy stamp; null when none did.
+    /// </summary>
+    public IReadOnlyList<string>? PathPolicies { get; init; }
 }
 
 /// <summary>
