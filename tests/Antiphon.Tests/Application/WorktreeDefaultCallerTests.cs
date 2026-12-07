@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -744,6 +745,8 @@ public sealed class WorktreeDefaultCallerTests
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<AgentTaskService>();
             services.AddScoped<AgentReviewCheckpointService>();
+            services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<AgentFilesService>();
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
             services.AddDelegationWorktreeGraph(new GitSettings

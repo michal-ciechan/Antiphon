@@ -389,6 +389,8 @@ public class CardReviewServiceIntegrationTests
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<CardService>();
         services.TryAddScoped<ICardStore, CardStore>();
         services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();

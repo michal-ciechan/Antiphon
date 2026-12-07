@@ -24,6 +24,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -6194,6 +6195,8 @@ public partial class AgentTaskReplyIntegrationTests
                 services.AddScoped<RoutingPinService>();
             }
             services.AddScoped<AgentReviewCheckpointService>();
+            services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<AgentFilesService>();
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
             services.AddDelegationWorktreeGraph(new GitSettings

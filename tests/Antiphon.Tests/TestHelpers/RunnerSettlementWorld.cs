@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using LeaseBusySignal = Antiphon.Tests.Application.RunnerSettlementSyncTests.LeaseBusySignal;
 using SyncWorld = Antiphon.Tests.Application.RunnerSettlementSyncTests.SyncWorld;
 
@@ -229,6 +230,8 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             sp.GetRequiredService<IOptions<DelegationSettings>>()));
         services.AddScoped<AgentTaskDispatcher>();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
         services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         if (_fenced)
