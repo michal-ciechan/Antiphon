@@ -124,6 +124,16 @@ public class DecisionChainTests
     }
 
     [Test]
+    [Arguments("""{"02":1}""")]
+    [Arguments("""{"+2":1}""")]
+    [Arguments("""{" 2":1}""")]
+    [Arguments("""{"2 ":1}""")]
+    [Arguments("""{"2e0":1}""")]
+    [Arguments("""{"٢":1}""")]
+    [Arguments("""{"２":1}""")]
+    [Arguments("""{"2\u0000":1}""")]
+    [Arguments("""{"":1}""")]
+    [Arguments("""{"2147483648":1}""")]
     [Arguments("""{"1":0.1,"01":0.9}""")]
     [Arguments("""{"1":0.1,"1":0.9}""")]
     [Arguments("""{"-1":1}""")]

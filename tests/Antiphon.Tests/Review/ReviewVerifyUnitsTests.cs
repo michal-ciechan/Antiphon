@@ -362,8 +362,219 @@ public class ReviewVerifyUnitsTests
         }
     }
 
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task Jev_normalized_duplicate_leaves_only_completed_batches(bool firstBatch, bool reverse)
+    {
+        var unit = firstBatch ? 0 : 2;
+        var low = $"\"unit_{unit}\":{{\"noul\":0.2}}";
+        var high = $"\" UNIT_{unit} \":{{\"noul\":0.8}}";
+        var duplicate = reverse ? $"{high},{low}" : $"{low},{high}";
+        var ambiguous = $"{{\"answers\":{{{duplicate},\"unit_{unit + 1}\":{{\"noul\":0.95}}}}}}";
+        var ambiguousWire = new StubHandler(_ => Json(HttpStatusCode.OK, ambiguous));
+        using var http = new HttpClient(firstBatch ? ambiguousWire
+            : new FirstBatchJev(ambiguousWire, """{"unit_0":{"noul":0.1},"unit_1":{"noul":0.9}}"""));
+        using var world = WireWorld(options => new JevSystemOneClient(http, options));
+
+        var (selection, result, walk) = await VerifyWireAsync(world);
+
+        const string schema = "unreadable decision response (schema failure)";
+        if (firstBatch)
+        {
+            AssertWireCalls(result, ["schema-failure"]);
+            selection.Scorer.ShouldBe("heuristic");
+            AssertFallback(selection, result, walk, $"batch 1: {schema}");
+        }
+        else
+        {
+            AssertWireCalls(result, ["ok", "schema-failure"]);
+            AssertPartialRanking(selection, 100, 900);
+            AssertFallback(selection, result, walk, $"batch 2: {schema}");
+        }
+    }
+
+    [Test]
+    [MethodDataSource(nameof(TextDuplicateCases))]
+    public async Task Text_wire_rejects_normalized_duplicate_answers(string dialect, bool map, string alias,
+        double? aliasProbability, bool reverse)
+    {
+        (string Name, double? Probability) exact = ("unit_2", 0.2);
+        (string Name, double? Probability) duplicate = (alias, aliasProbability);
+        var second = reverse
+            ? TextWire(map, duplicate, exact, ("unit_3", 0.95))
+            : TextWire(map, exact, duplicate, ("unit_3", 0.95));
+        var answers = new Queue<string>([TextWire(map, ("unit_0", 0.1), ("unit_1", 0.9)), second]);
+        using var http = new HttpClient(new StubHandler(_ => ChatWire(answers.Dequeue())));
+        using var world = WireWorld(
+            options => dialect == ReviewCompletionDialects.ClaudeCli
+                ? new ClaudeCliDecisionModel(new WireCli(answers), options)
+                : new ChatDecisionModel(http, options),
+            dialect);
+
+        var (selection, result, walk) = await VerifyWireAsync(world);
+
+        AssertWireCalls(result, ["ok", "schema-failure"]);
+        answers.ShouldBeEmpty();
+        AssertPartialRanking(selection, 100, 900);
+        AssertFallback(selection, result, walk, "batch 2: unreadable decision response (schema failure)");
+    }
+
+    public static IEnumerable<(string, bool, string, double?, bool)> TextDuplicateCases()
+    {
+        foreach (var dialect in new[] { ReviewCompletionDialects.ClaudeCli, ReviewCompletionDialects.OpenAiChat })
+        foreach (var map in new[] { false, true })
+        {
+            yield return (dialect, map, "unit_2", 0.2, false);
+            yield return (dialect, map, " UNIT_2 ", 0.8, false);
+            yield return (dialect, map, "unit_２", 0.8, false);
+            yield return (dialect, map, "unit_２", 0.8, true);
+            yield return (dialect, map, "　ＵＮＩＴ＿２　", 0.2, false);
+            yield return (dialect, map, "unit_²", null, true);
+        }
+    }
+
+    [Test]
+    [Arguments(JevDialects.LiteLlmSystemOne, true)]
+    [Arguments(ReviewCompletionDialects.ClaudeCli, false)]
+    [Arguments(ReviewCompletionDialects.ClaudeCli, true)]
+    [Arguments(ReviewCompletionDialects.OpenAiChat, false)]
+    [Arguments(ReviewCompletionDialects.OpenAiChat, true)]
+    public async Task A_lone_normalized_answer_scores_under_the_requested_id(string dialect, bool map)
+    {
+        const string jevFirst = """{"unit_0":{"noul":0.1},"unit_1":{"noul":0.9}}""";
+        const string jevSecond = """{"answers":{" UNIT_2 ":{"noul":0.8},"　ＵＮＩＴ＿３　":{"noul":0.6},"unit_4":{"noul":0.99}}}""";
+        var answers = new Queue<string>([
+            TextWire(map, ("unit_0", 0.1), ("unit_1", 0.9)),
+            TextWire(map, (" UNIT_2 ", 0.8), ("　ＵＮＩＴ＿３　", 0.6), ("unit_4", 0.99)),
+        ]);
+        using var http = new HttpClient(dialect == JevDialects.LiteLlmSystemOne
+            ? new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK, jevSecond)), jevFirst)
+            : new StubHandler(_ => ChatWire(answers.Dequeue())));
+        using var world = WireWorld(options => dialect switch
+        {
+            JevDialects.LiteLlmSystemOne => new JevSystemOneClient(http, options),
+            ReviewCompletionDialects.ClaudeCli => new ClaudeCliDecisionModel(new WireCli(answers), options),
+            _ => new ChatDecisionModel(http, options),
+        }, dialect);
+
+        var (selection, result, _) = await VerifyWireAsync(world);
+
+        AssertWireCalls(result, ["ok", "ok"]);
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        selection.UnscoredUnits.ShouldBeNull();
+        selection.Fallback.ShouldBeNull();
+        var units = selection.Units.ToDictionary(unit => unit.StartLine);
+        units[5].Score.ShouldBe(800);
+        units[7].Score.ShouldBe(600);
+        units[7].Anchor.ShouldBeTrue();
+    }
+
+    private static HttpResponseMessage ChatWire(string text) =>
+        Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { content = text }, finish_reason = "stop" } },
+        }));
+
+    private static string TextWire(bool map, params (string Name, double? Probability)[] entries)
+    {
+        // Preserve repeated keys on the wire and vary the payload independently of the answer name.
+        var members = entries.Select(entry =>
+        {
+            var name = JsonSerializer.Serialize(entry.Name);
+            var probability = JsonSerializer.Serialize(entry.Probability);
+            if (!map)
+                return $$"""{"name":{{name}},"value":"yes","p":{{probability}}}""";
+            return entry.Probability is null ? $"{name}:null" : $$"""{{name}}:{"value":"yes","p":{{probability}}}""";
+        });
+        var contents = string.Join(',', members);
+        return map ? "{\"answers\":{" + contents + "}}" : "{\"answers\":[" + contents + "]}";
+    }
+
+    [Test]
+    [Arguments(ReviewContextScoreReading.Mean, """{"04":1}""", null)]
+    [Arguments(ReviewContextScoreReading.Mode, """{"04":1}""", null)]
+    [Arguments(ReviewContextScoreReading.Mean, """{"+4":1}""", null)]
+    [Arguments(ReviewContextScoreReading.Mean, """{" 4":1}""", null)]
+    [Arguments(ReviewContextScoreReading.Mean, """{"4.0":1}""", null)]
+    [Arguments(ReviewContextScoreReading.Mean, """{"٤":1}""", null)]
+    [Arguments(ReviewContextScoreReading.Mean, """{"4":1}""", 1000)]
+    [Arguments(ReviewContextScoreReading.Mode, """{"4":1}""", 1000)]
+    [Arguments(ReviewContextScoreReading.Mean, """{"0":0.2,"4":0.6}""", 750)]
+    [Arguments(ReviewContextScoreReading.Mode, """{"0":0.2,"4":0.6}""", 1000)]
+    [Arguments(ReviewContextScoreReading.Mean, "{}", 0)]
+    public async Task Five_jev_levels_score_only_canonical_native_indices(ReviewContextScoreReading reading,
+        string distribution, int? score)
+    {
+        using var http = new HttpClient(new FirstBatchJev(new StubHandler(_ => Json(HttpStatusCode.OK,
+            $$"""{"answers":{"unit_2":{"score":0,"probabilities":{{distribution}}},"unit_3":{"value":"4","probabilities":{"4":1} } }}""")),
+            """{"unit_0":{"score":0,"probabilities":{"2":1}},"unit_1":{"score":3}}"""));
+        using var world = WireWorld(options => new JevSystemOneClient(http, options), scoreReading: reading);
+
+        var (selection, result, walk) = await VerifyWireAsync(world);
+
+        if (score is null)
+        {
+            AssertWireCalls(result, ["ok", "schema-failure"]);
+            AssertPartialRanking(selection, 500, 750);
+            AssertFallback(selection, result, walk, "batch 2: unreadable decision response (schema failure)");
+        }
+        else
+        {
+            AssertWireCalls(result, ["ok", "ok"]);
+            selection.UnscoredUnits.ShouldBeNull();
+            selection.Fallback.ShouldBeNull();
+            var units = selection.Units.ToDictionary(unit => unit.StartLine);
+            units[1].Score.ShouldBe(500);
+            units[3].Score.ShouldBe(750);
+            units[5].Score.ShouldBe(score.Value);
+            units[7].Score.ShouldBe(750);
+        }
+    }
+
+    [Test]
+    [Arguments(408, "timeout", "secondary=timeout.")]
+    [Arguments(503, "unavailable", "secondary=unavailable.")]
+    [Arguments(429, "rate-limited", "secondary=rate-limited.")]
+    [Arguments(0, "not-configured", "secondary=not-configured.")]
+    [Arguments(200, "schema-failure", "batch 2: unreadable decision response (schema failure)")]
+    [Arguments(401, "rejected", "Provider 'secondary' rejected the request (401)")]
+    public async Task Terminal_jev_failure_precedes_the_earlier_size_note(int status, string outcome, string reason)
+    {
+        using var http = new HttpClient(new FirstBatchJev(new StubHandler(request =>
+            request.RequestUri!.Host == "secondary.example"
+                ? Json((HttpStatusCode)status, "malformed JSON")
+                : Json(HttpStatusCode.OK, "malformed JSON")), """{"unit_0":{"noul":0.1},"unit_1":{"noul":0.9}}"""));
+        using var world = WireWorld(options => new JevSystemOneClient(http, options), secondProvider: true,
+            secondaryHasKey: status != 0);
+        var source = $"First excerpt.\n\nOther excerpt.\n\n{new string('x', 450)}\n\nThird excerpt.\n\nFinal excerpt.";
+
+        var (selection, result, walk) = await VerifyWireAsync(world, source);
+
+        var calls = result.Usage.ShouldNotBeNull().Calls.Where(call => call.Chain == "context-relevance").ToArray();
+        calls.Select(call => (call.Provider, call.Outcome)).ShouldBe([("fake", "ok"), ("fake", "schema-failure"), ("secondary", outcome)]);
+        calls[0].Questions.ShouldBe(["unit_0", "unit_1"]);
+        calls[1].Questions.ShouldBe(["unit_3", "unit_4"]);
+        calls[2].Questions.ShouldBe(["unit_3", "unit_4"]);
+        calls[2].HttpStatus.ShouldBe(status >= 400 ? status : (int?)null);
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        selection.UnscoredUnits.ShouldBe(3);
+        var units = selection.Units.ToDictionary(unit => unit.StartLine);
+        units[1].Score.ShouldBe(100);
+        units[3].Score.ShouldBe(900);
+        units[5].Unscored.ShouldBe(true);
+        units[7].Unscored.ShouldBe(true);
+        units[9].Unscored.ShouldBe(true);
+        const string size = "a unit alone is over the batch budget (340 characters)";
+        AssertFallback(selection, result, walk, reason);
+        selection.Fallback.ShouldEndWith($"; {size}");
+    }
+
     private static VerifyWorld WireWorld(Func<IOptions<ReviewDecisionSettings>, IDecisionModel> model,
-        string dialect = JevDialects.LiteLlmSystemOne, ReviewContextScoreReading? scoreReading = null, bool secondProvider = false) =>
+        string dialect = JevDialects.LiteLlmSystemOne, ReviewContextScoreReading? scoreReading = null, bool secondProvider = false,
+        bool secondaryHasKey = true) =>
         new(ReviewVerifyContextMode.Units, 100, extraPath: "Pool.txt",
             scorers:
             [
@@ -388,18 +599,19 @@ public class ReviewVerifyUnitsTests
                     settings.Providers["secondary"] = new()
                     {
                         Dialect = JevDialects.TypeSafeNative, BaseUrl = "https://secondary.example",
-                        Model = "secondary-model", ApiKey = "key-secondary",
+                        Model = "secondary-model", ApiKey = secondaryHasKey ? "key-secondary" : null, ProxyManagedRetry = true,
                     };
                     settings.Chains["context-relevance"].Add(new() { Provider = "secondary" });
                 }
             });
 
-    private static async Task<(ReviewFindingContext Selection, NodeResult Result, ReviewWalk Walk)> VerifyWireAsync(VerifyWorld world)
+    private static async Task<(ReviewFindingContext Selection, NodeResult Result, ReviewWalk Walk)> VerifyWireAsync(
+        VerifyWorld world, string? source = null)
     {
         const string path = "Pool.txt";
-        world.Host.FileContents[("head", path)] = "First excerpt.\n\nOther excerpt.\n\nThird excerpt.\n\nFinal excerpt.";
+        world.Host.FileContents[("head", path)] = source ?? "First excerpt.\n\nOther excerpt.\n\nThird excerpt.\n\nFinal excerpt.";
         var walk = world.CreateWalk(new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9,
-            path, 7, null, true, "Final excerpt.", "Release timing", "Release runs too early.", null, [], "+ finding hunk"));
+            path, source is null ? 7 : 9, null, true, "Final excerpt.", "Release timing", "Release runs too early.", null, [], "+ finding hunk"));
         var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
         var selection = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single();
         return (selection, result, walk);

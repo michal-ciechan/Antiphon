@@ -54,8 +54,25 @@ Positive controls are for a separately commissioned SourceLanding Mutation only.
 
 Commit and push V-1 alone. Run the single exact V-1 filter shown above as the red-first `CP-RED` row via `scripts/antiphon checkpoints row --name CP-RED`, with `--project tests/Antiphon.Tests --output-path bin-c2331-red/ --min-executed 1 --results-root .antiphon/c2331-checkpoints/red --row-timeout 26m` and `--expected-source-sha` set to committed HEAD. Require one executed failure at the scorer assertion. Commit and push the fix before CP-1. Run `scripts/antiphon checkpoints run --plan <this-plan> --after S1 --row-timeout 26m --results-root .antiphon/c2331-checkpoints/green` with `--expected-source-sha` set to fixed HEAD. Wait for the terminal receipt and check exactly seven executed cases, with zero failures and skips. The four existing method prefixes had no suffix collisions at the master pin, and the new prefix was absent. Wider guards and source mutations are outside Code verification.
 
+## Round 3 repair
+
+Review `af204423` verified 137 direct cases at `db9e02ae0de63329d1d959a80286629852c54066` and found three gaps. The invariant is that only unambiguous, readable responses can commit batch scores, and the diagnostic names why scoring stopped. All affected classes are bounded. Reuse the 26-minute row timeout and budget one build of `Antiphon.Tests` per source pin plus one smaller `Antiphon.Tests.Invariants` build at the fixed pin. The direct green row includes the seven CP-1 cases. Use the standalone checkpoint tool for this round because the serving API lacks the current-assignment route for the plan launcher.
+
+| ID | Input class and observable result |
+| --- | --- |
+| V-2 | Answer names compare by Unicode NFKC, trim and ordinal case-insensitive equality. Array names and map keys share that rule. A lone matching name maps back to the original question ID. Distinct unknown names are ignored. Two equal names after normalization are a schema failure before payload mapping, including raw duplicates, case or whitespace variants, compatibility aliases and combinations, either order, equal or conflicting scores, and null or unreadable payloads. Keep completed batches on a later duplicate and fall back on a first-batch duplicate. |
+| V-3 | Native probability keys must be the invariant decimal spelling of an in-range nonnegative index. Reject leading zeros, signs, whitespace, fractions and exponents, non-ASCII digits, embedded control characters, empty or unparseable keys, integer overflow, out-of-range values, and duplicate entries. The five-level fixture proves the valid top score and rejects a lone `04` in both mean and mode. |
+| V-4 | The terminal stopping reason comes first in selection, summary and trace, followed by the earlier oversized-unit note. Exercise chain exhaustion after schema failure with a timeout, unavailable, rate-limited, not-configured or schema-failed secondary entry, and immediate rejection. |
+| R-4 | Preserve sparse mean/mode weighting, scalar fallback for an empty distribution, the legacy label path, and the existing 500/750 witness. |
+| R-5 | Preserve size budget skipping, provider `TooLarge` bisection and singleton continuation, partial-batch atomicity, first-provider rejection and caller cancellation. |
+
+Commit and push the wire witnesses before the production repair. Run CP-R3-RED on that pin with a method filter covering the five new verify methods and the extended `System_one_rejects_invalid_native_score_distributions` table. Inspect the fresh TRX for assertion failures caused by each defect. Then run the fixed-pin checkpoint rows. PC-1 and PC-2 stay pending for SourceLanding Mutation.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2331-green/` | portable-review-scorer | `/*/Antiphon.Tests.Review/ReviewVerifyUnitsTests/(Verify_keeps_completed_scores_when_a_later_batch_answer_is_unreadable*)\|(A_token_oversized_batch_is_halved_until_it_fits_and_every_score_is_kept*)\|(A_unit_too_large_even_alone_stays_unscored_and_every_other_score_is_kept*)\|(Batches_are_budgeted_under_the_providers_max_input_tokens*)\|(Verify_uses_the_first_scorer_with_complete_answers*)` | V-1, R-1, R-2, R-3 | all 7 cases, 0 failed/skipped | 7 | 10 |
+| CP-R3-DIRECT | S3 | `tests/Antiphon.Tests -> bin-c2331-green/` | portable-review-scorer | `/*/Antiphon.Tests.Review/(ReviewVerifyUnitsTests*)\|(ClaudeCliTransportTests*)\|(DecisionChainTests*)/*` | V-1 through V-4, R-1 through R-5 | direct cases, 0 failed/skipped | 138 | 15 |
+| CP-R3-LANE | S3 | `tests/Antiphon.Tests -> bin-c2331-green/` | test-lane-category | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | Unit/Integration classification on test edits | 2 passed | 2 | 1 |
+| CP-R3-CLEANUP | S3 | `tests/Antiphon.Tests.Invariants -> bin-c2331-invariants/` | test-fixture-cleanup | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | fixture cleanup custody on test edits | 1 passed | 1 | 3 |
