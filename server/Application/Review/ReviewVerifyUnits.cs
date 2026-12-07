@@ -187,9 +187,9 @@ internal static partial class ReviewVerifyUnits
     internal static int EstimateTokens(int chars) => (int)Math.Ceiling(chars / CharsPerToken);
 
     /// <summary>
-    /// GitHub #168: a model scorer's result. <see cref="Scores"/> is null when the scorer is abandoned (no unit scored, or an
-    /// answer refused or unreadable), with <see cref="Reason"/>. Otherwise it holds every unit the model scored;
-    /// <see cref="Unscored"/> units it could not score, and <see cref="Reason"/> says why.
+    /// GitHub #168: a model scorer's result. <see cref="Scores"/> is null when no request completed with readable scores.
+    /// Otherwise it holds the scores from completed requests. <see cref="Unscored"/> counts the remaining units and
+    /// <see cref="Reason"/> explains any fallback.
     /// </summary>
     private sealed record ScoreOutcome(IReadOnlyDictionary<Unit, int>? Scores, NodeUsage? Usage, int Unscored, string? Reason);
 
@@ -213,7 +213,8 @@ internal static partial class ReviewVerifyUnits
         var scores = new Dictionary<Unit, int>(ReferenceEqualityComparer.Instance);
         NodeUsage? usage = null;
         string? failure = null;
-        string? refusal = null;
+        string? unreadable = null;
+        var requests = 0;
         for (var index = 0; index < pool.Count;)
         {
             var batch = new List<(int Index, DecisionQuestion Question)>();
@@ -241,21 +242,22 @@ internal static partial class ReviewVerifyUnits
                 index++;
                 continue;
             }
-            if (!await AskAsync(batch) || refusal is not null)
+            if (!await AskAsync(batch))
                 break;
         }
 
-        if (refusal is not null)
-            return new(null, usage, 0, refusal);
+        if (unreadable is not null)
+            failure = failure is null ? unreadable : $"{unreadable}; {failure}";
         if (scores.Count == 0)
             return new(null, usage, 0, failure ?? "no unit was scored");
         var missing = pool.Count - scores.Count;
         return new(scores, usage, missing,
             missing == 0 ? null : $"left {missing} of {pool.Count} units unscored (ranked last, by the heuristic): {failure}");
 
-        // False stops the scorer: a failure other than "too large" would fail every later batch the same way.
+        // A terminal request failure stops the remaining batches, including siblings in a split request.
         async Task<bool> AskAsync(List<(int Index, DecisionQuestion Question)> batch)
         {
+            var batchNumber = ++requests;
             DecisionChainResult result;
             try
             {
@@ -266,7 +268,10 @@ internal static partial class ReviewVerifyUnits
                 usage = NodeUsage.Add(usage, NodeUsage.From(ex.Calls, ex.Calls.Sum(call => call.CostUsd)));
                 if (ex.Kind != DecisionFailureKind.TooLarge)
                 {
-                    failure ??= ex.Message;
+                    if (ex.Kind == DecisionFailureKind.SchemaFailure || ex.Calls.Any(call => call.Outcome == "schema-failure"))
+                        unreadable = $"batch {batchNumber}: unreadable decision response (schema failure)";
+                    else
+                        failure ??= ex.Message;
                     return false;
                 }
                 if (batch.Count == 1)
@@ -281,17 +286,19 @@ internal static partial class ReviewVerifyUnits
             }
 
             usage = NodeUsage.Add(usage, NodeUsage.From(result.Calls, result.CostUsd));
+            var batchScores = new List<(Unit Unit, int Score)>(batch.Count);
             foreach (var (index, question) in batch)
             {
-                // A refused or unreadable answer abandons the scorer (the next one ranks), as before.
                 if (!result.Answers.TryGetValue(question.Name, out var answer) || answer.Refused ||
                     ReadScore(answer, levels, settings.ScoreReading) is not { } score)
                 {
-                    refusal = $"no readable score for {question.Name}";
+                    unreadable = $"batch {batchNumber}: no readable score for {question.Name}";
                     return false;
                 }
-                scores[pool[index]] = score;
+                batchScores.Add((pool[index], score));
             }
+            foreach (var (unit, score) in batchScores)
+                scores[unit] = score;
             return true;
         }
     }
