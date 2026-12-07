@@ -1608,6 +1608,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ApiReviewAgentRunner>();
         builder.Services.AddScoped<DelegationReviewAgentRunner>();
         // Not a factory returning the singleton: a scope disposes what its factory returns, which cancelled
+        builder.Services.AddScoped<IDelegationReviewAgentRunnerStore, DelegationReviewAgentRunnerStore>();
         // every running claude -p reviewer at the end of each executor pass (SelectedReviewAgentRunner).
         builder.Services.AddScoped<IReviewAgentRunner, SelectedReviewAgentRunner>();
         // Review engine code hosts (design 8): GitHub over REST with a PAT, and local git.
