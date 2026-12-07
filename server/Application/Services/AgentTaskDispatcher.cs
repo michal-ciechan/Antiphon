@@ -2769,7 +2769,7 @@ public sealed partial class AgentTaskDispatcher
                 else if (!withholdKill)
                 {
                     var history = briefRow is null ? null : await BootPromptDeliveryHistory.DescribeAsync(
-                        _db, briefRow.Id, briefRow.CreatedAt, briefRow.DeliveryAttempts,
+                        new BootPromptDeliveryHistoryStore(_db), briefRow.Id, briefRow.CreatedAt, briefRow.DeliveryAttempts,
                         briefRow.LastDeliveryStartedAt, briefRow.DeliveryVerdict, ct);
                     var evidence = DescribeBriefQueueEvidence(
                         briefRow?.Status, briefRow?.DeliveryAttempts ?? 0, history);

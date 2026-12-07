@@ -1746,7 +1746,7 @@ public sealed partial class SessionMessageQueueService
             if (await CancelExpiredBriefsAsync(db, [message], ct))
                 return await BuildQueueDtoAsync(db, sessionId, MaxAttempts, ct);
             var startedAt = UtcNow();
-            BootPromptDeliveryHistory.RecordAttempt(db, message, startedAt);
+            BootPromptDeliveryHistory.RecordAttempt(new BootPromptDeliveryHistoryStore(db), message, startedAt);
             message.Status = QueuedMessageStatus.Sent;
             message.SentAt = startedAt;
             message.DeliveryAttempts++;
@@ -1787,7 +1787,7 @@ public sealed partial class SessionMessageQueueService
             {
                 // A pre-body refusal did not consume this attempt. Restore every scalar, including
                 // the OLD baseline/verdict and spill, rather than clearing prior delivery evidence.
-                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(db, message);
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), message);
                 db.Entry(message).CurrentValues.SetValues(beforeCall);
                 await db.SaveChangesAsync(CancellationToken.None);
                 throw PhoneHomeInputUnavailable();
@@ -2480,7 +2480,7 @@ public sealed partial class SessionMessageQueueService
             && m.ExecutionDeadlineAt <= UtcNow()).ToList();
         foreach (var message in expired)
         {
-            BootPromptDeliveryHistory.DiscardUnwrittenAttempt(db, message);
+            BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), message);
             message.Status = QueuedMessageStatus.Pending;
             message.SentAt = null;
             message.DeliveryAttempts = 0;
@@ -3003,7 +3003,7 @@ public sealed partial class SessionMessageQueueService
                 m.RulesDeadlineAt = now.AddSeconds(m.RulesRefreshKey.StartsWith("launch:", StringComparison.Ordinal)
                     ? rulesSettings.InitializationTimeoutSeconds : rulesSettings.RefreshTimeoutSeconds);
             }
-            BootPromptDeliveryHistory.RecordAttempt(db, m, now);
+            BootPromptDeliveryHistory.RecordAttempt(new BootPromptDeliveryHistoryStore(db), m, now);
             m.Status = QueuedMessageStatus.Sent;
             m.SentAt = now;
             m.DeliveryAttempts++;
@@ -3129,7 +3129,7 @@ public sealed partial class SessionMessageQueueService
             // gate (FlushResult.Nothing, zero attempts charged).
             foreach (var m in run)
             {
-                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(db, m);
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), m);
                 m.Status = QueuedMessageStatus.Pending;
                 m.SentAt = null;
                 if (m.DeliveryAttempts > 0)
@@ -3551,7 +3551,7 @@ public sealed partial class SessionMessageQueueService
             m.SentAt = null;
             if (refundUnwrittenPointer)
             {
-                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(db, m);
+                BootPromptDeliveryHistory.DiscardUnwrittenAttempt(new BootPromptDeliveryHistoryStore(db), m);
                 m.DeliveryAttempts--;
                 m.LastDeliveryStartedAt = null;
                 m.LastDeliveryGeneration = null;
@@ -3882,7 +3882,7 @@ public sealed partial class SessionMessageQueueService
         // for that ordering; production installs the no-op base class.
         foreach (var message in run)
         {
-            BootPromptDeliveryHistory.RecordAttempt(db, message, UtcNow());
+            BootPromptDeliveryHistory.RecordAttempt(new BootPromptDeliveryHistoryStore(db), message, UtcNow());
             message.DeliveryAttempts++;
         }
         await db.SaveChangesAsync(ct);
@@ -5584,7 +5584,7 @@ public sealed partial class SessionMessageQueueService
                 {
                     if (verdict == DeliveryVerdict.NoComposerEvidence)
                         foreach (var pointer in pointers)
-                            BootPromptDeliveryHistory.RecordComposerFailure(db, pointer, UtcNow(), refunded: false);
+                            BootPromptDeliveryHistory.RecordComposerFailure(new BootPromptDeliveryHistoryStore(db), pointer, UtcNow(), refunded: false);
                     await DeferPointersAsync(db, sessionId, pointers, ct);
                     return;
                 }
@@ -5635,7 +5635,7 @@ public sealed partial class SessionMessageQueueService
                     {
                         var refund = message.LastDeliveryBaselineSequence is null
                             && message.DeliveryAttempts > 0 && now - message.CreatedAt < grace;
-                        BootPromptDeliveryHistory.RecordComposerFailure(db, message, now, refund);
+                        BootPromptDeliveryHistory.RecordComposerFailure(new BootPromptDeliveryHistoryStore(db), message, now, refund);
                         if (!refund) continue;
 
                         message.DeliveryAttempts--;
