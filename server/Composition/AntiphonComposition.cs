@@ -1626,6 +1626,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewIntakeResolutionService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Checks.ReviewCheckCatalogue>();
         builder.Services.AddScoped<ReviewFindingSync>();
+        builder.Services.AddScoped<IReviewIntakeResolutionStore, ReviewIntakeResolutionStore>();
         builder.Services.AddSingleton<ReviewExecutorSignal>();
         builder.Services.AddHostedService<ReviewWorkflowExecutor>();
         // Code host polling (design 8.5, Review:Polling): one singleton serves the timer and POST /api/review-polling/poll.
