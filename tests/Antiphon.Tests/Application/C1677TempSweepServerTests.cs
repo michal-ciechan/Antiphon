@@ -60,6 +60,7 @@ public sealed class C1677TempSweepServerTests
                 capabilities: new("InboxConhost", "inbox", "test", false,
                     Features: features,
                     VerificationCustodyBackend: null),
+                runnerSettings: debugEvidence ? runner => runner.Limits = new PhoneHomeLimits(MaxInFlightRequests: 1) : null,
                 configure: services =>
                 {
                     services.AddSingleton<IOptionsMonitor<RunnerWorktreeRetentionSettings>>(new Monitor(settings));
@@ -284,7 +285,6 @@ public sealed class C1677TempSweepServerTests
                 Dispositions = new RunnerTempSweepDispositionJournal(journalRoot, probe.ReconcileAsync),
             };
             PhoneHomeTempSweepResponse? response = null;
-            var refusal = false;
             var loseReply = false;
             var unlinks = 0;
             runner.BeforeDebugNativeUnlink = _ => unlinks++;
@@ -292,9 +292,6 @@ public sealed class C1677TempSweepServerTests
             {
                 if (requestFrame.Operation != PhoneHomeOperation.TempSweep)
                     return null;
-                if (refusal)
-                    return new PhoneHomeFrame(PhoneHomeFrameKind.Error, requestFrame.Epoch, requestFrame.RequestId, requestFrame.Operation,
-                        ErrorCode: "fixture_request_refused", StatusCode: 503);
                 var request = requestFrame.Payload!.Value.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
                 response = await runner.SweepAsync(request, ct);
                 return loseReply
@@ -323,9 +320,25 @@ public sealed class C1677TempSweepServerTests
             world.Sweeps().Last().Mode.ShouldBe(TempSweepModes.DryRun);
             unlinks.ShouldBe(0);
 
-            refusal = true;
-            await world.TickAsync(ct: ct);
-            refusal = false;
+            var sentBeforeRefusal = rig.Peer.RequestCount(PhoneHomeOperation.TempSweep);
+            rig.Peer.SilentFor(PhoneHomeOperation.Capabilities);
+            using (var release = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                var occupied = rig.Live.RequestAsync(PhoneHomeOperation.Capabilities, null, release.Token);
+                try
+                {
+                    await rig.Peer.WaitForAsync(PhoneHomeOperation.Capabilities);
+                    // The sole request slot is occupied. The retention send is refused before the TempSweep frame.
+                    await world.TickAsync(ct: ct);
+                    rig.Peer.RequestCount(PhoneHomeOperation.TempSweep).ShouldBe(sentBeforeRefusal);
+                }
+                finally
+                {
+                    await release.CancelAsync();
+                    await Should.ThrowAsync<OperationCanceledException>(() => occupied);
+                    rig.Peer.Speak(PhoneHomeOperation.Capabilities);
+                }
+            }
             unlinks.ShouldBe(0);
             (await world.TempRowsAsync()).ShouldNotContain(row => row.Outcome == "Removed");
             File.Exists(Path.Combine(removedPath, "report.log")).ShouldBeTrue();
@@ -358,6 +371,11 @@ public sealed class C1677TempSweepServerTests
             beforeHold.ShouldBe(new TempSweepAuthorityStatus(true, true));
             afterHold.ShouldBe(new TempSweepAuthorityStatus(true, false));
             independent.ShouldBe(new TempSweepAuthorityStatus(true, true));
+            var closed = world.Sweeps().Last();
+            var closedGrant = closed.Execution!;
+            (await probe.CheckExecutionAsync(new(closedGrant.RunId, closed.RequestId, removable,
+                closedGrant.OwnerGenerations[removable], DebugEvidenceRetentionRequest.Family), ct))
+                .ShouldBe(new TempSweepAuthorityStatus(false, false));
             (await rig.ReadTaskAsync(eligible)).ConcurrencyToken.ShouldBe(generation);
             (await probe.IsDebugOwnerAsync(eligible, ct)).ShouldBeFalse();
             File.Exists(Path.Combine(heldPath, DebugEvidenceCustody.Marker)).ShouldBeTrue();

@@ -183,8 +183,8 @@ public sealed class C2126EvidenceRetentionTests
         lateHold = false;
 
         var badAlias = Path.Combine(scratch.Root, "alias");
-        Directory.CreateSymbolicLink(badAlias, root);
-        sweep.DebugCustody = new DebugEvidenceCustody(badAlias, leases, uid);
+        Directory.CreateSymbolicLink(badAlias, scratch.Root);
+        sweep.DebugCustody = new DebugEvidenceCustody(Path.Combine(badAlias, "debug-evidence"), leases, uid);
         var alias = await sweep.SweepAsync(execute, ct);
         Single(alias, ".").Reason.ShouldBe("debug_root_unproven");
         alias.Removed.ShouldBe(0);
@@ -347,6 +347,22 @@ public sealed class C2126EvidenceRetentionTests
         Directory.Move(eligiblePath, reserved);
         await RegisterAsync(eligible);
         RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(leasePath).Identity.ShouldBe(leaseIdentity);
+
+        var oneEntry = await sweep.SweepAsync(DebugRequest(false) with { MaxEntries = 1 }, ct);
+        oneEntry.Removed.ShouldBe(1);
+        oneEntry.Truncated.ShouldBeTrue();
+        File.Exists(Path.Combine(faultyPath, "report.log")).ShouldBeTrue();
+
+        sweep.BeforeDebugLease = path =>
+        {
+            if (path == eligiblePath)
+                scratch.Clock.Advance(TimeSpan.FromMinutes(5));
+        };
+        var expired = await sweep.SweepAsync(DebugRequest(true), ct);
+        Single(expired, Leaf(eligible)).Reason.ShouldBe(TempSweepCodes.TickBound);
+        expired.Truncated.ShouldBeTrue();
+        expired.Removed.ShouldBe(0);
+        File.Exists(Path.Combine(eligiblePath, "report.log")).ShouldBeTrue();
     }
 
     [Test]
