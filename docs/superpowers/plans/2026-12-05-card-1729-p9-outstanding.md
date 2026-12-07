@@ -59,14 +59,14 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Review/ReviewIntakeResolutionService.cs` | open |
 | `server/Application/Review/ReviewModelCacheReadService.cs` | open |
 | `server/Application/Review/ReviewService.cs` | open |
-| `server/Application/Review/ReviewSignIn.cs` | claimed: bottom z15 |
+| `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
 | `server/Application/Review/ReviewTaskGateway.cs` | open |
 | `server/Application/Review/ReviewTriggerDispatcher.cs` | open |
 | `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
 | `server/Application/Review/ReviewWorkflowService.cs` | open |
-| `server/Application/Review/ScheduledReviewRuns.cs` | claimed: bottom z15 |
+| `server/Application/Review/ScheduledReviewRuns.cs` | done: a492674fb1 (bottom z15) |
 | `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
-| `server/Application/Services/AgentBundleAttachments.cs` | claimed: bottom z15 |
+| `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
 | `server/Application/Services/AgentChannelService.cs` | done: ae32ffce6c (bottom z14) |
 | `server/Application/Services/AgentControlService.cs` | open |
 | `server/Application/Services/AgentFilesService.cs` | open |
@@ -80,7 +80,7 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentSessionService.cs` | open |
 | `server/Application/Services/AgentSupervisorService.cs` | open |
 | `server/Application/Services/AgentTaskCardBinder.cs` | done: 1fdefe5edb (bottom z14) |
-| `server/Application/Services/AgentTaskCheckService.cs` | claimed: bottom z15 |
+| `server/Application/Services/AgentTaskCheckService.cs` | done: e5c945d049 (bottom z15) |
 | `server/Application/Services/AgentTaskDispatcher.Admission.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.AdmissionFaults.cs` | open |
 | `server/Application/Services/AgentTaskDispatcher.BootStall.cs` | open |
@@ -91,8 +91,8 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentTaskDispatcher.PoolSupervision.cs` | open |
 | `server/Application/Services/AgentTaskInputService.cs` | done: 89a1776b98 (bottom z14) |
 | `server/Application/Services/AgentTaskLandService.cs` | open |
-| `server/Application/Services/AgentTaskLandSourceResolver.cs` | claimed: bottom z15 |
-| `server/Application/Services/AgentTaskPipelineStatusService.cs` | claimed: bottom z15 |
+| `server/Application/Services/AgentTaskLandSourceResolver.cs` | done: 4c3113b763 (bottom z15) |
+| `server/Application/Services/AgentTaskPipelineStatusService.cs` | done: 18432c50b9 (bottom z15) |
 | `server/Application/Services/AgentTaskReplyService.CeilingHold.cs` | open |
 | `server/Application/Services/AgentTaskReplyService.cs` | open |
 | `server/Application/Services/AgentTaskService.cs` | open |
