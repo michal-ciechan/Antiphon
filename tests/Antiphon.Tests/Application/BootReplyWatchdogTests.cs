@@ -571,6 +571,8 @@ public class BootReplyWatchdogTests
                 if (interceptor is not null) o.AddInterceptors(interceptor);
             });
             services.AddSingleton<IDelegateSessionStopper>(Stopper);
+            services.AddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             var provider = services.BuildServiceProvider();
             var sweep = new BootReplyWatchdogService(
                 provider.GetRequiredService<IServiceScopeFactory>(),

@@ -1262,6 +1262,7 @@ internal static class AntiphonComposition
         // CARD-0312 S3: the boot-reply watch's sweep (rung 5 of the delivery evidence ladder). Sends
         // nothing — it resolves a watch a launch already armed. Never a periodic probe.
         builder.Services.AddSingleton<BootReplyWatchdogService>();
+        builder.Services.AddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
         // Compaction recovery (incident + workspace re-read note); dispatched lazily from the runtime
         // on CompactBoundary transcript entries.
         builder.Services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();

@@ -261,6 +261,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
         services.AddScoped<AgentReviewCheckpointService>();
         services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
         services.AddScoped<AgentFilesService>();
         services.AddScoped<AgentTaskDispatcher>();
 

@@ -125,6 +125,7 @@ internal sealed class StandingBootWatchFixture : IAsyncDisposable
         services.AddSingleton<SessionStateStore>();
         services.TryAddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
         services.AddSingleton<SessionRuntimeActionCoordinator>();
         services.AddSingleton<AgentSessionRuntime>();
         var provider = services.BuildServiceProvider();
@@ -159,8 +160,8 @@ internal sealed class StandingBootWatchFixture : IAsyncDisposable
         if (WriterInterceptors.Length > 0)
         {
             var interceptors = WriterInterceptors;
-            sweep.WriterContextFactory = () =>
-                new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString, interceptors));
+            sweep.WarningStoreFactory = readBootPrompt => BootReplyWatchdogStore.WarningStore(
+                new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString, interceptors)), readBootPrompt);
         }
 
         return sweep;
