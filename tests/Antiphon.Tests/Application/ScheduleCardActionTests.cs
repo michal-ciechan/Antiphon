@@ -33,7 +33,7 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [NotInParallel]
-public class ScheduleCardActionTests
+public partial class ScheduleCardActionTests
 {
     [Test]
     public async Task start_none_moves_through_apply_automated_move_with_actor_scheduler_and_sets_the_hold()
@@ -1059,7 +1059,7 @@ public class ScheduleCardActionTests
         }
     }
 
-    private sealed class World : IAsyncDisposable
+    private sealed partial class World : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
         private readonly ServiceProvider _provider;
