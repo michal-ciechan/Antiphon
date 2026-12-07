@@ -184,6 +184,12 @@ internal sealed record ReviewRunUsage(
     /// <summary>GitHub #172 follow-up: each iteration's context metrics from its collate; empty when none recorded them.</summary>
     public IReadOnlyList<ReviewContextMetrics> ContextMetrics { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #201 follow-up: the executions with usage whose answer the model-call cache served (GitHub #118); they are not in
+    /// <see cref="ReviewUsageRow.Calls"/>. When every one was, the footer says so (<see cref="CallsText"/>).
+    /// </summary>
+    public int CachedCalls { get; init; }
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
@@ -216,6 +222,7 @@ internal sealed record ReviewRunUsage(
             Activity = ReviewReviewerActivity.From(run),
             PrefixHits = PrefixHitsOf(run),
             ContextMetrics = ReviewContextMetrics.Of(run),
+            CachedCalls = used.Count(n => n.CacheStatus == CacheHit),
         };
     }
 
@@ -452,7 +459,7 @@ internal sealed record ReviewRunUsage(
             .Append("Cost up to ").Append(point).Append(": ")
             .Append(Money(Run.Actual, display)).Append(" actual · ")
             .Append(Money(Run.Estimated, display)).Append(" estimated · ")
-            .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models));
+            .Append(CallsText()).Append(" · models: ").Append(ModelList(Run.Models));
         // GitHub #152: where the figures came from and (follow-up) which table priced them, once any call recorded it.
         if (CostSourceText() is { } sources)
             text.Append(" · priced: ").Append(sources);
@@ -486,6 +493,14 @@ internal sealed record ReviewRunUsage(
             text.Append(" · [run](<").Append(runUrl).Append(">)");
         return text.ToString();
     }
+
+    /// <summary>
+    /// The footer's call count: <c>14 model calls</c>. GitHub #201 follow-up: <c>served from the model cache (5 calls)</c> when every
+    /// execution with usage was a model-cache hit, rather than <c>0 model calls</c>; a run with some calls made keeps the count.
+    /// </summary>
+    internal string CallsText() => Run.Calls == 0 && CachedCalls > 0
+        ? $"served from the model cache ({(CachedCalls == 1 ? "1 call" : $"{Count(CachedCalls)} calls")})"
+        : CallCount(Run.Calls);
 
     /// <summary>A template slot's value; null for a name that is not a usage, duration or escalation slot.</summary>
     public string? Slot(string name, ReviewCostDisplay display) => name switch

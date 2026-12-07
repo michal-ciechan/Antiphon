@@ -176,6 +176,40 @@ public class ReviewCostSummaryTests
     }
 
     /// <summary>
+    /// GitHub #201 follow-up: a run whose every model call the model-call cache served (GitHub #118) used to read "0 model calls"; the
+    /// footer now says it was served from the model cache, with how many calls were. The rest of the line is unchanged.
+    /// </summary>
+    [Test]
+    public void A_run_served_entirely_from_the_model_cache_says_so_with_the_cached_call_count_instead_of_0_model_calls()
+    {
+        var policy = new ReviewPolicySettings { ShowCost = "footer" };
+        var walk = WithEscalations(Walk(policy));
+        foreach (var node in walk.Run.Nodes.Where(n => n.Model is not null))
+            (node.CacheStatus, node.CostUsd, node.InputTokens, node.OutputTokens) = ("hit", 0m, 0, 0);
+        var url = ReviewRunUrl.Create(PublicBaseUrl, walk.Run.Id);
+
+        ReviewRunUsage.From(walk).CachedCalls.ShouldBe(5);
+        ReviewRunUsage.FooterFor(walk, policy, "publish").ShouldBe(
+            $"Cost up to publish: &#36;0.00 actual · &#36;0.00 estimated · served from the model cache (5 calls) · models: {Models}"
+            + $" · 2 escalated decision answers, answered by claude&#45;sonnet, jev&#45;http · round 2 · work 0s · 3m12s since start · [run](<{url}>)");
+
+        var one = Walk(policy);
+        foreach (var node in one.Run.Nodes.Where(n => n.Model is not null && n.NodeId != "verify").ToList())
+            one.Run.Nodes.Remove(node);
+        one.Run.Nodes.Single(n => n.NodeId == "verify").CacheStatus = "hit";
+        ReviewRunUsage.FooterFor(one, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · &#36;0.00 estimated · served from the model cache (1 call) · models: verify&#45;scripted&#45;1 · ");
+
+        ReviewRunUsage.FooterFor(Walk(policy), policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 4 model calls · ", Case.Sensitive, "one cached reviewer answer among calls made keeps the count");
+        var none = Walk(policy);
+        foreach (var node in none.Run.Nodes.Where(n => n.Model is not null).ToList())
+            none.Run.Nodes.Remove(node);
+        ReviewRunUsage.FooterFor(none, policy, "publish").ShouldNotBeNull()
+            .ShouldContain(" · 0 model calls · models: none · ", Case.Sensitive, "no usage at all is not a cache hit");
+    }
+
+    /// <summary>
     /// GitHub #132: escalated decision answers come from the GitHub #104 traces stored in the executions' output. Per-escalation
     /// cost is not stored, so the line gives the count and the models that answered; the cost stays inside the run totals.
     /// </summary>
