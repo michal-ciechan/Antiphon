@@ -155,7 +155,10 @@ public static class ReviewPolicyLayering
         settings.FixVerify ??= new();
         settings.ReplyIntent ??= new();
         if (settings.FileConventions is { } conventions)
+        {
             conventions.RuleSeverities = IgnoreCase(conventions.RuleSeverities);
+            conventions.Rules = IgnoreCase(conventions.Rules);
+        }
         if (settings.Sarif is { } sarif)
             sarif.LevelSeverities = IgnoreCase(sarif.LevelSeverities);
         if (settings.Facts is { } facts)

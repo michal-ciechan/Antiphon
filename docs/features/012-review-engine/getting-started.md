@@ -1635,7 +1635,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
-| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5, `LineEndingsSource` `auto`, `RepositorySamples` 20 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. `LineEndingsSource` (GitHub #186) picks where the line-endings standard comes from: `auto`, `gitattributes`, `blobs`, `editorconfig` or `off` (see [Line endings: stored files over EditorConfig](#line-endings-stored-files-over-editorconfig-github-186)). An unknown severity, rule name or line-endings source stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
+| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `Rules` (none), `Exclude` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5, `LineEndingsSource` `auto`, `RepositorySamples` 20, `PreferExistingFileStyle` true, `FileStyleThreshold` 0.8, `FileStyleMinLines` 3 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`, `indent-size`) overrides `Severity` for one rule. `Rules:<rule>:Enabled` (GitHub #195) turns one rule off (`indent-size` is off unless set to true) and `Rules:<rule>:Exclude` lists globs that rule skips; `Exclude` lists globs (such as `**/*.sln`) the whole node skips. `PreferExistingFileStyle`, `FileStyleThreshold` and `FileStyleMinLines` (GitHub #195) let an edited file's own style win over the config (see [An edited file's own style](#an-edited-files-own-style-over-the-config-github-195)). `LineEndingsSource` (GitHub #186) picks where the line-endings standard comes from: `auto`, `gitattributes`, `blobs`, `editorconfig` or `off` (see [Line endings: stored files over EditorConfig](#line-endings-stored-files-over-editorconfig-github-186)). An unknown severity, rule name or line-endings source, an empty glob, a `FileStyleThreshold` outside (0.5, 1] or a `FileStyleMinLines` under 1 stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -1987,7 +1987,7 @@ reviewer sees. The `conventions` node checks them in code, with no model call. I
 | Source | Read at | Used for |
 |---|---|---|
 | `.gitattributes` (the root file) | Base | `text`, `text=auto` or `eol=...` means git stores the file with LF, so the file at the head must use LF whatever the checkout's `eol`. `-text` leaves line endings to the next sources. `binary` skips the file. The last matching line wins, per attribute. |
-| `.editorconfig` in the file's folder and every folder above it | Base | `end_of_line`, `insert_final_newline`, `trim_trailing_whitespace`, `indent_style`. A nearer file and a later section win; `root = true` ignores the files above it. Section globs support `*`, `**`, `?`, `[...]`, `{a,b}` and `{1..9}`. |
+| `.editorconfig` in the file's folder and every folder above it | Base | `end_of_line`, `insert_final_newline`, `trim_trailing_whitespace`, `indent_style`, `indent_size` (a number; GitHub #195). A nearer file and a later section win; `root = true` ignores the files above it. Section globs support `*`, `**`, `?`, `[...]`, `{a,b}` and `{1..9}`. |
 | `.yamllint`, `.yamllint.yaml` or `.yamllint.yml` (the root file) | Base | For the YAML files it lints (`yaml-files`, less `ignore`): `new-lines` (`type: unix` is LF, `dos` is CRLF), `trailing-spaces`, `new-line-at-end-of-file`, after `extends: default` or `relaxed`. These win over `.editorconfig` for those files. |
 
 The config files are read at the base, so a PR cannot relax its own standard. When no config
@@ -2003,6 +2003,7 @@ two of them share. The finding names the source, for example `inferred from 4 of
 | `final-newline` | The standard asks for a final newline (or for none) and the file differs; with no standard, when the base ended with a newline and the head does not. |
 | `trailing-whitespace` | The standard trims trailing whitespace and a line this PR added or changed ends with a space or tab. Lines the PR did not touch are not reported. |
 | `indent-style` | The standard is `space` and an added or changed line indents with a tab, or it is `tab` and one indents with spaces. |
+| `indent-size` | Off unless `Rules:indent-size:Enabled` is true (GitHub #195). The standard (EditorConfig `indent_size`, a number) is set, the indentation is not tabs, and an added or changed line indents with a number of spaces that is not a multiple of it. |
 
 A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
 and counted in the summary.
@@ -2038,6 +2039,53 @@ finding per file), for example `Repository note: EditorConfig says CRLF (.editor
 | `off` | No `line-endings` finding at all, not even a flip; the other rules still run. |
 
 A file's own base version still counts: an ending already present at the base is never reported.
+
+#### An edited file's own style over the config (GitHub #195)
+
+`.editorconfig` (and `.gitattributes`) describe the style a project wants, but an existing file can
+follow another one: Visual Studio writes `.sln` files with tabs whatever `[*] indent_style = space`
+says. With `PreferExistingFileStyle` true (the default), for a modified, renamed or copied file the
+node reads the file's own style at the base, per rule, and when it is dominant (at least
+`FileStyleThreshold`, default 0.8, of at least `FileStyleMinLines`, default 3, lines) and disagrees
+with the config or inferred value, the file's style is the standard for that file:
+
+| Rule | The file's own style |
+|---|---|
+| `indent-style` | Tabs or spaces, over the indented lines at the base (a tab first, or two or more spaces and no tab). |
+| `indent-size` | The widest step (8, 4, 3 or 2) that the space-indented lines at the base are multiples of, when the config's `indent_size` does not divide it. |
+| `line-endings` | LF, CRLF or CR, over the terminated lines at the base. Only with `LineEndingsSource` `auto` or `blobs`: the file's own blob is the most specific stored file, above `.gitattributes`, `.yamllint`, the folder and repository samples, and EditorConfig. `gitattributes` and `editorconfig` keep their one source. |
+| `final-newline` | Whether the base ends with a newline. |
+| `trailing-whitespace` | Not trimmed, when the non-empty lines at the base end with spaces or tabs, over a `trim_trailing_whitespace = true`. |
+
+The finding and the node summary record the source, for example
+`the file indents with tabs (file's own style, 337 of 337 indented lines at base; overrides .editorconfig [*] indent_style = space)`
+in the finding, and
+`File's own style over the config (PreferExistingFileStyle): app.sln indent-style: tabs (file's own style, ...)`
+on the node (at most 10 files listed). A file style that agrees with the config leaves the config as the cited source.
+
+It does not apply to new files, to files with no dominant style, or to a rule no config or inference
+sets (it never adds a rule). It also does not apply when the head follows the config's value on
+every line: a PR that converts a whole file to the `.editorconfig` style is not held to the old one.
+`PreferExistingFileStyle` false restores the behaviour before #195.
+
+**Per-rule switches and excludes.** One false-positive family does not have to turn the node off:
+
+```json
+"FileConventions": {
+  "Exclude": [ "vendor/**" ],
+  "Rules": {
+    "indent-style": { "Exclude": [ "**/*.sln" ] },
+    "trailing-whitespace": { "Enabled": false },
+    "indent-size": { "Enabled": true }
+  }
+}
+```
+
+`Exclude` globs (EditorConfig syntax against the repository path; a glob with no `/` matches the
+name at any depth) skip a file before it is read, and the summary counts it
+(`1 excluded by Exclude (**/*.sln)`). `Rules:<rule>:Enabled` false turns one rule off and
+`Rules:<rule>:Exclude` turns one rule off for the paths it matches; the other rules still run. The
+summary lists the rules turned off (`Rules off: trailing-whitespace`).
 
 **How the findings flow.** The node's findings join collate as one more group (like the SARIF
 step), keep their exact line, are kept by verify without a verifier question (they are facts about

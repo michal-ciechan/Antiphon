@@ -89,7 +89,14 @@ public static class ReviewRawText
 }
 
 /// <summary>GitHub #142: one rule value and the config line (or inference) it came from.</summary>
-public sealed record ReviewConventionRule<T>(T Value, string Source);
+public sealed record ReviewConventionRule<T>(T Value, string Source)
+{
+    /// <summary>
+    /// GitHub #195: true when the value is the edited file's own dominant style at the base, which replaced a config (or
+    /// inferred) value it disagrees with; <see cref="ReviewConventionRule{T}.Source"/> then cites both.
+    /// </summary>
+    public bool FileOwn { get; init; }
+}
 
 /// <summary>
 /// GitHub #142: the text conventions one file must meet. <see cref="TextNormalized"/> is true when .gitattributes marks it
@@ -117,6 +124,9 @@ public sealed record ReviewFileStandard
 
     /// <summary><c>space</c> or <c>tab</c>.</summary>
     public ReviewConventionRule<string>? IndentStyle { get; init; }
+
+    /// <summary>GitHub #195: the width of one indentation level in spaces (EditorConfig <c>indent_size</c>); checked by the opt-in <c>indent-size</c> rule.</summary>
+    public ReviewConventionRule<int>? IndentSize { get; init; }
 
     public bool DeclaresAll => EndOfLine is not null && FinalNewline is not null && TrimTrailingWhitespace is not null && IndentStyle is not null;
 }
@@ -371,7 +381,8 @@ public static partial class ReviewFileConventionSources
     /// normalises on commit), else yamllint <c>new-lines</c> for a YAML file it lints, else EditorConfig <c>end_of_line</c>
     /// (marked <see cref="ReviewFileStandard.EndOfLineIsWorkingTree"/> under <c>auto</c>, so the stored files can override it);
     /// <c>gitattributes</c> reads .gitattributes only; <c>blobs</c> and <c>off</c> declare none (the caller reads the blobs).
-    /// Final newline and trailing whitespace: yamllint for its files, else EditorConfig. Indentation: EditorConfig <c>indent_style</c>.
+    /// Final newline and trailing whitespace: yamllint for its files, else EditorConfig. Indentation: EditorConfig <c>indent_style</c>
+    /// and (GitHub #195) a numeric <c>indent_size</c>.
     /// </summary>
     public static ReviewFileStandard Resolve(string path, IReadOnlyList<ReviewGitAttributesLine>? attributes,
         IReadOnlyList<ReviewEditorConfig> editorConfigs, ReviewYamlLint? yamlLint,
@@ -403,6 +414,9 @@ public static partial class ReviewFileConventionSources
         ReviewConventionRule<string>? indent = editor.TryGetValue("indent_style", out var style) && style.Value is "space" or "tab"
             ? new(style.Value, style.Source)
             : null;
+        ReviewConventionRule<int>? size = editor.TryGetValue("indent_size", out var width) && int.TryParse(width.Value, out var spaces) && spaces is > 0 and <= 16
+            ? new(spaces, width.Source)
+            : null;
         return new ReviewFileStandard
         {
             TextNormalized = normalized,
@@ -411,6 +425,7 @@ public static partial class ReviewFileConventionSources
             FinalNewline = finalNewline,
             TrimTrailingWhitespace = trim,
             IndentStyle = indent,
+            IndentSize = size,
         };
 
         static ReviewConventionRule<bool>? Bool(IReadOnlyDictionary<string, (string Value, string Source)> editor, string key) =>

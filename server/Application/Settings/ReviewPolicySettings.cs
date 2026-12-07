@@ -667,7 +667,10 @@ public sealed class ReviewFileConventionsSettings
     public const string TrailingWhitespaceRule = "trailing-whitespace";
     public const string IndentStyleRule = "indent-style";
 
-    public static readonly IReadOnlyList<string> Rules = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule];
+    /// <summary>GitHub #195: added space-indented lines indent by a multiple of the standard's width. Off unless <c>Rules:indent-size:Enabled</c> is true.</summary>
+    public const string IndentSizeRule = "indent-size";
+
+    public static readonly IReadOnlyList<string> RuleNames = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule, IndentSizeRule];
 
     /// <summary>GitHub #186: .gitattributes, then .yamllint, then the files stored at the base, then EditorConfig (the default).</summary>
     public const string AutoLineEndings = "auto";
@@ -693,8 +696,34 @@ public sealed class ReviewFileConventionsSettings
     /// <summary>The severity of every finding: <c>nit</c>, <c>minor</c> (default), <c>major</c> or <c>blocker</c>.</summary>
     public string Severity { get; set; } = "minor";
 
-    /// <summary>A severity per rule (<c>line-endings</c>, <c>final-newline</c>, <c>trailing-whitespace</c>, <c>indent-style</c>), over <see cref="Severity"/>.</summary>
+    /// <summary>A severity per rule (<c>line-endings</c>, <c>final-newline</c>, <c>trailing-whitespace</c>, <c>indent-style</c>, <c>indent-size</c>), over <see cref="Severity"/>.</summary>
     public Dictionary<string, string> RuleSeverities { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #195: per rule (<c>Rules:indent-style:Enabled</c>, <c>Rules:indent-style:Exclude</c>), a switch and path globs
+    /// that turn one rule off (for those paths) while the others still run. Every rule is on by default except <c>indent-size</c>.
+    /// </summary>
+    public Dictionary<string, ReviewFileConventionRuleSettings> Rules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #195: changed files whose path matches one of these globs (EditorConfig syntax, e.g. <c>**/*.sln</c>; a glob with
+    /// no <c>/</c> matches the name at any depth) are not checked at all, and are counted in the summary.
+    /// </summary>
+    public List<string> Exclude { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #195: for an edited file, a style the file itself follows at the base (at least <see cref="FileStyleThreshold"/>
+    /// of at least <see cref="FileStyleMinLines"/> lines) wins over a config or inferred value it disagrees with, for indent style
+    /// and size, line endings (with <c>LineEndingsSource</c> <c>auto</c> or <c>blobs</c>), final newline and trailing
+    /// whitespace. New files, and files with no dominant style, keep the config's standard. On by default.
+    /// </summary>
+    public bool PreferExistingFileStyle { get; set; } = true;
+
+    /// <summary>GitHub #195: the share of a file's lines at the base that makes a style dominant, above 0.5 and at most 1 (default 0.8).</summary>
+    public double FileStyleThreshold { get; set; } = 0.8;
+
+    /// <summary>GitHub #195: the fewest lines at the base (indented, terminated or non-empty, per rule) that can show a dominant style (default 3).</summary>
+    public int FileStyleMinLines { get; set; } = 3;
 
     /// <summary>At most this many changed files are checked per run, in path order.</summary>
     public int MaxFiles { get; set; } = 300;
@@ -731,6 +760,14 @@ public sealed class ReviewFileConventionsSettings
         RuleSeverities.TryGetValue(rule, out var severity) && !string.IsNullOrWhiteSpace(severity) ? severity.Trim().ToLowerInvariant()
             : (Severity ?? "minor").Trim().ToLowerInvariant();
 
+    /// <summary>GitHub #195: whether <paramref name="rule"/> is on (its <see cref="Rules"/> row, else on except <c>indent-size</c>).</summary>
+    public bool RuleOn(string rule) =>
+        Rules.TryGetValue(rule, out var row) && row?.Enabled is { } enabled ? enabled : rule != IndentSizeRule;
+
+    /// <summary>GitHub #195: the <c>Exclude</c> globs of <paramref name="rule"/>'s <see cref="Rules"/> row (none without one).</summary>
+    public IReadOnlyList<string> RuleExclude(string rule) =>
+        Rules.TryGetValue(rule, out var row) && row?.Exclude is { } globs ? globs : [];
+
     /// <summary>Each unusable value, prefixed with <paramref name="prefix"/>; empty when the settings are valid.</summary>
     public IReadOnlyList<string> Problems(string prefix)
     {
@@ -739,11 +776,26 @@ public sealed class ReviewFileConventionsSettings
             problems.Add($"{prefix}:Severity '{Severity}' is not nit, minor, major or blocker.");
         foreach (var (rule, severity) in RuleSeverities)
         {
-            if (!Rules.Contains(rule, StringComparer.OrdinalIgnoreCase))
-                problems.Add($"{prefix}:RuleSeverities:{rule} is not a rule; use one of {string.Join(", ", Rules)}.");
+            if (!RuleNames.Contains(rule, StringComparer.OrdinalIgnoreCase))
+                problems.Add($"{prefix}:RuleSeverities:{rule} is not a rule; use one of {string.Join(", ", RuleNames)}.");
             else if (!IsSeverity(severity))
                 problems.Add($"{prefix}:RuleSeverities:{rule} '{severity}' is not nit, minor, major or blocker.");
         }
+
+        foreach (var (rule, row) in Rules)
+        {
+            if (!RuleNames.Contains(rule, StringComparer.OrdinalIgnoreCase))
+                problems.Add($"{prefix}:Rules:{rule} is not a rule; use one of {string.Join(", ", RuleNames)}.");
+            else if (row?.Exclude?.Any(string.IsNullOrWhiteSpace) == true)
+                problems.Add($"{prefix}:Rules:{rule}:Exclude has an empty glob.");
+        }
+
+        if (Exclude?.Any(string.IsNullOrWhiteSpace) == true)
+            problems.Add($"{prefix}:Exclude has an empty glob.");
+        if (!(FileStyleThreshold > 0.5 && FileStyleThreshold <= 1))
+            problems.Add($"{prefix}:FileStyleThreshold must be above 0.5 and at most 1.");
+        if (FileStyleMinLines < 1)
+            problems.Add($"{prefix}:FileStyleMinLines must be 1 or more.");
 
         if (MaxFiles < 1)
             problems.Add($"{prefix}:MaxFiles must be 1 or more.");
@@ -759,6 +811,16 @@ public sealed class ReviewFileConventionsSettings
 
         static bool IsSeverity(string? value) => value?.Trim().ToLowerInvariant() is "nit" or "minor" or "major" or "blocker";
     }
+}
+
+/// <summary>GitHub #195: one FileConventions rule's row under <c>Rules:&lt;rule&gt;</c>.</summary>
+public sealed class ReviewFileConventionRuleSettings
+{
+    /// <summary>False turns the rule off (the other rules still run); null keeps the default (on, except <c>indent-size</c>).</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>Paths this rule does not check (EditorConfig globs, e.g. <c>**/*.sln</c>); the other rules still check them.</summary>
+    public List<string> Exclude { get; set; } = [];
 }
 
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>

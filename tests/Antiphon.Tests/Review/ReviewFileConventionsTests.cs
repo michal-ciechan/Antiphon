@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -333,6 +334,172 @@ public class ReviewFileConventionsTests
         ReviewFileConventions.RepositoryNote("crlf", "src", [ReviewLineEndings.Lf], [".cs"]).ShouldBeNull("one file is no majority");
     }
 
+    // ---- GitHub #195: an edited file's own established style wins over .editorconfig
+
+    private const string SpaceEditorConfig = "[*]\nindent_style = space\n";
+    private const string SlnPath = "app.sln";
+
+    /// <summary>A Visual Studio solution: every indented line starts with tabs (7 of 7).</summary>
+    private const string SlnBase = "Microsoft Visual Studio Solution File, Format Version 12.00\r\nGlobal\r\n"
+        + "\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\r\n\t\tDebug|Any CPU = Debug|Any CPU\r\n\t\tRelease|Any CPU = Release|Any CPU\r\n"
+        + "\tEndGlobalSection\r\n\tGlobalSection(ProjectConfigurationPlatforms) = postSolution\r\n\t\t{A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU\r\n"
+        + "\tEndGlobalSection\r\nEndGlobal\r\n";
+
+    private const string SlnAdded = "\t\t{B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU\r\n\t\t{B}.Debug|Any CPU.Build.0 = Debug|Any CPU\r\n";
+    private const string SlnOwnStyle = "file's own style, 7 of 7 indented lines at base; overrides .editorconfig [*] indent_style = space";
+    private static readonly CodeHostChangedFile SlnModified = new(SlnPath, CodeHostFileStatus.Modified, 2, 0);
+
+    /// <summary><see cref="SlnBase"/> with <paramref name="added"/> before the last <c>EndGlobalSection</c> (lines 9 on).</summary>
+    private static string SlnWith(string added) => SlnBase.Replace("\tEndGlobalSection\r\nEndGlobal", added + "\tEndGlobalSection\r\nEndGlobal", StringComparison.Ordinal);
+
+    [Test]
+    public async Task Issue_195_tab_lines_added_to_a_tab_indented_sln_are_not_a_finding_when_editorconfig_says_spaces()
+    {
+        var output = await CheckAsync(SlnModified, SlnBase, SlnWith(SlnAdded), SpaceEditorConfig);
+
+        output.Findings.ShouldBeEmpty("the added lines indent with tabs like the 7 indented lines at the base");
+        output.Summary.ShouldNotBeNull().ShouldContain(
+            $"\nFile's own style over the config (PreferExistingFileStyle): app.sln indent-style: tabs ({SlnOwnStyle})");
+
+        var before = await CheckAsync(SlnModified, SlnBase, SlnWith(SlnAdded), SpaceEditorConfig, configure: c => c.PreferExistingFileStyle = false);
+        before.Findings.ShouldHaveSingleItem().Body.ShouldBe("2 lines added or changed by this PR indent with tabs (first at line 9); "
+            + "the repository indents with spaces (.editorconfig [*] indent_style = space).", "PreferExistingFileStyle false: the behaviour before #195");
+        new ReviewFileConventionsSettings().PreferExistingFileStyle.ShouldBeTrue("on by default");
+    }
+
+    [Test]
+    public async Task Issue_195_the_file_style_is_the_standard_only_for_an_edited_file_with_a_dominant_style()
+    {
+        var mixed = await CheckAsync(SlnModified, SlnBase, SlnWith("    {C}.Release|Any CPU.ActiveCfg = Release|Any CPU\r\n"), SpaceEditorConfig);
+        var finding = mixed.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.Line).ShouldBe(("file-conventions/indent-style", 9));
+        finding.Body.ShouldBe($"1 line added or changed by this PR indent with spaces (first at line 9); the file indents with tabs ({SlnOwnStyle}).",
+            "the finding says the file's own style disagrees with .editorconfig");
+
+        var added = await CheckAsync(new(SlnPath, CodeHostFileStatus.Added, 12, 0), null, SlnWith(SlnAdded), SpaceEditorConfig);
+        added.Findings.ShouldHaveSingleItem("a new file keeps the .editorconfig standard").Body
+            .ShouldEndWith("the repository indents with spaces (.editorconfig [*] indent_style = space).");
+
+        const string split = "a\n\tb\n\tc\n  d\n  e\n";
+        (await CheckAsync(Modified, split, split + "\tf\n", SpaceEditorConfig)).Findings.ShouldHaveSingleItem().Check
+            .ShouldBe("file-conventions/indent-style", "2 of 4 indented lines is no dominant style");
+
+        const string mostlyTabs = "a\n\tb\n\tc\n\td\n  e\n";
+        (await CheckAsync(Modified, mostlyTabs, mostlyTabs + "\tf\n", SpaceEditorConfig)).Findings.ShouldHaveSingleItem("3 of 4 is under 0.8");
+        (await CheckAsync(Modified, mostlyTabs, mostlyTabs + "\tf\n", SpaceEditorConfig, configure: c => c.FileStyleThreshold = 0.75))
+            .Findings.ShouldBeEmpty("the threshold is configurable");
+        (await CheckAsync(Modified, SlnBase, SlnWith(SlnAdded), SpaceEditorConfig, configure: c => c.FileStyleMinLines = 8))
+            .Findings.ShouldHaveSingleItem("7 indented lines are under FileStyleMinLines 8");
+
+        var converted = SlnWith(SlnAdded).Replace("\t", "    ", StringComparison.Ordinal);
+        var conversion = await CheckAsync(SlnModified, SlnBase, converted, SpaceEditorConfig);
+        conversion.Findings.ShouldBeEmpty("a PR that converts the whole file to the .editorconfig style is not held to the old style");
+        conversion.Summary.ShouldNotBeNull().ShouldNotContain("File's own style");
+    }
+
+    [Test]
+    public void Issue_195_line_endings_final_newline_trailing_whitespace_and_indent_size_prefer_the_file_style()
+    {
+        var lf = new ReviewFileStandard { EndOfLine = new("lf", ".editorconfig [*] end_of_line = lf") };
+        var crlf = ReviewFileConventions.WithFileStyle(lf, "a\r\nb\r\nc\r\n", "a\r\nb\r\nc\r\nd\n", 0.8, 3);
+        crlf.EndOfLine.ShouldBe(new ReviewConventionRule<string>("crlf",
+            "file's own style, 3 of 3 lines at base end with CRLF; overrides .editorconfig [*] end_of_line = lf") { FileOwn = true });
+        ReviewFileConventions.Evaluate("a\r\nb\r\nc\r\n", "a\r\nb\r\nc\r\nd\n", crlf).ShouldHaveSingleItem().Message
+            .ShouldContain("1 of 4 lines end with LF where the file's standard is CRLF (file's own style, 3 of 3 lines at base end with CRLF;");
+        ReviewFileConventions.Evaluate("a\r\nb\r\nc\r\n", "a\r\nb\r\nc\r\nd\n", lf).ShouldBeEmpty("before #195 the LF line matched .editorconfig");
+        ReviewFileConventions.WithFileStyle(lf, "a\r\nb\r\nc\r\n", "a\nb\nc\nd\n", 0.8, 3).ShouldBe(lf, "the PR converted the file to LF");
+        ReviewFileConventions.WithFileStyle(lf, "a\r\nb\r\nc\r\n", "a\r\nb\r\nc\r\nd\n", 0.8, 3, endOfLine: false).ShouldBe(lf,
+            "LineEndingsSource gitattributes or editorconfig keeps its source");
+        ReviewFileConventions.WithFileStyle(lf, "a\r\nb\r\n", "a\r\nb\r\nd\n", 0.8, 3).ShouldBe(lf, "2 lines are under FileStyleMinLines");
+
+        var noFinal = new ReviewFileStandard { FinalNewline = new(false, ".editorconfig [*] insert_final_newline = false") };
+        ReviewFileConventions.WithFileStyle(noFinal, "a\nb\nc\n", "a\nb\nc\nd\n", 0.8, 3).FinalNewline.ShouldBe(new ReviewConventionRule<bool>(true,
+            "file's own style, the base ends with a newline; overrides .editorconfig [*] insert_final_newline = false") { FileOwn = true });
+
+        const string untrimmed = "a \nb \nc \n";
+        var trim = new ReviewFileStandard { TrimTrailingWhitespace = new(true, ".editorconfig [*] trim_trailing_whitespace = true") };
+        ReviewFileConventions.Evaluate(untrimmed, untrimmed + "d \n", trim).ShouldHaveSingleItem().Rule.ShouldBe("trailing-whitespace");
+        var kept = ReviewFileConventions.WithFileStyle(trim, untrimmed, untrimmed + "d \n", 0.8, 3);
+        kept.TrimTrailingWhitespace!.Source.ShouldBe("file's own style, 3 of 3 non-empty lines at base end with spaces or tabs; "
+            + "overrides .editorconfig [*] trim_trailing_whitespace = true");
+        ReviewFileConventions.Evaluate(untrimmed, untrimmed + "d \n", kept).ShouldBeEmpty();
+        ReviewFileConventions.FileOwnRules(kept).ShouldHaveSingleItem().Rule.ShouldBe("trailing-whitespace");
+
+        var four = ReviewFileConventionSources.Resolve("deploy/values.yaml", null,
+            [ReviewFileConventionSources.ParseEditorConfig("[*]\nindent_size = 4\n", "")], null);
+        four.IndentSize.ShouldBe(new ReviewConventionRule<int>(4, ".editorconfig [*] indent_size = 4"));
+        ReviewFileConventionSources.Resolve("a.yaml", null, [ReviewFileConventionSources.ParseEditorConfig("[*]\nindent_size = tab\n", "")], null)
+            .IndentSize.ShouldBeNull();
+        const string twoSpaces = "a:\n  b: 1\n  c:\n    d: 2\n";
+        ReviewFileConventions.Evaluate(twoSpaces, twoSpaces + "  e: 3\n", four).ShouldHaveSingleItem().Message.ShouldBe(
+            "1 line added or changed by this PR indent by a number of spaces that is not a multiple of 4 (first at line 5: 2); "
+            + "the repository indents by 4 (.editorconfig [*] indent_size = 4).");
+        var two = ReviewFileConventions.WithFileStyle(four, twoSpaces, twoSpaces + "  e: 3\n", 0.8, 3);
+        two.IndentSize!.Value.ShouldBe(2);
+        ReviewFileConventions.Evaluate(twoSpaces, twoSpaces + "  e: 3\n", two).ShouldBeEmpty();
+        ReviewFileConventions.Evaluate(twoSpaces, twoSpaces + "   e: 3\n", two).ShouldHaveSingleItem().Message
+            .ShouldEndWith("the file indents by 2 (file's own style, 3 of 3 space-indented lines at base indent by multiples of 2; "
+                + "overrides .editorconfig [*] indent_size = 4).");
+    }
+
+    [Test]
+    public async Task Issue_195_rules_have_their_own_switch_and_excludes_and_exclude_skips_whole_files()
+    {
+        const string editorConfig = "[*]\nindent_style = space\ntrim_trailing_whitespace = true\n";
+        var head = SlnWith("    {C}.Release|Any CPU.ActiveCfg = Release|Any CPU \r\n");
+        (await CheckAsync(SlnModified, SlnBase, head, editorConfig)).Findings.Select(f => f.Check)
+            .ShouldBe(["file-conventions/trailing-whitespace", "file-conventions/indent-style"]);
+
+        var off = await CheckAsync(SlnModified, SlnBase, head, editorConfig,
+            configure: c => c.Rules["indent-style"] = new() { Enabled = false });
+        off.Findings.Select(f => f.Check).ShouldBe(["file-conventions/trailing-whitespace"], "only indent-style is off");
+        off.Summary.ShouldNotBeNull().ShouldContain("\nRules off: indent-style (Review:Policy:FileConventions:Rules)");
+
+        (await CheckAsync(SlnModified, SlnBase, head, editorConfig, configure: c => c.Rules["Indent-Style"] = new() { Exclude = ["**/*.sln"] }))
+            .Findings.Select(f => f.Check).ShouldBe(["file-conventions/trailing-whitespace"], "a rule's Exclude glob turns it off for those paths");
+
+        var reads = new List<string>();
+        var excluded = await CheckAsync(SlnModified, SlnBase, head, editorConfig, reads: reads, configure: c => c.Exclude = ["**/*.sln"]);
+        excluded.Findings.ShouldBeEmpty();
+        excluded.Summary.ShouldNotBeNull().ShouldStartWith("No file-convention findings in 0 files; 1 excluded by Exclude (**/*.sln)");
+        reads.ShouldNotContain(SlnPath, "an excluded file is not read");
+
+        const string twoSpaces = "a:\n  b: 1\n  c:\n    d: 2\n";
+        const string four = "[*]\nindent_size = 4\n";
+        (await CheckAsync(Modified, twoSpaces, twoSpaces + "   e: 3\n", four)).Findings.ShouldBeEmpty("indent-size is off by default");
+        (await CheckAsync(Modified, twoSpaces, twoSpaces + "   e: 3\n", four, configure: c => c.Rules["indent-size"] = new() { Enabled = true }))
+            .Findings.ShouldHaveSingleItem().Body.ShouldContain("the file indents by 2 (file's own style");
+
+        var bound = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Review:Policy:FileConventions:Rules:indent-style:Enabled"] = "false",
+            ["Review:Policy:FileConventions:Rules:trailing-whitespace:Exclude:0"] = "docs/**",
+            ["Review:Policy:FileConventions:Exclude:0"] = "**/*.sln",
+            ["Review:Policy:FileConventions:FileStyleThreshold"] = "0.9",
+        }).Build().GetSection(ReviewPolicySettings.SectionName).Get<ReviewPolicySettings>()!.FileConventions!;
+        (bound.RuleOn("indent-style"), bound.RuleOn("final-newline"), bound.RuleOn("indent-size")).ShouldBe((false, true, false));
+        bound.RuleExclude("trailing-whitespace").ShouldBe(["docs/**"]);
+        (bound.Exclude.ShouldHaveSingleItem(), bound.FileStyleThreshold, bound.PreferExistingFileStyle).ShouldBe(("**/*.sln", 0.9, true));
+
+        var policy = new ReviewPolicySettings
+        {
+            FileConventions = new()
+            {
+                Rules = { ["tabs"] = new() { Enabled = false }, ["indent-style"] = new() { Exclude = [""] } },
+                Exclude = [" "],
+                FileStyleThreshold = 0.5,
+                FileStyleMinLines = 0,
+            },
+        };
+        ReviewPolicySettingsValidator.Problems(policy).ShouldBe([
+            "Review:Policy:FileConventions:Rules:tabs is not a rule; use one of line-endings, final-newline, trailing-whitespace, indent-style, indent-size.",
+            "Review:Policy:FileConventions:Rules:indent-style:Exclude has an empty glob.",
+            "Review:Policy:FileConventions:Exclude has an empty glob.",
+            "Review:Policy:FileConventions:FileStyleThreshold must be above 0.5 and at most 1.",
+            "Review:Policy:FileConventions:FileStyleMinLines must be 1 or more.",
+        ]);
+    }
+
     private static async Task<ReviewerOutput> CheckAsync(CodeHostChangedFile file, string? before, string? after,
         string editorConfig, string? gitAttributes = null, List<string>? reads = null, int? maxFileChars = null,
         IReadOnlyDictionary<string, string>? baseFiles = null, IReadOnlyDictionary<string, string>? addedFiles = null,
@@ -622,7 +789,7 @@ public class ReviewFileConventionsTests
         };
         ReviewPolicySettingsValidator.Problems(policy).ShouldBe([
             "Review:Policy:FileConventions:Severity 'loud' is not nit, minor, major or blocker.",
-            "Review:Policy:FileConventions:RuleSeverities:tabs is not a rule; use one of line-endings, final-newline, trailing-whitespace, indent-style.",
+            "Review:Policy:FileConventions:RuleSeverities:tabs is not a rule; use one of line-endings, final-newline, trailing-whitespace, indent-style, indent-size.",
             "Review:Policy:FileConventions:RuleSeverities:final-newline 'huge' is not nit, minor, major or blocker.",
             "Review:Policy:FileConventions:MaxFiles must be 1 or more.",
             "Review:Policy:Repos:acme/quiet:FileConventions:InferenceSamples must be 0 or more.",
