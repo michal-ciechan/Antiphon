@@ -2,9 +2,7 @@ using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -191,35 +189,22 @@ public sealed partial class AttentionService
         // Bound by unfinished sessions that still have a Failed task. A global Take could hide
         // the current owner. Later tasks on those sessions and their agents are loaded so a
         // historical Failed row is not the owner.
-        var sessionIds = await (
-            from task in _db.AgentTasks.AsNoTracking()
-            join session in _db.AgentSessions.AsNoTracking() on task.AgentSessionId equals session.Id
-            where task.Status == AgentTaskStatus.Failed
-                && task.AgentSessionId != null
-                && held.Contains(session.Status)
-                && session.StartedAt != default
-            select session.Id).Distinct().ToListAsync(ct);
+        var sessionIds = await _store.ListFailedTaskHeldSessionIdsAsync(held, ct);
         if (sessionIds.Count == 0)
             return [];
 
-        var sessions = await _db.AgentSessions.AsNoTracking()
-            .Where(session => sessionIds.Contains(session.Id))
-            .ToDictionaryAsync(session => session.Id, ct);
+        var sessions = await _store.LoadSessionsAsync(sessionIds, ct);
         var candidates = sessions.ToDictionary(
             pair => pair.Key,
             pair => (pair.Value.Status, pair.Value.StartedAt));
-        var owners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), candidates, ct);
+        var owners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.FailedOwnership, candidates, ct);
         if (owners.Count == 0)
             return [];
 
         var ownerIds = owners.Values.Select(owner => owner.Id).ToList();
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(task => ownerIds.Contains(task.Id))
-            .ToDictionaryAsync(task => task.Id, ct);
-        var working = await SessionMessageQueueService.IsWorkingBatchAsync(
-            _db, owners.Keys.ToList(), ct);
-        var notices = await _db.TaskSupervisionNotices.AsNoTracking().Where(n => ownerIds.Contains(n.TaskId)
-            && n.Purpose == TaskSupervisionNoticePurpose.FailureDelegate).ToListAsync(ct);
+        var tasks = await _store.LoadTasksAsync(ownerIds, ct);
+        var working = await _store.IsWorkingBatchAsync(owners.Keys.ToList(), WorkingReadCaller(), ct);
+        var notices = await _store.ListFailureDelegateNoticesAsync(ownerIds, ct);
         var snapshot = _seats?.Current;
         var items = new List<AttentionItemDto>(owners.Count);
         foreach (var (sessionId, owner) in owners)
@@ -261,32 +246,19 @@ public sealed partial class AttentionService
     private async Task<List<AttentionItemDto>> BuildPooledWorkingPastTtlItemsAsync(
         DateTime now, CancellationToken ct)
     {
-        var incidents = await _db.AgentIncidents.AsNoTracking()
-            .Where(incident => incident.Kind == AgentIncidentKind.PooledSessionWorkingPastTtl
-                && incident.SessionId != null)
-            .ToListAsync(ct);
+        var incidents = await _store.ListPooledWorkingPastTtlIncidentsAsync(ct);
         if (incidents.Count == 0)
             return [];
 
         var sessionIds = incidents.Select(incident => incident.SessionId!.Value).Distinct().ToList();
-        var sessions = await _db.AgentSessions.AsNoTracking()
-            .Where(session => sessionIds.Contains(session.Id))
-            .ToDictionaryAsync(session => session.Id, ct);
-        var working = await SessionMessageQueueService.IsWorkingBatchAsync(_db, sessionIds, ct);
-        var open = (await _db.AgentTasks.AsNoTracking()
-            .Where(task => task.AgentSessionId != null
-                && sessionIds.Contains(task.AgentSessionId.Value)
-                && (task.Status == AgentTaskStatus.Queued
-                    || task.Status == AgentTaskStatus.Dispatched
-                    || task.Status == AgentTaskStatus.Working
-                    || task.Status == AgentTaskStatus.Blocked))
-            .Select(task => task.AgentSessionId!.Value)
-            .ToListAsync(ct)).ToHashSet();
+        var sessions = await _store.LoadSessionsAsync(sessionIds, ct);
+        var working = await _store.IsWorkingBatchAsync(sessionIds, WorkingReadCaller(), ct);
+        var open = (await _store.ListSessionsWithOpenTasksAsync(sessionIds, ct)).ToHashSet();
         var failedCandidates = sessions
             .Where(pair => pair.Value.Status is SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping)
             .ToDictionary(pair => pair.Key, pair => (pair.Value.Status, pair.Value.StartedAt));
-        var failed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), failedCandidates, ct))
+        var failed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.FailedOwnership, failedCandidates, ct))
             .Keys.ToHashSet();
         var ttl = TimeSpan.FromMinutes(Math.Max(1, _delegation.PoolIdleRetireMinutes));
         var items = new List<AttentionItemDto>();

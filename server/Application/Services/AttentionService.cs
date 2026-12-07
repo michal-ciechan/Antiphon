@@ -143,6 +143,9 @@ public sealed partial class AttentionService
         status is SessionStatus.Stopped or SessionStatus.Failed;
 
     private readonly AppDbContext _db;
+    // CARD-1729 Phase 9: the partials' reads. DI supplies the scoped store (same context); a harness that predates it
+    // gets one over the context it passed.
+    private readonly IAttentionStore _store;
     private readonly ISessionRunnerClient _runnerClient;
     private readonly SupervisionSettings _supervision;
     private readonly DelegationSettings _delegation;
@@ -192,7 +195,8 @@ public sealed partial class AttentionService
         IConfiguration? configuration = null,
         LandVerificationWaits? landWaits = null,
         IHerdrLane? herdrLane = null,
-        HostIoWaitAttentionState? hostIoWaitAttention = null)
+        HostIoWaitAttentionState? hostIoWaitAttention = null,
+        IAttentionStore? store = null)
     {
         _landWaits = landWaits;
         _herdr = herdrLane ?? HerdrLane.PolicyOnly;
@@ -202,6 +206,7 @@ public sealed partial class AttentionService
         _configuration = configuration;
         _providerWait = providerWait;
         _db = db;
+        _store = store ?? new AttentionStore(db);
         _runnerClient = runnerClient;
         _supervision = supervision.Value;
         _delegation = delegation.Value;

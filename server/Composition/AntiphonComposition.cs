@@ -853,6 +853,7 @@ internal static class AntiphonComposition
         // The "what is stuck" projection (CARD-0035). Read-only — every verb it names is an endpoint
         // that already exists, and it is scoped because it is one query burst per request.
         builder.Services.AddScoped<IFailedTaskSessionOwnershipStore, FailedTaskSessionOwnershipStore>();
+        builder.Services.AddScoped<IAttentionStore, AttentionStore>();
         builder.Services.AddScoped<AttentionService>();
         builder.Services.AddSingleton<AttentionSummaryCache>();
         // The home-rail projection over cards and unbound delegations (CARD-0002). Read-only —
