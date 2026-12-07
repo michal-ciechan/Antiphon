@@ -711,4 +711,21 @@ public sealed class ReviewSourcePinEvent
 
     /// <summary>GitHub #119: where <see cref="Draft"/> came from: <c>proposed</c>, <c>edited</c> or <c>manual</c> (no agent draft); null without a draft.</summary>
     public string? DraftOrigin { get; set; }
+
+    /// <summary>
+    /// GitHub #68 (layer overrides): for a watched layer upstream's re-merge, how the layer was merged (<c>agent</c> or <c>lock-refresh</c>), the
+    /// model and its confidence, the hash of the layer's files before and after, and the pull request it was delivered as. Null on other rows.
+    /// The approver is <see cref="Actor"/>.
+    /// </summary>
+    public string? MergeMethod { get; set; }
+
+    public string? MergeModel { get; set; }
+
+    public double? MergeConfidence { get; set; }
+
+    public string? OldHash { get; set; }
+
+    public string? NewHash { get; set; }
+
+    public string? PullRequestUrl { get; set; }
 }

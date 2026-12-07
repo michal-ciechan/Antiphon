@@ -1529,7 +1529,7 @@ repo wins:
     those commits. Per-item hashes and drift states are #177; guards beyond the instance policy guards are #179.
   - Re-merge: a moved parent is watched like a #68 source; the agent re-merge (top-tier chain by default) is approved
     without a person when it has no conflict and enough confidence, else it waits at the source's gate. The PR to the
-    bundle repo is not opened yet.
+    bundle repo is opened since the #68 follow-up below (`Review:Layers:MergeDelivery: pull-request`).
 - **As built (GitHub #176): anchored prompt patches.** The declarative `patch` mode above is built as patch files in any
   layer's `prompts/` (`*.patch.md`): front matter `patches: <prompt>` (`reviewer-brief`, `reviewer`, `check:<id>`,
   `template:<name>`), then `@append`, `@prepend`, `@replace` or `@remove <anchor>` operations; `extends: <prompt>` adds a
@@ -1561,6 +1561,21 @@ repo wins:
   and flags the run. Deviations: the last merged result is rebuilt per touched part from `texts`, not stored whole (the
   rest follows the new upstream); the built-in brief is rendered per request, so its patches have no last merged text and
   apply to the new upstream; a repo layer's lock is not written by Antiphon yet (repos are not watched).
+- **As built (GitHub #68 follow-up): drift-triggered re-merge of overrides.** The watcher's agent re-merge of a moved
+  layer upstream is per item: every override is classed against the lock (one the lock does not record, against the
+  parent at the layer's commit), whole copies of a parent file and keyed files (`policy.yaml`, `models.yaml`: a key the
+  layer sets changed upstream) included. Only `drifted-touched` and `conflict` items go to the agent, with three versions
+  per touched part (locked upstream text, new upstream text, override), the anchor map, the guards and the upstream commit
+  messages, through `Review:Layers:MergeChain` or the bundle's own `MergeChain`; with none, only the lock moves
+  (`lock-refresh`, no model call). The agent answers with patches where possible (a new resolved copy of a parent file is a
+  conflict), a rationale per item and a confidence. Gate: approved without a person when every item is current or
+  drifted-clean, or with no conflict, confidence at least `MergeMinConfidence`, at most `MergeMaxDiffLines` changed lines
+  and no guarded part touched (locked anchors, checks and nodes; model tier and policy guards). Delivery
+  (`MergeDelivery: pull-request`): one labelled pull request per bundle per upstream move on the bundle's repo, merged when
+  approved, else reviewed by Antiphon with the merge check set and merged when a person accepts the upstream commit.
+  Audit: the lock's `merges` and the decision row (`ReviewSourcePinEvents`: method, model, confidence, old and new hash of
+  the layer's files, pull request; the approver is the actor). Deviations: the evidence evals are not started by Antiphon
+  (the pull request names the eval variant to run); a pull request merged by hand on the code host records no decision row.
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.

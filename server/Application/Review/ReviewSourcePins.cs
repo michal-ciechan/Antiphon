@@ -14,7 +14,21 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewSourceDecisionRequest(string ToSha, string? Note = null, string? Draft = null);
 
 public sealed record ReviewSourcePinEventDto(string SourceName, string Action, string FromSha, string ToSha, string ConfigSha, string Actor, string? Note,
-    IReadOnlyList<string> ChangedPaths, DateTime At, IReadOnlyList<string>? FlaggedOutputs = null, string? Draft = null, string? DraftOrigin = null);
+    IReadOnlyList<string> ChangedPaths, DateTime At, IReadOnlyList<string>? FlaggedOutputs = null, string? Draft = null, string? DraftOrigin = null)
+{
+    /// <summary>GitHub #68: a layer re-merge's method, model, confidence, the layer's hash before and after, and its pull request; null otherwise.</summary>
+    public string? MergeMethod { get; init; }
+
+    public string? MergeModel { get; init; }
+
+    public double? MergeConfidence { get; init; }
+
+    public string? OldHash { get; init; }
+
+    public string? NewHash { get; init; }
+
+    public string? PullRequestUrl { get; init; }
+}
 
 /// <summary>
 /// GitHub #68: a watched source's effective pin and the decisions on its upstream commits. Accepting a moved source's
@@ -68,6 +82,23 @@ public static class ReviewSourcePins
 
         return proposed is null ? (null, null) : (proposed.Text, DraftProposed);
     }
+
+    /// <summary>
+    /// GitHub #68 (audit): the decision with the layer re-merge it took or turned down (method, model, confidence, the layer's hash before and
+    /// after, the pull request), when <paramref name="draft"/> is one; unchanged otherwise.
+    /// </summary>
+    public static ReviewSourcePinEvent WithMerge(this ReviewSourcePinEvent row, ReviewSourceDraftDto? draft)
+    {
+        if (draft?.Method != Layers.ReviewLayerReMerge.Method)
+            return row;
+        row.MergeMethod = draft.MergeMethod ?? Layers.ReviewLayerReMerge.AgentMethod;
+        row.MergeModel = draft.Model is { Length: > 200 } model ? model[..200] : draft.Model;
+        row.MergeConfidence = draft.Confidence;
+        row.OldHash = draft.OldHash;
+        row.NewHash = draft.NewHash;
+        row.PullRequestUrl = draft.PullRequestUrl is { Length: > 500 } url ? url[..500] : draft.PullRequestUrl;
+        return row;
+    }
 }
 
 /// <summary>
@@ -82,7 +113,8 @@ public sealed class ReviewSourcePinService(
     ReviewViewer viewer,
     ReviewReadScope reads,
     TimeProvider time,
-    CompletionChain completions)
+    CompletionChain completions,
+    CodeHostRouter? router = null)
 {
     public Task<ReviewSourcePinEventDto> AcceptAsync(string name, ReviewSourceDecisionRequest request, CancellationToken ct) =>
         DecideAsync(name, request, ReviewSourcePins.Accepted, ct);
@@ -142,10 +174,14 @@ public sealed class ReviewSourcePinService(
         Require();
         // A decision always names the upstream commit it is on; a missing toSha matches none.
         var (source, status) = await MovedAsync(name, request.ToSha ?? "", ct);
+        var proposed = watcher.DraftFor(name, status.UpstreamSha);
         var (draft, origin) = action == ReviewSourcePins.Accepted
-            ? ReviewSourcePins.AcceptedDraft(request.Draft, watcher.DraftFor(name, status.UpstreamSha))
+            ? ReviewSourcePins.AcceptedDraft(request.Draft, proposed)
             : (null, null);
         var flagged = ReviewSourceOutputsDto.Of(source).Lines();
+        // GitHub #68: a person accepting a layer re-merge delivered as a pull request approves the pull request: Antiphon merges it.
+        var merged = action == ReviewSourcePins.Accepted ? await MergePullRequestAsync(name, proposed, ct) : null;
+        var note = string.Join(" ", new[] { request.Note, merged }.Where(n => !string.IsNullOrWhiteSpace(n)));
 
         var row = new ReviewSourcePinEvent
         {
@@ -156,16 +192,43 @@ public sealed class ReviewSourcePinService(
             ToSha = status.UpstreamSha!,
             Action = action,
             Actor = viewer.Login,
-            Note = request.Note is { Length: > 2000 } note ? note[..2000] : request.Note,
+            Note = note.Length == 0 ? null : note.Length > 2000 ? note[..2000] : note,
             ChangedPaths = status.ChangedPaths.ToList(),
             At = time.GetUtcNow().UtcDateTime,
             FlaggedOutputs = flagged.Count == 0 ? null : flagged.ToList(),
             Draft = draft is { Length: > ReviewSourceDrafts.MaxDraftChars } ? draft[..ReviewSourceDrafts.MaxDraftChars] : draft,
             DraftOrigin = origin,
-        };
+        }.WithMerge(proposed);
         await pins.AddAsync(row, ct);
         await watcher.CheckAsync(ct);
         return ToDto(row);
+    }
+
+    /// <summary>
+    /// GitHub #68: merges the re-merge pull request of a watched layer upstream's proposal (best effort); returns what happened, or null when the
+    /// proposal has no pull request.
+    /// </summary>
+    private async Task<string?> MergePullRequestAsync(string name, ReviewSourceDraftDto? proposed, CancellationToken ct)
+    {
+        if (proposed?.PullRequestNumber is not { } number || router is null
+            || watcher.LayerSources.FirstOrDefault(l => l.Source.Name == name) is not { } layer)
+            return null;
+        try
+        {
+            var binding = router.Resolve(layer.LayerSource.Host, layer.LayerSource.Repo.Trim(), number, null, null);
+            var target = binding.Target with { PrNumber = number };
+            if (!binding.Host.Capabilities.CanMerge)
+                return $"(The code host cannot merge pull request #{number}; merge it by hand.)";
+            var pr = await binding.Host.GetPullRequestAsync(target, ct);
+            if (pr.State != CodeHostPullRequestState.Open)
+                return $"(Pull request #{number} is {pr.State.ToString().ToLowerInvariant()}.)";
+            var merge = await binding.Host.MergeAsync(target, pr.HeadSha, "squash", ct);
+            return merge.Merged ? $"(Merged pull request #{number}.)" : $"(Pull request #{number} was not merged: {merge.Message})";
+        }
+        catch (CodeHostException ex)
+        {
+            return $"(Pull request #{number} was not merged: {ex.Message})";
+        }
     }
 
     /// <summary>The source and its status, which must be moved (or rejected) and, with <paramref name="toSha"/>, at that upstream commit.</summary>
@@ -199,5 +262,9 @@ public sealed class ReviewSourcePinService(
     }
 
     private static ReviewSourcePinEventDto ToDto(ReviewSourcePinEvent e) =>
-        new(e.SourceName, e.Action, e.FromSha, e.ToSha, e.ConfigSha, e.Actor, e.Note, e.ChangedPaths, e.At, e.FlaggedOutputs, e.Draft, e.DraftOrigin);
+        new(e.SourceName, e.Action, e.FromSha, e.ToSha, e.ConfigSha, e.Actor, e.Note, e.ChangedPaths, e.At, e.FlaggedOutputs, e.Draft, e.DraftOrigin)
+        {
+            MergeMethod = e.MergeMethod, MergeModel = e.MergeModel, MergeConfidence = e.MergeConfidence, OldHash = e.OldHash, NewHash = e.NewHash,
+            PullRequestUrl = e.PullRequestUrl,
+        };
 }

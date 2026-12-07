@@ -159,9 +159,12 @@ public interface ICodeHost
         throw new CodeHostException(CodeHostFailureKind.Unsupported, "This code host cannot open pull requests.");
 }
 
-/// <summary>GitHub #181: a pull request to open: its branch and base, title and body, the files it writes (repo path to full text) and the commit message.</summary>
+/// <summary>
+/// GitHub #181: a pull request to open: its branch and base, title and body, the files it writes (repo path to full text) and the commit message.
+/// GitHub #68: <see cref="Labels"/> are added to the pull request once it is open (best effort: a label the host refuses leaves it unlabelled).
+/// </summary>
 public sealed record CodeHostPullRequestDraft(string Branch, string? BaseRef, string Title, string Body, IReadOnlyDictionary<string, string> Files,
-    string CommitMessage);
+    string CommitMessage, IReadOnlyList<string>? Labels = null);
 
 /// <summary>GitHub #181: an opened pull request: its number and link, its branch and base, and the head commit when known.</summary>
 public sealed record CodeHostOpenedPullRequest(int Number, string? Url, string Branch, string BaseRef, string? HeadSha);

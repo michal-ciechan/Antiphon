@@ -58,11 +58,58 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public bool RepoBundle { get; set; }
 
-    /// <summary>The completion chain of the agent re-merge when an upstream bundle moves; null: <see cref="DefaultMergeChain"/>.</summary>
+    /// <summary>
+    /// The completion chain of the agent re-merge when an upstream bundle moves; null: <see cref="DefaultMergeChain"/>. GitHub #68: a
+    /// bundle's own <see cref="ReviewBundleSourceSettings.MergeChain"/> (<c>Review:Layers:Teams:&lt;team&gt;:MergeChain</c>) wins for that layer.
+    /// </summary>
     public string? MergeChain { get; set; }
 
     /// <summary>A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person.</summary>
     public double MergeMinConfidence { get; set; } = 0.8;
+
+    /// <summary>
+    /// GitHub #68 (layer overrides): the most changed lines (added plus removed, over the layer's files, without <c>sources.lock</c>) a re-merge
+    /// may have and still be approved without a person; 0: no limit. A re-merge that only moves the lock (every override current or
+    /// drifted-clean) changes no file.
+    /// </summary>
+    public int MergeMaxDiffLines { get; set; } = 40;
+
+    /// <summary>How a re-merge proposal is delivered: kept as the watched source's draft for its gate (today's behaviour).</summary>
+    public const string DeliverDraft = "draft";
+
+    /// <summary>How a re-merge proposal is delivered: one labelled pull request per bundle per upstream move, to the bundle's repo.</summary>
+    public const string DeliverPullRequest = "pull-request";
+
+    /// <summary>
+    /// GitHub #68: <see cref="DeliverDraft"/> (the default: the proposal waits at the source's gate) or <see cref="DeliverPullRequest"/>
+    /// (one pull request per bundle per upstream move to the bundle's repo, labelled <see cref="MergeLabels"/>; an approved re-merge merges it).
+    /// </summary>
+    public string MergeDelivery { get; set; } = DeliverDraft;
+
+    /// <summary>GitHub #68: the labels of a re-merge pull request; null or empty: <c>antiphon:layer-merge</c>.</summary>
+    public List<string>? MergeLabels { get; set; }
+
+    public const string DefaultMergeLabel = "antiphon:layer-merge";
+
+    public IReadOnlyList<string> EffectiveMergeLabels =>
+        MergeLabels?.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } labels
+            ? labels : [DefaultMergeLabel];
+
+    /// <summary>
+    /// GitHub #68: the check set Antiphon reviews a re-merge pull request with (prompt and policy changes): an instance checks folder in place of
+    /// <c>Review:InstanceChecksPath</c> and/or only these check ids, as an eval variant's check set. Neither set: the pull request is not reviewed.
+    /// </summary>
+    public string? MergeReviewChecksFolder { get; set; }
+
+    public List<string> MergeReviewCheckIds { get; set; } = [];
+
+    public bool ReviewsMergePullRequests => !string.IsNullOrWhiteSpace(MergeReviewChecksFolder) || MergeReviewCheckIds.Any(id => !string.IsNullOrWhiteSpace(id));
+
+    public bool DeliversPullRequests => string.Equals(MergeDelivery?.Trim(), DeliverPullRequest, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #68: the merge chain of one bundle: its own, else <see cref="MergeChain"/>, else <see cref="DefaultMergeChain"/>.</summary>
+    public string MergeChainFor(ReviewBundleSourceSettings? bundle) =>
+        string.IsNullOrWhiteSpace(bundle?.MergeChain) ? EffectiveMergeChain : bundle.MergeChain.Trim();
 
     /// <summary>
     /// GitHub #181: the completion chain of the agent that turns a prompt change request (in plain words) into an anchored patch in the
@@ -103,6 +150,10 @@ public sealed class ReviewLayerSettings
             Check($"{SectionName}:Facets", facets, "{facet}");
         if (MergeMinConfidence is < 0 or > 1)
             problems.Add($"{SectionName}:MergeMinConfidence is {MergeMinConfidence}; use a value from 0 to 1.");
+        if (MergeMaxDiffLines < 0)
+            problems.Add($"{SectionName}:MergeMaxDiffLines is {MergeMaxDiffLines}; use 0 (no limit) or more.");
+        if (!string.Equals(MergeDelivery?.Trim(), DeliverDraft, StringComparison.OrdinalIgnoreCase) && !DeliversPullRequests)
+            problems.Add($"{SectionName}:MergeDelivery is '{MergeDelivery}'; use {DeliverDraft} or {DeliverPullRequest}.");
         for (var i = 0; i < FacetOrder.Count; i++)
         {
             if (!IsFacetName(FacetOrder[i]))
@@ -276,5 +327,8 @@ public sealed class ReviewBundleSourceSettings
     /// <summary>A branch or tag, used without <see cref="Sha"/>: resolved to a commit at intake and stamped on the run.</summary>
     public string? Ref { get; set; }
 
-    public ReviewBundleSourceSettings Clone() => new() { Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref };
+    /// <summary>GitHub #68: the completion chain of this layer's agent re-merge, over <c>Review:Layers:MergeChain</c>; null: that one.</summary>
+    public string? MergeChain { get; set; }
+
+    public ReviewBundleSourceSettings Clone() => new() { Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref, MergeChain = MergeChain };
 }

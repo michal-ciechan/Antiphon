@@ -104,8 +104,16 @@ public static class ReviewLayerWatch
 /// layer's changed files plus a <c>sources.lock</c> Antiphon writes with the new parent pin and the merge) is a draft on the
 /// watched source, as the conversion drafts of #119 are. With no conflict and at least <c>Review:Layers:MergeMinConfidence</c> it is
 /// approved without a person (recorded as an accepted pin event by <see cref="Actor"/>); otherwise the gate stays open for a person
-/// (<c>POST /api/review-sources/{name}/accept</c> or <c>reject</c>). Opening a PR against the bundle repo is left to a later change.
+/// (<c>POST /api/review-sources/{name}/accept</c> or <c>reject</c>).
 /// </summary>
+/// <remarks>
+/// GitHub #68 (overrides in layer bundles): the merge is drift-triggered per item (<see cref="ReviewLayerMergeInputs"/>): only overrides that
+/// are <c>drifted-touched</c> or in <c>conflict</c> against the bundle lock go to the agent, each with its three versions per touched part,
+/// the anchor map, the guards and the upstream commit messages; with none, only the lock moves (<see cref="LockRefresh"/>) and no model is
+/// called. The agent answers with patches where it can, a rationale per item and a confidence. The gate approves without a person when every
+/// item is current or drifted-clean, or when there is no conflict, the confidence is at least the bar, the diff is at most
+/// <c>Review:Layers:MergeMaxDiffLines</c> and no guard or locked anchor is touched. Delivery as a pull request is the watcher's.
+/// </remarks>
 public static class ReviewLayerReMerge
 {
     public const string Method = "agent-remerge";
@@ -115,6 +123,12 @@ public static class ReviewLayerReMerge
 
     /// <summary>The <c>ReviewSourcePinEvents.DraftOrigin</c> of a re-merge approved without a person.</summary>
     public const string DraftOrigin = "agent-remerge";
+
+    /// <summary>GitHub #68: the merge method of an agent merge (in <c>sources.lock</c> <c>merges</c> and the audit row).</summary>
+    public const string AgentMethod = "agent";
+
+    /// <summary>GitHub #68: the merge method when every override is current or drifted-clean: the lock moves, no model is called.</summary>
+    public const string LockRefresh = "lock-refresh";
 
     /// <param name="system">GitHub #177: Antiphon's own defaults below the parent (the effective default workflow, the instance's checks), so
     /// the proposal's lock records the workflow overlay's nodes and the checks patch's fields too; null records the prompts only.</param>
@@ -130,12 +144,40 @@ public static class ReviewLayerReMerge
         var (theirs, _) = await ReviewBundleReader.ReadAsync(parent.Host, parent.Target, to, parentRoot, $"{layer.Parent}@{ReviewBundle.Short(to)}", problems, ct);
         var own = router.Resolve(layer.LayerSource.Host, layer.LayerSource.Repo, null, null, null);
         var (ours, _) = await ReviewBundleReader.ReadAsync(own.Host, own.Target, layer.LayerSha, layer.LayerRoot, $"{layer.LayerKind} {layer.LayerName}", problems, ct);
+        var label = $"{layer.LayerKind} {layer.LayerName}";
+        var defaults = system ?? ReviewLayerSystem.None;
 
-        var request = new ReviewLayerMergeRequest($"{layer.LayerKind} {layer.LayerName}", layer.Parent, from, to, baseFiles, theirs, ours,
-            settings.EffectiveMergeChain);
-        var proposal = await agent.MergeAsync(request, ct);
+        // GitHub #68 (trigger): every override classed against the bundle lock; only drifted-touched and conflict items need a merge.
+        var allItems = ReviewLayerMergeInputs.Items(label, ours, baseFiles, theirs, layer.Parent, defaults);
+        var flagged = allItems.Where(i => ReviewDriftStates.Flags(i.State)).ToList();
+        // The guards the layer is under: the instance's and the parent bundle's at the new upstream commit.
+        var parentBundle = layer.Parent == ReviewLayerLock.SystemParent ? null
+            : ReviewLayerMergeInputs.Bundle(layer.Parent, layer.Parent, layer.Source.Host, layer.Source.Repo, parentRoot, to, theirs);
+        var layerBundle = ReviewLayerMergeInputs.Bundle(layer.LayerKind, layer.LayerName, layer.LayerSource.Host, layer.LayerSource.Repo, layer.LayerRoot,
+            layer.LayerSha, ours);
+        var (guards, layerIndex) = ReviewLayerMergeInputs.GuardsOf(settings, parentBundle, layerBundle);
+
+        var request = new ReviewLayerMergeRequest(label, layer.Parent, from, to, baseFiles, theirs, ours, settings.MergeChainFor(layer.LayerSource))
+        {
+            Items = flagged, Guards = ReviewLayerMergeInputs.Describe(guards, layerIndex), Commits = await CommitsAsync(parent, from, to, ct),
+        };
+        ReviewLayerMergeProposal proposal;
+        string method;
+        if (flagged.Count == 0)
+        {
+            method = LockRefresh;
+            proposal = new ReviewLayerMergeProposal(new Dictionary<string, string>(), 1, [],
+                allItems.Count == 0
+                    ? "The layer overrides nothing the upstream holds; only the lock moves to the new upstream commit."
+                    : $"Every override is current or drifted-clean ({allItems.Count} item(s)); no merge is needed and only the lock moves to the new upstream commit.");
+        }
+        else
+        {
+            method = AgentMethod;
+            proposal = await agent.MergeAsync(request, ct);
+        }
+
         var conflicts = proposal.Conflicts.Concat(problems).ToList();
-        var auto = conflicts.Count == 0 && proposal.Confidence >= settings.MergeMinConfidence;
         var pins = ReviewLayerWatch.ParentPins(ours.GetValueOrDefault(ReviewBundleLayout.LayerFile), ours.GetValueOrDefault(ReviewBundleLayout.LockFile),
             request.Layer, []);
         var parents = new Dictionary<string, ReviewBundlePin>(pins, StringComparer.Ordinal)
@@ -143,7 +185,12 @@ public static class ReviewLayerReMerge
             [layer.Parent] = new(layer.Source.Repo, layer.Source.Path, layer.Source.Ref, from),
         };
         var changed = proposal.Files.Where(f => ReviewBundleLayout.InLayout(f.Key) && f.Key != ReviewBundleLayout.LockFile)
+            .Where(f => !ours.TryGetValue(f.Key, out var old) || old != f.Value)
             .ToDictionary(f => f.Key, f => f.Value);
+        // GitHub #68 (output): the new override is a patch where possible, never a resolved copy of the parent's file.
+        foreach (var path in changed.Keys.Where(p => !ours.ContainsKey(p) && theirs.ContainsKey(p) && ReviewLayerMergeInputs.IsCopy(p)).Order(StringComparer.Ordinal))
+            conflicts.Add($"{path} is a resolved copy of the parent's file, not a patch: write the change as an anchored patch (prompts/*.patch.md), "
+                + "a checks.patch.yaml field or a workflow.yaml overlay operation.");
         // GitHub #176 point 5: the lock records, per anchor the layer's patches name, the hash of that section in the new parent, so
         // a later upstream change to another section is not drift for the patch.
         var merged = new Dictionary<string, string>(ours, StringComparer.Ordinal);
@@ -152,37 +199,109 @@ public static class ReviewLayerReMerge
         var anchors = ReviewPromptLockHashes.Of(merged, theirs);
         // GitHub #177 point 1: and per item, every override of the merged layer against the new parent: each prompt patch's anchors,
         // the workflow overlay's nodes and the checks patch's fields, with the touched parts' texts as merged (the last merged result).
-        var (items, texts) = ReviewLayerDrift.Lock(merged, ReviewLayerUpstream.Of(layer.Parent, theirs, system ?? ReviewLayerSystem.None));
-        var files = new SortedDictionary<string, string>(changed, StringComparer.Ordinal)
+        var (items, texts) = ReviewLayerDrift.Lock(merged, ReviewLayerUpstream.Of(layer.Parent, theirs, defaults));
+
+        // GitHub #68 (gate): auto-merge only when every item is current or drifted-clean, or with no conflict, enough confidence, a small diff
+        // and no guarded part touched.
+        var diffLines = ReviewLayerMergeInputs.DiffLines(ours, changed);
+        var guardHits = ReviewLayerMergeInputs.GuardHits(guards, layerIndex, ours, changed);
+        var reasons = new List<string>();
+        if (conflicts.Count > 0)
+            reasons.Add($"{conflicts.Count} conflict(s)");
+        if (flagged.Count > 0)
         {
-            [ReviewBundleLayout.LockFile] = ReviewBundleLock.Write(parents, layer.Parent, from, to, "agent", proposal.Model, proposal.Confidence,
-                auto ? "auto" : "pending", anchors, ReviewLayerLock.Parse(ours.GetValueOrDefault(ReviewBundleLayout.LockFile)), items, texts),
-        };
+            if (proposal.Confidence < settings.MergeMinConfidence)
+                reasons.Add($"confidence {proposal.Confidence:0.00} < {settings.MergeMinConfidence:0.00}");
+            if (settings.MergeMaxDiffLines > 0 && diffLines > settings.MergeMaxDiffLines)
+                reasons.Add($"the diff is {diffLines} lines, over {settings.MergeMaxDiffLines} (Review:Layers:MergeMaxDiffLines)");
+            if (guardHits.Count > 0)
+                reasons.Add($"{guardHits.Count} guarded part(s) touched");
+        }
+
+        var auto = reasons.Count == 0;
+        var lockText = ReviewBundleLock.Write(parents, layer.Parent, from, to, method, proposal.Model, proposal.Confidence,
+            auto ? "auto" : "pending", anchors, ReviewLayerLock.Parse(ours.GetValueOrDefault(ReviewBundleLayout.LockFile)), items, texts);
+        var files = new SortedDictionary<string, string>(changed, StringComparer.Ordinal) { [ReviewBundleLayout.LockFile] = lockText };
+        merged[ReviewBundleLayout.LockFile] = lockText;
         var gate = auto ? AutoApproved : HumanGate;
-        var reason = auto
-            ? $"no conflicts and confidence {proposal.Confidence:0.00} >= {settings.MergeMinConfidence:0.00}: approved without a person"
-            : conflicts.Count > 0 ? $"{conflicts.Count} conflict(s): a person decides"
-            : $"confidence {proposal.Confidence:0.00} < {settings.MergeMinConfidence:0.00}: a person decides";
-        return new ReviewSourceDraftDto(to, Render(request, proposal, conflicts, files, reason), request.Chain, proposal.Model, proposal.CostUsd,
-            time.GetUtcNow().UtcDateTime, Method, proposal.Confidence, conflicts, gate, files);
+        var reason = !auto ? $"{string.Join("; ", reasons)}: a person decides"
+            : flagged.Count == 0 ? "every override is current or drifted-clean: approved without a person"
+            : $"no conflicts, confidence {proposal.Confidence:0.00} >= {settings.MergeMinConfidence:0.00}, {diffLines} changed line(s) and no guarded part touched: "
+              + "approved without a person";
+        var rationale = proposal.Items.GroupBy(r => r.File, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        var itemDtos = allItems.Select(i => new ReviewLayerMergeItemDto(i.File, i.Kind, i.State, i.Target,
+            i.Parts.Where(p => p.State != ReviewLayerItemPart.Same).Select(p => $"{p.Name} {p.State}").ToList(),
+            rationale.GetValueOrDefault(i.File)?.Rationale, rationale.GetValueOrDefault(i.File)?.Confidence)).ToList();
+        var draft = new ReviewSourceDraftDto(to, "", request.Chain, proposal.Model, proposal.CostUsd,
+            time.GetUtcNow().UtcDateTime, Method, proposal.Confidence, conflicts, gate, files)
+        {
+            MergeMethod = method, Items = itemDtos, GuardHits = guardHits, DiffLines = diffLines, Reasons = reasons, Commits = request.Commits,
+            OldHash = ReviewBundle.HashOf(ours), NewHash = ReviewBundle.HashOf(merged),
+        };
+        return draft with { Text = Render(request, proposal, draft, reason) };
     }
 
-    /// <summary>The proposal as Markdown for the gate and the pin history: why, the conflicts, and each proposed file in full.</summary>
-    private static string Render(ReviewLayerMergeRequest request, ReviewLayerMergeProposal proposal, IReadOnlyList<string> conflicts,
-        IReadOnlyDictionary<string, string> files, string reason)
+    /// <summary>GitHub #68: the upstream commit messages of the range (first lines, oldest first, at most 50); none when the host cannot list them.</summary>
+    private static async Task<IReadOnlyList<string>> CommitsAsync(CodeHostBinding parent, string from, string to, CancellationToken ct)
+    {
+        try
+        {
+            var commits = await parent.Host.ListCommitsAsync(parent.Target, from, to, ct);
+            return commits is null ? [] : commits.Take(50)
+                .Select(c => $"{ReviewBundle.Short(c.Sha)} {c.Message.ReplaceLineEndings("\n").Split('\n')[0].Trim()}").ToList();
+        }
+        catch (CodeHostException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The proposal as Markdown for the gate, the pull request and the pin history: why, the items, the conflicts, and each proposed file in full.</summary>
+    private static string Render(ReviewLayerMergeRequest request, ReviewLayerMergeProposal proposal, ReviewSourceDraftDto draft, string reason)
     {
         var text = new StringBuilder()
             .Append("# Re-merge of ").Append(request.Layer).Append(" onto ").Append(request.Parent).Append(' ')
             .Append(ReviewBundle.Short(request.FromSha)).Append(" -> ").AppendLine(ReviewBundle.Short(request.ToSha))
             .AppendLine().Append("Gate: ").AppendLine(reason)
+            .AppendLine().Append("Method: ").Append(draft.MergeMethod).Append(", chain ").Append(request.Chain)
+            .Append(draft.Model is { } model ? $", model {model}" : "").Append($", confidence {proposal.Confidence:0.00}")
+            .AppendLine($", {draft.DiffLines} changed line(s)")
             .AppendLine().AppendLine(proposal.Summary.Trim());
-        if (conflicts.Count > 0)
+        if (draft.Items is { Count: > 0 } items)
+        {
+            text.AppendLine().AppendLine("## Items");
+            foreach (var item in items)
+            {
+                text.Append("- `").Append(item.File).Append('`').Append(item.Target is null ? "" : $" ({item.Target})").Append(": ").Append(item.State)
+                    .Append(item.Parts.Count == 0 ? "" : $" [{string.Join(", ", item.Parts)}]");
+                if (item.Rationale is { Length: > 0 } why)
+                    text.Append(" - ").Append(why.Trim()).Append(item.Confidence is { } c ? $" (confidence {c:0.00})" : "");
+                text.AppendLine();
+            }
+        }
+
+        if (draft.GuardHits is { Count: > 0 } hits)
+        {
+            text.AppendLine().AppendLine("## Guarded parts touched");
+            foreach (var hit in hits)
+                text.Append("- ").AppendLine(hit);
+        }
+
+        if (draft.Conflicts is { Count: > 0 } conflicts)
         {
             text.AppendLine().AppendLine("## Conflicts");
             foreach (var conflict in conflicts)
                 text.Append("- ").AppendLine(conflict);
         }
 
+        if (request.Commits.Count > 0)
+        {
+            text.AppendLine().AppendLine("## Upstream commits");
+            foreach (var commit in request.Commits)
+                text.Append("- ").AppendLine(commit);
+        }
+
+        var files = draft.Files ?? new Dictionary<string, string>();
         text.AppendLine().AppendLine("## Proposed files (for the bundle repo)");
         foreach (var (path, body) in files)
             text.AppendLine().Append("### ").AppendLine(path).AppendLine("````").AppendLine(body.TrimEnd()).AppendLine("````");
@@ -192,9 +311,47 @@ public static class ReviewLayerReMerge
 }
 
 /// <summary>
+/// GitHub #68: a re-merge proposal as a pull request on the bundle's repo (the team repo, or the shared repo with the bundle's folder): one per
+/// bundle per upstream move (its title names both, so a second pass finds the open one), the proposed files under the bundle's folder, the
+/// proposal as the body with how to gather eval evidence, and the merge labels.
+/// </summary>
+public static class ReviewLayerMergePullRequests
+{
+    public static string Title(ReviewLayerWatch.ParentSource layer, string toSha) =>
+        $"Review layer re-merge: {layer.LayerKind} {layer.LayerName} onto {layer.Parent} {ReviewBundle.Short(toSha)}";
+
+    public static string Branch(ReviewLayerWatch.ParentSource layer, string toSha) =>
+        $"antiphon/layer-merge-{ReviewLayerWatch.Slug($"{layer.LayerKind}-{layer.LayerName}")}-{ReviewBundle.Short(toSha)}";
+
+    /// <summary>The repo path of a file inside the bundle's folder.</summary>
+    public static string RepoPath(string root, string relative) => root.Length == 0 ? relative : $"{root.TrimEnd('/')}/{relative}";
+
+    public static CodeHostPullRequestDraft Draft(ReviewLayerWatch.ParentSource layer, ReviewSourceDraftDto draft, string title, IReadOnlyList<string> labels)
+    {
+        var branch = Branch(layer, draft.UpstreamSha);
+        var files = (draft.Files ?? new Dictionary<string, string>()).ToDictionary(f => RepoPath(layer.LayerRoot, f.Key), f => f.Value, StringComparer.Ordinal);
+        var candidate = JsonSerializer.Serialize(new { bundles = new[] { new { layer = layer.LayerKind, name = layer.LayerKind == ReviewLayerKinds.Org ? null : layer.LayerName, @ref = branch } } });
+        var body = new StringBuilder(draft.Text.TrimEnd())
+            .AppendLine().AppendLine().AppendLine("---")
+            .Append("Opened by Antiphon (`").Append(layer.Source.Name).Append("`). ")
+            .AppendLine(draft.Gate == ReviewLayerReMerge.AutoApproved
+                ? "The gate passed, so Antiphon merges it."
+                : "A person approves it: merge it here, or accept the upstream commit with `POST /api/review-sources/" + layer.Source.Name + "/accept` (which merges it).")
+            .AppendLine()
+            .Append("Evidence (optional): run an eval suite with a variant pointing this layer at the branch, `").Append(candidate)
+            .AppendLine("`, and once without it, then compare the two (`GET /api/review-evals/compare`).")
+            .ToString();
+        return new CodeHostPullRequestDraft(branch, string.IsNullOrWhiteSpace(layer.LayerSource.Ref) ? null : layer.LayerSource.Ref.Trim(), title,
+            body.Length <= 60_000 ? body : body[..60_000] + "\n[truncated]", files,
+            $"review layers: re-merge {layer.LayerKind} {layer.LayerName} onto {layer.Parent} {ReviewBundle.Short(draft.UpstreamSha)}", labels);
+    }
+}
+
+/// <summary>
 /// GitHub #174: the default re-merge agent: one call to the completion chain <c>Review:Layers:MergeChain</c> (by default
-/// <c>completions-deep</c>, the top tier) with the three file sets, answered with a JSON proposal. With no such chain configured the
-/// proposal is empty with a conflict saying so, so the gate stays with a person.
+/// <c>completions-deep</c>, the top tier; GitHub #68: a bundle's own <c>MergeChain</c> wins) with the items to merge (three versions per
+/// touched part), the guards, the upstream commits and the three file sets, answered with a JSON proposal (files, a rationale per item, a
+/// confidence). With no such chain configured the proposal is empty with a conflict saying so, so the gate stays with a person.
 /// </summary>
 public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions) : IReviewLayerMergeAgent
 {
@@ -208,10 +365,16 @@ public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions)
         check ids, patch only checks that still exist, keep workflow overlay anchors (node ids, edges) that still exist, and adapt
         overrides whose anchor was renamed upstream (anchored prompt patches, prompts/*.patch.md, name section anchors such as
         <!-- @section: do-not-flag -->: point them at the renamed anchor). Never copy parent files into the layer unless the layer already copied them.
+        Merge only the overrides listed in "items": each is drifted-touched (upstream changed an anchor, node, check field or key the
+        override changes) or in conflict (one is gone), with, per touched part, the upstream text at the locked hash, the new upstream
+        text, and the override itself. Write each new override as a patch where possible (an anchored prompt patch, a checks.patch.yaml
+        field, a workflow.yaml overlay operation), never as a resolved copy of the parent's text. Do not loosen anything "guards" holds
+        (locked checks, nodes and anchors, minimum model tiers, policy bounds); if a merge needs to, list it as a conflict. "commits" are
+        the upstream commit messages of the range: use them to tell a rename from a removal.
         Answer with one JSON object only, no prose and no code fence:
-        {"files": {"<path in the layer>": "<full new text>", ...}, "confidence": <0..1>, "conflicts": ["<an override you could not carry, and why>", ...], "summary": "<what changed upstream and what you did>"}
-        List in files only the layer files that change. A conflict is an override whose anchor is gone or whose meaning the upstream
-        change contradicts; say so instead of guessing.
+        {"files": {"<path in the layer>": "<full new text>", ...}, "confidence": <0..1>, "conflicts": ["<an override you could not carry, and why>", ...], "summary": "<what changed upstream and what you did>", "items": [{"file": "<the item's file>", "rationale": "<why this merge>", "confidence": <0..1>}, ...]}
+        List in files only the layer files that change, and give one rationale per listed item. A conflict is an override whose anchor is
+        gone or whose meaning the upstream change contradicts; say so instead of guessing.
         """;
 
     public async Task<ReviewLayerMergeProposal> MergeAsync(ReviewLayerMergeRequest request, CancellationToken ct)
@@ -223,6 +386,9 @@ public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions)
         var inputs = new List<CompletionInput>
         {
             new("layer", $"{request.Layer} overrides {request.Parent}; the parent moved {request.FromSha} -> {request.ToSha}", "The layer"),
+            new("items", Cap(JsonSerializer.Serialize(request.Items, ItemJson)), "The overrides to merge, three versions per touched part (the anchor map)"),
+            new("guards", request.Guards.Count == 0 ? "(none)" : string.Join("\n", request.Guards), "The guards the layer is under"),
+            new("commits", request.Commits.Count == 0 ? "(not listed)" : string.Join("\n", request.Commits), "The upstream commits of the range"),
             new("base", Dump(request.Base), $"The parent at {request.FromSha}"),
             new("theirs", Dump(request.Theirs), $"The parent at {request.ToSha}"),
             new("ours", Dump(request.Ours), "The layer's own files"),
@@ -254,7 +420,16 @@ public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions)
                     ? list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
                     : [];
                 var summary = root.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString()! : "";
-                return new ReviewLayerMergeProposal(files, confidence, conflicts, summary);
+                // GitHub #68: a rationale (and confidence) per merged item.
+                var items = root.TryGetProperty("items", out var itemList) && itemList.ValueKind == JsonValueKind.Array
+                    ? itemList.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object
+                            && e.TryGetProperty("file", out var f) && f.ValueKind == JsonValueKind.String)
+                        .Select(e => new ReviewLayerMergeRationale(e.GetProperty("file").GetString()!,
+                            e.TryGetProperty("rationale", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString()! : "",
+                            e.TryGetProperty("confidence", out var ic) && ic.TryGetDouble(out var iv) ? (double?)Math.Clamp(iv, 0, 1) : null))
+                        .ToList()
+                    : [];
+                return new ReviewLayerMergeProposal(files, confidence, conflicts, summary) { Items = items };
             }
         }
         catch (JsonException)
@@ -265,6 +440,10 @@ public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions)
             text.Length <= 2_000 ? text : text[..2_000]);
     }
 
+    private static readonly JsonSerializerOptions ItemJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    private static string Cap(string text) => text.Length <= MaxInputChars ? text : text[..MaxInputChars] + "\n[truncated]";
+
     private static string Dump(IReadOnlyDictionary<string, string> files)
     {
         if (files.Count == 0)
@@ -272,7 +451,6 @@ public sealed class CompletionReviewLayerMergeAgent(CompletionChain completions)
         var text = new StringBuilder();
         foreach (var (path, body) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
             text.Append("=== ").AppendLine(path).AppendLine(body.TrimEnd());
-        var dump = text.ToString();
-        return dump.Length <= MaxInputChars ? dump : dump[..MaxInputChars] + "\n[truncated]";
+        return Cap(text.ToString());
     }
 }

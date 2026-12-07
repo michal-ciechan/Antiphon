@@ -1574,6 +1574,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Layers.ReviewLayerResolver>();
         builder.Services.AddSingleton<IReviewFacetSelector, Antiphon.Server.Application.Review.Layers.ReviewFacetSelector>();
         builder.Services.AddScoped<IReviewLayerMergeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewLayerMergeAgent>();
+        // GitHub #68: Antiphon's review of a layer re-merge pull request with the merge check set.
+        builder.Services.AddScoped<IReviewLayerMergeReviewer, Antiphon.Server.Application.Review.Layers.ReviewLayerMergeReviewer>();
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.
         builder.Services.AddScoped<IReviewSourcePinStore>(sp =>

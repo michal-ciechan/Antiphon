@@ -273,6 +273,11 @@ public partial class AppDbContext
             e.Property(p => p.Actor).HasMaxLength(200);
             e.Property(p => p.Note).HasMaxLength(2000);
             e.Property(p => p.DraftOrigin).HasMaxLength(16);
+            e.Property(p => p.MergeMethod).HasMaxLength(32);
+            e.Property(p => p.MergeModel).HasMaxLength(200);
+            e.Property(p => p.OldHash).HasMaxLength(64);
+            e.Property(p => p.NewHash).HasMaxLength(64);
+            e.Property(p => p.PullRequestUrl).HasMaxLength(500);
             e.HasIndex(p => new { p.SourceName, p.At });
         });
 

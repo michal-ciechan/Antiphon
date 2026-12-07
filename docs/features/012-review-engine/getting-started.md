@@ -2526,14 +2526,23 @@ reads, so the code host must be able to read files.
     "Org":    { "repo": "acme/review-config", "path": "company", "sha": "<pinned commit>" },
     "Teams": {
       "default":  { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" },
-      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>" }
+      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>", "mergeChain": "completions-deep" }
     },
     "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
     "MergeChain": "completions-deep",
-    "MergeMinConfidence": 0.8
+    "MergeMinConfidence": 0.8,
+    "MergeMaxDiffLines": 40,
+    "MergeDelivery": "draft",
+    "MergeLabels": [ "antiphon:layer-merge" ],
+    "MergeReviewChecksFolder": null,
+    "MergeReviewCheckIds": []
   }
 }
 ```
+
+The `Merge*` keys drive the agent re-merge of a layer whose upstream moved (below): the chain (a bundle's own `mergeChain`
+wins for that layer), the gate's confidence bar and largest diff (0: no limit), how the proposal is delivered (`draft`, the
+default, or `pull-request`), the pull request's labels, and the check set Antiphon reviews a re-merge pull request with.
 
 `RepoBundle: true` reads the repo's own bundle files (`workflow.yaml`, `models.yaml`, `checks.patch.yaml`, `layer.yaml`
 under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
@@ -2763,8 +2772,46 @@ chain so). The proposal is the source's draft (as #119 conversion drafts are): t
 `sources.lock` with the new parent pin and the merge recorded, its confidence and conflicts. With no conflict and at
 least `MergeMinConfidence` it is approved without a person: an accepted decision by `antiphon:agent-remerge` keeps the
 proposal in the source's history (`GET /api/review-sources/{name}/history`). Otherwise the gate stays open: accept or
-reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask again with `POST .../draft`. Antiphon does
-not open the PR against the bundle repo yet: take the proposed files from the draft.
+reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask again with `POST .../draft`.
+
+**Drift-triggered re-merge of overrides (GitHub #68).** The re-merge works per item, against the bundle's lock:
+
+- **Trigger.** Every override is classed against the lock (an override the lock does not record is classed against the
+  parent at the commit the layer was written on). Only `drifted-touched` and `conflict` items go to the agent;
+  `drifted-clean` and `current` items need no merge. When none needs one, only `sources.lock` moves to the new upstream
+  commit (merge method `lock-refresh`, no model call) and the gate passes. Besides prompt patches, workflow overlays and
+  checks patches, a whole copy of a parent file (`checks/*.md`, `prompts/*.md` or `.tpl` at the parent's path) is touched
+  when that file changed upstream, and `policy.yaml` or `models.yaml` when a key the layer sets changed upstream.
+- **Input.** Per item, three versions of each touched part (the upstream text at the locked hash, from the lock's
+  `texts` when it kept one; the new upstream text; the override), the anchor map (each part's locked and new hash), the
+  guards the layer is under (the built-in locked anchors, the instance's and the parent bundle's `guards`) and the
+  upstream commit messages of the range, plus the three file sets as before.
+- **Model.** `Review:Layers:MergeChain` (by default `completions-deep`, the top tier), or the bundle's own `mergeChain`
+  (`Review:Layers:Teams:<team>:MergeChain`, `Review:Layers:Org:MergeChain`).
+- **Output.** The changed override files (patches where possible: a proposed file that is a resolved copy of a parent
+  file it did not copy before is a conflict), the new `sources.lock` (`merges` records the method, model, confidence and
+  `approvedBy`), a rationale per item and a confidence.
+- **Gate.** Approved without a person when every item is current or drifted-clean, or when there is no conflict, the
+  confidence is at least `MergeMinConfidence`, the diff is at most `MergeMaxDiffLines` changed lines (default 40; 0 for no
+  limit) and no guarded part is touched (a locked anchor, a locked or raise-only check, a locked node, or `models.yaml` /
+  `policy.yaml` while a minimum model tier or policy guard holds). The draft lists the reasons otherwise.
+- **Delivery.** With `MergeDelivery: pull-request`, the proposal is one pull request per bundle per upstream move on the
+  bundle's repo (the team repo, or the shared repo with the files under the bundle's folder), labelled `MergeLabels`
+  (default `antiphon:layer-merge`), with the proposal as its body. A second proposal for the same move (`POST .../draft`, a
+  restart) finds the open one by its title and leaves it to a person instead of opening another. An
+  approved re-merge merges it (squash); one left for a person is reviewed by Antiphon with the check set
+  `MergeReviewChecksFolder` and/or `MergeReviewCheckIds` (as an eval variant's check set; neither set: no review run), and
+  is approved by merging it, or by `POST /api/review-sources/{name}/accept`, which merges it. A pull request that cannot be
+  opened or merged leaves the gate with a person and says why (`delivery`). With the default `draft`, take the proposed
+  files from the draft as before.
+- **Evidence (optional).** The pull request body names the eval variant that points the layer at its branch
+  (`"bundles": [ { "layer": "team", "name": "acme/payments", "ref": "<branch>" } ]`): run a suite with it and without it
+  and compare the two (`GET /api/review-evals/compare`). Antiphon does not start those evals or post the comparison yet.
+- **Audit.** Every merge is in the lock's `merges`, and every decision row (`GET /api/review-sources/{name}/history`)
+  carries `mergeMethod`, `mergeModel`, `mergeConfidence`, `oldHash` and `newHash` (the layer's files before and after, with
+  the new lock) and `pullRequestUrl`, with the approver as `actor`. A pull request merged on the code host by hand records
+  no decision row (the upstream reads as current once the bundle is read at the merged commit); accept it in Antiphon
+  instead to record who approved.
 
 **Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
 `"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
@@ -2772,9 +2819,9 @@ candidate to that team and names a facet). Run the suite with that variant and w
 as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer
-written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or
-`.tpl` copies.
+**Not built yet:** tiers and reviewer counts in `models.yaml`, a lock for the repo layer written by Antiphon (repos are
+not watched), per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
+them against the parent at the layer's commit instead), and starting the evidence evals of a re-merge pull request.
 
 #### Effective configuration: what set each value (GitHub #178)
 

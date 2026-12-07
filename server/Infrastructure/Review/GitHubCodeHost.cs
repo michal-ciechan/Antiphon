@@ -853,6 +853,18 @@ public sealed class GitHubCodeHost(
             new { title = draft.Title, head = draft.Branch, @base = baseRef, body = draft.Body }, ct), "pull request");
         var number = opened.RootElement.TryGetProperty("number", out var n) && n.TryGetInt32(out var value) ? value
             : throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub sent the new pull request without a number.");
+        // GitHub #68: the labels (POST issues/{n}/labels), best effort: the pull request is open either way.
+        if (draft.Labels is { Count: > 0 } labels)
+        {
+            try
+            {
+                await SendAsync(target, HttpMethod.Post, $"{repo}/issues/{number}/labels", new { labels }, ct);
+            }
+            catch (CodeHostException)
+            {
+            }
+        }
+
         return new CodeHostOpenedPullRequest(number, Text(opened.RootElement, "html_url"), draft.Branch, baseRef, headSha);
     }
 

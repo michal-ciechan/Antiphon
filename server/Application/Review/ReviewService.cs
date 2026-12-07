@@ -166,9 +166,11 @@ public sealed class ReviewService(
     /// <param name="triggerSource">GitHub #157: <c>polling</c>, <c>kafka</c>, <c>comment</c> or <c>schedule</c> for a run a trigger
     /// starts, whose <c>Review:Credentials:Triggers</c> profile applies when the request names none; null for a manual or eval run.</param>
     /// <param name="evalLabel">GitHub #165: an eval case run's labels and its variant's run overrides (check set, chains, reviewer routing).</param>
+    /// <param name="runOverrides">GitHub #68: run overrides for a run that is not an eval case (the check set a layer re-merge pull request is
+    /// reviewed with); an eval label's overrides win.</param>
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
         CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
-        CodeHostPullRequest? fresh = null, string? triggerSource = null, ReviewRunEvalLabel? evalLabel = null)
+        CodeHostPullRequest? fresh = null, string? triggerSource = null, ReviewRunEvalLabel? evalLabel = null, ReviewRunOverrides? runOverrides = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -341,7 +343,7 @@ public sealed class ReviewService(
             EvalCase = evalLabel?.Case,
             EvalVariant = evalLabel?.Variant,
             EvalRepeat = evalLabel?.Repeat,
-            RunOverrides = evalLabel?.Overrides is { IsEmpty: false } runOverrides ? runOverrides.ToJson() : null,
+            RunOverrides = (evalLabel?.Overrides ?? runOverrides) is { IsEmpty: false } overrides ? overrides.ToJson() : null,
             ConfigBundles = stamped?.ToJson(),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };

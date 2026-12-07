@@ -65,7 +65,48 @@ public sealed record ReviewSourceOutputsDto(IReadOnlyList<string> Checks, IReadO
 /// </summary>
 public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, string Chain, string? Model, decimal CostUsd, DateTime At,
     string? Method = null, double? Confidence = null, IReadOnlyList<string>? Conflicts = null, string? Gate = null,
-    IReadOnlyDictionary<string, string>? Files = null);
+    IReadOnlyDictionary<string, string>? Files = null)
+{
+    /// <summary>GitHub #68: how the layer was merged: <c>agent</c>, or <c>lock-refresh</c> when every override is current or drifted-clean.</summary>
+    public string? MergeMethod { get; init; }
+
+    /// <summary>GitHub #68: every override of the layer with its drift state against the new upstream, the changed parts and the agent's rationale.</summary>
+    public IReadOnlyList<ReviewLayerMergeItemDto>? Items { get; init; }
+
+    /// <summary>GitHub #68: the guarded parts (locked anchors, checks, nodes; model tier and policy guards) the proposal touches.</summary>
+    public IReadOnlyList<string>? GuardHits { get; init; }
+
+    /// <summary>GitHub #68: the lines the proposal adds and removes over the layer's files (without <c>sources.lock</c>).</summary>
+    public int? DiffLines { get; init; }
+
+    /// <summary>GitHub #68: why the gate stays with a person (empty when it was approved without one).</summary>
+    public IReadOnlyList<string>? Reasons { get; init; }
+
+    /// <summary>GitHub #68: the upstream commit messages of the range the agent was given.</summary>
+    public IReadOnlyList<string>? Commits { get; init; }
+
+    /// <summary>GitHub #68: the hash of the layer's files before the merge and after it (with the new lock).</summary>
+    public string? OldHash { get; init; }
+
+    public string? NewHash { get; init; }
+
+    /// <summary>GitHub #68: the pull request the proposal was delivered as (<c>Review:Layers:MergeDelivery</c> <c>pull-request</c>).</summary>
+    public int? PullRequestNumber { get; init; }
+
+    public string? PullRequestUrl { get; init; }
+
+    public string? Branch { get; init; }
+
+    /// <summary>GitHub #68: Antiphon's review run of the pull request (with the merge check set), when one was started.</summary>
+    public Guid? ReviewRunId { get; init; }
+
+    /// <summary>GitHub #68: what happened delivering it (the pull request not opened, not merged, the review not started); null when all went well.</summary>
+    public string? Delivery { get; init; }
+}
+
+/// <summary>GitHub #68: one override in a re-merge proposal: its file, kind, drift state, prompt, changed parts and the agent's rationale.</summary>
+public sealed record ReviewLayerMergeItemDto(string File, string Kind, string State, string? Target, IReadOnlyList<string> Parts, string? Rationale,
+    double? Confidence);
 
 /// <summary>
 /// GitHub #68, first slice: watches pinned sources (<c>Review:Sources</c> entries with both a <c>Sha</c> and a <c>Ref</c>)
@@ -262,6 +303,9 @@ public sealed class ReviewSourceWatcher(
         // GitHub #177: the proposal's sources.lock records every override against the new parent over Antiphon's own defaults.
         var draft = await Layers.ReviewLayerReMerge.DraftAsync(router, agent, layer, status, settings.Value.Layers, time, ct,
             Layers.ReviewLayerSystem.From(scope.ServiceProvider));
+        // GitHub #68: delivered as one labelled pull request per bundle per upstream move; an approved re-merge merges it.
+        if (settings.Value.Layers.DeliversPullRequests)
+            draft = await DeliverAsync(scope.ServiceProvider, router, layer, draft, ct);
         KeepDraft(name, draft);
         if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved && status.State == "moved"
             && scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins)
@@ -275,17 +319,105 @@ public sealed class ReviewSourceWatcher(
                 ToSha = status.UpstreamSha!,
                 Action = ReviewSourcePins.Accepted,
                 Actor = Layers.ReviewLayerReMerge.Actor,
-                Note = $"Agent re-merge approved without a person (confidence {draft.Confidence:0.00}, no conflicts); the proposal is for the bundle repo.",
+                Note = draft.MergeMethod == Layers.ReviewLayerReMerge.LockRefresh
+                    ? "Every override is current or drifted-clean: the lock moved without a merge or a person."
+                    : $"Agent re-merge approved without a person (confidence {draft.Confidence:0.00}, no conflicts, {draft.DiffLines} changed line(s), no guard touched)"
+                      + (draft.PullRequestUrl is { } url ? $"; merged {url}." : "; the proposal is for the bundle repo."),
                 ChangedPaths = status.ChangedPaths.ToList(),
                 At = time.GetUtcNow().UtcDateTime,
                 FlaggedOutputs = draft.Files?.Keys.ToList(),
                 Draft = draft.Text,
                 DraftOrigin = Layers.ReviewLayerReMerge.DraftOrigin,
-            }, ct);
+            }.WithMerge(draft), ct);
             await CheckAsync(ct);
         }
 
         return draft;
+    }
+
+    /// <summary>
+    /// GitHub #68: opens (or finds, by its title among the open pull requests) the bundle repo's pull request for this upstream move, with the
+    /// proposed files under the bundle's folder and the merge labels. An auto-approved proposal then merges it; one left for a person is reviewed
+    /// by Antiphon with the merge check set (<c>Review:Layers:MergeReviewChecksFolder</c>, <c>MergeReviewCheckIds</c>). A pull request that cannot
+    /// be opened or merged leaves the gate with a person, saying why.
+    /// </summary>
+    private async Task<ReviewSourceDraftDto> DeliverAsync(IServiceProvider services, CodeHostRouter router, Layers.ReviewLayerWatch.ParentSource layer,
+        ReviewSourceDraftDto draft, CancellationToken ct)
+    {
+        var layers = settings.Value.Layers;
+        var repo = layer.LayerSource.Repo.Trim();
+        var title = Layers.ReviewLayerMergePullRequests.Title(layer, draft.UpstreamSha);
+        CodeHostBinding binding;
+        CodeHostOpenedPullRequest opened;
+        var reused = false;
+        try
+        {
+            binding = router.Resolve(layer.LayerSource.Host, repo, null, null, null);
+            if (!binding.Host.Capabilities.CanOpenPullRequests)
+                return ToPerson(draft, $"the code host of {repo} cannot open pull requests; take the proposed files from the draft");
+            var existing = binding.Host.Capabilities.CanListPullRequests
+                ? (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).FirstOrDefault(p => p.Title == title)
+                : null;
+            if (existing is not null)
+            {
+                reused = true;
+                opened = new CodeHostOpenedPullRequest(existing.Number, null, "", existing.BaseRef, existing.HeadSha);
+            }
+            else
+            {
+                opened = await binding.Host.OpenPullRequestAsync(binding.Target,
+                    Layers.ReviewLayerMergePullRequests.Draft(layer, draft, title, layers.EffectiveMergeLabels), ct);
+            }
+        }
+        catch (CodeHostException ex)
+        {
+            logger.LogWarning("The re-merge pull request for {Source} was not opened on {Repo}: {Message}", layer.Source.Name, repo, ex.Message);
+            return ToPerson(draft, $"the pull request was not opened on {repo}: {ex.Message}");
+        }
+
+        draft = draft with
+        {
+            PullRequestNumber = opened.Number, PullRequestUrl = opened.Url, Branch = opened.Branch.Length == 0 ? null : opened.Branch,
+        };
+        var target = binding.Target with { PrNumber = opened.Number };
+        // An open pull request for this move holds an earlier proposal: Antiphon does not merge content it did not just gate.
+        if (reused)
+            return ToPerson(draft, $"pull request #{opened.Number} for this upstream move is already open with an earlier proposal; a person merges or closes it");
+        if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved)
+        {
+            if (!binding.Host.Capabilities.CanMerge)
+                return ToPerson(draft, $"the code host of {repo} cannot merge pull requests; merge #{opened.Number} by hand");
+            try
+            {
+                var head = opened.HeadSha ?? (await binding.Host.GetPullRequestAsync(target, ct)).HeadSha;
+                var merge = await binding.Host.MergeAsync(target, head, "squash", ct);
+                return merge.Merged ? draft : ToPerson(draft, $"#{opened.Number} was not merged: {merge.Message}");
+            }
+            catch (CodeHostException ex)
+            {
+                return ToPerson(draft, $"#{opened.Number} was not merged: {ex.Message}");
+            }
+        }
+
+        if (!layers.ReviewsMergePullRequests || services.GetService<Interfaces.IReviewLayerMergeReviewer>() is not { } reviewer)
+            return draft;
+        try
+        {
+            var runId = await reviewer.ReviewAsync(new Interfaces.ReviewLayerMergeReviewRequest(layer.LayerSource.Host, repo, opened.Number,
+                string.IsNullOrWhiteSpace(layers.MergeReviewChecksFolder) ? null : layers.MergeReviewChecksFolder.Trim(),
+                layers.MergeReviewCheckIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).ToList() is { Count: > 0 } ids ? ids : null), ct);
+            return draft with { ReviewRunId = runId };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Antiphon's review of re-merge pull request {Repo}#{Number} did not start: {Message}", repo, opened.Number, ex.Message);
+            return draft with { Delivery = $"the review of #{opened.Number} did not start: {ex.Message}" };
+        }
+
+        static ReviewSourceDraftDto ToPerson(ReviewSourceDraftDto draft, string why) => draft with
+        {
+            Gate = Layers.ReviewLayerReMerge.HumanGate, Delivery = why, Reasons = [.. draft.Reasons ?? [], why],
+        };
     }
 
     /// <summary>GitHub #119: the conversion drafted for a source's upstream commit, if any.</summary>

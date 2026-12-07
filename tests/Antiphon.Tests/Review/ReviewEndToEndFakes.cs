@@ -64,6 +64,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         var number = 9000 + OpenedPullRequests.Count;
         // GitHub #192: the opened pull request can be read, commented on and merged (it is not listed for polling).
         _opened[number] = new ScriptedPr(number, draft.Title, "antiphon-bot", new string('8', 40), new string('9', 40), [], "");
+        // GitHub #68: with its labels.
+        _opened[number].Labels.AddRange(draft.Labels ?? []);
         return Task.FromResult(new CodeHostOpenedPullRequest(number, $"https://github.com/{target.Repo}/pull/{number}", draft.Branch,
             draft.BaseRef ?? "main", new string('9', 40)));
     }
@@ -135,6 +137,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// </summary>
     public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
     {
+        // GitHub #68: a repo's commit range with no PR (an upstream move), when scripted.
+        if (target.PrNumber is null)
+            return Task.FromResult(RangeCommits.TryGetValue((target.Repo, baseSha, headSha), out var range) ? range : null);
         var pr = Of(target);
         lock (pr)
         {
@@ -163,6 +168,9 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>Diffs of a repo's commit range with no PR (GitHub #68), keyed by (repo, base, head).</summary>
     public ConcurrentDictionary<(string Repo, string Base, string Head), string> RangeDiffs { get; } = new();
+
+    /// <summary>GitHub #68: the commits of a repo's range with no PR, keyed by (repo, base, head); a missing one lists none.</summary>
+    public ConcurrentDictionary<(string Repo, string Base, string Head), IReadOnlyList<CodeHostCommit>?> RangeCommits { get; } = new();
 
     /// <summary>
     /// GitHub #95: source-repo comparisons by (repo, from, to), for a target with no PR; a missing one is not found. Every
