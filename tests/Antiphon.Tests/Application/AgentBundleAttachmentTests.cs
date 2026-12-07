@@ -479,7 +479,7 @@ public class AgentBundleAttachmentTests
             },
         }));
         var composer = new AgentSessionLaunchComposer(
-            db,
+            new AgentSessionLaunchComposerStore(db),
             Options.Create(new DelegationSettings()),
             registry,
             NullLogger<AgentSessionLaunchComposer>.Instance);

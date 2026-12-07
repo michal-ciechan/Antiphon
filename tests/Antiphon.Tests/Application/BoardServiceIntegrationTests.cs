@@ -502,6 +502,7 @@ public class BoardServiceIntegrationTests
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.AddScoped<RetryScheduler>();
         services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();

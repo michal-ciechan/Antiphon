@@ -212,6 +212,7 @@ public class RemoteExecutableLaunchTests
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();

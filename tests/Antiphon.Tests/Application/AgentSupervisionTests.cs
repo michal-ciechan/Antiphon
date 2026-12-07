@@ -649,6 +649,7 @@ public class AgentSupervisionTests
         // this harness's copy of that registration was missed at the time.
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();

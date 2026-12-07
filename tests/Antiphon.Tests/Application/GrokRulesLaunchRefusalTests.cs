@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -163,7 +164,7 @@ public sealed class GrokRulesLaunchRefusalTests
     {
         var (_, provider) = CreateDelegateHarness();
         await using var owned = provider;
-        var composer = new AgentSessionLaunchComposer(db, Options.Create(new DelegationSettings()),
+        var composer = new AgentSessionLaunchComposer(new AgentSessionLaunchComposerStore(db), Options.Create(new DelegationSettings()),
             provider.GetRequiredService<AgentRegistry>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentSessionLaunchComposer>.Instance);
         return await composer.ComposeForAgentAsync(await db.Agents.SingleAsync(a => a.Id == id), CancellationToken.None);
@@ -287,6 +288,7 @@ public sealed class GrokRulesLaunchRefusalTests
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
