@@ -24820,6 +24820,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/LaunchReadinessPolicy.cs",
+      "classes": [
+        "LaunchReadinessPolicyTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ModelAlias.cs",
       "classes": [
         "AgentTaskPoolTests",

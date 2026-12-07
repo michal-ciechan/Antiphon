@@ -195,15 +195,15 @@ public static class ReviewFileConventions
     /// (more than half of at least two files that show the property). Only a rule that would report something is inferred:
     /// LF or CRLF, a final newline, trimmed trailing whitespace, and spaces or tabs.
     /// </summary>
-    public static ReviewFileStandard Infer(ReviewFileStandard declared, string directory, IReadOnlyList<string> siblings)
+    public static ReviewFileStandard Infer(ReviewFileStandard declared, string directory, IReadOnlyList<string> siblings, bool endOfLine = true)
     {
         if (declared.Binary || declared.DeclaresAll || siblings.Count < 2)
             return declared;
-        var where = directory.Length == 0 ? "the repository root" : directory;
+        var where = WhereOf(directory);
         var files = siblings.Where(s => s.Length > 0).Select(ReviewRawText.Split).ToList();
         var result = declared;
 
-        if (declared.EndOfLine is null)
+        if (declared.EndOfLine is null && endOfLine)
         {
             var styles = files.Select(ReviewRawText.Style).Where(s => s is ReviewLineEndings.Lf or ReviewLineEndings.Crlf).ToList();
             if (Majority(styles) is (var style, var styleCount))
@@ -234,6 +234,56 @@ public static class ReviewFileConventions
         return result;
 
         static string Inferred(int count, int of, string where) => $"inferred from {count} of {of} files in {where}";
+    }
+
+    private static string WhereOf(string directory) => directory.Length == 0 ? "the repository root" : directory;
+
+    /// <summary>
+    /// GitHub #186: the line ending more than half of at least two stored files at the base use (LF or CRLF; files with no
+    /// terminator or mixed endings do not count), cited as stored in <paramref name="where"/>; null with no clear majority.
+    /// </summary>
+    public static ReviewConventionRule<string>? Stored(IReadOnlyList<ReviewLineEndings> styles, string where)
+    {
+        var counted = styles.Where(s => s is ReviewLineEndings.Lf or ReviewLineEndings.Crlf).ToList();
+        return Majority(counted) is (var style, var count)
+            ? new(style == ReviewLineEndings.Lf ? "lf" : "crlf", $"{count} of {counted.Count} files stored at the base in {where} use {ReviewRawText.Name(style)}")
+            : null;
+    }
+
+    /// <summary>
+    /// GitHub #186: <paramref name="standard"/> with the stored files' line ending: it fills an undeclared rule, and replaces
+    /// an EditorConfig (working-tree) rule it disagrees with; a .gitattributes or .yamllint rule, or an agreeing one, stays.
+    /// </summary>
+    public static ReviewFileStandard WithStored(ReviewFileStandard standard, ReviewConventionRule<string>? stored)
+    {
+        if (stored is null || standard.Binary)
+            return standard;
+        if (standard.EndOfLine is null)
+            return standard with { EndOfLine = stored };
+        if (!standard.EndOfLineIsWorkingTree || string.Equals(standard.EndOfLine.Value, stored.Value, StringComparison.OrdinalIgnoreCase))
+            return standard;
+        return standard with
+        {
+            EndOfLine = new(stored.Value, $"{stored.Source}; {standard.EndOfLine.Source} describes the working tree"),
+            EndOfLineIsWorkingTree = false,
+        };
+    }
+
+    /// <summary>
+    /// GitHub #186: the one repository note when EditorConfig's <c>end_of_line</c> (<paramref name="editorValue"/>, from
+    /// <paramref name="editorSource"/>) disagrees with the majority of the stored files sampled across the repository; null
+    /// when they agree or show no majority.
+    /// </summary>
+    public static string? RepositoryNote(string editorValue, string editorSource, IReadOnlyList<ReviewLineEndings> styles, IReadOnlyList<string> extensions)
+    {
+        var counted = styles.Where(s => s is ReviewLineEndings.Lf or ReviewLineEndings.Crlf).ToList();
+        if (Majority(counted) is not (var style, var count) || string.Equals(style == ReviewLineEndings.Lf ? "lf" : "crlf", editorValue, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var share = count == counted.Count ? $"all {count}" : $"{count} of {counted.Count}";
+        var kinds = string.Join(", ", extensions.Order(StringComparer.Ordinal).Select(e => e.Length == 0 ? "no extension" : "*" + e));
+        return $"Repository note: EditorConfig says {editorValue.ToUpperInvariant()} ({editorSource}) but {share} stored files sampled at the base ({kinds}) " +
+            $"use {ReviewRawText.Name(style)}; git client normalisation (core.autocrlf) is likely, so line endings are checked against the stored files, " +
+            "not EditorConfig.";
     }
 
     /// <summary>The value more than half of <paramref name="items"/> share (at least two items), with its count; null otherwise.</summary>
@@ -277,7 +327,8 @@ public static class ReviewFileConventions
         var range = walk.WholeRange;
         var changed = (await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct))
             .Where(f => f.Status != CodeHostFileStatus.Deleted).OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
-        var reader = new ConventionReader(walk.Host, walk.Binding.Target, range.BaseSha, settings.InferenceSamples);
+        var lineEndings = settings.LineEndingsSourceName();
+        var reader = new ConventionReader(walk.Host, walk.Binding.Target, range.BaseSha, settings.InferenceSamples, settings.RepositorySamples, lineEndings);
         var findings = new List<AbfFinding>();
         var checkedFiles = 0;
         var skipped = 0;
@@ -305,6 +356,9 @@ public static class ReviewFileConventions
             var lines = ReviewRawText.Split(head);
             foreach (var violation in Evaluate(baseline, head, standard))
             {
+                // GitHub #186: LineEndingsSource off turns off the line-endings rule alone, flips included.
+                if (lineEndings == ReviewFileConventionsSettings.OffLineEndings && violation.Rule == ReviewFileConventionsSettings.LineEndingsRule)
+                    continue;
                 if (AnchorLine(lines, violation.Line) is not { } line)
                     continue;
                 findings.Add(new AbfFinding($"C{findings.Count + 1}", CheckId(violation.Rule), settings.SeverityFor(violation.Rule), 1.0, file.Path,
@@ -324,7 +378,14 @@ public static class ReviewFileConventions
             summary += $"; {changed.Count - settings.MaxFiles} over the cap of {settings.MaxFiles} files not checked";
         if (reader.Declared.Count > 0)
             summary += "\nDeclared by: " + string.Join(", ", reader.Declared.Order(StringComparer.Ordinal));
-        return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, []));
+        if (lineEndings != ReviewFileConventionsSettings.AutoLineEndings)
+            summary += $"\nLine endings from: {lineEndings} (Review:Policy:FileConventions:LineEndingsSource)";
+
+        // GitHub #186: an EditorConfig end_of_line the stored files disagree with is one repository note on the step (the
+        // executor adds walk warnings to the step summary), never a finding per file.
+        var notes = await reader.RepositoryNotesAsync(ct);
+        walk.Warnings.AddRange(notes.Where(n => !walk.Warnings.Contains(n)).ToList());
+        return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, notes));
 
         static ReviewerOutput Empty(string why) => new([], [], why, []);
     }
@@ -337,14 +398,19 @@ public static class ReviewFileConventions
     private static string Capitalise(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     /// <summary>
-    /// Reads files for the step through the code host, once each: the config files at the base, the changed files, and the
-    /// sibling samples for inference. A read the host refuses counts as absent.
+    /// Reads files for the step through the code host, once each: the config files at the base, the changed files, the
+    /// sibling samples for inference, and (GitHub #186) a sample of stored files per extension across the repository. A read
+    /// the host refuses counts as absent.
     /// </summary>
-    private sealed class ConventionReader(ICodeHost host, CodeHostTarget target, string baseSha, int samples)
+    private sealed class ConventionReader(ICodeHost host, CodeHostTarget target, string baseSha, int samples, int repositorySamples, string lineEndings)
     {
         private const int MaxDepth = 16;
+        private const int MaxSampleChars = 1_000_000;
         private readonly Dictionary<(string Sha, string Path), string?> _files = new();
         private readonly Dictionary<string, IReadOnlyList<string>> _siblings = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, IReadOnlyDictionary<string, ReviewLineEndings>> _repository = new(StringComparer.OrdinalIgnoreCase);
+        private readonly SortedDictionary<string, (string Value, SortedSet<string> Extensions)> _workingTreeRules = new(StringComparer.Ordinal);
+        private IReadOnlyList<string>? _allFiles;
         private IReadOnlyList<ReviewGitAttributesLine>? _attributes;
         private bool _attributesRead;
         private ReviewYamlLint? _yamlLint;
@@ -408,10 +474,101 @@ public static class ReviewFileConventions
                 Declared.Add(file);
             }
 
-            var declared = ReviewFileConventionSources.Resolve(path, _attributes, configs, _yamlLint);
-            if (declared.Binary || declared.DeclaresAll || samples <= 0)
+            var declared = ReviewFileConventionSources.Resolve(path, _attributes, configs, _yamlLint, lineEndings);
+            if (declared.Binary)
                 return declared;
-            return ReviewFileConventions.Infer(declared, directory, await SiblingsAsync(directory, path, ct));
+
+            // GitHub #186: EditorConfig describes the working tree; the stored files at the base decide what git keeps.
+            if (lineEndings is ReviewFileConventionsSettings.AutoLineEndings or ReviewFileConventionsSettings.BlobsLineEndings
+                && (declared.EndOfLine is null || declared.EndOfLineIsWorkingTree))
+            {
+                if (declared is { EndOfLineIsWorkingTree: true, EndOfLine: { } editor })
+                {
+                    if (!_workingTreeRules.TryGetValue(editor.Source, out var rule))
+                        _workingTreeRules[editor.Source] = rule = (editor.Value, new SortedSet<string>(StringComparer.OrdinalIgnoreCase));
+                    rule.Extensions.Add(Path.GetExtension(path));
+                }
+
+                declared = ReviewFileConventions.WithStored(declared, await StoredAsync(directory, path, ct));
+            }
+
+            if (declared.DeclaresAll || samples <= 0)
+                return declared;
+            return ReviewFileConventions.Infer(declared, directory, await SiblingsAsync(directory, path, ct),
+                endOfLine: lineEndings is not (ReviewFileConventionsSettings.GitAttributesLineEndings or ReviewFileConventionsSettings.OffLineEndings));
+        }
+
+        /// <summary>
+        /// GitHub #186: the line ending the stored files at the base use: the majority of the folder's sampled siblings, else
+        /// of the repository sample with the same extension (never <paramref name="path"/> itself); null with no majority.
+        /// </summary>
+        private async Task<ReviewConventionRule<string>?> StoredAsync(string directory, string path, CancellationToken ct)
+        {
+            if (samples > 0)
+            {
+                var siblings = await SiblingsAsync(directory, path, ct);
+                var folder = siblings.Select(text => ReviewRawText.Style(ReviewRawText.Split(text))).ToList();
+                if (ReviewFileConventions.Stored(folder, WhereOf(directory)) is { } stored)
+                    return stored;
+            }
+
+            var extension = Path.GetExtension(path);
+            var repository = await RepositoryStylesAsync(extension, ct);
+            return ReviewFileConventions.Stored(repository.Where(r => r.Key != path).Select(r => r.Value).ToList(),
+                $"the repository ({(extension.Length == 0 ? "files with no extension" : "*" + extension + " files")})");
+        }
+
+        /// <summary>
+        /// GitHub #186: the line-ending style of up to <c>repositorySamples</c> files at the base with <paramref name="extension"/>,
+        /// spread evenly over the repository in path order (dot files, unreadable and binary files left out).
+        /// </summary>
+        private async Task<IReadOnlyDictionary<string, ReviewLineEndings>> RepositoryStylesAsync(string extension, CancellationToken ct)
+        {
+            if (_repository.TryGetValue(extension, out var cached))
+                return cached;
+            var styles = new Dictionary<string, ReviewLineEndings>(StringComparer.Ordinal);
+            _repository[extension] = styles;
+            if (repositorySamples <= 0)
+                return styles;
+            if (_allFiles is null)
+            {
+                try
+                {
+                    _allFiles = await host.ListFilesAsync(target, baseSha, "", ct);
+                }
+                catch (CodeHostException)
+                {
+                    _allFiles = [];
+                }
+            }
+
+            var candidates = _allFiles.Where(p => !Path.GetFileName(p).StartsWith('.')
+                && string.Equals(Path.GetExtension(p), extension, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            var picked = candidates.Count <= repositorySamples ? candidates
+                : Enumerable.Range(0, repositorySamples).Select(i => candidates[(int)((long)i * candidates.Count / repositorySamples)]).ToList();
+            foreach (var file in picked)
+            {
+                if (await ReadAsync(baseSha, file, ct) is { } text && text.Length <= MaxSampleChars && !text.Contains('\0'))
+                    styles[file] = ReviewRawText.Style(ReviewRawText.Split(text));
+            }
+
+            return styles;
+        }
+
+        /// <summary>GitHub #186: one note per EditorConfig <c>end_of_line</c> line the repository's stored files disagree with.</summary>
+        public async Task<IReadOnlyList<string>> RepositoryNotesAsync(CancellationToken ct)
+        {
+            var notes = new List<string>();
+            foreach (var (source, (value, extensions)) in _workingTreeRules)
+            {
+                var styles = new List<ReviewLineEndings>();
+                foreach (var extension in extensions)
+                    styles.AddRange((await RepositoryStylesAsync(extension, ct)).Values);
+                if (ReviewFileConventions.RepositoryNote(value, source, styles, extensions.ToList()) is { } note)
+                    notes.Add(note);
+            }
+
+            return notes;
         }
 
         /// <summary>Up to <c>samples</c> files at the base in <paramref name="directory"/> itself, same extension first, never <paramref name="path"/>.</summary>

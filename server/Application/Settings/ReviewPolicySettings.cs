@@ -628,6 +628,24 @@ public sealed class ReviewFileConventionsSettings
 
     public static readonly IReadOnlyList<string> Rules = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule];
 
+    /// <summary>GitHub #186: .gitattributes, then .yamllint, then the files stored at the base, then EditorConfig (the default).</summary>
+    public const string AutoLineEndings = "auto";
+
+    /// <summary>GitHub #186: only .gitattributes <c>text</c>/<c>eol</c> (LF in the repository); other files have no line-ending standard.</summary>
+    public const string GitAttributesLineEndings = "gitattributes";
+
+    /// <summary>GitHub #186: only the files stored at the base: the folder's majority, else the repository's for the extension.</summary>
+    public const string BlobsLineEndings = "blobs";
+
+    /// <summary>GitHub #186: EditorConfig <c>end_of_line</c> taken as the stored standard after .gitattributes and .yamllint (the behaviour before #186).</summary>
+    public const string EditorConfigLineEndings = "editorconfig";
+
+    /// <summary>GitHub #186: no line-endings finding at all, not even a flip from the base.</summary>
+    public const string OffLineEndings = "off";
+
+    public static readonly IReadOnlyList<string> LineEndingSources =
+        [AutoLineEndings, GitAttributesLineEndings, BlobsLineEndings, EditorConfigLineEndings, OffLineEndings];
+
     /// <summary>False skips the step (it succeeds with no findings).</summary>
     public bool Enabled { get; set; } = true;
 
@@ -648,6 +666,24 @@ public sealed class ReviewFileConventionsSettings
     /// infer the folder's majority style. 0 turns inference off.
     /// </summary>
     public int InferenceSamples { get; set; } = 5;
+
+    /// <summary>
+    /// GitHub #186: where the line-endings standard comes from: <c>auto</c> (default), <c>gitattributes</c>, <c>blobs</c>,
+    /// <c>editorconfig</c> or <c>off</c> (no line-endings rule). EditorConfig describes the working tree; with a client's
+    /// <c>core.autocrlf</c> git stores LF whatever it says, so <c>auto</c> lets the stored files at the base win over it.
+    /// </summary>
+    public string LineEndingsSource { get; set; } = AutoLineEndings;
+
+    /// <summary>
+    /// GitHub #186: at most this many files with a changed file's extension, spread across the repository, are read at the base
+    /// to learn the stored line endings when the folder shows no majority, and to check EditorConfig against them once per run.
+    /// 0 turns the repository sample off.
+    /// </summary>
+    public int RepositorySamples { get; set; } = 20;
+
+    /// <summary>GitHub #186: <see cref="LineEndingsSource"/> trimmed and lower-cased; <c>auto</c> when empty.</summary>
+    public string LineEndingsSourceName() =>
+        string.IsNullOrWhiteSpace(LineEndingsSource) ? AutoLineEndings : LineEndingsSource.Trim().ToLowerInvariant();
 
     /// <summary>The severity for <paramref name="rule"/>: its <see cref="RuleSeverities"/> row, else <see cref="Severity"/>.</summary>
     public string SeverityFor(string rule) =>
@@ -674,6 +710,10 @@ public sealed class ReviewFileConventionsSettings
             problems.Add($"{prefix}:MaxFileChars must be 1 or more.");
         if (InferenceSamples < 0)
             problems.Add($"{prefix}:InferenceSamples must be 0 or more.");
+        if (!LineEndingSources.Contains(LineEndingsSourceName(), StringComparer.Ordinal))
+            problems.Add($"{prefix}:LineEndingsSource '{LineEndingsSource}' is not one of {string.Join(", ", LineEndingSources)}.");
+        if (RepositorySamples < 0)
+            problems.Add($"{prefix}:RepositorySamples must be 0 or more.");
         return problems;
 
         static bool IsSeverity(string? value) => value?.Trim().ToLowerInvariant() is "nit" or "minor" or "major" or "blocker";
