@@ -65,10 +65,10 @@ public sealed class Phase9ReviewModelCacheReadStoreTests
         var miss = Node(run, "review", "g1", Now, "k-miss");
         var hit = Node(run, "review", "g2", Now, "k-hit");
         hit.CacheStatus = ReviewModelCacheOutcome.Hit;
-        hit.OutputJson = "{\"hit\":true}";
+        hit.OutputJson = "{\"hit\": true}";
         hit.CacheSavedUsd = 0.25m;
         var otherMiss = Node(other, "review", "g1", Now, "k-other");
-        otherMiss.OutputJson = "{\"other\":true}";
+        otherMiss.OutputJson = "{\"other\": true}";
         db.ReviewNodeExecutions.AddRange(miss, hit, otherMiss);
         db.ReviewModelCacheEntries.AddRange(Entry("k-hit", Now.AddDays(-1), 3), Entry("k-miss", Now.AddDays(-2), 0));
         await db.SaveChangesAsync();
@@ -79,9 +79,9 @@ public sealed class Phase9ReviewModelCacheReadStoreTests
             .ShouldBe(Now.AddDays(-1));
         (await store.CachedAtAsync(new ReviewModelCacheLookup("reviewer", ReviewModelCacheOutcome.Hit, "gone", []), default)).ShouldBeNull();
         (await store.MissOutputsAsync([run.Id], default)).ShouldBe(["{}"]);
-        (await store.MissOutputsAsync([run.Id, other.Id], default)).Order().ShouldBe(["{\"other\":true}", "{}"]);
+        (await store.MissOutputsAsync([run.Id, other.Id], default)).Order().ShouldBe(["{\"other\": true}", "{}"]);
         (await store.ExecutionAsync(run.Id, hit.Id, default))
-            .ShouldBe(new ReviewModelCacheExecutionRow("review", "g2", 1, Now, ReviewModelCacheOutcome.Hit, "k-hit", 0.25m, "{\"hit\":true}"));
+            .ShouldBe(new ReviewModelCacheExecutionRow("review", "g2", 1, Now, ReviewModelCacheOutcome.Hit, "k-hit", 0.25m, "{\"hit\": true}"));
         (await store.ExecutionAsync(other.Id, hit.Id, default)).ShouldBeNull();
         (await store.SubjectAsync(run.Id, default)).ShouldBe(new ReviewModelCacheSubjectRow(Now, ReviewHost.GitHub, "org/cache", 7));
         (await store.StoredKeysAsync(["k-hit", "absent"], default)).ShouldBe(["k-hit"]);
