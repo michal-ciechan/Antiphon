@@ -11,6 +11,7 @@ import type {
 } from '../../api/reviewEngine'
 import type { ReviewEvalScoreDto } from '../../api/reviewEvals'
 import { openGate } from '../review/run/gateRules'
+import { TRANSCRIPT_ROUTE, transcriptPagePath } from '../review/transcriptLink'
 import type { ByoaApiRoute, ByoaItem, ByoaPageContribution, ByoaSelectionContribution } from './byoaContext'
 
 /**
@@ -229,7 +230,7 @@ export function workflowNodeSelection(runId: string, stepId: string, item: strin
       link: `/reviews/${runId}?tab=workflow`,
     },
   ]
-  if (latest) items.push(executionItem(latest))
+  if (latest) items.push(executionItem(latest, runId))
   // GitHub #172: a context-plan execution's ledger: what the shared reviewer pack holds of each file, why, and which rule chose it.
   if (latest?.contextPlan) items.push(...contextPlanItems(latest.contextPlan))
   return { items, apiRoutes: latest ? executionRoutes(runId, latest) : [] }
@@ -293,11 +294,13 @@ function cacheFields(e: NodeExecutionDto): ByoaItem['fields'] {
   }
 }
 
-function executionItem(e: NodeExecutionDto): ByoaItem {
+/** One execution; its link is its full-width transcript page (GitHub #199), a URL an agent can hand a person. */
+function executionItem(e: NodeExecutionDto, runId: string): ByoaItem {
   return {
     kind: 'execution',
     id: e.id,
     label: `${e.nodeId}${e.itemKey ? ` · ${e.itemKey}` : ''} (iteration ${e.iteration})`,
+    link: transcriptPagePath(runId, e.id),
     fields: {
       kind: e.kind,
       status: e.status,
@@ -322,6 +325,48 @@ function executionItem(e: NodeExecutionDto): ByoaItem {
         : {}),
     },
     body: e.summary,
+  }
+}
+
+/**
+ * GitHub #199: `/reviews/:runId/executions/:executionId/transcript`: one execution's transcript full width. The page's
+ * attempt and content state, the execution, and the trace route that reads the same view (with content).
+ */
+export function executionTranscriptContribution(input: {
+  runId: string
+  executionId: string
+  execution: NodeExecutionDto | null
+  attempt: number | null
+  content: boolean
+  errors: string[]
+}): ByoaPageContribution {
+  const { runId, executionId, execution, attempt, content, errors } = input
+  const query = new URLSearchParams()
+  if (attempt) query.set('attempt', String(attempt))
+  query.set('content', 'true')
+  return {
+    area: 'reviews',
+    title: 'Execution transcript',
+    route: TRANSCRIPT_ROUTE,
+    guide: 'reviews',
+    ids: { runId, executionId },
+    visible: { attempt: attempt ?? 'all', content },
+    errors,
+    selection: execution ? [executionItem(execution, runId)] : [],
+    links: [
+      { label: 'This transcript', href: transcriptPagePath(runId, executionId, { attempt, content }) },
+      { label: 'The run', href: `/reviews/${runId}?tab=workflow` },
+    ],
+    apiRoutes: [
+      {
+        method: 'GET',
+        path: `/api/review-runs/${runId}/executions/${executionId}/trace?${query}`,
+        description: "this execution's attempts and transcripts as a trace, as the page shows it, with content",
+        scope: 'reviews.read',
+      },
+      { method: 'GET', path: `/api/review-runs/${runId}`, description: 'the run: gates, iterations, node executions', scope: 'reviews.read' },
+    ],
+    omitted: ['Span content is left out: read the trace route with content=true.'],
   }
 }
 

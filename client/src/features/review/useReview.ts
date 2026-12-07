@@ -408,12 +408,13 @@ export function useReviewRunOtlpTrace(runId: string, sessions: boolean, content:
 
 /**
  * GitHub #147: one execution's transcripts as an OTLP trace, for the node panel's Transcript tab. Content is off unless
- * asked for; turning it on refetches with `content=true` and keeps the tree on screen meanwhile.
+ * asked for; turning it on refetches with `content=true` and keeps the tree on screen meanwhile. GitHub #199: `attempt`
+ * narrows it to one attempt (the full-width transcript page's `?attempt=N`); null reads every retained attempt.
  */
-export function useExecutionTrace(runId: string, executionId: string, content: boolean, enabled = true) {
+export function useExecutionTrace(runId: string, executionId: string, content: boolean, attempt: number | null = null, enabled = true) {
   return useQuery({
-    queryKey: reviewTraceKeys.execution(runId, executionId, content),
-    queryFn: () => reviewApi().getExecutionTrace(runId, executionId, { content }),
+    queryKey: reviewTraceKeys.execution(runId, executionId, content, attempt),
+    queryFn: () => reviewApi().getExecutionTrace(runId, executionId, attempt === null ? { content } : { content, attempt }),
     enabled: enabled && !!runId && !!executionId,
     placeholderData: keepPreviousData,
   })

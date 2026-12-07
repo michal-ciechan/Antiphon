@@ -106,7 +106,8 @@ register while mounted and are compared by value. Put the mapping from the page'
 |---|---|---|
 | Review run (`/reviews/:runId`) | route, tab, ids (run, subject, SHAs, workflow revision, open gate), status, stage, round, open gate, blast radius, categories, models, counts, errors; the open gate as selected; findings as items; links and routes | node definitions and outputs unless a node is selected |
 | Findings tab | the selected finding (fields, body with suggestion and check rationale, diff hunk, deep link) and its response route | the verifier's probability (only dropped findings carry one) |
-| Workflow tab | the selected node and its latest execution (status, outcome, provider, model, transport, cost, tokens, summary, warnings) and the paged summary route | earlier executions of the node (counted, not listed) |
+| Workflow tab | the selected node and its latest execution (status, outcome, provider, model, transport, cost, tokens, summary, warnings), its full-width transcript page as the item's link (GitHub #199) and the paged summary route | earlier executions of the node (counted, not listed) |
+| Execution transcript (`/reviews/:runId/executions/:executionId/transcript`, GitHub #199) | ids (run, execution), the attempt and content state, the execution as an item, the trace route with the same attempt and content | span content (fetch the trace route with `content=true`) |
 | Review runs (`/reviews`) | view, filters (statuses, waiting on humans, deep rounds, models, repo, search, gate), show finished, counts; runs as items | KPIs |
 | Review queue (`/review-queue`) | the scope tab, gate-kind filter, per-tab counts; queue items with gate, SLA and whether you can decide | gate passes and owners |
 | Boards (`/boards`, `/boards/:id`) | board and project ids, cards per column, the archived toggle; the selected card | cards other than the selected one (counted per column) |

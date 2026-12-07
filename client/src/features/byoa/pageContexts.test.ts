@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentSummaryDto } from '../../api/agents'
 import type { NodeExecutionDto } from '../../api/reviewEngine'
 import type { ReviewEvalScoreDto } from '../../api/reviewEvals'
-import { agentFilesContribution, reviewEvalContribution, workflowNodeSelection } from './pageContexts'
+import { agentFilesContribution, executionTranscriptContribution, reviewEvalContribution, workflowNodeSelection } from './pageContexts'
 
 /**
  * GitHub #133: the full-screen agent files page (`/agents/:id/files`) has no app header, so it carries its own BYOA
@@ -97,6 +97,18 @@ describe('workflowNodeSelection model-call cache', () => {
       '/api/review-runs/run-1/executions/exec-1/trace?content=true',
     ])
     expect((selection.apiRoutes ?? []).every((r) => r.method === 'GET' && r.scope === 'reviews.read')).toBe(true)
+    // GitHub #199: the execution's link is its full-width transcript page, a URL an agent can hand a person.
+    expect(selection.items.find((i) => i.kind === 'execution')!.link).toBe('/reviews/run-1/executions/exec-1/transcript')
+  })
+
+  // GitHub #199: the transcript page tells an agent its ids, attempt and content state, and the trace route for that view.
+  it('describes the transcript page with the trace route for its view', () => {
+    const context = executionTranscriptContribution({ runId: 'run-1', executionId: 'exec-1', execution: exec({ id: 'exec-1' }), attempt: 2, content: false, errors: [] })
+    expect(context.route).toBe('/reviews/:runId/executions/:executionId/transcript')
+    expect(context.ids).toEqual({ runId: 'run-1', executionId: 'exec-1' })
+    expect(context.visible).toEqual({ attempt: 2, content: false })
+    expect(context.apiRoutes?.[0].path).toBe('/api/review-runs/run-1/executions/exec-1/trace?attempt=2&content=true')
+    expect(context.links?.[0].href).toBe('/reviews/run-1/executions/exec-1/transcript?attempt=2')
   })
 
   // GitHub #172: a context-plan node's ledger is in the page context, one item per file with its reason.

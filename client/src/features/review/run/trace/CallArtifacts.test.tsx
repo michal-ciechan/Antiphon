@@ -104,6 +104,8 @@ describe('a model call span links its retained request and response (GitHub #169
     expect(within(details).getByTestId('span-error-detail')).toHaveTextContent('too-large · HTTP 400 · max_tokens_exceeded')
     expect(within(details).queryByTestId('no-content')).not.toBeInTheDocument()
     expect(page).not.toHaveBeenCalled()
+    // GitHub #199: the retained call opens its attempt's transcript full width in a new tab.
+    expect(within(details).getByRole('link', { name: 'Open transcript' })).toHaveAttribute('href', '/reviews/run-1/executions/exec-1/transcript?attempt=3')
 
     await userEvent.click(within(details).getByRole('button', { name: 'Response or error body' }))
     const body = await screen.findByRole('region', { name: 'Response or error body, attempt 3' })

@@ -41,8 +41,11 @@ public sealed record ReviewRetainedTranscript(string Part, string Text);
 /// </summary>
 public sealed record ReviewRetainedAttempt(int Attempt, string? Input, string? Output, IReadOnlyList<ReviewRetainedTranscript> Transcripts);
 
-/// <summary>GitHub #171: one model call's record and the paged artifact routes of its request and response (null when not kept).</summary>
-public sealed record ReviewModelCallDto(Decisions.ReviewModelCallRecord Record, string? RequestUrl, string? ResponseUrl);
+/// <summary>
+/// GitHub #171: one model call's record and the paged artifact routes of its request and response (null when not kept).
+/// GitHub #199: <see cref="TranscriptUrl"/> is the web page that shows the call's attempt as a transcript, full width.
+/// </summary>
+public sealed record ReviewModelCallDto(Decisions.ReviewModelCallRecord Record, string? RequestUrl, string? ResponseUrl, string TranscriptUrl);
 
 /// <summary>GitHub #171: an execution's model-call records, oldest first.</summary>
 public sealed record ReviewModelCallsDto(Guid ExecutionId, IReadOnlyList<ReviewModelCallDto> Calls);
@@ -250,7 +253,8 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     private static ReviewModelCallDto CallDto(ReviewExecutionRef execution, ReviewModelCallRecord record)
     {
         string? Url(string? part) => part is null ? null : ReviewTraceMapper.ArtifactUrl(execution.RunId, execution.Id, part, record.Attempt);
-        return new(record, Url(record.RequestPart), Url(record.ResponsePart));
+        return new(record, Url(record.RequestPart), Url(record.ResponsePart),
+            ReviewTraceMapper.TranscriptPageUrl(execution.RunId, execution.Id, record.Attempt));
     }
 
     /// <summary>

@@ -1133,6 +1133,8 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
 
     [Test]
     [Arguments("/reviews/1?x=2", "/reviews/1?x=2")]
+    // GitHub #199: a transcript deep link comes back whole after sign-in, attempt and content included.
+    [Arguments("/reviews/1/executions/2/transcript?attempt=3&content=true", "/reviews/1/executions/2/transcript?attempt=3&content=true")]
     [Arguments("//evil.example/x", "/")]
     [Arguments("/\\evil.example", "/")]
     [Arguments("https://evil.example/", "/")]

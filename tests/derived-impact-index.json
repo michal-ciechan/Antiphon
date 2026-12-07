@@ -28025,7 +28025,8 @@
       "path": "server/Application/Review/Decisions/ReviewModelCallRecords.cs",
       "classes": [
         "ApiReviewAgentRunnerTests",
-        "CompletionModelTests"
+        "CompletionModelTests",
+        "ReviewTraceExportTests"
       ]
     },
     {

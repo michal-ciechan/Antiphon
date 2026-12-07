@@ -148,12 +148,17 @@ describe('Execution raw input and output (GH-61)', () => {
       expect(index).not.toHaveBeenCalled()
       expect(trace).toHaveBeenCalledTimes(1)
       expect(trace).toHaveBeenLastCalledWith('run-1', 'review-execution', { content: false })
+      // GitHub #199: "Open full screen" opens the same tree full width in a new tab, at its own URL.
+      const fullScreen = screen.getByRole('link', { name: 'Open full screen' })
+      expect(fullScreen).toHaveAttribute('href', '/reviews/run-1/executions/review-execution/transcript')
+      expect(fullScreen).toHaveAttribute('target', '_blank')
 
       await userEvent.click(within(tree).getByRole('treeitem', { name: 'invoke_agent claude-cli' }))
       expect(screen.getByTestId('no-content')).toHaveTextContent('Content is off')
       await userEvent.click(screen.getByRole('switch', { name: /Show content/ }))
       expect(trace).toHaveBeenLastCalledWith('run-1', 'review-execution', { content: true })
       expect(await within(screen.getByTestId('trace-details')).findByText('Review the security of this change.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Open full screen' })).toHaveAttribute('href', '/reviews/run-1/executions/review-execution/transcript?content=true')
     } finally {
       trace.mockRestore()
       index.mockRestore()

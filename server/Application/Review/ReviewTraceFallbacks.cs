@@ -150,4 +150,12 @@ public static partial class ReviewTraceMapper
     /// <summary>The paged artifact route (<c>GET /api/review-runs/{run}/executions/{execution}/artifacts/{part}?attempt=N</c>).</summary>
     internal static string ArtifactUrl(Guid runId, Guid executionId, string part, int attempt) =>
         $"/api/review-runs/{runId:D}/executions/{executionId:D}/artifacts/{Uri.EscapeDataString(part)}?attempt={attempt}";
+
+    /// <summary>
+    /// GitHub #199: the web page that shows one execution's transcript full width
+    /// (<c>/reviews/{run}/executions/{execution}/transcript[?attempt=N]</c>), a path on this site for a person to open. It reads
+    /// the execution trace route, so it has the run page's read scope; a link to it survives sign-in.
+    /// </summary>
+    public static string TranscriptPageUrl(Guid runId, Guid executionId, int? attempt = null) =>
+        $"/reviews/{runId:D}/executions/{executionId:D}/transcript{(attempt is > 0 ? $"?attempt={attempt}" : "")}";
 }

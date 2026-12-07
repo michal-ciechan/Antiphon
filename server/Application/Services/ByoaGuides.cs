@@ -108,6 +108,7 @@ public static class ByoaGuides
             |---|---|---|
             | The run as one trace: format=otlp (default) or jsonl; sessions=true adds reviewer session transcripts; content=true adds their redacted text | `GET {{BASE_URL}}/api/review-runs/{id}/trace?format=otlp&sessions=true&content=true` | reviews.read |
             | One execution's attempts and transcripts as a trace (format, attempt, part, content) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/trace?attempt=1&content=true` | reviews.read |
+            | Link to hand a person: one execution's transcript full width in the browser (a web page, not an API; attempt picks one attempt, content=true opens with content shown; the person signs in and needs read access to the run; each model-call record's `transcriptUrl` is the same page) | `{{BASE_URL}}/reviews/{id}/executions/{executionId}/transcript?attempt=1&content=true` | reviews.read |
             | An execution's retained transcripts, by part and attempt (filter: taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts` | reviews.read |
             | One transcript's events, 50 a page (attempt required; offset, taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt=1&offset=0` | reviews.read |
             | An execution's raw artifact parts: pack, model-call input and output per attempt, transcripts | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts` | reviews.read |

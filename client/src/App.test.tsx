@@ -59,6 +59,9 @@ vi.mock('./features/attention/AttentionPage', () => ({
 vi.mock('./features/settings/SettingsPage', () => ({
   SettingsPage: () => <div>Settings page ready</div>,
 }))
+vi.mock('./features/review/ExecutionTranscriptPage', () => ({
+  ExecutionTranscriptPage: () => <div>Transcript page ready</div>,
+}))
 
 const ROUTES: Array<{ path: string; content: string }> = [
   { path: '/', content: 'Home page ready' },
@@ -74,6 +77,8 @@ const ROUTES: Array<{ path: string; content: string }> = [
   { path: '/orchestrator', content: 'Orchestrator page ready' },
   { path: '/attention', content: 'Attention page ready' },
   { path: '/settings', content: 'Settings page ready' },
+  // GitHub #199: a transcript deep link, with its state in the query string.
+  { path: '/reviews/run-1/executions/exec-1/transcript?attempt=2&content=true', content: 'Transcript page ready' },
 ]
 
 function renderAt(path: string) {

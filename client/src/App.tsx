@@ -78,6 +78,10 @@ const ReviewTriggerCoveragePage = lazy(() =>
 const ReviewRunPage = lazy(() =>
   import('./features/review/ReviewRunPage').then((m) => ({ default: m.ReviewRunPage })),
 )
+// GitHub #199: one execution's transcript full width, at a shareable URL.
+const ExecutionTranscriptPage = lazy(() =>
+  import('./features/review/ExecutionTranscriptPage').then((m) => ({ default: m.ExecutionTranscriptPage })),
+)
 const ReviewQueuePage = lazy(() =>
   import('./features/review/ReviewQueuePage').then((m) => ({ default: m.ReviewQueuePage })),
 )
@@ -352,6 +356,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review run error">
                       <SuspenseBoundary variant="page">
                         <ReviewRunPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/:runId/executions/:executionId/transcript"
+                  element={
+                    <ErrorBoundary fallbackTitle="Transcript error">
+                      <SuspenseBoundary variant="page">
+                        <ExecutionTranscriptPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }
