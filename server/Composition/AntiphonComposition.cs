@@ -1608,9 +1608,9 @@ internal static class AntiphonComposition
         builder.Services.AddHttpClient(ReviewApiHttpModel.ClientName, c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
         builder.Services.AddSingleton<IReviewApiModel, ReviewApiHttpModel>();
         builder.Services.AddSingleton<ApiReviewAgentRunner>();
+        builder.Services.AddScoped<IDelegationReviewAgentRunnerStore, DelegationReviewAgentRunnerStore>();
         builder.Services.AddScoped<DelegationReviewAgentRunner>();
         // Not a factory returning the singleton: a scope disposes what its factory returns, which cancelled
-        builder.Services.AddScoped<IDelegationReviewAgentRunnerStore, DelegationReviewAgentRunnerStore>();
         // every running claude -p reviewer at the end of each executor pass (SelectedReviewAgentRunner).
         builder.Services.AddScoped<IReviewAgentRunner, SelectedReviewAgentRunner>();
         // Review engine code hosts (design 8): GitHub over REST with a PAT, and local git.
@@ -1626,11 +1626,11 @@ internal static class AntiphonComposition
         // The "New review" text box (POST /api/review-runs/resolve, Review:Intake): patterns first, then a cheap model.
         builder.Services.AddSingleton<IReviewIntakeGit, ReviewIntakeGit>();
         builder.Services.AddScoped<ReviewIntakeResolver>();
+        builder.Services.AddScoped<IReviewIntakeResolutionStore, ReviewIntakeResolutionStore>();
         builder.Services.AddScoped<ReviewIntakeResolutionService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Checks.ReviewCheckCatalogue>();
-        builder.Services.AddScoped<ReviewFindingSync>();
-        builder.Services.AddScoped<IReviewIntakeResolutionStore, ReviewIntakeResolutionStore>();
         builder.Services.AddScoped<IReviewFindingSyncStore, ReviewFindingSyncStore>();
+        builder.Services.AddScoped<ReviewFindingSync>();
         builder.Services.AddSingleton<ReviewExecutorSignal>();
         builder.Services.AddHostedService<ReviewWorkflowExecutor>();
         // Code host polling (design 8.5, Review:Polling): one singleton serves the timer and POST /api/review-polling/poll.
