@@ -54,7 +54,7 @@ public sealed class AgentSessionLaunchComposer
             ["ANTIPHON_TASK_TOKEN"] = delegationToken,
         };
 
-        var attachedKeys = await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct);
+        var attachedKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
         string? instructionsVersion = null;
         if (attachedKeys.Contains(InstructionBundles.Orchestrator, StringComparer.Ordinal))
         {

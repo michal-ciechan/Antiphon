@@ -227,13 +227,13 @@ public class AgentBundleAttachmentTests
         var agent = await AddAgentAsync(db);
 
         (await AgentBundleAttachments.SetAsync(
-            db, agent, [InstructionBundles.BoardApi, InstructionBundles.Orchestrator], DateTime.UtcNow, default))
+            new AgentBundleAttachmentStore(db), agent, [InstructionBundles.BoardApi, InstructionBundles.Orchestrator], DateTime.UtcNow, default))
             .ShouldBeTrue();
         await db.SaveChangesAsync();
 
         await using (var read = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
         {
-            (await AgentBundleAttachments.LoadAsync(read, agent.Id, null, default))
+            (await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(read), agent.Id, null, default))
                 .ShouldBe(["board-api", "orchestrator"]);
         }
 
@@ -243,13 +243,13 @@ public class AgentBundleAttachmentTests
         {
             var tracked = await reorder.Agents.SingleAsync(a => a.Id == agent.Id);
             (await AgentBundleAttachments.SetAsync(
-                reorder, tracked, [InstructionBundles.Orchestrator, InstructionBundles.BoardApi], DateTime.UtcNow, default))
+                new AgentBundleAttachmentStore(reorder), tracked, [InstructionBundles.Orchestrator, InstructionBundles.BoardApi], DateTime.UtcNow, default))
                 .ShouldBeTrue();
             await reorder.SaveChangesAsync();
         }
 
         await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        (await AgentBundleAttachments.LoadAsync(verify, agent.Id, null, default))
+        (await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(verify), agent.Id, null, default))
             .ShouldBe(["orchestrator", "board-api"]);
     }
 
@@ -259,14 +259,14 @@ public class AgentBundleAttachmentTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var agent = await AddAgentAsync(db);
-        await AgentBundleAttachments.SetAsync(db, agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
+        await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
         await db.SaveChangesAsync();
 
         await using var again = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var tracked = await again.Agents.SingleAsync(a => a.Id == agent.Id);
 
         (await AgentBundleAttachments.SetAsync(
-            again, tracked, [InstructionBundles.BoardApi], DateTime.UtcNow, default)).ShouldBeFalse();
+            new AgentBundleAttachmentStore(again), tracked, [InstructionBundles.BoardApi], DateTime.UtcNow, default)).ShouldBeFalse();
     }
 
     [Test]
@@ -275,18 +275,18 @@ public class AgentBundleAttachmentTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var agent = await AddAgentAsync(db);
-        await AgentBundleAttachments.SetAsync(db, agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
+        await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
         await db.SaveChangesAsync();
 
         await using (var clear = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
         {
             var tracked = await clear.Agents.SingleAsync(a => a.Id == agent.Id);
-            (await AgentBundleAttachments.SetAsync(clear, tracked, [], DateTime.UtcNow, default)).ShouldBeTrue();
+            (await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(clear), tracked, [], DateTime.UtcNow, default)).ShouldBeTrue();
             await clear.SaveChangesAsync();
         }
 
         await using var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        (await AgentBundleAttachments.LoadAsync(verify, agent.Id, null, default)).ShouldBeEmpty();
+        (await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(verify), agent.Id, null, default)).ShouldBeEmpty();
         // Null on the request means "leave alone", which is why UpdateAsync gates on it rather than
         // passing it through — an older client PATCHing an agent must not detach its bundles.
         new UpdateAgentRequest("A", "C:\\tmp", null, null, AgentAssignmentPolicy.AutoPick)
@@ -315,7 +315,7 @@ public class AgentBundleAttachmentTests
         await db.SaveChangesAsync();
 
         await using var read = new AppDbContext(TestDbFixture.CreateDbContextOptions());
-        var keys = await AgentBundleAttachments.LoadAsync(read, agent.Id, null, default);
+        var keys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(read), agent.Id, null, default);
 
         keys.ShouldBe(["board-api"]);
         Should.NotThrow(() => InstructionBundleComposer.Compose(keys));
@@ -327,7 +327,7 @@ public class AgentBundleAttachmentTests
     {
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var agent = await AddAgentAsync(db);
-        await AgentBundleAttachments.SetAsync(db, agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
+        await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
         await db.SaveChangesAsync();
 
         await using (var delete = new AppDbContext(TestDbFixture.CreateDbContextOptions()))
@@ -350,7 +350,7 @@ public class AgentBundleAttachmentTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var agent = await AddAgentAsync(db);
         await AgentBundleAttachments.SetAsync(
-            db, agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, default);
+            new AgentBundleAttachmentStore(db), agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, default);
         await db.SaveChangesAsync();
 
         var composition = await ComposeAsync(db, agent);
@@ -367,7 +367,7 @@ public class AgentBundleAttachmentTests
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
         var agent = await AddAgentAsync(db);
         await AgentBundleAttachments.SetAsync(
-            db, agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
+            new AgentBundleAttachmentStore(db), agent, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
         await db.SaveChangesAsync();
 
         var composition = await ComposeAsync(db, agent);

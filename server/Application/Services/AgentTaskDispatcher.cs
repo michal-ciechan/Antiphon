@@ -6711,7 +6711,7 @@ public sealed partial class AgentTaskDispatcher
         // pool delegate has none — its row was created moments ago in this same transaction — so
         // this is a lookup that costs nothing in the common case and is the whole point in the
         // pinned one (CARD-0058 slice 6).
-        var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct);
+        var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
         var spec = await FinishDispatchedLaunchSpecAsync(
             claimed, agent, session, program, attachedBundleKeys, verificationBinding, remoteCwd,
             $"task {DelegationReportFormatter.Short(claimed.Id)} on agent '{agent.Name}'",
@@ -7199,7 +7199,7 @@ public sealed partial class AgentTaskDispatcher
         {
             try
             {
-                var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct);
+                var attachedBundleKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
                 var spec = await FinishDispatchedLaunchSpecAsync(
                     task, agent, session, resolved, attachedBundleKeys, verificationBinding, session.RunnerCwd,
                     $"task {DelegationReportFormatter.Short(task.Id)} boot-wedge relaunch on agent '{agent.Name}'",
@@ -9168,7 +9168,7 @@ public sealed partial class AgentTaskDispatcher
         {
             var installed = await _db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session, ct);
             var desired = InstructionBundleComposer.Compose(InstructionBundles.ForDelegate(claimed.Kind, claimed.Role,
-                await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct),
+                await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct),
                 InstructionBundles.ResolveRoleToolBundles(claimed.Role, _settings)));
             var receipt = GrokRulesRefreshService.Receipt(installed);
             if (!desired.IsEmpty && !GrokRulesRefreshService.CanReuse(installed, desired.Text))

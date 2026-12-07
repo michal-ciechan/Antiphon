@@ -46,7 +46,7 @@ public sealed class CardSpawnModelArgumentTests
             var agent = await db.Agents.SingleAsync(a => a.Id == card.AssignedAgentId);
             agent.SystemPromptAppend = "CARD-RULE-FIRST\r\nkeep multiline canaries ðŸ˜€\r\nCARD-RULE-LAST";
             agent.ReplyStyle = AgentReplyStyle.Terse;
-            await AgentBundleAttachments.SetAsync(db, agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, CancellationToken.None);
+            await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, CancellationToken.None);
             await db.SaveChangesAsync();
             var composed = InstructionBundleComposer.Compose([InstructionBundles.Orchestrator], AgentReplyStyles.ComposedKey(agent.ReplyStyle), agent.SystemPromptAppend);
             ClearHarnessTracking(harness);

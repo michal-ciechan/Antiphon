@@ -739,7 +739,7 @@ public class AgentSystemPromptLaunchTests
         using var scope = h.Provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
-        await AgentBundleAttachments.SetAsync(db, agent, keys, DateTime.UtcNow, CancellationToken.None);
+        await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, keys, DateTime.UtcNow, CancellationToken.None);
         await db.SaveChangesAsync();
     }
 

@@ -2,6 +2,7 @@ using System.Text;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -75,7 +76,7 @@ public sealed class GrokRulesCompositionTests
         agent.ReplyStyle = AgentReplyStyle.Explanatory;
         agent.SystemPromptAppend = ChannelPreamble.TelegramPresetTemplate + "\r\nCOMPOSE-FIRST $` café 😀\r\n"
             + string.Join("\r\n", Enumerable.Range(1, 1105).Select(i => $"COMPOSE-LINE-{i:D4}: " + new string('x', 40))) + "\r\nCOMPOSE-LAST";
-        await AgentBundleAttachments.SetAsync(db, agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, CancellationToken.None);
+        await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, CancellationToken.None);
         await db.SaveChangesAsync();
         var raw = InstructionBundleComposer.Compose([InstructionBundles.Orchestrator], AgentReplyStyles.ComposedKey(agent.ReplyStyle), agent.SystemPromptAppend);
         var expected = ChannelPreamble.Render(raw.Text, agent.Name, [("telegram", "Bound channel (test)")]);

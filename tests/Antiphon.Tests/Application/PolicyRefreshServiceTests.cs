@@ -117,7 +117,7 @@ public class PolicyRefreshServiceTests
         if (removingAllRules)
         {
             var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
-            await AgentBundleAttachments.SetAsync(db, agent, [], DateTime.UtcNow, CancellationToken.None);
+            await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [], DateTime.UtcNow, CancellationToken.None);
             agent.SystemPromptAppend = null;
             agent.ReplyStyle = AgentReplyStyle.Normal;
             var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
@@ -659,7 +659,7 @@ public class PolicyRefreshServiceTests
         await using var db = CreateContext();
         var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
         await AgentBundleAttachments.SetAsync(
-            db, agent, [InstructionBundles.BoardApi], DateTime.UtcNow, CancellationToken.None);
+            new AgentBundleAttachmentStore(db), agent, [InstructionBundles.BoardApi], DateTime.UtcNow, CancellationToken.None);
         await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
             .SetProperty(s => s.ComposedBundleStamp, "")
             .SetProperty(s => s.InstructionFileStamp, "AGENTS.md v00000000"));
