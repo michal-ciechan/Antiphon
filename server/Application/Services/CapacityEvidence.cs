@@ -1,5 +1,4 @@
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -54,14 +53,6 @@ public static class CapacityEvidence
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(text)));
     }
-
-    public static Task<(string? Text, DateTime? Timestamp, DateTime? CreatedAt, string? TimeZoneId)> LoadTurnEndAsync(
-        AppDbContext db, Guid sessionId, long stubSequence, CancellationToken ct) =>
-        new ApiErrorRecoveryStore(db).LoadTurnEndAsync(sessionId, stubSequence, ct);
-
-    public static Task<(string? Text, DateTime? Timestamp, string? TimeZoneId)> LoadSiblingAsync(
-        AppDbContext db, Guid sessionId, string? stubUuid, CancellationToken ct) =>
-        new ApiErrorRecoveryStore(db).LoadSiblingAsync(sessionId, stubUuid, ct);
 
     private static bool IsUsable(DateTime? value) =>
         value is { } at && at.Year > 1 && at != DateTime.MinValue && at != default;
