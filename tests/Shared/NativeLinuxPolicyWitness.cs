@@ -92,7 +92,8 @@ public static class NativeLinuxPolicyWitness
     // Slice 18 review: the former CodexAdapterIntegrationTests record is CodexRealServiceAdapterTests (suite codex, its
     // original reason; the real-model round trip was restored as that class), and a new CodexContractTests record
     // follows it. One record more; the order of the others is unchanged.
-    public const string LegacyExclusionDigest = "1ced02ec0f68a90b158d4e5360ccf79bbb180b4cce7abb8d4485cac0d5adb0a7";
+    // CARD-2125 adds one Linux exclusion for the Windows fixed-local-volume credential witness.
+    public const string LegacyExclusionDigest = "e98768aee4ba1fd790dd50640b2f4e906549d9435e036526054a1ad66538d207";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
