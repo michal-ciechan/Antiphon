@@ -6198,6 +6198,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<AgentFilesService>();
+            services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
             services.AddDelegationWorktreeGraph(new GitSettings
             {

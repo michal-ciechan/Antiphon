@@ -11,6 +11,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -330,6 +331,7 @@ public partial class SessionRuntimeActionRoutingTests
                 s.AddSingleton<ReviewReplyDispatcher>();
                 s.AddScoped<IReviewThreadStore, ReviewThreadStore>(); s.AddScoped<ReviewThreadService>();
                 s.AddScoped<AgentFilesService>();
+                s.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
             }
         });
         // Seed only pre-existing idle history. Every prompt/answer under test enters

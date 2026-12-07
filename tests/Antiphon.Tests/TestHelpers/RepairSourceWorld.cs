@@ -245,6 +245,7 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
+        services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         services.AddScoped(sp => new TaskCompletionProgressService(
             sp.GetRequiredService<ITaskProgressGit>(),

@@ -101,7 +101,7 @@ public class TaskProgressPolicyFileArmTests
         var dispatched = DateTime.UtcNow.AddMinutes(-40);
         await File.WriteAllTextAsync(Path.Combine(repo.Path, "fresh.cs"), "new\n");
 
-        var files = new AgentFilesService(
+        var files = Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             Checkpoints(
@@ -135,7 +135,7 @@ public class TaskProgressPolicyFileArmTests
         ok.Available.ShouldBeTrue();
         ok.LastFileChangeAt.ShouldNotBeNull();
 
-        var stubStatusFail = new AgentFilesService(
+        var stubStatusFail = Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new FailingGitWorkspace(statusFails: true, logFails: false),
             Checkpoints(
@@ -146,7 +146,7 @@ public class TaskProgressPolicyFileArmTests
         var armStatus = await stubStatusFail.ProbeProgressAsync(repo.Path, DateTime.UtcNow.AddMinutes(-40), false, CancellationToken.None);
         armStatus.Available.ShouldBeFalse();
 
-        var stubLogFail = new AgentFilesService(
+        var stubLogFail = Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new FailingGitWorkspace(statusFails: false, logFails: true),
             Checkpoints(
@@ -171,7 +171,7 @@ public class TaskProgressPolicyFileArmTests
     }
 
     private static AgentFilesService CreateFiles() =>
-        new(
+        Files(
             new AppDbContext(TestDbFixture.CreateDbContextOptions()),
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             Checkpoints(
@@ -284,4 +284,8 @@ public class TaskProgressPolicyFileArmTests
     private static AgentReviewCheckpointService Checkpoints(
         AppDbContext db, IGitWorkspace git, ILogger<AgentReviewCheckpointService> logger) =>
         new(new AgentReviewCheckpointStore(db), new EfUnitOfWork(db), git, logger);
+
+    private static AgentFilesService Files(
+        AppDbContext db, IGitWorkspace git, AgentReviewCheckpointService checkpoints, ILogger<AgentFilesService> logger) =>
+        new(new AgentFilesStore(db), new EfUnitOfWork(db), git, checkpoints, logger);
 }

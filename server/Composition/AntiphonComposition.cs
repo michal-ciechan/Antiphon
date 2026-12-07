@@ -1351,6 +1351,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<WorkspaceInfoService>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<WorkspaceInfoService>());
         builder.Services.AddScoped<AgentFilesService>();
+        builder.Services.AddScoped<IAgentFilesStore, AgentFilesStore>();
         builder.Services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         builder.Services.AddScoped<AgentReviewCheckpointService>();
         builder.Services.AddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();

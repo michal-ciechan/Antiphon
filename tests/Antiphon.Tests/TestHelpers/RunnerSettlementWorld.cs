@@ -234,6 +234,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
+        services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         if (_fenced)
         {

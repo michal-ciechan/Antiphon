@@ -264,6 +264,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.TryAddScoped<IBootReplyWatchdogStore, BootReplyWatchdogStore>();
         services.AddScoped<AgentFilesService>();
+        services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

@@ -11,6 +11,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -482,6 +483,7 @@ public partial class SessionRuntimeActionRoutingTests
             s.AddScoped<IUnitOfWork, EfUnitOfWork>();
             s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             s.AddSingleton<ReviewReplyDispatcher>(); s.AddScoped<IReviewThreadStore, ReviewThreadStore>(); s.AddScoped<ReviewThreadService>(); s.AddScoped<AgentFilesService>();
+            s.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         }, o => o.AddInterceptors(hold));
         using var scope = f.H.Provider.CreateScope();
         var reviews = scope.ServiceProvider.GetRequiredService<ReviewThreadService>();
@@ -789,6 +791,7 @@ public partial class SessionRuntimeActionRoutingTests
                 s.AddScoped<IUnitOfWork, EfUnitOfWork>();
                 s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
                 s.AddSingleton<ReviewReplyDispatcher>(); s.AddScoped<IReviewThreadStore, ReviewThreadStore>(); s.AddScoped<ReviewThreadService>(); s.AddScoped<AgentFilesService>();
+                s.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
             }, o => o.AddInterceptors(fault));
             var label = $"V-11 H{cut} {(busy ? "busy" : "eligible")}";
             if (busy) await f.StreamAsync(f.Entry("UserPrompt", "recipient is already working"));
@@ -1111,6 +1114,7 @@ public partial class SessionRuntimeActionRoutingTests
             s.AddScoped<IUnitOfWork, EfUnitOfWork>();
             s.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
             s.AddSingleton<ReviewReplyDispatcher>(); s.AddScoped<IReviewThreadStore, ReviewThreadStore>(); s.AddScoped<ReviewThreadService>(); s.AddScoped<AgentFilesService>();
+            s.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         }, o => o.AddInterceptors(fault));
         Guid thread;
         using (var scope = f.H.Provider.CreateScope())
