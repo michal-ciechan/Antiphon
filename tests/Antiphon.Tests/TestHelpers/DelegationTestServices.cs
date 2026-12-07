@@ -114,6 +114,10 @@ internal static class DelegationTestServices
         services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.AddGitWorkspaceService();
         services.TryAddSingleton<GatedCommitService>();
+        // CARD-1729 Phase 9: the store reads the scope's context when the harness has one; without one the
+        // service skips the project, card and park reads, as it did when its optional context was absent.
+        services.TryAddScoped<IDelegationWorktreeStore>(sp => sp.GetService<AppDbContext>() is { } db
+            ? new DelegationWorktreeStore(db) : NoDatabaseDelegationWorktreeStore.Instance);
         services.TryAddScoped<DelegationWorktreeService>();
         services.TryAddScoped<AgentTaskWorktreeBaseResolver>();
         services.TryAddScoped<ITaskWorkspaceContextStore, TaskWorkspaceContextStore>();
@@ -124,7 +128,9 @@ internal static class DelegationTestServices
         services.TryAddScoped<RefOnlyDesktopProvisioner>();
         services.TryAddSingleton<GitProcessGate>();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<ICardSiblingInspectionStore, CardSiblingInspectionStore>();
         services.TryAddScoped<CardSiblingInspectionService>();
+        services.TryAddScoped<ICardSiblingInspectionQueueStore, CardSiblingInspectionQueueStore>();
         services.TryAddSingleton<CardSiblingInspectionQueue>();
         services.TryAddScoped<IDispatchBaseWarningIntentStore, DispatchBaseWarningIntentStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
@@ -195,7 +201,8 @@ internal static class DelegationTestServices
             new GitService(Microsoft.Extensions.Logging.Abstractions.NullLogger<GitService>.Instance),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DelegationWorktreeService>.Instance,
             workspaceGit,
-            leases, git, gitSettings: Options.Create(settings), db: db, gatedCommit: gated);
+            leases, git, gitSettings: Options.Create(settings), store: db is null ? null : new DelegationWorktreeStore(db),
+            gatedCommit: gated);
         return (worktrees, manager, git, leases, journal, diagnostics, probe);
     }
 
@@ -218,5 +225,17 @@ internal static class DelegationTestServices
             return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleOrDefaultAsync(
                 fresh.AgentTasks, t => t.Id == taskId, ct);
         }
+    }
+
+    /// <summary>CARD-1729 Phase 9: the store a graph without a database gets: no project, card or park row.</summary>
+    private sealed class NoDatabaseDelegationWorktreeStore : IDelegationWorktreeStore
+    {
+        public static readonly NoDatabaseDelegationWorktreeStore Instance = new();
+
+        public Task<string?> FindProjectBaseBranchAsync(Guid projectId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<string?> FindCardIdentifierAsync(Guid cardId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<bool> IsParkedAsync(Guid taskId, CancellationToken ct) => Task.FromResult(false);
     }
 }

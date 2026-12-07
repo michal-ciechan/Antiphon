@@ -142,4 +142,8 @@ public interface ICheckpointCleanupIo
     // Shrink a regular file through the same walk. A symlink or FIFO is refused.
     void TruncateAnchored(string directory, string name, long length);
     string? EnvironmentVariable(string name);
+    // True only when every path answer above comes from the disk a git child reads (an implementation may inject
+    // failures or observe calls, never answer from a model): SafeDelete may then read the index in process
+    // instead of asking git. False (the default) leaves every tracked-path question to git.
+    bool ReadsRealFileSystem => false;
 }

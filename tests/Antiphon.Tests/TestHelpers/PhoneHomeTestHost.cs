@@ -138,6 +138,10 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
             builder.Services.AddScoped<IRunnerRetireStore, RunnerRetireStore>();
             // CARD-1729 Phase 9: a RemoteSpillCourier a test registers resolves its store from this scope.
             builder.Services.AddScoped<IRemoteSpillCourierStore, RemoteSpillCourierStore>();
+            // CARD-1729 Phase 9: OperatorShutdownCoordinator records interrupted launches through this store.
+            builder.Services.AddScoped<IOperatorShutdownStore, OperatorShutdownStore>();
+            // CARD-1729 Phase 9: HostStatsAntiphonCounters over this host reads its open tasks through this store.
+            builder.Services.AddScoped<IHostStatsCountersStore, HostStatsCountersStore>();
         }
         else
             builder.Services.AddSingleton<IRunnerStateStore, MemoryRunnerStateStore>();

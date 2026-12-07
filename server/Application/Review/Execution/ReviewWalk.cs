@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Server.Application.Interfaces;
@@ -117,7 +118,18 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
 
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>
 public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IReadOnlyList<CodeHostChangedFile> Files, string Description,
-    string? Note);
+    string? Note)
+{
+    /// <summary>
+    /// GitHub #163: set when a moved base was scoped by interdiff. <see cref="Range"/> is then the whole change, and
+    /// <see cref="Files"/> only the files whose PR diff changed against the previous round; <see cref="ReviewWalk.DiffAsync(DeltaScope, CancellationToken)"/>
+    /// gives the diff of those files alone.
+    /// </summary>
+    public DeltaInterdiff? Interdiff { get; init; }
+}
+
+/// <summary>GitHub #163: a moved-base round's interdiff: the previous round's base and head, and how many PR files it left out as unchanged.</summary>
+public sealed record DeltaInterdiff(string PreviousBase, string PreviousHead, int Unchanged);
 
 /// <summary>
 /// One run's walk: its tracked rows, the iteration being walked, and per-walk caches (the delta
@@ -197,7 +209,14 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         return true;
     }
     public WorkflowDefinition Workflow { get; } = workflow;
-    public ReviewPolicySettings Policy => Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+    /// <summary>
+    /// The review policy this run reads. GitHub #160: a run whose stamp applied a layer above the instance (org, team, graph,
+    /// repo file, run overrides) reads its stamped policy for its whole life; any other run reads the instance policy as before.
+    /// </summary>
+    public ReviewPolicySettings Policy => (_layeredPolicy ??= new(ReviewPolicyLayering.LayeredPolicyOf(Run.EffectivePolicy))).Value
+        ?? Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
+
+    private StrongBox<ReviewPolicySettings?>? _layeredPolicy;
 
     public DateTime Now() => time.GetUtcNow().UtcDateTime;
 
@@ -378,9 +397,173 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public static T? Output<T>(ReviewNodeExecution? execution) where T : class =>
         execution?.OutputJson is { Length: > 0 } json ? JsonSerializer.Deserialize<T>(json, Json) : null;
 
-    /// <summary>The iteration's checks, loaded once per walk at the base SHA (design 9, D-8).</summary>
-    public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct) =>
-        _checks ??= await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct);
+    /// <summary>
+    /// The iteration's checks, loaded once per walk at the base SHA (design 9, D-8). GitHub #165: a run with its own check set
+    /// (<see cref="Overrides"/>) reads its checks folder in place of the instance one and keeps only its check ids.
+    /// </summary>
+    public async Task<ReviewCheckSet> ChecksAsync(CancellationToken ct)
+    {
+        if (_checks is not null)
+            return _checks;
+        var overrides = Overrides;
+        // GitHub #174: the run's layer bundles (org, team, facets, repo) add, replace and patch checks between the instance and the repo.
+        var bundles = await BundlesAsync(ct);
+        var set = await Services.GetRequiredService<ReviewCheckCatalogue>().LoadAsync(Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, ct,
+            overrides?.ChecksFolder, bundles.Count == 0 ? null : bundles);
+        if (BundleProblems.Count > 0)
+            set = set with { Problems = [.. set.Problems, .. BundleProblems] };
+        // GitHub #176: each check the layers patched by anchor, as resolved, on the run's stamp.
+        foreach (var prompt in set.Prompts)
+            RecordPrompt(prompt);
+        // GitHub #177: each layer's checks patch, with its lock state, on the run's stamp.
+        RecordItems(set.LayerItems);
+        // GitHub #179: each change to a check a guard refused (and a run check list that would leave a locked check out) on the stamp.
+        RecordGuards(set.Guards);
+        if (overrides is null)
+            return _checks = set;
+        var applied = overrides.Apply(set, await GuardsAsync(ct));
+        RecordGuards(applied.Guards.Except(set.Guards).ToList());
+        return _checks = applied;
+    }
+
+    private Layers.ReviewGuardSet? _guards;
+
+    /// <summary>GitHub #179: the guards in force for this run: the instance's and each of its stamped layers' <c>layer.yaml</c> guards.</summary>
+    public async Task<Layers.ReviewGuardSet> GuardsAsync(CancellationToken ct)
+    {
+        if (_guards is not null)
+            return _guards;
+        _guards = Layers.ReviewGuardSet.From(Services.GetService<IOptions<ReviewSettings>>()?.Value.Layers, await BundlesAsync(ct),
+            Services.GetService<IOptions<ReviewPolicySettings>>()?.Value.Guards);
+        // A guard entry that does not read is reported on the step, never ignored.
+        Warnings.AddRange(_guards.Problems.Where(p => !Warnings.Contains(p)).ToList());
+        return _guards;
+    }
+
+    /// <summary>
+    /// GitHub #179: records guard decisions (a refused change, a raised model route) on the run's stamp; a run with no layer bundle gets a
+    /// stamp that only carries them. Each is a warning on the step too.
+    /// </summary>
+    internal void RecordGuards(IReadOnlyList<Layers.ReviewGuardDecision> decisions)
+    {
+        if (decisions.Count == 0)
+            return;
+        var stamp = Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) ?? Layers.ReviewConfigBundleStamp.ForGuards();
+        var json = stamp.WithGuards(decisions).ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        Warnings.AddRange(decisions.Select(d => d.Describe()).Where(d => !Warnings.Contains(d)).ToList());
+    }
+
+    private IReadOnlyList<Layers.ReviewBundle>? _bundles;
+
+    /// <summary>GitHub #174: what reading the run's stamped bundles reported (a bundle left out, a hash that changed); empty for none.</summary>
+    internal List<string> BundleProblems { get; } = [];
+
+    /// <summary>
+    /// GitHub #174: the layer bundles stamped on the run at intake (<c>ReviewRuns.ConfigBundles</c>), read once per walk at the stamped
+    /// commits; the repo bundle at the iteration's base SHA. Empty for a run with no stamp (no bundle configured): today's behaviour.
+    /// </summary>
+    public async Task<IReadOnlyList<Layers.ReviewBundle>> BundlesAsync(CancellationToken ct)
+    {
+        if (_bundles is not null)
+            return _bundles;
+        if (Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { Bundles.Count: > 0 } stamp
+            || Services.GetService<Layers.ReviewLayerResolver>() is not { } resolver)
+            return _bundles = [];
+        // GitHub #177: the items intake flagged (a workflow overlay kept at its last merged nodes or left out) ask for their re-merge.
+        RequestReMerges(stamp.Items ?? []);
+        return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct);
+    }
+
+    /// <summary>
+    /// GitHub #176: records one prompt as the run resolved it (its sections' provenance and what each anchored patch did) on the run's
+    /// stamp, in place of that prompt's earlier entry. A run with no stamp (no bundle configured) has no patches and records nothing.
+    /// GitHub #177: with each patch file's lock state as a stamp item.
+    /// </summary>
+    internal void RecordPrompt(Layers.ReviewPromptStampEntry entry)
+    {
+        if (Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { } stamp)
+            return;
+        var updated = stamp.WithPrompt(entry);
+        var json = updated.ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        RequestReMerges(updated.Items?.Where(i => entry.Items.Any(e => e.Key == i.Key)) ?? []);
+    }
+
+    /// <summary>
+    /// GitHub #177 point 5: records layer items (their lock state and what the run did) on the run's stamp, in place of the same items'
+    /// earlier states; a flagged item asks the watcher for its re-merge. A run with no stamp records nothing.
+    /// </summary>
+    internal void RecordItems(IReadOnlyList<Layers.ReviewLayerItemState> items)
+    {
+        if (items.Count == 0 || Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { } stamp)
+            return;
+        var updated = stamp.WithItems(items);
+        var json = updated.ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        var keys = items.Select(i => i.Key).ToHashSet(StringComparer.Ordinal);
+        RequestReMerges(updated.Items?.Where(i => keys.Contains(i.Key)) ?? []);
+    }
+
+    /// <summary>GitHub #177: asks the source watcher (GitHub #68) to re-merge the watched upstream of each flagged item.</summary>
+    private void RequestReMerges(IEnumerable<Layers.ReviewLayerItemState> items)
+    {
+        if (Services.GetService<ReviewSourceWatcher>() is not { } watcher)
+            return;
+        foreach (var item in items.Where(i => i.ReMerge is not null && Layers.ReviewDriftStates.Flags(i.State)))
+            watcher.RequestReMerge(item.ReMerge!, item.Describe());
+    }
+
+    private IReadOnlyDictionary<string, string>? _configKinds;
+    private bool _configKindsRead;
+
+    /// <summary>
+    /// GitHub #177 point 5: the per-kind hashes of the run's layer bundles (its stamp's <c>kinds</c>), which the model-call cache keys
+    /// take; null for a run with no bundles (its keys are as before).
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ConfigKinds
+    {
+        get
+        {
+            if (!_configKindsRead)
+            {
+                _configKinds = Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is { Bundles.Count: > 0, Kinds: { Count: > 0 } kinds } ? kinds : null;
+                _configKindsRead = true;
+            }
+
+            return _configKinds;
+        }
+    }
+
+    private StrongBox<ReviewRunOverrides?>? _overrides;
+
+    /// <summary>GitHub #165: this run's own layers outside the policy (an eval variant's check set, chains and reviewer routing); null for none.</summary>
+    public ReviewRunOverrides? Overrides => (_overrides ??= new(ReviewRunOverrides.Read(Run.RunOverrides))).Value;
+
+    /// <summary>GitHub #165: the chain <paramref name="node"/> runs: the run's own chain for the step's family when set, else the step's.</summary>
+    internal string ChainName(WorkflowNode node) => ReviewWorkflowSteps.ChainName(node, Overrides);
+
+    /// <summary>
+    /// GitHub #165: <c>Review:Reviewers</c> with the run's own reviewer routes laid over it. GitHub #174: each layer bundle's
+    /// <c>models.yaml</c> lies over the instance's routes first, in layer order; a bundle's invalid routes are left out with a warning.
+    /// </summary>
+    internal async Task<ReviewReviewerSettings?> ReviewerSettingsAsync(CancellationToken ct)
+    {
+        var instance = Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value;
+        var bundles = await BundlesAsync(ct);
+        if (bundles.Count > 0)
+        {
+            var problems = new List<string>();
+            instance = Layers.ReviewBundleModels.Over(instance, bundles,
+                Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings(), problems);
+            Warnings.AddRange(problems);
+        }
+
+        return Overrides is { Reviewers: not null } overrides ? overrides.ReviewersOver(instance) : instance;
+    }
 
     internal Task<string?> ReadPinnedReviewFileAsync(string path, CancellationToken ct) =>
         ReadReviewFileAsync(WholeRange.BaseSha, path, ct);
@@ -553,7 +736,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
 
         var changed = scope.Files.Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
         var existing = scope.Files.Where(file => file.Status != CodeHostFileStatus.Deleted).ToArray();
-        var sections = ReviewDiffAnchors.Sections(await DiffAsync(scope.Range, ct));
+        var sections = ReviewDiffAnchors.Sections(await DiffAsync(scope, ct));
         var matched = existing.Where(file => checks.Any(check => ReviewSelectionSteps.MatchesContextPath(
             check, file.Path, sections.GetValueOrDefault(file.Path)))).ToArray();
         var hasPathTriggers = checks.Any(check => check.Triggers.Globs.Count + check.Triggers.Languages.Count
@@ -613,6 +796,19 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         }
     }
 
+    /// <summary>
+    /// GitHub #163: the diff of <paramref name="scope"/>: its range's diff, limited to the scope's files when an interdiff narrowed
+    /// them; null when the host will not render it (too large).
+    /// </summary>
+    public async Task<string?> DiffAsync(DeltaScope scope, CancellationToken ct)
+    {
+        var diff = await DiffAsync(scope.Range, ct);
+        if (diff is null || scope.Interdiff is null)
+            return diff;
+        var paths = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        return string.Concat(ReviewDiffAnchors.Sections(diff).Where(s => paths.Contains(s.Key)).Select(s => s.Value));
+    }
+
     /// <summary>The whole change this iteration reviews: base to head.</summary>
     public CodeHostRange WholeRange => new(Iteration.BaseSha ?? Run.Subject.BaseSha, Iteration.HeadSha ?? Run.Subject.HeadSha);
 
@@ -645,7 +841,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// <summary>
     /// Delta (design 4.2): the whole change on the first iteration, else the change since the last
     /// iteration's pinned head. An unreachable earlier head (force push) or an unchanged head falls
-    /// back to the whole change and says so. Interdiffs by patch id and re-anchoring come later.
+    /// back to the whole change and says so. GitHub #163: after the base moved, the files whose PR diff
+    /// changed against the previous round's (an interdiff by patch id), unless Review:Policy:BaseMovedScope is full.
     /// Computed once per walk, again after a restart.
     /// </summary>
     public async Task<DeltaScope> ScopeAsync(CancellationToken ct)
@@ -659,12 +856,23 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var since = previous?.HeadSha;
         string? note = null;
         // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files), so a moved base reviews the whole
-        // change again. Open findings are still checked against the author's own commits by fix-verify (GitHub #115).
+        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). GitHub #163: so a moved base compares the
+        // PR's diff per file with the previous round's instead, and reviews the whole change again only when that fails or
+        // the policy says full. Open findings are checked against the author's own commits by fix-verify (GitHub #115) either way.
         if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
         {
-            note = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)}), so the change since "
-                + $"{ReviewIntake.Short(since)} would include the base's own commits; reviewing the whole change.";
+            var moved = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)})";
+            if (Policy.ForRepo(Run.Subject.Repo).Policy.BaseMovedScope == ReviewBaseMovedScope.Full)
+            {
+                note = $"{moved}, so the change since {ReviewIntake.Short(since)} would include the base's own commits; reviewing the whole change.";
+            }
+            else
+            {
+                var (interdiff, why) = await InterdiffScopeAsync(binding, previousBase, since, baseSha, headSha, moved, ct);
+                if (interdiff is not null)
+                    return _scope = interdiff;
+                note = $"{moved} and the previous round's diff could not be compared ({why}); reviewing the whole change.";
+            }
         }
         else if (since is not null && !string.Equals(since, headSha, StringComparison.OrdinalIgnoreCase))
         {
@@ -687,5 +895,49 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         var whole = new CodeHostRange(baseSha, headSha);
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, whole, ct);
         return _scope = new DeltaScope(binding, whole, files, "full review", note);
+    }
+
+    /// <summary>
+    /// GitHub #163: the interdiff of a moved base. The previous round's PR diff (its base...its head, from their merge base) and
+    /// this round's are compared file by file by patch id (added and removed lines only, whitespace squashed), so a file whose
+    /// hunks only moved or whose context lines came from the base is unchanged. A file new to the PR, or whose diff changed, is
+    /// in scope. Null, with the reason, when either diff cannot be read (a force push that rewrote history out of reach, or a
+    /// diff too large to render).
+    /// </summary>
+    private async Task<(DeltaScope? Scope, string? Why)> InterdiffScopeAsync(CodeHostBinding binding, string previousBase, string since,
+        string baseSha, string headSha, string moved, CancellationToken ct)
+    {
+        string? before;
+        try
+        {
+            before = await DiffAsync(new CodeHostRange(previousBase, since, previousBase), ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest or CodeHostFailureKind.Unsupported)
+        {
+            return (null, $"the last reviewed head {ReviewIntake.Short(since)} is not reachable: {ex.Message}");
+        }
+
+        if (before is null)
+            return (null, "the code host will not render the previous round's diff (too large)");
+        var whole = new CodeHostRange(baseSha, headSha);
+        var after = await DiffAsync(whole, ct);
+        if (after is null)
+            return (null, "the code host will not render this round's diff (too large)");
+
+        var previousIds = ReviewDiffAnchors.Sections(before).ToDictionary(s => s.Key, s => FilePatchId(s.Key, s.Value), StringComparer.Ordinal);
+        var current = ReviewDiffAnchors.Sections(after);
+        var files = await binding.Host.ListChangedFilesAsync(binding.Target, whole, ct);
+        var changed = files.Where(file => !(current.TryGetValue(file.Path, out var section)
+            && previousIds.TryGetValue(file.Path, out var id) && id == FilePatchId(file.Path, section))).ToList();
+        var unchanged = files.Count - changed.Count;
+        var description = $"base moved; reviewing {Count(changed.Count)} the author changed since {ReviewIntake.Short(since)} "
+            + $"({Count(unchanged)} unchanged against the previous round)";
+        var note = $"{moved}; only the files whose PR diff changed against the previous round are reviewed (Review:Policy:BaseMovedScope interdiff).";
+        return (new DeltaScope(binding, whole, changed, description, note) { Interdiff = new(previousBase, since, unchanged) }, null);
+
+        static string FilePatchId(string path, string section) =>
+            ReviewAuthorChange.PatchId(new Dictionary<string, string>(StringComparer.Ordinal) { [path] = section });
+
+        static string Count(int n) => n == 1 ? "1 file" : $"{n} files";
     }
 }

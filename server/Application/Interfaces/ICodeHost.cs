@@ -149,7 +149,22 @@ public interface ICodeHost
     /// <summary>Finds evidence of a previously attempted write without repeating it.</summary>
     Task<CodeHostWriteEvidence?> FindWriteAsync(CodeHostTarget target, CodeHostWriteIntent intent, CancellationToken ct) =>
         Task.FromResult<CodeHostWriteEvidence?>(null);
+
+    /// <summary>
+    /// GitHub #181: opens a pull request on <see cref="CodeHostTarget.Repo"/>: a new branch <see cref="CodeHostPullRequestDraft.Branch"/> from
+    /// <see cref="CodeHostPullRequestDraft.BaseRef"/> (the default branch when null) with the draft's files written in one commit each, and the
+    /// pull request from it. Needs <see cref="CodeHostCapabilities.CanOpenPullRequests"/>.
+    /// </summary>
+    Task<CodeHostOpenedPullRequest> OpenPullRequestAsync(CodeHostTarget target, CodeHostPullRequestDraft draft, CancellationToken ct) =>
+        throw new CodeHostException(CodeHostFailureKind.Unsupported, "This code host cannot open pull requests.");
 }
+
+/// <summary>GitHub #181: a pull request to open: its branch and base, title and body, the files it writes (repo path to full text) and the commit message.</summary>
+public sealed record CodeHostPullRequestDraft(string Branch, string? BaseRef, string Title, string Body, IReadOnlyDictionary<string, string> Files,
+    string CommitMessage);
+
+/// <summary>GitHub #181: an opened pull request: its number and link, its branch and base, and the head commit when known.</summary>
+public sealed record CodeHostOpenedPullRequest(int Number, string? Url, string Branch, string BaseRef, string? HeadSha);
 
 /// <summary>
 /// Where a subject lives: the configured host id, the repo (<c>owner/name</c>), and either a PR
@@ -287,7 +302,8 @@ public sealed record CodeHostCapabilities(
     bool CanListPullRequests = false,
     bool CanPostConversation = false,
     bool CanMerge = false,
-    bool CanReadTeamMembership = false);
+    bool CanReadTeamMembership = false,
+    bool CanOpenPullRequests = false);
 
 /// <summary>An open PR as a polling listing returns it (design 8.5). Labels are names.</summary>
 public sealed record CodeHostOpenPullRequest(

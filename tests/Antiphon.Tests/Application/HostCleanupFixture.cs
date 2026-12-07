@@ -57,7 +57,7 @@ internal sealed class HostCleanupServerFixture(IsolatedTestSchema schema) : Host
     public async Task<IReadOnlyList<AttentionItemDto>> AttentionAsync(Guid? boardId = null)
     {
         await using var db = Db();
-        return await new HostCleanupAttentionService(db, Options.Create(Settings), Clock)
+        return await new HostCleanupAttentionService(new HostCleanupAttentionStore(db), Options.Create(Settings), Clock)
             .ReadAsync(boardId ?? BoardId, default);
     }
 

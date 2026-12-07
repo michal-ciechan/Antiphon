@@ -68,7 +68,7 @@ public sealed class AgentTaskWorktreeBaseResolver(
                 || task.RepairSourceTaskId is not null || task.SourceLandingOperationId is not null
                 || task.WorktreeBaseRequestedRef is not null)
                 return Target();
-            var inventory = await new CardSiblingInventory(db).ReadAsync(task, false, inspection, ct);
+            var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(db)).ReadAsync(task, false, inspection, ct);
             pendingKnown = true;
             landed = inventory.Landed.ToHashSet();
             pendingLand = inventory.PendingLands.Where(p => SameDestination(p.Task.MergeTargetRef, task.MergeTargetRef)

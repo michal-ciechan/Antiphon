@@ -1,12 +1,11 @@
+using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Interfaces;
 using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -23,8 +22,8 @@ namespace Antiphon.Server.Application.Services;
 /// probes, not 'go and see how it's doing'") with the probes promoted into reviewed, tested code.
 /// It costs zero model tokens, and the digest is deliverable even when the interpreter is down.</para>
 ///
-/// <para><b>The read-only guarantee is visible in the constructor.</b> It takes the database (every
-/// query <c>AsNoTracking</c>), a git wrapper that only ever runs <c>log</c>/<c>status</c>/
+/// <para><b>The read-only guarantee is visible in the constructor.</b> It takes the database through
+/// <see cref="IDelegateCheckProbeStore"/> (every query <c>AsNoTracking</c>; CARD-1729 Phase 9), a git wrapper that only ever runs <c>log</c>/<c>status</c>/
 /// <c>rev-parse</c> with <c>--no-optional-locks</c>, a clock, and
 /// <c>IOptions&lt;SupervisionSettings&gt;</c> — configuration, not a write surface (the parking
 /// cap is read so the digest and the queue cannot disagree about what parked means). It depends
@@ -36,7 +35,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed class DelegateCheckProbe
 {
     /// <summary>How many transcript entries the tail carries. Enough to see the shape of a turn.</summary>
-    private const int TranscriptTailSize = 10;
+    private const int TranscriptTailSize = IDelegateCheckProbeStore.TranscriptTailSize;
 
     /// <summary>Per-entry excerpt ceiling. A tail is for shape, not for reading the work.</summary>
     private const int ExcerptChars = 200;
@@ -48,7 +47,7 @@ public sealed class DelegateCheckProbe
     private const int PendingMessageLimit = 5;
     private const int IncidentLimit = 5;
 
-    private readonly AppDbContext _db;
+    private readonly IDelegateCheckProbeStore _store;
     private readonly IGitWorkspace _git;
     private readonly TimeProvider _timeProvider;
     private readonly SupervisionSettings _supervision;
@@ -60,7 +59,7 @@ public sealed class DelegateCheckProbe
     private readonly TaskProviderWaitReader? _providerWait;
 
     public DelegateCheckProbe(
-        AppDbContext db,
+        IDelegateCheckProbeStore store,
         IGitWorkspace git,
         TimeProvider timeProvider,
         IOptions<SupervisionSettings> supervision,
@@ -69,7 +68,7 @@ public sealed class DelegateCheckProbe
         IOptions<ContextWindowSettings>? contextWindow = null)
     {
         _providerWait = providerWait;
-        _db = db;
+        _store = store;
         _git = git;
         _timeProvider = timeProvider;
         _supervision = supervision.Value;
@@ -289,9 +288,7 @@ public sealed class DelegateCheckProbe
             !string.IsNullOrWhiteSpace(task.Result),
             task.FailureReason);
 
-        var previousCheckAt = await _db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Check)
-            .MaxAsync(e => (DateTime?)e.At, ct);
+        var previousCheckAt = await _store.FindPreviousCheckAtAsync(task.Id, ct);
 
         var session = await GatherSessionAsync(task, now, ct);
         var tail = task.AgentSessionId is Guid tailSession
@@ -324,10 +321,7 @@ public sealed class DelegateCheckProbe
         if (task.CardId is not Guid cardId)
             return null;
 
-        var row = await _db.Cards.AsNoTracking()
-            .Where(c => c.Id == cardId)
-            .Select(c => new { c.Identifier, c.Alias })
-            .FirstOrDefaultAsync(ct);
+        var row = await _store.FindCardAsync(cardId, ct);
         if (row is null || string.IsNullOrWhiteSpace(row.Identifier))
             return null;
 
@@ -339,22 +333,15 @@ public sealed class DelegateCheckProbe
         if (task.AgentSessionId is not Guid sessionId)
             return null;
 
-        var session = await _db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => new ContextDiagnosticSession(s.Id, s.AgentKind, s.EffectiveModelId,
-                s.Status, s.StartedAt, s.LaunchResumedAt, s.EndedAt))
-            .FirstOrDefaultAsync(ct);
+        var session = await _store.FindSessionAsync(sessionId, ct);
         if (session is null)
             return null;
 
-        var count = await _db.TranscriptEntries.AsNoTracking()
-            .CountAsync(e => e.AgentSessionId == sessionId, ct);
-        var lastAt = await _db.TranscriptEntries.AsNoTracking()
-            .Where(e => e.AgentSessionId == sessionId)
-            .MaxAsync(e => (DateTime?)e.CreatedAt, ct);
+        var count = await _store.CountTranscriptAsync(sessionId, ct);
+        var lastAt = await _store.FindLastTranscriptAtAsync(sessionId, ct);
 
         // The shared verdict, not a private reimplementation of it.
-        var working = await SessionMessageQueueService.IsWorkingAsync(_db, sessionId, ct);
+        var working = await _store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
 
         // CARD-0353 S3. The same predicate the boot-turn deadline classifies on, on the same
         // max(DispatchedAt, LaunchResumedAt) clock — a digest whose BOOT TURN line disagreed with
@@ -362,8 +349,8 @@ public sealed class DelegateCheckProbe
         CheckBootTurn? bootTurn = null;
         if (task.DispatchedAt is not null)
         {
-            var clock = await TaskDeadlinePolicy.LaunchClockAsync(new TaskDeadlineStore(_db), task, sessionId, ct);
-            if (await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(_db), sessionId, clock, ct) is { } boot)
+            var clock = await TaskDeadlinePolicy.LaunchClockAsync(_store.Deadlines, task, sessionId, ct);
+            if (await BootReplyWatch.LoadBootTurnAsync(_store.BootReplies, sessionId, clock, ct) is { } boot)
             {
                 var since = now - boot.PromptAt;
                 bootTurn = new CheckBootTurn(
@@ -371,7 +358,7 @@ public sealed class DelegateCheckProbe
             }
         }
 
-        var context = await SessionContextUsage.LoadDiagnosticAsync(new SessionContextUsageStore(_db), session, _contextWindow, ct);
+        var context = await SessionContextUsage.LoadDiagnosticAsync(_store.ContextUsage, session, _contextWindow, ct);
         return new CheckSessionFacts(
             sessionId, session.Status, working, count, lastAt,
             lastAt is { } at ? now - at : null, bootTurn, context);
@@ -385,7 +372,7 @@ public sealed class DelegateCheckProbe
     private async Task<CheckDeadlineFacts?> GatherDeadlineAsync(
         AgentTask task, DateTime now, CancellationToken ct, TaskProviderWaitFacts? providerWait = null)
     {
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(new TaskDeadlineStore(_db), task, now, _delegation, ct, providerWait);
+        var verdict = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, now, _delegation, ct, providerWait);
         return verdict is null
             ? null
             : new CheckDeadlineFacts(
@@ -393,15 +380,18 @@ public sealed class DelegateCheckProbe
                 verdict.Summary);
     }
 
+    /// <summary>
+    /// CARD-1729 Phase 9: the tag-safe <c>file.member</c> caller the static
+    /// <c>SessionMessageQueueService.IsWorkingAsync</c> took from this file's <c>GatherSessionAsync</c>.
+    /// </summary>
+    private static string WorkingReadCaller(
+        [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
+        SessionMessageQueueService.FallbackCaller(callerFile, callerMember);
+
     private async Task<IReadOnlyList<CheckTranscriptLine>> GatherTranscriptTailAsync(
         Guid sessionId, CancellationToken ct)
     {
-        var rows = await _db.TranscriptEntries.AsNoTracking()
-            .Where(e => e.AgentSessionId == sessionId)
-            .OrderByDescending(e => e.Sequence)
-            .Take(TranscriptTailSize)
-            .Select(e => new { e.Sequence, e.Kind, e.Text, e.ToolName, e.Timestamp, e.ToolInput, e.ToolIsError })
-            .ToListAsync(ct);
+        var rows = await _store.ListTranscriptTailAsync(sessionId, ct);
 
         return rows
             .OrderBy(r => r.Sequence)
@@ -423,10 +413,7 @@ public sealed class DelegateCheckProbe
         // A stranded WhenIdle delivery is a classic stall signature: the delegate looks alive, and
         // the thing it is waiting for has been sitting in front of it the whole time.
         var maxAttempts = Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
-        var rows = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending)
-            .Select(m => new { m.Sequence, m.Origin, m.CreatedAt, m.Body, m.DeliveryAttempts, m.LastDeliveryStartedAt })
-            .ToListAsync(ct);
+        var rows = await _store.ListPendingMessagesAsync(sessionId, ct);
 
         return rows
             .Select(m => new CheckQueuedMessage(
@@ -449,12 +436,8 @@ public sealed class DelegateCheckProbe
     {
         // Limit is applied AFTER collapsing in RenderDigest, so five distinct incidents survive
         // where five identical ones used to fill the block.
-        var rows = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.SessionId == sessionId)
-            .OrderByDescending(i => i.CreatedAt)
-            .Select(i => new CheckIncident(i.Kind, i.Severity, i.Message, i.CreatedAt))
-            .ToListAsync(ct);
-        return rows;
+        var rows = await _store.ListIncidentsAsync(sessionId, ct);
+        return rows.Select(i => new CheckIncident(i.Kind, i.Severity, i.Message, i.CreatedAt)).ToList();
     }
 
     /// <summary>
@@ -530,7 +513,7 @@ public sealed class DelegateCheckProbe
     {
         try
         {
-            var context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(_db), new EfUnitOfWork(_db), new EfRowLocks(_db)).ResolveCurrentAsync(task, ct);
+            var context = await new TaskWorkspaceContextResolver(_store.Workspaces, _store.Work, _store.RowLocks).ResolveCurrentAsync(task, ct);
             var baseline = Antiphon.Server.Application.Dtos.TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
             if (!RefOnlyCommittedSource.BaselineMatches(task, context, baseline))
                 return Unknown("ref_only_baseline_invalid");

@@ -26,6 +26,8 @@ export interface ReviewGroupRecordDto {
   costUsd: number
   status: string
   chainFallback?: string | null
+  /** GitHub #164: the cap that stopped the group's reviewer, with its totals; absent or null when it finished */
+  capped?: string | null
 }
 
 export interface ReviewEvalCaseScoreDto {
@@ -45,6 +47,29 @@ export interface ReviewEvalCaseScoreDto {
   placement?: ReviewEvalPlacementDto | null
   /** GitHub #156: sampled answers whose samples disagreed ("categorise reversal_after_months: 3, 4, 4 → 4 (max)"); absent when none */
   flips?: string[] | null
+  /** GitHub #164: reviewer calls stopped at a per-call cap ("security: MaxTurns 100 reached (101 turns, ...)"); absent when none */
+  capped?: string[] | null
+  /** GitHub #172: what the run's reviewers read and what its packs cost; absent for imported runs */
+  context?: ReviewEvalContextUseDto | null
+}
+
+/**
+ * GitHub #172: reviewer Read / Grep calls on files (from the retained transcripts): on files the pack held, and on files it did
+ * not (it should have); files opened that the context plan marked skip; the packs' tokens (each reviewer's first request), the
+ * prompt cache's reads and writes and every node's tokens.
+ */
+export interface ReviewEvalContextUseDto {
+  reads: number
+  heldReads: number
+  missedReads: number
+  openedFiles: number
+  openedSkipped: number
+  firstRequestTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  totalTokens: number
+  readsRecorded: boolean
+  planSkipShare: number | null
 }
 
 /** GitHub #155: stated placements, how many the run got right, and how many of the matched findings the facts score placed. */
@@ -96,6 +121,10 @@ export interface ReviewEvalScoreDto {
   placementAccuracy?: number | null
   /** GitHub #156: sampled answers whose samples disagreed, across the cases */
   flips?: number
+  /** GitHub #164: reviewer calls stopped at a per-call cap, across the cases */
+  cappedCalls?: number
+  /** GitHub #172: the cases' reads, plan quality and pack and cache tokens, summed */
+  context?: ReviewEvalContextUseDto | null
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */
@@ -232,11 +261,221 @@ export interface ReviewEvalTraceDiffDto {
   baselineCacheMisses?: ReviewEvalCacheMissesDto | null
 }
 
+// ---------------------------------------------------------------- GitHub #165: the eval list, variants, N-way comparison
+
+/** One eval on the eval list: a local eval (its case runs) or an imported run. */
+export interface ReviewEvalSummaryDto {
+  evalId: string
+  suite: string
+  variant: string | null
+  imported: boolean
+  source: string | null
+  startedAt: string
+  /** `running`, `done` or `imported` */
+  status: string
+  runs: number
+  runsDone: number
+  repeats: number
+  costUsd: number
+  /** the headline score; null when the suite can no longer be read */
+  passed: number | null
+  failed: number | null
+  recall: number | null
+  noise: number | null
+}
+
+/** A model route over Review:Reviewers (GitHub #143, #153): exactly one of tier, chain or profile. */
+export interface ReviewModelRouteDto {
+  tier?: string | null
+  chain?: string | null
+  profile?: string | null
+  fallback?: string | null
+}
+
+/** A named eval variant: what one arm of an A/B eval changes for each case run, applied to that run alone. */
+export interface ReviewEvalVariantDto {
+  id: string
+  name: string
+  description?: string | null
+  revision: number
+  updatedBy: string
+  createdAt: string
+  updatedAt: string
+  checksFolder?: string | null
+  checkIds?: string[] | null
+  policyOverrides?: Record<string, unknown> | null
+  decisionChain?: string | null
+  completionChain?: string | null
+  reviewers?: { categories?: Record<string, ReviewModelRouteDto>; paths?: Record<string, ReviewModelRouteDto>; chainFallback?: string | null } | null
+  workflowRevisionId?: string | null
+  cliProfile?: string | null
+  credentialProfile?: string | null
+  modelCache?: string | null
+  /** GitHub #173: the reviewer transport of every group of the case runs (cli, api or delegation), for a CLI-vs-API A/B */
+  reviewerTransport?: string | null
+}
+
+/** A measure over repeats: mean and range, and how many values went in (0: none). */
+export interface ReviewEvalStatDto {
+  mean: number | null
+  min: number | null
+  max: number | null
+  n: number
+}
+
+export interface ReviewEvalComparisonRunDto {
+  runId: string | null
+  repeat: number
+  state: string
+  passed: boolean
+  recall: number | null
+  mustNotPostFailures: number
+  noise: number
+  costUsd: number
+  /** GitHub #172 */
+  context?: ReviewEvalContextUseDto | null
+  /** GitHub #173: findings raised, must-finds missed and the reviewers' wall time */
+  findings?: number
+  missedMustFinds?: number
+  latencySeconds?: number | null
+}
+
+export interface ReviewEvalComparisonHitDto {
+  runId: string | null
+  repeat: number
+  passed: boolean
+  detail: string
+  /** the finding the expectation matched (a must-find's hit, a must-not-post's posted finding) */
+  findingKey: string | null
+}
+
+export interface ReviewEvalComparisonOutcomeDto {
+  evalId: string
+  passed: number
+  total: number
+  hits: ReviewEvalComparisonHitDto[]
+}
+
+export interface ReviewEvalComparisonCellDto {
+  evalId: string
+  runs: ReviewEvalComparisonRunDto[]
+  passed: number
+  recall: ReviewEvalStatDto
+  mustNotPostFailures: ReviewEvalStatDto
+  noise: ReviewEvalStatDto
+  costUsd: ReviewEvalStatDto
+  /** GitHub #173 */
+  findings?: ReviewEvalStatDto
+  missedMustFinds?: ReviewEvalStatDto
+  latencySeconds?: ReviewEvalStatDto
+}
+
+export interface ReviewEvalComparisonCaseDto {
+  case: string
+  cells: ReviewEvalComparisonCellDto[]
+  expectations: { expectation: string; outcomes: ReviewEvalComparisonOutcomeDto[] }[]
+}
+
+export interface ReviewEvalComparisonColumnDto {
+  evalId: string
+  label: string
+  variant: string | null
+  imported: boolean
+  source: string | null
+  runs: number
+  repeats: number
+  passed: number
+  scored: number
+  recall: ReviewEvalStatDto
+  mustNotPostFailures: ReviewEvalStatDto
+  noise: ReviewEvalStatDto
+  costUsd: ReviewEvalStatDto
+  /** GitHub #172: reviewer Read / Grep calls per repeat, on files the pack held, and on files it did not */
+  reads?: ReviewEvalStatDto
+  heldReads?: ReviewEvalStatDto
+  missedReads?: ReviewEvalStatDto
+  /** GitHub #172: the first column's mean reads minus this column's; null without reads in either */
+  readsAvoided?: number | null
+  /** GitHub #172: the share of opened files the context plan had marked skip */
+  planSkipShare?: ReviewEvalStatDto
+  firstRequestTokens?: ReviewEvalStatDto
+  cacheReadTokens?: ReviewEvalStatDto
+  cacheWriteTokens?: ReviewEvalStatDto
+  totalTokens?: ReviewEvalStatDto
+  /** GitHub #173: findings raised and must-finds missed per repeat, and the reviewers' wall time per case (seconds) */
+  findings?: ReviewEvalStatDto
+  missedMustFinds?: ReviewEvalStatDto
+  latencySeconds?: ReviewEvalStatDto
+}
+
+/** N evals of one suite, variants by case. */
+export interface ReviewEvalComparisonDto {
+  suite: string
+  columns: ReviewEvalComparisonColumnDto[]
+  cases: ReviewEvalComparisonCaseDto[]
+}
+
+/** One aligned row of an N-way trace diff: a side per run (null where it has no execution of the key). */
+export interface ReviewTraceMultiDiffNodeDto {
+  iteration: number
+  nodeId: string
+  itemKey: string | null
+  kind: NodeKind
+  /** fields in which the present sides differ; `missing` when a run lacks the node */
+  changed: (ReviewTraceDiffField | 'missing')[]
+  sides: (ReviewTraceDiffSideDto | null)[]
+}
+
+export interface ReviewTraceMultiDiffDto {
+  runIds: (string | null)[]
+  nodes: ReviewTraceMultiDiffNodeDto[]
+  same: number
+  changed: number
+  inputTokens: number[]
+  outputTokens: number[]
+  costUsd: number[]
+}
+
+export interface ReviewEvalTraceMultiDiffDto {
+  suite: string
+  evalIds: string[]
+  cases: { case: string; runIds: (string | null)[]; diff: ReviewTraceMultiDiffDto }[]
+}
+
 const enc = encodeURIComponent
 
 export const reviewEvalKeys = {
   score: (evalId: string, baseline: string | null) => ['review-eval-score', evalId, baseline ?? ''] as const,
   traceDiff: (evalId: string, baseline: string) => ['review-eval-trace-diff', evalId, baseline] as const,
+  list: (suite: string | null, variant: string | null) => ['review-eval-list', suite ?? '', variant ?? ''] as const,
+  variants: ['review-eval-variants'] as const,
+  compare: (evals: string[]) => ['review-eval-compare', evals.join(',')] as const,
+  traceDiffMany: (evals: string[]) => ['review-eval-trace-diff-many', evals.join(',')] as const,
+}
+
+function evalQuery(params: Record<string, string | null | undefined>): string {
+  const entries = Object.entries(params).filter((e): e is [string, string] => !!e[1])
+  return entries.length ? `?${entries.map(([k, v]) => `${k}=${enc(v)}`).join('&')}` : ''
+}
+
+/** GitHub #165: the most recently started evals, local and imported, by suite and variant. */
+export function listReviewEvals(suite: string | null, variant: string | null): Promise<ReviewEvalSummaryDto[]> {
+  return apiGet(`/review-evals/runs${evalQuery({ suite, variant })}`)
+}
+
+/** GitHub #165: the stored eval variants. */
+export function listReviewEvalVariants(): Promise<ReviewEvalVariantDto[]> {
+  return apiGet('/review-evals/variants')
+}
+
+/** GitHub #165: N evals of one suite, variants by case. */
+export function compareReviewEvals(evals: string[]): Promise<ReviewEvalComparisonDto> {
+  return apiGet(`/review-evals/compare${evalQuery({ evals: evals.join(',') })}`)
+}
+
+/** GitHub #165: the trace diff across N evals, case by case. */
+export function getReviewEvalTraceDiffMany(evals: string[]): Promise<ReviewEvalTraceMultiDiffDto> {
+  return apiGet(`/review-evals/compare/trace-diff${evalQuery({ evals: evals.join(',') })}`)
 }
 
 export function getReviewEvalScore(evalId: string, baseline: string | null): Promise<ReviewEvalScoreDto> {

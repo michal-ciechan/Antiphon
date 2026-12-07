@@ -204,7 +204,7 @@ public static class ReviewCategoriseSampling
             calls.AddRange(result.Calls);
             return result;
         }
-        catch (DecisionChainException ex) when (ex.Kind != DecisionFailureKind.Rejected)
+        catch (DecisionChainException ex) when (!DecisionTooLarge.FailsLoudly(ex.Kind))
         {
             // A sample no entry could answer is a missing sample; a rejected request still fails the node loudly.
             calls.AddRange(ex.Calls);

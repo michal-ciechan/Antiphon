@@ -89,6 +89,14 @@ public sealed class ReviewPolicySettings
     public string RoutedGrouping { get; set; } = "split";
 
     /// <summary>
+    /// GitHub #163: what a round reviews after the base moved (the author merged the base in, or rebased). <c>interdiff</c> (the
+    /// default): only the files whose PR diff changed against the previous round's PR diff (compared by patch id, so hunk
+    /// offsets and base context do not count) and files new to the PR; the whole change only when the previous round's diff
+    /// cannot be read. <c>full</c>: the whole change again, as before. Any other value stops startup.
+    /// </summary>
+    public string BaseMovedScope { get; set; } = ReviewBaseMovedScope.Interdiff;
+
+    /// <summary>
     /// The diff a decision or the verifier is shown, in characters (GitHub #77): categorise, select and the still-present
     /// check get a window of it by file priority; the verifier gets each finding's own files within it.
     /// </summary>
@@ -275,12 +283,35 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public Dictionary<string, ReviewRepoPolicySettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// GitHub #160: bounds the instance puts on every layer above it (org, team, graph, repo file, run overrides). Each guard
+    /// names a policy path in the layered JSON form (camelCase, <c>post[*].minConfidence</c>, <c>approval.blockMinConfidence</c>,
+    /// <c>humanRequiredCategories</c>); a layer that breaks one is refused (an API write or run override: 400) or left out
+    /// (a stored layer or the repo file, with a warning on the run's policy).
+    /// </summary>
+    public List<ReviewPolicyGuard> Guards { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #160: when true, a configured list with a natural key (<c>Post</c> rows by round, <c>SimpleChange</c> by id,
+    /// <c>ShippedSources</c> by source repo) merges into the defaults by that key, so setting <c>Post:0</c> for round 1 keeps
+    /// rounds 2 and 3. False (the default) keeps the configuration binder's behaviour: a configured list replaces the default.
+    /// Layers above the instance always merge by key.
+    /// </summary>
+    public bool MergeLists { get; set; }
+
+    /// <summary>
+    /// GitHub #160: set on a policy resolved from layers (stamped on a run): the source <see cref="ForRepo"/> reports, since
+    /// the repo entry is already applied.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LayeredSource { get; set; }
+
     /// <summary>The policy for <paramref name="repo"/>, and where it came from: <c>instance</c> or <c>Review:Policy:Repos:&lt;key&gt;</c>.</summary>
     public ReviewEffectivePolicy ForRepo(string repo)
     {
         var key = MatchRepo(repo);
         if (key is null)
-            return new(this, "instance");
+            return new(this, LayeredSource ?? "instance");
 
         var entry = Repos[key];
         var policy = (ReviewPolicySettings)MemberwiseClone();
@@ -313,6 +344,7 @@ public sealed class ReviewPolicySettings
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
+        policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
@@ -427,6 +459,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }
+
+    /// <summary>GitHub #163: <c>interdiff</c> or <c>full</c> for this repo (see the instance <c>BaseMovedScope</c>).</summary>
+    public string? BaseMovedScope { get; set; }
 
     /// <summary>GitHub #157: this repo's credential profile (see the instance <c>CredentialProfile</c>).</summary>
     public string? CredentialProfile { get; set; }
@@ -593,6 +628,24 @@ public sealed class ReviewFileConventionsSettings
 
     public static readonly IReadOnlyList<string> Rules = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule];
 
+    /// <summary>GitHub #186: .gitattributes, then .yamllint, then the files stored at the base, then EditorConfig (the default).</summary>
+    public const string AutoLineEndings = "auto";
+
+    /// <summary>GitHub #186: only .gitattributes <c>text</c>/<c>eol</c> (LF in the repository); other files have no line-ending standard.</summary>
+    public const string GitAttributesLineEndings = "gitattributes";
+
+    /// <summary>GitHub #186: only the files stored at the base: the folder's majority, else the repository's for the extension.</summary>
+    public const string BlobsLineEndings = "blobs";
+
+    /// <summary>GitHub #186: EditorConfig <c>end_of_line</c> taken as the stored standard after .gitattributes and .yamllint (the behaviour before #186).</summary>
+    public const string EditorConfigLineEndings = "editorconfig";
+
+    /// <summary>GitHub #186: no line-endings finding at all, not even a flip from the base.</summary>
+    public const string OffLineEndings = "off";
+
+    public static readonly IReadOnlyList<string> LineEndingSources =
+        [AutoLineEndings, GitAttributesLineEndings, BlobsLineEndings, EditorConfigLineEndings, OffLineEndings];
+
     /// <summary>False skips the step (it succeeds with no findings).</summary>
     public bool Enabled { get; set; } = true;
 
@@ -613,6 +666,24 @@ public sealed class ReviewFileConventionsSettings
     /// infer the folder's majority style. 0 turns inference off.
     /// </summary>
     public int InferenceSamples { get; set; } = 5;
+
+    /// <summary>
+    /// GitHub #186: where the line-endings standard comes from: <c>auto</c> (default), <c>gitattributes</c>, <c>blobs</c>,
+    /// <c>editorconfig</c> or <c>off</c> (no line-endings rule). EditorConfig describes the working tree; with a client's
+    /// <c>core.autocrlf</c> git stores LF whatever it says, so <c>auto</c> lets the stored files at the base win over it.
+    /// </summary>
+    public string LineEndingsSource { get; set; } = AutoLineEndings;
+
+    /// <summary>
+    /// GitHub #186: at most this many files with a changed file's extension, spread across the repository, are read at the base
+    /// to learn the stored line endings when the folder shows no majority, and to check EditorConfig against them once per run.
+    /// 0 turns the repository sample off.
+    /// </summary>
+    public int RepositorySamples { get; set; } = 20;
+
+    /// <summary>GitHub #186: <see cref="LineEndingsSource"/> trimmed and lower-cased; <c>auto</c> when empty.</summary>
+    public string LineEndingsSourceName() =>
+        string.IsNullOrWhiteSpace(LineEndingsSource) ? AutoLineEndings : LineEndingsSource.Trim().ToLowerInvariant();
 
     /// <summary>The severity for <paramref name="rule"/>: its <see cref="RuleSeverities"/> row, else <see cref="Severity"/>.</summary>
     public string SeverityFor(string rule) =>
@@ -639,6 +710,10 @@ public sealed class ReviewFileConventionsSettings
             problems.Add($"{prefix}:MaxFileChars must be 1 or more.");
         if (InferenceSamples < 0)
             problems.Add($"{prefix}:InferenceSamples must be 0 or more.");
+        if (!LineEndingSources.Contains(LineEndingsSourceName(), StringComparer.Ordinal))
+            problems.Add($"{prefix}:LineEndingsSource '{LineEndingsSource}' is not one of {string.Join(", ", LineEndingSources)}.");
+        if (RepositorySamples < 0)
+            problems.Add($"{prefix}:RepositorySamples must be 0 or more.");
         return problems;
 
         static bool IsSeverity(string? value) => value?.Trim().ToLowerInvariant() is "nit" or "minor" or "major" or "blocker";
@@ -705,6 +780,37 @@ public sealed class ReviewApprovalSettings
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
 public sealed record ReviewEffectivePolicy(ReviewPolicySettings Policy, string Source);
 
+/// <summary>
+/// GitHub #160: one <c>Review:Policy:Guards</c> entry. <see cref="Path"/> is a policy path in the layered JSON form; <c>*</c>
+/// matches one property and <c>[*]</c> one keyed row (<c>post[*].minConfidence</c>), and a guard on an object covers every
+/// value under it. Layers above the instance must keep to it.
+/// </summary>
+public sealed class ReviewPolicyGuard
+{
+    public string Path { get; set; } = "";
+
+    /// <summary>No layer above the instance may change the value.</summary>
+    public bool Locked { get; set; }
+
+    /// <summary>A number may not be set below this.</summary>
+    public double? Min { get; set; }
+
+    /// <summary>A number may not be set above this.</summary>
+    public double? Max { get; set; }
+
+    /// <summary>
+    /// A layer may only raise the value above the instance value: a larger number, false to true, or a list with items added
+    /// and none removed (for example <c>humanRequiredCategories</c>).
+    /// </summary>
+    public bool RaiseOnly { get; set; }
+
+    /// <summary>
+    /// A layer may only lower the value below the instance value: a smaller number, true to false, or a list with items
+    /// removed and none added (for example <c>humanRequiredExternalContractAtLeast</c>, where lower asks a person sooner).
+    /// </summary>
+    public bool LowerOnly { get; set; }
+}
+
 /// <summary>One row of <c>rounds.post</c>: the bar from <see cref="Round"/> on, until the next row.</summary>
 public sealed class ReviewRoundBarSettings
 {
@@ -737,6 +843,18 @@ public static class ReviewPlacementScore
     public const string FactsWhenVerified = "factsWhenVerified";
 
     public static readonly IReadOnlyList<string> All = [Reviewer, Facts, Max, FactsWhenVerified];
+
+    /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
+    public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
+}
+
+/// <summary>GitHub #163: the values of <see cref="ReviewPolicySettings.BaseMovedScope"/>.</summary>
+public static class ReviewBaseMovedScope
+{
+    public const string Interdiff = "interdiff";
+    public const string Full = "full";
+
+    public static readonly IReadOnlyList<string> All = [Interdiff, Full];
 
     /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
     public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));

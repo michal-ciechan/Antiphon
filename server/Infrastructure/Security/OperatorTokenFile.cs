@@ -35,6 +35,9 @@ public static class OperatorTokenFile
 
     public static string DefaultPath() => RunnerHttpCredentials.DefaultOperatorPath();
 
+    /// <summary>Read an already provisioned operator token, failing closed when it is unavailable.</summary>
+    internal static string? ReadExisting(string path) => RunnerHttpCredentials.Read(path);
+
     /// <summary>
     /// Read the token, creating it with a fresh random value on first use. The value is written
     /// to an owner-only temp file and published under the final name only if that name does not
@@ -43,11 +46,14 @@ public static class OperatorTokenFile
     /// </summary>
     public static string ReadOrCreate(string path)
     {
-        var existing = TryRead(path);
+        if (!RunnerHttpCredentials.IsLocalAbsolutePath(path))
+            throw new InvalidOperationException("The operator token path must be absolute and local.");
+
+        var full = Path.GetFullPath(path);
+        var existing = RunnerHttpCredentials.Read(full, retryWindowsSharingViolations: true);
         if (existing is not null)
             return existing;
 
-        var full = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -72,15 +78,15 @@ public static class OperatorTokenFile
         }
 
         // Another caller published theirs first; theirs is the token.
-        return TryRead(full) ?? throw new InvalidOperationException("The operator token file is empty.");
+        return RunnerHttpCredentials.Read(full, retryWindowsSharingViolations: true)
+            ?? throw new InvalidOperationException("The operator token file is unavailable or not owner-private.");
     }
 
     /// <summary>
     /// Give <paramref name="temp"/> the name <paramref name="full"/> only if that name is free, as
     /// one atomic step; false when another caller holds it. Windows' no-overwrite move is that
-    /// step. On Unix .NET's <see cref="File.Move(string, string, bool)"/> checks and then renames
-    /// (measured: 8 tokens from 16 concurrent callers), so a hard link, which fails with EEXIST,
-    /// is used instead; the caller then deletes the temp name.
+    /// step. On POSIX, use the platform's exclusive rename because the managed move checks
+    /// then renames and hard-link publication would briefly give the credential two links.
     /// </summary>
     private static bool TryPublish(string temp, string full)
     {
@@ -90,59 +96,31 @@ public static class OperatorTokenFile
             return true;
         }
 
-        if (Link(temp, full) == 0)
+        const int currentDirectory = -100;
+        const uint noReplace = 1;
+        const uint renameExclusive = 4;
+        var result = OperatingSystem.IsMacOS() ? RenameExclusive(temp, full, renameExclusive)
+            : OperatingSystem.IsLinux() ? RenameAt2(currentDirectory, temp, currentDirectory, full, noReplace)
+            : throw new PlatformNotSupportedException("Operator token publication requires an exclusive rename.");
+        if (result == 0)
             return true;
         var errno = Marshal.GetLastPInvokeError();
         if (errno == EEXIST)
             return false;
-        throw new IOException(
-            $"Could not publish the operator token file '{full}': {Marshal.GetPInvokeErrorMessage(errno)} (errno {errno}).");
+        throw new IOException($"Could not publish the operator token file (errno {errno}).");
     }
 
-    // EEXIST is 17 on Linux and macOS alike.
     private const int EEXIST = 17;
 
-    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
-    private static extern int Link(string oldPath, string newPath);
+    [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
+    private static extern int RenameAt2(int fromDirectory, [MarshalAs(UnmanagedType.LPUTF8Str)] string from,
+        int toDirectory, [MarshalAs(UnmanagedType.LPUTF8Str)] string to, uint flags);
+
+    [DllImport("libc", EntryPoint = "renamex_np", SetLastError = true)]
+    private static extern int RenameExclusive([MarshalAs(UnmanagedType.LPUTF8Str)] string from,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string to, uint flags);
 
     /// <summary>Constant-time comparison. An empty expectation never matches.</summary>
     public static bool Matches(string expected, string? provided) => RunnerHttpCredentials.Matches(expected, provided);
-
-    /// <summary>
-    /// Windows briefly holds a just-renamed file (the rename itself, a scanner) and a plain read
-    /// then fails with a sharing violation. Read with a permissive share mode and retry that one
-    /// failure a bounded number of times; anything else, or a violation that outlasts it, throws.
-    /// </summary>
-    private static string? TryRead(string path)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            if (!File.Exists(path))
-                return null;
-            try
-            {
-                using var stream = new FileStream(
-                    path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var reader = new StreamReader(stream, Encoding.ASCII);
-                var text = reader.ReadToEnd().Trim();
-                return text.Length == 0 ? null : text;
-            }
-            catch (FileNotFoundException)
-            {
-                return null;
-            }
-            catch (IOException ex) when (IsSharingViolation(ex) && attempt < ReadAttempts)
-            {
-                Thread.Sleep(ReadRetryDelay);
-            }
-        }
-    }
-
-    private const int ReadAttempts = 40;
-    private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(25);
-
-    // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33) as HRESULTs.
-    private static bool IsSharingViolation(IOException ex) =>
-        (ex.HResult & 0xFFFF) is 32 or 33;
 
 }

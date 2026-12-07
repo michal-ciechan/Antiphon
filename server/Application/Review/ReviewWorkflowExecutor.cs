@@ -347,7 +347,7 @@ public sealed class ReviewWorkflowExecutor(
         // GitHub #118: the step's model calls see the run's cache directive; good answers are stored after the step.
         // GitHub #136: the execution is the origin stamped on the answers this step stores.
         var cacheContext = new Cache.ReviewModelCacheContext(walk.Run.Id, walk.Run.DryRun, walk.Run.ModelCache, execution.Id, execution.NodeId,
-            execution.ItemKey, execution.Iteration);
+            execution.ItemKey, execution.Iteration) { ConfigHashes = walk.ConfigKinds };
         var runId = walk.Run.Id;
         try
         {
@@ -744,7 +744,7 @@ public sealed class ReviewWorkflowExecutor(
     {
         (_, "Intake" or "Delta" or "FixVerify" or "FileConventions" or "SimpleChange") => ReviewStage.Intake,
         (_, "Categorise") => ReviewStage.Categorise,
-        (_, "SelectChecks" or "GroupChecks" or "BuildPacks") => ReviewStage.Select,
+        (_, "SelectChecks" or "ContextPlan" or "GroupChecks" or "BuildPacks") => ReviewStage.Select,
         (ReviewNodeKind.FanOut or ReviewNodeKind.Agent, _) => ReviewStage.Review,
         (_, "CollateFindings") => ReviewStage.Collate,
         (_, "VerifyFindings") => ReviewStage.Verify,

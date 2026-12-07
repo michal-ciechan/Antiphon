@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -154,6 +155,96 @@ public sealed class ReviewCredentialKeys : IDisposable
     }
 
     public void Dispose() => _subscription?.Dispose();
+
+    // ---- GitHub #159: stored credentials ----
+
+    /// <summary>The key slot a stored credential's fingerprint is tracked under (profile <c>cred:&lt;id&gt;</c>).</summary>
+    public const string StoredSlot = "stored";
+
+    /// <summary>
+    /// GitHub #159: what calls under a stored credential read when they start. Loaded by the step that selects it (and by a
+    /// test call), replaced at once when its value is rotated or its scope changed, and marked revoked when it is revoked, so
+    /// the next call in this server sees the change; a call already sent keeps the key it started with.
+    /// </summary>
+    public sealed record StoredCredentialKey(Guid Id, string Name, string? Value, DateTime? ExpiresAt, IReadOnlyList<string> AllowedProviders,
+        IReadOnlyList<string> AllowedBaseUrls, string? Revoked = null)
+    {
+        /// <summary>Never prints the value.</summary>
+        public override string ToString() => $"stored credential {Name} ({ReviewStoredCredential.Profile(Id)})";
+    }
+
+    private readonly Dictionary<Guid, StoredCredentialKey> _stored = new();
+
+    public void PutStored(StoredCredentialKey key)
+    {
+        lock (_gate)
+            _stored[key.Id] = key;
+        if (key.Value is not null)
+            Observe(ReviewStoredCredential.Profile(key.Id), StoredSlot, "stored:" + key.Id.ToString("N"), key.Value);
+    }
+
+    /// <summary>A rotated value (when <paramref name="newValue"/> is set) or changed scope for a credential this server has loaded.</summary>
+    public void UpdateStored(Guid id, string name, DateTime? expiresAt, IReadOnlyList<string> allowedProviders, IReadOnlyList<string> allowedBaseUrls,
+        string? newValue = null)
+    {
+        lock (_gate)
+        {
+            if (!_stored.TryGetValue(id, out var current) || current.Revoked is not null)
+                return;
+            _stored[id] = new StoredCredentialKey(id, name, newValue ?? current.Value, expiresAt, allowedProviders, allowedBaseUrls);
+        }
+        if (newValue is not null)
+            Observe(ReviewStoredCredential.Profile(id), StoredSlot, "stored:" + id.ToString("N"), newValue);
+    }
+
+    /// <summary>Marks a stored credential revoked here: the next call under it fails with <paramref name="reason"/>.</summary>
+    public void RevokeStored(Guid id, string reason)
+    {
+        lock (_gate)
+        {
+            _stored.TryGetValue(id, out var current);
+            _stored[id] = (current ?? new StoredCredentialKey(id, "", null, null, [], [])) with { Value = null, Revoked = reason };
+        }
+    }
+
+    /// <summary>The stored credential's value now, or null when it may make no call (see <see cref="StoredRefusal"/>).</summary>
+    public string? ReadStored(Guid id)
+    {
+        if (StoredRefusal(id, null, null) is not null)
+            return null;
+        lock (_gate)
+            return _stored.GetValueOrDefault(id)?.Value;
+    }
+
+    /// <summary>
+    /// Why a call to <paramref name="provider"/> at <paramref name="baseUrl"/> may not be made under the stored credential now: not
+    /// loaded, revoked, expired, a provider outside <c>AllowedProviders</c>, the delegation provider (the value never leaves this
+    /// server), or a base URL outside <c>AllowedBaseUrls</c>. Null: allowed.
+    /// </summary>
+    public string? StoredRefusal(Guid id, string? provider, string? baseUrl)
+    {
+        StoredCredentialKey? key;
+        lock (_gate)
+            _stored.TryGetValue(id, out key);
+        var profile = ReviewStoredCredential.Profile(id);
+        if (key is null)
+            return $"Stored credential {profile} is not loaded on this server; no model call is made under it.";
+        var label = $"Stored credential '{key.Name}' ({profile})";
+        if (key.Revoked is { } revoked)
+            return revoked;
+        if (key.ExpiresAt is { } expires && expires <= _time.GetUtcNow().UtcDateTime)
+            return $"{label} expired at {expires:yyyy-MM-dd HH:mm} UTC; no new model call is made under it.";
+        if (key.Value is null)
+            return $"{label} could not be read; no model call is made under it.";
+        if (string.Equals(provider, DelegationReviewAgentRunner.CredentialProvider, StringComparison.OrdinalIgnoreCase))
+            return $"{label} cannot be handed to a delegated reviewer: a stored credential's value never leaves this server. "
+                + "Use a configured credential profile with SecretRef for delegated reviewers.";
+        if (provider is not null && key.AllowedProviders.Count > 0 && !key.AllowedProviders.Contains(provider, StringComparer.OrdinalIgnoreCase))
+            return $"{label} is not allowed for provider '{provider}' (allowed: {string.Join(", ", key.AllowedProviders)}).";
+        if (!ReviewCredentialScope.BaseUrlAllowed(baseUrl, key.AllowedBaseUrls))
+            return $"{label} is not allowed to call {baseUrl} (allowed base URLs: {string.Join(", ", key.AllowedBaseUrls)}).";
+        return null;
+    }
 
     private void Refresh(string why)
     {

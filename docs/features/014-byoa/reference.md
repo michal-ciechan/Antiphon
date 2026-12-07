@@ -128,7 +128,7 @@ control; the shortcut works there too.
 - **Scopes** are listed by `GET /api/byoa/scopes` and in [api.md](api.md#which-scope-each-route-needs):
   `reviews.read`, `reviews.dryrun`, `reviews.write`, `reviews.approve`, `experiments.read`,
   `experiments.write`, `experiments.run` (or `experiments.*`), `cards.read`, `cards.write`,
-  `agents.read`, `agents.write`. A route no scope names is refused: scopes fail closed.
+  `agents.read`, `agents.write`, `schedules.read`, `schedules.write`, `schedules.spend` (GitHub #185). A route no scope names is refused: scopes fail closed.
 - **Never open to a key**: making, listing or revoking keys, stored API keys, delegation capabilities,
   sign-in, settings, agent profiles and their secrets, operator routes, and the live hubs.
 - **Lifetime**: 30 days by default, at most 90 (`Byoa:Keys:DefaultLifetime`, `MaxLifetime`). Access is checked when the key is made, so a short lifetime limits how long a key outlives a lost grant. Keys are also revocable.
@@ -206,6 +206,7 @@ starting with the same instruction block as the prompt.
 | Reviews | `/byoa/reviews` | `/byoa/reviews.md` |
 | Cards and agents | `/byoa/cards-and-agents` | `/byoa/cards-and-agents.md` |
 | Experiments | `/byoa/experiments` | `/byoa/experiments.md` |
+| Schedules | `/byoa/schedules` | `/byoa/schedules.md` |
 
 The drawer links the page's guide. `GET /api/byoa` lists them as JSON; reading them needs no key or
 sign-in. The text lives in `server/Application/Services/ByoaGuides.cs` (compiled in, so a deployment

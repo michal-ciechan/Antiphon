@@ -75,6 +75,7 @@ const NAV_ITEMS = [
   { to: '/workflows', label: 'Workflows' },
   { to: '/boards', label: 'Boards' },
   { to: '/agents', label: 'Agents' },
+  { to: '/schedules', label: 'Schedules' },
   { to: '/hosts', label: 'Hosts' },
   { to: '/channels', label: 'Channels' },
   { to: '/reviews', label: 'Reviews' },

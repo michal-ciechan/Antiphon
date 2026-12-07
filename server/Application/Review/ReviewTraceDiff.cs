@@ -76,6 +76,34 @@ public sealed record ReviewTraceRunDiff(
 /// </summary>
 public sealed record ReviewEvalTraceDiffCase(string Case, Guid? RunId, Guid? BaselineRunId, string State, ReviewTraceRunDiff? Diff);
 
+/// <summary>
+/// GitHub #165: one aligned row of an N-way trace diff: a side per run (null where the run has no execution of the key), and the
+/// fields in which the present sides differ (empty when they all agree; <c>missing</c> when a run lacks the key).
+/// </summary>
+public sealed record ReviewTraceMultiDiffNode(
+    int Iteration,
+    string NodeId,
+    string? ItemKey,
+    ReviewNodeKind Kind,
+    IReadOnlyList<string> Changed,
+    IReadOnlyList<ReviewTraceDiffSide?> Sides);
+
+/// <summary>GitHub #165: N runs aligned node by node, with each run's totals over its representative executions.</summary>
+public sealed record ReviewTraceMultiDiff(
+    IReadOnlyList<Guid?> RunIds,
+    IReadOnlyList<ReviewTraceMultiDiffNode> Nodes,
+    int Same,
+    int Changed,
+    IReadOnlyList<long> InputTokens,
+    IReadOnlyList<long> OutputTokens,
+    IReadOnlyList<decimal> CostUsd);
+
+/// <summary>GitHub #165: one case of an N-way eval trace diff: each eval's run of the case (repeat 1), aligned.</summary>
+public sealed record ReviewEvalTraceMultiDiffCase(string Case, IReadOnlyList<Guid?> RunIds, ReviewTraceMultiDiff Diff);
+
+/// <summary>GitHub #165: the trace diff (#130) across N evals of one suite, case by case.</summary>
+public sealed record ReviewEvalTraceMultiDiff(string Suite, IReadOnlyList<string> EvalIds, IReadOnlyList<ReviewEvalTraceMultiDiffCase> Cases);
+
 /// <summary>GitHub #130: an eval's runs against a baseline eval's runs, case by case.</summary>
 public sealed record ReviewEvalTraceDiff(string EvalId, string BaselineEvalId, string Suite, IReadOnlyList<ReviewEvalTraceDiffCase> Cases)
 {
@@ -144,6 +172,16 @@ public static class ReviewTraceDiffMapper
 
         var a = run.Side;
         var b = baseline.Side;
+        var changed = ChangedFields(a, b);
+        long? durationDelta = a.DurationMs is { } da && b.DurationMs is { } db ? da - db : null;
+
+        return new ReviewTraceDiffNode(key.Iteration, key.NodeId, key.ItemKey, kind,
+            changed.Count == 0 ? ReviewTraceDiffChange.Same : ReviewTraceDiffChange.Changed, changed, a, b,
+            a.InputTokens - b.InputTokens, a.OutputTokens - b.OutputTokens, a.CostUsd - b.CostUsd, durationDelta);
+    }
+
+    private static List<string> ChangedFields(ReviewTraceDiffSide a, ReviewTraceDiffSide b)
+    {
         var changed = new List<string>();
         if (a.Status != b.Status)
             changed.Add("status");
@@ -159,15 +197,44 @@ public static class ReviewTraceDiffMapper
             changed.Add("outputTokens");
         if (a.CostUsd != b.CostUsd)
             changed.Add("costUsd");
-        long? durationDelta = a.DurationMs is { } da && b.DurationMs is { } db ? da - db : null;
         if (DurationChanged(a.DurationMs, b.DurationMs))
             changed.Add("durationMs");
         if (a.Executions != b.Executions)
             changed.Add("executions");
+        return changed;
+    }
 
-        return new ReviewTraceDiffNode(key.Iteration, key.NodeId, key.ItemKey, kind,
-            changed.Count == 0 ? ReviewTraceDiffChange.Same : ReviewTraceDiffChange.Changed, changed, a, b,
-            a.InputTokens - b.InputTokens, a.OutputTokens - b.OutputTokens, a.CostUsd - b.CostUsd, durationDelta);
+    /// <summary>
+    /// GitHub #165: the trace diff beyond two runs. Every run's node executions aligned by (iteration, node id, item key), one
+    /// side per run (null where that run has no execution of the key, or no run at all); <see cref="ReviewTraceMultiDiffNode.Changed"/>
+    /// names the fields in which any present side differs from the first present side, and <c>missing</c> when a run lacks the key.
+    /// </summary>
+    public static ReviewTraceMultiDiff DiffMany(IReadOnlyList<ReviewRun?> runs)
+    {
+        var sides = runs.Select(r => r is null ? null : Sides(r)).ToList();
+        var keys = sides.OfType<Dictionary<Key, Picked>>().SelectMany(s => s.Keys).Distinct().ToList();
+        var rows = new List<(int Sequence, ReviewTraceMultiDiffNode Node)>();
+        foreach (var key in keys)
+        {
+            var picks = sides.Select(s => s?.GetValueOrDefault(key)).ToList();
+            var first = picks.First(p => p is not null)!;
+            var changed = new List<string>();
+            if (picks.Where((p, i) => p is null && runs[i] is not null).Any())
+                changed.Add("missing");
+            foreach (var other in picks.OfType<Picked>().Skip(1))
+                foreach (var field in ChangedFields(first.Side, other.Side).Where(f => !changed.Contains(f)))
+                    changed.Add(field);
+            rows.Add((picks.OfType<Picked>().Min(p => p.Sequence),
+                new ReviewTraceMultiDiffNode(key.Iteration, key.NodeId, key.ItemKey, first.Kind, changed, picks.Select(p => p?.Side).ToList())));
+        }
+
+        var nodes = rows.OrderBy(r => r.Node.Iteration).ThenBy(r => r.Sequence).ThenBy(r => r.Node.NodeId, StringComparer.Ordinal)
+            .ThenBy(r => r.Node.ItemKey ?? "", StringComparer.Ordinal).Select(r => r.Node).ToList();
+        return new ReviewTraceMultiDiff(runs.Select(r => r?.Id).ToList(), nodes,
+            nodes.Count(n => n.Changed.Count == 0), nodes.Count(n => n.Changed.Count > 0),
+            sides.Select(s => s?.Values.Sum(p => p.Side.InputTokens) ?? 0).ToList(),
+            sides.Select(s => s?.Values.Sum(p => p.Side.OutputTokens) ?? 0).ToList(),
+            sides.Select(s => s?.Values.Sum(p => p.Side.CostUsd) ?? 0m).ToList());
     }
 
     /// <summary>Wall-clock time always wobbles; only a move past both the ratio and the floor, or a side gaining or losing a duration, counts.</summary>

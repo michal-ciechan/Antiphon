@@ -18,7 +18,35 @@ public sealed record PromptOutput(IReadOnlyDictionary<string, string>? Values, I
 
 /// <summary>One chain call: the entry's provider alias, its stable outcome code, and its spend.</summary>
 public sealed record PromptAttempt(string Provider, string Outcome, string? Model, long InputTokens, long OutputTokens,
-    decimal CostUsd, string CostBasis, long LatencyMs);
+    decimal CostUsd, string CostBasis, long LatencyMs)
+{
+    /// <summary>GitHub #169: <see cref="DecisionCall.HttpStatus"/>; null for older rows.</summary>
+    public int? HttpStatus { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ErrorReason"/>; null for older rows.</summary>
+    public string? ErrorReason { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactAttempt"/>; null for older rows.</summary>
+    public int? ArtifactAttempt { get; init; }
+
+    /// <summary>GitHub #169: <see cref="DecisionCall.ArtifactParts"/>; null for older rows.</summary>
+    public IReadOnlyList<string>? ArtifactParts { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CallId"/>; null for older rows.</summary>
+    public Guid? CallId { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.ProviderCallId"/>; null for older rows.</summary>
+    public string? ProviderCallId { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CacheReadTokens"/>; null for older rows.</summary>
+    public long? CacheReadTokens { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.CacheWriteTokens"/>; null for older rows.</summary>
+    public long? CacheWriteTokens { get; init; }
+
+    /// <summary>GitHub #171: <see cref="DecisionCall.ThinkingTokens"/>; null for older rows.</summary>
+    public long? ThinkingTokens { get; init; }
+}
 
 /// <summary>
 /// Runs a Prompt node (GH-63 S2): builds the request from the named input blocks, asks the node's
@@ -41,7 +69,7 @@ internal static partial class ReviewPromptSteps
         if (!TryReadTimeout(node, out var timeout))
             return NodeResult.Fail($"The prompt node's timeout must be whole seconds from 1 to {MaxTimeoutSeconds}.");
 
-        var chain = ReviewWorkflowSteps.Control(node.Kind)!.Contract.Chain!.Resolve(node).Value;
+        var chain = walk.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         // One total budget covers the context fetch (the diff) and every chain call; each call is cut at what remains.
         var total = TotalBudget(walk, timeout);
@@ -146,7 +174,18 @@ internal static partial class ReviewPromptSteps
 
     private static PromptAttempt[] Attempts(IReadOnlyList<DecisionCall> calls) =>
         calls.Select(c => new PromptAttempt(c.Provider, c.Outcome, c.ResolvedModel, c.InputTokens, c.OutputTokens, c.CostUsd,
-            c.CostBasis, (long)c.Latency.TotalMilliseconds)).ToArray();
+            c.CostBasis, (long)c.Latency.TotalMilliseconds)
+        {
+            HttpStatus = c.HttpStatus,
+            ErrorReason = c.ErrorReason,
+            ArtifactAttempt = c.ArtifactAttempt,
+            ArtifactParts = c.ArtifactParts,
+            CallId = c.CallId,
+            ProviderCallId = c.ProviderCallId,
+            CacheReadTokens = c.CacheReadTokens,
+            CacheWriteTokens = c.CacheWriteTokens,
+            ThinkingTokens = c.ThinkingTokens,
+        }).ToArray();
 
     /// <summary>The spend of a failed chain, attributed to the last provider that answered, or null when none did.</summary>
     private static NodeUsage? Spend(IReadOnlyList<DecisionCall> calls)

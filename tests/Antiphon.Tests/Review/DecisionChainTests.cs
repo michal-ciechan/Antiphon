@@ -259,6 +259,54 @@ public class DecisionChainTests
         handler.Requests.ShouldHaveSingleItem().Uri.ShouldBe("https://primary.example/v1/systemone");
     }
 
+    /// <summary>
+    /// GitHub #169: a rejected call records its HTTP status and the body's known reason token (never its text), and the
+    /// rejection's message (so the node summary) names both.
+    /// </summary>
+    [Test]
+    public async Task A_rejected_system_one_call_records_its_status_and_a_known_reason_token()
+    {
+        var settings = Settings(("primary", JevDialects.LiteLlmSystemOne, "https://primary.example"),
+            ("secondary", JevDialects.TypeSafeNative, "https://secondary.example"));
+        const string body = """{"error":{"message":"Incorrect API key provided: private-detail","type":"invalid_request_error","code":"invalid_api_key"}}""";
+        using var handler = new FakeHandler(_ => Json(HttpStatusCode.Unauthorized, body));
+
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            Chain(handler, settings).DecideAsync("test", SystemOneRequest, CancellationToken.None));
+
+        failure.Kind.ShouldBe(DecisionFailureKind.Rejected);
+        failure.Message.ShouldStartWith("Provider 'primary' rejected the request (401, invalid_api_key): HTTP 401: ");
+        var call = failure.Calls.ShouldHaveSingleItem();
+        call.Outcome.ShouldBe("rejected");
+        call.HttpStatus.ShouldBe(401);
+        call.ErrorReason.ShouldBe(DecisionErrorReason.InvalidApiKey);
+        var stored = NodeDecisionFields.Bound(failure.Calls).Single();
+        stored.HttpStatus.ShouldBe(401);
+        stored.ErrorReason.ShouldBe(DecisionErrorReason.InvalidApiKey);
+        stored.ArtifactAttempt.ShouldBeNull("no artifact store is registered");
+    }
+
+    /// <summary>GitHub #169: the body issue #169 saw reads as max_tokens_exceeded; an unreadable one as unknown.</summary>
+    [Test]
+    [Arguments("""{"error":{"message":"litellm.BadRequestError: TypesafeException - {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}} ... No fallback was attempted.","type":"invalid_request_error","code":"400"}}""",
+        DecisionFailureKind.TooLarge, "too-large", DecisionErrorReason.MaxTokensExceeded, "rejected the request as too large (400, max_tokens_exceeded)")]
+    [Arguments("Proxy refused the request", DecisionFailureKind.Rejected, "rejected", DecisionErrorReason.Unknown, "rejected the request (400)")]
+    public async Task A_system_one_400_records_its_reason_token(string body, DecisionFailureKind kind, string outcome, string reason, string message)
+    {
+        var settings = Settings(("primary", JevDialects.LiteLlmSystemOne, "https://primary.example"));
+        using var handler = new FakeHandler(_ => Json(HttpStatusCode.BadRequest, body));
+
+        var failure = await Should.ThrowAsync<DecisionChainException>(() =>
+            Chain(handler, settings).DecideAsync("test", SystemOneRequest, CancellationToken.None));
+
+        failure.Kind.ShouldBe(kind);
+        failure.Message.ShouldStartWith($"Provider 'primary' {message}: ");
+        var call = failure.Calls.ShouldHaveSingleItem();
+        call.Outcome.ShouldBe(outcome);
+        call.HttpStatus.ShouldBe(400);
+        call.ErrorReason.ShouldBe(reason);
+    }
+
     [Test]
     [Arguments("""{"detail":"Invalid score question"}""", "Invalid score question")]
     [Arguments("""{"detail":{"message":"Rubric is invalid"}}""", "Rubric is invalid")]
@@ -696,6 +744,41 @@ public class DecisionChainTests
         answers["reach"].Probabilities!["A few"].ShouldBe(0.7);
         var secondBody = JsonNode.Parse(handler.Requests[1].Body)!["questions"]!.AsObject();
         secondBody.Select(q => q.Key).ShouldBe(["change_kind", "reach"]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_jev_call_sends_its_call_id_to_the_proxy_and_its_ids_in_the_body_only_when_asked(bool metadata)
+    {
+        // GitHub #171: the x-litellm-call-id header always; System One's body takes metadata only when the provider opts in.
+        string? header = null;
+        const string answered = """
+            { "id": "resp-jev-1", "model": "typesafe/jev",
+              "answers": { "change_kind": { "type": "choice", "choice": "docs", "confidence": 1.0 },
+                           "material": { "type": "noul", "noul": 0.07 },
+                           "reach": { "type": "score", "score": 1, "confidence": 0.7 } },
+              "usage": { "prompt_tokens": 400, "completion_tokens": 30, "prompt_tokens_details": { "cached_tokens": 300 } } }
+            """;
+        var handler = new FakeHandler(request =>
+        {
+            header = request.Headers.TryGetValues(ReviewModelCallCapture.CallIdHeader, out var values) ? values.Single() : null;
+            return Json(HttpStatusCode.OK, answered);
+        });
+        var settings = Settings(("jev", JevDialects.LiteLlmSystemOne, "https://proxy.example"));
+        settings.Value.Providers["jev"].ProxyMetadata = metadata ? true : null;
+
+        var result = await Chain(handler, settings).DecideAsync("test", SystemOneRequest, CancellationToken.None);
+
+        var call = result.Calls.ShouldHaveSingleItem();
+        var id = call.CallId.ShouldNotBeNull();
+        header.ShouldBe(id.ToString("D"));
+        var body = JsonNode.Parse(handler.Requests.ShouldHaveSingleItem().Body)!.AsObject();
+        body.ContainsKey("metadata").ShouldBe(metadata);
+        if (metadata)
+            body["metadata"]!["antiphon_call_id"]!.GetValue<string>().ShouldBe(id.ToString("D"));
+        call.ProviderCallId.ShouldBe("resp-jev-1");
+        (call.InputTokens, call.CacheReadTokens).ShouldBe((400L, (long?)300));
     }
 
     private static DecisionChain Chain(FakeHandler handler, IOptions<ReviewDecisionSettings> settings) =>

@@ -119,6 +119,54 @@ public sealed class ReviewRun
     /// </summary>
     public string? CredentialProfile { get; set; }
 
+    /// <summary>
+    /// GitHub #159: the login of the person who started the run (the request's viewer, or a comment command's author); null for a
+    /// run a trigger started (polling, Kafka, schedule) and for runs before GitHub #159. A stored credential kept to its owner's runs
+    /// (<c>OwnerRunsOnly</c>) is used only when this is its owner.
+    /// </summary>
+    public string? StartedBy { get; set; }
+
+    /// <summary>GitHub #160: SHA-256 of the effective review policy this run was created under (see <see cref="EffectivePolicy"/>).</summary>
+    public string? PolicyHash { get; set; }
+
+    /// <summary>
+    /// GitHub #160: the effective review policy resolved at intake (jsonb): the merged tree, every value with its source layer
+    /// (default, instance, org, team, graph, repo, run), the layers and revisions considered, and warnings. A run whose stamp
+    /// applied a layer above the instance reads this policy for its whole life; null for runs before GitHub #160.
+    /// </summary>
+    public string? EffectivePolicy { get; set; }
+
+    /// <summary>
+    /// GitHub #165: the eval this run is a case run of (its 12-character id); null for a run no eval started. With
+    /// <see cref="EvalSuite"/>, <see cref="EvalCase"/>, <see cref="EvalVariant"/> and <see cref="EvalRepeat"/> it labels the run on
+    /// the runs list, in its trace and in its events.
+    /// </summary>
+    public string? EvalId { get; set; }
+
+    public string? EvalSuite { get; set; }
+
+    public string? EvalCase { get; set; }
+
+    /// <summary>GitHub #165: the named eval variant the case ran under; null for an eval without one.</summary>
+    public string? EvalVariant { get; set; }
+
+    /// <summary>GitHub #165: which repeat of the case this run is (1 for the first).</summary>
+    public int? EvalRepeat { get; set; }
+
+    /// <summary>
+    /// GitHub #165: this run's own layers outside <c>Review:Policy</c> (jsonb): a check set (an instance checks folder or check ids),
+    /// a decision and completion chain for every step, and reviewer routing over <c>Review:Reviewers</c>. Set by an eval variant;
+    /// null (every other run) reads the instance configuration exactly as before.
+    /// </summary>
+    public string? RunOverrides { get; set; }
+
+    /// <summary>
+    /// GitHub #174: the layer bundles resolved at intake (jsonb): each org, team, facet and repo bundle read (repo, folder, commit,
+    /// pinned or floating, content hash), the team and facets chosen and why, and what was left out. The run reads its bundles at
+    /// these commits for its whole life; null when no bundle is configured (the run reads its configuration exactly as before).
+    /// </summary>
+    public string? ConfigBundles { get; set; }
+
     /// <summary>The steer prompt carried into the next round by a gate's another-round decision.</summary>
     public string? SteerPrompt { get; set; }
 
@@ -208,6 +256,12 @@ public sealed class ReviewNodeExecution
     /// <summary>A retired reviewer is stored as Skipped with this outcome for older servers.</summary>
     public const string SupersededOutcome = "superseded";
 
+    /// <summary>
+    /// GitHub #164: a reviewer stopped at a per-call cap (<c>Review:Reviewers:Limits</c>). It is Succeeded with the findings its partial
+    /// output held; the cap and the call's totals are in its output (<c>cap</c>) and its warning.
+    /// </summary>
+    public const string CappedOutcome = "capped";
+
     public Guid Id { get; set; }
     public Guid RunId { get; set; }
     public string NodeId { get; set; } = "";
@@ -236,6 +290,20 @@ public sealed class ReviewNodeExecution
     public ReviewTransport? Transport { get; set; }
     public long InputTokens { get; set; }
     public long OutputTokens { get; set; }
+
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in this execution's calls: input tokens read from the cache, written to it, and
+    /// sent uncached (each part of <see cref="InputTokens"/>), summed over its attempts. Null when no call reported a token split
+    /// (other transports, a model-call cache hit, and every row written before GitHub #162).
+    /// </summary>
+    public long? PromptCacheReadTokens { get; set; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? PromptCacheWriteTokens { get; set; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? UncachedInputTokens { get; set; }
+
     public decimal CostUsd { get; set; }
 
     /// <summary><c>actual</c> or <c>api-equivalent</c> (D-20).</summary>
@@ -358,6 +426,35 @@ public sealed class ReviewPackLedgerEntry
     public double Score { get; set; }
     public int Tokens { get; set; }
     public bool Included { get; set; }
+}
+
+/// <summary>
+/// GitHub #172: a file one reviewer group opened (<c>Read</c>) or searched (<c>Grep</c>) in one run iteration, read from its
+/// retained transcript after the reviewers finished, with whether the group's pack already held it and the context plan's
+/// decision for it. Files reviewers opened that the pack did not hold become context-plan candidates on later runs of the repo.
+/// </summary>
+public sealed class ReviewContextRead
+{
+    public Guid Id { get; set; }
+    public Guid RunId { get; set; }
+    public int Iteration { get; set; }
+    public string Repo { get; set; } = "";
+    public string GroupKey { get; set; } = "";
+    public string Path { get; set; } = "";
+
+    /// <summary>Read calls (and file reads by shell: cat, sed, head) on the file.</summary>
+    public int Reads { get; set; }
+
+    /// <summary>Grep calls (and rg, grep by shell) that named the file.</summary>
+    public int Greps { get; set; }
+
+    /// <summary>Whether the group's pack held the file: its whole diff, or the context plan's full file or snippet.</summary>
+    public bool InPack { get; set; }
+
+    /// <summary>The context plan's decision for the file (<c>full</c>, <c>snippet</c>, <c>summary</c>, <c>skip</c>); null when it had none.</summary>
+    public string? PlanDecision { get; set; }
+
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>A finding raised by a reviewer (design 4.7, ABF review-findings/1).</summary>

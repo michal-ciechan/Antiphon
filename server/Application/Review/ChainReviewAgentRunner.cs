@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
@@ -24,24 +25,35 @@ public sealed record ChainReviewOutcome(ReviewAgentResult Result, ChainReviewTra
 /// group's checks is a schema failure, so the chain tries its next entry. Every other request goes to the inner runner.
 /// GitHub #153: the rejection says why (GitHub #151's reason check), and when the chain names a fallback tier
 /// (<see cref="ReviewAgentRequest.ChainFallbackTier"/>) and no entry gave a usable answer, the inner runner reviews the group at
-/// that tier instead of the reviewer failing. A later pass of that reviewer (a handle to poll, or a second attempt after an
-/// unreadable answer, which only the fallback can give) goes straight to the fallback.
+/// that tier instead of the reviewer failing. A later pass resumes the recorded fallback even if workspace admission was
+/// deferred before a handle was allocated. Polling a handle and retrying an unreadable answer also go straight to the fallback.
+/// GitHub #164: the chain's calls run under the group's <c>MaxMinutes</c> cap (<c>Review:Reviewers:Limits</c>, with its
+/// <c>Chains:&lt;chain&gt;</c> override): a chain still answering at the cap is stopped, and the group goes to its fallback tier when it
+/// has one, else completes with no findings, capped. A chain entry is one completion with no tools, so turns do not apply, and its
+/// tokens and cost are only known once it answered.
 /// </summary>
-public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionChain? chains, ReviewAgentSettings settings) : IReviewAgentRunner
+public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionChain? chains, ReviewAgentSettings settings,
+    ReviewReviewerLimitSettings? limits = null, TimeProvider? time = null) : IReviewAgentRunner
 {
+    private const string CappedReasonPrefix = "capped: ";
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     /// <summary>The provider a fallback hand-off goes to in the answer trace: <c>reviewer tier deep</c>.</summary>
     public static string FallbackProvider(string tier) => $"reviewer tier {tier}";
 
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct) => (await RunTracedAsync(request, ct)).Result;
 
-    public async Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, CancellationToken ct)
+    public Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, CancellationToken ct) =>
+        RunTracedAsync(request, resumeFallback: false, ct);
+
+    internal async Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, bool resumeFallback, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Chain))
             return new(await inner.RunAsync(request, ct), null);
 
         var chain = request.Chain.Trim();
         var fallback = string.IsNullOrWhiteSpace(request.ChainFallbackTier) ? null : request.ChainFallbackTier.Trim();
-        if (fallback is not null && (request.Handle is not null || request.Attempt > 1))
+        if (fallback is not null && (resumeFallback || request.Handle is not null || request.Attempt > 1))
             return new(await inner.RunAsync(Fallback(request, fallback), ct), null);
 
         if (chains is null || !chains.IsConfigured(chain))
@@ -50,10 +62,18 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
                 "(Review:Completions:Chains).");
 
         var brief = DelegationReviewAgentRunner.FormatBrief(request, settings, inlineLimit: int.MaxValue, hasCheckout: false).Text;
+        // GitHub #164: the chain's wall-time cap.
+        var caps = (limits ?? new ReviewReviewerLimitSettings()).For(null, null, chain, request.GroupKey);
+        using var deadline = caps.MaxMinutes is { } maxMinutes
+            ? new CancellationTokenSource(TimeSpan.FromMinutes(maxMinutes), _time)
+            : null;
+        using var capStop = deadline is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        var started = _time.GetTimestamp();
         CompletionChainResult answer;
         try
         {
-            answer = await chains.CompleteAsync(chain, new CompletionRequest(brief, [], "text"), text => Reject(text, request.AssignedChecks), 0, ct);
+            answer = await chains.CompleteAsync(chain, new CompletionRequest(brief, [], "text"), text => Reject(text, request.AssignedChecks), 0,
+                capStop?.Token ?? ct);
         }
         catch (DecisionChainException ex)
         {
@@ -62,16 +82,61 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
 
             // GitHub #153: the strong-model fallback. The chain's paid calls stay in the reviewer's usage.
             var reason = ex.Calls.LastOrDefault() is { } last ? last.Reason ?? last.Outcome : ex.Message;
-            var result = await inner.RunAsync(Fallback(request, fallback), ct);
-            var spent = ex.Calls.Count == 0 ? null : Usage(ex.Calls, ex.Calls[^1]);
-            var merged = result with { Usage = Add(spent, result.Usage) };
-            return new(merged, new ChainReviewTrace(ex.Calls, [Trace(ex.Calls, FallbackProvider(fallback), result.Usage, reason)], fallback,
-                $"completion chain '{chain}' gave no usable answer: {reason}"));
+            return await FallBackAsync(ex.Calls, reason);
+        }
+        catch (OperationCanceledException ex) when (deadline?.IsCancellationRequested == true && !ct.IsCancellationRequested)
+        {
+            var calls = (ex as CompletionChainCanceledException)?.Calls ?? [];
+            var reached = caps.Reached(ReviewCallLimits.Minutes);
+            if (fallback is not null)
+                return await FallBackAsync(calls, CappedReasonPrefix + reached);
+            var spent = calls.Count == 0 ? null : Usage(calls, calls[^1]);
+            return new(ReviewAgentResult.Completed("", spent) with
+            {
+                Cap = new ReviewCallCap(ReviewCallLimits.Minutes, reached)
+                {
+                    InputTokens = spent?.InputTokens ?? 0,
+                    CostUsd = spent?.CostUsd ?? 0m,
+                    Minutes = Math.Round(_time.GetElapsedTime(started).TotalMinutes, 2),
+                },
+            }, null);
         }
 
         var usage = Usage(answer);
         var trace = answer.Calls.Count > 1 ? new ChainReviewTrace(answer.Calls, [Trace(answer.Calls, null, usage, null)], null, null) : null;
         return new(ReviewAgentResult.Completed(answer.Text, usage), trace);
+
+        async Task<ChainReviewOutcome> FallBackAsync(IReadOnlyList<DecisionCall> calls, string? reason)
+        {
+            var result = await inner.RunAsync(Fallback(request, fallback!), ct);
+            var spent = calls.Count == 0 ? null : Usage(calls, calls[^1]);
+            var merged = result with { Usage = Add(spent, result.Usage) };
+            return new(merged, new ChainReviewTrace(calls, [Trace(calls, FallbackProvider(fallback!), result.Usage, reason)], fallback,
+                FormatFallbackReason(chain, reason)));
+        }
+    }
+
+    private static string FormatFallbackReason(string chain, string? reason) =>
+        $"completion chain '{chain}' gave no usable answer: {reason}";
+
+    /// <summary>Reads the wall-time stop from a stored fallback reason, using the same invariant precision as the cap display.</summary>
+    internal static string? WallTimeCapFromFallback(string? chain, string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(chain) || reason is null)
+            return null;
+
+        var prefix = FormatFallbackReason(chain.Trim(), CappedReasonPrefix);
+        var capPrefix = prefix + ReviewCallLimits.Minutes + " ";
+        const string suffix = " reached";
+        var length = reason.Length - capPrefix.Length - suffix.Length;
+        if (length <= 0 || !reason.StartsWith(capPrefix, StringComparison.Ordinal) || !reason.EndsWith(suffix, StringComparison.Ordinal))
+            return null;
+
+        var minutes = reason.AsSpan(capPrefix.Length, length);
+        return decimal.TryParse(minutes, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+            && minutes.SequenceEqual(value.ToString("0.#", CultureInfo.InvariantCulture))
+            ? reason[prefix.Length..]
+            : null;
     }
 
     /// <summary>GitHub #153 with #151: why a chain answer cannot be the group's review, or null when it can.</summary>

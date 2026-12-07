@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Antiphon.Server.Application.Review.Execution;
 
 /// <summary>
-/// GitHub #115: the <c>fix-verify</c> node. On every iteration after the first, whatever delta's range (a moved base reviews the
-/// whole change), each still-open finding is checked against the author's own change since it was raised
+/// GitHub #115: the <c>fix-verify</c> node. On every iteration after the first, whatever delta's scope (GitHub #163: a moved base
+/// reviews only the files the author changed, or the whole change), each still-open finding is checked against the author's own change since it was raised
 /// (<see cref="ReviewFixVerifier"/>), before categorise, select and review, so route counts findings only after it and the packs
 /// carry its verdicts. The node records each finding's verdict, confidence, evidence and model. It runs before
 /// <c>simple-change</c>, so a simple change gets it too; GitHub #146: a person's unconfirmed <c>Fixed</c> is among the findings it
@@ -48,7 +48,7 @@ public static class ReviewFixVerifySteps
                     ReviewFixVerifier.ExtensionArguments(finding, evidence), token),
         };
         var result = await verifier.VerifyAsync(walk.Host, walk.Binding.Target, scope, findings, ReadAsync, (_, e) => walk.Db.ReviewFindingEvents.Add(e),
-            node.StringParam("chain"), ct);
+            walk.Overrides?.DecisionChain is { Length: > 0 } runChain ? runChain : node.StringParam("chain"), ct);
         var usage = result.Calls.Count > 0 ? NodeUsage.From(result.Calls, result.CostUsd) : null;
         var report = result.Report;
         var summary = report.Describe();

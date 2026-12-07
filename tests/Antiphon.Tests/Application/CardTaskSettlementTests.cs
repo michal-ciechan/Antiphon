@@ -256,10 +256,11 @@ public sealed class CardTaskSettlementTests
             var stopper = new RecordingSessionStopper();
             var tasks = TaskService(db, stopper);
             var settlement = new CardTaskSettlement(
-                db, tasks, new MockEventBus(), TimeProvider.System, NullLogger<CardTaskSettlement>.Instance);
+                new CardTaskSettlementStore(db), new EfUnitOfWork(db), tasks, new MockEventBus(), TimeProvider.System,
+                NullLogger<CardTaskSettlement>.Instance);
             var tracker = new EmptyIssueTracker(TrackerKind.GitHubIssues);
             var sync = new ExternalTrackerSyncService(
-                db, [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance,
+                new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance,
                 taskSettlement: settlement);
             await sync.SyncAsync(DateTime.UtcNow, boardId, CancellationToken.None);
 
@@ -485,7 +486,8 @@ public sealed class CardTaskSettlementTests
         {
             var tasks = TaskService(db, stopper);
             var settlement = new CardTaskSettlement(
-                db, tasks, new MockEventBus(), TimeProvider.System, NullLogger<CardTaskSettlement>.Instance);
+                new CardTaskSettlementStore(db), new EfUnitOfWork(db), tasks, new MockEventBus(), TimeProvider.System,
+                NullLogger<CardTaskSettlement>.Instance);
             return new CardService(
                 new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db), null!, null!, null!, new MockEventBus(), TimeProvider.System, null!, taskSettlement: settlement);
         }

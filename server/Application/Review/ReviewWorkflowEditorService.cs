@@ -22,7 +22,9 @@ public sealed class ReviewWorkflowEditorService(
     ReviewViewer viewer,
     ReviewReadScope reads,
     ReviewWorkflowService workflows,
-    TimeProvider time)
+    TimeProvider time,
+    Microsoft.Extensions.Options.IOptions<Settings.ReviewSettings>? settings = null,
+    Layers.ReviewLayerResolver? layerResolver = null)
 {
     public const int MaxNameLength = 200;
     public const int MaxNoteLength = 2000;
@@ -68,6 +70,18 @@ public sealed class ReviewWorkflowEditorService(
             validation = new WorkflowValidationDto(false, [.. validation.Diagnostics, entry]);
         if (!validation.Valid)
             return (null, validation);
+
+        // GitHub #179: a repository's (or one run's) saved graph sits below the instance and the org layer: it may not drop a node their
+        // guards lock (lockNodes). An instance-wide save is the instance's own.
+        if (request.Scope != ReviewWorkflowScope.Instance && settings is not null)
+        {
+            var org = layerResolver is null ? null : await layerResolver.OrgBundleAsync([], ct);
+            var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, org is null ? [] : [org]);
+            var index = request.Scope == ReviewWorkflowScope.NextRound ? Layers.ReviewGuardSet.RunIndex : guards.RepoIndex;
+            if (workflows.MissingLockedNodes(definition, guards, index) is { Count: > 0 } missing)
+                throw new BadRequestException($"The workflow drops {string.Join(", ", missing.Select(m => $"node '{m.Target}', locked by {m.Layer} ({m.Describe()})"))}; "
+                    + "a repository or run workflow must keep every locked node.", "review_guard_rejected");
+        }
 
         var revision = new ReviewWorkflowRevision
         {

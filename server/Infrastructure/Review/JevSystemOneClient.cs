@@ -45,7 +45,12 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         var model = options.Model ?? provider.Model
             ?? throw new DecisionProviderException(DecisionFailureKind.NotConfigured, $"Provider '{options.ProviderId}' names no model.");
 
-        var requestBody = BuildBody(request, model).ToJsonString();
+        var wire = BuildBody(request, model);
+        // GitHub #171: System One's body has no metadata field, so the call's ids go in it only when the provider asks
+        // (a proxy that logs and strips it); the x-litellm-call-id header always carries the call id.
+        if (provider.ProxyMetadata == true)
+            CompletionHttp.AddProxyMetadata(wire, send: true);
+        var requestBody = wire.ToJsonString();
         var capture = ReviewModelCallCapture.Current;
         if (capture is not null)
         {
@@ -58,6 +63,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         };
         ReviewCredentialHttp.AddHeaders(message, credential.Headers);
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        CompletionHttp.AddCallIdHeader(message);
 
         // With ResponseHeadersRead, the client's timeout only covers the headers. Keep the
         // same deadline for content reads while passing the caller's cancellation through.
@@ -69,13 +75,26 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (capture is not null)
                 capture.HttpStatus = (int)response.StatusCode;
+            CompletionHttp.ReadCallIdHeader(response);
             if (!response.IsSuccessStatusCode)
             {
                 var status = (int)response.StatusCode;
-                var kind = Classify(status);
-                var diagnostic = await ErrorTextAsync(response.Content, request.Questions, budget.Token);
+                var (diagnostic, errorBody) = await ErrorTextAsync(response.Content, request.Questions, budget.Token);
                 callerToken.ThrowIfCancellationRequested();
-                throw new DecisionProviderException(kind, $"HTTP {status}: {diagnostic}", status);
+                // GitHub #169: the body's known error token (never its text) rides on the call record and its trace span.
+                var reason = DecisionErrorReason.From(status, errorBody);
+                // GitHub #168: a 413, or a 400 such as LiteLLM's "{"detail":{"error_type":"max_tokens_exceeded"}}", is a too-large
+                // input the caller can split; its diagnostic is a fixed text, never the provider's.
+                if (DecisionTooLarge.Is(status, errorBody))
+                {
+                    var tooLarge = DecisionTooLarge.Diagnostic(errorBody);
+                    throw new DecisionProviderException(DecisionFailureKind.TooLarge, $"HTTP {status}: {tooLarge}", status)
+                    {
+                        PublicDiagnostic = tooLarge,
+                        ErrorReason = reason,
+                    };
+                }
+                throw new DecisionProviderException(Classify(status), $"HTTP {status}: {diagnostic}", status) { ErrorReason = reason };
             }
 
             var body = await response.Content.ReadAsStringAsync(budget.Token);
@@ -92,6 +111,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                 throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
             }
 
+            CompletionHttp.ReadResponseId(root);
             if (root["answers"] is not JsonObject answers)
                 throw new DecisionProviderException(DecisionFailureKind.SchemaFailure, "The response has no 'answers' object.");
 
@@ -167,16 +187,21 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         return path is null ? null : new Uri(path, UriKind.Absolute);
     }
 
-    /// <summary>Design 7.4: 429/529 back off then fall back; 400/401/403/422 (and 413/415) fail loudly; 5xx falls back.</summary>
+    /// <summary>
+    /// Design 7.4: 429/529 back off then fall back; 400/401/403/422 (and 415) fail loudly; 5xx falls back. GitHub #168: 413 is too
+    /// large (and so is a 400 whose body says so, checked before this).
+    /// </summary>
     private static DecisionFailureKind Classify(int status) => status switch
     {
         429 or 529 => DecisionFailureKind.RateLimited,
-        400 or 401 or 403 or 413 or 415 or 422 => DecisionFailureKind.Rejected,
+        413 => DecisionFailureKind.TooLarge,
+        400 or 401 or 403 or 415 or 422 => DecisionFailureKind.Rejected,
         408 or 504 => DecisionFailureKind.Timeout,
         _ => DecisionFailureKind.Unavailable,
     };
 
-    private static async Task<string> ErrorTextAsync(HttpContent content, IReadOnlyList<DecisionQuestion> questions,
+    /// <summary>The public diagnostic and the error body as read (null when it could not be read; never published).</summary>
+    private static async Task<(string Diagnostic, string? Body)> ErrorTextAsync(HttpContent content, IReadOnlyList<DecisionQuestion> questions,
         CancellationToken ct)
     {
         // The status is already known. Allow at most two seconds for its diagnostic, bounded
@@ -194,15 +219,15 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException or ObjectDisposedException)
         {
-            return DiagnosticOmitted;
+            return (DiagnosticOmitted, null);
         }
 
+        var body = Encoding.UTF8.GetString(buffer, 0, Math.Min(bytes, MaxErrorBodyBytes));
         if (ReviewModelCallCapture.Current is { } capture)
-            capture.HttpBody = Encoding.UTF8.GetString(buffer, 0, Math.Min(bytes, MaxErrorBodyBytes))
-                + (bytes > MaxErrorBodyBytes ? "\n[error body truncated]" : "");
+            capture.HttpBody = body + (bytes > MaxErrorBodyBytes ? "\n[error body truncated]" : "");
 
         if (budget.IsCancellationRequested || bytes > MaxErrorBodyBytes)
-            return DiagnosticOmitted;
+            return (DiagnosticOmitted, body);
 
         try
         {
@@ -210,7 +235,7 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
             var root = document.RootElement;
             var nodesLeft = MaxErrorNodes;
             if (!WithinErrorBudget(root, ref nodesLeft))
-                return DiagnosticOmitted;
+                return (DiagnosticOmitted, body);
 
             var error = ErrorProperty(root, "error");
             var detail = ErrorProperty(root, "detail");
@@ -219,14 +244,14 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
                 ?? PublicMessage(ErrorString(detail))
                 ?? PublicMessage(ErrorString(root));
             if (message is not null)
-                return message;
+                return (message, body);
 
             var diagnostic = string.Join("; ", ValidationMessages(detail, questions));
-            return diagnostic.Length == 0 ? DiagnosticOmitted : BoundErrorText(diagnostic);
+            return (diagnostic.Length == 0 ? DiagnosticOmitted : BoundErrorText(diagnostic), body);
         }
         catch (JsonException)
         {
-            return DiagnosticOmitted;
+            return (DiagnosticOmitted, body);
         }
     }
 
@@ -357,23 +382,8 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
 
     private static string BoundErrorText(string text) => text.Length <= MaxErrorTextLength ? text : text[..MaxErrorTextLength];
 
-    private static DecisionUsage ParseUsage(JsonObject? usage)
-    {
-        static long Read(JsonObject? node, params string[] names)
-        {
-            foreach (var name in names)
-            {
-                if (node?[name] is JsonValue value && value.TryGetValue<long>(out var n))
-                    return n;
-            }
-
-            return 0;
-        }
-
-        return new DecisionUsage(
-            Read(usage, "input_tokens", "prompt_tokens"),
-            Read(usage, "output_tokens", "completion_tokens"));
-    }
+    /// <summary>GitHub #171: the input and output tokens, with any cached and reasoning shares the proxy reports.</summary>
+    private static DecisionUsage ParseUsage(JsonObject? usage) => CompletionHttp.OpenAiUsage(usage);
 
     /// <summary>The proxy's cost header when present (LiteLLM), else the provider's price table (design 7.3).</summary>
     private static decimal ParseCost(HttpResponseMessage response, DecisionUsage usage, ReviewDecisionProvider provider)

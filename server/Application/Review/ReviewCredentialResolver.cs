@@ -38,12 +38,17 @@ public sealed class ReviewCredentialResolver(
     TimeProvider time,
     ILogger<ReviewCredentialResolver> logger,
     IApiKeyEnvironmentReader? keys = null,
-    IApiKeyProtector? protector = null)
+    IApiKeyProtector? protector = null,
+    IReviewStoredCredentialStore? storedCredentials = null,
+    ReviewStoredCredentialVault? vault = null)
 {
     public async Task<ReviewCredentialStep> ForStepAsync(AppDbContext db, ReviewRun run, CancellationToken ct)
     {
         var options = settings.CurrentValue;
         var name = options.Canonical(run.CredentialProfile);
+        // GitHub #159: a stored credential (cred:<id>) is read, checked and decrypted from the store when each step starts.
+        if (ReviewStoredCredential.TryParseProfile(name, out var storedId))
+            return new(await StoredStepAsync(run, storedId, ct), null);
         var profile = options.Find(name);
         if (profile is null)
         {
@@ -99,6 +104,78 @@ public sealed class ReviewCredentialResolver(
 
         var scope = new ReviewCredentialScope(label, all.Credential, providers, refusal, profile.MetadataHeader, metadata, liveKeys.ReadProviderKey);
         return new(scope, null);
+    }
+
+    /// <summary>
+    /// GitHub #159: the scope for a step under a stored credential. It is refused when the credential is missing, revoked, expired,
+    /// past its spend cap, not allowed for the run's repo, kept to its owner's runs and this run is someone else's, or cannot be
+    /// decrypted. Otherwise its value is loaded into <see cref="ReviewCredentialKeys"/>, read again when each call starts (so a
+    /// revoke, expiry or rotation reaches the next call), and the use is audited once per run.
+    /// </summary>
+    private async Task<ReviewCredentialScope> StoredStepAsync(ReviewRun run, Guid id, CancellationToken ct)
+    {
+        var profile = ReviewStoredCredential.Profile(id);
+        ReviewCredentialScope Refused(string why)
+        {
+            logger.LogWarning("Review run {RunId}: stored credential {Profile} refused: {Reason}", run.Id, profile, why);
+            return new ReviewCredentialScope(profile, refusal: why, providerKeys: liveKeys.ReadProviderKey);
+        }
+
+        if (storedCredentials is null || vault is null)
+            return Refused($"Stored credential {profile} cannot be read on this server; no model call is made under it.");
+        var credential = await storedCredentials.FindAsync(id, tracked: false, ct);
+        if (credential is null)
+            return Refused($"Stored credential {profile} no longer exists; no model call is made under it.");
+        var now = time.GetUtcNow().UtcDateTime;
+        if (ReviewStoredCredentialRules.StepProblem(credential, now, run.Subject?.Repo, run.StartedBy) is { } problem)
+        {
+            if (credential.RevokedAt is not null)
+                liveKeys.RevokeStored(id, problem);
+            return Refused(problem);
+        }
+        if (credential.SpendCapUsd is { } cap)
+        {
+            var spent = await storedCredentials.SpentAsync(profile, credential.SpendCapDays, now, ct);
+            if (spent >= cap)
+                return Refused(ReviewStoredCredentialRules.SpendCapProblem(credential, spent, cap));
+        }
+
+        string value;
+        try
+        {
+            value = vault.Open(credential);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or FormatException or InvalidOperationException)
+        {
+            logger.LogWarning("Stored credential {Profile} could not be decrypted ({ErrorType}) with master key {KeyWrapper}",
+                profile, ex.GetType().Name, credential.KeyWrapper);
+            return Refused($"{ReviewStoredCredentialRules.Label(credential)} could not be decrypted (master key '{credential.KeyWrapper}' is missing "
+                + "or changed: restore it from backup, or ask its owner to enter the credential again); no model call is made under it.");
+        }
+
+        liveKeys.PutStored(Loaded(credential, value));
+        await storedCredentials.RecordUseAsync(id, run.Id, run.StartedBy ?? "trigger", now, ct);
+        return StoredScope(credential, liveKeys);
+    }
+
+    /// <summary>GitHub #159: what <see cref="ReviewCredentialKeys"/> keeps for a decrypted stored credential.</summary>
+    public static ReviewCredentialKeys.StoredCredentialKey Loaded(ReviewStoredCredential credential, string value) =>
+        new(credential.Id, credential.Name, value, credential.ExpiresAt, credential.AllowedProviders.ToList(), credential.AllowedBaseUrls.ToList());
+
+    /// <summary>
+    /// GitHub #159: the scope calls under a loaded stored credential run in: every provider takes its key (read per call) and base
+    /// URL, and each call or launch asks <see cref="ReviewCredentialKeys.StoredRefusal"/> first.
+    /// </summary>
+    public static ReviewCredentialScope StoredScope(ReviewStoredCredential credential, ReviewCredentialKeys liveKeys)
+    {
+        var id = credential.Id;
+        var all = new ReviewCredential(null, string.IsNullOrWhiteSpace(credential.BaseUrl) ? null : credential.BaseUrl.Trim(),
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase))
+        {
+            KeySource = () => liveKeys.ReadStored(id),
+        };
+        return new ReviewCredentialScope(credential.ProfileName, all, providerKeys: liveKeys.ReadProviderKey,
+            liveRefusal: (provider, baseUrl) => liveKeys.StoredRefusal(id, provider, baseUrl));
     }
 
     private static ReviewRun CloneForDefault(ReviewRun run) => new()

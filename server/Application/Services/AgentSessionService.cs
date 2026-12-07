@@ -113,7 +113,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         _eventBus = eventBus;
         _messageQueue = messageQueue;
         _channelInboundWake = channelInboundWake;
-        _herdr = herdrLane ?? HerdrLane.ForContext(db);
+        _herdr = herdrLane ?? HerdrLane.ForContext(new HerdrLaneStore(db));
         _scopeFactory = scopeFactory;
         _settings = settings.Value;
         _verification = supervision.Value.DeliveryVerification;
@@ -624,13 +624,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                         receiptCaptured = true;
                     }
 
-                    // GitHub #74: a resumed Herdr Claude conversation already shows its composer, never the
-
-                    // first-launch ready screen, so waiting for that screen only times out and kills the pane.
-
-                    if (!(resumeMode == AgentSessionResumeMode.Resume && IsHerdrClaude(session)))
-
-                        await WaitForReadyOrThrowAsync(adapter, ct);
+                    // GitHub #74, #187: a resumed Herdr conversation already shows its history and composer, never
+                    // the first-launch ready screen, so waiting for that screen only times out and kills the pane.
+                    // Which check runs is decided per agent kind and backend.
+                    await WaitForReadyOrThrowAsync(adapter,
+                        LaunchReadinessPolicy.For(session.AgentKind, session.SessionBackend, resumeMode), ct);
                     break;
                 }
                 // R5 repair (review 137c1631): a re-sent Launch whose first send landed, ran and
@@ -3092,9 +3090,20 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     ///
     /// A failed wait reports its base verdict so the caller can settle the generation first.
     /// </summary>
-    private static async Task WaitForReadyOrThrowAsync(IAgentProtocolAdapter adapter, CancellationToken ct)
+    private static Task WaitForReadyOrThrowAsync(IAgentProtocolAdapter adapter, CancellationToken ct) =>
+        WaitForReadyOrThrowAsync(adapter, LaunchReadinessCheck.FirstLaunchScreen, ct);
+
+    /// <summary>GitHub #187: <paramref name="check"/> comes from <see cref="LaunchReadinessPolicy"/>.</summary>
+    private static async Task WaitForReadyOrThrowAsync(
+        IAgentProtocolAdapter adapter, LaunchReadinessCheck check, CancellationToken ct)
     {
-        if (await adapter.WaitForReadyAsync(ct))
+        var ready = check switch
+        {
+            LaunchReadinessCheck.None => true,
+            LaunchReadinessCheck.ResumedConversation => await adapter.WaitForResumedReadyAsync(ct),
+            _ => await adapter.WaitForReadyAsync(ct),
+        };
+        if (ready)
             return;
 
         if (adapter.LaunchBlock is { } block)

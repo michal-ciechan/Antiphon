@@ -981,7 +981,7 @@ public sealed partial class AgentTaskDispatcher
             // task Queued with a model-hold event.
             if (_modelAvailability is not null)
             {
-                var alias = await DispatchModelAlias.ForTaskAsync(_db, task, task.ModelLevel, task.AgentId, ct);
+                var alias = await DispatchModelAlias.ForTaskAsync(new DispatchModelAliasStore(_db), task, task.ModelLevel, task.AgentId, ct);
                 var modelHeld = await _modelAvailability.IsHeldAsync(task.AgentKind, alias, ct);
 
                 if (modelHeld)
@@ -1975,7 +1975,7 @@ public sealed partial class AgentTaskDispatcher
         // model. Block for a human with no kind/level change and no Rerouted event. An ephemeral
         // agent is not this case: StandingAgentModelAsync returns null and the requeue retires it.
         if (_modelAvailability is not null
-            && await DispatchModelAlias.StandingAgentModelAsync(_db, task, chosen.Kind, ct) is { } agentModel
+            && await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, chosen.Kind, ct) is { } agentModel
             && await _modelAvailability.GetActiveHoldAsync(chosen.Kind, agentModel, ct) is { } hold)
         {
             await BlockHeldStandingAgentAsync(task, currentAlias, chosen, agentModel, hold, ct);
@@ -2498,7 +2498,7 @@ public sealed partial class AgentTaskDispatcher
             // behind the hold. Leave it running; the clock fires again once the hold clears.
             if (_modelAvailability is not null
                 && await _modelAvailability.IsHeldAsync(
-                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_db, task, policy.EscalateTo!.Value, ct), ct))
+                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, policy.EscalateTo!.Value, ct), ct))
                 continue;
 
             try
@@ -3549,7 +3549,7 @@ public sealed partial class AgentTaskDispatcher
             // CARD-0547 D-3: settlement may still owe a gated commit its record. Hold within the
             // window, keeping the grace bookkeeping (the session is still dead); past it, fail
             // and abandon the obligation by name.
-            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_db, task.Id, ct);
+            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
             if (CommitRecoveryObligations.ShouldHold(pending, CommitRecoveryHold, now))
             {
                 _logger.LogDebug(
@@ -3621,11 +3621,11 @@ public sealed partial class AgentTaskDispatcher
 
         // CARD-1186. After the existing-note and missing-parent returns. A failed event read
         // throws here, so the task stays unstamped and the next sweep can retry.
-        var proven = await CommitRecoveryObligations.LoadAbandonedForSavedFailureAsync(_db, task.Id, reason, ct);
+        var proven = await CommitRecoveryObligations.LoadAbandonedForSavedFailureAsync(new CommitRecoveryObligationsStore(_db), task.Id, reason, ct);
         var guidance = CommitRecoveryObligations.FormatAbandonedGuidance(task.Id, proven);
         var note = DelegationReportFormatter.BuildCompletionNote(
             task, _settings, reason, warning: guidance.Warning, git: guidance.Git,
-            land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+            land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
         try
         {
             await _queue.EnqueueAsync(
@@ -4222,7 +4222,7 @@ public sealed partial class AgentTaskDispatcher
 
         // Gate 1b — CARD-0547 D-3. Settlement may still owe a gated commit its record. DB-only and
         // before the transcript pull, so a held task costs no runner round-trip per tick.
-        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_db, task.Id, ct);
+        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
         if (CommitRecoveryObligations.ShouldHold(pending, CommitRecoveryHold, UtcNow()))
         {
             _logger.LogDebug(
@@ -4995,7 +4995,7 @@ public sealed partial class AgentTaskDispatcher
             // and recovery must use that same event identity, including after a lost insert.
             var note = notification is null
                 ? DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                    land: await LandCompletionFacts.LoadAsync(_db, task, ct))
+                    land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct))
                 : null;
             var body = notification?.Body ?? note!.Body;
             try
@@ -5544,7 +5544,7 @@ public sealed partial class AgentTaskDispatcher
 
         var reason = task.FailureReason ?? string.Empty;
         var note = DelegationReportFormatter.BuildCompletionNote(
-            task, _settings, reason, workspaceNote: workspaceNote, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+            task, _settings, reason, workspaceNote: workspaceNote, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
         try
         {
             await _queue.EnqueueAsync(
@@ -6008,7 +6008,7 @@ public sealed partial class AgentTaskDispatcher
                     && CardSiblingInspectionIntent.From(claimed, fallback) == siblingIntent;
                 if (valid)
                 {
-                    var inventory = await new CardSiblingInventory(_db).ReadAsync(claimed, true, claimInspection, ct);
+                    var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(_db)).ReadAsync(claimed, true, claimInspection, ct);
                     valid = CardSiblingInspectionService.MetadataOf(inventory) == siblingObservation.Metadata;
                 }
                 if (valid && siblingObservation.FrozenRefs is { } refs)
@@ -8225,7 +8225,7 @@ public sealed partial class AgentTaskDispatcher
             .ToHashSetAsync(ct);
         // CARD-0657: a runner task's work is on the runner; its own done report, as this server
         // received it, is the one evidence here that can name the pushed commit.
-        var heldReport = await DelegateBindRefusalRecovery.ReadHeldDoneReportAsync(_db, task, sessionId, ct);
+        var heldReport = await DelegateBindRefusalRecovery.ReadHeldDoneReportAsync(new DelegateBindRefusalRecoveryStore(_db), task, sessionId, ct);
         var scan = await _bindRefusalRecovery.TryFindAsync(task, session, knownSessionIds, ct, heldReport);
         if (scan.Recovery is { } evidence)
         {
@@ -8529,7 +8529,7 @@ public sealed partial class AgentTaskDispatcher
         if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(
-                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+                task, _settings, reason, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
             _db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
             {
                 Id = notificationId,
@@ -8592,7 +8592,7 @@ public sealed partial class AgentTaskDispatcher
             && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+                land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
             notification = new AgentTaskLandNotification
             {
                 Id = deliveryFailureNotificationId ?? Guid.NewGuid(), TaskId = task.Id, SourceEventId = failedEvent.Id,
@@ -9966,7 +9966,7 @@ public sealed partial class AgentTaskDispatcher
         var ownerSessions = new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>(unfinishedSessionIds.Count);
         foreach (var sid in unfinishedSessionIds)
             ownerSessions[sid] = (sessionStatus[sid], sessionStartedAt[sid]);
-        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_db, ownerSessions, ct);
+        var failedOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), ownerSessions, ct);
         var failedLiveSessionIds = failedOwners.Keys.ToHashSet();
 
         // Protect in both the TTL and cap arms. Query the whole warm set so a protected cap
@@ -10092,7 +10092,7 @@ public sealed partial class AgentTaskDispatcher
         var recheckSessions = recheckRows.ToDictionary(
             s => s.Id,
             s => (Status: s.Status, StartedAt: s.StartedAt));
-        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(_db, recheckSessions, ct))
+        var recheckFailed = (await FailedTaskSessionOwnership.CurrentOwnersAsync(new FailedTaskSessionOwnershipStore(_db), recheckSessions, ct))
             .Keys.ToHashSet();
         var recheckMissingBoundary = await SessionsWithoutTurnBoundaryAsync(retireSessionIds, ct);
 

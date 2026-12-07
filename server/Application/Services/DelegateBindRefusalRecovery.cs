@@ -5,9 +5,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -80,30 +78,19 @@ public sealed class DelegateBindRefusalRecovery
     /// whose last line is this task's <c>done</c> token (the rule the completion path settles on).
     /// The runner's transcript reaches the server through the session stream and the watchdog's
     /// pull; the desktop checkout and the desktop's Claude folder never see a runner's work.
-    /// Null for any other task. Read-only.
+    /// Null for any other task. Read-only. CARD-1729 Phase 9: the read goes through the caller's
+    /// <see cref="IDelegateBindRefusalRecoveryStore"/> (the dispatcher passes one over its context).
     /// </summary>
     internal static async Task<string?> ReadHeldDoneReportAsync(
-        AppDbContext db, AgentTask task, Guid sessionId, CancellationToken ct)
+        IDelegateBindRefusalRecoveryStore store, AgentTask task, Guid sessionId, CancellationToken ct)
     {
         if (!RemoteWorkspaceService.IsEligible(task))
             return null;
 
-        var dispatchedAt = task.DispatchedAt;
         var token = "[antiphon-report:" + DelegationReportFormatter.Short(task.Id);
-        var texts = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.AssistantText
-                && t.IsApiError != true
-                && (dispatchedAt == null || t.Timestamp == null || t.Timestamp > dispatchedAt)
-                && t.Text != null && t.Text.Contains(token))
-            .OrderByDescending(t => t.Sequence)
-            .Select(t => t.Text!)
-            .Take(HeldReportScanLimit)
-            .ToListAsync(ct);
+        var texts = await store.ListAssistantTextsContainingAsync(sessionId, task.DispatchedAt, token, ct);
         return texts.FirstOrDefault(text => IsDoneReport(task.Id, text));
     }
-
-    private const int HeldReportScanLimit = 20;
 
     /// <summary>The same closing-line rule <see cref="MatchJsonl"/> and settlement use.</summary>
     private static bool IsDoneReport(Guid taskId, string? text) =>

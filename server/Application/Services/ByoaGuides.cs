@@ -68,6 +68,7 @@ public static class ByoaGuides
             | Reviews | {{BASE_URL}}/byoa/reviews.md | reviews.read, reviews.dryrun, reviews.write, reviews.approve |
             | Cards and agents | {{BASE_URL}}/byoa/cards-and-agents.md | cards.read, cards.write, agents.read, agents.write |
             | Experiments | {{BASE_URL}}/byoa/experiments.md | experiments.read, experiments.write, experiments.run |
+            | Schedules | {{BASE_URL}}/byoa/schedules.md | schedules.read, schedules.write, schedules.spend |
 
             The same index as JSON: `GET {{BASE_URL}}/api/byoa`. Reading the guides needs no key.
             """),
@@ -94,6 +95,58 @@ public static class ByoaGuides
             | Who the key acts as | `GET {{BASE_URL}}/api/review-me` | reviews.read |
             | What agents did on a run | `GET {{BASE_URL}}/api/byoa/activity?reviewRunId={id}` | reviews.read |
             | Which unposted dry runs a bulk publish would post (filters: repo, maxAgeDays, outcome=clean or findings) | `POST {{BASE_URL}}/api/review-runs/publish-dry-runs?preview=true` | reviews.read |
+
+            Each finding says where publish put it: `placement` (`inline`, `summary`, `belowBar` or `notPosted`),
+            `placementReason` (the bar's rule that decided it) and `roundBar` (the posting bar of its round and the score compared).
+
+            ## Analyse a run
+
+            Everything the run kept: its trace, each execution's model-call input and output, transcripts and stored output.
+            Find execution ids in `nodeExecutions` of `GET {{BASE_URL}}/api/review-runs/{id}`.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | The run as one trace: format=otlp (default) or jsonl; sessions=true adds reviewer session transcripts; content=true adds their redacted text | `GET {{BASE_URL}}/api/review-runs/{id}/trace?format=otlp&sessions=true&content=true` | reviews.read |
+            | One execution's attempts and transcripts as a trace (format, attempt, part, content) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/trace?attempt=1&content=true` | reviews.read |
+            | An execution's retained transcripts, by part and attempt (filter: taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts` | reviews.read |
+            | One transcript's events, 50 a page (attempt required; offset, taskId) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt=1&offset=0` | reviews.read |
+            | An execution's raw artifact parts: pack, model-call input and output per attempt, transcripts | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts` | reviews.read |
+            | One raw artifact part, paged (attempt, offset, limit) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts/{part}?attempt=1&offset=0` | reviews.read |
+            | An execution's model-call records, one per call: call id (the trace span's `antiphon.call.id`, also sent to the proxy as `x-litellm-call-id`), chain and entry, usage split (uncached, cache write, cache read, output, thinking), cost and basis, provider call id, outcome, HTTP status and error class, with each call's request and response routes | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/calls` | reviews.read |
+            | One model call's record by its call id | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/calls/{callId}` | reviews.read |
+            | One model call's exact request or raw response (or error body), redacted, paged: part `call-{callId}-request` or `call-{callId}-response` (the call id without hyphens; the record's `requestUrl`/`responseUrl` and the span's `antiphon.call.request_url`/`response_url` give the whole route) | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/artifacts/{part}?attempt=1` | reviews.read |
+            | Every execution's artifacts as one zip | `GET {{BASE_URL}}/api/review-runs/{id}/artifacts.zip` | reviews.read |
+            | An execution's stored output (collate candidates, verify kept and dropped, publish placement), redacted and capped | `GET {{BASE_URL}}/api/review-runs/{id}/executions/{executionId}/output` | reviews.read |
+            | Findings for scoring: posted, not posted and dropped | `GET {{BASE_URL}}/api/review-runs/{id}/findings/export` | reviews.read |
+            | A reviewer group's context pack (Markdown) | `GET {{BASE_URL}}/api/review-runs/{id}/packs/{iteration}/{group}` | reviews.read |
+
+            ## Effective configuration
+
+            What configured a run, kind by kind (checks, prompts, workflow graph, model routing, policy), each value with the layer that set
+            it (system, instance, org, team, facet, repo, run), the bundle commit and link, and the lock state of every override.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | The configuration a run used (from its stamp): checks, prompts, workflow, models, policy, lock states and hashes | `GET {{BASE_URL}}/api/review-runs/{id}/config` | reviews.read |
+            | The configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles), without running | `POST {{BASE_URL}}/api/review-config/preview` | reviews.read |
+            | What differs between two runs, two previews, or a run and a preview (`{ "left": { "runId": "..." }, "right": { "preview": { ... } } }`) | `POST {{BASE_URL}}/api/review-config/diff` | reviews.read |
+            | The run's effective policy alone, each value with its source layer | `GET {{BASE_URL}}/api/review-runs/{id}/policy` | reviews.read |
+
+            ## Final prompts and change by prompt
+
+            The final prompt of every node down to the text sent (system, shared prefix, group tail, user message), each section labelled with
+            its source (built-in, instance, org, team, facet, repo, patch, template variable, generated), its file and commit, token counts and
+            cache breakpoints; and a change to a prompt asked for in words, which the change agent turns into an anchored patch in the right
+            layer and, once confirmed, a pull request against the repo that owns it.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | A run's final prompts, read from its stored calls (`matchesRequest` says each joins to the stored request byte for byte), and its change requests | `GET {{BASE_URL}}/api/review-runs/{id}/prompts` | reviews.read |
+            | The final prompts a run would send now, without running (`{ "preview": { "repo": "owner/name", "prNumber": 42 }, "runId": "<run whose groups to use>" }`) | `POST {{BASE_URL}}/api/review-config/prompts` | reviews.read |
+            | What differs between two runs' or previews' final prompts, section by section and line by line (`{ "left": { "runId": "..." }, "right": { "preview": { ... }, "groupsFromRun": "..." } }`) | `POST {{BASE_URL}}/api/review-config/prompts/diff` | reviews.read |
+            | Ask for a prompt change in words (`{ "runId": "...", "target": "reviewer-brief", "anchor": "do-not-flag", "request": "..." }`): the proposal (layer, why, patch, final prompt before and after), or `refused` naming the guard | `POST {{BASE_URL}}/api/review-prompt-changes` | reviews.write |
+            | Open the proposed change as a pull request (optionally `{ "evalSuite": "core" }` to evaluate a team or org change) | `POST {{BASE_URL}}/api/review-prompt-changes/{id}/confirm` | reviews.write |
+            | The change requests of a run or repo, and one by id | `GET {{BASE_URL}}/api/review-prompt-changes?runId=...` | reviews.read |
 
             ## Dry runs
 
@@ -167,6 +220,28 @@ public static class ByoaGuides
             `GET /api/cards` needs one of `boardId`, `status` or `updatedSince`. A card write needs the card's current
             `concurrencyToken`; read the card first.
 
+            ## Grilling questionnaires (GitHub #182)
+
+            grill-with-ui hosted on a card: questions with options, one answer per person, branching, a thread per question and
+            card changes from the answers. Read the method first: `GET {{BASE_URL}}/api/card-grill/skill`.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | The skill and Antiphon's adapter notes | `GET {{BASE_URL}}/api/card-grill/skill` | cards.read |
+            | Start a grill (returns the page link) | `POST {{BASE_URL}}/api/cards/{id}/grill` | cards.write |
+            | A card's grills | `GET {{BASE_URL}}/api/cards/{id}/grill` | cards.read |
+            | One grill: state, each person's answers, disagreements | `GET {{BASE_URL}}/api/cards/{id}/grill/{sessionId}` | cards.read |
+            | Patch the state (the agent) | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/patch` | cards.write |
+            | Sends past agent.handled | `GET {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/pending` | cards.read |
+            | Answer as yourself | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/answers` | cards.write |
+            | Post in a question's thread | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/questions/{q}/thread` | cards.write |
+            | Settle a question (owner or decider) | `POST {{BASE_URL}}/api/cards/{id}/grill/{sessionId}/questions/{q}/settle` | cards.write |
+            | The card's Decisions section | `GET {{BASE_URL}}/api/cards/{id}/decisions` | cards.read |
+            | Propose card changes / read them | `POST` / `GET {{BASE_URL}}/api/cards/{id}/proposals` | cards.write / cards.read |
+            | Accept or reject a proposal | `POST {{BASE_URL}}/api/cards/{id}/proposals/{proposalId}/accept` (or `/reject`) | cards.write |
+            | Publish a page for people (schema, markdown, HTML) | `POST {{BASE_URL}}/api/cards/{id}/agent-pages` | cards.write |
+            | Your inbox | `GET {{BASE_URL}}/api/inbox` | cards.read |
+
             ## Agents
 
             | Action | Request | Scope |
@@ -198,10 +273,57 @@ public static class ByoaGuides
             | One eval run, optionally against a baseline | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}?baseline=<evalId>` | experiments.read |
             | Start an eval run | `POST {{BASE_URL}}/api/review-evals/runs` | experiments.run |
             | Import cases into a suite | `POST {{BASE_URL}}/api/review-evals/suites/{suite}/import` | experiments.write |
+            | List evals by suite and variant | `GET {{BASE_URL}}/api/review-evals/runs?suite=&variant=` | experiments.read |
+            | Compare evals, variants by case | `GET {{BASE_URL}}/api/review-evals/compare?evals=a,b,c` | experiments.read |
+            | List or create named variants | `GET` or `POST {{BASE_URL}}/api/review-evals/variants` | experiments.read (GET), experiments.write |
+            | Change a named variant | `PUT {{BASE_URL}}/api/review-evals/variants/{name}` | experiments.write |
+            | Import a run made elsewhere into an eval | `POST {{BASE_URL}}/api/review-evals/imports` | experiments.write |
+            | One named variant | `GET {{BASE_URL}}/api/review-evals/variants/{name}` | experiments.read |
+            | Trace diff: each case's run against the baseline eval's run, node by node | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>` | experiments.read |
+            | Trace diff across evals (2 to 12 of one suite) | `GET {{BASE_URL}}/api/review-evals/compare/trace-diff?evals=a,b,c` | experiments.read |
+            | An eval's artifact bundle (each case's captured state) | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}/artifacts` | experiments.read |
+            | Grade an artifact bundle against the current suite (no model call, nothing stored) | `POST {{BASE_URL}}/api/review-evals/replay` | experiments.read |
+            | Compare shared and units-per-check pack bundles of one suite (no model call) | `POST {{BASE_URL}}/api/review-evals/compare-packs` | experiments.read |
             | Validate a workflow graph before running it | `POST {{BASE_URL}}/api/review-workflows/validate` | reviews.dryrun |
+
+            Each case run is an ordinary review run (`GET {{BASE_URL}}/api/review-runs?eval=<evalId>` lists them): read its
+            trace, transcripts, artifacts, findings with `placement`, and node outputs with the routes in the reviews guide
+            ({{BASE_URL}}/byoa/reviews.md), which need reviews.read.
 
             An eval run costs model calls. Say which suite and variant you are about to run, and wait for a yes. Do not raise
             a budget unless asked.
+            """),
+
+        new("schedules", "Schedules", "Prompt your own agents later, when they are idle, or when something happens; move cards on a clock.",
+            [ByoaScopes.SchedulesRead, ByoaScopes.SchedulesWrite, ByoaScopes.SchedulesSpend], """
+            # BYOA guide: schedules
+
+            A schedule does one thing at a time or on an event: a Prompt schedule puts a prompt in a standing agent's queue
+            (delivered when the agent is idle), a Card schedule moves a card, a Delegate schedule creates an agent task and a
+            ReviewRun schedule starts a review run. Timing is Once (`fireAt`, or `inMinutes` from now), Interval
+            (`everyMinutes`), Daily (`atLocal` on `daysOfWeek` in `timeZoneId`) or Event (`triggerEvent`, `triggerSubject`,
+            `triggerFilter`). A key may schedule only into its owner's own agents and cards; anything else is 403
+            `schedule_target_forbidden`.
+
+            | Action | Request | Scope |
+            |---|---|---|
+            | List schedules (filters: agentId, cardId, boardId, owner, kind, enabled) | `GET {{BASE_URL}}/api/schedules` | schedules.read |
+            | One schedule with its last fires, misfires and refusals | `GET {{BASE_URL}}/api/schedules/{id}` | schedules.read |
+            | The events a schedule can wait for, and their template fields | `GET {{BASE_URL}}/api/schedules/triggers` | schedules.read |
+            | Preview a schedule: next fires, target, effect, spend | `POST {{BASE_URL}}/api/schedules/preview` | schedules.read |
+            | Make a Prompt or Card schedule | `POST {{BASE_URL}}/api/schedules` | schedules.write |
+            | Make a Delegate or ReviewRun schedule (with acceptSpend) | `POST {{BASE_URL}}/api/schedules` | schedules.spend |
+            | Edit, enable or disable a schedule | `PATCH {{BASE_URL}}/api/schedules/{id}` | schedules.write |
+            | Fire a schedule now | `POST {{BASE_URL}}/api/schedules/{id}/fire-now` | schedules.write |
+            | Remove a schedule | `DELETE {{BASE_URL}}/api/schedules/{id}` | schedules.write |
+
+            Remind yourself in 30 minutes: `{"kind":"Prompt","agent":"<your agent>","promptText":"check the build","inMinutes":30}`.
+            Add `"waitForIdle": true` to wait for the agent's next idle moment after the time, and `"skipIfActive": true` to
+            skip the reminder when the session had activity since it was made. On an event:
+            `{"kind":"Prompt","agent":"<agent>","repeat":"Event","triggerEvent":"TaskFinished","triggerSubject":"<task id>","triggerOnce":true,"promptText":"Task finished: {{task.result}}"}`.
+            A Card schedule also needs cards.write. A schedule that spends on each fire needs schedules.spend (or
+            experiments.run) and `"acceptSpend": true`; read the preview's `spend` first, say what it will spend, and wait for a
+            yes. When the key is revoked, its schedules are disabled, or handed to its owner with `"onCreatorEnd":"HandOver"`.
             """),
     ];
 

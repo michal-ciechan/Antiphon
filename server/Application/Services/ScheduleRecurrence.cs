@@ -31,6 +31,8 @@ public static class ScheduleRecurrence
             ScheduleRepeat.Once => NextOnce(schedule, nowUtc),
             ScheduleRepeat.Interval => NextInterval(schedule, nowUtc),
             ScheduleRepeat.Daily => NextDaily(schedule, nowUtc),
+            // GitHub #185: an event schedule has no clock; an event arms it.
+            ScheduleRepeat.Event => null,
             _ => throw new ArgumentOutOfRangeException(nameof(schedule), schedule.Repeat, "Unknown repeat."),
         };
     }
@@ -80,6 +82,7 @@ public static class ScheduleRecurrence
             ScheduleRepeat.Interval when schedule.EveryMinutes is int every =>
                 every == 1 ? "every 1 min" : $"every {every} min",
             ScheduleRepeat.Daily => DescribeDaily(schedule, zone),
+            ScheduleRepeat.Event => Antiphon.Server.Application.Core.ScheduleTriggers.Describe(schedule),
             _ => schedule.Repeat.ToString().ToLowerInvariant(),
         };
     }
@@ -139,6 +142,8 @@ public static class ScheduleRecurrence
         repeat switch
         {
             ScheduleRepeat.Once => null,
+            // GitHub #185: an armed event fire is never late.
+            ScheduleRepeat.Event => null,
             ScheduleRepeat.Daily => 60,
             ScheduleRepeat.Interval => Math.Min(Math.Max(everyMinutes ?? 60, 1), 60),
             _ => 60,

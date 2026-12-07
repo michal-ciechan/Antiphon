@@ -1517,7 +1517,7 @@ public sealed partial class AgentTaskReplyService
         if (task.Status == AgentTaskStatus.Succeeded && task.Role == AgentTaskRole.Merge)
             await ResolveConflictedParentAsync(services, db, task, now, ct);
         else if (task.Role == AgentTaskRole.Merge)
-            await MergeHelperOutcome.RecordUnresolvedAsync(db, task, now, ct);
+            await MergeHelperOutcome.RecordUnresolvedAsync(new MergeHelperOutcomeStore(db), task, now, ct);
 
         // What the delegate ACTUALLY touched, against what it said it would (CARD-0063 S4).
         // Before ReleaseDelegateAsync, which retires the ephemeral agent whose working directory
@@ -3124,7 +3124,7 @@ public sealed partial class AgentTaskReplyService
             : null;
         var localOutcome = settlementDb is null ? null : SettlementOutcome(settlementDb, task);
         var review = settlementDb is null
-            ? await LandCompletionFacts.LoadReviewAsync(factsDb, task, ct)
+            ? await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(factsDb), task, ct)
             : localOutcome is { Outcome: StageOutcomeKind.Clean, SubjectTaskId: { } subject, ReviewedSourceSha: { } sha }
                 ? new ReviewEvidenceFacts(localOutcome.Id, subject, sha) : null;
         var scopeOutcome = localOutcome ?? (task.VerificationProfileVersion is null ? null
@@ -3137,7 +3137,7 @@ public sealed partial class AgentTaskReplyService
             ReportEvidenceHeader(task.ReportEvidence), git,
             DescribeDeliverable(task),
             PipelineHandoff.HeaderBit(task.Role, SettledHandoff(task, report)),
-            await LandCompletionFacts.LoadAsync(factsDb, task, ct),
+            await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(factsDb), task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
     }
@@ -4018,7 +4018,7 @@ public sealed partial class AgentTaskReplyService
             var bundles = services.GetService<DeliverableBundleService>();
             if (bundles is null)
                 return;
-            await bundles.TryBuildAsync(task, report, db, ct);
+            await bundles.TryBuildAsync(task, report, new DeliverableBundleStore(db), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

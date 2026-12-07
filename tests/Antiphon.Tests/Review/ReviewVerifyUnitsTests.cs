@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Cache;
@@ -207,6 +211,198 @@ public class ReviewVerifyUnitsTests
             units[0].Name.ShouldBe("Lease.Release");
             units[1].Path.ShouldBe("Caller.cs");
             units[1].Score.ShouldBe(950);
+        }
+    }
+
+    /// <summary>LiteLLM's 400 when jev's System One input is over the model's limit (GitHub #168).</summary>
+    private const string JevTooLarge =
+        """{"error":{"message":"litellm.BadRequestError: TypesafeException - {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}}","type":null,"param":null,"code":"400"}}""";
+
+    /// <summary>
+    /// GitHub #168: the model rejects every batch over its token limit; the scorer halves the batch until each half fits and
+    /// keeps every score, so the model's ranking is used and nothing falls back.
+    /// </summary>
+    [Test]
+    public async Task A_token_oversized_batch_is_halved_until_it_fits_and_every_score_is_kept()
+    {
+        var jev = new TokenLimitedJev(maxTokens: 400);
+        using var world = JevWorld(jev);
+        SeedUnits(world);
+
+        var (_, output) = await world.VerifyAsync();
+
+        jev.Calls[0].Rejected.ShouldBeTrue("the first batch holds every unit and is over the limit");
+        jev.Calls.Where(call => !call.Rejected).Sum(call => call.Questions).ShouldBe(jev.Calls[0].Questions);
+        var selection = output.ContextSelections.ShouldNotBeNull().Single();
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        selection.Fallback.ShouldBeNull();
+        selection.UnscoredUnits.ShouldBeNull();
+        selection.Units.ShouldAllBe(unit => unit.Unscored == null && unit.Score >= 500);
+    }
+
+    /// <summary>
+    /// GitHub #168: a unit too large for the model even as one question stays unscored (ranked last, by the heuristic); every
+    /// other unit keeps its model score. The node summary and the trace name the scorer and why a unit was unscored.
+    /// </summary>
+    [Test]
+    public async Task A_unit_too_large_even_alone_stays_unscored_and_every_other_score_is_kept()
+    {
+        var jev = new TokenLimitedJev(maxTokens: 400);
+        using var world = JevWorld(jev);
+        SeedUnits(world, huge: new string('h', 3_000));
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var output = result.Output.ShouldBeOfType<VerifyOutput>();
+        var selection = output.ContextSelections.ShouldNotBeNull().Single();
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        selection.UnscoredUnits.ShouldBe(1);
+        var huge = selection.Units.Single(unit => unit.Name.EndsWith("Huge", StringComparison.Ordinal));
+        huge.Unscored.ShouldBe(true);
+        selection.Units[^1].ShouldBe(huge, "an unscored unit ranks after every scored one");
+        selection.Units.Where(unit => unit != huge).ShouldAllBe(unit => unit.Unscored == null && unit.Score >= 500);
+        jev.Calls.Count(call => call is { Questions: 1, Rejected: true }).ShouldBe(1);
+        selection.Fallback.ShouldNotBeNull().ShouldContain("left 1 of");
+        selection.Fallback.ShouldContain("max_tokens_exceeded");
+        result.Summary.ShouldContain("ranked by decision-model:context-relevance (1)");
+        result.Summary.ShouldContain("C1: decision-model:context-relevance left 1 of");
+        result.Summary.ShouldContain("max_tokens_exceeded");
+
+        walk.Run.Nodes.Add(new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), NodeId = "verify", Status = ReviewNodeStatus.Succeeded, Iteration = 1, Sequence = 2,
+            Summary = result.Summary, OutputJson = ReviewWalk.ToJson(output),
+        });
+        var verifySpan = ReviewTraceMapper.Map(walk.Run, DateTime.UtcNow).Spans.Single(s => s.Name == "verify");
+        var attributes = verifySpan.Attributes.ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
+        attributes["antiphon.context.scorers"].ShouldBeOfType<string[]>().ShouldBe(["C1=decision-model:context-relevance"]);
+        attributes["antiphon.context.fallbacks"].ShouldBeOfType<string[]>().ShouldHaveSingleItem().ShouldContain("max_tokens_exceeded");
+        attributes["antiphon.context.unscored_units"].ShouldBe(1L);
+    }
+
+    /// <summary>
+    /// GitHub #168 (the issue's run): when the model scores nothing, the next scorer ranks and the selection and the summary say
+    /// why the model ranking was abandoned.
+    /// </summary>
+    [Test]
+    public async Task A_model_scorer_that_scores_nothing_falls_back_to_the_heuristic_and_says_why()
+    {
+        var jev = new TokenLimitedJev(maxTokens: 10);
+        using var world = JevWorld(jev, heuristicFallback: true);
+        SeedUnits(world);
+        var walk = world.CreateWalk();
+
+        var result = await ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, new(), CancellationToken.None);
+
+        var selection = result.Output.ShouldBeOfType<VerifyOutput>().ContextSelections.ShouldNotBeNull().Single();
+        selection.Scorer.ShouldBe("heuristic");
+        selection.Fallback.ShouldNotBeNull().ShouldStartWith("decision-model:context-relevance abandoned: too large even as one question");
+        result.Summary.ShouldContain("ranked by heuristic (1); C1: decision-model:context-relevance abandoned");
+        jev.Calls.ShouldAllBe(call => call.Rejected);
+    }
+
+    /// <summary>GitHub #168: with the provider's MaxInputTokens set, every batch is sized under it and none is rejected.</summary>
+    [Test]
+    public async Task Batches_are_budgeted_under_the_providers_max_input_tokens()
+    {
+        var jev = new TokenLimitedJev(maxTokens: 400);
+        using var world = JevWorld(jev, maxInputTokens: 400);
+        SeedUnits(world);
+
+        var (_, output) = await world.VerifyAsync();
+
+        jev.Calls.Count.ShouldBeGreaterThan(1);
+        jev.Calls.ShouldAllBe(call => !call.Rejected);
+        var selection = output.ContextSelections.ShouldNotBeNull().Single();
+        selection.Scorer.ShouldBe("decision-model:context-relevance");
+        selection.UnscoredUnits.ShouldBeNull();
+    }
+
+    [Test]
+    [Arguments(413, null, true)]
+    [Arguments(400, JevTooLarge, true)]
+    [Arguments(400, """{"error":{"message":"This model's maximum context length is 8192 tokens"}}""", true)]
+    [Arguments(400, """{"error":{"message":"Invalid Decisions request: questions"}}""", false)]
+    [Arguments(401, JevTooLarge, false)]
+    public async Task Too_large_rejections_are_told_from_other_rejections(int status, string? body, bool tooLarge)
+    {
+        DecisionTooLarge.Is(status, body).ShouldBe(tooLarge);
+        if (body is null)
+            return;
+        using var http = new HttpClient(new StubHandler(_ => Json((HttpStatusCode)status, body)));
+        var settings = new ReviewDecisionSettings();
+        settings.Providers["jev"] = new() { Dialect = JevDialects.LiteLlmSystemOne, BaseUrl = "https://jev.example", Model = "jev-latest", ApiKey = "key-jev" };
+        var client = new JevSystemOneClient(http, Options.Create(settings));
+
+        var failure = await Should.ThrowAsync<DecisionProviderException>(() => client.DecideAsync(
+            new("state", [DecisionQuestion.Noul("unit_0", "relevant?")]), new DecisionOptions("jev"), CancellationToken.None));
+
+        failure.Kind.ShouldBe(tooLarge ? DecisionFailureKind.TooLarge : DecisionFailureKind.Rejected);
+        failure.Message.ShouldNotContain("TypesafeException");
+    }
+
+    private static VerifyWorld JevWorld(TokenLimitedJev jev, int? maxInputTokens = null, bool heuristicFallback = false) =>
+        new(ReviewVerifyContextMode.Units, 4_000,
+            scorers: heuristicFallback
+                ? [new() { Kind = ReviewContextScorerKind.DecisionModel }, new()]
+                : [new() { Kind = ReviewContextScorerKind.DecisionModel }],
+            decisionModel: options => new JevSystemOneClient(new HttpClient(jev), options),
+            configureDecisions: settings => settings.Providers["fake"] = new ReviewDecisionProvider
+            {
+                Dialect = JevDialects.LiteLlmSystemOne, BaseUrl = "https://jev.example", Model = "jev-latest", ApiKey = "key-fake",
+                MaxInputTokens = maxInputTokens,
+            });
+
+    /// <summary>About ten small members over the three changed files, and optionally one member far larger than the rest.</summary>
+    private static void SeedUnits(VerifyWorld world, string? huge = null)
+    {
+        static string Member(string name, char fill) => $"    void {name}() {{ /* {new string(fill, 120)} */ }}\n";
+        world.Host.FileContents[("head", "Lease.cs")] = "class Lease {\n    void Release() { Unlock(); }\n" + Member("Renew", 'r') + Member("Expire", 'e') + "}";
+        world.Host.FileContents[("head", "Caller.cs")] = "class Caller {\n    void Save() { Release(); }\n" + Member("Load", 'l') + Member("Close", 'c') + "}";
+        world.Host.FileContents[("head", "Noise.cs")] = "class Noise {\n" + Member("Spin", 's')
+            + (huge is null ? Member("Idle", 'i') : $"    void Huge() {{ /* {huge} */ }}\n") + "}";
+    }
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+
+    /// <summary>
+    /// GitHub #168: a jev System One proxy that counts a request's tokens as its body length / 4 and answers one over its limit
+    /// with LiteLLM's <c>max_tokens_exceeded</c> 400. Each answered unit's yes-probability is 0.5 plus its index / 100.
+    /// </summary>
+    private sealed class TokenLimitedJev(int maxTokens) : HttpMessageHandler
+    {
+        public List<(int Questions, int Tokens, bool Rejected)> Calls { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var questions = JsonNode.Parse(body)!["questions"]!.AsObject();
+            var tokens = body.Length / 4;
+            var rejected = tokens > maxTokens;
+            Calls.Add((questions.Count, tokens, rejected));
+            if (rejected)
+                return Json(HttpStatusCode.BadRequest, JevTooLarge);
+            var answers = new JsonObject();
+            foreach (var (name, _) in questions)
+                answers[name] = new JsonObject
+                {
+                    ["type"] = "noul",
+                    ["noul"] = 0.5 + int.Parse(name["unit_".Length..], CultureInfo.InvariantCulture) / 100.0,
+                };
+            return Json(HttpStatusCode.OK, new JsonObject
+            {
+                ["model"] = "jev-latest",
+                ["answers"] = answers,
+                ["usage"] = new JsonObject { ["input_tokens"] = tokens, ["output_tokens"] = 1 },
+            }.ToJsonString());
         }
     }
 
@@ -814,7 +1010,8 @@ public class ReviewVerifyUnitsTests
             ScriptedDecisions? decisions = null, ReviewContextScorerSettings[]? scorers = null,
             ReviewContextPool pool = ReviewContextPool.ChangedFiles, bool configureChain = true, string extraPath = "Noise.cs",
             bool treeSitterEnabled = false, ReviewPackContextMode packMode = ReviewPackContextMode.Diff,
-            IReviewModelCacheStore? cacheStore = null, string[]? chain = null)
+            IReviewModelCacheStore? cacheStore = null, string[]? chain = null,
+            Func<IOptions<ReviewDecisionSettings>, IDecisionModel>? decisionModel = null, Action<ReviewDecisionSettings>? configureDecisions = null)
         {
             Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
             PullRequest = Host.Open(1, "Title", "author", "base", "moved",
@@ -834,6 +1031,7 @@ public class ReviewVerifyUnitsTests
             };
             decisionSettings.Providers["fake"] = new() { Dialect = "scripted" };
             decisionSettings.Chains["context-relevance"] = [new() { Provider = "fake" }];
+            configureDecisions?.Invoke(decisionSettings);
             Cache = cacheStore is null ? null : new ReviewModelCache(cacheStore,
                 Options.Create(new ReviewModelCacheSettings { Mode = ReviewModelCacheModes.Always }), Options.Create(decisionSettings),
                 Options.Create(completions), Options.Create(new ReviewAgentSettings()), NoClaudeCliVersionProbe.Instance,
@@ -842,8 +1040,8 @@ public class ReviewVerifyUnitsTests
             var services = new ServiceCollection()
                 .AddSingleton(new CompletionChain([Model], Options.Create(completions), NullLogger<CompletionChain>.Instance, Cache))
                 .AddSingleton(Options.Create(decisionSettings))
-                .AddSingleton(new DecisionChain([decisions ?? new ScriptedDecisions()], Options.Create(decisionSettings),
-                    TimeProvider.System, NullLogger<DecisionChain>.Instance))
+                .AddSingleton(new DecisionChain([decisionModel?.Invoke(Options.Create(decisionSettings)) ?? decisions ?? new ScriptedDecisions()],
+                    Options.Create(decisionSettings), TimeProvider.System, NullLogger<DecisionChain>.Instance))
                 .AddSingleton(Options.Create(new ReviewPolicySettings()))
                 .AddSingleton(new ReviewCheckCatalogue(Options.Create(new ReviewSettings { IncludeSeeds = false }),
                     NullLogger<ReviewCheckCatalogue>.Instance))

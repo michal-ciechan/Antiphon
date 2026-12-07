@@ -674,10 +674,12 @@ public class AgentAttachHerdrTests
                 sp.GetRequiredService<IOptions<SupervisionSettings>>()));
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
+        services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
         services.AddSingleton<ChannelReplyDispatcher>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
@@ -703,11 +705,15 @@ public class AgentAttachHerdrTests
         services.AddScoped<IBoardStore, BoardStore>();
         services.AddScoped<IBoardRuntimeStore, BoardRuntimeStore>();
         services.AddScoped<BoardService>();
+        services.AddScoped<IHerdrLaunchContextStore, HerdrLaunchContextStore>();
         services.AddScoped<HerdrLaunchContextResolver>();
         // The attach workspace-key resolver now lives in the lane (Herdr boundary slice 5); this
         // harness keeps resolving it, as it did when AgentControlService took the resolver itself.
         services.AddScoped<IHerdrLane>(sp => HerdrLane.Create(
-            sp.GetRequiredService<AppDbContext>(),
+            new HerdrLaneStore(sp.GetRequiredService<AppDbContext>()),
+            new HerdrSupervisionStateStore(sp.GetRequiredService<AppDbContext>()),
+            sp.GetRequiredService<IUnitOfWork>(),
+            sp.GetRequiredService<IRowLocks>(),
             sp.GetRequiredService<IOptions<SupervisionSettings>>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<AgentSessionLaunchQueue>(),

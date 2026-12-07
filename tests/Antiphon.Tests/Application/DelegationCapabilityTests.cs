@@ -16,7 +16,8 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0398 S1/S3/S4: hashed-at-rest capability principal, scoped create, revoke/rotate,
-/// Codex session pin, hold/quota fail-fast. Isolated schema (Gotcha #24).
+/// Codex session pin, hold/quota fail-fast. Isolated schema (Gotcha #24). The issue validation case reaches no
+/// database and moved to DelegationCapabilityServiceUnitTests (CARD-1729 Phase 9).
 /// </summary>
 [Category("Integration")]
 public class DelegationCapabilityTests
@@ -272,42 +273,6 @@ public class DelegationCapabilityTests
     }
 
     [Test]
-    public async Task issue_validation_rejects_name_filesystem_root_and_root_count()
-    {
-        await using var h = await Harness.CreateAsync();
-
-        await Should.ThrowAsync<ValidationException>(
-            () => h.Caps.IssueAsync(new IssueDelegationCapabilityRequest("bad name", [h.FirstRoot]), CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(
-            () => h.Caps.IssueAsync(new IssueDelegationCapabilityRequest("root-cap", [@"C:\"]), CancellationToken.None));
-        await Should.ThrowAsync<ValidationException>(
-            () => h.Caps.IssueAsync(new IssueDelegationCapabilityRequest("zero", []), CancellationToken.None));
-
-        var nine = Enumerable.Range(0, 9)
-            .Select(_ => Directory.CreateTempSubdirectory("cap-nine").FullName)
-            .ToArray();
-        try
-        {
-            await Should.ThrowAsync<ValidationException>(
-                () => h.Caps.IssueAsync(new IssueDelegationCapabilityRequest("nine", nine), CancellationToken.None));
-        }
-        finally
-        {
-            foreach (var dir in nine)
-            {
-                try { Directory.Delete(dir, true); } catch (IOException) { }
-            }
-        }
-
-        await Should.ThrowAsync<ValidationException>(
-            () => h.Caps.IssueAsync(
-                new IssueDelegationCapabilityRequest("missing", [Path.Combine(h.FirstRoot, "no-such-dir")]),
-                CancellationToken.None));
-
-        (await h.Db.DelegationCapabilities.CountAsync()).ShouldBe(0);
-    }
-
-    [Test]
     public async Task capability_does_not_enter_RawTokens()
     {
         await using var h = await Harness.CreateAsync();
@@ -493,7 +458,8 @@ public class DelegationCapabilityTests
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
     private static DelegationCapabilityService Caps(AppDbContext db) =>
-        new(db, TimeProvider.System, NullLogger<DelegationCapabilityService>.Instance);
+        new(new Antiphon.Server.Infrastructure.Data.DelegationCapabilityStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db),
+            TimeProvider.System, NullLogger<DelegationCapabilityService>.Instance);
 
     private static AgentTaskService Tasks(
         AppDbContext db,

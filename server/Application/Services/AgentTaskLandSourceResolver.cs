@@ -257,7 +257,7 @@ public sealed class AgentTaskLandSourceResolver(
             return await RefuseAsync(task, request, baseline, "adopt_source_landing", null, null, expected, ct);
         try
         {
-            await LandApproval.LoadRecoveryEvidenceAsync(db, request.ReviewEvidenceId.Value, expected, source, ct,
+            await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), request.ReviewEvidenceId.Value, expected, source, ct,
                 request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
                     ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);
         }
@@ -315,7 +315,7 @@ public sealed class AgentTaskLandSourceResolver(
                 && GitObjectId.IsFull(request.RecoveryLocalBeforeSha);
             if (!sameRequest)
             {
-                var witness = await LandRecoveryWitnessFinder.FindAsync(db, git, request, coordinates,
+                var witness = await LandRecoveryWitnessFinder.FindAsync(new LandRecoveryWitnessStore(db), git, request, coordinates,
                     await git.CommonDirectoryAsync(repository, ct), expected, sourceObserved.Fingerprint!, ct);
                 if (witness is null)
                     return await RefuseAsync(task, request, baseline, "source_dirty",
@@ -609,7 +609,7 @@ public sealed class AgentTaskLandSourceResolver(
         }
         try
         {
-            await LandApproval.LoadRecoveryEvidenceAsync(db, request.ReviewEvidenceId!.Value,
+            await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), request.ReviewEvidenceId!.Value,
                 request.ExpectedSourceSha!, source, ct,
                 request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
                     ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);

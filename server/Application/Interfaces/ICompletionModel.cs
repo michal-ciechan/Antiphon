@@ -50,6 +50,9 @@ public sealed class CompletionProviderException(DecisionFailureKind kind, string
     public int? StatusCode { get; } = statusCode;
     /// <summary>An explicitly sanitized diagnostic suitable for a review node summary.</summary>
     public string? PublicDiagnostic { get; init; }
+
+    /// <summary>GitHub #169: the HTTP error body's reason token (<see cref="DecisionErrorReason"/>); null without an HTTP error.</summary>
+    public string? ErrorReason { get; init; }
 }
 
 /// <summary>

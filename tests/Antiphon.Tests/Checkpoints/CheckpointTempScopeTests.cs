@@ -149,6 +149,42 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task spawned_child_whose_pid_was_reused_is_gone_not_a_teardown_failure()
+    {
+        // Seen on Windows under checkpoint-tool lane churn: a registered child exited, the OS gave its
+        // pid to another process, and teardown failed "child N: identity-reused" and kept the root.
+        var probe = new UnknownProbe { Verdict = ProcessVerdict.ReusedPid };
+        var scope = new CheckpointTestScope(probe);
+        var root = scope.TempDir();
+        // The current process stands in for the pid occupant: a kill attempt would end the run.
+        using var child = Process.GetCurrentProcess();
+        scope.Register(child);
+        await scope.DisposeAsync();
+        Directory.Exists(root).ShouldBeFalse();
+        File.Exists(IndexPath(root)).ShouldBeFalse("released-root-unregistered");
+    }
+
+    [Test]
+    public async Task synthetic_child_with_a_reused_pid_still_retains_the_root()
+    {
+        var probe = new UnknownProbe { Verdict = ProcessVerdict.ReusedPid };
+        var scope = new CheckpointTestScope(probe);
+        var root = scope.TempDir();
+        scope.Register(new ProcessIdentityProbe().Current());
+        try
+        {
+            var failure = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+            failure.Message.ShouldContain("identity-reused");
+            Directory.Exists(root).ShouldBeTrue();
+        }
+        finally
+        {
+            probe.Verdict = ProcessVerdict.Dead;
+            await scope.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task canceled_test_gets_a_fresh_cleanup_token()
     {
         using var canceled = new CancellationTokenSource();
@@ -235,6 +271,11 @@ public sealed class CheckpointTempScopeTests : CheckpointTestBase
         public ProcessVerdict Verdict = ProcessVerdict.Unknown;
 
         public override ProcessObservation Observe(ProcessIdentity? expected) =>
-            new(Verdict, Verdict == ProcessVerdict.Dead ? "identity-dead" : "identity-unknown");
+            new(Verdict, Verdict switch
+            {
+                ProcessVerdict.Dead => "identity-dead",
+                ProcessVerdict.ReusedPid => "identity-reused",
+                _ => "identity-unknown",
+            });
     }
 }

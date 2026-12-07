@@ -61,6 +61,12 @@ internal sealed class InMemoryReviewStore : IReviewStore
             runs = runs.Where(r => r.Stage == stage);
         if (!string.IsNullOrWhiteSpace(filter.Repo))
             runs = runs.Where(r => r.Subject.Repo == filter.Repo);
+        if (filter.Eval is { Any: true } eval)
+            runs = runs.Where(r => r.EvalId != null
+                && (string.IsNullOrWhiteSpace(eval.EvalId) || r.EvalId == eval.EvalId.Trim())
+                && (string.IsNullOrWhiteSpace(eval.Suite) || r.EvalSuite == eval.Suite.Trim())
+                && (string.IsNullOrWhiteSpace(eval.Case) || r.EvalCase == eval.Case.Trim())
+                && (string.IsNullOrWhiteSpace(eval.Variant) || r.EvalVariant == eval.Variant.Trim()));
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             var text = filter.Search.Trim();

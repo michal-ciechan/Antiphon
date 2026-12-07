@@ -1,21 +1,21 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Resolves <see cref="HerdrLaunchOptions"/> for a herdr-lane launch (CARD-0160). The runner has
 /// no DB access, so workspace key/label/cwd are decided here from the session's project scope.
+/// CARD-1729 Phase 9: the project reads go through <see cref="IHerdrLaunchContextStore"/>.
 /// </summary>
 public sealed class HerdrLaunchContextResolver
 {
-    private readonly AppDbContext _db;
+    private readonly IHerdrLaunchContextStore _store;
 
-    public HerdrLaunchContextResolver(AppDbContext db)
+    public HerdrLaunchContextResolver(IHerdrLaunchContextStore store)
     {
-        _db = db;
+        _store = store;
     }
 
     /// <summary>
@@ -46,10 +46,7 @@ public sealed class HerdrLaunchContextResolver
         // Card-owned session: the card's board names the project.
         if (session.CardId is Guid cardId)
         {
-            var project = await _db.Cards.AsNoTracking()
-                .Where(c => c.Id == cardId)
-                .Select(c => c.Board.Project)
-                .FirstOrDefaultAsync(ct);
+            var project = await _store.FindCardProjectAsync(cardId, ct);
             options = project is not null ? FromProject(project, paneTitle) : CatchAll(paneTitle);
             return ApplyStandingOverrides(session, agent, options);
         }
@@ -59,18 +56,14 @@ public sealed class HerdrLaunchContextResolver
         {
             if (agent.BoardId is Guid boardId)
             {
-                var project = await _db.Boards.AsNoTracking()
-                    .Where(b => b.Id == boardId)
-                    .Select(b => b.Project)
-                    .FirstOrDefaultAsync(ct);
+                var project = await _store.FindBoardProjectAsync(boardId, ct);
                 if (project is not null)
                     return ApplyStandingOverrides(session, agent, FromProject(project, paneTitle));
             }
 
             if (agent.PoolProjectId is Guid poolProjectId)
             {
-                var project = await _db.Projects.AsNoTracking()
-                    .FirstOrDefaultAsync(p => p.Id == poolProjectId, ct);
+                var project = await _store.FindProjectAsync(poolProjectId, ct);
                 if (project is not null)
                     return ApplyStandingOverrides(session, agent, FromProject(project, paneTitle));
             }

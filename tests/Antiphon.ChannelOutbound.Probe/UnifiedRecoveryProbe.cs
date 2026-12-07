@@ -95,6 +95,8 @@ internal static class UnifiedRecoveryProbe
             service.ProbeBarrierAsync = BarrierAsync;
             return service;
         });
+        services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
+        services.AddScoped<IChannelOutboundDiscoveryStore, ChannelOutboundDiscoveryStore>();
         services.AddSingleton<ChannelReplyDispatcher>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddSingleton<ChannelOutboundDiscoveryService>();

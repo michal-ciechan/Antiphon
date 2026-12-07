@@ -1,11 +1,15 @@
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Antiphon.Server.Infrastructure.Data;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// Land failure codes and redacted diagnostics. CARD-1729 Phase 9: recognising a failed save and summarising a
+/// concurrency conflict's entries live in <see cref="LandFailurePersistence"/> (Persistence), so this class names no
+/// EF type.
+/// </summary>
 internal static class LandFailureDiagnostic
 {
     // CARD-1729 phase 7: the DTO-only command diagnostics live in Core (LandCommandDiagnostic) so the
@@ -31,30 +35,11 @@ internal static class LandFailureDiagnostic
         "operation-attach", "source-child-start", "protocol-progress", "merge-supersession",
     };
 
-    public static string? CaptureConcurrency(Exception exception)
-    {
-        if (exception is not DbUpdateConcurrencyException conflict) return null;
-        var parts = new List<string>();
-        foreach (var entry in conflict.Entries.Take(4))
-        {
-            var entity = entry.Entity switch
-            {
-                AgentTaskLandRequest => "AgentTaskLandRequest",
-                AgentTask => "AgentTask",
-                _ => null,
-            };
-            if (entity is null) continue;
-            try
-            {
-                var id = entry.Property("Id").CurrentValue is Guid key ? key.ToString("N") : "unknown";
-                var original = entry.OriginalValues["ConcurrencyToken"] is Guid before ? before.ToString("N") : "unknown";
-                var attempted = entry.CurrentValues["ConcurrencyToken"] is Guid after ? after.ToString("N") : "unknown";
-                parts.Add($"entity={entity}; row={id}; originalToken={original}; attemptedToken={attempted}");
-            }
-            catch (Exception) { parts.Add($"entity={entity}; row=unknown"); }
-        }
-        return parts.Count == 0 ? "entity=unknown" : string.Join(" | ", parts);
-    }
+    /// <summary>
+    /// The conflicting entries of a concurrency failure, summarised by
+    /// <see cref="LandFailurePersistence.CaptureConcurrency"/>; null for any other exception.
+    /// </summary>
+    public static string? CaptureConcurrency(Exception exception) => LandFailurePersistence.CaptureConcurrency(exception);
 
     public static string ObservedDatabaseWriter(AgentTaskLandRequest? row, bool unavailable = false)
     {
@@ -69,8 +54,8 @@ internal static class LandFailureDiagnostic
     {
         if (afterPublication) return InterruptedAfterPublication;
         if (exception is LandSourceResolutionConflictException) return SourceStateChanged;
-        if (exception is DbUpdateConcurrencyException) return ConcurrencyConflict;
-        if (exception is DbUpdateException) return PersistenceFailed;
+        if (LandFailurePersistence.IsConcurrencyConflict(exception)) return ConcurrencyConflict;
+        if (LandFailurePersistence.IsSaveFailure(exception)) return PersistenceFailed;
         if (exception is TimeoutException) return Timeout;
         if (exception is UnauthorizedAccessException) return AccessDenied;
         if (exception is IOException) return IoError;

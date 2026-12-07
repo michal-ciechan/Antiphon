@@ -77,7 +77,7 @@ public class CheckCompactionFactLoadTests
     }
 
     private static CheckCompactionContinuationService Service(AppDbContext db) =>
-        new(db, TimeProvider.System, Options.Create(new DelegationSettings()),
+        new(new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), TimeProvider.System, Options.Create(new DelegationSettings()),
             new CheckCompactionContinuationGate(),
             NullLogger<CheckCompactionContinuationService>.Instance);
 

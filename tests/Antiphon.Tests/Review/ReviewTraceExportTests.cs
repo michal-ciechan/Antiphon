@@ -207,6 +207,234 @@ public sealed class ReviewTraceExportTests
             .ShouldBe(run.Nodes.Sum(n => n.InputTokens));
     }
 
+    /// <summary>
+    /// GitHub #169: a failed call's span carries its HTTP status and enumerated reason (error.type is the reason when it is
+    /// known), and every call names the execution artifact attempt that kept its request and response.
+    /// </summary>
+    [Test]
+    public void A_rejected_call_span_names_its_http_status_reason_and_artifact_attempt()
+    {
+        var (run, nodes) = SampleRun();
+        var verify = nodes.Verify;
+        verify.Status = ReviewNodeStatus.Succeeded;
+        verify.CompletedAt = T0.AddMinutes(14);
+        var began = verify.StartedAt!.Value;
+        verify.OutputJson = NodeDecisionFields.Write(new { kept = 1 }, [],
+        [
+            new DecisionCall("context-relevance", 0, "jev", "Http", null, "too-large", ["unit_0"], 0, 0, 0m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = began.AddSeconds(1), HttpStatus = 400, ErrorReason = DecisionErrorReason.MaxTokensExceeded,
+                ArtifactAttempt = 3, ArtifactParts = ["input", "output"],
+            },
+            new DecisionCall("context-relevance", 0, "jev", "Http", null, "rejected", ["unit_1"], 0, 0, 0m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = began.AddSeconds(3), HttpStatus = 400, ErrorReason = DecisionErrorReason.Unknown,
+            },
+            new DecisionCall("completions-cheap", 0, "luna", "Seat", "luna-1", "ok", ["text"], 10, 1, 0.001m, "actual", TimeSpan.FromSeconds(2))
+            {
+                StartedAt = began.AddSeconds(5), ArtifactAttempt = 4,
+            },
+        ]);
+
+        var trace = ReviewTraceMapper.Map(run, Now);
+
+        var node = SpanOf(trace, verify);
+        var calls = trace.Spans.Where(s => s.ParentSpanId == node.SpanId).ToList();
+        calls.Count.ShouldBe(3, "no fallback: the second call is a new chain run, not a later entry");
+
+        var tooLarge = calls[0];
+        tooLarge.StatusCode.ShouldBe(ReviewTraceMapper.StatusError);
+        tooLarge.StatusMessage.ShouldBe("too-large");
+        Attr(tooLarge, "antiphon.call.outcome").ShouldBe("too-large");
+        Attr(tooLarge, "error.type").ShouldBe("max_tokens_exceeded");
+        Attr(tooLarge, "http.response.status_code").ShouldBe(400L);
+        Attr(tooLarge, "antiphon.error.reason").ShouldBe("max_tokens_exceeded");
+        Attr(tooLarge, "antiphon.artifact.execution_id").ShouldBe(verify.Id.ToString());
+        Attr(tooLarge, "antiphon.artifact.attempt").ShouldBe(3L);
+        ((string[])Attr(tooLarge, "antiphon.artifact.parts")).ShouldBe(["input", "output"]);
+        Attr(tooLarge, "antiphon.artifact.input_url").ShouldBe($"/api/review-runs/{run.Id}/executions/{verify.Id}/artifacts/input?attempt=3");
+        Attr(tooLarge, "antiphon.artifact.output_url").ShouldBe($"/api/review-runs/{run.Id}/executions/{verify.Id}/artifacts/output?attempt=3");
+
+        var unknown = calls[1];
+        Attr(unknown, "error.type").ShouldBe("rejected", "an unknown reason keeps the outcome as the error type");
+        Attr(unknown, "antiphon.error.reason").ShouldBe("unknown");
+        Attr(unknown, "http.response.status_code").ShouldBe(400L);
+        Has(unknown, "antiphon.artifact.attempt").ShouldBeFalse("no attempt kept this call");
+
+        var ok = calls[2];
+        ok.StatusCode.ShouldBe(ReviewTraceMapper.StatusOk);
+        Has(ok, "error.type").ShouldBeFalse();
+        Has(ok, "http.response.status_code").ShouldBeFalse();
+        Has(ok, "antiphon.error.reason").ShouldBeFalse();
+        Attr(ok, "antiphon.artifact.attempt").ShouldBe(4L, "a successful call links its attempt too");
+        ((string[])Attr(ok, "antiphon.artifact.parts")).ShouldBe(["input", "output"]);
+
+        var jsonl = ReviewTraceWriter.ToJsonLines(trace);
+        jsonl.ShouldContain("\"http.response.status_code\":400");
+        jsonl.ShouldContain("\"antiphon.artifact.attempt\":3");
+    }
+
+    /// <summary>
+    /// GitHub #171: a call span carries its call id, the attempt and record part that keep it, the record's routes, the
+    /// provider's call id and the token split; with content on, its input and output are the record's request and response.
+    /// </summary>
+    [Test]
+    public async Task A_call_span_carries_its_record_link_and_with_content_its_stored_request_and_response()
+    {
+        var (run, nodes) = SampleRun();
+        var verify = nodes.Verify;
+        verify.Status = ReviewNodeStatus.Succeeded;
+        verify.CompletedAt = T0.AddMinutes(14);
+        var callId = Guid.NewGuid();
+        string[] parts =
+        [
+            "input", "output", ReviewArtifactParts.CallRequest(callId), ReviewArtifactParts.CallResponse(callId), ReviewArtifactParts.CallRecord(callId),
+        ];
+        verify.OutputJson = NodeDecisionFields.Write(new { kept = 1 }, [],
+        [
+            new DecisionCall("verify", 0, "jev", "Http", "typesafe/jev", "ok", ["holds"], 400, 30, 0.001m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = verify.StartedAt!.Value.AddSeconds(1), ArtifactAttempt = 2, ArtifactParts = parts, CallId = callId,
+                ProviderCallId = "litellm-42", CacheReadTokens = 300, CacheWriteTokens = 50,
+            },
+            new DecisionCall("verify", 0, "jev", "Http", "typesafe/jev", "ok", ["holds"], 10, 1, 0m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = verify.StartedAt!.Value.AddSeconds(3), ArtifactAttempt = 3, ArtifactParts = ["input", "output"],
+            },
+        ]);
+
+        var trace = ReviewTraceMapper.Map(run, Now);
+        var calls = trace.Spans.Where(s => s.ParentSpanId == SpanOf(trace, verify).SpanId).ToList();
+        var call = calls[0];
+        var executions = $"/api/review-runs/{run.Id}/executions/{verify.Id}";
+        Attr(call, "antiphon.call.id").ShouldBe(callId.ToString("D"));
+        Attr(call, "antiphon.attempt").ShouldBe(2L);
+        Attr(call, "antiphon.artifact.part").ShouldBe(ReviewArtifactParts.CallRecord(callId));
+        Attr(call, "antiphon.call.record_url").ShouldBe($"{executions}/calls/{callId:D}");
+        Attr(call, "antiphon.call.request_url").ShouldBe($"{executions}/artifacts/{ReviewArtifactParts.CallRequest(callId)}?attempt=2");
+        Attr(call, "antiphon.call.response_url").ShouldBe($"{executions}/artifacts/{ReviewArtifactParts.CallResponse(callId)}?attempt=2");
+        Attr(call, "antiphon.call.provider_call_id").ShouldBe("litellm-42");
+        Attr(call, "gen_ai.response.id").ShouldBe("litellm-42");
+        Attr(call, "gen_ai.usage.cache_read.input_tokens").ShouldBe(300L);
+        Attr(call, "gen_ai.usage.cache_creation.input_tokens").ShouldBe(50L);
+        call.Attributes.Where(a => a.Key.StartsWith("antiphon.artifact.call_", StringComparison.Ordinal)).ShouldBeEmpty("call parts have stable keys");
+        Has(calls[1], "antiphon.call.id").ShouldBeFalse("a call kept before records existed has no call id");
+
+        var store = new InMemoryReviewStore();
+        store.Runs.Add(run);
+        var artifacts = new TraceArtifacts();
+        artifacts.Parts[(verify.Id, 2, ReviewArtifactParts.CallRequest(callId))] = """{"model":"jev","state":"the diff"}""";
+        artifacts.Parts[(verify.Id, 2, ReviewArtifactParts.CallResponse(callId))] = """{"answers":{"holds":{"noul":0.9}}}""";
+        artifacts.Parts[(verify.Id, 3, "input")] = "older request";
+        artifacts.Parts[(verify.Id, 3, "output")] = "older response";
+        var reads = Reads(store);
+        var service = new ReviewTraceExportService(store, reads, Outsider, TimeProvider.System,
+            Options.Create(new ReviewDecisionSettings()), Options.Create(new ReviewCompletionSettings()),
+            new ReviewExecutionArtifactReadService(store, reads, Outsider, artifacts));
+
+        var withContent = Spans(await service.ExportAsync(run.Id, "jsonl", sessions: false, content: true, CancellationToken.None));
+        var exported = withContent.Single(s => s.TryGetProperty("antiphon.call.id", out _)).Clone();
+        exported.GetProperty("input.value").GetString().ShouldBe("""{"model":"jev","state":"the diff"}""");
+        exported.GetProperty("input.mime_type").GetString().ShouldBe("application/json");
+        exported.GetProperty("output.value").GetString().ShouldBe("""{"answers":{"holds":{"noul":0.9}}}""");
+        var older = withContent.Single(s => s.TryGetProperty("antiphon.artifact.attempt", out var a) && a.GetInt64() == 3);
+        older.GetProperty("input.value").GetString().ShouldBe("older request", "a call without a record falls back to its attempt");
+
+        var without = Spans(await service.ExportAsync(run.Id, "jsonl", sessions: false, content: false, CancellationToken.None));
+        without.Single(s => s.TryGetProperty("antiphon.call.id", out _)).TryGetProperty("input.value", out _).ShouldBeFalse();
+
+        static List<JsonElement> Spans(ReviewTraceDocument document) => document.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1)
+            .Select(line => JsonDocument.Parse(line).RootElement.GetProperty("attributes").Clone()).ToList();
+    }
+
+    private sealed class TraceArtifacts : IReviewArtifactStore
+    {
+        public Dictionary<(Guid Execution, int Attempt, string Part), string> Parts { get; } = [];
+        public bool Enabled => true;
+        public int MaxBytes => int.MaxValue;
+        public Task WriteAsync(ReviewArtifactLocation location, int attempt, string part, string text, CancellationToken ct)
+        {
+            Parts[(location.ExecutionId, attempt, part)] = text;
+            return Task.CompletedTask;
+        }
+        public Task<IReadOnlyList<ReviewArtifactPart>> ListAsync(ReviewArtifactLocation location, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ReviewArtifactPart>>(Parts.Keys.Where(key => key.Execution == location.ExecutionId)
+                .Select(key => new ReviewArtifactPart(key.Attempt, key.Part)).ToArray());
+        public Task<string?> ReadAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) =>
+            Task.FromResult(Parts.GetValueOrDefault((location.ExecutionId, attempt, part)));
+        public Task DeleteAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// GitHub #169: a chain that moved past a failed entry and the verify scorer that gave up on the decision model (its
+    /// GitHub #168 reasons) each show as an <c>antiphon.fallback</c> event on the node and an instant child span.
+    /// </summary>
+    [Test]
+    public void Fallbacks_show_as_an_event_and_a_child_span_on_the_node()
+    {
+        var (run, nodes) = SampleRun();
+        var verify = nodes.Verify;
+        verify.Status = ReviewNodeStatus.Succeeded;
+        verify.CompletedAt = T0.AddMinutes(14);
+        var began = verify.StartedAt!.Value;
+        const string abandoned = "decision-model:context-relevance abandoned: Provider 'jev' rejected the request as too large "
+            + "(400, max_tokens_exceeded): HTTP 400: The request is too large for the provider (max_tokens_exceeded).";
+        verify.OutputJson = NodeDecisionFields.Write(new
+        {
+            kept = 1,
+            contextSelections = new[] { new ReviewFindingContext("C1", "heuristic", []) { Fallback = abandoned } },
+            contextFallbacks = new Dictionary<string, string> { ["C2"] = "decision-model:context-relevance abandoned: no unit was scored" },
+        }, [],
+        [
+            new DecisionCall("context-relevance", 0, "jev", "Http", null, "too-large", ["unit_0"], 0, 0, 0m, "actual", TimeSpan.FromSeconds(1))
+            {
+                StartedAt = began.AddSeconds(1), HttpStatus = 400, ErrorReason = DecisionErrorReason.MaxTokensExceeded,
+            },
+            new DecisionCall("completions-cheap", 0, "luna", "Seat", null, "Timeout", ["text"], 0, 0, 0m, "actual", TimeSpan.FromSeconds(2))
+            {
+                StartedAt = began.AddSeconds(3),
+            },
+            new DecisionCall("completions-cheap", 1, "openai", "Http", "gpt-mini", "ok", ["text"], 10, 1, 0.001m, "actual", TimeSpan.FromSeconds(2))
+            {
+                StartedAt = began.AddSeconds(6),
+            },
+        ]);
+
+        var trace = ReviewTraceMapper.Map(run, Now);
+
+        var node = SpanOf(trace, verify);
+        var fallbacks = trace.Spans.Where(s => s.ParentSpanId == node.SpanId && s.Name.StartsWith("fallback ", StringComparison.Ordinal)).ToList();
+        fallbacks.Select(s => s.Name).ShouldBe([
+            "fallback luna → openai",
+            "fallback decision-model:context-relevance → heuristic",
+            "fallback decision-model:context-relevance → diff",
+        ]);
+        fallbacks.ShouldAllBe(s => s.Start == s.End && s.Kind == ReviewTraceMapper.KindInternal && s.StatusCode == ReviewTraceMapper.StatusUnset);
+
+        var chain = fallbacks[0];
+        chain.Start.ShouldBe(began.AddSeconds(5), "where the timed-out call ended");
+        Attr(chain, "antiphon.fallback.kind").ShouldBe("chain");
+        Attr(chain, "antiphon.fallback.from").ShouldBe("luna");
+        Attr(chain, "antiphon.fallback.to").ShouldBe("openai");
+        Attr(chain, "antiphon.fallback.reason").ShouldBe("Timeout");
+
+        var scorer = fallbacks[1];
+        scorer.Start.ShouldBe(began.AddSeconds(2), "where the scorer's failed call ended");
+        Attr(scorer, "antiphon.fallback.kind").ShouldBe("context-scorer");
+        Attr(scorer, "antiphon.fallback.from").ShouldBe("decision-model:context-relevance");
+        Attr(scorer, "antiphon.fallback.to").ShouldBe("heuristic");
+        Attr(scorer, "antiphon.fallback.finding").ShouldBe("C1");
+        ((string)Attr(scorer, "antiphon.fallback.reason")).ShouldContain("(400, max_tokens_exceeded)");
+        Attr(fallbacks[2], "antiphon.fallback.to").ShouldBe("diff");
+        Attr(fallbacks[2], "antiphon.fallback.finding").ShouldBe("C2");
+
+        var events = node.Events.Where(e => e.Name == "antiphon.fallback").ToList();
+        events.Select(e => (string)e.Attributes.Single(a => a.Key == "antiphon.fallback.to").Value).ShouldBe(["openai", "heuristic", "diff"]);
+        events[0].Time.ShouldBe(began.AddSeconds(5));
+        ((string[])Attr(node, "antiphon.context.scorers")).ShouldBe(["C1=heuristic"], "the GitHub #168 attributes still read");
+    }
+
     [Test]
     public void Otlp_json_has_the_export_request_shape()
     {

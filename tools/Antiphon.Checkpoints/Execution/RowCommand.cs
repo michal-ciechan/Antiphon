@@ -379,7 +379,7 @@ internal static class RowCommand
                 observation!.Complete(observed, observedResult?.BuildState ?? "interrupted", source.BuildSource,
                     observedResult?.Timings?.TestHostWallSeconds);
                 runtime.BuildObservationPublication.Queue(token => observation.PublishAsync(
-                    runtime.BuildObservationJournal, Console.Error.WriteLine, cancellationToken: token));
+                    runtime.BuildObservationJournal, Console.Error.WriteLine, cancellationToken: token), runtime.TimeProvider);
             }
         }
     }

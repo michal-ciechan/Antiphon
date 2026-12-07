@@ -2,9 +2,22 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 import type { CardStatus } from './boards'
 
-/** Delegate (GitHub #98): each fire creates an agent task. */
-export type ScheduleKind = 'Prompt' | 'Card' | 'Delegate'
-export type ScheduleRepeat = 'Once' | 'Interval' | 'Daily'
+/** Delegate (GitHub #98): each fire creates an agent task. ReviewRun (GitHub #69): each fire starts a review run. */
+export type ScheduleKind = 'Prompt' | 'Card' | 'Delegate' | 'ReviewRun'
+/** Event (GitHub #185): an event arms the schedule instead of a clock. */
+export type ScheduleRepeat = 'Once' | 'Interval' | 'Daily' | 'Event'
+/** GitHub #185: what an event schedule waits for. */
+export type ScheduleTriggerEvent =
+  | 'CardStatusChanged'
+  | 'TaskFinished'
+  | 'TaskFailed'
+  | 'ReviewRunFinished'
+  | 'ReviewGateOpened'
+  | 'AskAnswered'
+  | 'AskExpired'
+  | 'PrPushed'
+export type ScheduleCreatorKind = 'Unknown' | 'Person' | 'Task' | 'ByoaKey'
+export type ScheduleCreatorEndPolicy = 'Disable' | 'HandOver'
 export type ScheduleStart = 'None' | 'Release' | 'Spawn'
 export type ScheduleWhenTargetDown = 'Queue' | 'Skip'
 export type ScheduleFireOutcome =
@@ -22,6 +35,8 @@ export type ScheduleFireOutcome =
   | 'Failed'
   | 'Delegated'
   | 'SkippedPreviousOpen'
+  | 'ReviewStarted'
+  | 'SkippedActive'
 
 export interface ScheduleFireDto {
   id: string
@@ -36,6 +51,10 @@ export interface ScheduleFireDto {
   manual: boolean
   /** Delegate kind: the agent task this fire created */
   createdTaskId?: string | null
+  /** ReviewRun kind: the review run this fire started */
+  createdReviewRunId?: string | null
+  /** GitHub #185: the event that armed an event fire (kind, subject and fields) */
+  event?: Record<string, string | null> | null
 }
 
 export interface ScheduleDto {
@@ -76,11 +95,87 @@ export interface ScheduleDto {
   fires?: ScheduleFireDto[] | null
   /** Delegate kind: the task request each fire sends (the POST /api/agent-tasks shape) */
   delegate?: Record<string, unknown> | null
+  /** ReviewRun kind: the review run each fire starts */
+  reviewRun?: Record<string, unknown> | null
   skipIfPreviousOpen?: boolean
+  // GitHub #185
+  waitForIdle?: boolean
+  skipIfActive?: boolean
+  triggerEvent?: ScheduleTriggerEvent | null
+  triggerSubject?: string | null
+  triggerFilter?: string | null
+  triggerOnce?: boolean
+  creatorKind?: ScheduleCreatorKind
+  creatorLogin?: string | null
+  creatorTaskId?: string | null
+  creatorSessionId?: string | null
+  creatorAgentId?: string | null
+  creatorByoaKeyId?: string | null
+  onCreatorEnd?: ScheduleCreatorEndPolicy
+  creatorEndedAt?: string | null
+  /** "disabled: ..." or "handed over to ...": what happened when the creating task or key ended */
+  creatorEndNote?: string | null
+  agentOwnerLogin?: string | null
+  boardId?: string | null
 }
 
 export interface ScheduleListDto {
   schedules: ScheduleDto[]
+}
+
+/** GitHub #185: one entry of GET /api/schedules/triggers. */
+export interface ScheduleTriggerInfo {
+  event: ScheduleTriggerEvent
+  description: string
+  subject: string
+  filter: string | null
+  fields: string[]
+  live: boolean
+}
+
+export interface SchedulePreviewDto {
+  nextOccurrences: { utc: string; local: string }[]
+  target: Record<string, unknown>
+  effect: string
+  spend: string
+  warnings: string[]
+  willStartSession?: boolean
+  willMove?: string | null
+}
+
+export interface ScheduleFilters {
+  agentId?: string
+  cardId?: string
+  boardId?: string
+  owner?: string
+  kind?: ScheduleKind
+  enabled?: boolean
+}
+
+/** GitHub #185: the fields PATCH /api/schedules/{id} takes (only the given ones change). */
+export interface PatchScheduleRequest {
+  concurrencyToken: string
+  name?: string
+  enabled?: boolean
+  promptText?: string
+  repeat?: ScheduleRepeat
+  fireAt?: string
+  inMinutes?: number
+  everyMinutes?: number
+  atLocal?: string
+  daysOfWeek?: number
+  whenTargetDown?: ScheduleWhenTargetDown
+  delegate?: Record<string, unknown>
+  reviewRun?: Record<string, unknown>
+  skipIfPreviousOpen?: boolean
+  waitForIdle?: boolean
+  skipIfActive?: boolean
+  triggerEvent?: ScheduleTriggerEvent
+  triggerSubject?: string
+  triggerFilter?: string
+  triggerOnce?: boolean
+  onCreatorEnd?: ScheduleCreatorEndPolicy
+  acceptSpend?: boolean
 }
 
 export interface CreateScheduleRequest {
@@ -101,7 +196,17 @@ export interface CreateScheduleRequest {
   start?: ScheduleStart
   acceptSpend?: boolean
   delegate?: Record<string, unknown>
+  reviewRun?: Record<string, unknown>
   skipIfPreviousOpen?: boolean
+  // GitHub #185
+  inMinutes?: number
+  waitForIdle?: boolean
+  skipIfActive?: boolean
+  triggerEvent?: ScheduleTriggerEvent
+  triggerSubject?: string
+  triggerFilter?: string
+  triggerOnce?: boolean
+  onCreatorEnd?: ScheduleCreatorEndPolicy
 }
 
 export const scheduleKeys = {
@@ -109,6 +214,63 @@ export const scheduleKeys = {
   agent: (agentId: string) => ['schedules', 'agent', agentId] as const,
   card: (cardId: string) => ['schedules', 'card', cardId] as const,
   detail: (id: string) => ['schedules', 'detail', id] as const,
+  filtered: (filters: ScheduleFilters) => ['schedules', 'list', filters] as const,
+  triggers: ['schedules', 'triggers'] as const,
+}
+
+/** GitHub #185: the query string for GET /api/schedules. */
+export function scheduleListPath(filters: ScheduleFilters): string {
+  const query = new URLSearchParams()
+  if (filters.agentId) query.set('agentId', filters.agentId)
+  if (filters.cardId) query.set('cardId', filters.cardId)
+  if (filters.boardId) query.set('boardId', filters.boardId)
+  if (filters.owner) query.set('owner', filters.owner)
+  if (filters.kind) query.set('kind', filters.kind)
+  if (filters.enabled !== undefined) query.set('enabled', String(filters.enabled))
+  const text = query.toString()
+  return text ? `/schedules?${text}` : '/schedules'
+}
+
+/** GitHub #185: every schedule the caller may see, filtered (the Schedules page). */
+export function useSchedules(filters: ScheduleFilters) {
+  return useQuery({
+    queryKey: scheduleKeys.filtered(filters),
+    queryFn: () => apiGet<ScheduleListDto>(scheduleListPath(filters)),
+  })
+}
+
+/** GitHub #185: one schedule with its last fires (history, misfires and refusals). */
+export function useScheduleDetail(id: string | undefined) {
+  return useQuery({
+    queryKey: id ? scheduleKeys.detail(id) : scheduleKeys.all,
+    queryFn: () => apiGet<ScheduleDto>(`/schedules/${id}`),
+    enabled: Boolean(id),
+  })
+}
+
+/** GitHub #185: the events a schedule can wait for. */
+export function useScheduleTriggers() {
+  return useQuery({
+    queryKey: scheduleKeys.triggers,
+    queryFn: () => apiGet<{ triggers: ScheduleTriggerInfo[] }>('/schedules/triggers'),
+    staleTime: 60 * 60 * 1000,
+  })
+}
+
+/** GitHub #185: preview a schedule before creating it (next fires, target, effect, spend). */
+export function usePreviewSchedule() {
+  return useMutation({
+    mutationFn: (body: CreateScheduleRequest) => apiPost<SchedulePreviewDto>('/schedules/preview', body),
+  })
+}
+
+/** GitHub #185: edit any field of a schedule. */
+export function useEditSchedule() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: PatchScheduleRequest }) => apiPatch<ScheduleDto>(`/schedules/${id}`, body),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: scheduleKeys.all }),
+  })
 }
 
 export function useAgentSchedules(agentId: string | undefined, enabled = true) {

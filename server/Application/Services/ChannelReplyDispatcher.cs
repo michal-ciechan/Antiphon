@@ -6,9 +6,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -96,6 +94,9 @@ public sealed record ChannelReplyDebtState(int Attempts, DateTime CreatedAt, str
 ///
 /// Singleton. Prompt-matching (not blind FIFO) means a turn a human triggered directly in the
 /// terminal never sends a stray reply to the chat.
+///
+/// <para>CARD-1729 Phase 9: every step resolves <see cref="IChannelReplyStore"/> from the same scope it opened for the
+/// context before; its saves go through that store's unit of work.</para>
 /// </summary>
 public sealed class ChannelReplyDispatcher
 {
@@ -178,28 +179,9 @@ public sealed class ChannelReplyDispatcher
     public async Task<int> PendingCountAsync(Guid sessionId, CancellationToken ct = default)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await OpenCorrelations(db).CountAsync(m => m.AgentSessionId == sessionId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        return await store.CountOpenCorrelationsAsync(sessionId, ct);
     }
-
-    /// <summary>
-    /// A channel message that has reached the agent and is still owed a reply.
-    ///
-    /// <para><see cref="QueuedMessageStatus.Sent"/> is deliberate: a correlation becomes owed only
-    /// once the agent has actually been handed the message (CARD-0055 makes Sent mean a matching
-    /// <c>UserPrompt</c> transcript record exists). A row still Pending, or Canceled, is the INBOUND
-    /// path's problem — the delivery verification, parking and incidents of CARD-0055 already own
-    /// it, and reporting it here as a lost reply would double-count the same silence.</para>
-    /// </summary>
-    private static IQueryable<SessionQueuedMessage> OpenCorrelations(AppDbContext db) =>
-        db.SessionQueuedMessages
-            .Where(m => m.Origin == QueuedMessageOrigin.Channel
-                && m.ReviewThreadId == null
-                && m.Status == QueuedMessageStatus.Sent
-                && m.ConversationKey != null
-                && !m.ConversationKey.StartsWith("review:")
-                && m.ChannelReplySettledAt == null
-                && m.ChannelOutboundDeliveryId == null);
 
     /// <summary>
     /// Called on every completed turn. Cheap for sessions with no channel correlations (one indexed
@@ -245,23 +227,23 @@ public sealed class ChannelReplyDispatcher
     internal async Task<ChannelReplyRoute?> ResolveActionRouteAsync(Guid sessionId, long sequence, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var boundary = await TranscriptTurnWindow.FindActionBoundaryAsync(db, sessionId, sequence, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        var boundary = await store.FindActionBoundaryAsync(sessionId, sequence, ct);
         if (boundary is null) return null;
-        var prompt = await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, boundary.Value, ct);
+        var prompt = await store.FindOwningPromptAsync(sessionId, boundary.Value, ct);
         if (prompt?.Text is null) return null;
-        var keys = (await MatchChannelRowsAsync(db, prompt, ct))
+        var keys = (await MatchChannelRowsAsync(store, prompt, ct))
             .Select(m => m.ConversationKey).Distinct(StringComparer.Ordinal).ToList();
         if (keys.Count == 0)
         {
             var outbound = scope.ServiceProvider.GetRequiredService<ChannelOutboundService>();
-            var newest = await NewestConversationKeyAsync(db, sessionId, ct);
+            var newest = await store.FindNewestConversationKeyAsync(sessionId, ct);
             if (!outbound.UnifiedRecoveryEnabled)
                 return new ChannelReplyRoute(newest);
-            var machine = await MatchUnsettledMachineRowsAsync(db, sessionId, prompt, unifiedRecovery: true, ct);
+            var machine = await MatchUnsettledMachineRowsAsync(store, sessionId, prompt, unifiedRecovery: true, ct);
             if (machine.Count == 0)
                 return new ChannelReplyRoute(newest);
-            var context = await FindOriginalMachineContextAsync(db, sessionId, machine, ct);
+            var context = await FindOriginalMachineContextAsync(store, sessionId, machine, ct);
             return new ChannelReplyRoute(string.IsNullOrEmpty(context?.ConversationKey) ? newest : context.ConversationKey);
         }
         return new ChannelReplyRoute(keys.Count == 1 ? keys[0] : null);
@@ -289,23 +271,21 @@ public sealed class ChannelReplyDispatcher
         if (!exhausted) return false;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
         var lost = new Dictionary<Guid, SessionQueuedMessage>();
-        var boundary = await TranscriptTurnWindow.FindActionBoundaryAsync(db, sessionId, sequence, ct);
+        var boundary = await store.FindActionBoundaryAsync(sessionId, sequence, ct);
         var prompt = boundary is null ? null
-            : await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, boundary.Value, ct);
+            : await store.FindOwningPromptAsync(sessionId, boundary.Value, ct);
         if (prompt?.Text is not null)
         {
-            var matched = (await MatchChannelRowsAsync(db, prompt, ct)).Select(m => m.Id).ToArray();
-            foreach (var row in await OpenCorrelations(db).AsNoTracking()
-                .Where(m => m.AgentSessionId == sessionId && matched.Contains(m.Id)).ToListAsync(ct))
+            var matched = (await MatchChannelRowsAsync(store, prompt, ct)).Select(m => m.Id).ToArray();
+            foreach (var row in await store.ListOpenCorrelationsAsync(sessionId, matched, ct))
                 lost[row.Id] = row;
         }
         if (lateConfirmedIds.Count > 0)
         {
             var ids = lateConfirmedIds.ToArray();
-            foreach (var row in await OpenCorrelations(db).AsNoTracking()
-                .Where(m => m.AgentSessionId == sessionId && ids.Contains(m.Id)).ToListAsync(ct))
+            foreach (var row in await store.ListOpenCorrelationsAsync(sessionId, ids, ct))
                 lost[row.Id] = row;
         }
         if (lost.Count == 0)
@@ -324,24 +304,14 @@ public sealed class ChannelReplyDispatcher
         return true;
     }
 
-    /// <summary>The session's newest Channel conversation key: the machine follow-up target.</summary>
-    private static Task<string?> NewestConversationKeyAsync(AppDbContext db, Guid sessionId, CancellationToken ct) =>
-        db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.Channel
-                && m.ConversationKey != null)
-            .OrderByDescending(m => m.Sequence)
-            .Select(m => m.ConversationKey)
-            .FirstOrDefaultAsync(ct);
-
     internal async Task OnTranscriptActionAsync(Guid sessionId, long triggerSequence, CancellationToken ct,
         string? carriedConversationKey = null)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var boundary = await TranscriptTurnWindow.FindActionBoundaryAsync(db, sessionId, triggerSequence, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        var boundary = await store.FindActionBoundaryAsync(sessionId, triggerSequence, ct);
         if (boundary is null) return;
-        var prompt = await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, boundary.Value, ct);
+        var prompt = await store.FindOwningPromptAsync(sessionId, boundary.Value, ct);
         if (prompt is null) return;
         var result = await DispatchAsync(sessionId, prompt, ct);
         if (result.FailedCorrelationIds.Count != 0)
@@ -360,10 +330,8 @@ public sealed class ChannelReplyDispatcher
         IReadOnlyCollection<Guid> messageIds, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var sources = await OpenCorrelations(db).AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && messageIds.Contains(m.Id))
-            .OrderBy(m => m.Sequence).ToListAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        var sources = await store.ListOpenCorrelationsInOrderAsync(sessionId, messageIds, ct);
         var published = new HashSet<Guid>();
         var withheld = new HashSet<Guid>();
         var failed = new HashSet<Guid>();
@@ -372,26 +340,19 @@ public sealed class ChannelReplyDispatcher
 
         var after = sources.Min(m => m.LastDeliveryBaselineSequence ?? -1);
         // A finite snapshot bound: later transcript arrivals belong to a subsequent trigger.
-        var through = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (long?)t.Sequence, ct) ?? -1;
+        var through = await store.FindLastSequenceAsync(sessionId, ct) ?? -1;
         while (sources.Count > 0 && after < through)
         {
-            var prompts = await db.TranscriptEntries.AsNoTracking()
-                .Where(t => t.AgentSessionId == sessionId && t.Sequence > after && t.Sequence <= through
-                    && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
-                .OrderBy(t => t.Sequence).Take(ChannelOutboundDiscoveryService.PageSize).ToListAsync(ct);
+            var prompts = await store.ListPromptPageAsync(sessionId, after, through, ct);
             if (prompts.Count == 0) break;
             foreach (var prompt in prompts)
             {
                 if (prompt.Text is null) continue;
-                var matches = await MatchChannelRowsAsync(db, prompt, ct);
+                var matches = await MatchChannelRowsAsync(store, prompt, ct);
                 if (!sources.Any(s => matches.Any(m => m.Id == s.Id))) continue;
-                var next = await TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync(db, sessionId, prompt.Sequence, ct);
-                var end = await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId
-                    && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence && t.Sequence <= through
-                    && (next == null || t.Sequence < next)).OrderBy(t => t.Sequence)
-                    .Select(t => (long?)t.Sequence).FirstOrDefaultAsync(ct);
-                if (end is null || (await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, end.Value, ct))?.Id != prompt.Id)
+                var next = await store.FindNextTurnOpeningPromptSeqAsync(sessionId, prompt.Sequence, ct);
+                var end = await store.FindTurnEndAsync(sessionId, prompt.Sequence, next, through, ct);
+                if (end is null || (await store.FindOwningPromptAsync(sessionId, end.Value, ct))?.Id != prompt.Id)
                     continue;
 
                 var result = await DispatchAsync(sessionId, prompt, ct);
@@ -422,13 +383,10 @@ public sealed class ChannelReplyDispatcher
         await using var scope = _scopeFactory.CreateAsyncScope();
         if (!scope.ServiceProvider.GetRequiredService<ChannelOutboundService>().UnifiedRecoveryEnabled)
             return null;
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
         var terminalProof = await ChannelOutboundTerminalTranscript.CatchUpAsync(
-            scope.ServiceProvider, source.AgentSessionId, ct);
-        var prompts = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == source.AgentSessionId && t.Sequence > afterPrompt
-                && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
-            .OrderBy(t => t.Sequence).Take(ChannelOutboundDiscoveryService.PageSize).ToListAsync(ct);
+            store.TerminalTranscript, scope.ServiceProvider, source.AgentSessionId, ct);
+        var prompts = await store.ListPromptPageAsync(source.AgentSessionId, afterPrompt, ct);
         foreach (var prompt in prompts)
         {
             var terminalGeneration = terminalProof?.StoredSequences.Contains(prompt.Sequence) == true
@@ -436,18 +394,13 @@ public sealed class ChannelReplyDispatcher
             if (prompt.Text is null)
                 continue;
             var matched = source.Origin == QueuedMessageOrigin.Channel
-                ? (await MatchChannelRowsAsync(db, prompt, ct)).Any(m => m.Id == source.Id)
+                ? (await MatchChannelRowsAsync(store, prompt, ct)).Any(m => m.Id == source.Id)
                 : ChannelPromptCorrelation.MatchesMachineDelivery(source, prompt, _correlationTolerance);
             if (!matched)
                 continue;
-            var next = await TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync(
-                db, source.AgentSessionId, prompt.Sequence, ct);
-            var end = await db.TranscriptEntries.Where(t => t.AgentSessionId == source.AgentSessionId
-                && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence
-                && (next == null || t.Sequence < next)).OrderBy(t => t.Sequence)
-                .Select(t => (long?)t.Sequence).FirstOrDefaultAsync(ct);
-            if (end is null || (await TranscriptTurnWindow.FindOwningPromptAsync(
-                db, source.AgentSessionId, end.Value, ct))?.Id != prompt.Id)
+            var next = await store.FindNextTurnOpeningPromptSeqAsync(source.AgentSessionId, prompt.Sequence, ct);
+            var end = await store.FindTurnEndAsync(source.AgentSessionId, prompt.Sequence, next, ct);
+            if (end is null || (await store.FindOwningPromptAsync(source.AgentSessionId, end.Value, ct))?.Id != prompt.Id)
                 continue;
             if (source.Origin == QueuedMessageOrigin.Channel)
                 await DispatchAsync(source.AgentSessionId, prompt, ct);
@@ -456,15 +409,12 @@ public sealed class ChannelReplyDispatcher
                 await DispatchMachineTurnFollowUpAsync(source.AgentSessionId, prompt, ct);
                 if (next is not null || terminalGeneration is not null)
                 {
-                    var (text, _, apiError) = await ExtractTurnResponseAsync(db, source.AgentSessionId, prompt.Sequence, ct);
+                    var (text, _, apiError) = await ExtractTurnResponseAsync(store, source.AgentSessionId, prompt.Sequence, ct);
                     var (_, paths) = ChannelContracts.ExtractAttachments(text ?? "");
-                    var (_, tasks) = await CollectImpliedAttachmentsAsync(db, [source], ct, describeOnly: true);
+                    var (_, tasks) = await CollectImpliedAttachmentsAsync(store, [source], ct, describeOnly: true);
                     var injectionAt = source.LastDeliveryStartedAt ?? source.SentAt ?? source.CreatedAt;
-                    var hasOriginalContext = await db.SessionQueuedMessages.AnyAsync(m =>
-                        m.AgentSessionId == source.AgentSessionId && m.Origin == QueuedMessageOrigin.Channel
-                        && m.Status == QueuedMessageStatus.Sent && m.ConversationKey != null
-                        && m.Sequence < source.Sequence
-                        && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= injectionAt, ct);
+                    var hasOriginalContext = await store.HasOriginalMachineContextAsync(
+                        source.AgentSessionId, source.Sequence, injectionAt, ct);
                     // Only conclusive policy silence closes a machine source. Failed routing,
                     // missing text and API withholding still need later recovery/loss handling.
                     var ineligible = !hasOriginalContext || !apiError && !string.IsNullOrWhiteSpace(text)
@@ -473,24 +423,16 @@ public sealed class ChannelReplyDispatcher
                     if (ineligible)
                     {
                         var closedAt = _timeProvider.GetUtcNow().UtcDateTime;
-                        await db.SessionQueuedMessages.Where(m => m.Id == source.Id
-                            && m.ChannelOutboundDeliveryId == null && m.ChannelReplySettledAt == null
-                            && m.ChannelReplyDiscoveryClosedAt == null
-                            && (next != null || db.AgentSessions.Any(s => s.Id == m.AgentSessionId
-                                && s.StartedAt == terminalGeneration
-                                && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed))))
-                            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplyDiscoveryClosedAt, closedAt), ct);
+                        await store.CloseDiscoveryAsync(source.Id, next, terminalGeneration, closedAt, ct);
                     }
                 }
             }
-            if (await db.SessionQueuedMessages.AsNoTracking().AnyAsync(m => m.Id == source.Id
-                && (m.ChannelOutboundDeliveryId != null || m.ChannelReplySettledAt != null
-                    || m.ChannelReplyDiscoveryClosedAt != null), ct))
+            if (await store.IsSourceResolvedAsync(source.Id, ct))
                 return null;
             // A later complete receipt can own a resumed answer. Do not let an earlier
             // withheld attempt hide it. On wrap we still revisit late text in the old window.
         }
-        return prompts.Count == ChannelOutboundDiscoveryService.PageSize ? prompts[^1].Sequence : null;
+        return prompts.Count == IChannelReplyStore.DiscoveryPageSize ? prompts[^1].Sequence : null;
     }
 
     /// <summary>
@@ -504,8 +446,8 @@ public sealed class ChannelReplyDispatcher
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            return await AbandonStaleCorrelationsAsync(db, sessionId: null, ct);
+            var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+            return await AbandonStaleCorrelationsAsync(store, sessionId: null, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -518,15 +460,12 @@ public sealed class ChannelReplyDispatcher
         TranscriptEntry? historicalPrompt, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
 
         if (historicalPrompt is null)
-            await AbandonStaleCorrelationsAsync(db, sessionId, ct);
+            await AbandonStaleCorrelationsAsync(store, sessionId, ct);
 
-        var open = await OpenCorrelations(db)
-            .Where(m => m.AgentSessionId == sessionId)
-            .OrderBy(m => m.Sequence)
-            .ToListAsync(ct);
+        var open = await store.ListOpenCorrelationsTrackedAsync(sessionId, ct);
         if (open.Count == 0)
             return ChannelReplyDispatchResult.Empty;
 
@@ -538,9 +477,7 @@ public sealed class ChannelReplyDispatcher
         // composer) used to steal the UserPrompt that actually opened the turn. Owning prompt is
         // the latest UserPrompt in (prevTurnEnd, thisTurnEnd), falling back to QueuedUserPrompt
         // only when that window has none. Sequence, never Timestamp (CARD-0068).
-        var turnEndSeq = await db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd)
-            .MaxAsync(t => (long?)t.Sequence, ct);
+        var turnEndSeq = await store.FindLastTurnEndSequenceAsync(sessionId, ct);
         if (turnEndSeq is not long endSeq)
         {
             // Not silence any more: a channel-bound session with owed correlations and NO TurnEnd row
@@ -553,7 +490,7 @@ public sealed class ChannelReplyDispatcher
         }
 
         var userPrompt = historicalPrompt
-            ?? await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, endSeq, ct);
+            ?? await store.FindOwningPromptAsync(sessionId, endSeq, ct);
         if (userPrompt?.Text is not string promptText)
         {
             _logger.LogDebug(
@@ -563,7 +500,7 @@ public sealed class ChannelReplyDispatcher
             return ChannelReplyDispatchResult.Empty;
         }
 
-        if (await GrokRulesRefreshService.IsRefreshPromptAsync(new GrokRulesStore(db), sessionId, promptText, ct))
+        if (await GrokRulesRefreshService.IsRefreshPromptAsync(store.GrokRules, sessionId, promptText, ct))
             return ChannelReplyDispatchResult.Empty;
 
         // Extract the response BEFORE consuming any correlations: Claude sometimes writes the
@@ -573,7 +510,7 @@ public sealed class ChannelReplyDispatcher
         // later TurnEnd) re-triggers dispatch, and genuinely silent turns' correlations age out
         // via the TTL.
         var (responseText, maxTextSeq, containsApiErrorStub) =
-            await ExtractTurnResponseAsync(db, sessionId, userPrompt.Sequence, ct);
+            await ExtractTurnResponseAsync(store, sessionId, userPrompt.Sequence, ct);
 
         // S2 (CARD-0071): a turn killed by the API must never be published as a chat reply. The
         // stub's error string is ordinary AssistantText, so without this check "API Error: 529
@@ -589,7 +526,7 @@ public sealed class ChannelReplyDispatcher
             var withheld = historicalPrompt is null ? open
                 : open.Where(m => ChannelPromptCorrelation.Matches(m, userPrompt, _correlationTolerance, out _)).ToList();
             await HandleApiErrorWithholdAsync(
-                db, sessionId, userPrompt.Sequence, withheld, ct);
+                store, sessionId, userPrompt.Sequence, withheld, ct);
             return new ChannelReplyDispatchResult(
                 new HashSet<Guid>(), withheld.Select(m => m.Id).ToHashSet(), new HashSet<Guid>());
         }
@@ -606,7 +543,7 @@ public sealed class ChannelReplyDispatcher
         // are skipped. A BATCHED turn (several queued channel messages coalesced into one body)
         // matches — and settles — every constituent row by containment, exactly as the in-memory
         // queue did: the row's Body IS the string the bridge enqueued and the queue typed.
-        var matchedIds = (await MatchChannelRowsAsync(db, userPrompt, ct)).Select(m => m.Id).ToHashSet();
+        var matchedIds = (await MatchChannelRowsAsync(store, userPrompt, ct)).Select(m => m.Id).ToHashSet();
         var matches = open.Where(m => matchedIds.Contains(m.Id)).ToList();
         if (matches.Count == 0)
         {
@@ -635,10 +572,7 @@ public sealed class ChannelReplyDispatcher
                 continue;
             }
 
-            var channel = await db.ChatChannels.AsNoTracking()
-                .Where(c => c.Provider == provider && c.ExternalId == conversationId)
-                .Select(c => new { c.ReplyHandle })
-                .FirstOrDefaultAsync(ct);
+            var channel = await store.FindCatalogReplyHandleAsync(provider, conversationId, ct);
             if (channel is null)
             {
                 _logger.LogWarning(
@@ -646,7 +580,7 @@ public sealed class ChannelReplyDispatcher
                     + "by conversation id alone", group.Key, sessionId);
             }
 
-            var replyHandle = await ResolveInboundReplyHandleAsync(db, group, channel?.ReplyHandle, ct);
+            var replyHandle = await ResolveInboundReplyHandleAsync(store, group, channel?.ReplyHandle, ct);
             targets.Add(new ReplyTarget(provider, replyHandle, conversationId,
                 group.Select(m => m.Id).ToArray(), channel is not null));
         }
@@ -779,13 +713,13 @@ public sealed class ChannelReplyDispatcher
     /// contradictory "no turn completed" sentence.
     /// </summary>
     private async Task HandleApiErrorWithholdAsync(
-        AppDbContext db,
+        IChannelReplyStore store,
         Guid sessionId,
         long promptSeq,
         IReadOnlyList<SessionQueuedMessage> open,
         CancellationToken ct)
     {
-        var found = await FindApiErrorStubAsync(db, sessionId, promptSeq, ct);
+        var found = await FindApiErrorStubAsync(store, sessionId, promptSeq, ct);
         var stub = found?.Stub;
         var stubText = found?.Text;
         ApiErrorRecovery? recovery = null;
@@ -814,8 +748,7 @@ public sealed class ChannelReplyDispatcher
             return;
         }
 
-        var session = await db.AgentSessions.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindSessionAsync(sessionId, ct);
         var kind = session?.AgentKind ?? AgentKind.ClaudeCode;
         var alias = ModelAlias.Normalize(kind, session?.EffectiveModelId)
             ?? ModelLevelAliases.For(kind, AgentModelLevel.High);
@@ -853,7 +786,7 @@ public sealed class ChannelReplyDispatcher
             sessionId, open, lossReason, ct,
             apiErrorClass: stub?.ApiErrorClass ?? recovery?.ApiErrorClass,
             apiErrorStatus: stub?.ApiErrorStatus ?? recovery?.ApiErrorStatus);
-        if (recorded) await NotifyCapacityAsync(db, open, notice, ct);
+        if (recorded) await NotifyCapacityAsync(store, open, notice, ct);
         _logger.LogWarning(
             "Turn on session {SessionId} (prompt seq {PromptSeq}) died on a terminal API error "
             + "({Reason}); {Count} correlation(s) settled with a {Loss} notice.",
@@ -867,7 +800,7 @@ public sealed class ChannelReplyDispatcher
             or ApiErrorRecoveryService.WallUnparsedFailureReason;
 
     private async Task NotifyCapacityAsync(
-        AppDbContext db,
+        IChannelReplyStore store,
         IReadOnlyList<SessionQueuedMessage> open,
         string notice,
         CancellationToken ct)
@@ -885,8 +818,7 @@ public sealed class ChannelReplyDispatcher
             if (!TrySplitConversationKey(key!, out var provider, out var conversationId))
                 continue;
 
-            var channel = await db.ChatChannels.AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Provider == provider && c.ExternalId == conversationId, ct);
+            var channel = await store.FindChatChannelAsync(provider, conversationId, ct);
             if (channel is null)
             {
                 _logger.LogWarning(
@@ -923,34 +855,27 @@ public sealed class ChannelReplyDispatcher
     }
 
     private static async Task<(TranscriptEntry Stub, string? Text)?> FindApiErrorStubAsync(
-        AppDbContext db, Guid sessionId, long promptSeq, CancellationToken ct)
+        IChannelReplyStore store, Guid sessionId, long promptSeq, CancellationToken ct)
     {
-        var nextPromptSeq = await TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync(
-            db, sessionId, promptSeq, ct);
-        var query = db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId
-                && t.IsApiError == true
-                && t.Kind == TranscriptKinds.TurnEnd
-                && t.Sequence > promptSeq);
-        if (nextPromptSeq is long cap)
-            query = query.Where(t => t.Sequence < cap);
-        var stub = await query.OrderByDescending(t => t.Sequence).FirstOrDefaultAsync(ct);
+        var nextPromptSeq = await store.FindNextTurnOpeningPromptSeqAsync(sessionId, promptSeq, ct);
+        var stub = await store.FindLatestApiErrorTurnEndTrackedAsync(sessionId, promptSeq, nextPromptSeq, ct);
         if (stub is null)
             return null;
-        // CARD-0401: same-uuid AssistantText first; TurnEnd.Text only for Codex.
-        var text = await ApiErrorStubText.ResolveAsync(db, stub.AgentSessionId, stub.Uuid, stub.Text, ct);
+        // CARD-0401: same-uuid AssistantText first; TurnEnd.Text only for Codex. ApiErrorStubText.ResolveAsync's
+        // reading: the same-uuid read only when the stub has a uuid, then Prefer.
+        var assistantText = string.IsNullOrWhiteSpace(stub.Uuid)
+            ? null
+            : await store.FindApiErrorAssistantTextAsync(stub.AgentSessionId, stub.Uuid, ct);
+        var text = ApiErrorStubText.Prefer(assistantText, stub.Text);
         return (stub, text);
     }
 
     /// <summary>The durable consume marker — see <see cref="SessionQueuedMessage.ChannelReplySettledAt"/>.</summary>
-    private async Task SettleAsync(AppDbContext db, IReadOnlyList<SessionQueuedMessage> rows, CancellationToken ct)
+    private async Task SettleAsync(IChannelReplyStore store, IReadOnlyList<SessionQueuedMessage> rows, CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var ids = rows.Select(m => m.Id).ToArray();
-        await db.SessionQueuedMessages.Where(m => ids.Contains(m.Id)
-            && m.ChannelReplySettledAt == null && m.ChannelOutboundDeliveryId == null
-            && m.ChannelReplyDiscoveryClosedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ChannelReplySettledAt, now), ct);
+        await store.SettleCorrelationsAsync(ids, now, ct);
     }
 
     /// <summary><c>{provider}:{conversationId}</c>; split on the FIRST colon (chat ids carry none).</summary>
@@ -980,14 +905,10 @@ public sealed class ChannelReplyDispatcher
     /// turn would otherwise be stale the instant it was finally delivered.
     /// </summary>
     private async Task<int> AbandonStaleCorrelationsAsync(
-        AppDbContext db, Guid? sessionId, CancellationToken ct)
+        IChannelReplyStore store, Guid? sessionId, CancellationToken ct)
     {
         var cutoff = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-_settings.PendingReplyTtlMinutes);
-        var query = OpenCorrelations(db).Where(m => (m.SentAt ?? m.CreatedAt) < cutoff);
-        if (sessionId is Guid scoped)
-            query = query.Where(m => m.AgentSessionId == scoped);
-
-        var stale = await query.OrderBy(m => m.Sequence).ToListAsync(ct);
+        var stale = await store.ListStaleCorrelationsTrackedAsync(cutoff, sessionId, ct);
         if (stale.Count == 0)
             return 0;
 
@@ -1000,7 +921,7 @@ public sealed class ChannelReplyDispatcher
                 // Never declare TTL loss before its historical answer has been examined.
                 // A remaining page defers classification to discovery's bounded cursor work.
                 if (await DiscoverSourceAsync(source, -1, ct) is not null) continue;
-                if (await OpenCorrelations(db).AsNoTracking().AnyAsync(m => m.Id == source.Id, ct))
+                if (await store.IsOpenCorrelationAsync(source.Id, ct))
                     examined.Add(source);
             }
             stale = examined;
@@ -1010,7 +931,7 @@ public sealed class ChannelReplyDispatcher
             var classified = new List<(SessionQueuedMessage Msg, LossReason Reason, TranscriptEntry? Prompt, int Chars)>();
             foreach (var m in bySession)
             {
-                var (reason, prompt, chars) = await ClassifyTtlLossAsync(db, m, ct);
+                var (reason, prompt, chars) = await ClassifyTtlLossAsync(store, m, ct);
                 classified.Add((m, reason, prompt, chars));
             }
 
@@ -1036,18 +957,15 @@ public sealed class ChannelReplyDispatcher
     /// prompt. Inspect the transcript before writing the incident.
     /// </summary>
     private async Task<(LossReason Reason, TranscriptEntry? Prompt, int AssistantChars)> ClassifyTtlLossAsync(
-        AppDbContext db, SessionQueuedMessage message, CancellationToken ct)
+        IChannelReplyStore store, SessionQueuedMessage message, CancellationToken ct)
     {
-        var candidates = await db.TranscriptEntries
-            .Where(t => t.AgentSessionId == message.AgentSessionId
-                && (t.Kind == TranscriptKinds.UserPrompt || t.Kind == TranscriptKinds.QueuedUserPrompt))
-            .OrderBy(t => t.Sequence).ToListAsync(ct);
+        var candidates = await store.ListPromptCandidatesTrackedAsync(message.AgentSessionId, ct);
         TranscriptEntry? prompt = null;
         foreach (var candidate in candidates)
         {
             if (!ChannelPromptCorrelation.Matches(message, candidate, _correlationTolerance, out _))
                 continue;
-            if ((await MatchChannelRowsAsync(db, candidate, ct)).Any(m => m.Id == message.Id))
+            if ((await MatchChannelRowsAsync(store, candidate, ct)).Any(m => m.Id == message.Id))
             {
                 prompt = candidate;
                 break;
@@ -1056,15 +974,12 @@ public sealed class ChannelReplyDispatcher
         if (prompt is null)
             return (LossReason.StaleTtl, null, 0);
 
-        var next = await TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync(
-            db, message.AgentSessionId, prompt.Sequence, ct);
-        var ends = await db.TranscriptEntries.Where(t => t.AgentSessionId == message.AgentSessionId
-            && t.Kind == TranscriptKinds.TurnEnd && t.Sequence > prompt.Sequence
-            && (next == null || t.Sequence < next)).OrderBy(t => t.Sequence).ToListAsync(ct);
+        var next = await store.FindNextTurnOpeningPromptSeqAsync(message.AgentSessionId, prompt.Sequence, ct);
+        var ends = await store.ListTurnEndsTrackedAsync(message.AgentSessionId, prompt.Sequence, next, ct);
         var completed = false;
         foreach (var end in ends)
         {
-            if ((await TranscriptTurnWindow.FindOwningPromptAsync(db, message.AgentSessionId, end.Sequence, ct))?.Id == prompt.Id)
+            if ((await store.FindOwningPromptAsync(message.AgentSessionId, end.Sequence, ct))?.Id == prompt.Id)
             {
                 completed = true;
                 break;
@@ -1073,7 +988,7 @@ public sealed class ChannelReplyDispatcher
         if (!completed)
             return (LossReason.TurnIncomplete, prompt, 0);
 
-        var (text, _, apiError) = await ExtractTurnResponseAsync(db, message.AgentSessionId, prompt.Sequence, ct);
+        var (text, _, apiError) = await ExtractTurnResponseAsync(store, message.AgentSessionId, prompt.Sequence, ct);
         if (apiError || string.IsNullOrWhiteSpace(text))
             return (LossReason.TurnIncomplete, prompt, 0);
         return (LossReason.TurnUnmatched, prompt, text.Length);
@@ -1082,16 +997,10 @@ public sealed class ChannelReplyDispatcher
     // Include settled rows: they still own their turn after a process restart. Limit candidates
     // to this session and the attempt window before looking at text, including in machine gate 2.
     private async Task<List<SessionQueuedMessage>> MatchChannelRowsAsync(
-        AppDbContext db, TranscriptEntry prompt, CancellationToken ct)
+        IChannelReplyStore store, TranscriptEntry prompt, CancellationToken ct)
     {
         var latestStart = prompt.Timestamp?.Add(_correlationTolerance);
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == prompt.AgentSessionId && m.Origin == QueuedMessageOrigin.Channel
-                && m.Status == QueuedMessageStatus.Sent && m.DeliveryAttempts > 0
-                && ((m.LastDeliveryBaselineSequence != null && m.LastDeliveryBaselineSequence < prompt.Sequence)
-                    || (m.LastDeliveryBaselineSequence == null && latestStart != null
-                        && (m.LastDeliveryStartedAt ?? m.SentAt) <= latestStart)))
-            .ToListAsync(ct);
+        var rows = await store.ListChannelMatchCandidatesAsync(prompt.AgentSessionId, prompt.Sequence, latestStart, ct);
         var matches = new List<SessionQueuedMessage>();
         foreach (var row in rows)
         {
@@ -1107,15 +1016,7 @@ public sealed class ChannelReplyDispatcher
         // decision here so main routing, TTL and machine gate 2 cannot disagree about ownership.
         if (matches.Count > 0 && !ChannelPromptCorrelation.HasMarkedTransportFrame(prompt.Text!))
         {
-            var machines = await db.SessionQueuedMessages.AsNoTracking()
-                .Where(m => m.AgentSessionId == prompt.AgentSessionId
-                    && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check
-                        || m.Origin == QueuedMessageOrigin.System || m.Origin == QueuedMessageOrigin.Scheduled)
-                    && m.Status == QueuedMessageStatus.Sent && m.DeliveryAttempts > 0
-                    && ((m.LastDeliveryBaselineSequence != null && m.LastDeliveryBaselineSequence < prompt.Sequence)
-                        || (m.LastDeliveryBaselineSequence == null && latestStart != null
-                            && m.LastDeliveryStartedAt <= latestStart)))
-                .ToListAsync(ct);
+            var machines = await store.ListMachineMatchCandidatesAsync(prompt.AgentSessionId, prompt.Sequence, latestStart, ct);
             if (machines.Any(m => ChannelPromptCorrelation.MatchesMachineDelivery(m, prompt, _correlationTolerance)))
                 return [];
         }
@@ -1183,8 +1084,8 @@ public sealed class ChannelReplyDispatcher
             string.Join(", ", lost.Select(m => m.Id)));
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var recorder = new ChannelOutboundFailureRecorder(new ChannelOutboundFailureStore(db), new EfUnitOfWork(db), _timeProvider,
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        var recorder = new ChannelOutboundFailureRecorder(store.Failures, store.Work, _timeProvider,
             scope.ServiceProvider.GetService<IEventBus>(), scope.ServiceProvider.GetService<IAlertRouter>());
         var message = $"A reply owed {conversations} was never sent because {why}.";
         if (reason == LossReason.TurnUnmatched && unmatchedPrompt?.Text is string promptBody)
@@ -1215,7 +1116,7 @@ public sealed class ChannelReplyDispatcher
         if (channels is null)
             return;
 
-        var db = services.GetRequiredService<AppDbContext>();
+        var store = services.GetRequiredService<IChannelReplyStore>();
         var text = $"{LostReplyNoticePrefix} {why}.";
         foreach (var key in lost
                      .Select(m => m.ConversationKey)
@@ -1225,8 +1126,7 @@ public sealed class ChannelReplyDispatcher
             if (!TrySplitConversationKey(key!, out var provider, out var conversationId))
                 continue;
 
-            var channel = await db.ChatChannels.AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Provider == provider && c.ExternalId == conversationId, ct);
+            var channel = await store.FindChatChannelAsync(provider, conversationId, ct);
             if (channel is null)
             {
                 _logger.LogWarning(
@@ -1365,12 +1265,8 @@ public sealed class ChannelReplyDispatcher
         await using var scope = _scopeFactory.CreateAsyncScope();
         if (!scope.ServiceProvider.GetRequiredService<ChannelOutboundService>().UnifiedRecoveryEnabled)
             return;
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var roots = await db.ChannelOutboundDeliveries.AsNoTracking().Where(d => d.SourceSessionId == sessionId
-            && d.CaptureJson != null && d.RootDeliveryId == null && d.ReservedThroughSequence != null
-            && d.TailClosedAt == null && (d.SendKind == "main" || d.SendKind == "machine"))
-            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(ChannelOutboundDiscoveryService.PageSize)
-            .Select(d => d.Id).ToListAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        var roots = await store.ListDurableRootIdsAsync(sessionId, ct);
         foreach (var id in roots) await DiscoverRootAsync(id, ct);
     }
 
@@ -1380,15 +1276,15 @@ public sealed class ChannelReplyDispatcher
         await using var scope = _scopeFactory.CreateAsyncScope();
         var outbound = scope.ServiceProvider.GetRequiredService<ChannelOutboundService>();
         if (!outbound.UnifiedRecoveryEnabled) return;
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var root = await db.ChannelOutboundDeliveries.AsNoTracking().SingleOrDefaultAsync(d => d.Id == rootId, ct);
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
+        var root = await store.FindDeliveryAsync(rootId, ct);
         if (root is not { RootDeliveryId: null, CaptureJson: not null, TailClosedAt: null,
                 ReservedThroughSequence: long cursor }) return;
         var terminalProof = await ChannelOutboundTerminalTranscript.CatchUpAsync(
-            scope.ServiceProvider, root.SourceSessionId, ct);
+            store.TerminalTranscript, scope.ServiceProvider, root.SourceSessionId, ct);
         var terminalGeneration = terminalProof?.StoredSequences.Contains(root.PromptSequence) == true
             ? terminalProof.Generation : (DateTime?)null;
-        var (next, late) = await QueryTurnWindowAsync(db, root.SourceSessionId, root.PromptSequence, cursor, ct);
+        var (next, late) = await QueryTurnWindowAsync(store, root.SourceSessionId, root.PromptSequence, cursor, ct);
         var texts = late.Where(t => !string.IsNullOrWhiteSpace(t.Text)).ToArray();
         if (!late.Any(t => TranscriptKinds.IsApiErrorStub(t.Kind, t.IsApiError)) && texts.Length > 0)
         {
@@ -1397,8 +1293,7 @@ public sealed class ChannelReplyDispatcher
             var suppress = ChannelContracts.IsNoReply(joined);
             if (root.SendKind == "machine")
             {
-                var members = await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.ChannelOutboundDeliveryId == root.Id).ToListAsync(ct);
+                var members = await store.ListDeliveryMembersAsync(root.Id, ct);
                 // Plain trailing machine text retains the root's origin policy. Explicit
                 // attachments remain eligible, and silent fragments still reserve their range.
                 suppress |= descriptor.AttachmentPaths.Count == 0 && !AdmitsMachineTurnText(members);
@@ -1412,8 +1307,8 @@ public sealed class ChannelReplyDispatcher
                     late[^1].Sequence, "trailing", []), descriptor, _settings, ct, root.Id, suppress: suppress);
             // A racing reservation may have won a shorter interval; only close after a new
             // examination of the committed cursor, so its remaining suffix is never dropped.
-            root = await db.ChannelOutboundDeliveries.AsNoTracking().SingleAsync(d => d.Id == rootId, ct);
-            var (_, remaining) = await QueryTurnWindowAsync(db, root.SourceSessionId, root.PromptSequence,
+            root = await store.GetDeliveryAsync(rootId, ct);
+            var (_, remaining) = await QueryTurnWindowAsync(store, root.SourceSessionId, root.PromptSequence,
                 root.ReservedThroughSequence!.Value, ct);
             if (remaining.Count > 0) return;
         }
@@ -1424,30 +1319,21 @@ public sealed class ChannelReplyDispatcher
     private async Task DispatchFollowUpAsync(Guid sessionId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
         var outbound = scope.ServiceProvider.GetRequiredService<ChannelOutboundService>();
         var channels = scope.ServiceProvider.GetRequiredService<ChatChannelService>();
         // Each queue member retains the original route. Group complete batches before the
         // bounded page so splitting a batch cannot mint a second publication owner.
-        var open = db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == sessionId
-            && m.DirectReplyPromptSequence != null && m.DirectReplyTailClosedAt == null);
-        var uncertain = await open.CountAsync(m => m.DirectReplyPendingThroughSequence != null
-            || m.DirectReplyThroughSequence == null, ct);
+        var uncertain = await store.CountUncertainDirectMembersAsync(sessionId, ct);
         if (uncertain > 0)
         {
             try { _logger.LogWarning("Direct publication pending or uncertain for session {SessionId}; {PendingCount} members retained without replay",
                 sessionId, uncertain); } catch { }
         }
         // Uncertain claims are retained but cannot occupy the recoverable page forever.
-        var roots = await open.Where(m => m.DirectReplyPendingThroughSequence == null
-                && m.DirectReplyThroughSequence != null)
-            .Select(m => new { Prompt = m.DirectReplyPromptSequence, Through = m.DirectReplyThroughSequence,
-                Pending = m.DirectReplyPendingThroughSequence, Provider = m.DirectReplyProvider,
-                Conversation = m.DirectReplyConversationId, Handle = m.DirectReplyHandle })
-            .Distinct().OrderBy(m => m.Prompt).ThenBy(m => m.Conversation)
-            .Take(SessionRuntimeActionCoordinator.PageSize).ToListAsync(ct);
+        var roots = await store.ListDirectReplyRootsAsync(sessionId, ct);
         var terminalProof = roots.Count == 0 ? null
-            : await ChannelOutboundTerminalTranscript.CatchUpAsync(scope.ServiceProvider, sessionId, ct);
+            : await ChannelOutboundTerminalTranscript.CatchUpAsync(store.TerminalTranscript, scope.ServiceProvider, sessionId, ct);
         foreach (var root in roots)
         {
             if (root.Pending != null || root.Through is not long through)
@@ -1456,14 +1342,11 @@ public sealed class ChannelReplyDispatcher
                     sessionId, root.Prompt); } catch { }
                 continue;
             }
-            var members = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == sessionId
-                && m.DirectReplyPromptSequence == root.Prompt && m.DirectReplyProvider == root.Provider
-                && m.DirectReplyConversationId == root.Conversation && m.DirectReplyHandle == root.Handle
-                && m.DirectReplyThroughSequence == through && m.DirectReplyPendingThroughSequence == null
-                && m.DirectReplyTailClosedAt == null).Select(m => m.Id).ToArrayAsync(ct);
+            var members = await store.ListDirectReplyMemberIdsAsync(sessionId, root.Prompt, root.Provider,
+                root.Conversation, root.Handle, through, ct);
             if (members.Length == 0) continue;
-            var (next, late) = await QueryTurnWindowAsync(db, sessionId, root.Prompt!.Value, through, ct);
-            var (_, _, apiError) = await ExtractTurnResponseAsync(db, sessionId, root.Prompt.Value, ct);
+            var (next, late) = await QueryTurnWindowAsync(store, sessionId, root.Prompt!.Value, through, ct);
+            var (_, _, apiError) = await ExtractTurnResponseAsync(store, sessionId, root.Prompt.Value, ct);
             var joined = string.Join("\n\n", late.Where(l => !string.IsNullOrWhiteSpace(l.Text)).Select(l => l.Text!)).Trim();
             if (!apiError && joined.Length > 0)
             {
@@ -1488,19 +1371,14 @@ public sealed class ChannelReplyDispatcher
             }
             // Sending may have yielded to another transcript writer. Never close over a
             // suffix that arrived after the first read, even when the next opener is known.
-            var (_, remaining) = await QueryTurnWindowAsync(db, sessionId, root.Prompt.Value, through, ct);
+            var (_, remaining) = await QueryTurnWindowAsync(store, sessionId, root.Prompt.Value, through, ct);
             if (!apiError && remaining.Any(l => !string.IsNullOrWhiteSpace(l.Text))) continue;
             var terminalGeneration = terminalProof?.StoredSequences.Contains(root.Prompt.Value) == true
                 ? terminalProof.Generation : (DateTime?)null;
             if (next is not null || terminalGeneration is not null)
             {
                 var closedAt = _timeProvider.GetUtcNow().UtcDateTime;
-                await db.SessionQueuedMessages.Where(m => members.Contains(m.Id)
-                    && m.DirectReplyThroughSequence == through && m.DirectReplyPendingThroughSequence == null
-                    && (next != null || db.AgentSessions.Any(s => s.Id == sessionId
-                        && s.StartedAt == terminalGeneration
-                        && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed))))
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.DirectReplyTailClosedAt, closedAt), ct);
+                await store.CloseDirectReplyTailAsync(members, through, next, sessionId, terminalGeneration, closedAt, ct);
             }
         }
     }
@@ -1514,7 +1392,7 @@ public sealed class ChannelReplyDispatcher
     /// exact <c>NO_REPLY</c>).
     ///
     /// Idempotency reuses the injection row's own <see cref="SessionQueuedMessage.ChannelReplySettledAt"/>
-    /// as the claim-before-produce marker. <see cref="OpenCorrelations"/> filters
+    /// as the claim-before-produce marker. The open-correlation predicate (<see cref="IChannelReplyStore"/>) filters
     /// <c>Origin == Channel</c>, so this is invisible to correlation logic and costs no migration.
     /// A successful send records a durable queue watermark so trailing AssistantText of the
     /// same turn follows via <see cref="DispatchFollowUpAsync"/>.
@@ -1523,33 +1401,31 @@ public sealed class ChannelReplyDispatcher
         TranscriptEntry? historicalPrompt, CancellationToken ct, string? carriedConversationKey = null)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
 
         // Gate 1: channel-bound. One indexed query — the only cost added to every non-channel
         // session's turn end. A debt row carries the target resolved with its key (CARD-1454);
         // otherwise the newest ConversationKey is the follow-up target until unified recovery
         // replaces it with the pre-injection context.
         var conversationKey = string.IsNullOrEmpty(carriedConversationKey)
-            ? await NewestConversationKeyAsync(db, sessionId, ct)
+            ? await store.FindNewestConversationKeyAsync(sessionId, ct)
             : carriedConversationKey;
         if (conversationKey is null)
             return;
 
-        var turnEndSeq = await db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.TurnEnd)
-            .MaxAsync(t => (long?)t.Sequence, ct);
+        var turnEndSeq = await store.FindLastTurnEndSequenceAsync(sessionId, ct);
         if (turnEndSeq is not long endSeq)
             return;
 
         var userPrompt = historicalPrompt
-            ?? await TranscriptTurnWindow.FindOwningPromptAsync(db, sessionId, endSeq, ct);
+            ?? await store.FindOwningPromptAsync(sessionId, endSeq, ct);
         if (userPrompt?.Text is not string promptText)
             return;
-        if (await GrokRulesRefreshService.IsRefreshPromptAsync(new GrokRulesStore(db), sessionId, promptText, ct))
+        if (await GrokRulesRefreshService.IsRefreshPromptAsync(store.GrokRules, sessionId, promptText, ct))
             return;
 
         var (responseText, maxTextSeq, containsApiErrorStub) =
-            await ExtractTurnResponseAsync(db, sessionId, userPrompt.Sequence, ct);
+            await ExtractTurnResponseAsync(store, sessionId, userPrompt.Sequence, ct);
         if (containsApiErrorStub)
             return;
         if (string.IsNullOrWhiteSpace(responseText))
@@ -1559,7 +1435,7 @@ public sealed class ChannelReplyDispatcher
 
         // Gate 2: the main path already owns this turn (Channel-origin prompt match). Its
         // attachments went with it, or CARD-0071 / NO_REPLY withheld them on purpose.
-        if ((await MatchChannelRowsAsync(db, userPrompt, ct)).Count > 0)
+        if ((await MatchChannelRowsAsync(store, userPrompt, ct)).Count > 0)
             return;
         // A marked channel prompt that failed completeness/floors must not fall through to a
         // quoted task/check header and publish as a machine note.
@@ -1568,13 +1444,13 @@ public sealed class ChannelReplyDispatcher
 
         var outbound = scope.ServiceProvider.GetRequiredService<ChannelOutboundService>();
         var matches = await MatchUnsettledMachineRowsAsync(
-            db, sessionId, userPrompt, outbound.UnifiedRecoveryEnabled, ct);
+            store, sessionId, userPrompt, outbound.UnifiedRecoveryEnabled, ct);
         SessionQueuedMessage? originalContext = null;
         if (outbound.UnifiedRecoveryEnabled && matches.Count > 0)
         {
             // Task/header routing is not a delivered-prompt receipt. Historical and event
             // dispatch share the complete matcher and original attempt floors.
-            originalContext = await FindOriginalMachineContextAsync(db, sessionId, matches, ct);
+            originalContext = await FindOriginalMachineContextAsync(store, sessionId, matches, ct);
             if (originalContext is null)
                 return;
             // A carried debt key was this context at resolution time. Keep it.
@@ -1608,10 +1484,9 @@ public sealed class ChannelReplyDispatcher
         if (captureReply)
         {
             captureReply = TrySplitConversationKey(conversationKey, out var captureProvider, out var captureConversation)
-                && await db.ChatChannels.AnyAsync(c => c.Provider == captureProvider
-                    && c.ExternalId == captureConversation, ct);
+                && await store.HasChatChannelAsync(captureProvider, captureConversation, ct);
         }
-        var (impliedPaths, impliedTasks) = await CollectImpliedAttachmentsAsync(db, matches, ct,
+        var (impliedPaths, impliedTasks) = await CollectImpliedAttachmentsAsync(store, matches, ct,
             describeOnly: captureReply);
 
         // CARD-0337 S3: an exact NO_REPLY with no explicit markers holds the bundle. The
@@ -1639,10 +1514,7 @@ public sealed class ChannelReplyDispatcher
             return;
         }
 
-        var channel = await db.ChatChannels.AsNoTracking()
-            .Where(c => c.Provider == provider && c.ExternalId == conversationId)
-            .Select(c => new { c.ReplyHandle })
-            .FirstOrDefaultAsync(ct);
+        var channel = await store.FindCatalogReplyHandleAsync(provider, conversationId, ct);
         if (channel is null)
         {
             _logger.LogWarning(
@@ -1667,7 +1539,7 @@ public sealed class ChannelReplyDispatcher
         descriptor = descriptor with { Text = bodyText };
         var text = Truncate(bodyText);
         var kind = ClassifyKind(bodyText);
-        var replyHandle = await ResolveInboundReplyHandleAsync(db,
+        var replyHandle = await ResolveInboundReplyHandleAsync(store,
             originalContext is null ? matches : [originalContext], channel?.ReplyHandle, ct);
         var target = new ReplyTarget(provider, replyHandle, conversationId,
             matches.Select(m => m.Id).ToArray(), channel is not null);
@@ -1701,7 +1573,7 @@ public sealed class ChannelReplyDispatcher
             if (outcome == ChannelOutboundSendOutcome.Published)
             {
                 StampDeliveredBundles(impliedTasks, attachments, _timeProvider.GetUtcNow().UtcDateTime);
-                await db.SaveChangesAsync(ct);
+                await store.Work.SaveAsync(ct);
             }
             _logger.LogInformation(
                 "Sent machine-turn follow-up {Kind} reply ({Chars} chars, {AttachmentCount} attachment(s)) "
@@ -1714,7 +1586,7 @@ public sealed class ChannelReplyDispatcher
             {
                 foreach (var task in impliedTasks)
                     task.DeliverableDeliveredAt = null;
-                await db.SaveChangesAsync(CancellationToken.None);
+                await store.Work.SaveAsync(CancellationToken.None);
             }
             _logger.LogError(ex,
                 "Machine-turn follow-up for session {SessionId} failed after accepted={Accepted}; "
@@ -1737,22 +1609,12 @@ public sealed class ChannelReplyDispatcher
     /// different chats.
     /// </summary>
     private async Task<List<SessionQueuedMessage>> MatchUnsettledMachineRowsAsync(
-        AppDbContext db, Guid sessionId, TranscriptEntry userPrompt, bool unifiedRecovery, CancellationToken ct)
+        IChannelReplyStore store, Guid sessionId, TranscriptEntry userPrompt, bool unifiedRecovery, CancellationToken ct)
     {
         if (userPrompt.Text is null)
             return [];
         var normalizedTurn = Normalize(userPrompt.Text);
-        var candidates = await db.SessionQueuedMessages
-            .Where(m => m.AgentSessionId == sessionId
-                && (m.Origin == QueuedMessageOrigin.Delegation
-                    || m.Origin == QueuedMessageOrigin.Check
-                    || m.Origin == QueuedMessageOrigin.System
-                    || m.Origin == QueuedMessageOrigin.Scheduled)
-                && m.Status == QueuedMessageStatus.Sent
-                && m.ChannelReplySettledAt == null
-                && m.ChannelOutboundDeliveryId == null)
-            .OrderBy(m => m.Sequence)
-            .ToListAsync(ct);
+        var candidates = await store.ListUnsettledMachineRowsTrackedAsync(sessionId, ct);
         var ids = ChannelContracts.CollectInjectionShortIds(userPrompt.Text);
         var matches = candidates.Where(m =>
             MatchesByTaskId(m, ids) || MatchesHeaderLine(m, normalizedTurn)).ToList();
@@ -1761,16 +1623,11 @@ public sealed class ChannelReplyDispatcher
 
     /// <summary>The channel chat established before the matched injection, newest such row first.</summary>
     private static async Task<SessionQueuedMessage?> FindOriginalMachineContextAsync(
-        AppDbContext db, Guid sessionId, IReadOnlyList<SessionQueuedMessage> matches, CancellationToken ct)
+        IChannelReplyStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> matches, CancellationToken ct)
     {
         var first = matches.OrderBy(m => m.Sequence).First();
         var injectionAt = first.LastDeliveryStartedAt ?? first.SentAt ?? first.CreatedAt;
-        return await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Origin == QueuedMessageOrigin.Channel
-                && m.Status == QueuedMessageStatus.Sent && m.ConversationKey != null
-                && m.Sequence < first.Sequence
-                && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= injectionAt)
-            .OrderByDescending(m => m.Sequence).FirstOrDefaultAsync(ct);
+        return await store.FindOriginalMachineContextAsync(sessionId, first.Sequence, injectionAt, ct);
     }
 
     private List<SessionQueuedMessage> MatchMachineSources(List<SessionQueuedMessage> candidates,
@@ -1834,7 +1691,7 @@ public sealed class ChannelReplyDispatcher
     /// Check/System rows contribute none. Deduped by full path.
     /// </summary>
     private static async Task<(List<string> Paths, List<AgentTask> Tasks)> CollectImpliedAttachmentsAsync(
-        AppDbContext db,
+        IChannelReplyStore store,
         IReadOnlyList<SessionQueuedMessage> matches,
         CancellationToken ct, bool describeOnly = false)
     {
@@ -1845,7 +1702,7 @@ public sealed class ChannelReplyDispatcher
         {
             if (row.Origin != QueuedMessageOrigin.Delegation || row.SourceTaskId is not Guid taskId)
                 continue;
-            var task = await db.AgentTasks.FirstOrDefaultAsync(t => t.Id == taskId, ct);
+            var task = await store.FindTaskTrackedAsync(taskId, ct);
             if (task is null
                 || string.IsNullOrWhiteSpace(task.DeliverableBundleDir)
                 || task.DeliverableDeliveredAt is not null)
@@ -1928,27 +1785,17 @@ public sealed class ChannelReplyDispatcher
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IChannelReplyStore>();
 
-            var already = await db.AgentIncidents.AnyAsync(
-                i => i.SessionId == sessionId
-                    && i.Kind == AgentIncidentKind.ChannelAttachmentsDropped
-                    && i.FailureReason == failureReason,
-                ct);
+            var already = await store.HasAttachmentsDroppedIncidentAsync(sessionId, failureReason, ct);
             if (already)
                 return;
 
             var sessionIdText = sessionId.ToString("D");
-            var agentId = await db.Agents
-                .Where(a => a.PersistentSessionId == sessionIdText)
-                .Select(a => (Guid?)a.Id)
-                .FirstOrDefaultAsync(ct);
+            var agentId = await store.FindSessionOwnerAgentIdAsync(sessionIdText, ct);
             if (agentId is null && TrySplitConversationKey(conversationKey, out var p, out var cid))
             {
-                agentId = await db.ChatChannels
-                    .Where(c => c.Provider == p && c.ExternalId == cid && c.AgentId != null)
-                    .Select(c => c.AgentId)
-                    .FirstOrDefaultAsync(ct);
+                agentId = await store.FindChannelAgentIdAsync(p, cid, ct);
             }
             if (agentId is not Guid owner)
             {
@@ -1981,7 +1828,7 @@ public sealed class ChannelReplyDispatcher
                 ColumnText.Clip(incidentMessage, AgentIncident.MessageMaxLength),
                 failureReason: failureReason,
                 ct: ct);
-            await db.SaveChangesAsync(ct);
+            await store.Work.SaveAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2004,23 +1851,16 @@ public sealed class ChannelReplyDispatcher
     // rows are additionally excluded from the join so no refactor of the withhold can ever let the
     // error string ride out inside a reply body.
     private static async Task<(string? Text, long MaxSeq, bool ContainsApiErrorStub)> ExtractTurnResponseAsync(
-        AppDbContext db, Guid sessionId, long promptSeq, CancellationToken ct)
+        IChannelReplyStore store, Guid sessionId, long promptSeq, CancellationToken ct)
     {
-        var (nextPromptSeq, entries) = await QueryTurnWindowAsync(db, sessionId, promptSeq, afterSeq: promptSeq, ct);
+        var (nextPromptSeq, entries) = await QueryTurnWindowAsync(store, sessionId, promptSeq, afterSeq: promptSeq, ct);
 
         var maxSeq = entries.Count > 0 ? entries[^1].Sequence : promptSeq;
         var containsStub = entries.Any(t => TranscriptKinds.IsApiErrorStub(t.Kind, t.IsApiError));
         if (!containsStub)
         {
             // Grok/Codex stamp the diagnostic on the TurnEnd itself — no AssistantText stub.
-            var turnEndQuery = db.TranscriptEntries
-                .Where(t => t.AgentSessionId == sessionId
-                    && t.Kind == TranscriptKinds.TurnEnd
-                    && t.IsApiError == true
-                    && t.Sequence > promptSeq);
-            if (nextPromptSeq is long cap)
-                turnEndQuery = turnEndQuery.Where(t => t.Sequence < cap);
-            containsStub = await turnEndQuery.AnyAsync(ct);
+            containsStub = await store.HasApiErrorTurnEndAsync(sessionId, promptSeq, nextPromptSeq, ct);
         }
 
         var joined = string.Join("\n\n", entries
@@ -2030,8 +1870,6 @@ public sealed class ChannelReplyDispatcher
         return (string.IsNullOrWhiteSpace(joined) ? null : joined.Trim(), maxSeq, containsStub);
     }
 
-    private readonly record struct TurnWindowRow(long Sequence, string? Text, string Kind, bool? IsApiError);
-
     /// <summary>
     /// Assistant text belonging to <paramref name="promptSeq"/>'s turn: after
     /// <paramref name="afterSeq"/>, before the next turn-opening prompt (uncapped if none).
@@ -2040,23 +1878,11 @@ public sealed class ChannelReplyDispatcher
     /// opens the next turn — i.e. a TurnEnd sits between this prompt and it (CARD-0154 /
     /// CARD-0068 / CARD-0233). An in-turn queued body must not exclude this turn's AssistantText.
     /// </summary>
-    private static async Task<(long? NextPromptSeq, IReadOnlyList<TurnWindowRow> Entries)> QueryTurnWindowAsync(
-        AppDbContext db, Guid sessionId, long promptSeq, long afterSeq, CancellationToken ct)
+    private static async Task<(long? NextPromptSeq, IReadOnlyList<ChannelReplyTurnWindowRow> Entries)> QueryTurnWindowAsync(
+        IChannelReplyStore store, Guid sessionId, long promptSeq, long afterSeq, CancellationToken ct)
     {
-        var nextPromptSeq = await TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync(
-            db, sessionId, promptSeq, ct);
-
-        var query = db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.AssistantText
-                && t.Sequence > afterSeq);
-        if (nextPromptSeq is long cap)
-            query = query.Where(t => t.Sequence < cap);
-
-        var entries = await query
-            .OrderBy(t => t.Sequence)
-            .Select(t => new TurnWindowRow(t.Sequence, t.Text, t.Kind, t.IsApiError))
-            .ToListAsync(ct);
+        var nextPromptSeq = await store.FindNextTurnOpeningPromptSeqAsync(sessionId, promptSeq, ct);
+        var entries = await store.ListTurnWindowAsync(sessionId, afterSeq, nextPromptSeq, ct);
         return (nextPromptSeq, entries);
     }
 
@@ -2067,7 +1893,7 @@ public sealed class ChannelReplyDispatcher
     private static string Normalize(string s) =>
         s.ReplaceLineEndings("\n").Trim();
 
-    private static async Task<string?> ResolveInboundReplyHandleAsync(AppDbContext db,
+    private static async Task<string?> ResolveInboundReplyHandleAsync(IChannelReplyStore store,
         IEnumerable<SessionQueuedMessage> rows, string? catalogHandle, CancellationToken ct)
     {
         var inboundIds = rows.OrderByDescending(r => r.Sequence)
@@ -2075,9 +1901,7 @@ public sealed class ChannelReplyDispatcher
             .Select(r => r.SourceChannelInboundId!.Value).ToArray();
         if (inboundIds.Length == 0)
             return catalogHandle;
-        var envelopes = await db.ChannelInbounds.AsNoTracking()
-            .Where(i => inboundIds.Contains(i.Id) && i.EnvelopeJson != null)
-            .Select(i => new { i.Id, i.EnvelopeJson }).ToListAsync(ct);
+        var envelopes = await store.ListInboundEnvelopesAsync(inboundIds, ct);
         var byId = envelopes.ToDictionary(i => i.Id, i => i.EnvelopeJson);
         foreach (var id in inboundIds)
         {

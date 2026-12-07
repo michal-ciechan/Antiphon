@@ -62,6 +62,11 @@ describe('byoa context provider', () => {
     expect(contribution.items?.length).toBe(Math.min(findings.length, 50))
     expect(contribution.links?.[0]).toEqual({ label: 'This run', href: `/reviews/${run.id}` })
     expect(contribution.apiRoutes?.some((r) => r.path === `/api/review-runs/${run.id}/findings/dropped`)).toBe(true)
+    // GitHub #167: the run page names its trace, artifacts zip and findings export.
+    const paths = contribution.apiRoutes?.map((r) => r.path) ?? []
+    expect(paths).toContain(`/api/review-runs/${run.id}/trace?format=otlp&sessions=true&content=true`)
+    expect(paths).toContain(`/api/review-runs/${run.id}/artifacts.zip`)
+    expect(paths).toContain(`/api/review-runs/${run.id}/findings/export`)
 
     if (findings[0]) {
       const selected = findingSelection(findings[0], run.id)

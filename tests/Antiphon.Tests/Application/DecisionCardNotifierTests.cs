@@ -214,7 +214,7 @@ public class DecisionCardNotifierTests
             var attention = new AttentionService(Db, new RefusingSessionRunnerClient(),
                 Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()), Clock,
                 NullLogger<AttentionService>.Instance);
-            return new DecisionCardNotifier(Db, attention, _channels, Options.Create(_settings), Clock,
+            return new DecisionCardNotifier(new DecisionCardNotifierStore(Db), new EfUnitOfWork(Db), attention, _channels, Options.Create(_settings), Clock,
                 NullLogger<DecisionCardNotifier>.Instance);
         }
 

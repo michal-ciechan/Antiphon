@@ -112,6 +112,7 @@ try
         services.AddSingleton<IGitService, GitService>();
         services.AddSingleton<GitWorkspaceService>();
         services.AddSingleton<IGitWorkspace>(sp => sp.GetRequiredService<GitWorkspaceService>());
+        services.AddScoped<IDelegationWorktreeStore, DelegationWorktreeStore>();
         services.AddScoped<DelegationWorktreeService>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<AgentTaskDispatcher>();

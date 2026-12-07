@@ -11,4 +11,8 @@ internal static class AssemblyHooks
         CheckpointTempSweepAssemblyHook.Sweep();
         CheckpointTempSweepAssemblyHook.RecordSelectedRoster(context);
     }
+
+    // Stops the session's warm compiler server(s) (CheckpointWarmCompiler) so no process outlives the run.
+    [After(Assembly)]
+    public static void StopWarmCompiler() => CheckpointWarmCompiler.Shutdown();
 }

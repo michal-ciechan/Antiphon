@@ -92,6 +92,17 @@ public class ReviewRunSummaryDto
 
     /// <summary>GitHub #157: the credential profile the run's model calls use; null is <c>Default</c>.</summary>
     public string? CredentialProfile { get; init; }
+
+    /// <summary>GitHub #165: the eval this run is a case run of (eval id, suite, case, variant, repeat); null for any other run.</summary>
+    public ReviewRunEvalDto? Eval { get; init; }
+}
+
+/// <summary>GitHub #165: a case run's eval labels.</summary>
+public sealed record ReviewRunEvalDto(string EvalId, string Suite, string Case, string? Variant, int Repeat)
+{
+    public static ReviewRunEvalDto? Of(ReviewRun run) => run.EvalId is { } id
+        ? new ReviewRunEvalDto(id, run.EvalSuite ?? "", run.EvalCase ?? "", run.EvalVariant, run.EvalRepeat ?? 1)
+        : null;
 }
 
 public sealed record ReviewActiveExecutionDto(string NodeId, string? ItemKey, DateTime? StartedAt);
@@ -151,6 +162,18 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #118: what the run's cached model calls cost when first made (saved; not in <c>CostUsd</c>).</summary>
     public decimal CacheSavedUsd { get; init; }
+
+    /// <summary>
+    /// GitHub #174: the layer bundles the run read (org, team, facets, repo: repo, folder, commit, pinned or floating, hash), the team
+    /// and facets chosen and why, and what was left out; null when no bundle is configured.
+    /// </summary>
+    public Layers.ReviewConfigBundleStamp? ConfigBundles { get; init; }
+
+    /// <summary>GitHub #178: SHA-256 of the workflow graph the run started on (the run header shows it with the config hashes).</summary>
+    public string? WorkflowHash { get; init; }
+
+    /// <summary>GitHub #178: SHA-256 of the effective policy stamped on the run (GitHub #160); null for a run from before it.</summary>
+    public string? PolicyHash { get; init; }
 }
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
@@ -197,11 +220,35 @@ public sealed record NodeExecutionDto(
     /// </summary>
     public string? CostSource { get; init; }
 
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in this execution's calls: input tokens read from the cache, written to it and
+    /// sent uncached (each part of <see cref="InputTokens"/>); null when not recorded.
+    /// </summary>
+    public long? PromptCacheReadTokens { get; init; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? PromptCacheWriteTokens { get; init; }
+
+    /// <inheritdoc cref="PromptCacheReadTokens"/>
+    public long? UncachedInputTokens { get; init; }
+
     /// <summary>GitHub #157: the credential profile this execution's model calls used; null is <c>Default</c>.</summary>
     public string? CredentialProfile { get; init; }
 
     /// <summary>GitHub #158: the fingerprints of the keys this execution's calls used (never a key); null when none was recorded.</summary>
     public string? CredentialFingerprint { get; init; }
+
+    /// <summary>
+    /// GitHub #164: for a reviewer stopped at a per-call cap (outcome <c>capped</c>), the cap, its reason and the call's totals at the
+    /// stop (turns, input tokens, cost, minutes); null otherwise.
+    /// </summary>
+    public Interfaces.ReviewCallCap? Cap { get; init; }
+
+    /// <summary>
+    /// GitHub #172: a context-plan execution's plan: its mode, shared budget and use, and the plan ledger (every file with its
+    /// decision, reason, tokens and the rule or model that chose it); null for any other execution.
+    /// </summary>
+    public ReviewContextPlanOutput? ContextPlan { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>
@@ -330,8 +377,17 @@ public sealed record ReviewFindingDto(
     /// <summary>GitHub #155: which score the posting bar compared, <c>reviewer</c> or <c>facts</c>; null before it was recorded.</summary>
     public string? PlacedBy { get; init; }
 
-    /// <summary>GitHub #155: <c>inline</c>, <c>summary</c> or <c>below-bar</c>; null before it was recorded.</summary>
+    /// <summary>
+    /// GitHub #155/#167: where publish put the finding: <c>inline</c>, <c>summary</c>, <c>belowBar</c> or <c>notPosted</c>
+    /// (<see cref="ReviewFindingPlacementView"/>), read from the placement stored on the finding.
+    /// </summary>
     public string? Placement { get; init; }
+
+    /// <summary>GitHub #167: why it was placed there: the bar's rule that decided it.</summary>
+    public string? PlacementReason { get; init; }
+
+    /// <summary>GitHub #167: the posting bar of the round it was placed in, and the score compared; null when not known.</summary>
+    public ReviewRoundBarDto? RoundBar { get; init; }
 }
 
 /// <summary>
@@ -441,6 +497,10 @@ public sealed record ReviewKpisDto(
     IReadOnlyList<ModelUsageDto> ModelUsage);
 
 /// <summary>Manual intake (<c>POST /api/review-runs</c>).</summary>
+/// <param name="PolicyOverrides">GitHub #160: the run's own policy layer, in the shape of <c>Review:Policy</c> (camelCase), merged by
+/// key over every other layer, for example <c>{ "post": [{ "round": 1, "minConfidence": 0.4 }] }</c>.</param>
+/// <param name="LayerSelection">GitHub #175: the run's layer choices over what Antiphon picks: <c>team</c> (<c>org/team</c>),
+/// <c>facets</c> to apply and <c>excludeFacets</c> to leave out. Choosing the team or excluding a facet needs policy admin rights.</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -452,7 +512,9 @@ public sealed record CreateReviewRunRequest(
     Guid? WorkflowRevisionId = null,
     string? CliProfile = null,
     string? ModelCache = null,
-    string? CredentialProfile = null);
+    string? CredentialProfile = null,
+    System.Text.Json.Nodes.JsonObject? PolicyOverrides = null,
+    Layers.ReviewLayerSelection? LayerSelection = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

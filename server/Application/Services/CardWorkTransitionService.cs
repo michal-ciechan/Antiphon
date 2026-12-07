@@ -1,8 +1,7 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -36,18 +35,19 @@ public sealed class CardWorkTransitionService
     private static readonly AgentTaskStatus[] OpenStatuses =
         [AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
 
-    private readonly AppDbContext _db;
+    private readonly ICardWorkTransitionStore _store;
     private readonly CardService _cards;
     private readonly CardWorkTransitionSettings _settings;
     private readonly ILogger<CardWorkTransitionService> _logger;
 
+    /// <summary>CARD-1729 Phase 9: the three reads go through <see cref="ICardWorkTransitionStore"/>.</summary>
     public CardWorkTransitionService(
-        AppDbContext db,
+        ICardWorkTransitionStore store,
         CardService cards,
         IOptions<CardWorkTransitionSettings> settings,
         ILogger<CardWorkTransitionService> logger)
     {
-        _db = db;
+        _store = store;
         _cards = cards;
         _settings = settings.Value;
         _logger = logger;
@@ -68,45 +68,20 @@ public sealed class CardWorkTransitionService
             return 0;
 
         // Cards with no bound task are never loaded: the join IS the candidate set.
-        var candidates = await _db.Cards.AsNoTracking()
-            .Where(c => c.ArchivedAt == null
-                && c.OwnerSessionId == null
-                && (c.Status == CardStatus.Backlog
-                    || c.Status == CardStatus.InProgress
-                    || c.Status == CardStatus.Review)
-                && _db.AgentTasks.Where(AgentTaskRoles.NotSpecialist).Any(t => t.CardId == c.Id))
-            .Select(c => new { c.Id, c.Identifier, c.Status, c.UpdatedAt })
-            .ToListAsync(ct);
+        var candidates = await _store.ListCandidatesAsync(ct);
         if (candidates.Count == 0)
             return 0;
 
         var cardIds = candidates.Select(c => c.Id).ToList();
 
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null && cardIds.Contains(t.CardId!.Value))
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Select(t => new
-            {
-                t.Id,
-                CardId = t.CardId!.Value,
-                t.Role,
-                t.ModelLevel,
-                t.Status,
-                t.DispatchedAt,
-                t.CompletedAt,
-            })
-            .ToListAsync(ct);
+        var tasks = await _store.ListBoundTasksAsync(cardIds, ct);
         var tasksByCard = tasks.GroupBy(t => t.CardId).ToDictionary(g => g.Key, g => g.ToList());
 
         // "The human's last word": the newest Move or Reopen row. Content edits are deliberately
         // NOT counted here — the fallback for a card with no history is UpdatedAt, which a content
         // edit does bump, and that errs in the safe direction (a card someone touched after the
         // evidence keeps its column).
-        var lastWords = (await _db.CardRevisions.AsNoTracking()
-                .Where(r => cardIds.Contains(r.CardId)
-                    && (r.Kind == CardRevisionKind.Move || r.Kind == CardRevisionKind.Reopen))
-                .Select(r => new { r.CardId, r.CreatedAt })
-                .ToListAsync(ct))
+        var lastWords = (await _store.ListMoveRevisionsAsync(cardIds, ct))
             .GroupBy(r => r.CardId)
             .ToDictionary(g => g.Key, g => g.Max(r => r.CreatedAt));
 

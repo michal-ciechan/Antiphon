@@ -227,6 +227,10 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
         services.AddScoped<ComplexityRoutingService>();
         services.AddScoped<ComplexityChainService>();
+        // CARD-1729 Phase 9: the dispatcher resolves its store from each scope it opens.
+        services.TryAddScoped<IChannelReplyStore, ChannelReplyStore>();
+        services.TryAddScoped<IChannelOutboundDiscoveryStore, ChannelOutboundDiscoveryStore>();
+        services.TryAddScoped<IChannelBridgeStore, ChannelBridgeStore>();
         services.AddSingleton<ChannelReplyDispatcher>();
         services.AddSingleton<IOptions<ChannelOutboundSettings>>(Options.Create(options.Outbound ?? new ChannelOutboundSettings()));
         services.AddSingleton<IOptions<AntiphonMessagingOptions>>(Options.Create(new AntiphonMessagingOptions()));
@@ -269,6 +273,10 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<IRowLocks, EfRowLocks>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.AddScoped<ICompactionRecoveryStore, CompactionRecoveryStore>();
+        // CARD-1729 Phase 9: the idle auto-compact sweep resolves its store from each scope it opens.
+        services.TryAddScoped<IContextCompactionStore, ContextCompactionStore>();
+        // CARD-1729 Phase 9: the runtime's compaction note reads the instructions population through this store.
+        services.TryAddScoped<IOrchestratorInstructionsStore, OrchestratorInstructionsStore>();
         services.AddScoped<ICompactionRecoveryRuntime, CompactionRecoveryRuntime>();
         services.AddScoped<IAlertService, AlertService>();
         services.AddScoped<IAlertRouter, NullAlertRouter>();
@@ -276,6 +284,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         services.AddScoped<AgentService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<IApiKeyProtector, FakeApiKeyProtector>();
         services.TryAddScoped<IApiKeyEnvironmentReader, ApiKeyEnvironmentReader>();

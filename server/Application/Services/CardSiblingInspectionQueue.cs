@@ -1,8 +1,7 @@
 using System.Threading.Channels;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +20,8 @@ public sealed record CardSiblingInspectionIntent(Guid TaskId, int Attempt, Guid?
 /// <summary>
 /// Owned, bounded observations. This service has no claim or launch authority. The workers, the
 /// channel and shutdown are here; each task's entry lifetime is <see cref="SiblingInspectionResults"/> (CARD-1428 D-4).
+/// CARD-1729 Phase 9: each inspection reads its task through the <see cref="ICardSiblingInspectionQueueStore"/> of the
+/// scope it opens, the scope that also supplies the inspection service.
 /// </summary>
 public sealed class CardSiblingInspectionQueue(IServiceScopeFactory scopes, TimeProvider clock,
     ILogger<CardSiblingInspectionQueue> logger) : IAsyncDisposable
@@ -96,11 +97,10 @@ public sealed class CardSiblingInspectionQueue(IServiceScopeFactory scopes, Time
                 {
                     operation.Token.ThrowIfCancellationRequested();
                     await using var scope = scopes.CreateAsyncScope();
-                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    var store = scope.ServiceProvider.GetRequiredService<ICardSiblingInspectionQueueStore>();
                     var service = scope.ServiceProvider.GetRequiredService<CardSiblingInspectionService>();
                     using var inspection = service.Begin(entry.Intent.Repository, operation.Token);
-                    var task = await inspection.ReadAsync(token => db.AgentTasks.AsNoTracking()
-                        .SingleOrDefaultAsync(t => t.Id == entry.Intent.TaskId, token));
+                    var task = await inspection.ReadAsync(token => store.FindTaskAsync(entry.Intent.TaskId, token));
                     if (task is null || task.Status != AgentTaskStatus.Queued || task.WorktreePath is not null
                         || task.RepoPath is null) continue;
                     var fallback = await service.ConfiguredDefaultAsync(task, inspection, operation.Token);

@@ -44,6 +44,24 @@ public static class NodePromptFields
         return new NodePromptDto(fields, attempts, reason);
     }
 
+    /// <summary>
+    /// GitHub #169: a Prompt execution's stored attempts as stored (with each failed call's HTTP status and reason, and the
+    /// artifact attempt that kept it), for the trace; empty for other kinds and unreadable rows.
+    /// </summary>
+    internal static IReadOnlyList<PromptAttempt> ReadAttempts(ReviewNodeExecution execution)
+    {
+        if (execution.Kind != ReviewNodeKind.Prompt || execution.OutputJson is not { Length: > 0 } json)
+            return [];
+        try
+        {
+            return (JsonSerializer.Deserialize<PromptOutput>(json, ReviewWalk.Json)?.Attempts ?? []).Where(a => a is not null).ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>The executor's first summary line for a failure, without the continue-policy prefix.</summary>
     private static string? FailureReason(ReviewNodeExecution execution)
     {

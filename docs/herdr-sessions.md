@@ -706,6 +706,17 @@ file is missing. Three more Herdr Claude rules:
 - Before the interrupted-launch sweep kills a session, it reads the runner's accepted generation.
   When a newer generation is live, it leaves that pane alone.
 
+**Resume readiness per kind (GitHub #187).** `LaunchReadinessPolicy` picks the readiness check a
+launch runs from its agent kind, backend and resume mode. A fresh launch, a `Continue`/`New` launch
+and every pty-host launch wait for the first-launch screen as before. A strict Herdr resume:
+- Claude: no wait (GitHub #74 above).
+- Grok: the resumed-conversation probe (`WaitForResumedReadyAsync`,
+  `GrokStartupScreen.ClassifyResumed`). It is ready once a composer box has settled on screen, at
+  any pane size and with history above it. Sign-in and trust still block, and a pane that never
+  paints a composer still fails. The first-launch dashboard wants an empty conversation at a
+  captured size, so resumed AlwaysOn Grok seats used to time out and have their panes killed.
+- Codex: the first-launch screen until its Herdr resume screen is measured.
+
 **Never call `tab.close`.** Herdr auto-removes empty tabs, and closing one ourselves was measured
 to be the wrong move (probe P3). `KillAsync` also refuses to close a pane that has *unexpected*
 foreground processes — anything that is not our recorded child or shell pid — and leaves it open.

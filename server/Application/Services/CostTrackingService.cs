@@ -1,21 +1,23 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Manages cost ledger entries — the permanent tier of the two-tier audit storage.
-/// Cost ledger entries are NEVER deleted (FR49, NFR22).
+/// Cost ledger entries are NEVER deleted (FR49, NFR22). CARD-1729 Phase 9: the ledger reads and adds go through
+/// <see cref="ICostTrackingStore"/> and a recorded entry is saved through the scope's <see cref="IUnitOfWork"/>.
 /// </summary>
 public class CostTrackingService
 {
-    private readonly AppDbContext _db;
+    private readonly ICostTrackingStore _store;
+    private readonly IUnitOfWork _work;
 
-    public CostTrackingService(AppDbContext db)
+    public CostTrackingService(ICostTrackingStore store, IUnitOfWork work)
     {
-        _db = db;
+        _store = store;
+        _work = work;
     }
 
     /// <summary>
@@ -48,98 +50,37 @@ public class CostTrackingService
             CreatedAt = DateTime.UtcNow
         };
 
-        _db.CostLedgerEntries.Add(entry);
-        await _db.SaveChangesAsync(cancellationToken);
+        _store.AddEntry(entry);
+        await _work.SaveAsync(cancellationToken);
         return entry;
     }
 
     /// <summary>
     /// Get cost breakdown for a workflow.
     /// </summary>
-    public async Task<CostSummaryDto> GetWorkflowCostSummaryAsync(
+    public Task<CostSummaryDto> GetWorkflowCostSummaryAsync(
         Guid workflowId,
-        CancellationToken cancellationToken)
-    {
-        var query = _db.CostLedgerEntries.Where(e => e.WorkflowId == workflowId);
-        return await BuildSummaryAsync(query, cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        _store.GetWorkflowSummaryAsync(workflowId, cancellationToken);
 
     /// <summary>
     /// Get cost breakdown for a stage.
     /// </summary>
-    public async Task<CostSummaryDto> GetStageCostSummaryAsync(
+    public Task<CostSummaryDto> GetStageCostSummaryAsync(
         Guid stageId,
-        CancellationToken cancellationToken)
-    {
-        var query = _db.CostLedgerEntries.Where(e => e.StageId == stageId);
-        return await BuildSummaryAsync(query, cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        _store.GetStageSummaryAsync(stageId, cancellationToken);
 
     /// <summary>
     /// Get cost ledger entries with optional filters. These are permanent and always available.
     /// </summary>
-    public async Task<List<CostLedgerEntryDto>> QueryAsync(
+    public Task<List<CostLedgerEntryDto>> QueryAsync(
         Guid? workflowId,
         Guid? stageId,
         DateTime? from,
         DateTime? to,
         int skip,
         int take,
-        CancellationToken cancellationToken)
-    {
-        var query = _db.CostLedgerEntries.AsQueryable();
-
-        if (workflowId.HasValue)
-            query = query.Where(e => e.WorkflowId == workflowId.Value);
-
-        if (stageId.HasValue)
-            query = query.Where(e => e.StageId == stageId.Value);
-
-        if (from.HasValue)
-            query = query.Where(e => e.CreatedAt >= from.Value);
-
-        if (to.HasValue)
-            query = query.Where(e => e.CreatedAt <= to.Value);
-
-        return await query
-            .OrderByDescending(e => e.CreatedAt)
-            .Skip(skip)
-            .Take(take)
-            .Select(e => new CostLedgerEntryDto(
-                e.Id,
-                e.WorkflowId,
-                e.StageId,
-                e.StageExecutionId,
-                e.ModelName,
-                e.TokensIn,
-                e.TokensOut,
-                e.CostUsd,
-                e.DurationMs,
-                e.CreatedAt
-            ))
-            .ToListAsync(cancellationToken);
-    }
-
-    private static async Task<CostSummaryDto> BuildSummaryAsync(
-        IQueryable<CostLedgerEntry> query,
-        CancellationToken cancellationToken)
-    {
-        var totalCost = await query.SumAsync(e => e.CostUsd, cancellationToken);
-        var totalTokensIn = await query.SumAsync(e => e.TokensIn, cancellationToken);
-        var totalTokensOut = await query.SumAsync(e => e.TokensOut, cancellationToken);
-        var totalCalls = await query.CountAsync(cancellationToken);
-
-        var byModel = await query
-            .GroupBy(e => e.ModelName)
-            .Select(g => new CostByModelDto(
-                g.Key,
-                g.Sum(e => e.CostUsd),
-                g.Sum(e => e.TokensIn),
-                g.Sum(e => e.TokensOut),
-                g.Count()
-            ))
-            .ToListAsync(cancellationToken);
-
-        return new CostSummaryDto(totalCost, totalTokensIn, totalTokensOut, totalCalls, 0, byModel);
-    }
+        CancellationToken cancellationToken) =>
+        _store.QueryAsync(workflowId, stageId, from, to, skip, take, cancellationToken);
 }

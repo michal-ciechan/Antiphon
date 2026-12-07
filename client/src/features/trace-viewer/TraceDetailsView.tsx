@@ -11,18 +11,22 @@
  * truncation and content-omitted markers; a note when content is off.
  */
 import { Alert, Badge, Box, Code, CopyButton, ActionIcon, Group, ScrollArea, Stack, Table, Tabs, Text, Tooltip } from '@mantine/core'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { TbAlertTriangle, TbCheck, TbCopy } from 'react-icons/tb'
 import {
   attrText,
+  cacheHitLabel,
   CONTENT_ATTRIBUTE_KEYS,
+  errorDetailLine,
   EVENT_LABELS,
   EVENT_TEXT_KEYS,
-  formatCost,
+  fallbackLabel,
   formatDuration,
   formatSpanTokens,
+  hidesZeroUsage,
   prettyJson,
   SPAN_KIND_META,
+  spanCostLabel,
   spanDurationMs,
   TRUNCATION_MARKER,
 } from './traceFormat'
@@ -76,8 +80,8 @@ function ErrorCallout({ span }: { span: TranscriptSpan }) {
     <Alert color="danger" variant="light" icon={<TbAlertTriangle size={16} />} title={meta.isError ? 'This span failed' : 'Failures below'} p="xs">
       <Stack gap={2}>
         {meta.isError && (
-          <Text size="xs">
-            {[meta.errorType, meta.statusMessage, meta.exitCode !== null ? `exit code ${meta.exitCode}` : null].filter(Boolean).join(' · ') || 'error'}
+          <Text size="xs" data-testid="span-error-detail">
+            {errorDetailLine(meta)}
           </Text>
         )}
         {meta.descendantErrors > 0 && (
@@ -91,17 +95,26 @@ function ErrorCallout({ span }: { span: TranscriptSpan }) {
   )
 }
 
-function InputOutputTab({ span, contentEnabled }: { span: TranscriptSpan; contentEnabled: boolean }) {
+function InputOutputTab({ span, contentEnabled, extras }: { span: TranscriptSpan; contentEnabled: boolean; extras?: ReactNode }) {
   const attrs = span.metadata.attributes
   const inputJson = attrs['input.mime_type'] === 'application/json' || span.metadata.kind === 'tool'
   const outputJson = attrs['output.mime_type'] === 'application/json'
   const stderr = typeof attrs['antiphon.stderr'] === 'string' ? attrs['antiphon.stderr'] : null
   const error = typeof attrs['antiphon.error'] === 'string' ? attrs['antiphon.error'] : null
   const body = typeof attrs['antiphon.http.body'] === 'string' ? attrs['antiphon.http.body'] : null
-  const none = !span.input && !span.output && !stderr && !error && !body
+  const fallback = fallbackLabel(attrs)
+  const none = !span.input && !span.output && !stderr && !error && !body && !extras && !fallback
   return (
     <Stack gap="sm">
       <ErrorCallout span={span} />
+      {fallback && (
+        <Alert color="warning" variant="light" p="xs" title={`Fallback: ${fallback}`} data-testid="span-fallback">
+          <Text size="xs" style={PRE}>
+            {attrText(attrs['antiphon.fallback.reason'] ?? null)}
+          </Text>
+        </Alert>
+      )}
+      {extras}
       {span.metadata.contentOmitted && (
         <Alert color="warning" variant="light" p="xs" data-testid="content-omitted">
           This span's content was dropped: the trace passed its content budget.
@@ -177,7 +190,11 @@ function EventRow({ event }: { event: TranscriptEvent }) {
     (entry): entry is readonly [(typeof EVENT_TEXT_KEYS)[number], string] => typeof entry[1] === 'string',
   )
   const rest = Object.entries(event.attributes).filter(([key]) => !texts.some(([textKey]) => textKey === key))
-  const marker = event.name.startsWith('antiphon.compaction') ? 'grape' : event.name.includes('truncated') || event.name.includes('gap') ? 'warning' : 'gray'
+  const marker = event.name.startsWith('antiphon.compaction')
+    ? 'grape'
+    : event.name.includes('truncated') || event.name.includes('gap') || event.name === 'antiphon.fallback'
+      ? 'warning'
+      : 'gray'
   return (
     <Box py={4} style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}>
       <Group gap={6}>
@@ -230,7 +247,10 @@ function AttributesTab({ span }: { span: TranscriptSpan }) {
 
 function DetailsHeader({ span }: { span: TranscriptSpan }) {
   const meta = span.metadata
-  const tokens = formatSpanTokens(span)
+  const hideUsage = hidesZeroUsage(meta)
+  const tokens = hideUsage ? null : formatSpanTokens(span)
+  const cost = hideUsage ? null : spanCostLabel(meta)
+  const cacheHit = cacheHitLabel(meta)
   return (
     <Group gap={6} wrap="wrap">
       <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
@@ -254,9 +274,14 @@ function DetailsHeader({ span }: { span: TranscriptSpan }) {
           {tokens}
         </Text>
       )}
-      {meta.costUsd !== null && (
-        <Text size="xs" c="dimmed">
-          {formatCost(meta.costUsd)}
+      {cost && (
+        <Text size="xs" c="dimmed" title={cost.title}>
+          {cost.text}
+        </Text>
+      )}
+      {cacheHit && (
+        <Text size="xs" c="teal" title={meta.cacheOriginRunId ? `made in run ${meta.cacheOriginRunId}` : undefined}>
+          {cacheHit}
         </Text>
       )}
       <Text size="xs" c="dimmed">
@@ -273,8 +298,11 @@ function DetailsHeader({ span }: { span: TranscriptSpan }) {
 
 type DetailsTab = 'io' | 'thinking' | 'diff' | 'events' | 'attributes' | 'raw'
 
-/** One span's header and tabs; tabs without anything to show are left out. */
-export function TraceDetailsView({ span, contentEnabled }: { span: TranscriptSpan; contentEnabled: boolean }) {
+/**
+ * One span's header and tabs; tabs without anything to show are left out. GitHub #169: `extras` is the caller's own
+ * content for the In/Out tab (the run trace's retained request and response of a model call).
+ */
+export function TraceDetailsView({ span, contentEnabled, extras }: { span: TranscriptSpan; contentEnabled: boolean; extras?: ReactNode }) {
   const [tab, setTab] = useState<DetailsTab>('io')
   const meta = span.metadata
   const available: Record<DetailsTab, boolean> = {
@@ -300,7 +328,7 @@ export function TraceDetailsView({ span, contentEnabled }: { span: TranscriptSpa
         </Tabs.List>
         <Box pt="xs">
           <Tabs.Panel value="io">
-            <InputOutputTab span={span} contentEnabled={contentEnabled} />
+            <InputOutputTab span={span} contentEnabled={contentEnabled} extras={extras} />
           </Tabs.Panel>
           <Tabs.Panel value="thinking">
             <ThinkingTab span={span} />

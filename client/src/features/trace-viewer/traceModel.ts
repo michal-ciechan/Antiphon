@@ -50,7 +50,21 @@ export type TranscriptSpanMeta = {
   outputTokens: number | null
   cacheReadTokens: number | null
   cacheCreationTokens: number | null
+  /** The span's own cost (`gen_ai.usage.cost`), else the server's roll-up of the spans below it (`antiphon.cost_usd`). */
   costUsd: number | null
+  /** GitHub #166: a transcript turn's estimate from the price table (`antiphon.turn.cost_usd`); null when it has none. */
+  turnCostUsd: number | null
+  /** GitHub #166: `price-table`, or `unpriced` when no price row priced the turn (`antiphon.turn.cost_source`). */
+  turnCostSource: string | null
+  /** GitHub #166: the price row a turn was priced by, `provider:model` (`antiphon.turn.price`). */
+  turnPrice: string | null
+  /** GitHub #166: 1 for the costliest turn of the trace, 2 for the next, ... (top {@link COSTLIEST_TURNS} only). */
+  costRank: number | null
+  /** GitHub #166 / #136: the span was answered from the model cache (`antiphon.cache.status: hit`). */
+  cacheHit: boolean
+  cacheSavedUsd: number | null
+  /** The run the cached answer was made in, when the viewer may read it (`antiphon.cache.origin.run_id`). */
+  cacheOriginRunId: string | null
   thinkingText: string | null
   thinkingChars: number | null
   /** A unified diff (`antiphon.tool.diff`, content only). */
@@ -92,7 +106,10 @@ export type TranscriptSpan = Omit<TraceSpan, 'children' | 'metadata'> & {
 
 export type TraceSummary = {
   title: string
+  /** The costliest model (GitHub #166: the run root's `antiphon.models[0]`), else the root's or a call's model. */
   model: string | null
+  /** GitHub #166: every model the run used, the costliest first (the root's `antiphon.models`); empty when not listed. */
+  models: string[]
   inputTokens: number | null
   outputTokens: number | null
   costUsd: number | null
@@ -221,6 +238,7 @@ function emptySummary(): TraceSummary {
   return {
     title: '',
     model: null,
+    models: [],
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
@@ -291,6 +309,13 @@ export function buildTranscriptTrace(document: OpenTelemetryDocument | null | un
       cacheReadTokens: num(attrs, 'gen_ai.usage.cache_read.input_tokens'),
       cacheCreationTokens: num(attrs, 'gen_ai.usage.cache_creation.input_tokens'),
       costUsd: firstNum(attrs, 'gen_ai.usage.cost', 'antiphon.cost_usd'),
+      turnCostUsd: num(attrs, 'antiphon.turn.cost_usd'),
+      turnCostSource: str(attrs, 'antiphon.turn.cost_source'),
+      turnPrice: str(attrs, 'antiphon.turn.price'),
+      costRank: null,
+      cacheHit: str(attrs, 'antiphon.cache.status') === 'hit',
+      cacheSavedUsd: num(attrs, 'antiphon.cache.saved_usd'),
+      cacheOriginRunId: str(attrs, 'antiphon.cache.origin.run_id'),
       thinkingText,
       thinkingChars,
       diff: str(attrs, 'antiphon.tool.diff'),
@@ -344,8 +369,27 @@ export function buildTranscriptTrace(document: OpenTelemetryDocument | null | un
     return { errors, toolErrors }
   }
   roots.forEach(rollUp)
+  rankTurnCosts(spans)
 
   return { roots, spans, byId, summary: summarize(roots, spans) }
+}
+
+/** GitHub #166: how many of the costliest turns are marked. */
+export const COSTLIEST_TURNS = 5
+
+/** A turn's cost: its own, else its price-table estimate; null when it has neither. */
+export function turnCost(meta: Pick<TranscriptSpanMeta, 'costUsd' | 'turnCostUsd'>): number | null {
+  return meta.costUsd ?? meta.turnCostUsd
+}
+
+/** GitHub #166: marks the {@link COSTLIEST_TURNS} costliest chat spans (own cost or estimate, above zero) 1, 2, ... */
+function rankTurnCosts(spans: TranscriptSpan[]) {
+  const priced = spans
+    .filter((span) => span.metadata.kind === 'chat' && (turnCost(span.metadata) ?? 0) > 0)
+    .sort((a, b) => (turnCost(b.metadata) ?? 0) - (turnCost(a.metadata) ?? 0))
+  priced.slice(0, COSTLIEST_TURNS).forEach((span, index) => {
+    span.metadata.costRank = index + 1
+  })
 }
 
 function summarize(roots: TranscriptSpan[], spans: TranscriptSpan[]): TraceSummary {
@@ -359,7 +403,10 @@ function summarize(roots: TranscriptSpan[], spans: TranscriptSpan[]): TraceSumma
   const sum = (values: (number | null)[]) => (values.some((value) => value !== null) ? values.reduce<number>((total, value) => total + (value ?? 0), 0) : null)
 
   summary.title = root.metadata.name
-  summary.model = root.metadata.model ?? latest?.metadata.model ?? chats.find((chat) => chat.metadata.model)?.metadata.model ?? null
+  // GitHub #166: a run root lists its models, costliest first, the same with sessions on or off; else the root's own model.
+  const models = root.metadata.attributes['antiphon.models']
+  summary.models = Array.isArray(models) ? models.filter((model) => model !== '') : []
+  summary.model = summary.models[0] ?? root.metadata.model ?? latest?.metadata.model ?? chats.find((chat) => chat.metadata.model)?.metadata.model ?? null
   summary.inputTokens = root.metadata.inputTokens ?? sum(attempts.map((attempt) => attempt.metadata.inputTokens)) ?? sum(chats.map((chat) => chat.metadata.inputTokens))
   summary.outputTokens = root.metadata.outputTokens ?? sum(attempts.map((attempt) => attempt.metadata.outputTokens)) ?? sum(chats.map((chat) => chat.metadata.outputTokens))
   summary.costUsd = root.metadata.costUsd ?? sum(attempts.map((attempt) => attempt.metadata.costUsd)) ?? sum(chats.map((chat) => chat.metadata.costUsd))

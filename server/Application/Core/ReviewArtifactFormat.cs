@@ -34,7 +34,8 @@ public static class ReviewArtifactFormat
 
     public static bool ValidPart(string part) => part is "input" or "output" or ReviewArtifactParts.PromptSpans
         or ReviewArtifactParts.Pack or ReviewArtifactParts.PackSpans or ReviewArtifactParts.OutputMetadata
-        or ReviewArtifactParts.TemplateRender or ReviewArtifactParts.EvalState || ReviewArtifactParts.IsTranscript(part) || ReviewArtifactParts.IsEvalChunk(part);
+        or ReviewArtifactParts.TemplateRender or ReviewArtifactParts.EvalState || ReviewArtifactParts.IsTranscript(part) || ReviewArtifactParts.IsEvalChunk(part)
+        || ReviewArtifactParts.IsCall(part);
 
     public static string FileName(int attempt, string part) =>
         $"{attempt.ToString(CultureInfo.InvariantCulture)}-{part}.txt.gz";

@@ -1,12 +1,12 @@
+using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 
 namespace Antiphon.Server.Api.Endpoints;
 
 /// <summary>
-/// Operator issue / rotate / revoke / list for Delegation Capability principals (CARD-0398).
-/// Issue and rotate return the raw token once; GET never includes it. Localhost trust is the
-/// existing API model — this scopes the agent, it does not replace loopback trust.
+/// Delegation Capability administration and metadata (CARD-0398, CARD-2125).
+/// Issue, rotate and revoke require the operator credential. Issue and rotate return the raw token once.
 /// </summary>
 public static class DelegationCapabilityEndpoints
 {
@@ -21,7 +21,7 @@ public static class DelegationCapabilityEndpoints
         {
             var created = await service.IssueAsync(request, cancellationToken);
             return Results.Created($"/api/delegation-capabilities/{created.Id}", created);
-        });
+        }).WithMetadata(new DelegationCapabilityWriteEndpoint());
 
         group.MapGet("/", async (
             DelegationCapabilityService service,
@@ -38,12 +38,14 @@ public static class DelegationCapabilityEndpoints
             Guid id,
             DelegationCapabilityService service,
             CancellationToken cancellationToken) =>
-            Results.Ok(await service.RotateAsync(id, cancellationToken)));
+            Results.Ok(await service.RotateAsync(id, cancellationToken)))
+            .WithMetadata(new DelegationCapabilityWriteEndpoint());
 
         group.MapPost("/{id:guid}/revoke", async (
             Guid id,
             DelegationCapabilityService service,
             CancellationToken cancellationToken) =>
-            Results.Ok(await service.RevokeAsync(id, cancellationToken)));
+            Results.Ok(await service.RevokeAsync(id, cancellationToken)))
+            .WithMetadata(new DelegationCapabilityWriteEndpoint());
     }
 }

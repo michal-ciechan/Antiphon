@@ -26,6 +26,12 @@ namespace Antiphon.Server.Application.Review;
 /// GitHub #120: the CLI is a profile (<see cref="ReviewCliProfiles"/>; <c>claude-code</c> by default), chosen per run,
 /// reviewer group, repo row or instance (<see cref="ReviewAgentSettings.CliProfileFor"/>). A profile that cannot keep
 /// the reviewer read-only is refused at the first call, before a checkout. The usage records the profile and its version.
+/// GitHub #162: the reviewers of one run iteration share one working folder (<c>{root}/{run}-{iteration}</c>, cut once and
+/// removed when the last of them ends), so the CLI's system prompt, which names the working directory, is the same for each of
+/// them and the brief plus the pack's shared prefix stay one byte-identical, cacheable prompt prefix. With
+/// <c>Review:Reviewers:PrefixWarmup</c> = <c>auto</c> the first reviewer per CLI profile and model starts alone and the others
+/// follow its first output event (<see cref="ReviewReviewerSettings.PrefixWarmup"/>). The usage records the call's prompt-cache
+/// read, write and uncached input tokens.
 /// </summary>
 public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsyncDisposable
 {
@@ -53,16 +59,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     private readonly IOptions<ReviewTracePropagationSettings>? _propagation;
     private readonly bool _excludePullRequestText;
     private readonly IOptions<ReviewSettings>? _review;
+    private readonly IOptions<ReviewReviewerSettings>? _reviewers;
+    private readonly Dictionary<string, SharedFolder> _folders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ReviewPrefixWarmups _warmups;
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="propagation">GitHub #129: <c>Review:Trace:Propagation</c>; null (or off) launches without trace variables.</param>
     /// <param name="review">GitHub #152: the <c>Review:Providers</c> price tables; null (or no row) keeps the CLI's own cost figure.</param>
+    /// <param name="reviewers">GitHub #162: <c>Review:Reviewers</c> for the prefix warm-up; null is its default (<c>auto</c>).</param>
     public CliReviewAgentRunner(IClaudeCli cli, IReviewCheckout checkout, IOptions<ReviewAgentSettings> settings, TimeProvider time,
         ILogger<CliReviewAgentRunner> logger, string? workRoot = null, IReviewArtifactStore? artifacts = null,
         IOptions<ReviewTracePropagationSettings>? propagation = null, IOptions<ReviewArtifactSettings>? artifactSettings = null,
-        IOptions<ReviewSettings>? review = null)
+        IOptions<ReviewSettings>? review = null, IOptions<ReviewReviewerSettings>? reviewers = null)
     {
         _review = review;
+        _reviewers = reviewers;
         _cli = cli;
         _checkout = checkout;
         _settings = settings;
@@ -73,6 +84,7 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         _excludePullRequestText = artifactSettings?.Value.ExcludePullRequestText == true;
         _slots = new SemaphoreSlim(Math.Max(1, settings.Value.Cli.MaxParallel));
         _root = string.IsNullOrWhiteSpace(workRoot) ? Path.Combine(Path.GetTempPath(), "antiphon-review-cli") : workRoot;
+        _warmups = new ReviewPrefixWarmups(reviewers, time, logger);
     }
 
     public Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
@@ -100,7 +112,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var run = new Run(model.Value);
         var key = HandlePrefix + id;
         _runs[key] = run;
-        run.Work = Task.Run(() => ExecuteAsync(request, profile, id, run, _stopping.Token), CancellationToken.None);
+        var (lead, follow) = JoinWarmup(request, profile, model.Value);
+        run.Lead = lead;
+        run.Work = Task.Run(() => ExecuteAsync(request, profile, run, follow, _stopping.Token), CancellationToken.None);
         _logger.LogInformation("Review run {RunId} reviewer {Group}: started {Cli} ({Model}, {Source} profile {Profile}, tier {Tier}{Fallback}) as {Handle} at {HeadSha}",
             request.RunId, request.GroupKey, profile.Label, model.Value, source, profile.Name, request.Tier,
             model.FallbackNote is { } note ? $", fell back {note}" : "", key, request.HeadSha);
@@ -155,11 +169,45 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 return ReviewAgentResult.Pending(handle);
             if (run.Error is { } error)
                 throw new ReviewAgentRunnerException(error);
-            return ReviewAgentResult.Completed(run.Text!, run.Usage);
+            // GitHub #164: a capped call completes with its partial text and the cap.
+            return ReviewAgentResult.Completed(run.Text ?? "", run.Usage) with { Cap = run.Cap };
         }
     }
 
-    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, string id, Run run, CancellationToken stopping)
+    /// <summary>
+    /// GitHub #164: <c>Review:Reviewers:Limits</c> for one reviewer call, by its tier, model, chain and group (the defaults when the
+    /// section is not registered).
+    /// </summary>
+    internal ReviewCallLimits LimitsFor(ReviewAgentRequest request, string model) =>
+        (_reviewers?.Value.Limits ?? new ReviewReviewerLimitSettings()).For(request.Tier, model, request.Chain, request.GroupKey);
+
+    /// <summary>
+    /// GitHub #164: stops the call at the first cap its running totals reach: input tokens, cost priced from the price table, and
+    /// (for a profile whose CLI has no turn flag) turns. Claude Code enforces its own <c>--max-turns</c> and <c>--max-budget-usd</c>.
+    /// Called under the run's lock after each stream event.
+    /// </summary>
+    private void CheckCaps(Run run, ReviewCliProfile profile)
+    {
+        if (run.Caps is not { } caps || run.CapStop is not { } stop || run.CapLimit is not null)
+            return;
+        string? limit = null;
+        if (caps.MaxTurns is { } turns && profile.Name != ReviewCliProfiles.ClaudeCodeName && run.LiveUsage.Turns > turns)
+            limit = ReviewCallLimits.Turns;
+        else if (caps.MaxInputTokens is { } input && run.LiveUsage.InputTokens > input)
+            limit = ReviewCallLimits.InputTokens;
+        else if (caps.MaxCostUsd is { } budget && _review?.Value.Providers is { Count: > 0 } providers
+                 && ReviewModelPricing.Price(providers, profile, run.Model, run.LiveUsage.Snapshot(run.Model), _settings.Value.Cli.PriceMultiplier)
+                     is { Source: ReviewModelPricing.PriceTable or ReviewModelPricing.Mixed, CostUsd: var cost } && cost > budget)
+            limit = ReviewCallLimits.CostUsd;
+        if (limit is null)
+            return;
+        run.CapLimit = limit;
+        // Not inline: the kill must not run on the thread that is reading the stream.
+        _ = stop.CancelAsync();
+    }
+
+    private async Task ExecuteAsync(ReviewAgentRequest request, ReviewCliProfile profile, Run run, ReviewPrefixWarmups.Gate? follow,
+        CancellationToken stopping)
     {
         var options = _settings.Value;
         var model = run.Model;
@@ -170,19 +218,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         var acquired = false;
         try
         {
+            if (follow is not null)
+                await _warmups.FollowAsync(request, follow, stopping);
             await _slots.WaitAsync(stopping);
             acquired = true;
             lock (run)
                 run.StartedAt = _time.GetUtcNow().UtcDateTime;
-            var directory = Path.Combine(_root, id);
+            // GitHub #162: one folder per run iteration, shared by its reviewers, so the working directory in the CLI's system
+            // prompt is the same for each of them.
+            var directory = FolderFor(request);
             var repoPath = RepoPath(request, options);
             var remote = request.Host == ReviewHost.GitHub
                 ? new ReviewCheckoutRemote(request.Repo, CreateMirror: repoPath is not null && repoPath == MirrorPath(options.MirrorRoot, request.Repo))
                 : null;
-            if (repoPath is not null)
-                await _checkout.AddAsync(repoPath, remote, request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, stopping);
-            else
-                Directory.CreateDirectory(directory);
+            await AcquireFolderAsync(directory, repoPath, ct => _checkout.AddAsync(repoPath!, remote,
+                request.Host == ReviewHost.GitHub ? request.PrNumber : null, request.HeadSha, directory, ct), stopping);
 
             try
             {
@@ -191,8 +241,39 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 // GitHub #129: TRACEPARENT (and Claude Code's own trace export) only with Review:Trace:Propagation on.
                 var environment = ReviewTracePropagation.ForReviewer(_propagation?.Value, request.RunId, request.NodeExecutionId,
                     claudeCode: profile.Name == ReviewCliProfiles.ClaudeCodeName);
-                var answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested) { LaunchEnvironment = environment },
-                    packStart!.Value, profile, run, stopping);
+                // GitHub #164: the per-call caps. The CLI's own flags where it has them, else the running totals of the stream
+                // (CheckCaps) and a wall-clock timer stop the call through ClaudeCliRequest.Stop, as cleanly as the timeout does.
+                var caps = LimitsFor(request, model);
+                using var capStop = new CancellationTokenSource();
+                lock (run)
+                {
+                    run.Caps = caps;
+                    run.CapStop = capStop;
+                }
+
+                if (caps.MaxMinutes is { } maxMinutes && TimeSpan.FromMinutes(maxMinutes) < timeout)
+                    capStop.CancelAfter(TimeSpan.FromMinutes(maxMinutes));
+                var callStarted = Stopwatch.GetTimestamp();
+                ClaudeCliResult answer;
+                string? capLimit = null;
+                try
+                {
+                    answer = await CallAsync(request, new(prompt, model, ReviewerTools, directory, timeout, requested)
+                    {
+                        LaunchEnvironment = environment, MaxTurns = caps.MaxTurns, MaxBudgetUsd = caps.MaxCostUsd, Stop = capStop.Token,
+                    }, packStart!.Value, profile, run, stopping);
+                    capLimit = answer.CapReason;
+                }
+                catch (ClaudeCliException ex) when (ex.Kind == ClaudeCliFailureKind.Capped)
+                {
+                    // Stopped on the stream's totals or the timer: what the stream reported is the call's usage.
+                    lock (run)
+                    {
+                        capLimit = run.CapLimit ?? ReviewCallLimits.Minutes;
+                        answer = run.LiveUsage.Snapshot(model) with { CliName = profile.Name };
+                    }
+                }
+
                 // GitHub #152: a Review:Providers price row overrides the CLI's own figure (wrong for a gateway model the CLI does
                 // not know, absent for Codex); the usage records which one it is.
                 var cost = ReviewModelPricing.Price(_review?.Value.Providers, profile, model, answer, options.Cli.PriceMultiplier);
@@ -200,19 +281,39 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 var credentialEnvironment = ReviewCredentialEnvironment.ForCurrent(profile);
                 var basis = ClaudeCliCostBasis.Resolve(options.Cli.CostBasis,
                     name => credentialEnvironment.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name));
+                var promptCache = PromptCache(answer);
+                if (capLimit is not null)
+                {
+                    int turns;
+                    lock (run)
+                        turns = run.LiveUsage.Turns;
+                    var cap = new ReviewCallCap(capLimit, caps.Reached(capLimit))
+                    {
+                        Turns = answer.Turns ?? (turns > 0 ? (int?)turns : null),
+                        InputTokens = answer.InputTokens,
+                        CostUsd = cost.CostUsd,
+                        Minutes = Math.Round(Stopwatch.GetElapsedTime(callStarted).TotalMinutes, 2),
+                    };
+                    lock (run)
+                        run.Cap = cap;
+                    _logger.LogWarning("Review run {RunId} reviewer {Group}: {Cli} {Model} was capped: {Cap}; its partial output is kept",
+                        request.RunId, request.GroupKey, profile.Label, answer.Model, cap.Describe());
+                }
+
                 Finish(run, answer.Text, new ReviewAgentUsage(profile.Provider, answer.Model, ReviewTransport.OneShot, answer.InputTokens,
                     answer.OutputTokens, cost.CostUsd, basis, answer.CliName, answer.CliVersion,
-                    cost.Source) { CredentialFingerprint = answer.CredentialFingerprint }, null);
-                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
-                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, cost.CostUsd, cost.Source,
-                    answer.CostUsd, answer.CliName, answer.CliVersion);
+                    cost.Source)
+                {
+                    CredentialFingerprint = answer.CredentialFingerprint,
+                    CacheReadTokens = promptCache?.Read, CacheWriteTokens = promptCache?.Write, UncachedInputTokens = promptCache?.Uncached,
+                }, null);
+                _logger.LogInformation("Review run {RunId} reviewer {Group}: {Cli} {Model} answered ({InputTokens} in, {OutputTokens} out, prompt cache {CacheRead} read, {CacheWrite} written, {Uncached} uncached; ${Cost} from {CostSource}, CLI reported ${CliCost}; {CliName} {CliVersion})",
+                    request.RunId, request.GroupKey, profile.Label, answer.Model, answer.InputTokens, answer.OutputTokens, promptCache?.Read,
+                    promptCache?.Write, promptCache?.Uncached, cost.CostUsd, cost.Source, answer.CostUsd, answer.CliName, answer.CliVersion);
             }
             finally
             {
-                using var cleanup = new CancellationTokenSource(CleanupBudget);
-                if (repoPath is not null)
-                    await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
-                TryDelete(directory);
+                await ReleaseFolderAsync(directory, repoPath);
             }
         }
         catch (ClaudeCliException ex) when (ex.TimedOut)
@@ -239,9 +340,119 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
         finally
         {
+            // GitHub #162: a first reviewer that ends (or fails) before any output lets the others start.
+            run.Lead?.Open();
             if (acquired)
                 _slots.Release();
         }
+    }
+
+    /// <summary>GitHub #162: the prompt cache's part in a call, summed over its models; null when the CLI reported no token split.</summary>
+    internal static (long Read, long Write, long Uncached)? PromptCache(ClaudeCliResult answer) =>
+        answer.Models is { Count: > 0 } models
+            ? (models.Sum(m => m.CacheReadTokens), models.Sum(m => m.CacheWriteTokens), models.Sum(m => m.InputTokens))
+            : null;
+
+    /// <summary>GitHub #162: the working folder every reviewer of the request's run iteration shares.</summary>
+    internal string FolderFor(ReviewAgentRequest request) => Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}");
+
+    /// <summary>
+    /// GitHub #162: the first prefix warm-up per run iteration, CLI profile and model leads; a later reviewer of the same key follows
+    /// it. Both are null with <c>Review:Reviewers:PrefixWarmup</c> = <c>off</c>.
+    /// </summary>
+    private (ReviewPrefixWarmups.Gate? Lead, ReviewPrefixWarmups.Gate? Follow) JoinWarmup(ReviewAgentRequest request, ReviewCliProfile profile,
+        string model) =>
+        _warmups.Join($"{request.RunId:N}/{request.Iteration}/{profile.Name}/{model}");
+
+    /// <summary>
+    /// GitHub #162: joins the shared folder <paramref name="directory"/>, cutting it first when no reviewer holds it (the checkout, or
+    /// an empty folder without a repo; a folder left behind by a lost run is removed first). Reviewers only read, so they share it.
+    /// </summary>
+    private async Task AcquireFolderAsync(string directory, string? repoPath, Func<CancellationToken, Task> add, CancellationToken ct)
+    {
+        SharedFolder folder;
+        lock (_folders)
+        {
+            if (!_folders.TryGetValue(directory, out folder!))
+                _folders[directory] = folder = new SharedFolder();
+            folder.References++;
+        }
+
+        var joined = false;
+        try
+        {
+            await folder.Gate.WaitAsync(ct);
+            try
+            {
+                if (folder.Users == 0)
+                {
+                    if (Directory.Exists(directory))
+                        await RemoveFolderAsync(directory, repoPath);
+                    try
+                    {
+                        if (repoPath is not null)
+                            await add(ct);
+                        else
+                            Directory.CreateDirectory(directory);
+                    }
+                    catch
+                    {
+                        TryDelete(directory);
+                        throw;
+                    }
+                }
+
+                folder.Users++;
+                joined = true;
+            }
+            finally
+            {
+                folder.Gate.Release();
+            }
+        }
+        finally
+        {
+            if (!joined)
+                Unreference(directory, folder);
+        }
+    }
+
+    /// <summary>GitHub #162: leaves the shared folder; the last reviewer to leave removes it.</summary>
+    private async Task ReleaseFolderAsync(string directory, string? repoPath)
+    {
+        SharedFolder? folder;
+        lock (_folders)
+            _folders.TryGetValue(directory, out folder);
+        if (folder is null)
+            return;
+        await folder.Gate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (--folder.Users == 0)
+                await RemoveFolderAsync(directory, repoPath);
+        }
+        finally
+        {
+            folder.Gate.Release();
+            Unreference(directory, folder);
+        }
+    }
+
+    private void Unreference(string directory, SharedFolder folder)
+    {
+        lock (_folders)
+        {
+            if (--folder.References == 0)
+                _folders.Remove(directory);
+        }
+    }
+
+    private async Task RemoveFolderAsync(string directory, string? repoPath)
+    {
+        using var cleanup = new CancellationTokenSource(CleanupBudget);
+        if (repoPath is not null)
+            await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
+        TryDelete(directory);
     }
 
     private async Task<ClaudeCliResult> CallAsync(ReviewAgentRequest request, ClaudeCliRequest call, int packStart, ReviewCliProfile profile, Run run,
@@ -251,8 +462,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             CaptureEventLineAsync = line =>
             {
+                bool output;
                 lock (run)
+                {
                     run.LiveUsage.Capture(line);
+                    output = run.LiveUsage.HasOutput;
+                    // GitHub #164: a running total past its cap stops the call.
+                    CheckCaps(run, profile);
+                }
+
+                // GitHub #162: the provider has the prompt, so its prefix is cached: the other reviewers may start.
+                if (output)
+                    run.Lead?.Open();
                 return Task.CompletedTask;
             },
         };
@@ -284,7 +505,10 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         ClaudeCliRawOutput? raw = null;
         ClaudeCliResult? answer = null;
         string? error = null;
+        string? init = null;
+        var startedAt = _time.GetUtcNow().UtcDateTime;
         var timedOut = false;
+        var capped = false;
         try
         {
             answer = await _cli.RunAsync(call with
@@ -298,6 +522,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 },
                 CaptureEventLineAsync = async line =>
                 {
+                    // GitHub #171: the CLI's system/init event is part of the request its call record keeps.
+                    if (init is null && Decisions.ReviewModelCallRecords.IsCliInit(line))
+                        init = line;
                     await call.CaptureEventLineAsync!(line);
                     if (transcript is not null) await transcript.CaptureAsync(line);
                 },
@@ -308,24 +535,46 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         {
             error = ex.Message;
             timedOut = ex.TimedOut;
+            capped = ex.Kind == ClaudeCliFailureKind.Capped;
             throw;
         }
         finally
         {
             await snapshotStop.CancelAsync();
             await snapshots;
-            var status = answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
+            // GitHub #164: a call stopped at a per-call cap (by the CLI or by us) is "capped".
+            var status = answer?.CapReason is not null || capped ? "capped"
+                : answer is not null ? "completed" : timedOut ? "timed_out" : ct.IsCancellationRequested ? "cancelled" : "failed";
             if (transcript is not null) await transcript.FinishAsync(status, CancellationToken.None);
             if (native is not null)
                 await native.FinishAsync(status, CancellationToken.None);
             var metadata = $"Provider: {profile.Provider}\nTransport: OneShot\nModel: {answer?.Model ?? call.Model}\n" +
                 $"CLI: {profile.Name} {answer?.CliVersion}\nDuration: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms\n" +
                 $"Exit code: {raw?.ExitCode}\nTokens: {answer?.InputTokens} in, {answer?.OutputTokens} out\n" +
+                (answer is not null && PromptCache(answer) is { } promptCache
+                    ? $"Prompt cache: {promptCache.Read} read, {promptCache.Write} written, {promptCache.Uncached} uncached\n"
+                    : "") +
                 $"Reported cost USD: {answer?.CostUsd}\nStatus: {status}";
             var text = _excludePullRequestText ? metadata : $"{metadata}\nError: {error}\n\nStderr:\n{raw?.Stderr}\n\nParsed answer:\n{answer?.Text}";
             await _artifacts.WriteAsync(location, attempt, _excludePullRequestText ? ReviewArtifactParts.OutputMetadata : "output", Redactor.Redact(text), CancellationToken.None);
             await ReviewModelCallArtifacts.RecordRetainedAsync(_artifacts, location, attempt, _excludePullRequestText,
                 "reviewer", profile.Provider, "OneShot", answer?.Model ?? call.Model, status);
+            // GitHub #171: the one-shot reviewer call's own record: the prompt with the CLI's init event, its result event, usage split.
+            var record = new ReviewModelCallCapture
+            {
+                CallId = Guid.NewGuid(), Input = call.Prompt, CliOutput = raw, CliInitEvent = init, CliVersion = answer?.CliVersion,
+            };
+            var usage = answer is null ? null : new DecisionUsage(answer.InputTokens, answer.OutputTokens)
+            {
+                CacheReadTokens = answer.Models?.Sum(m => m.CacheReadTokens) ?? 0,
+                CacheWriteTokens = answer.Models?.Sum(m => m.CacheWriteTokens) ?? 0,
+            };
+            await Decisions.ReviewModelCallRecords.WriteAsync(_artifacts, location, attempt, _excludePullRequestText, record,
+                new Decisions.ReviewModelCallRecordInput(record.CallId, attempt - 1, "reviewer", profile.Provider, "OneShot", call.Model,
+                    null, null, startedAt, Stopwatch.GetElapsedTime(start), status,
+                    answer is null || usage is null ? null : new CompletionResult(answer.Text, usage, answer.CostUsd, "cli-reported",
+                        new DecisionServedBy(profile.Provider, "OneShot", answer.Model)),
+                    error, null, null));
         }
     }
 
@@ -386,7 +635,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         lock (run)
         {
-            if (error is null && string.IsNullOrWhiteSpace(text))
+            // GitHub #164: a capped call may have written nothing; it still completes (with no findings).
+            if (error is null && string.IsNullOrWhiteSpace(text) && run.Cap is null)
                 error = "The reviewer answered nothing.";
             run.Text = text;
             run.Usage = usage;
@@ -410,6 +660,8 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             if (run.FinishedAt is { } finished && finished < cutoff)
                 _runs.TryRemove(key, out _);
         }
+
+        _warmups.Forget(cutoff);
     }
 
     private static void TryDelete(string directory)
@@ -424,9 +676,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
+    /// <summary>GitHub #162: one shared working folder: its holders, and everyone holding or waiting for it.</summary>
+    private sealed class SharedFolder
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public int Users { get; set; }
+        public int References { get; set; }
+    }
+
     private sealed class Run(string model)
     {
         public string Model { get; } = model;
+        public ReviewPrefixWarmups.Gate? Lead { get; set; }
         public DateTime? StartedAt { get; set; }
         public ReviewCliLiveUsage LiveUsage { get; } = new();
         public Task? Work { get; set; }
@@ -434,5 +695,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         public ReviewAgentUsage? Usage { get; set; }
         public string? Error { get; set; }
         public DateTimeOffset? FinishedAt { get; set; }
+
+        /// <summary>GitHub #164: the call's caps, the stop they trip, the cap that tripped it, and the cap record of a capped call.</summary>
+        public ReviewCallLimits? Caps { get; set; }
+        public CancellationTokenSource? CapStop { get; set; }
+        public string? CapLimit { get; set; }
+        public ReviewCallCap? Cap { get; set; }
     }
 }

@@ -132,6 +132,10 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
     /// <see cref="ReadyResult"/> immediately. Used to pin launch ownership across the in-flight window.
     /// </summary>
     public TaskCompletionSource<bool>? ReadyHold { get; set; }
+    /// <summary>GitHub #187: what <see cref="WaitForResumedReadyAsync"/> reports (a resumed conversation on screen).</summary>
+    public bool ResumedReadyResult { get; set; } = true;
+    public int ReadyWaits { get; private set; }
+    public int ResumedReadyWaits { get; private set; }
     public bool Attached { get; private set; }
     public bool AttachResult { get; set; } = true;
     public AgentLaunchBlock? LaunchBlock { get; set; }
@@ -587,8 +591,17 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
         return Task.CompletedTask;
     }
 
-    public Task<bool> WaitForReadyAsync(CancellationToken ct) =>
-        ReadyHold is not null ? ReadyHold.Task.WaitAsync(ct) : Task.FromResult(ReadyResult);
+    public Task<bool> WaitForReadyAsync(CancellationToken ct)
+    {
+        ReadyWaits++;
+        return ReadyHold is not null ? ReadyHold.Task.WaitAsync(ct) : Task.FromResult(ReadyResult);
+    }
+
+    public Task<bool> WaitForResumedReadyAsync(CancellationToken ct)
+    {
+        ResumedReadyWaits++;
+        return Task.FromResult(ResumedReadyResult);
+    }
 
     /// <summary>
     /// Runs at the start of <see cref="WaitForTurnCompleteAsync"/>, before the turn result is

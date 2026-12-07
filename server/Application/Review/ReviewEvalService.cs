@@ -1,8 +1,11 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -13,12 +16,17 @@ namespace Antiphon.Server.Application.Review;
 /// <summary><see cref="ModelCache"/> (GitHub #118): every case run's cache directive, <c>use</c> (default), <c>refresh</c> or <c>bypass</c>.</summary>
 /// <param name="CredentialProfile">GitHub #157: the credential profile every case's run uses (<c>Review:Credentials:Profiles</c>);
 /// null leaves each case to its repo or instance policy.</param>
+/// <param name="PolicyOverrides">GitHub #160: a policy layer every case's run gets as its run overrides (an A/B policy profile);
+/// checked against every case's repo before any run is created.</param>
+/// <param name="Variant">GitHub #165: a stored variant (name or id) applied to every case run alone; its fields give way to this
+/// request's explicit <paramref name="ModelCache"/>, <paramref name="CredentialProfile"/> and <paramref name="PolicyOverrides"/>.</param>
+/// <param name="Repeats">GitHub #165: how many times each case runs (1 to <see cref="ReviewEvalService.MaxRepeats"/>, default 1).</param>
 public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null,
-    string? CredentialProfile = null);
+    string? CredentialProfile = null, System.Text.Json.Nodes.JsonObject? PolicyOverrides = null, string? Variant = null, int? Repeats = null);
 
-public sealed record ReviewEvalStartedCase(string Case, Guid RunId);
+public sealed record ReviewEvalStartedCase(string Case, Guid RunId, int Repeat = 1);
 
-public sealed record ReviewEvalStarted(string EvalId, string Suite, IReadOnlyList<ReviewEvalStartedCase> Cases);
+public sealed record ReviewEvalStarted(string EvalId, string Suite, IReadOnlyList<ReviewEvalStartedCase> Cases, string? Variant = null);
 
 public sealed record ReviewEvalSuiteDto(string Suite, IReadOnlyList<string> Cases);
 
@@ -31,6 +39,9 @@ public sealed record ReviewEvalImported(string Suite, string Case, int MustFind,
 /// GitHub #94: regression evals. Start replays every case of a suite as a dry run (#88), tagged by its first iteration's
 /// trigger (<c>eval:&lt;id&gt;:&lt;suite&gt;/&lt;case&gt;</c>), so an eval needs no table of its own; scoring reads those runs
 /// back against the suite's expectations, and diffs against a baseline eval. Instance-wide access only.
+/// GitHub #165: each case run also carries its eval labels (eval id, suite, case, variant, repeat) as columns; a start may name
+/// a stored variant applied to each case run alone, and repeat each case; evals are listed, compared N ways (also their traces),
+/// and runs made elsewhere are imported into evals of their own.
 /// </summary>
 public sealed class ReviewEvalService(
     AppDbContext db,
@@ -42,8 +53,25 @@ public sealed class ReviewEvalService(
     IOptions<ReviewSettings> settings,
     IReviewArtifactStore? artifacts = null,
     IOptions<ReviewArtifactSettings>? artifactSettings = null,
-    IOptionsMonitor<ReviewCredentialSettings>? credentials = null)
+    IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
+    IOptions<ReviewPolicySettings>? policy = null,
+    IReviewEvalStore? evalStore = null,
+    IOptions<ReviewDecisionSettings>? decisionSettings = null,
+    IOptions<ReviewCompletionSettings>? completionSettings = null,
+    IOptions<ReviewAgentSettings>? agentSettings = null,
+    TimeProvider? time = null)
 {
+    /// <summary>GitHub #165: the most repeats of each case one eval start makes.</summary>
+    public const int MaxRepeats = 10;
+
+    /// <summary>GitHub #165: the most evals one comparison takes.</summary>
+    public const int MaxCompared = 12;
+
+    private IReviewEvalStore Evals => evalStore
+        ?? throw new NotFoundException("Review eval store", "evals", "Named variants, the eval list and imports need the database.");
+
+    private DateTime Now() => (time ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+
     private string Root
     {
         get
@@ -74,23 +102,54 @@ public sealed class ReviewEvalService(
         var cases = LoadSuite(suite);
         if (cases.Count == 0)
             throw new ValidationException("suite", $"Suite '{suite}' has no cases.");
+        var repeats = request.Repeats ?? 1;
+        if (repeats is < 1 or > MaxRepeats)
+            throw new ValidationException("repeats", $"repeats is 1 to {MaxRepeats}.");
+
+        // GitHub #165: a named variant, applied to each case run alone; the request's explicit fields win over it.
+        var variant = string.IsNullOrWhiteSpace(request.Variant) ? null
+            : await Evals.FindVariantAsync(request.Variant.Trim(), ct) ?? throw new NotFoundException("Review eval variant", request.Variant.Trim());
+        var definition = variant is null ? null : ReviewEvalVariantDefinition.Read(variant.DefinitionJson);
+        var credentialProfile = !string.IsNullOrWhiteSpace(request.CredentialProfile) ? request.CredentialProfile : definition?.CredentialProfile;
+        var policyOverrides = request.PolicyOverrides is { Count: > 0 } ? request.PolicyOverrides : definition?.PolicyOverrides;
+        var runOverrides = definition?.RunOverrides();
+        if (runOverrides is not null)
+            ValidateRunOverrides(runOverrides);
+        string? CliProfileOf(ReviewEvalCase c) => definition?.CliProfile ?? c.CliProfile;
 
         // GitHub #120: refuse a bad CLI profile before any case's run is created.
         foreach (var c in cases)
         {
-            if (ReviewCliProfiles.Problem($"Case '{c.Name}' cliProfile", c.CliProfile) is { } problem)
+            if (ReviewCliProfiles.Problem($"Case '{c.Name}' cliProfile", CliProfileOf(c)) is { } problem)
                 throw new ValidationException("cliProfile", problem);
             // GitHub #157: the suite's credential profile must be allowed for every case's repo before any run is created.
-            if (!string.IsNullOrWhiteSpace(request.CredentialProfile)
-                && (credentials?.CurrentValue ?? new ReviewCredentialSettings()).Problem(request.CredentialProfile, c.Repo) is { } credentialProblem)
+            if (!string.IsNullOrWhiteSpace(credentialProfile)
+                && (credentials?.CurrentValue ?? new ReviewCredentialSettings()).Problem(credentialProfile, c.Repo) is { } credentialProblem)
                 throw new ValidationException("credentialProfile", $"Case '{c.Name}': {credentialProblem}");
+            // GitHub #160: the policy overrides must hold for every case's repo (schema, instance guards, gates) before any run is created.
+            if (policyOverrides is { Count: > 0 } overrides)
+                ReviewPolicyLayering.Resolve(policy?.Value ?? new ReviewPolicySettings(), c.Repo,
+                    [new ReviewPolicyLayerInput(ReviewPolicyLayering.RunLayer, "overrides", overrides, Strict: true,
+                        MayLowerGates: ReviewPolicyService.IsPolicyAdmin(reads, viewer), Detail: $"Case '{c.Name}' run overrides")]);
+            // GitHub #159: a stored credential must be active, allowed for every case's repo and usable by whoever starts the eval.
+            if (ReviewCredentialSettings.IsStored(credentialProfile))
+            {
+                try
+                {
+                    await reviews.CheckStoredCredentialAsync(credentialProfile, c.Repo, viewer.Login, chosenByRun: true, ct);
+                }
+                catch (ValidationException ex) when (ex.Errors.TryGetValue("credentialProfile", out var errors))
+                {
+                    throw new ValidationException("credentialProfile", $"Case '{c.Name}': {string.Join(" ", errors)}");
+                }
+            }
         }
 
         // GitHub #118: refuse an unknown cache directive before any case's run is created.
         string? modelCache;
         try
         {
-            modelCache = ReviewModelCacheDirectives.Normalize(request.ModelCache);
+            modelCache = ReviewModelCacheDirectives.Normalize(request.ModelCache ?? definition?.ModelCache);
         }
         catch (ArgumentException ex)
         {
@@ -106,19 +165,352 @@ public sealed class ReviewEvalService(
             candidate = new(new() { [request.Template] = new(request.TemplateText, "eval") }, new(), []);
         }
 
-        var evalId = Guid.NewGuid().ToString("N")[..12];
+        var evalId = NewEvalId();
         var started = new List<ReviewEvalStartedCase>();
         foreach (var c in cases)
         {
-            var run = await reviews.CreateRunAsync(
-                new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true, WorkflowRevisionId: c.WorkflowRevisionId,
-                    CliProfile: c.CliProfile, ModelCache: modelCache, CredentialProfile: request.CredentialProfile),
-                ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate);
-            started.Add(new(c.Name, run.Id));
+            for (var repeat = 1; repeat <= repeats; repeat++)
+            {
+                // GitHub #165: each case run carries its eval labels, and the variant's check set, chains and reviewer routing.
+                var run = await reviews.CreateRunAsync(
+                    new CreateReviewRunRequest(c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, DryRun: true,
+                        WorkflowRevisionId: definition?.WorkflowRevisionId ?? c.WorkflowRevisionId,
+                        CliProfile: CliProfileOf(c), ModelCache: modelCache, CredentialProfile: credentialProfile,
+                        PolicyOverrides: policyOverrides?.DeepClone().AsObject()),
+                    ReviewEvals.Trigger(evalId, suite, c.Name), null, repositoryKey: null, ct, candidate,
+                    evalLabel: new ReviewRunEvalLabel(evalId, suite, c.Name, variant?.Name, repeat, runOverrides));
+                started.Add(new(c.Name, run.Id, repeat));
+            }
         }
 
-        return new(evalId, suite, started);
+        return new(evalId, suite, started, variant?.Name);
     }
+
+    private static string NewEvalId() => Guid.NewGuid().ToString("N")[..12];
+
+    /// <summary>
+    /// GitHub #165: a variant's run overrides must name things that exist: an instance checks folder on this server, configured
+    /// decision and completion chains, and reviewer routes that pass the <c>Review:Reviewers</c> checks (one model each, a known
+    /// tier, a safe CLI profile, a configured chain).
+    /// </summary>
+    private void ValidateRunOverrides(ReviewRunOverrides overrides)
+    {
+        if (overrides.ChecksFolder is { } folder && (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder)))
+            throw new ValidationException("checksFolder", $"Checks folder '{folder}' is not an existing absolute folder on this server.");
+        if (overrides.CheckIds is { } ids && (ids.Count > 500 || ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 200)))
+            throw new ValidationException("checkIds", "checkIds lists at most 500 non-blank check ids.");
+        // GitHub #174: candidate layer bundles name a known layer and something to read differently, one candidate per layer
+        // (per facet for facets).
+        if (overrides.Bundles is { Count: > 0 } bundles)
+        {
+            if (bundles.Count > 20)
+                throw new ValidationException("bundles", "bundles lists at most 20 layer candidates.");
+            if (bundles.Select(b => b.Problem()).OfType<string>().FirstOrDefault() is { } bundleProblem)
+                throw new ValidationException("bundles", bundleProblem);
+            if (bundles.GroupBy(b => (b.Kind, b.Kind == Layers.ReviewLayerKinds.Facet ? b.Name?.Trim() : null)).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                throw new ValidationException("bundles", $"bundles names the {twice.Key.Kind} layer{(twice.Key.Item2 is { } facet ? $" {facet}" : "")} more than once.");
+        }
+
+        // GitHub #175: the variant's team is org/team, its facets are facet names, and none is both forced and excluded.
+        if (overrides.LayerSelection?.Problem() is { } selectionProblem)
+            throw new ValidationException("layerSelection", selectionProblem);
+
+        // GitHub #172: the context plan's mode for the case runs.
+        if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
+            throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
+        // GitHub #173: the A/B reviewer transport is a known one, and an api arm has an endpoint it can call.
+        if (overrides.ReviewerTransport is { } transport)
+        {
+            if (ReviewAgentTransports.Normalize(transport) is not { } known)
+                throw new ValidationException("reviewerTransport", $"Reviewer transport '{transport}' is not cli, api or delegation.");
+            var agents = agentSettings?.Value ?? new ReviewAgentSettings();
+            if (known == ReviewAgentTransports.Api && agents.Api.Problems($"{ReviewAgentSettings.SectionName}:Api") is { Count: > 0 } apiProblems)
+                throw new ValidationException("reviewerTransport", $"The api reviewer transport cannot call: {string.Join(" ", apiProblems)}");
+        }
+        if (overrides.DecisionChain is { } decision && decisionSettings?.Value.Chains is { } decisions
+            && !(decisions.TryGetValue(decision, out var entries) && entries.Count > 0))
+            throw new ValidationException("decisionChain", $"Decision chain '{decision}' is not configured (Review:Decisions:Chains).");
+        bool CompletionConfigured(string chain) => completionSettings?.Value.Chains is not { } chains
+            || (chains.TryGetValue(chain, out var entries) && entries.Count > 0);
+        if (overrides.CompletionChain is { } completion && !CompletionConfigured(completion))
+            throw new ValidationException("completionChain", $"Completion chain '{completion}' is not configured (Review:Completions:Chains).");
+        if (overrides.Reviewers is { IsEmpty: false } routes)
+        {
+            var problems = ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings
+            {
+                Categories = new(routes.Categories, StringComparer.OrdinalIgnoreCase), Paths = new(routes.Paths, StringComparer.Ordinal),
+                ChainFallback = routes.ChainFallback,
+            }, agentSettings?.Value ?? new ReviewAgentSettings()).ToList();
+            problems.AddRange(routes.Categories.Concat(routes.Paths)
+                .Where(r => r.Value.Chain is { Length: > 0 } chain && !CompletionConfigured(chain))
+                .Select(r => $"reviewers '{r.Key}': completion chain '{r.Value.Chain}' is not configured (Review:Completions:Chains)."));
+            if (problems.Count > 0)
+                throw new ValidationException("reviewers", string.Join(" ", problems));
+            // GitHub #179: a variant's category route may not go below the instance's minimum tier for that category (the runs would
+            // raise it anyway; a write that tries is refused with the guard and the layer that set it).
+            var tiers = (agentSettings?.Value ?? new ReviewAgentSettings()).EffectiveTiers;
+            var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, []);
+            var below = guards.Rules.Where(r => r.Rule == Layers.ReviewGuardRules.MinModelTier && r.Scope == "categories")
+                .SelectMany(r => routes.Categories.Where(c => string.Equals(c.Key, r.Target, StringComparison.OrdinalIgnoreCase))
+                    .Select(c => (Rule: r, Route: c.Value)))
+                .Where(x => Layers.ReviewModelTiers.Rank(x.Route.Tier is { Length: > 0 } ? Checks.ReviewModelChoice.TierKind
+                        : x.Route.Chain is { Length: > 0 } ? Checks.ReviewModelChoice.ChainKind : Checks.ReviewModelChoice.ProfileKind,
+                    x.Route.Tier ?? x.Route.Chain ?? x.Route.Profile, tiers) < Layers.ReviewModelTiers.Rank(x.Rule.Tier, tiers))
+                .Select(x => $"reviewers '{x.Rule.Target}' routes below the minimum tier {x.Rule.Tier} set by {x.Rule.Layer} ({x.Rule.Describe()}).")
+                .ToList();
+            if (below.Count > 0)
+                throw new ValidationException("reviewers", string.Join(" ", below));
+        }
+    }
+
+    // ---- GitHub #165: named variants ----
+
+    public async Task<IReadOnlyList<ReviewEvalVariantDto>> ListVariantsAsync(CancellationToken ct)
+    {
+        RequireInstanceScope();
+        return (await Evals.ListVariantsAsync(ct)).Select(ReviewEvalVariantDto.From).ToList();
+    }
+
+    public async Task<ReviewEvalVariantDto> GetVariantAsync(string name, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        return ReviewEvalVariantDto.From(await Evals.FindVariantAsync((name ?? "").Trim(), ct)
+            ?? throw new NotFoundException("Review eval variant", name ?? ""));
+    }
+
+    /// <summary>
+    /// Creates a variant or writes its next revision (<paramref name="routeName"/> from <c>PUT .../variants/{name}</c>, else the
+    /// body's name). Every field is checked now: the cache directive, the CLI profile, the checks folder, the chains, the reviewer
+    /// routes and the policy overrides' schema; repo-bound checks (credential profile, policy guards per repo, the workflow revision)
+    /// run again for each case when an eval starts.
+    /// </summary>
+    public async Task<ReviewEvalVariantDto> SaveVariantAsync(string? routeName, ReviewEvalVariantRequest request, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        var name = (routeName ?? request.Name ?? "").Trim();
+        if (routeName is not null && !string.IsNullOrWhiteSpace(request.Name) && request.Name.Trim() != name)
+            throw new ValidationException("name", "The body's name differs from the route's.");
+        if (!ReviewEvals.IsSlug(name) || name.Length > 64)
+            throw new ValidationException("name", "A variant needs a short slug name (letters, digits, '.', '_' or '-'; at most 64 characters).");
+        if (request.Description is { Length: > 1000 })
+            throw new ValidationException("description", "The description is at most 1000 characters.");
+
+        var definition = request.ToDefinition();
+        try
+        {
+            ReviewModelCacheDirectives.Normalize(definition.ModelCache);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException("modelCache", ex.Message);
+        }
+        if (ReviewCliProfiles.Problem($"Variant '{name}' cliProfile", definition.CliProfile) is { } cliProblem)
+            throw new ValidationException("cliProfile", cliProblem);
+        if (definition.RunOverrides() is { } runOverrides)
+            ValidateRunOverrides(runOverrides);
+        if (definition.PolicyOverrides is { Count: > 0 } overrides)
+            ReviewPolicyLayering.Resolve(policy?.Value ?? new ReviewPolicySettings(), null,
+                [new ReviewPolicyLayerInput(ReviewPolicyLayering.RunLayer, "overrides", overrides, Strict: true,
+                    MayLowerGates: ReviewPolicyService.IsPolicyAdmin(reads, viewer), Detail: $"Variant '{name}' policy overrides")]);
+
+        try
+        {
+            return ReviewEvalVariantDto.From(await Evals.SaveVariantAsync(name, string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+                definition.ToJson(), viewer.Login, Now(), request.ExpectedRevision, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new ConflictException(ex.Message, "review_eval_variant_changed");
+        }
+    }
+
+    public async Task DeleteVariantAsync(string name, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        if (!await Evals.DeleteVariantAsync((name ?? "").Trim(), ct))
+            throw new NotFoundException("Review eval variant", name ?? "");
+    }
+
+    // ---- GitHub #165: the eval list, N-way comparison and imports ----
+
+    /// <summary>
+    /// The most recently started evals (local and imported), newest first, optionally of one suite or variant: id, suite, variant,
+    /// when it started, its status, how many case runs are done, its cost and its headline score (passed cases and recall).
+    /// </summary>
+    public async Task<IReadOnlyList<ReviewEvalSummaryDto>> ListAsync(string? suite, string? variant, int? limit, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        var take = Math.Clamp(limit ?? 25, 1, 100);
+        suite = string.IsNullOrWhiteSpace(suite) ? null : suite.Trim();
+        variant = string.IsNullOrWhiteSpace(variant) ? null : variant.Trim();
+        var rows = await Evals.RecentEvalRunsAsync(suite, variant, take, ct);
+        var imports = await Evals.RecentImportsAsync(suite, variant, take, ct);
+        var list = new List<ReviewEvalSummaryDto>();
+        foreach (var eval in rows.GroupBy(r => r.EvalId))
+        {
+            var runs = eval.ToList();
+            var score = await TryScoreAsync(() => ScoreRowsAsync(eval.Key, runs[0].Suite, runs, ct));
+            var done = runs.Count(r => r.Status is not (ReviewRunStatus.Queued or ReviewRunStatus.Running));
+            list.Add(new ReviewEvalSummaryDto(eval.Key, runs[0].Suite, runs[0].Variant, false, null, runs.Min(r => r.StartedAt),
+                done == runs.Count ? "done" : "running", runs.Count, done, runs.Max(r => r.Repeat), runs.Sum(r => r.CostUsd),
+                score?.Passed, score?.Failed, score?.Recall, score?.Noise));
+        }
+
+        foreach (var import in imports)
+        {
+            var score = await TryScoreAsync(() => Task.FromResult(GradeImport(import)));
+            list.Add(new ReviewEvalSummaryDto(import.EvalId, import.Suite, import.Variant, true, import.Source, import.ImportedAt, "imported",
+                import.Cases, import.Cases, 1, import.CostUsd, score?.Passed, score?.Failed, score?.Recall, score?.Noise));
+        }
+
+        return list.OrderByDescending(e => e.StartedAt).Take(take).ToList();
+    }
+
+    private static async Task<ReviewEvalScore?> TryScoreAsync(Func<Task<ReviewEvalScore>> score)
+    {
+        try
+        {
+            return await score();
+        }
+        catch (Exception ex) when (ex is NotFoundException or ValidationException)
+        {
+            // The suite folder is gone or no longer reads: the eval is listed without a headline.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// GitHub #165: N evals of one suite (2 to <see cref="MaxCompared"/>, local or imported), variants by case: recall, must-not-post
+    /// failures, noise and cost per cell as mean and range over repeats, and every expectation's outcome in each run with the
+    /// finding it matched, for a drill-down to the finding and its transcript.
+    /// </summary>
+    public async Task<ReviewEvalComparison> CompareAsync(string? evals, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        var ids = ComparedIds(evals);
+        string? suite = null;
+        IReadOnlyList<ReviewEvalCase> cases = [];
+        var inputs = new List<ReviewEvalComparisonInput>();
+        foreach (var id in ids)
+        {
+            if (evalStore is not null && await evalStore.FindImportAsync(id, ct) is { } import)
+            {
+                SameSuite(ref suite, import.Suite, id);
+                cases = LoadSuite(import.Suite);
+                var states = ReadBundle(import).Cases.ToDictionary(c => c.Case, c => c.State, StringComparer.Ordinal);
+                inputs.Add(new ReviewEvalComparisonInput(id, import.Variant, true, import.Source,
+                    cases.Select(c => new ReviewEvalScoredRun(c.Name, 1, ReviewEvals.Score(c, states.GetValueOrDefault(c.Name)))).ToList()));
+                continue;
+            }
+
+            var (evalSuite, tagged) = await EvalRunsAsync(id, ct);
+            SameSuite(ref suite, evalSuite, id);
+            cases = LoadSuite(evalSuite);
+            var byName = cases.ToDictionary(c => c.Name, StringComparer.Ordinal);
+            var pairs = tagged.Where(t => byName.ContainsKey(t.Case)).Select(t => (t.RunId, Case: byName[t.Case])).ToList();
+            var scores = await ScoreRunsAsync(pairs, ct);
+            var runs = tagged.Where(t => byName.ContainsKey(t.Case))
+                .Select(t => new ReviewEvalScoredRun(t.Case, t.Repeat, scores[t.RunId])).ToList();
+            runs.AddRange(cases.Where(c => runs.All(r => r.Case != c.Name)).Select(c => new ReviewEvalScoredRun(c.Name, 1, ReviewEvals.Score(c, null))));
+            inputs.Add(new ReviewEvalComparisonInput(id, tagged.Select(t => t.Variant).FirstOrDefault(v => v is not null), false, null, runs));
+        }
+
+        return ReviewEvalComparisons.Build(suite!, cases.Select(c => c.Name).ToList(), inputs);
+    }
+
+    /// <summary>
+    /// GitHub #165: the trace diff (#130) across N evals of one suite: for each case, each eval's first run of it, aligned by
+    /// (iteration, node id, item key). An imported eval has no stored trace, so its side is empty.
+    /// </summary>
+    public async Task<ReviewEvalTraceMultiDiff> TraceDiffManyAsync(string? evals, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        var ids = ComparedIds(evals);
+        string? suite = null;
+        var perEval = new List<Dictionary<string, Guid>>();
+        foreach (var id in ids)
+        {
+            if (evalStore is not null && await evalStore.FindImportAsync(id, ct) is { } import)
+            {
+                SameSuite(ref suite, import.Suite, id);
+                perEval.Add(new Dictionary<string, Guid>(StringComparer.Ordinal));
+                continue;
+            }
+
+            var (evalSuite, tagged) = await EvalRunsAsync(id, ct);
+            SameSuite(ref suite, evalSuite, id);
+            perEval.Add(CaseRuns(tagged));
+        }
+
+        var scope = reads.ScopeFor(viewer);
+        var cases = new List<ReviewEvalTraceMultiDiffCase>();
+        foreach (var name in perEval.SelectMany(p => p.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            var runs = new List<Domain.Entities.ReviewRun?>();
+            foreach (var map in perEval)
+                runs.Add(map.TryGetValue(name, out var runId) ? await store.FindRunAsync(scope, runId, ReviewRunGraph.Detail, tracked: false, ct) : null);
+            cases.Add(new ReviewEvalTraceMultiDiffCase(name, runs.Select(r => r?.Id).ToList(), ReviewTraceDiffMapper.DiffMany(runs)));
+        }
+
+        return new ReviewEvalTraceMultiDiff(suite!, ids, cases);
+    }
+
+    private static IReadOnlyList<string> ComparedIds(string? evals)
+    {
+        var ids = (evals ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count is < 2 or > MaxCompared)
+            throw new ValidationException("evals", $"Compare 2 to {MaxCompared} eval ids (evals=a,b,c).");
+        return ids;
+    }
+
+    private static void SameSuite(ref string? suite, string evalSuite, string evalId)
+    {
+        if (suite is not null && !string.Equals(suite, evalSuite, StringComparison.Ordinal))
+            throw new ValidationException("evals", $"Eval {evalId} is of suite '{evalSuite}', not '{suite}'; compare evals of one suite.");
+        suite = evalSuite;
+    }
+
+    /// <summary>
+    /// GitHub #165: imports a run made elsewhere (its eval artifact bundle) into a new eval, so it is listed, scored and compared
+    /// beside local evals. The bundle must be of a suite this instance has, and name at least one of its cases.
+    /// </summary>
+    public async Task<ReviewEvalImportedEval> ImportBundleAsync(ReviewEvalImportBundleRequest request, CancellationToken ct)
+    {
+        RequireInstanceScope();
+        var bundle = request.Bundle ?? throw new ValidationException("bundle", "Supply the eval artifact bundle to import.");
+        var suite = (bundle.Suite ?? "").Trim();
+        var variant = string.IsNullOrWhiteSpace(request.Variant) ? null : request.Variant.Trim();
+        var source = string.IsNullOrWhiteSpace(request.Source) ? null : request.Source.Trim();
+        if (variant is not null && (!ReviewEvals.IsSlug(variant) || variant.Length > 64))
+            throw new ValidationException("variant", "A variant label is a short slug (at most 64 characters).");
+        if (source is { Length: > 200 })
+            throw new ValidationException("source", "The source is at most 200 characters.");
+        if (bundle.Cases is null || bundle.Cases.Any(c => c?.State is null || string.IsNullOrWhiteSpace(c.Case)))
+            throw new ValidationException("bundle", "Every bundle case needs a case name and its run state.");
+        var cases = LoadSuite(suite);
+        if (!bundle.Cases.Any(b => cases.Any(c => c.Name == b.Case)))
+            throw new ValidationException("bundle", $"The bundle names none of suite '{suite}''s cases.");
+        var bundled = bundle with { Suite = suite };
+        var evalId = NewEvalId();
+        var score = ReviewEvalArtifactReplay.Grade(bundled with { EvalId = evalId }, cases);
+        var sourceEvalId = string.IsNullOrWhiteSpace(bundle.EvalId) ? null : bundle.EvalId.Trim();
+        await Evals.AddImportAsync(new Domain.Entities.ReviewEvalImport
+        {
+            Id = Guid.NewGuid(), EvalId = evalId, Suite = suite, Variant = variant, Source = source,
+            SourceEvalId = sourceEvalId is { Length: > 64 } ? sourceEvalId[..64] : sourceEvalId,
+            BundleJson = System.Text.Json.JsonSerializer.Serialize(bundled, ReviewWalk.Json), Cases = bundle.Cases.Count,
+            CostUsd = bundle.Cases.Sum(c => c.State.CostUsd), ImportedBy = viewer.Login, ImportedAt = Now(),
+        }, ct);
+        return new ReviewEvalImportedEval(evalId, suite, variant, source, bundle.Cases.Count, score);
+    }
+
+    private static ReviewEvalArtifactBundle ReadBundle(Domain.Entities.ReviewEvalImport import) =>
+        System.Text.Json.JsonSerializer.Deserialize<ReviewEvalArtifactBundle>(import.BundleJson, ReviewWalk.Json)
+        ?? throw new ValidationException("bundle", $"Import {import.EvalId} no longer reads.");
+
+    private ReviewEvalScore GradeImport(Domain.Entities.ReviewEvalImport import) =>
+        ReviewEvalArtifactReplay.Grade(ReadBundle(import) with { EvalId = import.EvalId }, LoadSuite(import.Suite));
 
     /// <summary>
     /// GitHub #94 item 5: writes a case file from a past run's labelled outcomes (<see cref="ReviewEvals.FromRun"/>) into the
@@ -166,25 +558,19 @@ public sealed class ReviewEvalService(
         if (artifacts is not { Enabled: true })
             throw new NotFoundException("Review eval artifacts", evalId);
 
-        var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
-        var iterations = await db.ReviewIterations.AsNoTracking()
-            .Where(i => i.Iteration == 1 && i.Trigger.StartsWith(prefix)).ToListAsync(ct);
-        var cases = iterations.Select(i => (i.RunId, Tag: ReviewEvals.ParseTrigger(i.Trigger)))
-            .Where(i => i.Tag is not null && i.Tag.Value.EvalId == evalId).ToList();
-        if (cases.Count == 0)
-            throw new NotFoundException("Review eval", evalId);
-
-        var suite = cases[0].Tag!.Value.Suite;
+        // GitHub #165: one run per case (its first repeat), as the replay bundle holds one artifact per case.
+        var (suite, tagged) = await EvalRunsAsync(evalId, ct);
+        var cases = CaseRuns(tagged);
         var exclude = artifactSettings?.Value.ExcludePullRequestText == true;
         var entries = new List<ReviewEvalArtifactCase>();
-        var ids = cases.Select(i => i.RunId).ToList();
+        var ids = cases.Values.ToList();
         var runs = await db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Nodes)
             .AsSplitQuery().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
-        foreach (var entry in cases.OrderBy(i => i.Tag!.Value.Case, StringComparer.Ordinal))
+        foreach (var (name, runId) in cases.OrderBy(i => i.Key, StringComparer.Ordinal))
         {
-            if (runs.GetValueOrDefault(entry.RunId) is { } run && ReviewEvalArtifactReplay.Location(run) is { } location
+            if (runs.GetValueOrDefault(runId) is { } run && ReviewEvalArtifactReplay.Location(run) is { } location
                 && await ReviewEvalArtifactReplay.LoadAsync(artifacts, location, exclude, ct) is { } state)
-                entries.Add(new(entry.Tag!.Value.Case, state));
+                entries.Add(new(name, state));
         }
         if (entries.Count == 0)
             throw new NotFoundException("Review eval artifacts", evalId);
@@ -246,17 +632,32 @@ public sealed class ReviewEvalService(
         };
     }
 
-    private static Dictionary<string, Guid> CaseRuns(IReadOnlyList<(Guid RunId, string Case)> tagged)
+    /// <summary>Each case's first run (its lowest repeat).</summary>
+    private static Dictionary<string, Guid> CaseRuns(IReadOnlyList<EvalRun> tagged)
     {
         var map = new Dictionary<string, Guid>(StringComparer.Ordinal);
-        foreach (var (runId, name) in tagged)
-            map.TryAdd(name, runId);
+        foreach (var run in tagged.OrderBy(t => t.Repeat))
+            map.TryAdd(run.Case, run.RunId);
         return map;
     }
 
-    /// <summary>The eval's suite and its case runs, read from the runs' first-iteration triggers; 404 when no run belongs to it.</summary>
-    private async Task<(string Suite, IReadOnlyList<(Guid RunId, string Case)> Runs)> EvalRunsAsync(string evalId, CancellationToken ct)
+    /// <summary>GitHub #165: one case run of an eval: its case, repeat and variant label.</summary>
+    private readonly record struct EvalRun(Guid RunId, string Case, int Repeat, string? Variant);
+
+    /// <summary>
+    /// The eval's suite and its case runs, read from the runs' eval labels (GitHub #165; the migration labelled older eval runs from
+    /// their triggers), or from the runs' first-iteration triggers on a host without the eval store; 404 when no run belongs to it.
+    /// </summary>
+    private async Task<(string Suite, IReadOnlyList<EvalRun> Runs)> EvalRunsAsync(string evalId, CancellationToken ct)
     {
+        if (evalStore is not null)
+        {
+            var rows = await evalStore.EvalRunsAsync(evalId, ct);
+            if (rows.Count == 0)
+                throw new NotFoundException("Review eval", evalId, $"No runs belong to eval {evalId}.");
+            return (rows[0].Suite, rows.Select(r => new EvalRun(r.RunId, r.Case, r.Repeat, r.Variant)).ToList());
+        }
+
         var prefix = ReviewEvals.TriggerPrefix + evalId + ":";
         var iterations = await db.ReviewIterations.AsNoTracking()
             .Where(i => i.Iteration == 1 && i.Trigger.StartsWith(prefix))
@@ -266,7 +667,7 @@ public sealed class ReviewEvalService(
             throw new NotFoundException("Review eval", evalId, $"No runs belong to eval {evalId}.");
 
         var tagged = iterations.Select(i => (i.RunId, Tag: ReviewEvals.ParseTrigger(i.Trigger))).Where(i => i.Tag is not null).ToList();
-        return (tagged[0].Tag!.Value.Suite, tagged.Select(t => (t.RunId, t.Tag!.Value.Case)).ToList());
+        return (tagged[0].Tag!.Value.Suite, tagged.Select(t => new EvalRun(t.RunId, t.Tag!.Value.Case, 1, null)).ToList());
     }
 
     internal async Task<bool> ApprovesTemplateAsync(string evalId, string name, string hash, CancellationToken ct)
@@ -292,8 +693,37 @@ public sealed class ReviewEvalService(
 
     private async Task<ReviewEvalScore> ScoreOneAsync(string evalId, CancellationToken ct)
     {
+        // GitHub #165: an imported eval is graded from its bundle.
+        if (evalStore is not null && await evalStore.FindImportAsync(evalId, ct) is { } import)
+            return GradeImport(import);
         var (suite, tagged) = await EvalRunsAsync(evalId, ct);
-        var runIds = tagged.Select(t => t.RunId).ToList();
+        return await ScoreTaggedAsync(evalId, suite, tagged, ct);
+    }
+
+    private Task<ReviewEvalScore> ScoreRowsAsync(string evalId, string suite, IReadOnlyList<ReviewEvalRunRow> rows, CancellationToken ct) =>
+        ScoreTaggedAsync(evalId, suite, rows.Select(r => new EvalRun(r.RunId, r.Case, r.Repeat, r.Variant)).ToList(), ct);
+
+    /// <summary>The eval's score over each case's first run (repeat 1); the N-way comparison scores every repeat.</summary>
+    private async Task<ReviewEvalScore> ScoreTaggedAsync(string evalId, string suite, IReadOnlyList<EvalRun> tagged, CancellationToken ct)
+    {
+        var cases = LoadSuite(suite);
+        var first = CaseRuns(tagged);
+        var scored = await ScoreRunsAsync(cases.Where(c => first.ContainsKey(c.Name)).Select(c => (first[c.Name], c)).ToList(), ct);
+        var scores = cases.Select(c => first.TryGetValue(c.Name, out var runId) ? scored[runId] : ReviewEvals.Score(c, null)).ToList();
+
+        // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).
+        var grouped = scores.Where(s => s.Groups is not null).ToList();
+        return ReviewEvals.Summarise(evalId, suite, scores) with
+        {
+            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, tagged.Select(t => t.RunId).ToList(), ct),
+            ReviewersPerCase = grouped.Count == 0 ? null : grouped.Average(s => s.Groups!.Count),
+        };
+    }
+
+    /// <summary>Each run scored against its case, from what the run recorded; a run that is gone scores as missing.</summary>
+    private async Task<Dictionary<Guid, ReviewEvalCaseScore>> ScoreRunsAsync(IReadOnlyList<(Guid RunId, ReviewEvalCase Case)> pairs, CancellationToken ct)
+    {
+        var runIds = pairs.Select(p => p.RunId).Distinct().ToList();
         var runs = await db.ReviewRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         var findings = (await db.ReviewFindings.AsNoTracking().Where(f => runIds.Contains(f.RunId)).ToListAsync(ct)).ToLookup(f => f.RunId);
         var decisions = await db.ReviewNodeExecutions.AsNoTracking()
@@ -318,23 +748,43 @@ public sealed class ReviewEvalService(
             .ToDictionaryAsync(g => g.RunId, g => g.Saved, ct);
 
         // GitHub #153: each run's reviewer groups as its latest fan-out recorded them.
-        var fanOuts = (await db.ReviewNodeExecutions.AsNoTracking()
+        var fanOutRows = (await db.ReviewNodeExecutions.AsNoTracking()
                 .Where(n => runIds.Contains(n.RunId) && n.Kind == ReviewNodeKind.FanOut && n.ItemKey == null && n.OutputJson != null)
                 .ToListAsync(ct))
             .GroupBy(n => n.RunId)
-            .ToDictionary(g => g.Key, g => ReviewWalk.Output<FanOutOutput>(g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First())?.Groups);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First());
+        var fanOuts = fanOutRows.ToDictionary(r => r.Key, r => ReviewWalk.Output<FanOutOutput>(r.Value)?.Groups);
+        // GitHub #173: the reviewers' wall time, for the A/B comparison's latency.
+        var latency = fanOutRows.Where(r => r.Value.StartedAt is not null && r.Value.CompletedAt is not null)
+            .ToDictionary(r => r.Key, r => (double?)Math.Round((r.Value.CompletedAt!.Value - r.Value.StartedAt!.Value).TotalSeconds, 1));
 
-        var cases = LoadSuite(suite);
-        var scores = new List<ReviewEvalCaseScore>();
-        foreach (var c in cases)
+        // GitHub #164: terminal reviewer caps and chain wall-time stops recorded by successful fallbacks.
+        var capped = (await db.ReviewNodeExecutions.AsNoTracking()
+                .Where(n => runIds.Contains(n.RunId) && (n.Outcome == ReviewNodeExecution.CappedOutcome
+                    || n.Kind == ReviewNodeKind.Agent && n.Status == ReviewNodeStatus.Succeeded && n.ItemKey != null
+                    && n.OutputJson != null && EF.Functions.JsonContains(n.OutputJson, """{"model":{"kind":"chain"}}""")))
+                .ToListAsync(ct))
+            .Select(n => (Node: n, Description: CappedDescription(n)))
+            .Where(n => n.Description is not null)
+            .GroupBy(n => n.Node.RunId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(n => n.Node.Iteration).ThenBy(n => n.Node.Sequence)
+                .Select(n => $"{n.Node.ItemKey ?? n.Node.NodeId}: {n.Description}").ToList());
+
+        // GitHub #172: each run's reviewer reads, plan quality and pack and cache tokens.
+        var context = await ContextUseAsync(runIds, ct);
+
+        var pinned = new Dictionary<Guid, WorkflowDefinition>();
+        var scores = new Dictionary<Guid, ReviewEvalCaseScore>();
+        foreach (var (runId, c) in pairs)
         {
-            var runId = tagged.FirstOrDefault(t => t.Case == c.Name).RunId;
             ReviewEvalRunState? state = null;
-            if (runId != Guid.Empty && runs.TryGetValue(runId, out var run))
+            if (runs.TryGetValue(runId, out var run))
             {
                 state = ReviewEvalArtifactReplay.Project(run, findings[run.Id], selects.GetValueOrDefault(run.Id) ?? [],
                     [], saved.GetValueOrDefault(run.Id));
-                var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
+                var revision = run.WorkflowRevisionId ?? Guid.Empty;
+                if (!pinned.TryGetValue(revision, out var workflow))
+                    pinned[revision] = workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
                 var packIds = workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToList();
                 var verifyIds = workflow.Nodes.Where(n => c.Expect.Verify.Count > 0 && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
                 var evidenceIds = packIds.Concat(verifyIds).Distinct().ToList();
@@ -350,16 +800,61 @@ public sealed class ReviewEvalService(
                 };
             }
 
-            scores.Add(ReviewEvals.Score(c, state) with { Groups = runId != Guid.Empty ? fanOuts.GetValueOrDefault(runId) : null });
+            scores[runId] = ReviewEvals.Score(c, state) with
+            {
+                Groups = fanOuts.GetValueOrDefault(runId),
+                Capped = capped.GetValueOrDefault(runId),
+                Context = state is null ? null : context.GetValueOrDefault(runId),
+                LatencySeconds = latency.GetValueOrDefault(runId),
+            };
         }
 
-        // GitHub #136: the eval's cache misses by reason (what each miss kept when its step ran).
-        var grouped = scores.Where(s => s.Groups is not null).ToList();
-        return ReviewEvals.Summarise(evalId, suite, scores) with
+        return scores;
+    }
+
+    private static string? CappedDescription(ReviewNodeExecution node)
+    {
+        // A terminal cap already accounts for this execution, including a cap on the fallback itself.
+        if (node.Outcome == ReviewNodeExecution.CappedOutcome)
+            return ReviewService.CapOf(node)?.Describe() ?? "capped";
+
+        try
         {
-            CacheMisses = await Cache.ReviewModelCacheExplainer.MissesAsync(db, runIds, ct),
-            ReviewersPerCase = grouped.Count == 0 ? null : grouped.Average(s => s.Groups!.Count),
-        };
+            return ReviewWalk.Output<ReviewerOutput>(node)?.Model is { Kind: ReviewModelChoice.ChainKind } model
+                && !string.IsNullOrWhiteSpace(model.ChainFallback)
+                ? ChainReviewAgentRunner.WallTimeCapFromFallback(model.Name, model.ChainFallbackReason)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// GitHub #172: per run, the reviewers' Read / Grep calls (recorded from their transcripts at collate), split by whether the pack
+    /// held the file, the files opened that the context plan had marked skip, the packs' tokens (each reviewer's first request), and
+    /// the prompt cache's reads and writes and every node's tokens.
+    /// </summary>
+    private async Task<Dictionary<Guid, ReviewEvalContextUse>> ContextUseAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct)
+    {
+        var reads = (await new ReviewContextReadStore(db).ForRunsAsync(runIds, ct)).ToLookup(r => r.RunId);
+        var packs = await db.ReviewContextPacks.AsNoTracking().Where(p => runIds.Contains(p.RunId))
+            .GroupBy(p => p.RunId).Select(g => new { RunId = g.Key, Tokens = g.Sum(p => (long)p.TokenEstimate) })
+            .ToDictionaryAsync(g => g.RunId, g => g.Tokens, ct);
+        var nodes = await db.ReviewNodeExecutions.AsNoTracking().Where(n => runIds.Contains(n.RunId))
+            .GroupBy(n => n.RunId)
+            .Select(g => new
+            {
+                RunId = g.Key,
+                CacheRead = g.Sum(n => n.PromptCacheReadTokens ?? 0),
+                CacheWrite = g.Sum(n => n.PromptCacheWriteTokens ?? 0),
+                Total = g.Sum(n => n.InputTokens + n.OutputTokens),
+            })
+            .ToDictionaryAsync(g => g.RunId, ct);
+        return runIds.Distinct().ToDictionary(id => id, id => nodes.TryGetValue(id, out var n)
+            ? ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), n.CacheRead, n.CacheWrite, n.Total)
+            : ReviewEvalContextUse.From(reads[id].ToList(), packs.GetValueOrDefault(id), 0, 0, 0));
     }
 
     private IReadOnlyList<ReviewEvalCase> LoadSuite(string suite)

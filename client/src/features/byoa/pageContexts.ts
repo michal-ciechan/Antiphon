@@ -9,6 +9,7 @@ import type {
   ReviewRunDetailDto,
   ReviewRunSummaryDto,
 } from '../../api/reviewEngine'
+import type { ReviewEvalScoreDto } from '../../api/reviewEvals'
 import { openGate } from '../review/run/gateRules'
 import type { ByoaApiRoute, ByoaItem, ByoaPageContribution, ByoaSelectionContribution } from './byoaContext'
 
@@ -53,7 +54,46 @@ function runRoutes(runId: string): ByoaApiRoute[] {
     { method: 'GET', path: `/api/review-runs/${runId}`, description: 'the run: gates, iterations, node executions', scope: 'reviews.read' },
     { method: 'GET', path: `/api/review-runs/${runId}/findings`, description: 'the findings', scope: 'reviews.read' },
     { method: 'GET', path: `/api/review-runs/${runId}/findings/dropped`, description: 'candidates dropped by collate or the verifier, and why', scope: 'reviews.read' },
+    // GitHub #167: everything the run kept, for analysing it.
+    {
+      method: 'GET',
+      path: `/api/review-runs/${runId}/findings/export`,
+      description: 'findings for scoring: posted, not posted and dropped, each with placement, placementReason and roundBar',
+      scope: 'reviews.read',
+    },
+    {
+      method: 'GET',
+      path: `/api/review-runs/${runId}/trace?format=otlp&sessions=true&content=true`,
+      description: 'the run as one trace (format=otlp|jsonl; sessions=true adds reviewer transcripts, content=true their redacted text)',
+      scope: 'reviews.read',
+    },
+    { method: 'GET', path: `/api/review-runs/${runId}/artifacts.zip`, description: "every execution's artifacts (model-call input and output, packs, transcripts) as one zip", scope: 'reviews.read' },
     { method: 'GET', path: `/api/byoa/activity?reviewRunId=${runId}`, description: 'what agents did on this run with BYOA keys', scope: 'reviews.read' },
+    // GitHub #178: the effective configuration the run used, a preview of what a run would get now, and a diff of two.
+    {
+      method: 'GET',
+      path: `/api/review-runs/${runId}/config`,
+      description: 'the effective configuration the run used: checks, prompts, workflow, models and policy, each value with the layer (and commit) that set it, lock states and hashes',
+      scope: 'reviews.read',
+    },
+    { method: 'POST', path: '/api/review-config/preview', description: 'the configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles)', scope: 'reviews.read' },
+    { method: 'POST', path: '/api/review-config/diff', description: 'what differs between two runs or previews ({ left: { runId }, right: { preview } })', scope: 'reviews.read' },
+    // GitHub #181: every node's final prompt down to the text sent, labelled by source; a preview, a diff, and change by prompt.
+    {
+      method: 'GET',
+      path: `/api/review-runs/${runId}/prompts`,
+      description: "each node's final prompt as sent (system, shared prefix, group tail, user message), every section with its source layer, file, commit, tokens and cache breakpoints, and the run's change requests",
+      scope: 'reviews.read',
+    },
+    { method: 'POST', path: '/api/review-config/prompts', description: `the final prompts a run would send now ({ preview: { repo, prNumber }, runId: "${runId}" })`, scope: 'reviews.read' },
+    { method: 'POST', path: '/api/review-config/prompts/diff', description: `the final prompts of this run against the repo now ({ left: { runId }, right: { preview, groupsFromRun } })`, scope: 'reviews.read' },
+    {
+      method: 'POST',
+      path: '/api/review-prompt-changes',
+      description: `ask for a prompt change in words ({ runId: "${runId}", target, anchor, request }): the agent's anchored patch, its layer and the final prompt diff, or refused by a guard`,
+      scope: 'reviews.write',
+    },
+    { method: 'POST', path: '/api/review-prompt-changes/{id}/confirm', description: 'open the proposed prompt change as a pull request (optionally { evalSuite })', scope: 'reviews.write' },
     { method: 'POST', path: `/api/review-runs/${runId}/publish-dry-run`, description: 'publish a dry run: posts its recorded review to the code host (approve=true also approves and needs reviews.approve)', scope: 'reviews.write' },
     { method: 'POST', path: '/api/review-runs', description: 'start a review; send "dryRun": true for a dry run', scope: 'reviews.dryrun' },
     // GitHub #145 item 3.
@@ -127,6 +167,7 @@ export function reviewRunContribution(run: ReviewRunDetailDto, findings: ReviewF
       { label: 'Workflow tab', href: `/reviews/${run.id}?tab=workflow` },
       { label: 'Timeline tab', href: `/reviews/${run.id}?tab=timeline` },
       { label: 'Trace tab', href: `/reviews/${run.id}?tab=trace` },
+      { label: 'Effective config tab', href: `/reviews/${run.id}?tab=config` },
       ...(run.subject.url ? [{ label: 'Pull request', href: run.subject.url }] : []),
     ],
     apiRoutes: [
@@ -137,7 +178,7 @@ export function reviewRunContribution(run: ReviewRunDetailDto, findings: ReviewF
     ],
     omitted: [
       ...omitted,
-      'Workflow node definitions and execution outputs are not listed; select a node on the Workflow tab, or fetch GET /api/review-runs/{id}.',
+      'Workflow node definitions and execution outputs are not listed; select a node on the Workflow tab, or fetch GET /api/review-runs/{id} for the execution ids and GET /api/review-runs/{id}/executions/{executionId}/output for one output.',
     ],
   }
 }
@@ -189,18 +230,57 @@ export function workflowNodeSelection(runId: string, stepId: string, item: strin
     },
   ]
   if (latest) items.push(executionItem(latest))
-  const apiRoutes: ByoaApiRoute[] = latest
-    ? [{ method: 'GET', path: `/api/review-runs/${runId}/executions/${latest.id}/summary`, description: 'the whole execution summary, paged', scope: 'reviews.read' }]
-    : []
+  // GitHub #172: a context-plan execution's ledger: what the shared reviewer pack holds of each file, why, and which rule chose it.
+  if (latest?.contextPlan) items.push(...contextPlanItems(latest.contextPlan))
+  return { items, apiRoutes: latest ? executionRoutes(runId, latest) : [] }
+}
+
+/** GitHub #172: one item per plan ledger row (capped), each with its decision, reason, tokens and the rule or model that chose it. */
+export function contextPlanItems(plan: NonNullable<NodeExecutionDto['contextPlan']>): ByoaItem[] {
+  return plan.planLedger.slice(0, BYOA_LIST_CAP).map((e) => ({
+    kind: 'context-plan-file',
+    id: e.path,
+    label: `${e.decision.toLowerCase()} ${e.path}`,
+    fields: { decision: e.decision.toLowerCase(), class: e.class, role: e.role, tokens: e.tokens, by: e.by, planMode: plan.mode },
+    body: e.reason,
+  }))
+}
+
+/**
+ * GitHub #167: the routes that read one execution: its summary, structured output, transcripts, raw artifacts and trace, and
+ * (GitHub #136) why it hit or missed the model-call cache when the cache was in play.
+ */
+export function executionRoutes(runId: string, latest: NodeExecutionDto): ByoaApiRoute[] {
+  const base = `/api/review-runs/${runId}/executions/${latest.id}`
+  const apiRoutes: ByoaApiRoute[] = [
+    { method: 'GET', path: `${base}/summary`, description: 'the whole execution summary, paged', scope: 'reviews.read' },
+    {
+      method: 'GET',
+      path: `${base}/output`,
+      description: 'the stored output (collate candidates, verify kept and dropped, publish placement), redacted and capped',
+      scope: 'reviews.read',
+    },
+    { method: 'GET', path: `${base}/transcripts`, description: 'the retained transcripts by part and attempt (then /transcripts/{part}?attempt=N&offset=0)', scope: 'reviews.read' },
+    { method: 'GET', path: `${base}/artifacts`, description: 'the raw parts: pack, model-call input and output per attempt (then /artifacts/{part}?attempt=N)', scope: 'reviews.read' },
+    // GitHub #171: one record per model call, and each call's exact request and raw response.
+    {
+      method: 'GET',
+      path: `${base}/calls`,
+      description:
+        "the model-call records, one per call: call id (the span's antiphon.call.id and the proxy's x-litellm-call-id), usage split, cost, provider call id, outcome and HTTP status, with each call's requestUrl and responseUrl (then /calls/{callId})",
+      scope: 'reviews.read',
+    },
+    { method: 'GET', path: `${base}/trace?content=true`, description: "this execution's attempts and transcripts as a trace (format, attempt, part, content)", scope: 'reviews.read' },
+  ]
   // GitHub #136: why the latest execution hit or missed the model-call cache.
-  if (latest?.cacheStatus)
+  if (latest.cacheStatus)
     apiRoutes.push({
       method: 'GET',
       path: `/api/review-runs/${runId}/nodes/${latest.id}/cache`,
       description: "why this execution hit or missed the model-call cache: key manifest, nearest earlier entries, a hit's origin",
       scope: 'reviews.read',
     })
-  return { items, apiRoutes }
+  return apiRoutes
 }
 
 /** GitHub #118/#136: the cache status and its one-line reason, only when the model-call cache was in play. */
@@ -232,8 +312,88 @@ function executionItem(e: NodeExecutionDto): ByoaItem {
       completedAt: e.completedAt,
       warnings: e.warnings ?? [],
       ...cacheFields(e),
+      ...(e.contextPlan
+        ? {
+            contextPlanMode: e.contextPlan.mode,
+            contextPlanFiles: e.contextPlan.planLedger.length,
+            contextPlanSharedTokens: e.contextPlan.sharedTokens,
+            contextPlanBudgetTokens: e.contextPlan.budgetTokens,
+          }
+        : {}),
     },
     body: e.summary,
+  }
+}
+
+/**
+ * GitHub #167: `/reviews/evals/:evalId`: the eval's score, each case's run, and the routes for its score, trace diff (against
+ * the baseline when one is set) and artifact bundle. Each case run is an ordinary review run, read with the reviews routes.
+ */
+export function reviewEvalContribution(evalId: string, baseline: string | null, score: ReviewEvalScoreDto | null, errors: string[]): ByoaPageContribution {
+  const omitted: string[] = []
+  const evals = `/api/review-evals/runs/${encodeURIComponent(evalId)}`
+  const base = baseline ? encodeURIComponent(baseline) : null
+  return {
+    area: 'experiments',
+    title: `Eval ${evalId}${score ? `: ${score.suite}` : ''}`,
+    route: '/reviews/evals/:evalId',
+    guide: 'experiments',
+    ids: { evalId, ...(baseline ? { baselineEvalId: baseline } : {}) },
+    visible: score
+      ? {
+          suite: score.suite,
+          passed: score.passed,
+          failed: score.failed,
+          pending: score.pending,
+          recall: score.recall,
+          noise: score.noise,
+          costUsd: Number(score.costUsd.toFixed(4)),
+          placementAccuracy: score.placementAccuracy ?? null,
+          // GitHub #172: reviewer reads (on files the pack held, and on files it did not), plan quality and pack tokens.
+          ...(score.context
+            ? {
+                reads: score.context.reads,
+                heldReads: score.context.heldReads,
+                missedReads: score.context.missedReads,
+                planSkipShare: score.context.planSkipShare,
+                firstRequestTokens: score.context.firstRequestTokens,
+              }
+            : {}),
+        }
+      : {},
+    errors,
+    items: capped(score?.cases ?? [], 'cases', omitted).map((c) => ({
+      kind: 'eval-case',
+      id: c.case,
+      label: c.case,
+      fields: {
+        runId: c.runId,
+        state: c.state,
+        passed: c.passed,
+        recall: c.recall,
+        noise: c.noise,
+        costUsd: Number(c.costUsd.toFixed(4)),
+        failedChecks: c.checks.filter((k) => !k.passed).map((k) => k.expectation),
+      },
+      link: c.runId ? `/reviews/${c.runId}` : null,
+    })),
+    links: [
+      { label: 'This eval', href: `/reviews/evals/${encodeURIComponent(evalId)}${base ? `?baseline=${base}` : ''}` },
+      { label: 'Evals', href: '/reviews/evals' },
+    ],
+    apiRoutes: [
+      { method: 'GET', path: `${evals}${base ? `?baseline=${base}` : ''}`, description: 'the score: each case and expectation, recall, noise, cost (baseline adds regressions and improvements)', scope: 'experiments.read' },
+      {
+        method: 'GET',
+        path: `${evals}/trace-diff?baseline=${base ?? '{baselineEvalId}'}`,
+        description: "each case's run against the baseline eval's run, node by node",
+        scope: 'experiments.read',
+      },
+      { method: 'GET', path: `${evals}/artifacts`, description: "the eval's artifact bundle: each case's captured state", scope: 'experiments.read' },
+      { method: 'POST', path: '/api/review-evals/replay', description: 'grade an artifact bundle against the current suite (no model call, nothing stored)', scope: 'experiments.read' },
+      { method: 'GET', path: `/api/review-runs?eval=${encodeURIComponent(evalId)}`, description: "this eval's case runs; read each with the reviews routes (trace, findings, executions)", scope: 'reviews.read' },
+    ],
+    omitted: [...omitted, 'Case runs are listed by id only; open a run, or fetch its trace and findings with the reviews routes.'],
   }
 }
 

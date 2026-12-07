@@ -35,11 +35,25 @@ export interface TraceRow {
   latencyMs: number
   inputTokens: number | null
   outputTokens: number | null
+  /** GitHub #166: a call's prompt-cache reads and writes, beside its uncached input. */
+  cacheReadTokens: number | null
+  cacheCreationTokens: number | null
+  /** The span's own cost, else the server's roll-up of the spans below it. */
   costUsd: number | null
+  /** GitHub #166: a transcript turn's price-table estimate (`antiphon.turn.cost_usd`). */
+  turnCostUsd: number | null
+  /** GitHub #166: `unpriced` when no price row priced the turn. */
+  turnCostSource: string | null
+  /** GitHub #166 / #136: a model-cache hit, with the saving and the run its answer was made in. */
+  cacheHit: boolean
+  cacheSavedUsd: number | null
+  cacheOriginRunId: string | null
   model: string | null
   status: TraceStatus
   inProgress: boolean
   tasks: TraceTaskRef[]
+  /** GitHub #169: "from → to" for a fallback span the node took. */
+  fallback: string | null
 }
 
 /** Rows drawn at first, and added by each "Show more"; a sessions trace can hold thousands of spans. */
@@ -67,6 +81,10 @@ function stringAttr(attributes: Record<string, TraceAttributeValue>, ...keys: st
     if (typeof value === 'string' && value) return value
   }
   return null
+}
+
+function firstOf(value: TraceAttributeValue | undefined): string | null {
+  return Array.isArray(value) && value.length > 0 && value[0] ? value[0] : null
 }
 
 /**
@@ -130,11 +148,21 @@ function row(tree: TraceTree, node: TraceNode, depth: number): TraceRow {
     // leaves carry gen_ai.usage.*; the run row carries only the antiphon.* roll-ups (so a backend does not sum twice)
     inputTokens: numberAttr(a, 'gen_ai.usage.input_tokens', 'antiphon.usage.input_tokens'),
     outputTokens: numberAttr(a, 'gen_ai.usage.output_tokens', 'antiphon.usage.output_tokens'),
+    cacheReadTokens: numberAttr(a, 'gen_ai.usage.cache_read.input_tokens'),
+    cacheCreationTokens: numberAttr(a, 'gen_ai.usage.cache_creation.input_tokens'),
+    // GitHub #166: the run row's cost is the server's roll-up of every execution (reviewers included)
     costUsd: numberAttr(a, 'gen_ai.usage.cost', 'antiphon.cost_usd'),
-    model: stringAttr(a, 'gen_ai.response.model', 'gen_ai.request.model'),
+    turnCostUsd: numberAttr(a, 'antiphon.turn.cost_usd'),
+    turnCostSource: stringAttr(a, 'antiphon.turn.cost_source'),
+    cacheHit: a['antiphon.cache.status'] === 'hit',
+    cacheSavedUsd: numberAttr(a, 'antiphon.cache.saved_usd'),
+    cacheOriginRunId: stringAttr(a, 'antiphon.cache.origin.run_id'),
+    // GitHub #166: the run row names its costliest model (`antiphon.models`, the same with sessions on or off)
+    model: stringAttr(a, 'gen_ai.response.model', 'gen_ai.request.model') ?? firstOf(a['antiphon.models']),
     status: code === 'ok' ? 'ok' : code === 'error' ? 'error' : 'unset',
     inProgress: a['antiphon.in_progress'] === true || a['antiphon.run.open'] === true,
     tasks: taskRefs(span),
+    fallback: fallbackOf(span),
   }
 }
 
@@ -167,6 +195,48 @@ export function parentSpanIds(tree: TraceTree): string[] {
     stack.push(...node.children)
   }
   return ids
+}
+
+/** GitHub #169: the execution artifact attempt that kept a model call's request (`input`) and response or error body (`output`). */
+export interface CallArtifactLink {
+  executionId: string
+  attempt: number
+  parts: ('input' | 'output')[]
+  /**
+   * GitHub #171: the call's own record (present when the span names `antiphon.call.id` and the record was kept): the call id
+   * and its exact request (`call-{id}-request`) and raw response or error body (`call-{id}-response`) parts.
+   */
+  call?: { id: string; request: `call-${string}` | null; response: `call-${string}` | null }
+}
+
+/**
+ * GitHub #169: a call span's link to its retained artifacts (`antiphon.artifact.execution_id`, `.attempt` and `.parts`), or
+ * null when the span names none. Only the request and response parts are linked; transcripts have their own views.
+ * GitHub #171: a span with `antiphon.call.id` whose record parts were kept also links them.
+ */
+export function callArtifactLink(attributes: Record<string, unknown>): CallArtifactLink | null {
+  const executionId = attributes['antiphon.artifact.execution_id']
+  const raw = attributes['antiphon.artifact.attempt']
+  const attempt = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN
+  if (typeof executionId !== 'string' || !executionId || !Number.isInteger(attempt) || attempt < 1) return null
+  const listed = attributes['antiphon.artifact.parts']
+  const named = Array.isArray(listed) ? listed.filter((part): part is string => typeof part === 'string') : ['input', 'output']
+  const parts = (['input', 'output'] as const).filter((part) => named.includes(part))
+  const callId = attributes['antiphon.call.id']
+  const hex = typeof callId === 'string' ? callId.replace(/-/g, '').toLowerCase() : ''
+  const kept = (suffix: string): `call-${string}` | null => {
+    const part = `call-${hex}${suffix}` as const
+    return hex && named.includes(part) ? part : null
+  }
+  const call = typeof callId === 'string' && hex ? { id: callId, request: kept('-request'), response: kept('-response') } : null
+  if (call && (call.request || call.response)) return { executionId, attempt, parts, call }
+  return parts.length ? { executionId, attempt, parts } : null
+}
+
+/** GitHub #169: a fallback span's "from → to" (`antiphon.fallback.from` / `.to`), or null for any other span. */
+export function fallbackOf(span: ReviewTraceSpanLine): string | null {
+  const to = stringAttr(span.attributes, 'antiphon.fallback.to')
+  return to ? `${stringAttr(span.attributes, 'antiphon.fallback.from') ?? '?'} → ${to}` : null
 }
 
 export function fmtLatency(ms: number): string {

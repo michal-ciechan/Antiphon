@@ -382,5 +382,7 @@ internal class ForwardingNativeIo : ICheckpointCleanupIo
         _inner.UnlinkAnchored(directory, name, directoryEntry, device, inode);
     public virtual void TruncateAnchored(string directory, string name, long length) =>
         _inner.TruncateAnchored(directory, name, length);
-    public string? EnvironmentVariable(string name) => _inner.EnvironmentVariable(name);
+    public virtual string? EnvironmentVariable(string name) => _inner.EnvironmentVariable(name);
+    // Subclasses may model paths, so tracked-path checks stay with git unless one opts in.
+    public virtual bool ReadsRealFileSystem => false;
 }

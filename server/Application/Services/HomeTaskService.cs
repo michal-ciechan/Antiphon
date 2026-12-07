@@ -1,7 +1,6 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -17,18 +16,20 @@ namespace Antiphon.Server.Application.Services;
 /// <para><b>A bound task is not a second item.</b> Every non-Check task with <c>CardId</c> set
 /// becomes the card's <see cref="HomeTaskItemDto.Worker"/>, never its own tile. Check rows are
 /// excluded from both the item list and the worker join — they are about a task, not a card.</para>
+///
+/// <para>CARD-1729 Phase 9: the four reads go through <see cref="IHomeTaskStore"/>.</para>
 /// </summary>
 public sealed class HomeTaskService
 {
     private static readonly TimeSpan DoneWindow = TimeSpan.FromDays(7);
     private const int DoneCap = 60;
 
-    private readonly AppDbContext _db;
+    private readonly IHomeTaskStore _store;
     private readonly TimeProvider _time;
 
-    public HomeTaskService(AppDbContext db, TimeProvider timeProvider)
+    public HomeTaskService(IHomeTaskStore store, TimeProvider timeProvider)
     {
-        _db = db;
+        _store = store;
         _time = timeProvider;
     }
 
@@ -57,64 +58,12 @@ public sealed class HomeTaskService
         return new HomeTasksDto(now, items);
     }
 
-    private async Task<List<CardRow>> LoadCardsAsync(DateTime doneSince, CancellationToken ct) =>
-        await _db.Cards.AsNoTracking()
-            .Where(c => c.ArchivedAt == null)
-            .Where(c => (c.Status != CardStatus.Done && c.Status != CardStatus.Canceled)
-                        || c.CompletedAt >= doneSince)
-            .Select(c => new CardRow(
-                c.Id,
-                c.Identifier,
-                c.Title,
-                c.TerminalReason,
-                c.Status,
-                c.Importance,
-                c.Urgency,
-                c.DueAt,
-                c.UrgentSince,
-                c.Position,
-                c.BoardId,
-                c.OwnerSessionId,
-                c.ActiveWorkflowRun != null ? c.ActiveWorkflowRun.Status : (CardWorkflowRunStatus?)null,
-                c.ActiveWorkflowRun != null && c.ActiveWorkflowRun.CurrentStage != null
-                    ? c.ActiveWorkflowRun.CurrentStage.Name
-                    : null,
-                c.Board.Project.LocalRepositoryPath,
-                c.AssignedAgent != null ? c.AssignedAgent.WorkingDirectory : null,
-                c.CurrentWorktree != null ? c.CurrentWorktree.Path : null,
-                c.CreatedAt,
-                c.StartedAt,
-                c.UpdatedAt,
-                c.CompletedAt,
-                c.RequiredPlatform))
-            .ToListAsync(ct);
+    private Task<List<HomeTaskCardRow>> LoadCardsAsync(DateTime doneSince, CancellationToken ct) =>
+        _store.ListCardsAsync(doneSince, ct);
 
-    private async Task<Dictionary<Guid, List<BoundRow>>> LoadBoundTasksAsync(CancellationToken ct)
+    private async Task<Dictionary<Guid, List<HomeTaskBoundRow>>> LoadBoundTasksAsync(CancellationToken ct)
     {
-        var rows = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Select(t => new BoundRow(
-                t.CardId!.Value,
-                t.Id,
-                t.Role,
-                t.Status,
-                t.AgentKind,
-                t.ModelLevel,
-                t.AgentId,
-                t.AgentName,
-                t.AgentSessionId,
-                t.CostUsd,
-                t.DispatchedAt,
-                t.CompletedAt,
-                t.CreatedAt,
-                t.RepoPath,
-                t.WorkingDirectory,
-                t.RequiredPlatform,
-                t.RunnerId,
-                t.ObservedPlatform,
-                t.DesktopWorkspaceKind))
-            .ToListAsync(ct);
+        var rows = await _store.ListBoundTasksAsync(ct);
 
         return rows
             .GroupBy(t => t.CardId)
@@ -126,7 +75,7 @@ public sealed class HomeTaskService
     }
 
     private async Task<Dictionary<Guid, Guid>> LoadOwnerAgentsAsync(
-        List<CardRow> cards, CancellationToken ct)
+        List<HomeTaskCardRow> cards, CancellationToken ct)
     {
         var sessionIds = cards
             .Where(c => c.OwnerSessionId is not null)
@@ -137,10 +86,7 @@ public sealed class HomeTaskService
             return new Dictionary<Guid, Guid>();
 
         var keys = sessionIds.Select(id => id.ToString("D")).ToArray();
-        var agents = await _db.Agents.AsNoTracking()
-            .Where(a => a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
-            .Select(a => new { a.Id, a.PersistentSessionId })
-            .ToListAsync(ct);
+        var agents = await _store.ListOwnerAgentsAsync(keys, ct);
 
         var map = new Dictionary<Guid, Guid>();
         foreach (var agent in agents)
@@ -152,49 +98,17 @@ public sealed class HomeTaskService
         return map;
     }
 
-    private async Task<List<TaskRow>> LoadUnboundTasksAsync(DateTime doneSince, CancellationToken ct) =>
-        await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId == null)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(t => (t.Status != AgentTaskStatus.Succeeded
-                         && t.Status != AgentTaskStatus.Failed
-                         && t.Status != AgentTaskStatus.Canceled)
-                        || t.CompletedAt >= doneSince)
-            .Select(t => new TaskRow(
-                t.Id,
-                t.Title,
-                t.Status,
-                t.Role,
-                t.AgentKind,
-                t.ModelLevel,
-                t.EscalatedFrom,
-                t.CostUsd,
-                t.AgentId,
-                t.AgentName,
-                t.AgentSessionId,
-                t.ReadAt,
-                t.DeliverablePath,
-                t.DeliverableRef,
-                t.WorkingDirectory,
-                t.RepoPath,
-                t.WorktreePath,
-                t.CreatedAt,
-                t.DispatchedAt,
-                t.CompletedAt,
-                t.RequiredPlatform,
-                t.RunnerId,
-                t.ObservedPlatform,
-                t.DesktopWorkspaceKind))
-            .ToListAsync(ct);
+    private Task<List<HomeTaskUnboundRow>> LoadUnboundTasksAsync(DateTime doneSince, CancellationToken ct) =>
+        _store.ListUnboundTasksAsync(doneSince, ct);
 
     private static RankedItem RankCard(
-        CardRow card,
-        List<BoundRow>? bound,
+        HomeTaskCardRow card,
+        List<HomeTaskBoundRow>? bound,
         IReadOnlyDictionary<Guid, Guid> ownerAgents,
         DateTime now)
     {
-        BoundRow? openBound = null;
-        BoundRow? newest = null;
+        HomeTaskBoundRow? openBound = null;
+        HomeTaskBoundRow? newest = null;
         if (bound is { Count: > 0 })
         {
             newest = bound[0];
@@ -279,7 +193,7 @@ public sealed class HomeTaskService
             card.CompletedAt ?? DateTime.MinValue);
     }
 
-    private static RankedItem RankTask(TaskRow task)
+    private static RankedItem RankTask(HomeTaskUnboundRow task)
     {
         var (group, reason) = ClassifyTask(task.Status);
         var item = new HomeTaskItemDto(
@@ -401,7 +315,7 @@ public sealed class HomeTaskService
         _ => 99,
     };
 
-    private static HomeTaskWorkerDto ToWorker(BoundRow row) => new(
+    private static HomeTaskWorkerDto ToWorker(HomeTaskBoundRow row) => new(
         row.TaskId,
         DelegationReportFormatter.Short(row.TaskId),
         row.Role,
@@ -488,77 +402,6 @@ public sealed class HomeTaskService
 
         return items;
     }
-
-    private sealed record CardRow(
-        Guid Id,
-        string Identifier,
-        string Title,
-        string? TerminalReason,
-        CardStatus Status,
-        CardImportance Importance,
-        CardUrgency Urgency,
-        DateTime? DueAt,
-        DateTime? UrgentSince,
-        int? Position,
-        Guid BoardId,
-        Guid? OwnerSessionId,
-        CardWorkflowRunStatus? WorkflowRunStatus,
-        string? StageName,
-        string? ProjectPath,
-        string? AssignedAgentDirectory,
-        string? WorktreePath,
-        DateTime CreatedAt,
-        DateTime? StartedAt,
-        DateTime UpdatedAt,
-        DateTime? CompletedAt,
-        RequiredPlatform RequiredPlatform);
-
-    private sealed record BoundRow(
-        Guid CardId,
-        Guid TaskId,
-        AgentTaskRole Role,
-        AgentTaskStatus Status,
-        AgentKind AgentKind,
-        AgentModelLevel ModelLevel,
-        Guid? AgentId,
-        string? AgentName,
-        Guid? AgentSessionId,
-        decimal CostUsd,
-        DateTime? DispatchedAt,
-        DateTime? CompletedAt,
-        DateTime CreatedAt,
-        string? RepoPath,
-        string WorkingDirectory,
-        RequiredPlatform RequiredPlatform,
-        string? RunnerId,
-        string? ObservedPlatform,
-        DesktopWorkspaceKind DesktopWorkspaceKind);
-
-    private sealed record TaskRow(
-        Guid Id,
-        string Title,
-        AgentTaskStatus Status,
-        AgentTaskRole Role,
-        AgentKind AgentKind,
-        AgentModelLevel ModelLevel,
-        AgentModelLevel? EscalatedFrom,
-        decimal CostUsd,
-        Guid? AgentId,
-        string? AgentName,
-        Guid? AgentSessionId,
-        DateTime? ReadAt,
-        string? DeliverablePath,
-        string? DeliverableRef,
-        string WorkingDirectory,
-        string? RepoPath,
-        string? WorktreePath,
-        DateTime CreatedAt,
-        DateTime? DispatchedAt,
-        DateTime? CompletedAt,
-        RequiredPlatform RequiredPlatform,
-        string? RunnerId,
-        string? ObservedPlatform,
-        DesktopWorkspaceKind DesktopWorkspaceKind);
 
     private sealed record RankedItem(
         HomeTaskItemDto Item,

@@ -3153,7 +3153,7 @@ public sealed class AgentTaskService
                         or SessionStatus.Running or SessionStatus.Stopping)
                 {
                     var owners = await FailedTaskSessionOwnership.CurrentOwnersAsync(
-                        _db,
+                        new FailedTaskSessionOwnershipStore(_db),
                         new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>
                         {
                             [session.Id] = (session.Status, session.StartedAt),
@@ -3211,7 +3211,7 @@ public sealed class AgentTaskService
                     d.ConfirmedSha, d.ReasonCode, d.Attempts, d.NextAttemptAt, d.SourceReadyAt))
                 .FirstOrDefaultAsync(ct),
             FailedSession: failedSession,
-            CeilingHold: await CeilingHoldFacts.DescribeAsync(_db, task, UtcNow(), _settings, ct),
+            CeilingHold: await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, UtcNow(), _settings, ct),
             SupervisionNotices: (await _db.TaskSupervisionNotices.AsNoTracking().Where(n => n.TaskId == task.Id)
                 .OrderByDescending(n => n.CreatedAt).ThenBy(n => n.Id).Take(32).ToListAsync(ct))
                 .Select(n => new TaskSupervisionNoticeDto(n.Id, n.Purpose.ToString(), n.State.ToString(), n.ReasonCode,
@@ -3248,7 +3248,7 @@ public sealed class AgentTaskService
 
     private async Task<ReviewEvidenceDto?> LoadReviewEvidenceAsync(AgentTask task, CancellationToken ct)
     {
-        var facts = await LandCompletionFacts.LoadReviewAsync(_db, task, ct);
+        var facts = await LandCompletionFacts.LoadReviewAsync(new LandCompletionFactsStore(_db), task, ct);
         if (facts is null) return null;
         var row = await _db.StageOutcomes.AsNoTracking().SingleAsync(o => o.Id == facts.Id, ct);
         return new ReviewEvidenceDto(row.Id, facts.SubjectTaskId, facts.ReviewedSourceSha,
@@ -3379,7 +3379,7 @@ public sealed class AgentTaskService
         if (trimmed is not null)
             task.FailureReason = trimmed;
         AddEvent(task.Id, AgentTaskEventType.Canceled, null, trimmed is null ? "Canceled." : "Canceled: " + trimmed, now);
-        await MergeHelperOutcome.RecordUnresolvedAsync(_db, task, now, ct);
+        await MergeHelperOutcome.RecordUnresolvedAsync(new MergeHelperOutcomeStore(_db), task, now, ct);
         await _db.SaveChangesAsync(ct);
         return task;
     }
@@ -3450,8 +3450,8 @@ public sealed class AgentTaskService
         {
             if (!ComplexityRoutingService.IsListGoverned(task))
                 await _modelAvailability.RequireAsync(
-                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_db, task, task.ModelLevel, ct), ct);
-            else if (await DispatchModelAlias.StandingAgentModelAsync(_db, task, task.AgentKind, ct) is { } agentModel)
+                    task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, task.ModelLevel, ct), ct);
+            else if (await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, task.AgentKind, ct) is { } agentModel)
                 await _modelAvailability.RequireAsync(task.AgentKind, agentModel, ct);
         }
 
@@ -3630,7 +3630,7 @@ public sealed class AgentTaskService
             // launches its own model on any candidate. A held agent model is Blocked for a human
             // instead of requeued onto the hold.
             if (_modelAvailability is not null
-                && await DispatchModelAlias.StandingAgentModelAsync(_db, task, chosen.Kind, ct) is { } agentModel
+                && await DispatchModelAlias.StandingAgentModelAsync(new DispatchModelAliasStore(_db), task, chosen.Kind, ct) is { } agentModel
                 && await _modelAvailability.GetActiveHoldAsync(chosen.Kind, agentModel, ct) is { } hold)
             {
                 return await BlockOnWallAsync(task, walk, ct, cascadeExhausted: false, reroutedCount,
@@ -3674,7 +3674,7 @@ public sealed class AgentTaskService
         // alias is the one the tick will launch (a pinned agent's ModelId, a specialist's alias).
         if (_modelAvailability is not null)
             await _modelAvailability.RequireAsync(
-                task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(_db, task, target.Value, ct), ct);
+                task.AgentKind, await DispatchModelAlias.AfterRequeueAsync(new DispatchModelAliasStore(_db), task, target.Value, ct), ct);
 
         task.EscalatedFrom = from;
         task.ModelLevel = target.Value;
@@ -4265,7 +4265,7 @@ public sealed class AgentTaskService
         // CARD-0547 D-4: every requeue nulls the session and dispatch time the settlement digest is
         // built from, so an unresolved commit-recovery obligation could never be recovered after it.
         // Refuse before stopping anything unless the caller discards the obligation explicitly.
-        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(_db, task.Id, ct);
+        var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(_db), task.Id, ct);
         if (pending.Count > 0 && !abandonCommitRecovery)
         {
             var oldest = pending[0];
@@ -5573,7 +5573,7 @@ public sealed class AgentTaskService
         if (!await _db.AgentSessions.AnyAsync(s => s.Id == parentSession, ct))
             return;
 
-        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_db, task, ct));
+        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(_db), task, ct));
         var nextSequence = (await _db.SessionQueuedMessages
             .Where(m => m.AgentSessionId == parentSession)
             .MaxAsync(m => (long?)m.Sequence, ct) ?? 0) + 1;

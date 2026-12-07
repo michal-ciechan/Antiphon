@@ -172,7 +172,7 @@ public sealed class TaskCeilingControlTests
         first.CeilingHoldEpisodeId.ShouldNotBeNull();
         await using (var db = h.Context())
         {
-            var facts = await CeilingHoldFacts.DescribeAsync(db, first, h.Clock.GetUtcNow().UtcDateTime,
+            var facts = await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(db), first, h.Clock.GetUtcNow().UtcDateTime,
                 new(), CancellationToken.None);
             facts.ShouldNotBeNull();
             facts.PhaseDeadlineAt.ShouldBeNull();

@@ -394,6 +394,7 @@ public class SessionHealthTests
         services.AddScoped<AgentService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<IBoardStore, BoardStore>();

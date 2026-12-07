@@ -78,6 +78,17 @@ public static class NodeDecisionFields
             Cut(c.CostBasis), (long)Math.Max(0, c.Latency.TotalMilliseconds), c.StartedAt)
         {
             Reason = c.Reason is null ? null : Cut(c.Reason),
+            // GitHub #169: the HTTP status, the enumerated error reason and the artifact attempt that kept the call's input and output.
+            HttpStatus = c.HttpStatus,
+            ErrorReason = c.ErrorReason is null ? null : Cut(c.ErrorReason),
+            ArtifactAttempt = c.ArtifactAttempt,
+            ArtifactParts = c.ArtifactParts?.Select(Cut).ToList(),
+            // GitHub #171: the call's id (naming its record parts), the provider's id for it and its token split.
+            CallId = c.CallId,
+            ProviderCallId = c.ProviderCallId is null ? null : Cut(c.ProviderCallId),
+            CacheReadTokens = c.CacheReadTokens,
+            CacheWriteTokens = c.CacheWriteTokens,
+            ThinkingTokens = c.ThinkingTokens,
         }).ToList();
 
     /// <summary>

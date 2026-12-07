@@ -185,7 +185,7 @@ public class ExternalTrackerSyncIdentifierTests
                 Issue("acme/app#3", "#3", "Racy import", "body")
             ]);
             var sut = new ExternalTrackerSyncService(
-                db, [tracker], new MockEventBus(), new ListLogger<ExternalTrackerSyncService>(logs));
+                new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [tracker], new MockEventBus(), new ListLogger<ExternalTrackerSyncService>(logs));
 
             await sut.SyncAsync(DateTime.UtcNow, boardId, CancellationToken.None);
 
@@ -224,7 +224,7 @@ public class ExternalTrackerSyncIdentifierTests
             .Options;
 
     private static ExternalTrackerSyncService NewSut(AppDbContext db, IIssueTracker tracker) =>
-        new(db, [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
+        new(new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
 
     private static CardService NewCardService(AppDbContext db) =>
         new(new CardStore(db), new CardContextUsageReader(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfAdvisoryLocks(db),

@@ -34,6 +34,12 @@ public sealed record ReviewerOutput(
     /// tier), with why each earlier answer was not used; null otherwise. Stored as <c>decisionAnswers</c>, so the run view shows it.
     /// </summary>
     public IReadOnlyList<DecisionAnswerTrace>? DecisionAnswers { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the per-call cap that stopped this reviewer and the call's totals at the stop; the findings are those its partial
+    /// output held. Null for a reviewer that finished (and in outputs stored before GitHub #164).
+    /// </summary>
+    public ReviewCallCap? Cap { get; init; }
 }
 
 /// <summary>
@@ -45,6 +51,9 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 {
     /// <summary>GitHub #153: <c>tier deep</c> when the group's chain gave no usable answer and that tier's reviewer answered; else null.</summary>
     public string? ChainFallback { get; init; }
+
+    /// <summary>GitHub #164: the cap that stopped the group's reviewer, with its totals (<see cref="ReviewCallCap.Describe"/>); else null.</summary>
+    public string? Capped { get; init; }
 }
 
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
@@ -74,15 +83,24 @@ public sealed record ReviewerModel(string Kind, string Name, string Source, stri
     /// The fan-out's resolution for <paramref name="group"/>: the chain, else the CLI profile and its model on the <c>cli</c>
     /// transport, else the delegation kind and level.
     /// </summary>
-    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo) =>
-        Resolve(group, settings, runProfile, repo) with { RoutedFrom = group.RoutedFrom };
+    /// <param name="runTransport">GitHub #173: the run's own reviewer transport (an eval variant's), ahead of the group, repo, tier and instance.</param>
+    public static ReviewerModel For(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo, string? runTransport = null) =>
+        Resolve(group, settings, runProfile, repo, runTransport) with { RoutedFrom = group.RoutedFrom };
 
-    private static ReviewerModel Resolve(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo)
+    private static ReviewerModel Resolve(ReviewGroup group, ReviewAgentSettings settings, string? runProfile, string repo, string? runTransport)
     {
         var route = group.EffectiveRoute;
         if (group.Chain is not null)
             return new(route.Kind, route.Name, route.Source, group.Tier, null, null);
-        if (ReviewAgentTransports.IsKnown(settings.Transport) && ReviewAgentTransports.IsCli(settings.Transport))
+        var transport = settings.TransportFor(runTransport, group.Key, repo, group.Tier).Transport;
+        if (transport == ReviewAgentTransports.Api)
+        {
+            // GitHub #173: the api transport's endpoint dialect and the model the group's tier resolved to.
+            var api = settings.Api.ModelFor(group.Tier, settings.TierLadder(group.Tier));
+            return new(route.Kind, route.Name, route.Source, group.Tier, $"api {settings.Api.Dialect} {api.Value}", api.FallbackNote);
+        }
+
+        if (transport == ReviewAgentTransports.Cli)
         {
             var (name, _) = settings.CliProfileFor(runProfile, group.Key, repo, group.Profile);
             var profile = ReviewCliProfiles.Find(name) ?? ReviewCliProfiles.Default;
@@ -157,6 +175,12 @@ public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<Drop
     public IReadOnlyDictionary<string, ReviewVerification>? Assessments { get; init; }
     public IReadOnlyList<VerifyDecision>? Decisions { get; init; }
     public IReadOnlyList<ReviewFindingContext>? ContextSelections { get; init; }
+
+    /// <summary>
+    /// GitHub #168: for each finding that got no ranked context because every configured context scorer was abandoned, why
+    /// (it fell back to the diff); null when there was none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ContextFallbacks { get; init; }
 }
 
 public sealed record PublishOutput(IReadOnlyList<string> Inline, IReadOnlyList<string> SummaryOnly, IReadOnlyList<string> BelowBar, string? ReviewId,
@@ -193,7 +217,10 @@ public static class ReviewReviewSteps
         if (groups.Count == 0)
             return NodeResult.Ok(null, "No reviewer groups: nothing to review");
 
-        var packRefs = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks))?.Packs ?? [];
+        var packsOutput = ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks));
+        var packRefs = packsOutput?.Packs ?? [];
+        // GitHub #176: the layers' anchored patches of the reviewer brief, checked at the packs step; every group gets the same brief.
+        var briefPatches = packsOutput?.BriefPatches;
         var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
             .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
             .ToDictionaryAsync(p => p.GroupKey, ct);
@@ -202,10 +229,13 @@ public static class ReviewReviewSteps
         // GitHub #143: a group whose checks chose a completion chain is answered by that chain (which has its own cache).
         var runner = new ChainReviewAgentRunner(
             Cache.ReviewModelCache.Wrap(walk.Services.GetRequiredService<IReviewAgentRunner>(), walk.Services.GetService<Cache.ReviewModelCache>()),
-            walk.Services.GetService<CompletionChain>(), agentSettings);
+            walk.Services.GetService<CompletionChain>(), agentSettings,
+            walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value.Limits, walk.Services.GetService<TimeProvider>());
         var logger = walk.Services.GetRequiredService<ILogger<ReviewWalkLog>>();
         var subject = walk.Run.Subject;
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
+        // GitHub #173: an eval variant's reviewer transport (cli or api) for this run's groups.
+        var runTransport = walk.Overrides?.ReviewerTransport;
         foreach (var group in groups)
         {
             var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
@@ -227,7 +257,7 @@ public static class ReviewReviewSteps
             ReviewModelCacheLookup? cacheLookup = null;
             // GitHub #143: the model this group runs on and why, kept on every output the child stores. GitHub #153: a chain
             // fallback taken on an earlier pass, and its answer trace, stay on the outputs of later passes.
-            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo) with
+            var model = ReviewerModel.For(group, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport) with
             {
                 ChainFallback = previous?.Model?.ChainFallback,
                 ChainFallbackReason = previous?.Model?.ChainFallbackReason,
@@ -242,7 +272,8 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback), ct);
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches),
+                        resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
                     {
@@ -282,6 +313,30 @@ public static class ReviewReviewSteps
                     }
 
                     var parsed = AbfParser.ParseReviewFindings(result.Text, AbfMode.Tolerant, group.CheckIds);
+                    // GitHub #164: a reviewer stopped at a per-call cap is never asked again: the findings its partial output
+                    // holds are kept, the node is capped with the reason, and the fan-out warns. A partial answer is never cached.
+                    if (result.Cap is { } cap)
+                    {
+                        Cache.ReviewModelCacheScope.Discard(result.Text);
+                        var partial = parsed.Value;
+                        var kept = partial?.Findings ?? [];
+                        var note = $"Reviewer {group.Key} was capped: {cap.Describe()}; kept {kept.Count} findings from its partial output";
+                        child.Outcome = ReviewNodeExecution.CappedOutcome;
+                        child.Warnings = [note];
+                        logger.LogWarning("Review run {RunId}: {Note}", walk.Run.Id, note);
+                        Complete(walk, child, ReviewNodeStatus.Succeeded,
+                            $"capped ({cap.Reason}): {kept.Count} findings kept from the partial output"
+                            + (model.IsNotable ? $"; model: {model.Describe()}" : ""),
+                            new ReviewerOutput(kept, partial?.Checks ?? [], partial?.Summary, [], null, attempt)
+                            {
+                                Outstanding = partial?.Outstanding is { Count: > 0 } outstanding ? outstanding : null,
+                                Model = model,
+                                DecisionAnswers = answers,
+                                Cap = cap,
+                            });
+                        break;
+                    }
+
                     if (parsed.HasErrors || parsed.Value is null)
                     {
                         // GitHub #118: an answer that does not parse is never cached (and a cached one is dropped).
@@ -337,7 +392,10 @@ public static class ReviewReviewSteps
 
         var children = groups.Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)!)).ToList();
         // GitHub #153: one record per group (routed-from categories, resolved and used model, cost), kept on the fan-out.
-        var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo)).ToList());
+        var record = new FanOutOutput(children.Select(c => GroupRecord(c.Group, c.Child, agentSettings, walk.Run.CliProfile, subject.Repo, runTransport)).ToList());
+        // GitHub #164: every capped reviewer is a run warning on the fan-out (each pass rebuilds the step's warnings).
+        foreach (var (group, child) in children.Where(c => c.Child.Outcome == ReviewNodeExecution.CappedOutcome))
+            walk.Warnings.Add(child.Warnings?.FirstOrDefault() ?? $"Reviewer {group.Key} was capped");
         if (children.FirstOrDefault(c => c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
             return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}", output: record);
         if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
@@ -347,7 +405,8 @@ public static class ReviewReviewSteps
     }
 
     /// <summary>GitHub #153: what <paramref name="group"/>'s latest reviewer execution recorded: its model, its cost and any chain fallback.</summary>
-    internal static ReviewGroupRecord GroupRecord(ReviewGroup group, ReviewNodeExecution child, ReviewAgentSettings settings, string? runProfile, string repo)
+    internal static ReviewGroupRecord GroupRecord(ReviewGroup group, ReviewNodeExecution child, ReviewAgentSettings settings, string? runProfile, string repo,
+        string? runTransport = null)
     {
         ReviewerOutput? output = null;
         try
@@ -358,11 +417,12 @@ public static class ReviewReviewSteps
         {
         }
 
-        var model = output?.Model ?? ReviewerModel.For(group, settings, runProfile, repo);
+        var model = output?.Model ?? ReviewerModel.For(group, settings, runProfile, repo, runTransport);
         return new ReviewGroupRecord(group.Key, group.CheckIds.Count, group.RoutedFrom, group.EffectiveRoute.Describe(), model.Model, child.Model,
             child.CostUsd, child.Status.ToString())
         {
             ChainFallback = model.ChainFallback,
+            Capped = child.Outcome == ReviewNodeExecution.CappedOutcome ? output?.Cap?.Describe() ?? "capped" : null,
         };
     }
 
@@ -375,6 +435,8 @@ public static class ReviewReviewSteps
     {
         var from = CollatedFanOutId(node);
         var childNodeId = walk.Workflow.Node(from)?.StringParam("node") ?? "reviewer";
+        // GitHub #172: the files each reviewer opened, from its retained transcripts, for the context plan's history and the eval.
+        await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
         var outputs = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
@@ -587,7 +649,7 @@ public static class ReviewReviewSteps
                 Decisions = candidates.Select(c => new VerifyDecision(c.File, c.Line, c.Title, "unverified")).ToList(),
             };
 
-        var chain = ReviewWorkflowSteps.ChainName(node);
+        var chain = walk.ChainName(node);
         var completions = walk.Services.GetRequiredService<CompletionChain>();
         if (!completions.IsConfigured(chain))
         {
@@ -610,6 +672,7 @@ public static class ReviewReviewSteps
             ? null : await walk.PullRequestDescriptionAsync(ct);
         var settings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value;
         IReadOnlyList<ReviewUnitContext> units = [];
+        IReadOnlyDictionary<string, string> unranked = new Dictionary<string, string>();
         NodeUsage? selectionUsage = null;
         if (templateContext is null && settings?.Verify.Mode == ReviewVerifyContextMode.Units)
         {
@@ -623,7 +686,7 @@ public static class ReviewReviewSteps
                         ct, scope: scope, anchorPath: candidate.File);
                 }
             }
-            (units, selectionUsage) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
+            (units, selectionUsage, unranked) = await ReviewVerifyUnits.BuildAsync(walk.Host, walk.Binding.Target, walk.WholeRange, candidates, settings,
                 walk.Services.GetServices<IReviewUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
         }
 
@@ -633,9 +696,10 @@ public static class ReviewReviewSteps
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
         var allSelections = units.Select(context => context.Selection).Concat(templateSelections).ToList();
         var selections = allSelections.Count == 0 ? null : allSelections;
+        var contextFallbacks = unranked.Count == 0 ? null : unranked;
         var description = templateContext is not null ? "the configured verify template"
-            : units.Count == 0 ? diff!.Describe() + " of the findings' files"
-            : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings"
+            : units.Count == 0 ? diff!.Describe() + " of the findings' files" + ContextScoring(units, unranked)
+            : $"{units.Sum(context => context.Selection.Units.Count)} ranked units for {units.Count} findings" + ContextScoring(units, unranked)
                 + (diff is null ? "" : $"; diff fallback for {fallback.Count} findings ({diff.Describe()})");
         var evidence = templateContext is not null ? "the supplied review context"
             : units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
@@ -664,7 +728,7 @@ public static class ReviewReviewSteps
         // When verification cannot run and may continue, every finding goes through unverified.
         NodeResult Unverified(string reason, NodeUsage? spent)
         {
-            var output = UnverifiedOutput(selections);
+            var output = UnverifiedOutput(selections) with { ContextFallbacks = contextFallbacks };
             return walk.ContinuesOnFailure(node)
                 ? NodeResult.Ok(null, $"{candidates.Count} findings passed through unverified", output, spent).AsDegraded(reason)
                 : NodeResult.Fail(reason, spent, selections is null ? null : output);
@@ -737,7 +801,9 @@ public static class ReviewReviewSteps
             AnswerTraces = calls.Count > 1 ? VerifyAnswerTraces(candidates, asks, answers) : [],
         }, selectionUsage);
         if (!answers.Values.Any(a => a.Answered))
-            return Unverified($"No verifier answered {correlationId}: {chainFailure ?? "the completion chain has no entry left"}", usage);
+            // The correlation id stays on the calls' records; the message is cut to fit a status, so the chain's
+            // reason (e.g. a CLI exit code) comes first.
+            return Unverified($"No verifier answered: {chainFailure ?? "the completion chain has no entry left"}", usage);
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         var keptIds = new List<string>(deterministic);
@@ -776,7 +842,7 @@ public static class ReviewReviewSteps
                 .GroupBy(a => a.ServedBy.Provider, StringComparer.Ordinal).Select(g => $"{g.Key} ({g.Count()})"));
         var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
         var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
-            { ContextSelections = selections, Assessments = assessments, Decisions = decisions };
+            { ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments, Decisions = decisions };
         if (degradation is null)
             return NodeResult.Ok(null, summary, verification, usage);
 
@@ -974,6 +1040,9 @@ public static class ReviewReviewSteps
             try
             {
                 summaryTemplate = await ReviewStateTemplate.LoadAsync(walk, "publish", timeout.Token);
+                // GitHub #176: anchor markers name sections for the layers' patches and are never posted.
+                if (summaryTemplate.Text is { } publishText)
+                    summaryTemplate = (Layers.ReviewPromptAnchors.Strip(publishText), summaryTemplate.Source);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
             {
@@ -1078,6 +1147,21 @@ public static class ReviewReviewSteps
     private static string WorthName(string cid) => $"worth_{cid.ToLowerInvariant()}";
 
     /// <summary>
+    /// GitHub #168: for the node summary, which scorer ranked each finding's context (<c>, ranked by heuristic (1)</c>) and why
+    /// any fallback happened (an abandoned scorer, units the model could not score, or no ranked context at all).
+    /// </summary>
+    internal static string ContextScoring(IReadOnlyList<ReviewUnitContext> units, IReadOnlyDictionary<string, string> unranked)
+    {
+        var text = units.Count == 0 ? "" : ", ranked by " + string.Join(", ", units
+            .GroupBy(context => context.Selection.Scorer, StringComparer.Ordinal).Select(group => $"{group.Key} ({group.Count()})"));
+        foreach (var context in units.Where(context => context.Selection.Fallback is not null))
+            text += $"; {context.Selection.CandidateId}: {context.Selection.Fallback}";
+        foreach (var (cid, reason) in unranked)
+            text += $"; {cid}: no ranked context, {reason}";
+        return text;
+    }
+
+    /// <summary>
     /// GitHub #151: the GitHub #104 answer traces of a verify that fell back, one per question: the provider and model whose answer
     /// was kept, and each hand-off before it (from the entry asked to the next one asked) with why that entry's answer was not used.
     /// A finding no entry answered keeps a refused trace with its hand-offs and no provider.
@@ -1130,6 +1214,13 @@ public static class ReviewReviewSteps
         child.CredentialFingerprint = ReviewKeyFingerprint.Append(child.CredentialFingerprint, usage.CredentialFingerprint);
         child.InputTokens += usage.InputTokens;
         child.OutputTokens += usage.OutputTokens;
+        // GitHub #162: the provider prompt cache's part, summed over the attempts that reported it.
+        if (usage.CacheReadTokens is { } cacheRead)
+            child.PromptCacheReadTokens = (child.PromptCacheReadTokens ?? 0) + cacheRead;
+        if (usage.CacheWriteTokens is { } cacheWrite)
+            child.PromptCacheWriteTokens = (child.PromptCacheWriteTokens ?? 0) + cacheWrite;
+        if (usage.UncachedInputTokens is { } uncached)
+            child.UncachedInputTokens = (child.UncachedInputTokens ?? 0) + uncached;
         child.CostUsd += usage.CostUsd;
         child.CostBasis = usage.CostBasis;
         // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.

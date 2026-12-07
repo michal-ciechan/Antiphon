@@ -26,6 +26,15 @@ public static class ByoaScopes
     public const string AgentsRead = "agents.read";
     public const string AgentsWrite = "agents.write";
 
+    /// <summary>GitHub #185: read schedules, their fires, previews and the trigger catalogue.</summary>
+    public const string SchedulesRead = "schedules.read";
+
+    /// <summary>GitHub #185: make and change Prompt and Card schedules into the owner's own agents and cards.</summary>
+    public const string SchedulesWrite = "schedules.write";
+
+    /// <summary>GitHub #185: also schedules that spend on each fire (Delegate, ReviewRun, a card start); implies write.</summary>
+    public const string SchedulesSpend = "schedules.spend";
+
     public static IReadOnlyList<ByoaScopeInfo> All { get; } =
     [
         new(ReviewsRead, "reviews", "Read review runs, findings, dropped findings, the queue, workflows and the viewer."),
@@ -39,6 +48,9 @@ public static class ByoaScopes
         new(CardsWrite, "cards", "Edit, move, comment on, archive and relate cards; create cards on a board."),
         new(AgentsRead, "agents", "Read agents, agent tasks and session transcripts."),
         new(AgentsWrite, "agents", "Start and stop agents, queue cards, dispatch and reply to agent tasks, message sessions, spawn work from a card."),
+        new(SchedulesRead, "schedules", "Read schedules, their next fires and history, previews and the event-trigger catalogue."),
+        new(SchedulesWrite, "schedules", "Make, edit, enable, disable, fire and remove Prompt and Card schedules into the owner's own agents and cards."),
+        new(SchedulesSpend, "schedules", "Also Delegate and ReviewRun schedules and card starts, which spend on every fire (with acceptSpend)."),
     ];
 
     private static readonly HashSet<string> Known = All.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
@@ -114,6 +126,8 @@ public static class ByoaScopes
             ("run", "read") => true,
             ("approve", "read") => true,
             ("dryrun", "read") => true,
+            ("spend", "write") => true,
+            ("spend", "read") => true,
             _ => false,
         };
     }

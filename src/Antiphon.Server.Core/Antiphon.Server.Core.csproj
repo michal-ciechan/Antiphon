@@ -21,6 +21,8 @@
     <Compile Include="..\..\server\Application\Exceptions\**\*.cs" />
     <Compile Include="..\..\server\Application\Settings\**\*.cs" />
     <Compile Include="..\..\server\Application\Core\**\*.cs" />
+    <!-- GitHub #182: grill-with-ui, vendored byte-identical from its pinned commit (pin.json); GrillUpstream reads it. -->
+    <EmbeddedResource Include="..\..\server\ThirdParty\grill-with-ui\*" LogicalName="Antiphon.Grill.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -185,6 +185,8 @@ internal static class DataProtectionKeyRingSetup
         // wholesale — only the purpose chain differs. Registered HERE rather than in Program.cs so
         // it cannot be wired up in an installation where the readiness singleton above was not.
         services.AddSingleton<IApiKeyProtector, DataProtectionApiKeyProtector>();
+        // GitHub #159: stored LLM credentials' data keys are wrapped with this same ring (its own purpose chain).
+        services.AddSingleton<IReviewCredentialKeyWrapper, DataProtectionReviewCredentialKeyWrapper>();
         return protectionReady;
     }
 

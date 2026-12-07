@@ -72,6 +72,20 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             query = query.Where(r => r.Status == s);
         if (filter.Stage is { } st)
             query = query.Where(r => r.Stage == st);
+        // GitHub #165: eval labels.
+        if (filter.Eval is { Any: true } eval)
+        {
+            query = query.Where(r => r.EvalId != null);
+            var (evalId, suite, evalCase, variant) = (eval.EvalId?.Trim(), eval.Suite?.Trim(), eval.Case?.Trim(), eval.Variant?.Trim());
+            if (!string.IsNullOrEmpty(evalId))
+                query = query.Where(r => r.EvalId == evalId);
+            if (!string.IsNullOrEmpty(suite))
+                query = query.Where(r => r.EvalSuite == suite);
+            if (!string.IsNullOrEmpty(evalCase))
+                query = query.Where(r => r.EvalCase == evalCase);
+            if (!string.IsNullOrEmpty(variant))
+                query = query.Where(r => r.EvalVariant == variant);
+        }
         if (!string.IsNullOrWhiteSpace(filter.Repo))
         {
             var repo = filter.Repo;

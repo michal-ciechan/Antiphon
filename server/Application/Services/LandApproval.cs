@@ -1,12 +1,15 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// Land approval checks. CARD-1729 Phase 9: the evidence reads go through the caller's <see cref="ILandApprovalStore"/>
+/// (callers that hold a context pass a store over it).
+/// </summary>
 internal static class LandApproval
 {
     public enum EvidenceIdentity { Owner, RecoveryOwner, AdoptionSource }
@@ -29,10 +32,10 @@ internal static class LandApproval
     /// owners also recheck the approval; caller-only unlatched owners keep CARD-0488 behavior.
     /// Returns a refusal code, or null when publication may continue.
     /// </summary>
-    public static async Task<(string Code, string? Detail)?> RevalidateFinalVerificationAsync(AppDbContext db, Guid ownerId,
+    public static async Task<(string Code, string? Detail)?> RevalidateFinalVerificationAsync(ILandApprovalStore store, Guid ownerId,
         Guid? evidenceId, string? expectedSha, CancellationToken ct)
     {
-        var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == ownerId, ct);
+        var owner = await store.FindTaskAsync(ownerId, ct);
         if (owner is null)
             return null;
         if (!owner.RequiresFinalVerificationReview && evidenceId is null)
@@ -41,7 +44,7 @@ internal static class LandApproval
             return (FinalReviewRequiredCode, null);
         try
         {
-            await LoadUsableEvidenceAsync(db, id, expectedSha!, owner, ct);
+            await LoadUsableEvidenceAsync(store, id, expectedSha!, owner, ct);
             return null;
         }
         catch (ConflictException ex)
@@ -66,10 +69,10 @@ internal static class LandApproval
         return sha;
     }
 
-    public static async Task<StageOutcome> LoadUsableEvidenceAsync(AppDbContext db, Guid evidenceId, string expectedSha,
+    public static async Task<StageOutcome> LoadUsableEvidenceAsync(ILandApprovalStore store, Guid evidenceId, string expectedSha,
         AgentTask subject, CancellationToken ct, EvidenceIdentity identity = EvidenceIdentity.Owner)
     {
-        var row = await db.StageOutcomes.AsNoTracking().SingleOrDefaultAsync(o => o.Id == evidenceId, ct)
+        var row = await store.FindOutcomeAsync(evidenceId, ct)
             ?? throw new ConflictException("Review evidence was not found.", "review_evidence_missing");
         if (row.Stage != OrchestrationStage.Review || row.Outcome != StageOutcomeKind.Clean
             || string.IsNullOrWhiteSpace(row.ReviewedSourceSha))
@@ -92,7 +95,7 @@ internal static class LandApproval
         async Task<string> MismatchAsync(string issue)
         {
             var actual = row.SubjectTaskId is Guid actualId
-                ? await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == actualId, ct) : null;
+                ? await store.FindTaskAsync(actualId, ct) : null;
             var actualName = row.SubjectTaskId is Guid id ? id.ToString("N")[..8] : "none";
             var requiredName = subject.Id.ToString("N")[..8];
             var guidance = identity == EvidenceIdentity.AdoptionSource
@@ -113,19 +116,18 @@ internal static class LandApproval
         if (!SameRepository(row.ReviewedRepositoryPath, subject.RepoPath))
             throw new ConflictException("Review evidence repository does not match the landing owner.",
                 "review_evidence_repository_mismatch");
-        var superseded = await db.StageOutcomes.AsNoTracking()
-            .AnyAsync(o => o.SupersedesId == row.Id, ct);
+        var superseded = await store.IsSupersededAsync(row.Id, ct);
         if (superseded)
             throw new ConflictException("Review evidence has been superseded.", "review_evidence_superseded");
-        await ReviewEvidenceCorrectionService.ValidateLinkAsync(new ReviewEvidenceCorrectionStore(db), row, ct);
+        await ReviewEvidenceCorrectionService.ValidateLinkAsync(store.Corrections, row, ct);
         return row;
     }
 
-    public static async Task<StageOutcome> LoadRecoveryEvidenceAsync(AppDbContext db, Guid evidenceId,
+    public static async Task<StageOutcome> LoadRecoveryEvidenceAsync(ILandApprovalStore store, Guid evidenceId,
         string expectedSha, AgentTask source, CancellationToken ct,
         EvidenceIdentity identity = EvidenceIdentity.RecoveryOwner)
     {
-        var row = await LoadUsableEvidenceAsync(db, evidenceId, expectedSha, source, ct, identity);
+        var row = await LoadUsableEvidenceAsync(store, evidenceId, expectedSha, source, ct, identity);
         if (row.CommissionedRound != VerificationRound.Final || row.OrdinaryScopeCompleted != VerificationScope.Full)
             throw new ConflictException("Recovery requires a Clean Final Review that completed Full scope.",
                 ScopeIneligibleCode);

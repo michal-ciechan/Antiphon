@@ -604,7 +604,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             w.Clock,
             services.GetRequiredService<AgentReviewCheckpointService>());
         var sweep = new CardWorkTransitionService(
-            db, cards, Options.Create(new CardWorkTransitionSettings { Enabled = true }),
+            new CardWorkTransitionStore(db), cards, Options.Create(new CardWorkTransitionSettings { Enabled = true }),
             NullLogger<CardWorkTransitionService>.Instance);
         return await sweep.ScanAsync(CancellationToken.None);
     }

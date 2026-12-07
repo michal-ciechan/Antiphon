@@ -14,7 +14,7 @@ internal sealed class TaskParkPublicationPersistence(AppDbContext db, TimeProvid
         new EfRowLocks(Context), new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(Context), new EfUnitOfWork(Context), new EfRowLocks(Context)), clock, options);
 
     public async Task<bool> HasUnresolvedCommitAsync(Guid taskId, CancellationToken ct) =>
-        (await CommitRecoveryObligations.LoadUnresolvedAsync(Context, taskId, ct)).Count > 0;
+        (await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(Context), taskId, ct)).Count > 0;
 
     public Task<bool> MatchesWorkspaceAsync(AgentTask task, AgentTaskPark park, CancellationToken ct) =>
         SettlementSyncWorkspaceSnapshot.MatchesParkAsync(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), task, park, resumed: false, ct);

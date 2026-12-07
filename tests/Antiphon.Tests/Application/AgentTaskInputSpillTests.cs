@@ -284,7 +284,7 @@ public sealed class AgentTaskInputSpillTests
         await db.SaveChangesAsync();
         var task = await db.AgentTasks.AsNoTracking().SingleAsync();
         var git = f.Provider.GetRequiredService<GitWorkspaceService>();
-        var probe = new DelegateCheckProbe(db, git, clock,
+        var probe = new DelegateCheckProbe(new Antiphon.Server.Infrastructure.Data.DelegateCheckProbeStore(db), git, clock,
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()));
         var digest = DelegateCheckProbe.RenderDigest(await probe.GatherAsync(task, CancellationToken.None));
         digest.ShouldContain("38m old", customMessage: "pending-age-38m");

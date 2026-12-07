@@ -3,6 +3,7 @@ using System.Text;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -89,7 +90,7 @@ public sealed class C0824RefOnlyDeliverableTests
         // A fresh caller must continue using the accepted S rather than the moved branch T.
         f.Bundles.BeforeCommittedMemberAsync = null;
         await w.RestartServicesAsync();
-        await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task, "Wrote `docs/b.md`.", db, default);
+        await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task, "Wrote `docs/b.md`.", new DeliverableBundleStore(db), default);
         (await f.ManifestAsync()).Sources.ShouldHaveSingleItem().Sha256.ShouldBe(Convert.ToHexStringLower(SHA256.HashData(second)));
         var accepted = w.Evidence().ShouldNotBeNull();
         var pin = accepted.RemoteSync!.ObservationRef ?? RemoteWorkspaceService.SettlementPin(w.TaskId);
@@ -107,7 +108,7 @@ public sealed class C0824RefOnlyDeliverableTests
                         .SetProperty(t => t.DeliverableBundleDir, (string?)null));
             if (admission == "unpinned") await w.Git.RunAsync(w.Git.Desktop, "update-ref", "-d", pin, source);
             f.Git.ByteReads.Clear(); f.Git.LengthReads.Clear();
-            await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task, "Wrote `docs/b.md`.", db, default);
+            await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task, "Wrote `docs/b.md`.", new DeliverableBundleStore(db), default);
             if (admission == "pending")
             {
                 (await f.ManifestAsync()).Sources.ShouldHaveSingleItem().Sha256
@@ -196,7 +197,7 @@ public sealed class C0824RefOnlyDeliverableTests
         f.Settings.MaxSourceBytes = 100; f.Settings.MaxTotalSourceBytes = 100;
         f.Git.ByteReads.Clear();
         await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task,
-            "Wrote `docs/safe.md`, `docs/link.md`, `docs/cards/secret.md`, `../docs/over.md`, `/docs/over.md`, `.antiphon/secret.md`.", db, default);
+            "Wrote `docs/safe.md`, `docs/link.md`, `docs/cards/secret.md`, `../docs/over.md`, `/docs/over.md`, `.antiphon/secret.md`.", new DeliverableBundleStore(db), default);
         (await f.ManifestAsync()).Sources.ShouldHaveSingleItem().OriginalRelativePath.ShouldBe("docs/safe.md", "type-and-path-fences-independent-of-size");
         f.Git.ByteReads.ShouldAllBe(r => r.Path == "docs/safe.md", "unsafe-source-never-opened-with-large-budget");
         f.Settings.MaxSourceBytes = 8;
@@ -210,7 +211,7 @@ public sealed class C0824RefOnlyDeliverableTests
                 "lying-length" => _ => 1, "failed-length" => _ => null, _ => (Func<string, long?>?)null,
             };
             await using var db = w.CreateContext();
-            await f.Bundles.TryBuildAsync(w.Task, "Wrote `" + path + "`.", db, default);
+            await f.Bundles.TryBuildAsync(w.Task, "Wrote `" + path + "`.", new DeliverableBundleStore(db), default);
             var omitted = await f.ManifestAsync();
             omitted.Complete.ShouldBeFalse("omitted:" + fault);
             omitted.Sources.ShouldBeEmpty("overflow-is-not-an-empty-success");
@@ -229,7 +230,7 @@ public sealed class C0824RefOnlyDeliverableTests
         (await f.Git.GetContentBytesAtAsync(w.Git.Desktop, "docs/over.md", source, 9, default))
             .ShouldBe(Encoding.UTF8.GetBytes("123456789"), "streaming-cap-inclusive-boundary");
         f.Settings.StorageRoot = w.Task.WorktreePath;
-        await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task, "Wrote `docs/safe.md`.", db, default);
+        await using (var db = w.CreateContext()) await f.Bundles.TryBuildAsync(w.Task, "Wrote `docs/safe.md`.", new DeliverableBundleStore(db), default);
         Directory.Exists(w.Task.WorktreePath!).ShouldBeFalse("identity-is-never-an-artifact-destination");
     }
 }

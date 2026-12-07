@@ -1,7 +1,7 @@
 import type { DiagnosticSeverity, NodeKind, WorkflowDiagnosticDto, WorkflowGraphDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowStepCatalogueDto, WorkflowValidationDto } from '../../../api/reviewEngine'
 
 const STEPS: Record<string, NodeKind> = {
-  Intake: 'Code', Delta: 'Code', FixVerify: 'Code', SimpleChange: 'Code', Categorise: 'Decision', SelectChecks: 'Decision', GroupChecks: 'Code',
+  Intake: 'Code', Delta: 'Code', FixVerify: 'Code', SimpleChange: 'Code', Categorise: 'Decision', SelectChecks: 'Decision', ContextPlan: 'Decision', GroupChecks: 'Code',
   BuildPacks: 'Code', CollateFindings: 'Join', VerifyFindings: 'Completion', Publish: 'Code', RouteAfterRound: 'Code',
   NeedsHumanApproval: 'Code', BotApprove: 'Code', RecordBaseDrift: 'Code', CheckBaseMoved: 'Code',
   BaseDriftCheck: 'Decision', UpdateBranch: 'Code', Merge: 'Code',
@@ -16,9 +16,9 @@ const STEP_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
   BaseDriftCheck: ['affected', 'unaffected'],
   UpdateBranch: ['approved', 'open'],
 }
-const DECISION_STEPS = new Set(['Delta', 'FixVerify', 'Categorise', 'SelectChecks', 'BaseDriftCheck'])
+const DECISION_STEPS = new Set(['Delta', 'FixVerify', 'Categorise', 'SelectChecks', 'ContextPlan', 'BaseDriftCheck'])
 const REQUIRED_STEPS: Readonly<Record<string, readonly string[]>> = {
-  GroupChecks: ['SelectChecks'], BuildPacks: ['GroupChecks'], VerifyFindings: ['CollateFindings'], Publish: ['CollateFindings'],
+  ContextPlan: ['SelectChecks'], GroupChecks: ['SelectChecks'], BuildPacks: ['GroupChecks'], VerifyFindings: ['CollateFindings'], Publish: ['CollateFindings'],
 }
 
 /** The fake `GET /api/review-workflows/steps`, from the mirror's registry (GH-62 S3 D-6). */

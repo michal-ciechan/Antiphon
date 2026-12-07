@@ -181,7 +181,7 @@ public class ExternalTrackerSyncLandingColumnTests
     }
 
     internal static ExternalTrackerSyncService NewSut(AppDbContext db, IIssueTracker tracker) =>
-        new(db, [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
+        new(new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [tracker], new MockEventBus(), NullLogger<ExternalTrackerSyncService>.Instance);
 
     internal static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 

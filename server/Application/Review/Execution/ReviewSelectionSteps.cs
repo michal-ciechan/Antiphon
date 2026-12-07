@@ -43,6 +43,18 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
 
     public IReadOnlyList<string> InstructionLayers { get; init; } = [];
     public ReviewPackContextMode Mode { get; init; }
+
+    /// <summary>GitHub #161: per file class, how many changed files the shared diff holds in full, as hunk headers, or summarised.</summary>
+    public IReadOnlyList<ReviewPackDiffClass> DiffClasses { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #176: the layers' anchored patches of the reviewer brief that apply cleanly, in layer order: every reviewer of the
+    /// iteration gets the brief with them (null: the built-in brief).
+    /// </summary>
+    public IReadOnlyList<ReviewPromptPatch>? BriefPatches { get; init; }
+
+    /// <summary>GitHub #176: the prompt patch conflicts the step met (the run used the last good prompt for each); null for none.</summary>
+    public IReadOnlyList<string>? PromptConflicts { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -69,7 +81,7 @@ public static class ReviewSelectionSteps
     {
         var set = await walk.ChecksAsync(ct);
         var scope = await walk.ScopeAsync(ct);
-        var diff = await walk.DiffAsync(scope.Range, ct) ?? "";
+        var diff = await walk.DiffAsync(scope, ct) ?? "";
         var policy = walk.Policy;
         var bar = ReviewRoundsPolicy.BarFor(policy, walk.Run.Round);
         var minimum = ReviewRoundsPolicy.MinSeverity(bar);
@@ -105,7 +117,7 @@ public static class ReviewSelectionSteps
         {
             try
             {
-            var chain = ReviewWorkflowSteps.ChainName(node);
+            var chain = walk.ChainName(node);
             var state = await ReviewStateTemplate.BuildAsync(walk, "select", scope, async token =>
             {
                 window = ReviewDiffWindow.Build(diff, policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
@@ -154,6 +166,8 @@ public static class ReviewSelectionSteps
             + (picked.Count > 0 ? $": {string.Join(", ", records.Where(r => r.Selected).Select(r => r.Layer is null ? r.Id
                 : r.DerivedFrom is null ? $"{r.Id} ({r.Layer})" : $"{r.Id} ({r.Layer}, from {r.DerivedFrom})"))}" : "")
             + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
+            // GitHub #179: each change to a check a guard refused (the run keeps the check as the layers above set it).
+            + (set.Guards.Count > 0 ? $"\nGuards: {string.Join(" | ", set.Guards.Select(g => g.Describe()))}" : "")
             + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
@@ -164,8 +178,23 @@ public static class ReviewSelectionSteps
     {
         var selected = await SelectedChecksAsync(walk, ct);
         // GitHub #143: each check's model from its front matter, folder or category; the rest follow the severity rule.
-        var routes = ReviewModelRouting.ResolveAll(selected, walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value);
+        // GitHub #165: a run's own reviewer routes (an eval variant's) lie over Review:Reviewers.
+        // GitHub #174: the layer bundles' models.yaml lie over the instance's routes, under the run's own.
+        var reviewerSettings = await walk.ReviewerSettingsAsync(ct);
+        var routes = ReviewModelRouting.ResolveAll(selected, reviewerSettings);
         var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
+        // GitHub #179: a check routed below the minimum tier a guard sets for its category, id or folder runs on that tier; the run
+        // records the guard, the layer that set it and the layer whose route it raised.
+        var guardDecisions = new List<Layers.ReviewGuardDecision>();
+        var guards = await walk.GuardsAsync(ct);
+        if (guards.Any(Layers.ReviewGuardKinds.Models))
+        {
+            var origins = ReviewEffectiveConfig.ModelOrigins(walk.Services.GetService<IOptions<ReviewReviewerSettings>>()?.Value, await walk.BundlesAsync(ct),
+                agents, walk.Overrides?.Reviewers);
+            routes = Layers.ReviewGuardEnforcement.ApplyMinTiers(selected, routes, guards, agents.EffectiveTiers, guardDecisions,
+                (check, route) => ReviewEffectiveConfig.RouteLayer(check, route, reviewerSettings, origins));
+            walk.RecordGuards(guardDecisions);
+        }
         if (routes.Count > 0)
         {
             var chains = walk.Services.GetService<CompletionChain>();
@@ -186,7 +215,8 @@ public static class ReviewSelectionSteps
             : $"{groups.Count} groups: " + string.Join(", ", groups.Select(g => $"{g.Key} ({g.CheckIds.Count}{(g.Bypass ? ", bypass" : "")}"
                 + (g.Route is { IsSeverity: false } route ? $", {route.Describe()}" : "")
                 + (g.RoutedFrom is { Count: > 0 } moved ? $", routed from {string.Join('+', moved)}" : "") + ")"))
-            + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "");
+            + (routes.Count > 0 && routedGrouping != ReviewRoutedGrouping.Split ? $"; routed grouping {routedGrouping}" : "")
+            + (guardDecisions.Count > 0 ? $"\nGuards: {string.Join(" | ", guardDecisions.Select(d => d.Describe()))}" : "");
         return NodeResult.Ok(null, summary, new GroupOutput(groups)
         {
             PackMode = packSettings.Mode,
@@ -209,20 +239,34 @@ public static class ReviewSelectionSteps
         DeltaScope? scope = null;
         List<ReviewPackLedgerEntry> ledger = [];
         List<ReviewPromptSpan> spans = [];
+        ReviewPackDiff? packDiff = null;
         if (prefix is null)
         {
             scope = await walk.ScopeAsync(ct);
-            var diff = perCheck ? null : await walk.DiffAsync(scope.Range, ct);
+            var diff = perCheck ? null : await walk.DiffAsync(scope, ct);
             var open = await ReviewIntakeSteps.OpenFindingsAsync(walk, ct);
             // GitHub #71: the description and optional whole files help reviewers without a checkout.
             var description = await walk.PullRequestDescriptionAsync(ct);
             IReadOnlyList<(string Path, string Text)> wholeFiles = perCheck ? [] : await WholeFilesAsync(walk, scope, ct);
-            (prefix, ledger) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck);
+            // GitHub #161: the shared prefix ranks by relevance to every group's checks, so it stays byte-identical across groups.
+            var selected = groups.SelectMany(g => g.CheckIds).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList();
+            (prefix, ledger, packDiff) = Prefix(walk, scope, diff, open, description, wholeFiles, spans, includeDiff: !perCheck, selected);
         }
         else
         {
             prefix = prefix.TrimEnd() + "\n\n";
             spans.Add(new("template-context", 0, prefix.Length));
+        }
+        // GitHub #172: the context plan's shared section (full files and snippets in class-then-path order, then the summaries) is
+        // part of the shared prefix, so it is the same bytes for every group; files only one group's checks declared go in its tail.
+        ReviewContextPlanPack? planPack = null;
+        if (!perCheck && ReviewContextPlanSteps.PlanOf(walk) is { } plan)
+        {
+            planPack = await ReviewContextPlanPack.BuildAsync(walk, plan, groups, ct);
+            spans.Add(new("context-plan", prefix.Length, planPack.Shared.Length));
+            prefix += planPack.Shared;
+            ledger.AddRange(PlanLedger(walk, plan, planPack));
         }
         // GitHub #95: a version bump is reviewed as the source range it ships.
         var shipped = await ShippedRangesAsync(walk, ct);
@@ -243,10 +287,19 @@ public static class ReviewSelectionSteps
             : [];
         // GitHub #119: the instance's per-repo instructions sit between the instance-wide file and the repo's own.
         // GitHub #154: the repo's configured trust context (none by default) is a layer too, not part of the brief.
+        // GitHub #174: each org, team and facet bundle's prompts/reviewer.md follows the instance's layers, in layer order.
+        // GitHub #176: the bundles' anchored patches (prompts/*.patch.md) change named sections of the instructions and the brief.
+        var bundles = await walk.BundlesAsync(ct);
+        var patchSet = bundles.Count == 0 ? null : Layers.ReviewPromptPatchSet.From(bundles, reviewSettings.Layers);
+        var bundlePrompts = bundles
+            .Where(b => b.Kind != Layers.ReviewLayerKinds.Repo && (patchSet is { IsEmpty: false } || b.File(Layers.ReviewBundleLayout.ReviewerPrompt) is not null))
+            .Select(b => (ReviewReviewerInstructions.BundlePrefix + b.Label, b.File(Layers.ReviewBundleLayout.ReviewerPrompt) ?? "")).ToList();
         var instructions = await ReviewReviewerInstructions.LoadAsync(
             reviewSettings.ReviewerInstructionsPath, walk.Host, walk.Binding.Target,
             walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, ct, sourceLayers, reviewSettings.RepoReviewerInstructions,
-            reviewSettings.TrustContextFor(walk.Binding.Target.Repo));
+            reviewSettings.TrustContextFor(walk.Binding.Target.Repo), bundlePrompts, patchSet,
+            bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label);
+        var (briefPatches, promptConflicts) = RecordPromptPatches(walk, patchSet, instructions);
 
         var db = walk.Db;
         var iteration = walk.Iteration.Iteration;
@@ -259,7 +312,7 @@ public static class ReviewSelectionSteps
         foreach (var group in groups)
         {
             var (content, reference) = await ComposePackAsync(walk, group, checks, prefix, spans, instructions.Section,
-                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct);
+                perCheck ? scope : null, grouping?.PackBudgetTokens ?? 4_000, ct, packDiff, planPack, instructions.SectionSpans);
             var pack = existing.FirstOrDefault(p => p.GroupKey == group.Key);
             if (pack is null)
             {
@@ -282,24 +335,130 @@ public static class ReviewSelectionSteps
         execution.InputsHash = prefixHash;
         var summary = refs.Count == 0
             ? "No reviewer groups: no packs"
-            : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} over budget";
+            : $"{refs.Count} packs, prefix {prefixHash[..12]} ({prefix.Length / 4} tokens); ledger {included} included, {ledger.Count - included} left out";
+        // GitHub #161: which file classes the shared diff holds, for example "3 of 3 production files, 0 of 218 snapshot/fixture files (summarised)".
+        if (packDiff is { Classes.Count: > 0 })
+            summary += $"\nDiff: {packDiff.DescribeByClass()}";
+        // GitHub #172: what the context plan added to the shared prefix.
+        if (planPack is { } held)
+            summary += $"\nContext plan: {held.Plan.Count(ReviewContextPlanDecision.Full)} full, {held.Plan.Count(ReviewContextPlanDecision.Snippet)} snippet, "
+                + $"{held.Plan.Count(ReviewContextPlanDecision.Summary)} summary, {held.Plan.Count(ReviewContextPlanDecision.Skip)} skip "
+                + $"({planPack.Shared.Length / 4} tokens shared)";
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
             summary += $"\nReviewer instructions {instructionsHash[..12]} ({string.Join(" + ", instructions.Layers)})";
+        // GitHub #176: what the layers' anchored prompt patches did; a conflict flags the run (its stamp and this summary).
+        if (patchSet is { IsEmpty: false } && PatchSummary(walk) is { Length: > 0 } patchLine)
+            summary += $"\n{patchLine}";
+        // GitHub #177: each override the run keeps at its last merged result or leaves out (the last good result) flags the run, with why.
+        if (Layers.ReviewConfigBundleStamp.Read(walk.Run.ConfigBundles) is { Drift: { Count: > 0 } drift } driftStamp)
+        {
+            summary += $"\n{driftStamp.DriftLine()}";
+            walk.Warnings.AddRange(drift.Where(d => !walk.Warnings.Contains(d)).ToList());
+        }
         return NodeResult.Ok(null, summary, new PacksOutput(prefixHash, refs, included, ledger.Count - included)
         {
             InstructionsHash = instructions.Hash,
             InstructionLayers = instructions.Layers,
             Mode = mode,
+            DiffClasses = packDiff?.Classes ?? [],
+            BriefPatches = briefPatches,
+            PromptConflicts = promptConflicts,
         });
+    }
+
+    /// <summary>
+    /// GitHub #176: records the reviewer instructions and the reviewer brief as resolved on the run's stamp (with every patch file
+    /// that names no prompt it can patch), and returns the brief patches that apply cleanly (checked against the built-in brief) and
+    /// the conflicts. With no patch set nothing is recorded.
+    /// </summary>
+    private static (IReadOnlyList<ReviewPromptPatch>? Brief, IReadOnlyList<string>? Conflicts) RecordPromptPatches(ReviewWalk walk,
+        Layers.ReviewPromptPatchSet? patchSet, ReviewerInstructions instructions)
+    {
+        if (patchSet is null)
+            return (null, null);
+        if (instructions.Prompt is { } reviewer)
+            walk.RecordPrompt(reviewer);
+
+        var (applied, briefEntry) = AppliedBriefPatches(patchSet);
+        if (briefEntry is not null)
+            walk.RecordPrompt(briefEntry);
+
+        var unknown = patchSet.For(Layers.ReviewPromptTargets.Unknown).ToList();
+        if (unknown.Count > 0)
+        {
+            var invalid = new Layers.ReviewPromptResolution(Layers.ReviewPromptTargets.Unknown, patchSet);
+            foreach (var patch in unknown)
+                invalid.Apply(patch);
+            walk.RecordPrompt(invalid.Entry());
+        }
+
+        var conflicts = Layers.ReviewConfigBundleStamp.Read(walk.Run.ConfigBundles)?.PromptConflicts;
+        walk.Warnings.AddRange(conflicts ?? []);
+        walk.Warnings.AddRange(patchSet.Problems);
+        return (applied is { Count: > 0 } ? applied : null, conflicts);
+    }
+
+    /// <summary>
+    /// GitHub #176: the layers' patches of the reviewer brief that apply (checked against the built-in brief), each carrying only its
+    /// applied operations (GitHub #179: a guard may refuse one), and the brief's resolution for the stamp; (null, null) with none.
+    /// GitHub #181: the final prompt preview gives the reviewers the same patches.
+    /// </summary>
+    internal static (List<ReviewPromptPatch>? Applied, Layers.ReviewPromptStampEntry? Entry) AppliedBriefPatches(Layers.ReviewPromptPatchSet? patchSet)
+    {
+        if (patchSet is null || !patchSet.For(Layers.ReviewPromptTargets.ReviewerBrief).Any())
+            return (null, null);
+        var brief = new Layers.ReviewPromptResolution(Layers.ReviewPromptTargets.ReviewerBrief, patchSet);
+        brief.Add(Layers.ReviewPromptAnchors.BuiltIn, DelegationReviewAgentRunner.CanonicalBrief());
+        var applied = new List<ReviewPromptPatch>();
+        foreach (var patch in patchSet.For(Layers.ReviewPromptTargets.ReviewerBrief))
+        {
+            var before = brief.Records.Count;
+            brief.Apply(patch);
+            var records = brief.Records.Skip(before).ToList();
+            if (records.All(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied))
+                applied.Add(patch);
+            // GitHub #179: a patch with an operation a guard refused carries only its applied operations to the reviewers.
+            else if (records.All(r => r.Outcome is Layers.ReviewPromptPatchRecord.Applied or Layers.ReviewPromptPatchRecord.Refused)
+                     && records.Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied))
+                applied.Add(patch with
+                {
+                    Ops = patch.Ops.Where(op => !records.Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Refused && r.Op == op.Op && r.Anchor == op.Anchor))
+                        .ToList(),
+                });
+        }
+
+        return (applied, brief.Entry());
+    }
+
+    /// <summary>GitHub #176: one line for the packs summary: per prompt, how many patch operations applied, and every conflict.</summary>
+    private static string PatchSummary(ReviewWalk walk)
+    {
+        if (Layers.ReviewConfigBundleStamp.Read(walk.Run.ConfigBundles) is not { Prompts: { Count: > 0 } prompts } stamp)
+            return "";
+        var parts = prompts.Where(p => p.Patches.Count > 0)
+            .Select(p => $"{p.Target} {p.Patches.Count(r => r.Outcome == Layers.ReviewPromptPatchRecord.Applied)} applied"
+                + (p.Conflict ? $", {p.Patches.Count(r => r.IsConflict)} conflict" : "")
+                + (p.Patches.Any(r => r.Outcome == Layers.ReviewPromptPatchRecord.Refused)
+                    ? $", {p.Patches.Count(r => r.Outcome == Layers.ReviewPromptPatchRecord.Refused)} refused by guards" : "")).ToList();
+        if (parts.Count == 0)
+            return "";
+        var line = $"Prompt patches: {string.Join("; ", parts)}";
+        // GitHub #179: each operation a guard refused, with the guard and the layers.
+        if (stamp.GuardLine(Layers.ReviewGuardKinds.Prompts) is { Length: > 0 } guardLine)
+            line += $"\n{guardLine}";
+        return stamp.PromptConflicts is { Count: > 0 } conflicts
+            ? $"{line}\nPrompt patch conflicts (the run uses the last good prompt): {string.Join(" | ", conflicts)}"
+            : line;
     }
 
     internal static async Task<(string Content, PackRef Ref)> ComposePackAsync(ReviewWalk walk, ReviewGroup group,
         IReadOnlyDictionary<string, ReviewCheck> checks, string prefix, IReadOnlyList<ReviewPromptSpan> spans,
-        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct)
+        string instructions, DeltaScope? checkScope, int budgetTokens, CancellationToken ct, ReviewPackDiff? packDiff = null,
+        ReviewContextPlanPack? plan = null, IReadOnlyList<ReviewPromptSpan>? instructionSpans = null)
     {
-        var suffix = Suffix(group, checks);
+        var suffix = Suffix(group, checks, packDiff, plan);
         var evidence = checkScope is null ? null : await CheckEvidenceAsync(walk, checkScope, checks[group.CheckIds.Single()], budgetTokens, ct);
         var checkPrefix = prefix + evidence?.Text;
         var content = checkPrefix + suffix + instructions;
@@ -307,7 +466,24 @@ public static class ReviewSelectionSteps
         if (evidence is not null)
             packSpans.Add(new("check-context", prefix.Length, evidence.Text.Length));
         packSpans.Add(new("checks", checkPrefix.Length, suffix.Length));
-        packSpans.Add(new("policy", checkPrefix.Length + suffix.Length, instructions.Length));
+        var policyStart = checkPrefix.Length + suffix.Length;
+        if (instructionSpans is not { Count: > 0 })
+            packSpans.Add(new("policy", policyStart, instructions.Length));
+        else
+        {
+            // GitHub #176 point 4: the pack artifact shows who wrote each anchored or patched section of the reviewer instructions.
+            var cursor = 0;
+            foreach (var section in instructionSpans.OrderBy(s => s.Start))
+            {
+                if (section.Start > cursor)
+                    packSpans.Add(new("policy", policyStart + cursor, section.Start - cursor));
+                packSpans.Add(section with { Start = policyStart + section.Start });
+                cursor = section.Start + section.Length;
+            }
+
+            if (instructions.Length > cursor)
+                packSpans.Add(new("policy", policyStart + cursor, instructions.Length - cursor));
+        }
         return (content, new(group.Key, Sha(content), content.Length / 4) { Spans = packSpans, Units = evidence?.Units });
     }
 
@@ -320,7 +496,7 @@ public static class ReviewSelectionSteps
         var overhead = unitHeading.Length + diffHeading.Length + truncation.Length + 2;
         var unitBudget = Math.Min(budgetTokens * 3 / 4, budgetTokens - (overhead + 3) / 4);
         var ranked = await ReviewVerifyUnits.RankAsync(walk, scope, check, null, new(unitBudget, 100), ct);
-        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope.Range, ct));
+        var sections = ReviewDiffAnchors.Sections(await walk.DiffAsync(scope, ct));
         var selectedPaths = ranked.Units.Select(unit => unit.Path).ToHashSet(StringComparer.Ordinal);
         var patches = sections.Where(section => selectedPaths.Contains(section.Key) || MatchesContextPath(check, section.Key, section.Value))
             .Select(section => section.Value).ToArray();
@@ -401,12 +577,77 @@ public static class ReviewSelectionSteps
         Languages.TryGetValue(Path.GetExtension(path), out var language)
         && check.Triggers.Languages.Contains(language, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The most left-out files a group's suffix names.</summary>
+    internal const int MaxLeftOutForGroup = 10;
+
+    /// <summary>
+    /// GitHub #161: a cheap relevance proxy for ranking pack diff files within a class, from the checks' own triggers (the same
+    /// signals select matched on): per check, 2 when a trigger glob matches the path, 2 when a trigger symbol is in the file's diff,
+    /// 1 when the file's language is a trigger language. #107's unit scoring needs the head files and a model, too costly for the
+    /// shared prefix; per-check packs (<c>UnitsPerCheck</c>) already rank with it. Null without checks: rank by size alone.
+    /// </summary>
+    internal static Func<string, string, double>? Relevance(IReadOnlyCollection<ReviewCheck> checks)
+    {
+        if (checks.Count == 0)
+            return null;
+        var scored = checks.Select(check =>
+        {
+            Matcher? globs = null;
+            if (check.Triggers.Globs.Count > 0)
+            {
+                globs = new Matcher(StringComparison.OrdinalIgnoreCase);
+                globs.AddIncludePatterns(check.Triggers.Globs);
+            }
+
+            return (Check: check, Globs: globs);
+        }).ToArray();
+        return (path, diff) =>
+        {
+            var score = 0.0;
+            foreach (var (check, globs) in scored)
+            {
+                if (globs?.Match(path).HasMatches == true)
+                    score += 2;
+                if (check.Triggers.Symbols.Any(symbol => symbol.Length > 0 && diff.Contains(symbol, StringComparison.Ordinal)))
+                    score += 2;
+                if (MatchesLanguage(check, path))
+                    score += 1;
+            }
+
+            return score;
+        };
+    }
+
+    /// <summary>
+    /// GitHub #161: the files over the shared diff budget (not summarised) this group's checks point at, production first, then
+    /// the rest by class; within a class, most relevant to the group's checks first.
+    /// </summary>
+    internal static IReadOnlyList<ReviewPackDiffFile> LeftOutFor(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks,
+        ReviewPackDiff? packDiff)
+    {
+        if (packDiff is null || !packDiff.LeftOut.Any())
+            return [];
+        var relevance = Relevance(group.CheckIds.Select(id => checks.GetValueOrDefault(id)).OfType<ReviewCheck>().ToList());
+        if (relevance is null)
+            return [];
+        return packDiff.LeftOut
+            .Select(file => (File: file, Score: relevance(file.Path, packDiff.Sections.GetValueOrDefault(file.Path) ?? "")))
+            .Where(f => f.Score > 0)
+            .OrderBy(f => ReviewFileClassifier.Rank(f.File.Class)).ThenByDescending(f => f.Score)
+            .Select(f => f.File).Take(MaxLeftOutForGroup).ToList();
+    }
+
     private static CheckSelection Record(ReviewCheck check, double? p, bool selected, string reason) =>
         new(check.Id, check.Title, check.Category, check.Severity, p, selected, reason, check.Layer, check.DerivedFrom);
 
-    private static (string Prefix, List<ReviewPackLedgerEntry> Ledger) Prefix(ReviewWalk walk, DeltaScope scope, string? diff,
-        IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
-        List<ReviewPromptSpan> spans, bool includeDiff)
+    /// <summary>
+    /// The shared pack prefix and its ledger. GitHub #161: the <c>## Diff</c> section is <see cref="ReviewPackDiff"/>: ranked by
+    /// file class and by relevance to <paramref name="selected"/> (every group's checks, so the prefix is the same for every group),
+    /// with snapshots, fixtures and generated files as counts when the diff does not fit.
+    /// </summary>
+    internal static (string Prefix, List<ReviewPackLedgerEntry> Ledger, ReviewPackDiff? Diff) Prefix(ReviewWalk walk, DeltaScope scope,
+        string? diff, IReadOnlyList<ReviewFinding> open, string? description, IReadOnlyList<(string Path, string Text)> wholeFiles,
+        List<ReviewPromptSpan> spans, bool includeDiff, IReadOnlyCollection<ReviewCheck>? selected = null)
     {
         var run = walk.Run;
         var subject = run.Subject;
@@ -479,28 +720,29 @@ public static class ReviewSelectionSteps
                 + "one row per finding, `<finding-key> fixed|still-present [<detail>]`.");
 
         if (!includeDiff)
-            return (text.AppendLine().ToString(), ledger);
+            return (text.AppendLine().ToString(), ledger, null);
 
         text.AppendLine().AppendLine("## Changed files");
         foreach (var file in scope.Files)
             text.AppendLine(ReviewIntake.FileLine(file));
 
-        var sections = ReviewDiffAnchors.Sections(diff);
         var budget = Math.Max(1, walk.Policy.PackDiffTokenBudget) * 4;
-        var used = 0;
         text.AppendLine().AppendLine("## Diff");
         if (diff is null)
             text.AppendLine("(the code host will not render this diff; review from the file list)");
-        foreach (var file in scope.Files)
+        // GitHub #161: ranked and summarised by file class, as the decision window is (#138), not first fit in path order.
+        var packDiff = ReviewPackDiff.Build(scope.Files.Select(f => f.Path).ToList(), ReviewDiffAnchors.Sections(diff), budget,
+            walk.Services.GetService<ReviewFileClassifier>(), Relevance(selected ?? []));
+        foreach (var part in packDiff.Parts)
         {
-            var section = sections.GetValueOrDefault(file.Path) ?? "";
-            var fits = section.Length > 0 && used + section.Length <= budget;
-            if (fits)
-            {
-                AppendSource("diff", section);
-                used += section.Length;
-            }
+            if (part.Source is { } source)
+                AppendSource(source, part.Text);
+            else
+                text.Append(part.Text);
+        }
 
+        foreach (var file in packDiff.Files)
+        {
             ledger.Add(new ReviewPackLedgerEntry
             {
                 Id = Guid.NewGuid(),
@@ -508,10 +750,10 @@ public static class ReviewSelectionSteps
                 Iteration = walk.Iteration.Iteration,
                 Path = file.Path.Length <= 1000 ? file.Path : file.Path[..1000],
                 Source = "diff",
-                Reason = section.Length == 0 ? "changed, no diff text" : fits ? "changed in this scope" : "changed; over the diff budget",
+                Reason = file.Reason,
                 Score = 1.0,
-                Tokens = section.Length / 4,
-                Included = fits,
+                Tokens = file.Chars / 4,
+                Included = file.State == ReviewPackDiffState.Full,
             });
         }
 
@@ -527,7 +769,7 @@ public static class ReviewSelectionSteps
             }
         }
 
-        return (text.ToString(), ledger);
+        return (text.ToString(), ledger, packDiff);
 
         void AppendSource(string source, string value)
         {
@@ -535,6 +777,28 @@ public static class ReviewSelectionSteps
             text.Append(value);
         }
     }
+
+    /// <summary>
+    /// GitHub #172: one pack ledger row per context-plan entry (source <c>context-plan</c>): the decision, the rule or model that
+    /// chose it and its reason; included when the pack holds the file in full or as a snippet.
+    /// </summary>
+    private static IEnumerable<ReviewPackLedgerEntry> PlanLedger(ReviewWalk walk, ReviewContextPlanOutput plan, ReviewContextPlanPack pack) =>
+        plan.PlanLedger.Select(entry =>
+        {
+            var reason = $"{entry.DecisionName} ({entry.By}): {entry.Reason}";
+            return new ReviewPackLedgerEntry
+            {
+                Id = Guid.NewGuid(),
+                RunId = walk.Run.Id,
+                Iteration = walk.Iteration.Iteration,
+                Path = entry.Path.Length <= 1000 ? entry.Path : entry.Path[..1000],
+                Source = "context-plan",
+                Reason = reason.Length <= 1000 ? reason : reason[..1000],
+                Score = ReviewContextPlanner.Priority(entry),
+                Tokens = entry.Tokens,
+                Included = pack.Held.Contains(entry.Path),
+            };
+        });
 
     private static ReviewPackLedgerEntry Ledger(ReviewWalk walk, string path, string source, string reason, int chars, bool included) => new()
     {
@@ -578,7 +842,8 @@ public static class ReviewSelectionSteps
         return files;
     }
 
-    private static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks)
+    internal static string Suffix(ReviewGroup group, IReadOnlyDictionary<string, ReviewCheck> checks, ReviewPackDiff? packDiff = null,
+        ReviewContextPlanPack? plan = null)
     {
         var text = new StringBuilder().AppendLine().Append("# Reviewer group: ").Append(group.Key).Append(" (").Append(Header(group))
             .AppendLine(")");
@@ -586,10 +851,23 @@ public static class ReviewSelectionSteps
         {
             if (!checks.TryGetValue(id, out var check))
                 continue;
-            text.AppendLine().Append("## Check ").Append(check.Id).Append(" [").Append(check.Severity.ToString().ToLowerInvariant()).Append("]: ")
-                .AppendLine(check.Title);
-            foreach (var section in check.ModelSections.Where(s => s.Name != "Selector"))
-                text.Append("### ").AppendLine(section.Name).AppendLine(section.Body);
+            text.Append(CheckBlock(check));
+        }
+
+        // GitHub #172: the files only this group's checks declared, held by the context plan in this group's tail.
+        if (plan?.GroupTails.GetValueOrDefault(group.Key) is { Length: > 0 } tail)
+            text.Append(tail);
+
+        // GitHub #161: the shared diff is ranked for every group at once; the suffix, already per group, names the files left out
+        // of it that this group's checks point at, most relevant first, so the reviewer knows what to open. GitHub #172: a file the
+        // context plan holds is not left out.
+        var relevant = LeftOutFor(group, checks, packDiff).Where(f => plan is null || !plan.Held.Contains(f.Path)).ToList();
+        if (relevant.Count > 0)
+        {
+            text.AppendLine().AppendLine("## Left out of the diff, relevant to these checks (open them to review)");
+            foreach (var file in relevant)
+                text.Append("- ").Append(file.Path).Append(" (").Append(ReviewFileClassifier.Label(file.Class))
+                    .AppendLine(file.State == ReviewPackDiffState.Headers ? ", hunk headers only)" : ")");
         }
 
         text.AppendLine().AppendLine("# Output contract")
@@ -597,6 +875,16 @@ public static class ReviewSelectionSteps
             .AppendLine("List every assigned check in the checks record with pass, finding, n/a or unverified:")
             .AppendLine(string.Join(", ", group.CheckIds))
             .AppendLine("Each finding anchors on one verbatim line of code at the reviewed head. Do not re-report the outstanding findings.");
+        return text.ToString();
+    }
+
+    /// <summary>GitHub #181: one check as a reviewer pack holds it: its heading, then each model section but the selector.</summary>
+    internal static string CheckBlock(ReviewCheck check)
+    {
+        var text = new StringBuilder().AppendLine().Append("## Check ").Append(check.Id).Append(" [").Append(check.Severity.ToString().ToLowerInvariant())
+            .Append("]: ").AppendLine(check.Title);
+        foreach (var section in check.ModelSections.Where(s => s.Name != "Selector"))
+            text.Append("### ").AppendLine(section.Name).AppendLine(section.Body);
         return text.ToString();
     }
 

@@ -12,7 +12,8 @@ namespace Antiphon.Server.Api.Middleware;
 /// GitHub #113: the BYOA key gate. A request without a key passes untouched; a key is <c>X-Antiphon-Api-Key</c> or
 /// (GitHub #133) <c>Authorization: Bearer byoa_...</c>, and any other bearer token is not a key. A request with one
 /// must carry a valid key (else 401, never a fall back to the default viewer), its route must be open to keys and need a
-/// scope the key holds (<see cref="ByoaRouteScopes"/>; else 403, fail closed), and the key must be under its per-minute
+/// scope the key holds (<see cref="ByoaRouteScopes"/>; else 403, fail closed; a route that does not exist is the same 403 with
+/// code <c>route_not_found</c>, GitHub #180), and the key must be under its per-minute
 /// limit (else 429 with <c>Retry-After</c>). The request then runs as the key's owner, and every outcome (allowed,
 /// scope_denied, rate_limited) is recorded against the key with its status code and, for a review run's routes, the run.
 /// Runs after authentication and before <see cref="ReviewSignInGateMiddleware"/>, which admits the key's principal.
@@ -45,6 +46,14 @@ public sealed class ByoaKeyMiddleware(RequestDelegate next, ILogger<ByoaKeyMiddl
         if (!decision.Allows(key.Scopes))
         {
             await RecordAsync(scopes, time, key, method, path, 403, decision.Scope, ByoaKeyService.OutcomeScopeDenied, started, agent);
+            // GitHub #180: still refused (fail closed), but a route that does not exist says so instead of naming a scope
+            // or "not open to keys", so an agent that guessed a route learns its mistake. A denied area keeps its own answer.
+            if (!decision.Denied && context.GetEndpoint() is null && ServerRoutePrefixes.Owns(context.Request.Path))
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                throw new RouteNotFoundException(method, path, StatusCodes.Status403Forbidden);
+            }
+
             var reason = decision.Reason
                          ?? $"{method} {path} needs the BYOA scope {decision.Scope}; the key '{key.Name}' holds {ByoaRequest.Describe(key.Scopes)}.";
             throw new ForbiddenException(reason, decision.Denied || !decision.Mapped ? "byoa_route_not_allowed" : "byoa_scope_required");

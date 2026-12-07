@@ -144,11 +144,30 @@ export function ReviewRunsPage() {
       { replace: true },
     )
 
+  // GitHub #165: the eval label filters live in the URL too (?eval=&suite=&case=&variant=), so the eval list links here filtered.
+  const evalParam = params.get('eval') || undefined
+  const suiteParam = params.get('suite') || undefined
+  const caseParam = params.get('case') || undefined
+  const variantParam = params.get('variant') || undefined
+  const evalFilter = { eval: evalParam, suite: suiteParam, evalCase: caseParam, variant: variantParam }
+  const evalFiltered = !!(evalFilter.eval || evalFilter.suite || evalFilter.evalCase || evalFilter.variant)
+  const setParam = (key: string, value: string | null) =>
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current)
+        if (value) updated.set(key, value)
+        else updated.delete(key)
+        return updated
+      },
+      { replace: true },
+    )
+
   // GitHub #116: finished runs are left out on the server unless the viewer shows them (URL, then local storage).
+  // GitHub #165: an eval filter shows finished runs too: eval case runs are dry runs that end closed.
   const [showFinished, setShowFinished] = useShowFinished()
-  const active = showFinished ? undefined : true
+  const active = showFinished || evalFiltered ? undefined : true
   const all = useReviewRuns({ active })
-  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined, active })
+  const searched = useReviewRuns({ q: q.trim() || undefined, repo: filters.repo ?? undefined, gate: gate ?? undefined, active, ...evalFilter })
   const kpis = useReviewKpis()
   const toggleFinished = (show: boolean) => {
     // Hiding finished runs drops a Merged or Closed status chip, which would otherwise match nothing.
@@ -160,6 +179,10 @@ export function ReviewRunsPage() {
   const base = useMemo(() => searched.data?.items ?? [], [searched.data])
   const rows = useMemo(() => applyRunFilters(base, filters), [base, filters])
   const repos = useMemo(() => [...new Set(allRuns.map((r) => r.subject.repo))].sort(), [allRuns])
+  // GitHub #165: the eval suites and variants seen on the loaded runs, with the filter's own value kept selectable.
+  const evalSuites = [...new Set([...allRuns.flatMap((r) => (r.eval ? [r.eval.suite] : [])), ...(suiteParam ? [suiteParam] : [])])].sort()
+  const evalVariants = [...new Set([...allRuns.flatMap((r) => (r.eval?.variant ? [r.eval.variant] : [])), ...(variantParam ? [variantParam] : [])])].sort()
+  const showEvalFilters = evalFiltered || evalSuites.length > 0
   const counts = useMemo(() => {
     const c = new Map<string, number>()
     for (const r of base) {
@@ -224,6 +247,7 @@ export function ReviewRunsPage() {
           {isLiveReview() && <>
             <Button component={Link} to="/reviews/repos" size="xs" variant="default">Repos</Button>
             <Button component={Link} to="/reviews/routing" size="xs" variant="default">Reviewer routing</Button>
+            <Button component={Link} to="/reviews/evals" size="xs" variant="default">Evals</Button>
             <Button component={Link} to="/reviews/settings" size="xs" variant="default">My review settings</Button>
           </>}
           <Button size="xs" variant="default" onClick={() => setExtensionsOpen(true)}>Extensions</Button>
@@ -263,6 +287,60 @@ export function ReviewRunsPage() {
             onChange={(v) => setGate(v as GateKind | null)}
             data-testid="review-runs-gate-filter"
           />
+          {showEvalFilters && (
+            <>
+              <Select
+                size="xs"
+                w={150}
+                aria-label="Eval suite"
+                placeholder="Any eval suite"
+                clearable
+                data={evalSuites}
+                value={evalFilter.suite ?? null}
+                onChange={(v) => setParam('suite', v)}
+                data-testid="review-runs-suite-filter"
+              />
+              <Select
+                size="xs"
+                w={150}
+                aria-label="Eval variant"
+                placeholder="Any variant"
+                clearable
+                data={evalVariants}
+                value={evalFilter.variant ?? null}
+                onChange={(v) => setParam('variant', v)}
+                data-testid="review-runs-variant-filter"
+              />
+              {(evalFilter.eval || evalFilter.evalCase) && (
+                <Badge
+                  size="sm"
+                  variant="light"
+                  color="grape"
+                  rightSection={
+                    <UnstyledButton
+                      aria-label="Remove eval filter"
+                      style={{ display: 'flex' }}
+                      onClick={() =>
+                        setParams(
+                          (current) => {
+                            const updated = new URLSearchParams(current)
+                            updated.delete('eval')
+                            updated.delete('case')
+                            return updated
+                          },
+                          { replace: true },
+                        )
+                      }
+                    >
+                      <TbX size={11} />
+                    </UnstyledButton>
+                  }
+                >
+                  {[evalFilter.eval && `eval ${evalFilter.eval}`, evalFilter.evalCase && `case ${evalFilter.evalCase}`].filter(Boolean).join(' · ')}
+                </Badge>
+              )}
+            </>
+          )}
           <SegmentedControl
             size="xs"
             value={view}

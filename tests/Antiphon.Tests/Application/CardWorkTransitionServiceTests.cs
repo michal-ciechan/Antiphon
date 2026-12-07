@@ -354,6 +354,7 @@ public class CardWorkTransitionServiceTests
             services.AddScoped<AgentSessionService>();
             services.AddScoped<AgentSessionLaunchComposer>();
             services.AddScoped<RetryScheduler>();
+            services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
             services.AddScoped<ExternalTrackerSyncService>();
             services.AddSingleton<OrchestratorControlState>();
             services.AddSingleton<AgentSessionLaunchQueue>();
@@ -377,6 +378,7 @@ public class CardWorkTransitionServiceTests
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.TryAddScoped<IRowLocks, EfRowLocks>();
             services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+            services.AddScoped<ICardWorkTransitionStore, CardWorkTransitionStore>();
             services.AddScoped<CardWorkTransitionService>();
             services.AddLogging();
 

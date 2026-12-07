@@ -9,6 +9,9 @@ Application-side Kafka client for the Antiphon messaging bus: consume `ChannelMe
 services.AddAntiphonMessaging(configuration);
 ```
 
+`AntiphonMessaging:Enabled` (default `true`) set to `false` builds no Kafka client: the registered producer
+refuses every send, and the consumer yields nothing until it is cancelled. A host with no broker sets it.
+
 ## Versioning and compatibility
 
 Packages in the `Antiphon.Messaging*` family **version lock-step** (one `<Version>` in

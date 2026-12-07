@@ -64,7 +64,7 @@ internal static class CheckCompactionCrashWorker
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var resume = new CountingResume(request);
         var service = new CheckCompactionContinuationService(
-            db,
+            new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<IOptions<DelegationSettings>>(),
             provider.GetRequiredService<CheckCompactionContinuationGate>(),

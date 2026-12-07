@@ -312,6 +312,36 @@ describe('NodeSidePanel one-shot CLI (GitHub #120)', () => {
     expect(screen.getByTestId('credential-fingerprint-fp').textContent).toBe('...0001 sha256:1a2b3c4d')
     expect(screen.queryByTestId('credential-fingerprint-none')).toBeNull()
   })
+
+  it('shows the prompt cache read, write and uncached input under the tokens (GitHub #162), and nothing when not recorded', () => {
+    renderFor(
+      reviewerDef,
+      execution({
+        id: 'warm', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', inputTokens: 90_000, outputTokens: 2_000,
+        promptCacheReadTokens: 84_000, promptCacheWriteTokens: 5_000, uncachedInputTokens: 1_000,
+      }),
+      execution({ id: 'older', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', inputTokens: 900, outputTokens: 20 }),
+    )
+
+    expect(screen.getByTestId('prompt-cache-warm').textContent).toBe('cache 84.0k read · 5.0k write · 1.0k uncached')
+    expect(screen.queryByTestId('prompt-cache-older')).toBeNull()
+  })
+
+  it('shows the cap and the call totals of a capped reviewer (GitHub #164), and nothing for one that finished', () => {
+    renderFor(
+      reviewerDef,
+      execution({
+        id: 'capped', nodeId: 'reviewer', kind: 'Agent', itemKey: 'security', outcome: 'capped', inputTokens: 2_100_000, outputTokens: 9_000,
+        cap: { limit: 'MaxTurns', reason: 'MaxTurns 100 reached', turns: 101, inputTokens: 2_100_000, costUsd: 1.2, minutes: 8.8 },
+      }),
+      execution({ id: 'done', nodeId: 'reviewer', kind: 'Agent', iteration: 2, itemKey: 'style', inputTokens: 900, outputTokens: 20 }),
+    )
+
+    const cap = screen.getByTestId('cap-capped').textContent
+    expect(cap).toContain('capped: MaxTurns 100 reached')
+    expect(cap).toContain('101 turns · 2.10M in · $1.20 · 8.8 min')
+    expect(screen.queryByTestId('cap-done')).toBeNull()
+  })
 })
 
 describe('NodeSidePanel model-call cache (GitHub #118)', () => {
@@ -370,5 +400,33 @@ describe('NodeSidePanel model-call cache reason (GitHub #136)', () => {
 
     expect(screen.getByTestId('cache-reason-hit').textContent).toBe('hit: served from an entry cached 2026-12-03 10:15 UTC')
     expect(screen.queryByRole('link', { name: /^Model-call cache details/ })).toBeNull()
+  })
+})
+
+describe('NodeSidePanel context plan (GitHub #172)', () => {
+  const planDef: WorkflowNodeDto = { id: 'context-plan', kind: 'Decision', run: 'ContextPlan', description: 'Plans the pack context.', params: {} }
+
+  it('lists every file of the plan ledger with its decision, reason, tokens and the rule that chose it', () => {
+    renderFor(
+      planDef,
+      execution({
+        id: 'plan', nodeId: 'context-plan', outcome: null, summary: 'Context plan (rules): 1 full, 0 snippet, 1 summary, 0 skip',
+        contextPlan: {
+          mode: 'rules', budgetTokens: 40_000, sharedTokens: 1_200,
+          planLedger: [
+            { path: 'src/Billing/Tax.cs', class: 'Production', role: 'changed', decision: 'Full', reason: 'production file, changed in this scope', tokens: 1_200, by: 'rule:changed-production' },
+            { path: 'Approvals/A.verified.txt', class: 'Snapshot', role: 'changed', decision: 'Summary', reason: 'snapshot/fixture file, changed (+1 -0); summarised', tokens: 24, by: 'rule:summarised-class' },
+          ],
+        },
+      }),
+    )
+
+    const group = screen.getByRole('group', { name: 'Context plan' })
+    expect(within(group).getByText('rules: 1 full · 0 snippet · 1 summary · 0 skip · shared 1.2k of 40.0k tokens')).toBeTruthy()
+    const rows = within(screen.getByRole('table', { name: 'Plan ledger' })).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.getAttribute('data-decision'))).toEqual(['Full', 'Summary'])
+    expect(rows[0].textContent).toContain('src/Billing/Tax.cs (production, changed): production file, changed in this scope')
+    expect(rows[0].textContent).toContain('rule:changed-production')
+    expect(rows[1].textContent).toContain('rule:summarised-class')
   })
 })

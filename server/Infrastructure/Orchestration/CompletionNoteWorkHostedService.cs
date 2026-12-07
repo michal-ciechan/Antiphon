@@ -125,8 +125,13 @@ public sealed class CompletionNoteWorkHostedService(
             // its independent recovery pass. Preserve the failure for the next sweep afterward.
             await using var supervisionScope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             var supervisionDb = supervisionScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await new TaskSupervisionNoticeService(new TaskSupervisionNoticeStore(supervisionDb), new EfUnitOfWork(supervisionDb),
-                new LateFailedReportDiscovery(supervisionDb), supervisionScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>(), clock).RecoverAsync(taskId, ct, busySessions);
+            var supervisionNotices = new TaskSupervisionNoticeStore(supervisionDb);
+            var supervisionWork = new EfUnitOfWork(supervisionDb);
+            // CARD-1729 Phase 9: late report discovery shares the recovery's notice store and unit of work.
+            var lateReports = new LateFailedReportForwarder(new LateFailedReportStore(supervisionDb), supervisionNotices,
+                new TaskReportTurnStore(supervisionDb), supervisionWork);
+            await new TaskSupervisionNoticeService(supervisionNotices, supervisionWork,
+                lateReports, supervisionScope.ServiceProvider.GetRequiredService<SessionMessageQueueService>(), clock).RecoverAsync(taskId, ct, busySessions);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -162,7 +167,7 @@ public sealed class CompletionNoteWorkHostedService(
                         await boundary.ReachedAsync("completion-scan", task.Id, parent, ct);
                     var report = task.Result!;
                     var note = DelegationReportFormatter.BuildCompletionNote(
-                        task, settings, report, land: await LandCompletionFacts.LoadAsync(db, task, ct));
+                        task, settings, report, land: await LandCompletionFacts.LoadAsync(new LandCompletionFactsStore(db), task, ct));
                     await queue.EnqueueAsync(parent, note.Body, MessageSendMode.WhenIdle, ct,
                         QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
                         task.Id, DelegationNoteDigest.Compute(report), note.Header, deliverIfIdle: false,

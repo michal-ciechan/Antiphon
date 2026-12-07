@@ -68,7 +68,7 @@ public sealed class ExpectationSnapshotTests
         }
 
         await using var read = new AppDbContext(world.Options);
-        var snapshot = await new ExpectationSnapshotReader(read).ReadAsync(
+        var snapshot = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(read)).ReadAsync(
             world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
 
         snapshot.IncludedTaskIds.ShouldContain(matched);
@@ -115,7 +115,7 @@ public sealed class ExpectationSnapshotTests
 
         await using (var db = new AppDbContext(world.Options))
         {
-            var snapshot = await new ExpectationSnapshotReader(db).ReadAsync(
+            var snapshot = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(db)).ReadAsync(
                 world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
             var local = snapshot.Lanes.Where(lane => lane.RunnerId is null).ShouldHaveSingleItem();
             var remote = snapshot.Lanes.Where(lane => lane.RunnerId == "server2").ShouldHaveSingleItem();
@@ -237,7 +237,7 @@ public sealed class ExpectationSnapshotTests
         }
 
         await using var read = new AppDbContext(world.Options);
-        var snapshot = await new ExpectationSnapshotReader(read).ReadAsync(
+        var snapshot = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(read)).ReadAsync(
             world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
         snapshot.BacklogCandidateIds.OrderBy(id => id).ToArray()
             .ShouldBe(new[] { eligible, rated, closedWork }.OrderBy(id => id).ToArray());
@@ -288,7 +288,7 @@ public sealed class ExpectationSnapshotTests
         }
 
         await using var read = new AppDbContext(world.Options);
-        var snapshot = await new ExpectationSnapshotReader(read).ReadAsync(
+        var snapshot = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(read)).ReadAsync(
             world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
         snapshot.EligibleBacklog.ShouldBe(4);
         snapshot.BacklogCandidateIds.OrderBy(id => id).ToArray()
@@ -371,7 +371,7 @@ public sealed class ExpectationSnapshotTests
 
         await using (var db = new AppDbContext(world.Options))
         {
-            var active = await new ExpectationSnapshotReader(db).ReadAsync(
+            var active = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(db)).ReadAsync(
                 world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
             active.DirectiveActive.ShouldBeTrue();
             active.Queued.ShouldContain(task => task.TaskId == queuedId);
@@ -390,7 +390,7 @@ public sealed class ExpectationSnapshotTests
 
         await using (var db = new AppDbContext(world.Options))
         {
-            var archived = await new ExpectationSnapshotReader(db).ReadAsync(
+            var archived = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(db)).ReadAsync(
                 world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
             archived.DirectiveActive.ShouldBeFalse();
             archived.ProbeUnknown.ShouldBeFalse();
@@ -472,7 +472,7 @@ public sealed class ExpectationSnapshotTests
         async Task<(ExpectationSnapshot Snapshot, ExpectationEvaluation Evaluation)> ReadAsync()
         {
             await using var db = new AppDbContext(world.Options);
-            var snapshot = await new ExpectationSnapshotReader(db).ReadAsync(
+            var snapshot = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(db)).ReadAsync(
                 world.Directive, world.Digest, now, ExpectationProbeInput.None, CancellationToken.None);
             return (snapshot, ExpectationWatchdogPolicy.Evaluate(snapshot, world.Directive));
         }

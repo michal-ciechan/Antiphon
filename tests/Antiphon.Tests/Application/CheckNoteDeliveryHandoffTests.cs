@@ -130,6 +130,7 @@ public partial class CheckNoteDeliveryHandoffTests
                     ConfigureDeliveryVerification = v => v.PostFailureConfirmGraceSeconds = 0,
                     ConfigureServices = services =>
                     {
+                        services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
                         services.AddScoped<DelegateCheckProbe>();
                         services.AddScoped<AgentTaskCheckService>();
                         if (!withInterpreter)

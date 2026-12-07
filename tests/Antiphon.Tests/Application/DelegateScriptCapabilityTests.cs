@@ -88,6 +88,7 @@ public sealed class DelegateScriptCapabilityTests
     public async Task missing_capability_file_does_not_advise_AllowedRoots()
     {
         using var store = new TempDir("cap-store");
+        File.WriteAllBytes(Path.Combine(store.Path, "Missing-Cap.dpapi"), [1, 2, 3]);
         using var server = new StubApi();
         var run = await DelegateScriptRunner.RunAsync(
             server.BaseUrl,
@@ -96,6 +97,7 @@ public sealed class DelegateScriptCapabilityTests
 
         run.ExitCode.ShouldNotBe(0);
         server.RequestCount.ShouldBe(0);
+        run.Output.ShouldContain("is not installed under");
         run.Output.ShouldContain("missing-cap");
         run.Output.ShouldContain(store.Path);
         run.Output.ShouldNotContain("AllowedRoots");

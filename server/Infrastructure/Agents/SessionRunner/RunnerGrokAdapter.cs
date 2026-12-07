@@ -176,7 +176,18 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
         return _terminal.ResizeAsync(cols, rows, ct);
     }
 
-    public async Task<bool> WaitForReadyAsync(CancellationToken ct)
+    public Task<bool> WaitForReadyAsync(CancellationToken ct) =>
+        WaitForStartupScreenAsync(GrokStartupScreen.Classify, ct);
+
+    /// <summary>
+    /// GitHub #187: a resumed conversation shows its history above the composer, in a pane of any size, and
+    /// never the first-launch dashboard. Same wait (deadline, settle, sign-in, trust, capture), resume-shaped screen.
+    /// </summary>
+    public Task<bool> WaitForResumedReadyAsync(CancellationToken ct) =>
+        WaitForStartupScreenAsync(GrokStartupScreen.ClassifyResumed, ct);
+
+    private async Task<bool> WaitForStartupScreenAsync(
+        Func<string?, string?, GrokStartupObservation> classify, CancellationToken ct)
     {
         EnsureStarted();
         var age = _time.GetUtcNow().UtcDateTime - _terminal.StartedAt;
@@ -203,6 +214,7 @@ public sealed class RunnerGrokAdapter : IAgentProtocolAdapter, IAttachableProtoc
                         GrokSignInPromptDetector.BlockReason(home), home);
                 },
                 OnFailure = StoreStartupCapture,
+                Classify = classify,
             },
             (input, token) => _terminal.WriteAsync(input, token),
             () => _terminal.Exited.IsCompleted,

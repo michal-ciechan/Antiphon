@@ -255,7 +255,10 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 
 | Key | Meaning |
 |---|---|
-| `Transport` (`delegation`) | `cli` or `delegation`. Any other value stops the server at startup. |
+| `Transport` (`delegation`) | `cli`, `api` or `delegation`. Any other value stops the server at startup. |
+| `GroupTransports:<group>`, `Repos:<n>:Transport`, `TierTransports:<tier>` | GitHub #173: the transport per reviewer group, repo or tier, over `Transport`. Precedence: the run's own (an eval variant's `reviewerTransport`), group, repo, tier, instance. |
+| `Api:Dialect` (`anthropic-messages`), `Api:BaseUrl`, `Api:Model`, `Api:Models:<tier>`, `Api:ApiKeyConfigKey`, `Api:Provider` (`review-api`), `Api:MaxOutputTokens` (16000), `Api:Effort`, `Api:*PricePerMillionUsd`, `Api:MaxParallel` (4) | GitHub #173: the `api` transport: each reviewer group is a direct model API call (`anthropic-messages` or `openai-chat`, through the LLM proxy) with the same brief and pack. `anthropic-messages` puts `cache_control` breakpoints after the pack's shared section and after the group's checks, and `PrefixWarmup` lets the first group write the cache before the rest start. The key is read per call from a credential profile's `Providers:<Provider>` entry, else `ApiKeyConfigKey`. Usage keeps the split (uncached, cache write, cache read, output, thinking), the cost is the proxy's `x-litellm-response-cost` header, else the price table, and each call has its own record. |
+| `Api:Tools` (false), `Api:MaxToolOutputChars` (20000) | GitHub #173: the Antiphon-run tool loop: the model may call `Read(path, start_line, end_line)` and `Grep(pattern, glob)`, run read-only in a checkout of the head (as `cli` reviewers get it; `..`, absolute paths, `.git` and links refused, output capped), under `Review:Reviewers:Limits`. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
 | `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
@@ -272,8 +275,20 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Categories:<category>:Tier`, `:Chain`, `:Profile` | The model for a category's checks. Exactly one per row. A check's own `model:` front matter and a matching path win. |
 | `Paths:...:Fallback`, `Categories:...:Fallback` | GitHub #153: with `Chain` only, the tier whose reviewer answers when the chain gives no usable answer. |
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
+| `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` (and GitHub #173 `api`, until the first answer) reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
+| `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
+| `Limits:MaxTurns`, `Limits:MaxInputTokens`, `Limits:MaxCostUsd`, `Limits:MaxMinutes` | GitHub #164: per-call caps on one reviewer call. Defaults: 100 turns and 30 minutes, no token or cost cap (about 3x the p95 of normal calls, which take 8 to 32 turns and a few minutes, so they never touch one). 0 turns a cap off. Overrides, most specific first: `Limits:Groups:<group>` (the key, or its name before `@`), `Limits:Chains:<chain>`, `Limits:Models:<model>`, `Limits:Tiers:<tier>`. Claude Code gets `--max-turns` and `--max-budget-usd`; other caps stop the call on the stream's running totals (input tokens; cost when a `Review:Providers` price row prices the model; Codex tool calls as turns) or the clock, killing the process tree as the timeout does. A capped call is not a failure: the findings its partial output holds are kept, the reviewer node is `capped` with the reason and the call's totals (node panel, `ShowCost` footer, eval report), and the fan-out warns. A chain-routed group gets `MaxMinutes` only (a chain entry is one completion with no tools) and goes to its fallback tier when capped. Delegated reviewers are not capped. |
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
+
+`Review:Policy:BaseMovedScope` (GitHub #163, also per repo and in every policy layer): `interdiff` (default) or `full`; what a
+round reviews after the author merged the base in or rebased. With `interdiff`, the previous round's PR diff (its base...its head)
+and this round's are compared file by file by patch id (added and removed lines, whitespace squashed, so moved hunks and base
+context do not count), and only the files new to the PR or whose diff changed are reviewed; delta says, for example, "base
+moved; reviewing 6 files the author changed since abc1234 (52 files unchanged against the previous round)". When the previous
+round's diff cannot be read (a force push that rewrote history out of reach, or a diff too large to render), the round reviews
+the whole change and delta says why. `full` always reviews the whole change again, as before. Fix-verify checks every open
+finding against the author's own commits whatever the scope.
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
@@ -639,6 +654,12 @@ picks checks.
   `Cli:Models:standard` (`sonnet`), unless its checks chose another model
   ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once. Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
+  GitHub #162: the reviewers of one iteration share one working folder (`antiphon-review-cli/<run>-<iteration>`), and the brief
+  puts the reviewer group, attempt, assigned checks and pack hash after the context pack, so everything up to the end of the
+  pack's shared prefix is the same bytes for every reviewer and can be read from the provider's prompt cache
+  (`Review:Reviewers:PrefixWarmup` orders the starts so the first one's prefix is cached before the others send theirs). Each
+  reviewer node records its prompt-cache read, write and uncached input tokens; the node panel shows them under the tokens, and
+  the `ShowCost` footer adds `prompt cache: N read, N written, N uncached` once any call recorded them.
 - **`delegation`** runs each reviewer as a read-only Antiphon agent task on a session runner, with
   Claude Code, Codex or Grok. It needs two things:
   - an Antiphon project whose `GitRepositoryUrl` ends in `owner/name`, or a `Repos` row naming the
@@ -1092,6 +1113,71 @@ Keys are read while the server runs, so a rotated key or a new profile needs no 
   (a missing file, an unset configuration key). Never the value.
 - When a key changes the server logs its old and new fingerprints (never the value). Each node execution records the
   fingerprints of the keys its calls and CLI launches used (`credentialFingerprint`, shown in the node panel), for audit.
+
+#### Your own LLM credentials (GitHub #159)
+
+People and teams add their own long-lived LLM keys through the UI (user menu, **LLM credentials**, `/credentials`) or
+`/api/credentials`, without editing deployment secrets or restarting. Each stored credential is a credential profile named
+`cred:<id>` (shown on the page with a copy button), selectable exactly like a configured profile: a run's or an eval start's
+`credentialProfile`, `Review:Policy:Repos:<repo>:CredentialProfile`, or `Review:Credentials:Triggers:<source>`.
+
+```json
+"Review": {
+  "Credentials": {
+    "Store": {
+      "Enabled": true,
+      "KeyWrapper": "data-protection",
+      "MasterKeyFile": null,
+      "PreviousMasterKeyFiles": [],
+      "TestCallsPerHour": 6,
+      "TestProvider": "litellm-chat",
+      "MaxPerOwner": 25
+    }
+  }
+}
+```
+
+- **Encryption.** Each value is sealed with AES-256-GCM under its own random data key; the associated data is the record id and
+  owner, so a row copied to another id or owner does not decrypt. The data key is wrapped by a master key held outside the
+  database: `KeyWrapper: data-protection` (the default) uses the app's ASP.NET Data Protection key ring, the same ring, readiness
+  check and folder as stored API keys and BYOA (#84); `KeyWrapper: file` uses a 256-bit key read from `MasterKeyFile` (base64,
+  for example a mounted Kubernetes secret: `openssl rand -base64 32`). A Vault transit key is not built in.
+- **Rotating the master key** never re-enters a secret: put the new key in place (file: the new file in `MasterKeyFile`, the old
+  one in `PreviousMasterKeyFiles`; Data Protection rotates its own keys and keeps the old ones for reading), then call
+  `POST /api/admin/credentials/rewrap` (instance administrator). Every active credential's data key is unwrapped and wrapped again
+  under the current master key; the ciphertext is unchanged. The answer lists any record that could not be unwrapped. Switching
+  `KeyWrapper` and re-wrapping moves every record to the other master key. Once nothing failed, the old file can be removed.
+- **Ownership and scope.** A credential belongs to the person who added it, or to a team they are in (`ownerTeam`;
+  `Review:Viewers:<login>:Teams`). It can be limited to repos (`allowedRepos`, `*` and `?` globs), provider ids its key may be sent
+  to (`allowedProviders`: decision or completion provider ids, `claude-cli`, `codex-cli`), base URL prefixes (`allowedBaseUrls`;
+  a CLI's own default endpoint is always allowed), an expiry (`expiresAt`) and a spend cap (`spendCapUsd` over `spendCapDays`, or
+  all time). `ownerRunsOnly` keeps a person's own key to the runs that person starts (not triggers, policies or other people).
+  A stored credential is never handed to a delegated reviewer: its value does not leave the server.
+- **Who sees what.** Owners (and team members) list, rotate, re-scope, test and revoke theirs. Instance administrators (instance-wide
+  access, on `Review:WorkflowEditors` when set) see every credential's metadata and may revoke any, but cannot rotate or read one.
+  Nobody can read a value back: the API returns the fingerprint (last 4 characters and a SHA-256 prefix), provider, created, last
+  used, last rotated, last tested, spend so far and status. A BYOA key may not use these routes.
+- **Use.** At intake a stored credential must exist, be active, allow the run's repo, and be usable by whoever named it (its owner,
+  a team member, or an administrator when it is not kept to its owner's runs); otherwise the answer is a 422 on
+  `credentialProfile`. When each step starts it is read and decrypted again (missing, revoked, expired, past its cap, or a master
+  key that is gone fail the step with the reason), and when each HTTP call starts or CLI process launches it is checked again, so
+  a revoke, an expiry or a rotation reaches the next call; a call already sent keeps its key. Every node execution under it records
+  `cred:<id>` as its credential profile, so its usage and cost (and its spend cap) are those executions'.
+- **Test.** `POST /api/credentials/{id}/test` (the **Test** button) makes one short completion ("reply OK") through the configured
+  HTTP completion provider (`provider` in the body, else the credential's first allowed one, else `TestProvider`, else the first
+  configured), at most `TestCallsPerHour` per credential (429 with `Retry-After` past it).
+- **Audit and safety.** Every create, rotate, scope change, test, revoke and re-wrap, and each run's first use, is recorded with
+  who and when (`GET /api/credentials/{id}/events`, the **History** button), with fingerprints only. Values are never logged and
+  never reach review events, model-call artifacts (the call's key is redacted there) or traces. Revoking erases the ciphertext and
+  wrapped data key.
+- **Back up the master key with the database.** Stored credentials are only as recoverable as the master key that wrapped their
+  data keys: back up the Data Protection key ring folder (or the master key file) together with every database backup, and
+  restore both together. A database restored without its master key cannot decrypt any stored credential: steps under one fail
+  with "could not be decrypted", and each owner must revoke it and add the key again. The key ring is not in the database.
+- Left for later: another server process sees a revoke, rotation or scope change made elsewhere when its next step starts (the
+  call-time check covers changes made through the same process); no UI yet to pick a credential when starting a run (copy the
+  `cred:<id>` profile into the request).
+
 ### 5.3 Jev
 
 Jev ("Jev System One", from TypeSafe) is a typed-decision model. You send it a state and a list of
@@ -1137,6 +1223,13 @@ example, `"Model": "jev-1.14.0"`. The run records the model that actually answer
 the proxy's `x-litellm-response-cost` header when there is one, otherwise from the provider's
 `InputPricePerMillionUsd` (default $0.042). Jev's response field names are not final, so the client
 reads them leniently.
+
+Every HTTP model call (Jev, `openai-chat`, `anthropic-messages`) sends its own call id as the
+`x-litellm-call-id` header, so the proxy's request and spend logs name the same call as the run's
+trace span (`antiphon.call.id`) and its stored record (`GET /api/review-runs/{id}/executions/{executionId}/calls`,
+GitHub #171). `openai-chat` also sends `metadata` with the call, run and execution ids (not to
+api.openai.com); set a provider's `"ProxyMetadata": true` to send it on Jev or `anthropic-messages`
+too (only through a proxy that strips it), or `false` to stop it.
 
 ## 6. Deploying
 
@@ -1268,6 +1361,18 @@ the keys that protect sign-in cookies (`/state/review-signin-keys`). The `review
 **Which settings win.** `docker-compose.review.yml` sets the fixed review-only settings: the
 transport, the mirror root, the model providers and the switches that turn the rest of Antiphon off.
 For those keys it wins over `review.env`.
+
+**Review-only mode.** `ReviewOnly__Enabled=true` (set by the compose file and by `review-standalone`)
+tells the server it has no session runner and no channel broker. The server does not start the
+services that poll a runner: the watchdog, host stats, supervision and capacity recovery, session
+health and reconciliation, the orchestrator tick, the runner event pump, phone-home recovery, runner
+alarms and seat occupancy. It never probes the desktop runner. Messaging is off by default in this
+mode: `AntiphonMessaging__Enabled=false` builds no Kafka producer or consumer, and the channel
+delivery and bridge services do not start. The log has one line at startup for each switch, naming
+what was not started. Reviews, `/health`, `/api/version`, the run list and dry runs are unaffected.
+`Watchdog__Enabled`, `HostStats__Enabled` and `Supervision__Enabled` are also set to `false`, so an
+older image without review-only mode stays quiet too. `AntiphonMessaging__Enabled` works on any
+deployment; it defaults to `true`.
 
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
 `--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
@@ -1513,7 +1618,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SelectThreshold` | 0.5 | The probability needed to select a check |
 | `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except in a bypass category |
 | `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
-| `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context |
+| `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a production file that does not fit is shown as its hunk headers (GitHub #161). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
 | `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
@@ -1528,7 +1633,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
 | `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
-| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. An unknown severity or rule name stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
+| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5, `LineEndingsSource` `auto`, `RepositorySamples` 20 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. `LineEndingsSource` (GitHub #186) picks where the line-endings standard comes from: `auto`, `gitattributes`, `blobs`, `editorconfig` or `off` (see [Line endings: stored files over EditorConfig](#line-endings-stored-files-over-editorconfig-github-186)). An unknown severity, rule name or line-endings source stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -1657,6 +1762,67 @@ values:
   key wins over a glob. Among globs, the one with the most literal characters wins.
 - The `NeedsHumanApproval` step output records the policy that applied (`instance` or
   `Review:Policy:Repos:<key>`). Each reason names the rule that sent the PR to a person.
+
+### Policy layers: team, workflow graph, repo file and run (GitHub #160)
+
+The review policy is also data in layers, merged in this order (later wins, per key): built-in
+defaults, the instance settings above (with their `Repos` entry), an **org** layer (the repo owner),
+a **team** layer (the repo's layer team, as for trigger rules), **graph** layers (the workflow name,
+then the workflow revision id), the **repo file** `.antiphon/review/policy.yaml` read at the base SHA
+(its `policy:` section, then each `policyPaths:` entry whose globs match a changed file), and the
+run's own `policyOverrides` (`POST /api/review-runs`, dry runs and eval starts). Org, team and graph
+layers live in the database with revisions (`/api/review-policy/layers`); each write is the next
+revision with who, when and why, and the next run uses it without a restart. Instance settings stay
+restart-bound.
+
+Every layer has the shape of `Review:Policy` in camelCase JSON (YAML in the repo file):
+
+```yaml
+# .antiphon/review/policy.yaml (the triggers: section is read as before)
+policy:
+  post:
+    - round: 1            # merges into round 1 only; rounds 2 and 3 keep their bars
+      minConfidence: 0.6
+  approval:
+    blockAtLeast: major
+policyPaths:
+  - match: ["services/payments/**"]
+    policy:
+      humanRequiredCategories: { $merge: [payments] }
+```
+
+- **Merge by key.** Objects merge per property. `post` rows merge by `round`, `simpleChange` rules by
+  `id`, `shippedSources` by `sourceRepo` (and any list whose rows all carry `id`); other lists
+  replace. A list says otherwise with `{ $replace: [...] }`, `{ $merge: [...] }` (a union for plain
+  lists) or `{ $mode: replace, items: [...] }`; a keyed row with `$delete: true` is dropped. The
+  instance layer keeps the binder's behaviour (a configured `Post` replaces the default rounds) unless
+  `Review:Policy:MergeLists` is true, which merges it by round too.
+- **Stamped on the run.** Intake stamps the effective policy, its SHA-256 and every value's source
+  layer on the run; `GET /api/review-runs/{id}/policy` and the run page's Policy tab show them, and
+  `POST /api/review-policy/preview` shows them for a repo, team and graph before running. A run with
+  any layer above the instance reads its stamp for its whole life; a run without one reads the
+  instance policy exactly as before. `credentialProfile` is not layered (GitHub #157 chooses it), and a
+  layer can make a run a dry run (`dryRun`, `shadowUntil`) but never a dry run live.
+- **Guard rails.** `Review:Policy:Guards` bounds every layer above the instance. Each entry has a
+  `Path` (`post[*].minConfidence`, `approval`, `humanRequiredCategories`) and `Locked`, `Min`, `Max`,
+  `RaiseOnly` (a larger number, false to true, or only items added) or `LowerOnly`. An API write or
+  run override outside a guard is a 400 naming the path and guard; a stored layer or repo file that
+  breaks one is left out of the run with a warning on its policy. Lowering an approval or human gate
+  (fewer human-required categories or size buckets, a higher threshold, an approval bar, simple-change
+  rules, gates off) in run overrides or a team member's team layer needs a review policy
+  administrator (instance-wide access, on `Review:WorkflowEditors` when set).
+
+```json
+"Review": {
+  "Policy": {
+    "Guards": [
+      { "Path": "post[*].minConfidence", "Min": 0.4 },
+      { "Path": "humanRequiredCategories", "RaiseOnly": true },
+      { "Path": "approval", "Locked": true }
+    ]
+  }
+}
+```
 
 ### Publishing dry runs (GitHub #145)
 
@@ -1838,6 +2004,38 @@ two of them share. The finding names the source, for example `inferred from 4 of
 
 A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
 and counted in the summary.
+
+#### Line endings: stored files over EditorConfig (GitHub #186)
+
+EditorConfig's `end_of_line` describes the working tree, not what git stores. A Windows team with
+`core.autocrlf=true` and no `.gitattributes` can have `[*] end_of_line = crlf` while every blob is
+LF, because git converts CRLF to LF on commit; the server cannot see the client setting. So with
+`LineEndingsSource` `auto` (the default) the line-endings standard for a file is, in order:
+
+1. `.gitattributes` `text`, `text=auto` or `eol=...`: LF (git normalises on commit).
+2. `.yamllint` `new-lines`, for the YAML files it lints.
+3. The files stored at the base: the line ending more than half of at least two of them use, first
+   among up to `InferenceSamples` files in the changed file's folder, else among up to
+   `RepositorySamples` files with the same extension spread across the repository. The finding cites
+   it, for example `3 of 3 files stored at the base in the repository (*.cs files) use LF; .editorconfig [*] end_of_line = crlf describes the working tree`.
+   When the stored files agree with EditorConfig, EditorConfig stays the cited source.
+4. EditorConfig `end_of_line`, when the stored files show no majority.
+
+When EditorConfig's `end_of_line` disagrees with the majority of the stored files sampled across the
+repository, the node reports it once as a repository note on the step (in the run view, not as a
+finding per file), for example `Repository note: EditorConfig says CRLF (.editorconfig [*] end_of_line = crlf) but all 20 stored files sampled at the base (*.cs) use LF; git client normalisation (core.autocrlf) is likely, ...`.
+
+`LineEndingsSource` (instance or a `Repos` entry) picks another source:
+
+| Value | Line-endings standard |
+|---|---|
+| `auto` | The order above (default). |
+| `gitattributes` | Only `.gitattributes` `text`/`eol` (LF); other files have none, and no stored files are read for one. |
+| `blobs` | Only the files stored at the base (folder, then repository), whatever `.gitattributes`, `.yamllint` or EditorConfig say. |
+| `editorconfig` | The behaviour before #186: `.gitattributes`, then `.yamllint`, then EditorConfig taken as the stored standard; stored files only when none declares one. |
+| `off` | No `line-endings` finding at all, not even a flip; the other rules still run. |
+
+A file's own base version still counts: an ending already present at the base is never reported.
 
 **How the findings flow.** The node's findings join collate as one more group (like the SARIF
 step), keep their exact line, are kept by verify without a verifier question (they are facts about
@@ -2102,7 +2300,8 @@ today:
 | The decision prompt for `claude-cli` | `server/Infrastructure/Review/ClaudeCliModels.cs` |
 
 So you tune a review through checks: what to look for (`@model` sections) and when it applies
-(`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
+(`triggers` and the selector). GitHub #176: the reviewer's brief is built from named sections a layer bundle can patch
+(see "Anchored prompt patches"). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
 ### Reviewer instructions: layers and precedence (GitHub #72, #119, #154)
@@ -2119,7 +2318,9 @@ two layers conflict, the later one wins:
    broadest come first: `*`, then `owner/*`, then the repo by name, and entries of the same breadth keep their
    configuration order. Each entry is its own layer, titled `Instance, for <name>`. Use one entry per team, listing
    that team's repos, for guidance scoped to a team.
-5. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
+5. **Layer bundles** (GitHub #174): each org, team and facet bundle's `prompts/reviewer.md`, in layer order, titled
+   `Layer <kind> <name>@<sha12>` (see "Layered configuration bundles" below). None unless `Review:Layers` is set.
+6. **The repo's own** `.antiphon/review/prompts/reviewer.md` at the base SHA, when the code host can read files.
 
 ```json
 "Review": {
@@ -2136,6 +2337,405 @@ two layers conflict, the later one wins:
 
 The packs step's summary lists the layers (`instance + instance for acme + instance for payments team + repo`), and
 records the section's hash.
+
+### Layered configuration bundles (GitHub #174)
+
+A team can customise the review engine as a **bundle** instead of a fork: one folder in a team repo, or one folder of a
+shared prompts repo, holding its prompts, checks, workflow overlay, model routing and policy. Antiphon reads the bundles
+that apply to a run, layers them, and stamps exactly what it read on the run. Nothing is configured by default, and then
+every run is configured exactly as before.
+
+**Layers, lowest first.** System defaults; the org/instance layer (today's instance settings and files, then the
+`Org` bundle); the run's **team** from `Teams` (see "Teams and facets per run" below: the run's choice, the repo-to-team
+map, else the repo's layer team, the team policy layers and trigger rules use); language/framework **facets** whose
+selectors match the PR's production files (GitHub #175); the repo's own `.antiphon/review/` at the base SHA (D-8: never
+the head's), with its `policyPaths`; then the run's own and an eval variant's overrides.
+
+**One layout for every bundle:**
+
+```
+<bundle>/
+  layer.yaml          # name, parent, selectors (globs, languages), guards (GitHub #179), pins of the parent
+  policy.yaml         # the repo file's shape: policy: {...} and policyPaths: [...]
+  workflow.yaml       # an overlay (extends + ops), never a full copy
+  models.yaml         # reviewer routing in the shape of Review:Reviewers: categories, paths, chainFallback
+  checks/             # new checks, or checks that replace one below by id
+  checks.patch.yaml   # disable inherited checks, or change some of their fields
+  prompts/            # reviewer.md (appended to the reviewer instructions), <name>.tpl state templates,
+                      # *.patch.md anchored patches (GitHub #176)
+  facets/<name>/      # optional nested facet bundles
+  sources.lock        # written by Antiphon (the re-merge proposal), never by hand
+```
+
+**Sources** are settings. A `Sha` pins a bundle (a run reads exactly that commit); a `Ref` alone floats and is resolved
+to a commit at intake. A team's own entry (by `org/team` or by the team's name) wins over `default`, whose path takes
+`{team}` (the team's name) and `{org}`; the facet path takes `{facet}`. A bundle is read through the code host's file
+reads, so the code host must be able to read files.
+
+```json
+"Review": {
+  "Layers": {
+    "Org":    { "repo": "acme/review-config", "path": "company", "sha": "<pinned commit>" },
+    "Teams": {
+      "default":  { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" },
+      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>" }
+    },
+    "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
+    "MergeChain": "completions-deep",
+    "MergeMinConfidence": 0.8
+  }
+}
+```
+
+`RepoBundle: true` reads the repo's own bundle files (`workflow.yaml`, `models.yaml`, `checks.patch.yaml`, `layer.yaml`
+under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
+repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
+
+**Teams and facets per run (GitHub #175).** A team owns one bundle (its own repo, or a folder of the shared repo through
+the `default` template) and Antiphon picks the team for each run, first match wins:
+
+1. the run's own choice (`POST /api/review-runs` `"layerSelection": { "team": "acme/payments" }`, or an eval variant's
+   `layerSelection.team`; the request's wins over the variant's);
+2. the explicit repo-to-team map `Review:Layers:RepoTeams`: the most specific entry for the repo (`owner/name`, then
+   `owner/*`, then `*`; the last of equal breadth). An entry's `Paths` give a monorepo a team per path: each changed file
+   belongs to the longest glob it matches (else to the entry's `Team`), and the team owning most changed files wins;
+3. the repo's layer team (GitHub #100, #160): stored for the repo, else the owner of the CODEOWNERS catch-all `*` rule.
+
+The stored team policy layer (#160) of the run is the same team. Facets are every folder of the `Facets` source (one
+folder per facet, `{facet}` a whole folder name) and every org or team bundle's `facets/<name>/`. A facet declares what
+it applies to in its `layer.yaml`; a facet that declares nothing and is named after a known language (`csharp`,
+`typescript`, `javascript`, `python`, `go`, `java`, `kotlin`, `rust`, `ruby`, `php`, `swift`, `cpp`, `sql`, `shell`,
+`powershell`, `terraform`, `docker`, `k8s`, `helm`, `fsharp`) selects that language. A language matches its source files
+and its project files (`csharp`: `*.cs` and `*.csproj`, `*.sln`, `Directory.Build.props`; `go`: `*.go` and `go.mod`;
+`javascript`: `*.js` and `package.json`; `k8s`: kustomization files).
+
+```yaml
+# facets/k8s/layer.yaml
+name: k8s
+selectors:
+  globs: ["**/kustomization.yaml", "**/kustomization.yml"]
+  languages: []            # e.g. [csharp]; C# and cs are read as csharp, kubernetes as k8s
+```
+
+A facet applies when at least one of the PR's **production files** matches: the files `Review:Files` classes as
+production or config (code and its project, build and deploy files; not tests, docs, snapshots or generated files), or
+every changed file but generated ones when no production file changed. Several apply in the declared `facetOrder`: an
+org or team bundle's `layer.yaml` `facetOrder: [csharp, k8s]` (the team's over the org's), else
+`Review:Layers:FacetOrder`, then by name; later wins. A chosen facet applies from every bundle that holds it, lowest
+first: the facets source's folder, then the org's `facets/<name>/`, then the team's. The run (or eval variant) can force
+facets (`"layerSelection": { "facets": ["k8s"] }`) or leave them out (`"excludeFacets": ["csharp"]`). Choosing the team
+or excluding a facet on a run request needs policy admin rights (it can narrow the review); forcing a facet does not.
+
+```json
+"Review": {
+  "Layers": {
+    "Teams":  { "default": { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" } },
+    "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
+    "FacetOrder": [ "csharp", "k8s" ],
+    "RepoTeams": [
+      { "Repos": [ "acme/widgets", "acme/billing" ], "Team": "acme/payments" },
+      { "Repos": [ "acme/mono" ], "Team": "acme/platform", "Paths": { "services/payments/**": "acme/payments" } }
+    ]
+  }
+}
+```
+
+**Moving `Review:RepoReviewerInstructions` into team bundles.** Today's instance files and settings stay the org level
+unchanged. An entry's text moves to the team bundle's `prompts/reviewer.md`, and its `Repos` list moves as it is into a
+`RepoTeams` entry for that team (both list `owner/name`, `owner/*` or `*`); then delete the entry. The team's prompt
+reaches that team's repos only, after the instance's layers.
+
+**How each kind resolves:**
+
+- **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
+  team bundle after the stored team layer, facets after the team, before the graph layers and the repo file. A layer
+  that breaks an instance guard or the schema is left out with a warning, like a stored layer.
+- **Checks**: seeds, pinned sources and instance checks, then each bundle in layer order (its `checks/` add or replace by
+  id, then its `checks.patch.yaml` patches everything below it), then the repo's checks and the repo bundle's patch. A
+  patched check records the layer (`changed by team acme/payments@<sha12>`); a disabled one has status `disabled` and is
+  never a candidate. An id no lower layer defines is reported in the select summary, never ignored.
+
+  ```yaml
+  disable: [ SEED-0006 ]
+  change:
+    SEED-0001: { severity: minor, requiresHuman: true, status: shadow, model: { tier: deep }, triggers: { globs: ["src/**"] } }
+  ```
+- **Prompts**: each bundle's `prompts/reviewer.md` joins the reviewer instructions after the instance's layers and
+  before the repo's own file. A bundle's `prompts/<name>.tpl` replaces the state template below it whole, and its
+  `prompts/*.patch.md` change one named section of a prompt below it: see "Anchored prompt patches" below.
+- **Models**: each bundle's `models.yaml` lies over `Review:Reviewers` by key, in layer order, under a run's or eval
+  variant's own routes. A bundle whose routes name an unknown tier or an unsafe profile is left out with a warning.
+
+  ```yaml
+  categories: { security: { tier: deep } }
+  paths: { "style/**": cheap }        # a plain name is a tier
+  chainFallback: deep
+  ```
+- **Workflow**: each bundle's `workflow.yaml` is an overlay, stacked in layer order on the effective default (the
+  upstream graph with the instance overlay). Besides the instance overlay's operations it takes `set`, `skip`, `replace`
+  and a sub-path `insert` (see "An instance overlay" in section 10). A layer whose overlay conflicts is left out with the
+  layers after it; the run uses the graph of the layers before it and says so. A saved revision, or a run started on a
+  named revision, still wins: the overlays are then not applied, and the stamp says so.
+
+**On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,
+pinned or the floating ref, content hash, file count, why it applies, whether it is an eval candidate), the team and
+why (`teamReason`), the facets chosen (`facets`) and the facets considered that do not apply (`skippedFacets`), each with
+its reason and file counts (`files` of `of` production files matched), what was left out, the overlays' outcome, and one
+hash over them all. The intake step's summary says the same in one line (`Layers: team acme/payments (...); facet csharp
+(3 of 3 production files match languages csharp); not k8s (0 of 3 production files match globs ...)`). The run's later steps read its
+bundles again at the stamped commits (the repo bundle at the iteration's base SHA), so a run is reproducible. Checks
+from a bundle show their layer in the select summary (`1 from org org@<sha12>`).
+
+**Anchored prompt patches (GitHub #176).** A layer changes part of an upstream prompt with a small patch instead of a
+full copy, so the rest keeps following upstream. Upstream prompts carry named **anchors**: a line
+`<!-- @section: do-not-flag -->` in markdown, or `{{!-- @section: do-not-flag --}}` in a state template. A section runs to
+the next anchor or to `<!-- @end -->`. Anchors are ids, not headings, so they survive rewording, and they are never
+rendered: a prompt with anchors and no patch reads exactly as the same text without them. The prompts you can patch:
+
+| Prompt (`patches:`) | Anchors |
+|---|---|
+| `reviewer-brief` | The built-in reviewer brief: `task` (locked), `read-only`, `how-to-review`, `do-not-flag` and `severity-rubric` (empty: places to add your own), `answer-format` (locked) |
+| `reviewer` (or `reviewer-instructions`) | The anchors in the reviewer instructions' layers (the instance file, `RepoReviewerInstructions` files, the bundles' `prompts/reviewer.md`, the repo's): the latest layer that defines the anchor |
+| `check:<id>` | A check's `# @model: Prompt` style headings (`prompt`, `selector`, `examples`, ...: the name in lower case, words joined by `-`) and any anchor lines in it |
+| `template:<name>` | The anchors in the state template (`packs`, `select`, `verify`, ...) as the layers below resolved it |
+
+A patch is a file in any layer's `prompts/` folder ending `.patch.md` (the repo's `.antiphon/review/prompts/` too):
+
+```markdown
+---
+patches: reviewer        # or reviewer-brief, check:<id>, template:<name>
+---
+@append do-not-flag
+- Generated client code under `**/Generated/**`.
+
+@replace severity-rubric
+Blocker only for data loss or a security boundary crossed.
+
+@remove legacy-hints
+```
+
+`append`, `prepend` and `replace` take the text below them; `remove` takes none. For a prompt without anchors,
+`extends: <prompt>` (in place of `patches:`) adds the file's whole body at the end. Patches apply in layer order (org,
+team, facets, repo), each after its own layer's text; a whole copy still replaces what is below it (a layer's
+`prompts/<name>.tpl` template, or a check with the same id), and patches above it then no longer apply to it.
+
+A patch applies whole or not at all. An anchor that is missing (the upstream removed or renamed it) is a **conflict**,
+never ignored: the prompt stays as it was resolved before that patch (the last good prompt), later patches of the same
+prompt are not applied, and the run is flagged: its stamp lists the conflict in `promptConflicts`, and the packs step's
+summary says `Prompt patch conflicts (the run uses the last good prompt): ...`. A patch file that does not read (no front
+matter, an unknown prompt, `@remove` with text) is reported the same way.
+
+**Guards.** A layer can lock anchors in its `layer.yaml` (`guards: { lockAnchors: [severity-rubric,
+"reviewer-brief#do-not-flag"] }`): the layers below it may append or prepend to a locked anchor but not replace or remove
+it. Since GitHub #179 a guard refuses only that one operation (outcome `refused`, with the guard and the layer that set
+it); the patch's other operations and later patches still apply, and the prompt is not flagged as a conflict.
+`Review:Layers:LockAnchors` locks anchors for every bundle; the brief's `task` and `answer-format` are always locked.
+Guards for every other kind are below ("Guards for every kind and layer").
+
+**Provenance and drift.** The run's stamp (`GET /api/review-runs/{id}` `configBundles.prompts`) records, for each patched
+prompt, every anchored or patched section with the layer that wrote it and the layers that patched it (`append by team
+acme/payments@<sha12>`), and every patch operation: its anchor, the layer that wrote the anchored section, the hash of
+that section as written (`anchorHash`) and the outcome (`applied`, `conflict`, `skipped`, `invalid`). In the pack
+artifact's spans the reviewer instructions' anchored sections are named the same way (`policy#do-not-flag org
+org@<sha12>; append by team acme/payments@<sha12>`). When Antiphon re-merges a layer onto a moved parent, it writes the
+hash of each anchor the layer's patches name into the layer's `sources.lock` (`anchors: { "reviewer#do-not-flag":
+<sha256> }`); a run compares it with the section it patched (`lockedHash`, `drifted`), so the upstream rewording another
+section is not drift for the patch, while a change to the patched section is (`drifted: true`) and a removed anchor is a
+conflict. Drift states and what a run does about drift are below (GitHub #177).
+
+**Per-item lock and drift states (GitHub #177).** Antiphon records, for every override in a bundle, exactly which upstream
+it was written against, so an upstream change is classed per item and a re-merge only touches what changed. The bundle's
+`sources.lock` (written by Antiphon, never by hand) holds:
+
+```yaml
+parents:
+  org:    { repo: acme/review-config, path: "company", ref: main, sha: <commit> }
+  system: { version: <antiphon commit> }
+items:
+  prompts/reviewer.patch.md:
+    patches: reviewer
+    base: { layer: org, hash: <h>, anchors: { do-not-flag: <h>, severity-rubric: <h> } }
+    resolvedHash: <h>
+  workflow.yaml:
+    base: { layer: org, graphHash: <h>, nodes: { verify: <h> } }
+    resolvedHash: <h>
+  checks.patch.yaml:
+    base: { layer: org, hash: <h>, checks: { SEED-0001: <h> } }
+merges:
+  - { parent: org, from: <sha>, to: <sha>, method: agent, model: "...", confidence: 0.92, approvedBy: "auto" }
+texts:
+  <h>: "the touched section or node as last merged"
+```
+
+A prompt patch's `anchors` are its anchors' section hashes and `hash` the upstream document it patches; a workflow
+overlay's `nodes` are the nodes it removes, skips, replaces, overrides, `set`s a field of or inserts next to, and
+`graphHash` the graph below it; a checks patch has one hash per check over the fields it sets (`severity`, `status` for a
+disable, ...). `texts` keeps the touched sections and node definitions as last merged. The agent re-merge writes the
+whole lock against the new parent, and `GET /api/review-layers` proposes one (`proposedLock`) for a bundle that has none
+or whose upstream only changed parts it does not touch: commit it to the bundle repo.
+
+Each item is in one **drift state**, by hash comparison only:
+
+| State | Means | The run |
+|---|---|---|
+| `current` | The upstream is what the lock records | Applies the override |
+| `drifted-clean` | The upstream changed only parts the override does not touch | Applies the override to the new upstream |
+| `drifted-touched` | The upstream changed an anchor, node or check field the override changes | Keeps the last merged result (the patch applies to the section as last merged, the overlay to the node as last merged; a checks patch keeps its fields' values) until a merge is accepted, flags the run and asks for the re-merge |
+| `conflict` | An anchor, node or check the override names is gone | Uses the last good result (the prompt or graph without the override; the checks without the gone one) and flags the run |
+| `unlocked` | No lock records the override (not merged by Antiphon yet) | Applies the override; only a gone part can be told |
+
+The run checks the workflow overlays at intake, the checks patches when it layers the catalogue and the prompt patches
+when it resolves each prompt, and stamps every item it used in `configBundles.items` (bundle, file, prompt, state, each
+touched part with its locked and current hash, what the run did, and `reMerge`: the watched upstream
+`layer-<kind>-<name>-from-<parent>` whose re-merge a flagged org or team item asks the watcher for). Flagged items are in
+`configBundles.drift`, the step summaries (`Layer drift: ...` on intake and packs) and the step warnings. The stamp also
+carries one hash per kind of configuration (`kinds`: `prompts`, `checks`, `workflow`, `models`, `policy`, `layers`) and
+`configHash` over them; the model-call cache keys (GitHub #118) take `config.prompts` (and, for a reviewer, `config.checks`),
+so a layer change to a prompt misses while a workflow-only change still hits. A run with no bundle stamps nothing new and
+keeps its keys. The built-in brief is rendered per request, so a drifted brief patch applies to the new upstream (it has
+no last merged text).
+
+**`GET /api/review-layers`** lists every configured bundle (the org, each team with its own `Teams` entry, each facet of
+the facets source) as the source watcher's last pass found it (checked now when it has not run; `POST
+/api/review-layers/check` checks the sources and the layers again): where it was read, `locked`, its `pins` (each parent's
+locked commit, the upstream commit now, the watched source, its state, its re-merge proposal gate and whether drift asked
+for a re-merge), its `items` and drift states against the upstream now (the org bundle against the system defaults, a team
+or facet against the org bundle now), the worst state, and `proposedLock`. On the watcher's schedule
+(`Review:SourceWatchMinutes`) the same check runs, logs each newly flagged item once and asks for its re-merge; `GET
+/api/review-sources` shows a layer upstream's flagged items (`layerDrift`) and open request (`reMergeRequest`) next to its
+re-merge proposal.
+
+**Upstream moves and the agent re-merge.** A team (or org) bundle records the parent it overrides and the commit it was
+written against: `sources.lock` `parents: { org: { repo, path, ref, sha } }`, else `layer.yaml` `pins`. With
+`Review:SourceWatchMinutes` set, the source watcher (GitHub #68) watches each such parent as the source
+`layer-<kind>-<name>-from-<parent>`, listed by `GET /api/review-sources` with mode `layer`. When the parent's ref moves,
+an agent does a three-way re-merge (base: the parent at the old commit; theirs: the parent at the new one; ours: the
+layer's files) through the completion chain `Review:Layers:MergeChain` (by default `completions-deep`: name your top-tier
+chain so). The proposal is the source's draft (as #119 conversion drafts are): the layer's changed files plus a
+`sources.lock` with the new parent pin and the merge recorded, its confidence and conflicts. With no conflict and at
+least `MergeMinConfidence` it is approved without a person: an accepted decision by `antiphon:agent-remerge` keeps the
+proposal in the source's history (`GET /api/review-sources/{name}/history`). Otherwise the gate stays open: accept or
+reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask again with `POST .../draft`. Antiphon does
+not open the PR against the bundle repo yet: take the proposed files from the draft.
+
+**Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
+`"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
+candidate to that team and names a facet). Run the suite with that variant and with one without it, and compare the two
+as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
+`excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
+
+**Not built yet:** tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer
+written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or
+`.tpl` copies.
+
+#### Effective configuration: what set each value (GitHub #178)
+
+With org, team, facet and repo layers, the run page's **Effective config** tab (it replaces the Policy tab; `?tab=policy`
+still opens its Policy section) shows every kind the run used, each row with the layer that set it and its commit:
+
+- **Layers**: system (built-in defaults), instance, each bundle the run read (repo, folder, commit with a link, why it
+  applies, a candidate marked), the repo layer at the base SHA and the run's own overrides; the hash of each kind and the
+  config hash; the lock state (#177) of every override and what the run did about it.
+- **Checks**: each resolved check as `default`, `added`, `replaced` (and what it replaced), `patched` or `disabled`, the
+  layer whose definition the run reads with its file and link, and each field (severity, status, requiresHuman, model,
+  triggers, prompt) with the layer that set it: a `checks.patch.yaml` field shows the patching layer.
+- **Prompts**: the reviewer brief (with a neutral run identity; the final prompt a reviewer received is #181), the reviewer
+  instructions, every check prompt and the state templates, full text coloured by the layer that set each section: an
+  anchored patch shows its layer over the section it patched (`setBy`), the writer and the patch records on hover.
+- **Workflow**: every node as `default`, `added`, `inserted`, `replaced`, `overridden`, `set`, `skipped` or `removed`, with
+  the layer that did it.
+- **Models**: per check the tier, chain or profile and the rule that chose it (front matter, a `paths` glob, a
+  `categories` row or the severity rule) with the layer that set the rule; the run's reviewer groups.
+- **Policy**: GitHub #160's view, each value with its source layer.
+- **Diff**: this run against another run, or against a preview of the repo now (optionally with a candidate team bundle
+  commit), kind by kind and value by value, with the layer that set each side.
+
+The same data is `GET /api/review-runs/{id}/config`, read from the run's stamp (the bundles at the stamped commits), so
+it does not move when the layers do. `POST /api/review-config/preview` with `{ repo, baseSha, changedPaths, team?,
+facets?, bundles? }` resolves what a run would get now without running: its `recordedConfigHash` is the config hash a run
+of the same repo, base and paths records, and its `hashes` match that run's view kind by kind. `POST
+/api/review-config/diff` compares two runs, two previews or one of each. The run header shows the recorded config hash and
+one hash per kind (with the graph and policy hashes) and links to the tab.
+
+#### Final prompts and change by prompt (GitHub #181)
+
+The Effective config tab's Prompts section has a second view, **Final prompts as sent**: every node that called a model, down to
+the text sent. `GET /api/review-runs/{id}/prompts` reads each execution's first stored call (#171: its exact request body) and
+cuts it into its parts (the api reviewer's `system` text, the `shared-prefix` and `group-tail` blocks that carry the cache
+breakpoints of #162 and #173, the `user-message`, and a tool loop's `turns`), each with its token estimate. Each part is cut into
+sections that join to the stored request's text byte for byte (`matchesRequest`), each labelled with its source: `built-in`,
+`instance`, `org`, `team`, `facet` or `repo` (the layer that wrote it), `patch` (an anchored patch, #176, with the patch file),
+`template-variable` (built-in text with the run's values: the brief's task line, the group footer, a rendered state template) or
+`generated` (the PR, the diff, the context plan, labelled by the stored prompt spans), with the file and commit it came from (the
+#178 layer stack) and the guard that locks it. A transport that keeps no call record shows its stored prompt; a reviewer with
+neither is rebuilt from its stored pack as its transport builds it. `POST /api/review-config/prompts` renders what a run would
+send now (the run's groups with `runId`), with the text a run generates as one placeholder, and `POST
+/api/review-config/prompts/diff` compares two of either (a run against the repo now, or the current layers against a candidate
+bundle), section by section and line by line.
+
+**Request a change.** Click a section and describe the change in words ("tell the security reviewer to ignore test-only secrets in
+fixtures"). `POST /api/review-prompt-changes` asks the change agent (`Review:Layers:PromptChangeChain`, by default
+`completions-deep`, the top tier) to pick the layer the change belongs in among those you may write (the repo's `.antiphon/review`
+with repo write access, the team bundle as a team member, the org bundle as a review policy administrator) and to write the
+smallest change there: an anchored patch, `prompts/request-<id>.patch.md`. The patch is applied to a preview of the layers as if
+merged, so the guards of #179 decide: a replace or remove of a locked section is recorded as `refused`, naming the guard. A
+proposal shows the final prompt before and after; **Open the pull request** (`POST /api/review-prompt-changes/{id}/confirm`) opens
+it against the repo that owns the layer through the code host, with the request, the layer and why, the patch and the final prompt
+diff in its body, and for a team or org change optionally an eval variant (#165) reading that layer from the pull request's branch,
+started on a suite. Requests, proposals and pull requests are recorded and listed on the prompts view. Change requests write layer
+patches, which a run reads only with `Review:Layers` configured (`RepoBundle: true` is enough for the repo layer).
+
+#### Guards for every kind and layer (GitHub #179)
+
+A layer holds the layers below it to a floor with `guards:` in its `layer.yaml` (the instance with `Review:Layers:Guards`,
+`Review:Layers:LockAnchors` and `Review:Policy:Guards`). A guard binds every layer after the one that set it (org, then team,
+facets, the repo's `.antiphon/review` and a run's own overrides, eval variants included); a lower layer can add guards
+(tighten) but never drops a parent's, and of two minimum tiers the higher holds. With no guard configured every run is
+configured as before (only the brief's `task` and `answer-format` stay locked).
+
+```yaml
+guards:
+  lockChecks: [ "SEC-*" ]               # not disabled, replaced by id, lowered in severity or status, retriggered; sections append-only
+  requiresHumanRaiseOnly: [ "*" ]        # requiresHuman may go to true, never back to false (a locked check is raise-only too)
+  lockNodes: [ verify, human-approve, merge-gate ]   # an overlay may not remove, skip, replace, override, set or cut edges of them
+  minModelTier: { categories: { security: deep }, checks: { "PAY-*": standard }, paths: { "security/**": deep } }
+  lockAnchors: [ do-not-flag, "reviewer-brief#severity-rubric" ]
+  policy: [ { path: approval.blockMinConfidence, max: 0.8 }, { path: humanRequiredCategories, raiseOnly: true } ]
+```
+
+`minModelTier: { security: deep }` reads as categories; `paths` are check folder globs, as `Review:Reviewers:Paths`. Tiers
+rank as `Review:Agents:Tiers` lists them (least capable first); a chain named `...-<tier>` ranks as that tier, a CLI profile
+as the top tier, any other chain lowest. Policy guard bounds are measured from the policy as the guarding layer left it.
+
+**What a violation does.** It refuses that one change, never the whole layer: the run uses the guarded value and the layer's
+other changes, and records a guard decision naming the guard, the layer that set it and the layer that tried:
+
+| Kind | Refused | The run |
+|---|---|---|
+| Checks | a patch disabling a locked check, lowering its severity, setting it to a non-active status or changing its triggers; turning `requiresHuman` off; a lower layer's check (bundle `checks/` or the repo's `.antiphon/review/checks/`) replacing a locked id; a run's (eval variant's) `checkIds` leaving a locked check out | keeps the check as the layers above set it (a left-out locked check is reviewed anyway) |
+| Workflow | an overlay's `remove`, `skip`, `replace`, `override` or `set` of a locked node, or a `removeEdges` into or out of one | keeps the node (the rest of the overlay applies); a repository's saved revision that drops a locked node is not used (the run takes the effective default with the layers) |
+| Models | a route (a `models.yaml` row, a run's routes, front matter or the severity rule) below the minimum tier | runs the check on the minimum tier (outcome `raised`) |
+| Prompts | `@replace`/`@remove` of a locked anchor, or of any section of a locked check | keeps the section; the patch's appends and other operations apply |
+| Policy | a value outside a guard (locked, min, max, raise-only, lower-only) | uses the value as it was before the layer; the layer's other values apply |
+
+The decisions are on the run's stamp (`configBundles.guards`; a run with no bundle gets a stamp that carries only them), in
+the step summaries (`Guards: ...` on intake, select, group and packs) and warnings, on the policy stamp (`guards`), and in
+the effective configuration view: a **Guards** section lists every guard with the layer that set it and every decision with
+the layer that tried, check and node rows carry a `guarded` badge, and a raised model row says what it replaced.
+
+**API writes are refused with 400** naming the guard and the layer that set it: a stored team or graph policy layer
+(`PUT /api/review-policy/layers/...`, checked against the instance guards and the org bundle's policy and guards),
+`policyOverrides` on a run or an eval, a run started on a named workflow revision that drops a locked node
+(`review_guard_rejected`), a repository or next-round workflow save that drops one (`review_guard_rejected`), and an eval
+variant whose category route is below the instance's minimum tier.
+
+**Pull requests that change review configuration.** A pull request's own run reads its `.antiphon/review` at the base SHA,
+so it cannot weaken its own review. When it changes `.antiphon/review/**` (or a configured org, team or facet bundle folder
+in the bundle repo), intake also checks the head against the guards of the layers above it and flags each change a guard
+would refuse once merged (outcome `flagged`, layer `repo@<head> (this pull request)`), and a guard the head's `layer.yaml`
+drops. With layers or guards configured, the catalogue also carries the built-in layer review checks (`LAYER-0001` policy
+and guard changes, `LAYER-0002` prompt changes, `LAYER-0003` disabled checks, skipped gates and weaker model routes,
+category `review-config`), candidates only when a pull request changes a bundle file.
 
 ### Review prompt templates (GitHub #102)
 
@@ -2749,6 +3349,49 @@ For node-level changes, use the report's IDs with
 on the instance retaining both runs. The comparison itself replays the exported
 evidence without code-host or model calls.
 
+### Context plan: what each reviewer pack holds besides the diff (GitHub #172)
+
+The `context-plan` node (between `select` and `group`) decides per file what the shared reviewer pack holds besides the
+diff: the whole file (`full`), the units that name the changed code (`snippet`), one line (`summary`) or nothing (`skip`),
+and records why. It is off by default, so packs (and their prompt cache) stay as they were.
+
+```yaml
+Review:
+  ContextPlan:
+    Mode: off                  # off (default) | rules | model
+    SharedTokenBudget: 40000   # the full files and snippets in the shared section, filled in priority order
+    FullFileMaxChars: 60000    # a changed file larger than this holds its changed units instead
+    SnippetMaxUnits: 4
+    MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
+    HistoryMaxFiles: 20        # files reviewers opened in earlier runs while their pack did not hold them
+    Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
+```
+
+- **Candidates.** The changed files with their class (#161) and size; the tests, callers and consumers of the changed
+  production files (the `ChangedAndRelated` discovery: imports, test pairs, symbol references); the selected checks'
+  `relatedFiles`; and the files reviewers of the repo opened (`Read` / `Grep` in their retained transcripts) in earlier runs
+  or rounds while their pack did not hold them.
+- **Rules.** A deleted file is skipped (its diff is in the pack). Snapshots, fixtures and generated files are summarised.
+  A changed production or test file under `FullFileMaxChars` is `full`, a larger one holds its changed units. Tests of the
+  changed files are `full`; callers and consumers hold the units naming a changed symbol; a declared file is `full`; a file
+  opened in earlier runs holds its units naming a changed symbol, else it is `full` when small; a file related only by folder
+  or import is skipped. `model` mode then asks one decision call (file list, signatures and the rule's reason, never whole
+  files) to choose `full`, `snippet`, `summary` or `skip` for every file no hard rule settled.
+- **Budget.** The full files and snippets fill `SharedTokenBudget` in priority order: changed production files, tests,
+  callers and consumers, declared files, earlier reads, the rest. What does not fit is summarised and its reason says so.
+- **Output.** One `## Context plan` section in the shared pack prefix (class, then path), the same bytes for every group;
+  a file only one group's checks declared goes in that group's tail. The plan ledger (file, decision, reason, tokens, rule or
+  model) is on the node (side panel table, `contextPlan` on the execution), in the run trace
+  (`antiphon.context_plan.ledger`) and in the BYOA page context of the node; the pack ledger has one `context-plan` row per file.
+- **Reads.** After the reviewers finish, collate reads each group's retained transcripts and stores every file it opened or
+  searched (`ReviewContextReads`: run, iteration, group, path, reads, greps, whether the pack held it, the plan's decision).
+  Without retained transcripts (`Review:Artifacts`) nothing is recorded.
+- **Eval.** An eval variant turns it on per run with `"contextPlanMode": "rules"` (or `model`). Each case and the score carry
+  `context`: reviewer reads, reads of files the pack held and of files it did not, files opened that the plan marked `skip`
+  (`planSkipShare`), the packs' tokens (each reviewer's first request), prompt-cache reads and writes and total tokens. The
+  N-way comparison adds them per column with `readsAvoided` (the first column's mean reads minus the column's), beside
+  recall, noise and cost.
+
 ### Model-call cache for replays and A/B evals (GitHub #118)
 
 Most calls in an A/B replay are identical to the baseline's: the same diff, the same categorise state, the same select
@@ -2981,6 +3624,23 @@ override:                          # the keys given replace the node's; the rest
   `pr-review+overlay <overlay hash> on <default hash>`, so both hashes are on record. Runs pin it
   like any revision. Nodes the overlay adds, inserts or overrides carry `overlay: added`, `inserted`
   or `overridden`, which the Workflow tab shows with their other parameters.
+- GitHub #174 adds four operations, for the instance overlay and the layer bundles' `workflow.yaml` alike:
+
+  ```yaml
+  set:                              # one field of a node: a param, or description / run / kind
+    "verify.onFailure": stop
+  skip: [ conventions ]             # bypassed: its incoming edges go to its one successor
+  replace:                          # the node's whole definition, keeping its id and edges
+    verify: { kind: completion, run: VerifyFindings, chain: completions-deep }
+  insert:                           # a sub-path on one edge: packs -> lint-a -> lint-b -> review
+    - nodes: [ lint-a, lint-b ]
+      between: "packs -> review"
+      section: intake
+      definitions: { lint-a: { kind: code, run: RecordBaseDrift }, lint-b: { kind: code, run: RecordBaseDrift } }
+  ```
+
+  Only a node with exactly one outgoing edge can be skipped. In a layer stack, changed nodes also carry
+  `overlayLayer: <layer>`, the layer that changed them last, and an unknown operation is a conflict.
 - A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81). Static analysis is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
 
   Keep `onFailure: continue` on the `AnalyseSarif` node. The step does not tolerate malformed SARIF: bad JSON, a non-numeric `region.startLine` or a non-string `ruleId` throws while the file is parsed, and the node fails at once (it does not hang). With `onFailure: continue` the node ends `FailedContinued`, the packs carry no static-analysis section, and the model review goes on and posts as usual. Without it, one broken SARIF file from CI fails the whole run. A missing file, an empty code scanning listing, or a code scanning answer of 404 or 403 is not a failure: the step notes "Not run".

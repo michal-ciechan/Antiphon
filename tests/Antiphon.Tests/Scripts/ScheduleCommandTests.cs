@@ -182,7 +182,7 @@ public sealed class ScheduleCommandTests
     [Test]
     [Arguments("prompt-and-file", "Pass --prompt or --prompt-file, not both.")]
     [Arguments("missing-file", "PromptFile 'no-such-prompt.txt' was not found.")]
-    [Arguments("once", "Once requires --fire-at (UTC, e.g. 2026-09-04T09:00:00Z).")]
+    [Arguments("once", "Once requires --fire-at (UTC, e.g. 2026-09-04T09:00:00Z) or --in (e.g. 30m).")]
     [Arguments("interval", "Interval requires --every-minutes (1..10080).")]
     [Arguments("daily", "Daily requires --at-local (HH:mm).")]
     [Arguments("card", "A card schedule requires --to (Backlog, InProgress, or Review).")]
@@ -211,7 +211,15 @@ public sealed class ScheduleCommandTests
         Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["get"], null, null, null)).Message.ShouldBe("get requires the schedule id");
         Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["get", Id, "--id", Id], null, null, null)).Message
             .ShouldBe("give the id once, not as an argument and --id");
-        Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["new", "--prompt", "p"], null, null, null)).Message.ShouldBe("new requires --name");
+        // GitHub #185: --name is optional now (the server names the schedule); --in is a one-off and --on an event.
+        ScheduleCliOptions.Parse(["new", "--prompt", "p", "--in", "30m"], null, null, null).InMinutes.ShouldBe(30);
+        Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["new", "--in", "soon"], null, null, null)).Message
+            .ShouldBe("--in expects a duration such as 30m, 2h, 1h30m or 1d, not 'soon'");
+        Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["new", "--in", "30m", "--fire-at", "2026-11-24T09:00:00Z"], null, null, null)).Message
+            .ShouldContain("--in is a one-off");
+        Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["new", "--on", "TaskFinished", "--in", "5m"], null, null, null)).Message
+            .ShouldContain("--on waits for an event");
+        Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["new", "--on", "Tuesday"], null, null, null)).Message.ShouldContain("--on must be one of");
         Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["preview", "--repeat", "Weekly"], null, null, null)).Message
             .ShouldBe("--repeat must be one of Once, Interval, Daily, not 'Weekly'");
         Should.Throw<NightlyUsageException>(() => ScheduleCliOptions.Parse(["preview", "--every-minutes", "ten"], null, null, null)).Message
@@ -334,6 +342,70 @@ public sealed class ScheduleCommandTests
         using (var patch = JsonDocument.Parse(http.Calls[^1].Body!))
             patch.RootElement.TryGetProperty("acceptSpend", out _).ShouldBeFalse("acceptance is sent only when given");
     }
+
+    [Test]
+    public void An_orchestrator_reminds_itself_in_30_minutes_with_its_byoa_key_sent()
+    {
+        // GitHub #185: `scripts/antiphon schedule new --agent self --in 30m --prompt "check the build"` from an orchestrator.
+        Minutes("30m").ShouldBe(30);
+        Minutes("2h").ShouldBe(120);
+        Minutes("1h30m").ShouldBe(90);
+        Minutes("1d").ShouldBe(1440);
+        Minutes("45").ShouldBe(45);
+        Should.Throw<NightlyUsageException>(() => Minutes("31d")).Message.ShouldContain("1 minute to 30 days");
+
+        var http = Api();
+        var auth = ReviewApiAuth.FromEnvironment(name => name switch
+        {
+            "ANTIPHON_TASK_TOKEN" => "task-token", "ANTIPHON_API_KEY" => "byoa_secret", _ => null,
+        });
+        var run = BoardCommandRun.Run(host => ScheduleCli.Run(
+            ScheduleCliOptions.Parse(["new", "--agent", "self", "--in", "30m", "--prompt", "check the build", "--wait-for-idle", "--skip-if-active", "--hand-over"],
+                BoardCommandRun.Api, "task-token", Agent, auth), host, new System.IO.Abstractions.FileSystem(), http.Transport));
+        run.Exit.ShouldBe(0, run.All);
+        http.Calls.Select(c => c.Method + " " + c.Path).ShouldBe(["POST /api/schedules/preview", "POST /api/schedules"]);
+        http.Calls.ShouldAllBe(c => c.Headers["X-Antiphon-Api-Key"] == "byoa_secret" && c.Headers["X-Antiphon-Task-Token"] == "task-token");
+        using var body = JsonDocument.Parse(http.Calls[1].Body!);
+        var root = body.RootElement;
+        root.GetProperty("agent").GetString().ShouldBe(Agent, "self is ANTIPHON_AGENT_ID");
+        root.GetProperty("inMinutes").GetInt32().ShouldBe(30);
+        root.GetProperty("repeat").GetString().ShouldBe("Once");
+        root.TryGetProperty("fireAt", out _).ShouldBeFalse();
+        root.GetProperty("name").GetString().ShouldBe("", "the server names it");
+        root.GetProperty("waitForIdle").GetBoolean().ShouldBeTrue();
+        root.GetProperty("skipIfActive").GetBoolean().ShouldBeTrue();
+        root.GetProperty("onCreatorEnd").GetString().ShouldBe("HandOver");
+
+        // Without ANTIPHON_AGENT_ID, "self" goes to the server, which resolves it from the token.
+        var bare = Api();
+        Run(bare, null, "new", "--agent", "self", "--in", "1h", "--prompt", "p").Exit.ShouldBe(0);
+        using var bareBody = JsonDocument.Parse(bare.Calls[1].Body!);
+        bareBody.RootElement.GetProperty("agent").GetString().ShouldBe("self");
+        bareBody.RootElement.GetProperty("inMinutes").GetInt32().ShouldBe(60);
+    }
+
+    [Test]
+    public void An_event_schedule_and_the_list_filters()
+    {
+        // GitHub #185: --on waits for an event; list filters by kind and owner.
+        var http = Api();
+        var run = Run(http, Agent, "new", "--on", "taskfinished", "--subject", "3f2a", "--filter", "Succeeded", "--once", "--prompt", "Done: {{task.result}}");
+        run.Exit.ShouldBe(0, run.All);
+        using (var body = JsonDocument.Parse(http.Calls[1].Body!))
+        {
+            var root = body.RootElement;
+            (root.GetProperty("repeat").GetString(), root.GetProperty("triggerEvent").GetString(), root.GetProperty("triggerSubject").GetString(),
+                root.GetProperty("triggerFilter").GetString(), root.GetProperty("triggerOnce").GetBoolean(), root.GetProperty("promptText").GetString())
+                .ShouldBe(("Event", "TaskFinished", "3f2a", "Succeeded", true, "Done: {{task.result}}"));
+            root.TryGetProperty("fireAt", out _).ShouldBeFalse();
+        }
+
+        var list = new RecordingOperatorHttp(_ => new(200, "{\"schedules\":[]}"));
+        Run(list, null, "list", "--kind", "delegate", "--owner", "alice").Exit.ShouldBe(0);
+        list.Calls.Single().Path.ShouldBe("/api/schedules?kind=Delegate&owner=alice");
+    }
+
+    private static int Minutes(string text) => ScheduleCliOptions.Minutes(text);
 
     // The schedule API as the server answers it: the preview, a schedule row for the create, get and patch, 204 otherwise.
     private static RecordingOperatorHttp Api() => new(call => call.Path switch

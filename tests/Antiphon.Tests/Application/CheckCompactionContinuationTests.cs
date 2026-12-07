@@ -77,7 +77,7 @@ public class CheckCompactionContinuationTests
 
     private static CheckCompactionContinuationService Service(
         AppDbContext db, DateTime now, FakeSessionRunnerClient runner, RecordingResume resume) =>
-        new(db, new FixedClock(now), Options.Create(new DelegationSettings()),
+        new(new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new FixedClock(now), Options.Create(new DelegationSettings()),
             new CheckCompactionContinuationGate(),
             NullLogger<CheckCompactionContinuationService>.Instance,
             runner, resume);

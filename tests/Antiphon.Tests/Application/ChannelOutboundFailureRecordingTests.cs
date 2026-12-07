@@ -275,6 +275,7 @@ public sealed class ChannelOutboundFailureRecordingTests
             }
             var services = new ServiceCollection();
             services.AddScoped(_ => Db()); services.AddScoped(sp => Service(sp.GetRequiredService<AppDbContext>()));
+            services.AddScoped<IChannelReplyStore>(sp => new ChannelReplyStore(sp.GetRequiredService<AppDbContext>()));
             await using var provider = services.BuildServiceProvider();
             var dispatcher = new ChannelReplyDispatcher(provider.GetRequiredService<IServiceScopeFactory>(), Producer,
                 Options.Create(new ChannelBridgeSettings()), Clock, NullLogger<ChannelReplyDispatcher>.Instance);

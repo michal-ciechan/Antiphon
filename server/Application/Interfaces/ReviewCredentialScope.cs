@@ -89,11 +89,15 @@ public sealed class ReviewCredentialScope
     private readonly List<string> _fingerprints = [];
 
     private readonly Func<string, string, string?>? _providerKeys;
+    private readonly Func<string?, string?, string?>? _liveRefusal;
 
     /// <param name="providerKeys">GitHub #158: reads a provider's own key from its <c>ApiKeyConfigKey</c> as the configuration
     /// currently stands (provider id, configuration key); null keeps the key the provider resolved at startup.</param>
+    /// <param name="liveRefusal">GitHub #159: asked when each call or launch starts (provider id, the base URL it would call):
+    /// why a stored credential may make no call now (revoked, expired, or outside its allowed providers and base URLs), or null.</param>
     public ReviewCredentialScope(string profile, ReviewCredential? all = null, IReadOnlyDictionary<string, ReviewCredential>? providers = null,
-        string? refusal = null, string? metadataHeader = null, string? metadataValue = null, Func<string, string, string?>? providerKeys = null)
+        string? refusal = null, string? metadataHeader = null, string? metadataValue = null, Func<string, string, string?>? providerKeys = null,
+        Func<string?, string?, string?>? liveRefusal = null)
     {
         Profile = string.IsNullOrWhiteSpace(profile) ? DefaultProfile : profile.Trim();
         _all = all ?? ReviewCredential.None;
@@ -102,7 +106,18 @@ public sealed class ReviewCredentialScope
         MetadataHeader = string.IsNullOrWhiteSpace(metadataHeader) ? null : metadataHeader.Trim();
         MetadataValue = metadataValue;
         _providerKeys = providerKeys;
+        _liveRefusal = liveRefusal;
     }
+
+    /// <summary>
+    /// GitHub #159: why a call to <paramref name="provider"/> at <paramref name="baseUrl"/> may not be made now: the step's
+    /// <see cref="Refusal"/>, else the live answer for a stored credential (revoked or expired since the step started, or a provider
+    /// or base URL outside its scope). Null: the call may go ahead.
+    /// </summary>
+    public string? RefusalFor(string? provider, string? baseUrl = null) => Refusal ?? _liveRefusal?.Invoke(provider, baseUrl);
+
+    /// <summary>GitHub #159: the base URL the credential for <paramref name="provider"/> sets, or null (the provider's own).</summary>
+    public string? BaseUrlFor(string? provider) => Template(provider).BaseUrl;
 
     /// <summary>
     /// GitHub #158: provider <paramref name="providerId"/>'s own key read now from <paramref name="configKey"/> (its
@@ -190,6 +205,24 @@ public sealed class ReviewCredentialScope
             throw new ReviewCredentialRefusedException(scope.Profile, refusal);
     }
 
+    /// <summary>
+    /// GitHub #159: a stored credential's per-call refusal hook. Used by <see cref="ReviewCredentialScope"/>'s
+    /// <c>liveRefusal</c>: the base URL is allowed when <paramref name="allowedBaseUrls"/> is empty, the call uses the vendor's
+    /// default endpoint (null), or it starts with one of them.
+    /// </summary>
+    public static bool BaseUrlAllowed(string? baseUrl, IReadOnlyCollection<string> allowedBaseUrls)
+    {
+        if (allowedBaseUrls.Count == 0 || string.IsNullOrWhiteSpace(baseUrl))
+            return true;
+        var url = baseUrl.Trim().TrimEnd('/');
+        return allowedBaseUrls.Any(allowed =>
+        {
+            var prefix = allowed.Trim().TrimEnd('/');
+            return prefix.Length > 0 && url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                && (url.Length == prefix.Length || url[prefix.Length] is '/' or '?' or '#');
+        });
+    }
+
     private sealed class Restore(ReviewCredentialScope? previous) : IDisposable
     {
         public void Dispose() => Ambient.Value = previous;
@@ -247,6 +280,9 @@ public static class ReviewCredentialEnvironment
     public static (IReadOnlyDictionary<string, string> Environment, string? Fingerprint) ForLaunch(ReviewCliProfile cli)
     {
         if (ReviewCredentialScope.Current is not { } scope)
+            return (new Dictionary<string, string>(), null);
+        // GitHub #159: a stored credential refused now (revoked, expired, out of scope) hands no key to the process.
+        if (scope.RefusalFor(cli.Provider, scope.BaseUrlFor(cli.Provider)) is not null)
             return (new Dictionary<string, string>(), null);
         var credential = scope.For(cli.Provider);
         return (For(cli.Name, credential, scope.HeadersFor(cli.Provider)), scope.Record(credential.ApiKey));

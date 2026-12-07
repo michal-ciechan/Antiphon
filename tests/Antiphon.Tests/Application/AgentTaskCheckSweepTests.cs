@@ -855,7 +855,7 @@ public class AgentTaskCheckSweepTests
         await using var db = harness.CreateContext();
         var task = await db.AgentTasks.SingleAsync(t => t.Id == seed.Task.Id);
         var facts = await new DelegateCheckProbe(
-                db,
+                new DelegateCheckProbeStore(db),
                 new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                 TimeProvider.System,
                 Options.Create(new SupervisionSettings()))
@@ -1074,6 +1074,7 @@ public class AgentTaskCheckSweepTests
             });
             services.AddScoped<AgentTaskService>();
             services.AddSingleton<AgentTaskCheckQueue>();
+            services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
             services.AddScoped<DelegateCheckProbe>();
             services.AddScoped<AgentTaskCheckService>();
             services.AddSingleton<AgentTaskReplyService>();
@@ -1131,7 +1132,7 @@ public class AgentTaskCheckSweepTests
             return new AgentTaskCheckService(
                 db,
                 new DelegateCheckProbe(
-                    db, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+                    new DelegateCheckProbeStore(db), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                     TimeProvider.System, Options.Create(new SupervisionSettings())),
                 Messages,
                 Options.Create(_settings),
@@ -1243,7 +1244,7 @@ public class AgentTaskCheckSweepTests
             return new AgentTaskCheckService(
                 CreateContext(),
                 new DelegateCheckProbe(
-                    dead, new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), TimeProvider.System,
+                    new DelegateCheckProbeStore(dead), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), TimeProvider.System,
                     Options.Create(new SupervisionSettings())),
                 _provider.GetRequiredService<SessionMessageQueueService>(),
                 Options.Create(new DelegationSettings()),

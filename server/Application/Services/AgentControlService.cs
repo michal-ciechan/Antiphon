@@ -133,8 +133,9 @@ public sealed class AgentControlService : ICompactionContinuationResume
         _policyRefresh = policyRefresh;
         _workspaceWarning = workspaceWarning;
         _grokRulesSettings = grokRulesSettings?.Value ?? new();
-        _herdr = herdrLane ?? HerdrLane.Create(
-            db, supervision ?? Options.Create(new SupervisionSettings()), timeProvider, launchQueue, eventBus);
+        _herdr = herdrLane ?? HerdrLane.Create(new HerdrLaneStore(db), new HerdrSupervisionStateStore(db), new EfUnitOfWork(db),
+            new EfRowLocks(db),
+            supervision ?? Options.Create(new SupervisionSettings()), timeProvider, launchQueue, eventBus);
         _phoneHome = phoneHome;
         _runnerDirectory = runnerDirectory;
     }

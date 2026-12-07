@@ -11,6 +11,9 @@ import {
   type ReviewEvalCaseScoreDto,
   type ReviewEvalTraceDiffCaseDto,
 } from '../../../api/reviewEvals'
+import { getApiErrorMessage } from '../../../api/client'
+import { useByoaPageContext } from '../../byoa/byoaContext'
+import { reviewEvalContribution } from '../../byoa/pageContexts'
 import { QueryErrorAlert } from '../components/ReviewProblem'
 import { fmtCost } from '../reviewFormat'
 import { EvalTraceDiffTable } from './EvalTraceDiffTable'
@@ -45,6 +48,12 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           flipped: {f}
         </Text>
       ))}
+      {/* GitHub #164: reviewer calls stopped at a per-call cap */}
+      {score.capped?.map((c) => (
+        <Text key={`c:${c}`} size="xs" c="orange" data-testid="eval-case-capped">
+          capped: {c}
+        </Text>
+      ))}
       {diff?.regressions.map((r) => (
         <Text key={`r:${r}`} size="xs" c="red">
           regressed: {r}
@@ -66,6 +75,7 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
               {g.key} · {g.usedModel ?? g.resolvedModel ?? '—'} · {fmtCost(g.costUsd)}
               {g.routedFrom && g.routedFrom.length > 0 ? ` · routed from ${g.routedFrom.join('+')}` : ''}
               {g.chainFallback ? ` · fell back to ${g.chainFallback}` : ''}
+              {g.capped ? ` · capped: ${g.capped}` : ''}
             </Text>
           ))}
         </Stack>
@@ -117,15 +127,21 @@ export function ReviewEvalPage() {
     )
 
   const data = score.data
+  // GitHub #167: the eval page tells a BYOA agent its score, cases and the score, trace-diff and artifact routes.
+  const byoaErrors = [
+    ...(score.error ? [`Could not load the eval: ${getApiErrorMessage(score.error, 'request failed')}`] : []),
+    ...(traceDiff.error ? [`Could not load the trace diff: ${getApiErrorMessage(traceDiff.error, 'request failed')}`] : []),
+  ]
+  useByoaPageContext(evalId ? reviewEvalContribution(evalId, baseline, data ?? null, byoaErrors) : null)
   const caseNames = [
     ...new Set([...(data?.cases.map((c) => c.case) ?? []), ...(traceDiff.data?.cases.map((c) => c.case) ?? [])]),
   ]
 
   return (
     <Stack gap="sm" p="md">
-      <Anchor component={Link} to="/reviews" size="xs" c="dimmed">
+      <Anchor component={Link} to="/reviews/evals" size="xs" c="dimmed">
         <Group gap={4}>
-          <TbArrowLeft size={12} /> Review runs
+          <TbArrowLeft size={12} /> Evals
         </Group>
       </Anchor>
       <Group justify="space-between" align="flex-end">
@@ -140,6 +156,7 @@ export function ReviewEvalPage() {
                 ? ` · placement ${pct(data.placementAccuracy ?? null)} (${data.placement.correct}/${data.placement.expected}, ${data.placement.byFacts} by facts)`
                 : ''}
               {data.flips ? ` · ${data.flips} score ${data.flips === 1 ? 'flip' : 'flips'}` : ''}
+              {data.cappedCalls ? ` · ${data.cappedCalls} capped ${data.cappedCalls === 1 ? 'call' : 'calls'}` : ''}
             </Text>
           )}
           {data?.cacheMisses && data.cacheMisses.misses > 0 && (

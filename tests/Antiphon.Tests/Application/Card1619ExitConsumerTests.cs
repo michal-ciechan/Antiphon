@@ -307,7 +307,7 @@ public class Card1619ExitConsumerTests
         var runner = new Card1619ConsumerFixture.FakeRunnerClient(s.ConnectionString);
         var attention = new AttentionService(db, runner, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), TimeProvider.System, NullLogger<AttentionService>.Instance);
-        var service = new DiagnosticsBundleService(db, null!, attention, runner, TimeProvider.System, NullLogger<DiagnosticsBundleService>.Instance);
+        var service = new DiagnosticsBundleService(new Antiphon.Server.Infrastructure.Data.DiagnosticsBundleStore(db), null!, attention, runner, TimeProvider.System, NullLogger<DiagnosticsBundleService>.Instance);
         await using var stream = await service.BuildAsync(new BugReportRequest(Route: "/agents", SessionId: task.SessionId), null, default);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
         using var reader = new StreamReader(zip.GetEntry("session.json")!.Open());

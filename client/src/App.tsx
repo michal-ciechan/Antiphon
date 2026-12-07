@@ -39,6 +39,9 @@ const AttentionPage = lazy(() =>
 const AgentsPage = lazy(() =>
   import('./features/agents/AgentsPage').then((m) => ({ default: m.AgentsPage })),
 )
+const SchedulesPage = lazy(() =>
+  import('./features/schedules/SchedulesPage').then((m) => ({ default: m.SchedulesPage })),
+)
 const HostsPage = lazy(() =>
   import('./features/hosts/HostsPage').then((m) => ({ default: m.HostsPage })),
 )
@@ -81,12 +84,22 @@ const ReviewQueuePage = lazy(() =>
 const ReviewEvalPage = lazy(() =>
   import('./features/review/evals/ReviewEvalPage').then((m) => ({ default: m.ReviewEvalPage })),
 )
+// GitHub #165: the eval list and the N-way comparison.
+const ReviewEvalsPage = lazy(() =>
+  import('./features/review/evals/ReviewEvalsPage').then((m) => ({ default: m.ReviewEvalsPage })),
+)
+const ReviewEvalComparePage = lazy(() =>
+  import('./features/review/evals/ReviewEvalComparePage').then((m) => ({ default: m.ReviewEvalComparePage })),
+)
 const ReviewRoutingPage = lazy(() =>
   import('./features/review/evals/ReviewRoutingPage').then((m) => ({ default: m.ReviewRoutingPage })),
 )
 
 const ByoaKeysPage = lazy(() =>
   import('./features/byoa/ByoaKeysPage').then((m) => ({ default: m.ByoaKeysPage })),
+)
+const CredentialsPage = lazy(() =>
+  import('./features/credentials/CredentialsPage').then((m) => ({ default: m.CredentialsPage })),
 )
 const ByoaGuidePage = lazy(() =>
   import('./features/byoa/ByoaGuidePage').then((m) => ({ default: m.ByoaGuidePage })),
@@ -184,6 +197,16 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="schedules"
+                  element={
+                    <ErrorBoundary fallbackTitle="Schedules error">
+                      <SuspenseBoundary variant="page">
+                        <SchedulesPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
                   path="hosts"
                   element={
                     <ErrorBoundary fallbackTitle="Hosts error">
@@ -229,6 +252,26 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Reviews error">
                       <SuspenseBoundary variant="page">
                         <ReviewRunsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/evals"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review evals error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewEvalsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/evals/compare"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review eval comparison error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewEvalComparePage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }
@@ -339,6 +382,17 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Attention error">
                       <SuspenseBoundary variant="page">
                         <AttentionPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                {/* GitHub #159: the user's LLM credentials (user menu). */}
+                <Route
+                  path="credentials"
+                  element={
+                    <ErrorBoundary fallbackTitle="LLM credentials error">
+                      <SuspenseBoundary variant="page">
+                        <CredentialsPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

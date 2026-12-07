@@ -48,7 +48,7 @@ public partial class AdvisoryChangePolicyTests
         {
             inventoryPath = (await db.ReviewEvidenceCorrections.SingleAsync()).ImportedEvidenceIdentity;
             var subject = await db.AgentTasks.SingleAsync(t => t.Id == w.Request.SubjectTaskId);
-            (await LandApproval.LoadUsableEvidenceAsync(db, evidenceId, w.Request.SourceSha,
+            (await LandApproval.LoadUsableEvidenceAsync(new LandApprovalStore(db), evidenceId, w.Request.SourceSha,
                 subject, CancellationToken.None)).Id.ShouldBe(evidenceId, "intact correction approves this source");
         }
         using var inventory = JsonDocument.Parse(await File.ReadAllTextAsync(inventoryPath));
@@ -119,7 +119,7 @@ public partial class AdvisoryChangePolicyTests
         old.CostUsd.ShouldBe(12.34m);
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == w.Review.Id)).Result.ShouldBe(w.Review.Result);
         var subject = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == w.Request.SubjectTaskId);
-        (await LandApproval.LoadUsableEvidenceAsync(db, receipt.SuccessorEvidenceId!.Value, w.Request.SourceSha,
+        (await LandApproval.LoadUsableEvidenceAsync(new LandApprovalStore(db), receipt.SuccessorEvidenceId!.Value, w.Request.SourceSha,
             subject, CancellationToken.None)).Id.ShouldBe(receipt.SuccessorEvidenceId.Value, "actual-landing-consumer");
         foreach (var (request, label, code) in new[] {
             (w.Request with { SubjectTaskId = Guid.NewGuid() }, "foreign-subject-refused", "review_ineligible"),
@@ -137,7 +137,7 @@ public partial class AdvisoryChangePolicyTests
         successor.Ref = "broken-link";
         await db.SaveChangesAsync();
         var broken = await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ConflictException>(() =>
-            LandApproval.LoadUsableEvidenceAsync(db, successor.Id, w.Request.SourceSha, subject, CancellationToken.None));
+            LandApproval.LoadUsableEvidenceAsync(new LandApprovalStore(db), successor.Id, w.Request.SourceSha, subject, CancellationToken.None));
         broken.Code.ShouldBe("review_evidence_correction_link_mismatch");
     }
 

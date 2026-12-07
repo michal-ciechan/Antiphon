@@ -87,7 +87,7 @@ internal sealed class HerdrLabelFollowHttpFixture : IAsyncDisposable
         {
             await using var db = Open(); var row = await db.Agents.SingleAsync(a => a.Id == AgentId);
             var session = new Antiphon.Server.Domain.Entities.AgentSession { StandingAgentId = AgentId, SessionBackend = SessionBackend.Herdr, Cwd = Root };
-            var placement = await new HerdrLaunchContextResolver(db).ResolveAsync(session, row, "follow", CancellationToken.None);
+            var placement = await new HerdrLaunchContextResolver(new HerdrLaunchContextStore(db)).ResolveAsync(session, row, "follow", CancellationToken.None);
             Workspace.Label = placement.WorkspaceLabel;
             Workspace.Tokens["antiphon-ws"] = placement.WorkspaceKey;
         }

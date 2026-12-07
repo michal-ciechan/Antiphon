@@ -504,16 +504,16 @@ namespace Antiphon.Nightly
                 if (hasCapability)
                 {
                     var store = env.CapabilityStore ?? "";
-                    var path = _files.Path.Combine(store, name + ".dpapi");
-                    if (!_files.File.Exists(path))
-                        throw new DelegateRefusal("capability '" + name + "' is not installed under " + store + "; ask the operator to run scripts\\antiphon.cmd capability issue");
                     string token;
                     try
                     {
+                        var path = CapabilityCli.InstalledPath(_files, store, name);
+                        if (path == null)
+                            throw new DelegateRefusal("capability '" + name + "' is not installed under " + store + "; ask the operator to run scripts\\antiphon.cmd capability issue");
                         if (_unprotect == null) throw new PlatformNotSupportedException("DPAPI is Windows only.");
                         token = Encoding.UTF8.GetString(_unprotect(_files.File.ReadAllBytes(path)));
                     }
-                    catch (Exception)
+                    catch (Exception ex) when (ex is not DelegateRefusal)
                     {
                         throw new DelegateRefusal("capability '" + name + "' could not be read from " + store);
                     }

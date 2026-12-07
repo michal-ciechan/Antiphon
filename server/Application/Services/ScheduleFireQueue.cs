@@ -25,4 +25,8 @@ public sealed class ScheduleFireQueue
 
 /// <param name="DueAt">The NextFireAt value this claim won, i.e. the occurrence that was due.</param>
 /// <param name="Manual">fire-now: bypasses grace and does not advance recurrence.</param>
-public sealed record FireClaim(Guid ScheduleId, DateTime DueAt, int FireNumber, bool Manual = false);
+public sealed record FireClaim(Guid ScheduleId, DateTime DueAt, int FireNumber, bool Manual = false)
+{
+    /// <summary>GitHub #185: the event that armed an event-triggered fire, as JSON; its fields fill the prompt's <c>{{...}}</c>.</summary>
+    public string? EventJson { get; init; }
+}

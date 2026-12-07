@@ -26,6 +26,7 @@ DTOs: `server/Application/Dtos/ByoaDtos.cs`.
 | 401 | `byoa_key_issuer_mismatch` | GitHub sign-in is on and the key was made under another issuer, or before sign-in was on |
 | 403 | `byoa_scope_required` | the route needs a scope the key does not hold (the detail names both) |
 | 403 | `byoa_route_not_allowed` | the route is never open to keys, or no row names it |
+| 403 | `route_not_found` | no row names it and no such route exists (GitHub #180): the detail says `No API route {method} {path}`, `agentGuide` is `/api/byoa`; an unknown route under a row the key may call is the plain 404 `route_not_found` ([unknown routes](../../antiphon-api.md#unknown-routes)) |
 | 429 | `byoa_rate_limited` | over the key's limit; `Retry-After` says how many seconds to wait |
 
 A bad key is always refused, even on a route that needs no sign-in: a request never falls back to the
@@ -149,13 +150,16 @@ The table is `ByoaRouteScopes.Rules`; `GET /api/byoa/scopes` lists it per scope.
 | `reviews.dryrun` | `POST /api/review-runs` with `"dryRun": true`, `POST /api/review-runs/resolve`, `POST /api/review-workflows/validate` |
 | `reviews.write` | `POST /api/review-runs` (not a dry run), `POST /api/review-runs/{id}/publish-dry-run` (it posts to the code host; GitHub #144), `.../refresh`, `/reconcile`, `/close`, `/rounds`, `/responses`, `POST /api/review-findings/{id}/responses`, `POST /api/review-gates/{id}/assign`, `/pass`, `POST /api/review-workflows/revisions` |
 | `reviews.approve` | `POST /api/review-gates/{id}/decision`; also `publish-dry-run?approve=true`, on top of `reviews.write` |
-| `experiments.read` | `GET /api/review-evals/**` |
+| `experiments.read` | `GET /api/review-evals/**`; `POST /api/review-evals/replay` and `POST /api/review-evals/compare-packs` (GitHub #167: they grade posted artifact bundles with no model call, dry run or stored row) |
 | `experiments.run` | `POST /api/review-evals/runs` |
-| `experiments.write` | `POST /api/review-evals/suites/{suite}/import` |
+| `experiments.write` | `POST /api/review-evals/suites/{suite}/import`, `POST`/`PUT`/`DELETE` named variants, `POST /api/review-evals/imports` |
 | `cards.read` | `GET` on `/api/cards/**`, `/api/boards/**`, `/api/projects/**` |
 | `cards.write` | card edits, moves, comments, discussion, archive, reopen, relationships; `POST /api/boards/{id}/cards`, `/card-order` |
 | `agents.read` | `GET` on `/api/agents/**`, `/api/agent-tasks/**`, `/api/sessions/**` |
 | `agents.write` | start, stop and queue agents; `POST /api/agent-tasks`, `/reply`, `/continue`, `/cancel`, `/retry`, `/read`; session `/messages` and `/input`; `POST /api/cards/{id}/spawn`, `/pr`, `/diagnose` |
+| `schedules.read` | `GET` on `/api/schedules/**` (list, one schedule with its fires, `/triggers`, `/{id}/preview`); `POST /api/schedules/preview` (GitHub #185) |
+| `schedules.write` | `POST /api/schedules`, `PATCH`/`DELETE /api/schedules/{id}`, `POST /api/schedules/{id}/fire-now` for Prompt and Card schedules into the key owner's own agents and cards (a Card schedule also needs `cards.write`; anything else is 403 `schedule_target_forbidden`) |
+| `schedules.spend` | the same for Delegate and ReviewRun schedules and card starts, which spend on each fire (with `acceptSpend`; `experiments.run` is accepted instead) |
 | never | `/api/byoa/keys/**`, `/api/api-keys/**`, `/api/delegation-capabilities/**`, `/api/review-auth/**`, `/api/settings/**`, `/api/agent-tui/**`, `/api/operator/**`, `/hubs/**`, and every `/api` route no row names |
 
 GitHub #145: `POST /api/review-runs/publish-dry-runs?preview=true` (list the unposted dry runs a bulk publish would post)
@@ -164,4 +168,4 @@ needs `reviews.read`; without `preview` it posts, so it needs `reviews.write`, a
 `approve=true`.
 
 Implications: `.write` grants `.read` (and `reviews.write` grants `reviews.dryrun`); `.dryrun`, `.run` and
-`.approve` grant `.read`. Nothing else is implied, and there is no global wildcard.
+`.approve` grant `.read`; `schedules.spend` grants `schedules.write` and `schedules.read`. Nothing else is implied, and there is no global wildcard.

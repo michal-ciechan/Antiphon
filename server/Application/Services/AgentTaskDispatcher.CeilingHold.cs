@@ -73,7 +73,7 @@ public sealed partial class AgentTaskDispatcher
                 Detail = $"ceiling-hold episode={task.CeilingHoldEpisodeId:D}; attempt={attempt}; session={sessionId:D}; generation={generation:O}. "
                     + "The delegate continues, stays Working and counted. next=decide" };
             _db.AgentTaskEvents.Add(held);
-            var facts = await CeilingHoldFacts.DescribeAsync(_db, task, now, _settings, ct);
+            var facts = await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, now, _settings, ct);
             var parent = task.ParentSessionId is { } parentId ? await _db.AgentSessions.AsNoTracking()
                 .SingleOrDefaultAsync(s => s.Id == parentId, ct) : null;
             var id = Guid.NewGuid();

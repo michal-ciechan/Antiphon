@@ -143,6 +143,8 @@ public sealed record AgentDetailDto(
     public ProviderEndpointDto? ProviderEndpoint { get; init; }
     /// <summary>Save-time advisories (CARD-0167 D-8): an endpoint key name that resolves nowhere, by name.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+    /// <summary>GitHub #185: who the agent belongs to for schedule permissions; null is the instance's own.</summary>
+    public string? OwnerLogin { get; init; }
 }
 
 /// <summary>
@@ -419,7 +421,10 @@ public sealed record UpdateAgentRequest(
     // Endpoint mode needs an endpoint in this request or already stored (422
     // provider_endpoint_required), validated against the kind this PATCH leaves the agent with.
     ProviderEndpointMode? ProviderEndpointMode = null,
-    ProviderEndpointDto? ProviderEndpoint = null);
+    ProviderEndpointDto? ProviderEndpoint = null,
+    // GitHub #185. Null = leave unchanged; empty/whitespace = clear (the instance's own agent). Who the agent belongs to
+    // for schedule permissions: a non-admin person or BYOA key may schedule only into agents they own.
+    string? OwnerLogin = null);
 
 /// <summary>CARD-0334 S3. Body of <c>POST /api/agents/{id}/refresh-policy</c>.</summary>
 public sealed record RefreshPolicyRequest(bool Force = false);

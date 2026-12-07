@@ -308,7 +308,7 @@ public sealed class TaskCeilingHoldTests
             OwningCheckTaskId = h.TaskId, AttemptId = Guid.NewGuid(), StopOutcomeAt = now });
         await db.SaveChangesAsync();
         var runner = new FakeSessionRunnerClient();
-        await new CheckCompactionContinuationService(db, h.Clock, Options.Create(new DelegationSettings()),
+        await new CheckCompactionContinuationService(new Antiphon.Server.Infrastructure.Data.CheckCompactionContinuationStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), h.Clock, Options.Create(new DelegationSettings()),
             new CheckCompactionContinuationGate(), NullLogger<CheckCompactionContinuationService>.Instance, runner)
             .SweepAsync(CancellationToken.None);
         await db.Entry(task).ReloadAsync();

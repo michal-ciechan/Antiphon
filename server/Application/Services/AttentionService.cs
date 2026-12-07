@@ -1011,7 +1011,7 @@ public sealed partial class AttentionService
 
         // CARD-0547 D-5: one events query for the whole open set.
         var obligations = await CommitRecoveryObligations.LoadUnresolvedAsync(
-            _db, open.Select(t => t.Id).ToArray(), ct);
+            new CommitRecoveryObligationsStore(_db), open.Select(t => t.Id).ToArray(), ct);
         var commitRecoveryHold = TimeSpan.FromMinutes(_delegation.CommitRecoveryHoldMinutes);
 
         foreach (var task in open)
@@ -1295,7 +1295,7 @@ public sealed partial class AttentionService
                 continue;
             }
 
-            if (await CeilingHoldFacts.DescribeAsync(_db, task, now, _delegation, ct) is { } ceilingHold)
+            if (await CeilingHoldFacts.DescribeAsync(new CeilingHoldFactsStore(_db), task, now, _delegation, ct) is { } ceilingHold)
             {
                 items.Add(new AttentionItemDto(AttentionKind.CeilingHold, AlertSeverity.Warning,
                     task.Id, task.AgentSessionId, task.AgentId, null, task.Title,

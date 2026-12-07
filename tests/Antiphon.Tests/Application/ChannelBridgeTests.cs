@@ -1203,6 +1203,8 @@ public class ChannelBridgeTests
             NullLogger<ChannelOutboundDeliveryPump>.Instance,
             sp.GetRequiredService<IOptions<ChannelOutboundSettings>>(),
             sp.GetRequiredService<ChannelReplyPreparation>()));
+        services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
+        services.AddScoped<IChannelBridgeStore, ChannelBridgeStore>();
         services.AddSingleton(sp => new ChannelReplyDispatcher(
             sp.GetRequiredService<IServiceScopeFactory>(),
             messaging,

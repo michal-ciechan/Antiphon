@@ -26,6 +26,12 @@ public sealed class ReviewModelCacheContext(Guid runId, bool dryRun, string? dir
     public Guid RunId { get; } = runId;
     public bool DryRun { get; } = dryRun;
 
+    /// <summary>
+    /// GitHub #177 point 5: the per-kind hashes of the run's layer bundles (<c>prompts</c>, <c>checks</c>, ...); the keys take the kinds
+    /// a call reads, so a layer change that alters a prompt misses and one that does not still hits. Null for a run with no bundles.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ConfigHashes { get; init; }
+
     /// <summary>GitHub #136: where an answer stored in this step was made (the run, and the step's execution when known).</summary>
     public ReviewModelCacheOrigin Origin { get; } = new(runId, executionId, nodeId, itemKey, iteration);
 

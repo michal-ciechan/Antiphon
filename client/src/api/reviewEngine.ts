@@ -152,6 +152,17 @@ export interface ReviewRunSummaryDto {
   modelCache?: ModelCacheDirective | null
   /** GitHub #157: the credential profile the run's model calls use; absent or null is 'Default' */
   credentialProfile?: string | null
+  /** GitHub #165: the eval this run is a case run of; absent or null for any other run */
+  eval?: ReviewRunEvalDto | null
+}
+
+/** GitHub #165: a case run's eval labels. */
+export interface ReviewRunEvalDto {
+  evalId: string
+  suite: string
+  case: string
+  variant: string | null
+  repeat: number
 }
 
 /** GitHub #118: how a run uses an active model-call cache. */
@@ -231,6 +242,16 @@ export interface DryRunBulkPublishDto {
   truncated: boolean
 }
 
+/** GitHub #164: the per-call cap that stopped a reviewer call and the call's totals at the stop. */
+export interface ReviewCallCapDto {
+  limit: string
+  reason: string
+  turns?: number | null
+  inputTokens: number
+  costUsd: number
+  minutes: number
+}
+
 export interface NodeExecutionDto {
   reviewerTaskId?: string | null
   id: string
@@ -265,6 +286,13 @@ export interface NodeExecutionDto {
    * recorded tokens), 'mixed' or 'unpriced' (no figure at all). Absent or null when not recorded.
    */
   costSource?: string | null
+  /**
+   * GitHub #162: the provider prompt cache's part in the execution's calls: input tokens read from the cache, written to it and
+   * sent uncached (each part of inputTokens). Absent or null when not recorded.
+   */
+  promptCacheReadTokens?: number | null
+  promptCacheWriteTokens?: number | null
+  uncachedInputTokens?: number | null
   /** GitHub #157: the credential profile this execution's model calls used; absent or null is 'Default' */
   credentialProfile?: string | null
   /**
@@ -272,6 +300,11 @@ export interface NodeExecutionDto {
    * never a key; absent or null when none was recorded
    */
   credentialFingerprint?: string | null
+  /**
+   * GitHub #164: a reviewer stopped at a per-call cap (outcome 'capped'): the cap's key ('MaxTurns', 'MaxInputTokens',
+   * 'MaxCostUsd', 'MaxMinutes'), its reason ('MaxTurns 100 reached') and the call's totals at the stop. Absent or null otherwise.
+   */
+  cap?: ReviewCallCapDto | null
   startedAt: string | null
   completedAt: string | null
   summary: string | null
@@ -293,6 +326,41 @@ export interface NodeExecutionDto {
    * appended warning block. Paging stops here so the warnings, shown separately, are not shown twice.
    */
   summaryLength?: number | null
+  /**
+   * GitHub #172: a context-plan execution's plan: its mode, the shared budget and what was used, and the plan ledger (every file
+   * with its decision, reason, tokens and the rule or model that chose it). Absent or null for other executions.
+   */
+  contextPlan?: ContextPlanDto | null
+}
+
+/** GitHub #172: what the shared reviewer pack holds of one file besides the diff. */
+export type ContextPlanDecision = 'Full' | 'Snippet' | 'Summary' | 'Skip'
+
+/** GitHub #172: one plan ledger row. `by` is the rule (`rule:changed-production`, ...) or `model` that chose the decision. */
+export interface ContextPlanEntryDto {
+  path: string
+  class: string
+  role: string
+  decision: ContextPlanDecision
+  reason: string
+  tokens: number
+  by: string
+  changed?: boolean
+  units?: { id: string; name: string; startLine: number; endLine: number; tokens: number }[] | null
+  checks?: string[] | null
+}
+
+/** GitHub #172: the context-plan node's output. */
+export interface ContextPlanDto {
+  mode: string
+  budgetTokens: number
+  sharedTokens: number
+  planLedger: ContextPlanEntryDto[]
+  chain?: string | null
+  modelNote?: string | null
+  modelAdjusted?: number
+  historyCandidates?: number
+  overBudget?: number
 }
 
 /** One page of a stored execution text: `nextOffset` (Unicode scalars) is null at the end. No total is sent. */
@@ -302,7 +370,15 @@ export interface ExecutionTextPageDto {
 }
 
 /** `pack`, or one reviewer attempt's `input` (its brief) or `output` (its answer). */
-export type ExecutionArtifactPart = 'pack' | 'input' | 'output' | 'transcript' | 'transcript-native' | `transcript-range-${string}`
+/** GitHub #171: `call-{callId}` is a model call's record; `-request` and `-response` its exact request and raw response. */
+export type ExecutionArtifactPart =
+  | 'pack'
+  | 'input'
+  | 'output'
+  | 'transcript'
+  | 'transcript-native'
+  | `transcript-range-${string}`
+  | `call-${string}`
 
 export interface RetainedReviewTranscriptDto {
   part: ExecutionArtifactPart
@@ -396,6 +472,21 @@ export interface DecisionCallTrace {
   startedAt?: string | null
   /** GitHub #151: why the chain did not use this call's answer (the step's response check rejected it); absent otherwise. */
   reason?: string | null
+  /** GitHub #169: a failed call's HTTP status; absent for calls with no HTTP error and older rows. */
+  httpStatus?: number | null
+  /** GitHub #169: a failed call's enumerated reason (`max_tokens_exceeded`, `invalid_api_key`, ..., `unknown`). */
+  errorReason?: string | null
+  /** GitHub #169: the execution's artifact attempt that kept this call's request and response. */
+  artifactAttempt?: number | null
+  artifactParts?: string[] | null
+  /** GitHub #171: the id Antiphon gave the call (its record parts, and the `x-litellm-call-id` sent to the proxy). */
+  callId?: string | null
+  /** GitHub #171: the provider's or proxy's own id for the call. */
+  providerCallId?: string | null
+  /** GitHub #171: the cached shares of the input and the thinking share of the output. */
+  cacheReadTokens?: number | null
+  cacheWriteTokens?: number | null
+  thinkingTokens?: number | null
 }
 
 export interface DecisionAnswerTrace {
@@ -540,6 +631,23 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   foundByOthers?: number
   /** GitHub #118: what the run's cached model calls cost when first made (saved, not in costUsd) */
   cacheSavedUsd?: number
+  /**
+   * GitHub #174-#177: the layer bundles the run read, with (GitHub #177) one hash per kind and the config hash; null when no layer
+   * bundle is configured.
+   */
+  configBundles?: ReviewConfigBundleStampDto | null
+  /** GitHub #178: SHA-256 of the workflow graph the run started on */
+  workflowHash?: string | null
+  /** GitHub #178: SHA-256 of the effective policy stamped on the run */
+  policyHash?: string | null
+}
+
+/** GitHub #174-#177: the run's layer stamp, as far as the run page reads it. */
+export interface ReviewConfigBundleStampDto {
+  team?: string | null
+  configHash?: string | null
+  kinds?: Record<string, string> | null
+  drift?: string[] | null
 }
 
 export interface FindingEventDto {
@@ -566,8 +674,22 @@ export interface ReviewVerification {
 /** GitHub #155: which score the round's posting bar compared. */
 export type ReviewPlacedBy = 'reviewer' | 'facts'
 
-/** GitHub #155: where publish placed a finding. */
-export type ReviewPlacement = 'inline' | 'summary' | 'below-bar'
+/** GitHub #155/#167: where publish placed a finding; `notPosted` when publish has not placed it. */
+export type ReviewPlacement = 'inline' | 'summary' | 'belowBar' | 'notPosted'
+
+/** GitHub #167: the posting bar of the round a finding was placed in, and the score compared with it. */
+export interface ReviewRoundBarDto {
+  round: number
+  /** the rounds.post row that applied */
+  row: number
+  minSeverity: string
+  minConfidence: number
+  placementScore: string
+  nitsInline: boolean
+  maxNits: number | null
+  score: number
+  scoredBy: ReviewPlacedBy
+}
 
 export interface ReviewFindingDto {
   verification?: ReviewVerification | null
@@ -576,6 +698,10 @@ export interface ReviewFindingDto {
   /** GitHub #155: which score decided placement; absent for findings placed before it was recorded */
   placedBy?: ReviewPlacedBy | null
   placement?: ReviewPlacement | null
+  /** GitHub #167: why publish placed it there */
+  placementReason?: string | null
+  /** GitHub #167: the round's posting bar applied */
+  roundBar?: ReviewRoundBarDto | null
   id: string
   runId: string
   /** F1 */
@@ -842,6 +968,11 @@ export interface ReviewRunFilter {
   q?: string
   /** GitHub #90: only runs with an open gate of this kind */
   gate?: GateKind
+  /** GitHub #165: only the case runs of this eval, suite, case or variant */
+  eval?: string
+  suite?: string
+  evalCase?: string
+  variant?: string
 }
 
 export interface CreateReviewRunRequest {
@@ -1136,6 +1267,10 @@ export const httpReviewApi: ReviewApi = {
         stage: filter.stage,
         q: filter.q,
         gate: filter.gate,
+        eval: filter.eval,
+        suite: filter.suite,
+        case: filter.evalCase,
+        variant: filter.variant,
       })}`,
     ),
   getKpis: () => apiGet('/review-runs/kpis'),

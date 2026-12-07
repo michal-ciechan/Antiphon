@@ -1,4 +1,4 @@
-import { Anchor, Badge, Group, Paper, Table, Text, Tooltip } from '@mantine/core'
+import { Anchor, Badge, Group, Paper, Stack, Table, Text, Tooltip } from '@mantine/core'
 import { Link, useNavigate } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { CostText } from '../components/CostText'
@@ -50,9 +50,31 @@ export function AuthorLine({ run }: { run: ReviewRunSummaryDto }) {
   )
 }
 
-/** The dense runs table (the operator's default view). A row opens the run. */
+/** GitHub #165: an eval case run's labels: suite/case (a link to its eval), the variant and the repeat. */
+export function EvalCell({ run }: { run: ReviewRunSummaryDto }) {
+  const e = run.eval
+  if (!e)
+    return (
+      <Text size="xs" c="dimmed">
+        —
+      </Text>
+    )
+  return (
+    <Stack gap={0} data-testid="run-eval-label">
+      <Anchor component={Link} to={`/reviews/evals/${e.evalId}`} size="xs" ff="monospace" onClick={(ev) => ev.stopPropagation()}>
+        {e.suite}/{e.case}
+      </Anchor>
+      <Text size="xs" c="dimmed">
+        {e.variant ?? 'no variant'} · #{e.repeat}
+      </Text>
+    </Stack>
+  )
+}
+
+/** The dense runs table (the operator's default view). A row opens the run. GitHub #165: an Eval column when any run is an eval case run. */
 export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: number }) {
   const navigate = useNavigate()
+  const evals = runs.some((r) => !!r.eval)
   return (
     <Paper withBorder radius="md">
       <Table.ScrollContainer minWidth={1180} type="native">
@@ -65,6 +87,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
               <Table.Th w={100}>Waiting on</Table.Th>
               <Table.Th w={140}>Findings</Table.Th>
               <Table.Th w={180}>Models</Table.Th>
+              {evals && <Table.Th w={170}>Eval</Table.Th>}
               <Table.Th w={70} ta="right">
                 Cost
               </Table.Th>
@@ -125,6 +148,11 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
                 <Table.Td>
                   <ModelBadges models={r.models} max={4} />
                 </Table.Td>
+                {evals && (
+                  <Table.Td>
+                    <EvalCell run={r} />
+                  </Table.Td>
+                )}
                 <Table.Td ta="right">
                   <CostText usd={r.costUsd} split={runCostSplit(r)} />
                 </Table.Td>
@@ -137,7 +165,7 @@ export function RunsTable({ runs, now }: { runs: ReviewRunSummaryDto[]; now: num
             ))}
             {runs.length === 0 && (
               <Table.Tr>
-                <Table.Td colSpan={8}>
+                <Table.Td colSpan={evals ? 9 : 8}>
                   <Text size="sm" c="dimmed" ta="center" py="md">
                     No runs match these filters.
                   </Text>

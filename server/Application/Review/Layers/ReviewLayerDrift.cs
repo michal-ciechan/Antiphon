@@ -1,0 +1,522 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Services;
+using YamlDotNet.RepresentationModel;
+
+namespace Antiphon.Server.Application.Review.Layers;
+
+/// <summary>
+/// GitHub #177 point 2: the drift state of one override against the upstream it was locked to. <see cref="Current"/>: the upstream is
+/// what the lock records. <see cref="DriftedClean"/>: the upstream changed only parts the override does not touch. <see cref="DriftedTouched"/>:
+/// the upstream changed an anchor, node or check field the override changes. <see cref="Conflict"/>: an anchor, node or check the
+/// override names is gone. <see cref="Unlocked"/>: no lock records what the override was written against (an override added since,
+/// or a bundle Antiphon has not locked yet), so only a gone part can be told.
+/// </summary>
+public static class ReviewDriftStates
+{
+    public const string Current = "current";
+    public const string DriftedClean = "drifted-clean";
+    public const string DriftedTouched = "drifted-touched";
+    public const string Conflict = "conflict";
+    public const string Unlocked = "unlocked";
+
+    public static readonly IReadOnlyList<string> All = [Current, DriftedClean, DriftedTouched, Conflict, Unlocked];
+
+    public static int Rank(string? state) => state switch { Conflict => 4, DriftedTouched => 3, DriftedClean => 2, Unlocked => 1, _ => 0 };
+
+    /// <summary>The worst of <paramref name="states"/> (<see cref="Current"/> for none).</summary>
+    public static string Worst(IEnumerable<string> states) => states.DefaultIfEmpty(Current).MaxBy(Rank)!;
+
+    /// <summary>A run flags these: it keeps the last merged result, or the last good one, and asks for a re-merge.</summary>
+    public static bool Flags(string? state) => state is DriftedTouched or Conflict;
+
+    /// <summary>What a run does about each state (GitHub #177 point 4).</summary>
+    public const string Applied = "applied";
+    public const string AppliedToNew = "applied to the new upstream";
+    public const string KeptLastMerged = "kept the last merged result until a merge is accepted";
+    public const string NoLastMerged = "applied to the new upstream: the lock records no last merged text for the touched parts";
+    public const string LastGood = "left out: the run uses the last good result";
+}
+
+/// <summary>GitHub #177: one part an override touches (an anchor, a node, a check), its locked hash and its hash in the upstream now.</summary>
+public sealed record ReviewLayerItemPart(string Name, string State, string? Locked, string? Now)
+{
+    public const string Same = "current";
+    public const string Changed = "changed";
+    public const string Gone = "gone";
+    public const string New = "unlocked";
+
+    public static ReviewLayerItemPart Of(string name, string? locked, string? now) =>
+        new(name, now is null ? Gone : locked is null ? New : string.Equals(locked, now, StringComparison.OrdinalIgnoreCase) ? Same : Changed, locked, now);
+}
+
+/// <summary>
+/// GitHub #177: the lock state of one override in one bundle: the bundle (<see cref="Layer"/>, its label), the file, its kind
+/// (<c>prompt</c>, <c>workflow</c>, <c>checks</c>), the prompt it patches, its drift state, the upstream layer it is written against,
+/// the locked and current hashes of the whole upstream unit and of each touched part, what the run did about it (<see cref="Action"/>;
+/// null outside a run) and the watched upstream whose re-merge it requests (<see cref="ReMerge"/>).
+/// </summary>
+public sealed record ReviewLayerItemState(string Layer, string File, string Kind, string State)
+{
+    public string? Target { get; init; }
+    public string? BaseLayer { get; init; }
+    public string? LockedHash { get; init; }
+    public string? Hash { get; init; }
+    public IReadOnlyList<ReviewLayerItemPart> Parts { get; init; } = [];
+    public string? Action { get; init; }
+    public string? ReMerge { get; init; }
+
+    [JsonIgnore]
+    public string Key => $"{Layer}|{File}|{Target}";
+
+    /// <summary><c>team acme/payments@0123456789ab: prompts/team.patch.md (reviewer): drifted-touched do-not-flag (kept ...)</c>.</summary>
+    public string Describe()
+    {
+        var parts = Parts.Where(p => p.State is ReviewLayerItemPart.Changed or ReviewLayerItemPart.Gone).Select(p => $"{p.Name} {p.State}").ToList();
+        return $"{Layer}: {File}{(Target is null ? "" : $" ({Target})")}: {State}{(parts.Count == 0 ? "" : $" [{string.Join(", ", parts)}]")}"
+            + (Action is null ? "" : $" ({Action})") + (ReMerge is null ? "" : $"; re-merge requested on {ReMerge}");
+    }
+}
+
+/// <summary>
+/// GitHub #177: the drift of a layer's overrides, by hash comparison only: per prompt patch (its anchors), per workflow overlay (the
+/// nodes it names) and per checks patch (the checks and fields it changes), against the upstream the run (or the layers report) reads.
+/// </summary>
+public static class ReviewLayerDrift
+{
+    /// <summary>The state of an item from its parts and the whole upstream unit's hashes.</summary>
+    public static string StateOf(bool locked, IReadOnlyList<ReviewLayerItemPart> parts, string? lockedBase, string? baseNow)
+    {
+        if (parts.Any(p => p.State == ReviewLayerItemPart.Gone))
+            return ReviewDriftStates.Conflict;
+        if (!locked)
+            return ReviewDriftStates.Unlocked;
+        if (parts.Any(p => p.State == ReviewLayerItemPart.Changed))
+            return ReviewDriftStates.DriftedTouched;
+        return lockedBase is not null && baseNow is not null && !string.Equals(lockedBase, baseNow, StringComparison.OrdinalIgnoreCase)
+            ? ReviewDriftStates.DriftedClean
+            : ReviewDriftStates.Current;
+    }
+
+    /// <summary>The run's action for an item in <paramref name="state"/> that applied (or was left out for a reason of its own).</summary>
+    public static string ActionOf(string state, bool kept = false) => state switch
+    {
+        ReviewDriftStates.Conflict => ReviewDriftStates.LastGood,
+        ReviewDriftStates.DriftedTouched => kept ? ReviewDriftStates.KeptLastMerged : ReviewDriftStates.NoLastMerged,
+        ReviewDriftStates.DriftedClean => ReviewDriftStates.AppliedToNew,
+        _ => ReviewDriftStates.Applied,
+    };
+
+    /// <summary>The layer kind a base layer names (<c>org</c>, <c>org org@sha12</c>, <c>team acme/x@sha12</c>), or null for the system and the instance.</summary>
+    public static string? ParentKind(string? baseLayer)
+    {
+        var first = (baseLayer ?? "").Trim().Split(' ', 2)[0];
+        return ReviewLayerKinds.All.Contains(first) ? first : null;
+    }
+
+    public static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // ---- prompts ----
+
+    /// <summary>The identity of a prompt document: its sections' anchors and upstream hashes, in order (patches leave both alone).</summary>
+    public static string DocHash(ReviewPromptDocument doc) =>
+        Sha(string.Join("\n", doc.Sections.Select(s => $"{s.Anchor}\u0001{s.UpstreamHash}")));
+
+    /// <summary>A prompt patch's state against <paramref name="upstream"/> (the document its anchors live in; null when there is none).</summary>
+    public static ReviewLayerItemState Prompt(string layer, ReviewPromptPatch patch, ReviewPromptDocument? upstream, string? upstreamLayer, ReviewLayerLock locks)
+    {
+        var item = locks.Item(patch.File);
+        var parts = patch.Ops.Select(op => ReviewLayerItemPart.Of(op.Anchor, item?.Part(op.Anchor) ?? locks.AnchorHash(patch.Target, op.Anchor),
+            upstream is not null && upstream.Find(op.Anchor) is >= 0 and var index ? upstream.Sections[index].UpstreamHash : null)).ToList();
+        var hash = upstream is null ? null : DocHash(upstream);
+        return new ReviewLayerItemState(layer, patch.File, ReviewLockItem.PromptKind,
+            StateOf(item is not null || parts.Any(p => p.Locked is not null), parts, item?.BaseHash, hash))
+        {
+            Target = patch.Target, BaseLayer = upstreamLayer ?? item?.BaseLayer, LockedHash = item?.BaseHash, Hash = hash, Parts = parts,
+        };
+    }
+
+    /// <summary>
+    /// The lock of a prompt patch against <paramref name="upstream"/>: the document's hash, each anchor's section hash and, except for the
+    /// built-in brief (rendered per request), the section's text as last merged; and the hash of the prompt with the patch applied.
+    /// </summary>
+    public static ReviewLockItem PromptLock(ReviewPromptPatch patch, ReviewPromptDocument upstream, string baseLayer, IDictionary<string, string> texts)
+    {
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var op in patch.Ops)
+        {
+            if (upstream.Find(op.Anchor) is not (>= 0 and var index))
+                continue;
+            var section = upstream.Sections[index];
+            parts[op.Anchor] = section.UpstreamHash;
+            if (patch.Target != ReviewPromptTargets.ReviewerBrief)
+                texts[section.UpstreamHash] = section.Text;
+        }
+
+        var resolution = new ReviewPromptResolution(patch.Target, ReviewPromptPatchSet.Of([patch]));
+        resolution.Add(baseLayer, upstream.Clone());
+        resolution.ApplyRemaining();
+        return new ReviewLockItem(ReviewLockItem.PromptKind)
+        {
+            Patches = patch.Target, BaseLayer = baseLayer, BaseHash = DocHash(upstream), Parts = parts,
+            ResolvedHash = resolution.Conflicted ? null : ReviewPromptAnchors.Hash(resolution.Documents[^1].Doc.Render()),
+        };
+    }
+
+    // ---- workflow ----
+
+    private static readonly string[] OverlayMarks = [ReviewWorkflowOverlay.OriginParam, ReviewWorkflowOverlay.LayerParam];
+
+    private static IReadOnlyDictionary<string, object?> Unmarked(IReadOnlyDictionary<string, object?> parameters) =>
+        parameters.Where(p => !OverlayMarks.Contains(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
+    /// <summary>A node's hash: kind, run, description and params, without the overlay marks (which name the layer's commit).</summary>
+    public static string NodeHash(WorkflowNode node) => Sha(JsonSerializer.Serialize(new
+    {
+        node.Id, kind = node.Kind.ToString(), node.Run, node.Description, @params = Unmarked(node.Params),
+    }));
+
+    /// <summary>A graph's hash without the overlay marks, so a lower layer's new commit alone is not an upstream change.</summary>
+    public static string GraphHash(WorkflowDefinition graph) =>
+        (graph with { Nodes = graph.Nodes.Select(n => n with { Params = Unmarked(n.Params) }).ToList() }).Hash();
+
+    /// <summary>A node's definition as the lock keeps it (the stored graph's JSON shape).</summary>
+    public static string NodeText(WorkflowNode node) =>
+        JsonSerializer.Serialize(new WorkflowNodeDto(node.Id, node.Kind, node.Run, node.Description, Unmarked(node.Params)), ReviewWorkflowService.GraphJsonOptions);
+
+    public static WorkflowNode? NodeFromText(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WorkflowNodeDto>(text, ReviewWorkflowService.GraphJsonOptions) is { Id.Length: > 0 } dto
+                ? new WorkflowNode(dto.Id, dto.Kind, dto.Run, dto.Description,
+                    (dto.Params ?? new Dictionary<string, object?>()).ToDictionary(p => p.Key, p => ReviewJsonValues.ToClr(p.Value), StringComparer.Ordinal))
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The upstream nodes an overlay names: those it removes, skips, replaces, overrides or sets a field of, the ends of the edges it
+    /// inserts on or removes, and the upstream ends of the edges it adds. An overlay that does not read names none (it conflicts when applied).
+    /// </summary>
+    public static IReadOnlyList<string> TouchedNodes(string overlayYaml)
+    {
+        var touched = new List<string?>();
+        try
+        {
+            var stream = SafeYaml.Load(overlayYaml);
+            if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root)
+                return [];
+            foreach (var key in new[] { "remove", "skip" })
+            {
+                if (ReviewBundleYaml.Child(root, key) is YamlSequenceNode list)
+                    touched.AddRange(list.Children.OfType<YamlScalarNode>().Select(s => s.Value));
+            }
+
+            foreach (var key in new[] { "replace", "override" })
+            {
+                if (ReviewBundleYaml.Child(root, key) is YamlMappingNode map)
+                    touched.AddRange(map.Children.Keys.OfType<YamlScalarNode>().Select(s => s.Value));
+            }
+
+            if (ReviewBundleYaml.Child(root, "set") is YamlMappingNode set)
+                touched.AddRange(set.Children.Keys.OfType<YamlScalarNode>().Select(s => s.Value is { } path && path.IndexOf('.') > 0 ? path[..path.IndexOf('.')] : null));
+            if (ReviewBundleYaml.Child(root, "insert") is YamlSequenceNode inserts)
+            {
+                foreach (var item in inserts.Children.OfType<YamlMappingNode>())
+                {
+                    if (ReviewBundleYaml.Scalar(item, "between") is { } between)
+                        Ends(new YamlScalarNode(between), null);
+                }
+            }
+
+            if (ReviewBundleYaml.Child(root, "removeEdges") is YamlSequenceNode removed)
+            {
+                foreach (var item in removed.Children)
+                    Ends(item, null);
+            }
+
+            if (ReviewBundleYaml.Child(root, "add") is YamlMappingNode add && ReviewBundleYaml.Child(add, "edges") is YamlSequenceNode edges)
+            {
+                var added = ReviewBundleYaml.Child(add, "nodes") is YamlMappingNode nodes
+                    ? nodes.Children.Keys.OfType<YamlScalarNode>().Select(s => s.Value ?? "").ToHashSet(StringComparer.Ordinal)
+                    : [];
+                foreach (var item in edges.Children)
+                    Ends(item, added);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An overlay that does not read touches nothing here; applying it is the conflict.
+        }
+
+        return touched.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!.Trim()).Distinct(StringComparer.Ordinal).ToList();
+
+        void Ends(YamlNode item, HashSet<string>? skip)
+        {
+            foreach (var edge in ReviewWorkflowYaml.ParseEdgeItem(item))
+            {
+                if (skip?.Contains(edge.From) != true)
+                    touched.Add(edge.From);
+                if (skip?.Contains(edge.To) != true)
+                    touched.Add(edge.To);
+            }
+        }
+    }
+
+    /// <summary>A workflow overlay's state against <paramref name="upstream"/>, the graph of the layers below it.</summary>
+    public static ReviewLayerItemState Workflow(string layer, string overlayYaml, WorkflowDefinition upstream, ReviewLayerLock locks)
+    {
+        var item = locks.Item(ReviewBundleLayout.WorkflowFile);
+        var parts = TouchedNodes(overlayYaml)
+            .Select(id => ReviewLayerItemPart.Of(id, item?.Part(id), upstream.Node(id) is { } node ? NodeHash(node) : null)).ToList();
+        var hash = GraphHash(upstream);
+        return new ReviewLayerItemState(layer, ReviewBundleLayout.WorkflowFile, ReviewLockItem.WorkflowKind, StateOf(item is not null, parts, item?.BaseHash, hash))
+        {
+            BaseLayer = item?.BaseLayer, LockedHash = item?.BaseHash, Hash = hash, Parts = parts,
+        };
+    }
+
+    /// <summary>
+    /// GitHub #177 point 4: the graph a <c>drifted-touched</c> overlay applies to: <paramref name="upstream"/> with each changed node the
+    /// overlay touches back at its definition as last merged (the lock's text); the nodes restored are named. Untouched nodes keep the new upstream.
+    /// </summary>
+    public static WorkflowDefinition LastMerged(WorkflowDefinition upstream, ReviewLayerItemState state, ReviewLayerLock locks, out IReadOnlyList<string> restored)
+    {
+        var nodes = upstream.Nodes.ToList();
+        var names = new List<string>();
+        foreach (var part in state.Parts.Where(p => p.State == ReviewLayerItemPart.Changed))
+        {
+            var index = nodes.FindIndex(n => n.Id == part.Name);
+            if (index >= 0 && locks.Text(part.Locked) is { } text && NodeFromText(text) is { } node && node.Id == part.Name)
+            {
+                nodes[index] = node;
+                names.Add(part.Name);
+            }
+        }
+
+        restored = names;
+        return names.Count == 0 ? upstream : upstream with { Nodes = nodes };
+    }
+
+    public static ReviewLockItem WorkflowLock(string overlayYaml, WorkflowDefinition upstream, string baseLayer, IDictionary<string, string> texts)
+    {
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in TouchedNodes(overlayYaml))
+        {
+            if (upstream.Node(id) is not { } node)
+                continue;
+            var hash = NodeHash(node);
+            parts[id] = hash;
+            texts[hash] = NodeText(node);
+        }
+
+        var result = ReviewWorkflowOverlay.Apply(upstream, overlayYaml, "lock");
+        return new ReviewLockItem(ReviewLockItem.WorkflowKind)
+        {
+            BaseLayer = baseLayer, BaseHash = GraphHash(upstream), Parts = parts,
+            ResolvedHash = result.Applied ? GraphHash(result.Effective!) : null,
+        };
+    }
+
+    // ---- checks ----
+
+    /// <summary>The checks a patch changes, each with the fields it sets (disabling sets <c>status</c>).</summary>
+    public static IReadOnlyList<(string Id, IReadOnlyList<string> Fields)> PatchedChecks(ReviewChecksPatch patch)
+    {
+        var fields = new List<(string Id, string Field)>();
+        fields.AddRange(patch.Disable.Select(id => (id, "status")));
+        foreach (var (id, change) in patch.Change)
+        {
+            if (change.Severity is not null) fields.Add((id, "severity"));
+            if (change.RequiresHuman is not null) fields.Add((id, "requiresHuman"));
+            if (change.Status is not null) fields.Add((id, "status"));
+            if (change.Model is not null) fields.Add((id, "model"));
+            if (change.Triggers is not null) fields.Add((id, "triggers"));
+        }
+
+        return fields.GroupBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Key, (IReadOnlyList<string>)g.Select(f => f.Field).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList()))
+            .ToList();
+    }
+
+    private static string Field(ReviewCheck check, string field) => field switch
+    {
+        "severity" => check.Severity.ToString(),
+        "requiresHuman" => check.RequiresHuman ? "true" : "false",
+        "status" => check.Status,
+        "model" => check.Model is { } model ? $"{model.Kind} {model.Name} {model.Fallback}" : "",
+        "triggers" => string.Join("|", new[] { check.Triggers.Globs, check.Triggers.Languages, check.Triggers.Tags, check.Triggers.Symbols }
+            .Select(list => string.Join(";", list))),
+        _ => "",
+    };
+
+    /// <summary>A check's hash: its definition and prompt hash, not where it was read from.</summary>
+    public static string CheckHash(ReviewCheck check) => Sha(string.Join("\n", check.Id, check.Title, check.Category,
+        Field(check, "severity"), Field(check, "requiresHuman"), Field(check, "status"), Field(check, "model"), Field(check, "triggers"), check.PromptHash));
+
+    /// <summary>The hash of the fields a patch sets, as the upstream has them: what the patch overrides.</summary>
+    public static string FieldsHash(ReviewCheck check, IReadOnlyList<string> fields) => Sha(string.Join("\n", fields.Select(f => $"{f}={Field(check, f)}")));
+
+    /// <summary>A checks patch's state against <paramref name="upstream"/>, the catalogue of the layers below it (by id, case-insensitive).</summary>
+    public static ReviewLayerItemState Checks(string layer, ReviewChecksPatch patch, IReadOnlyDictionary<string, ReviewCheck> upstream, ReviewLayerLock locks)
+    {
+        var item = locks.Item(ReviewBundleLayout.ChecksPatchFile);
+        var parts = new List<ReviewLayerItemPart>();
+        var present = new List<string>();
+        foreach (var (id, fields) in PatchedChecks(patch))
+        {
+            var check = Find(upstream, id);
+            parts.Add(ReviewLayerItemPart.Of(id, item?.Part(id), check is null ? null : FieldsHash(check, fields)));
+            if (check is not null)
+                present.Add(CheckHash(check));
+        }
+
+        var hash = Sha(string.Join("\n", present.Order(StringComparer.Ordinal)));
+        return new ReviewLayerItemState(layer, ReviewBundleLayout.ChecksPatchFile, ReviewLockItem.ChecksKind, StateOf(item is not null, parts, item?.BaseHash, hash))
+        {
+            BaseLayer = item?.BaseLayer, LockedHash = item?.BaseHash, Hash = hash, Parts = parts,
+        };
+    }
+
+    public static ReviewLockItem ChecksLock(ReviewChecksPatch patch, IReadOnlyDictionary<string, ReviewCheck> upstream, string baseLayer)
+    {
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var present = new List<string>();
+        foreach (var (id, fields) in PatchedChecks(patch))
+        {
+            if (Find(upstream, id) is not { } check)
+                continue;
+            parts[id] = FieldsHash(check, fields);
+            present.Add(CheckHash(check));
+        }
+
+        var patched = upstream.Values.ToDictionary(c => c.Id, c => c, StringComparer.OrdinalIgnoreCase);
+        patch.Apply(patched, []);
+        return new ReviewLockItem(ReviewLockItem.ChecksKind)
+        {
+            BaseLayer = baseLayer, BaseHash = Sha(string.Join("\n", present.Order(StringComparer.Ordinal))), Parts = parts,
+            ResolvedHash = Sha(string.Join("\n", PatchedChecks(patch).Select(p => Find(patched, p.Id)).OfType<ReviewCheck>().Select(CheckHash))),
+        };
+    }
+
+    private static ReviewCheck? Find(IReadOnlyDictionary<string, ReviewCheck> checks, string id) =>
+        checks.TryGetValue(id, out var check) ? check : checks.FirstOrDefault(c => string.Equals(c.Key, id, StringComparison.OrdinalIgnoreCase)).Value;
+
+    // ---- a bundle's items ----
+
+    /// <summary>
+    /// Every override of a bundle (<paramref name="files"/>) against <paramref name="upstream"/>, in file order: its prompt patches, its
+    /// workflow overlay and its checks patch. A patch file that does not read is not an item (the run reports it as invalid).
+    /// </summary>
+    public static IReadOnlyList<ReviewLayerItemState> Detect(string layer, IReadOnlyDictionary<string, string> files, ReviewLayerUpstream upstream, ReviewLayerLock locks)
+    {
+        var items = new List<ReviewLayerItemState>();
+        foreach (var (path, text) in files.Where(f => ReviewPromptPatchFile.IsPatch(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            var patch = ReviewPromptPatchFile.Parse(text, layer, 0, path);
+            if (patch.Problem is not null)
+                continue;
+            var found = upstream.Prompt(patch.Target);
+            items.Add(Prompt(layer, patch, found?.Doc, found?.Layer, locks));
+        }
+
+        if (files.GetValueOrDefault(ReviewBundleLayout.WorkflowFile) is { Length: > 0 } overlay && upstream.Graph is { } graph)
+            items.Add(Workflow(layer, overlay, graph, locks));
+        if (ReviewChecksPatch.Parse(files.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), layer, []) is { } checksPatch && upstream.Checks is { } checks)
+            items.Add(Checks(layer, checksPatch, checks, locks));
+        return items;
+    }
+
+    /// <summary>
+    /// The per-item lock of a bundle's overrides (<paramref name="files"/>) against <paramref name="upstream"/>, with the last merged texts of
+    /// their touched parts: what Antiphon writes in <c>sources.lock</c> after a merge (or proposes for a bundle with no lock).
+    /// </summary>
+    public static (IReadOnlyDictionary<string, ReviewLockItem> Items, IReadOnlyDictionary<string, string> Texts) Lock(IReadOnlyDictionary<string, string> files,
+        ReviewLayerUpstream upstream)
+    {
+        var items = new SortedDictionary<string, ReviewLockItem>(StringComparer.Ordinal);
+        var texts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (path, text) in files.Where(f => ReviewPromptPatchFile.IsPatch(f.Key)))
+        {
+            var patch = ReviewPromptPatchFile.Parse(text, "layer", 0, path);
+            if (patch.Problem is null && upstream.Prompt(patch.Target) is { } found)
+                items[path] = PromptLock(patch, found.Doc, found.Layer, texts);
+        }
+
+        if (files.GetValueOrDefault(ReviewBundleLayout.WorkflowFile) is { Length: > 0 } overlay && upstream.Graph is { } graph)
+            items[ReviewBundleLayout.WorkflowFile] = WorkflowLock(overlay, graph, upstream.Parent, texts);
+        if (ReviewChecksPatch.Parse(files.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), "layer", []) is { } checksPatch && upstream.Checks is { } checks)
+            items[ReviewBundleLayout.ChecksPatchFile] = ChecksLock(checksPatch, checks, upstream.Parent);
+        return (items, texts);
+    }
+}
+
+/// <summary>
+/// GitHub #177: Antiphon's own defaults, the upstream below every bundle: the effective default workflow (the default graph with the
+/// instance overlay, GitHub #81) and the instance's check catalogue (seeds and instance checks). The built-in brief needs no input.
+/// </summary>
+public sealed record ReviewLayerSystem(WorkflowDefinition? Graph, IReadOnlyDictionary<string, ReviewCheck> Checks)
+{
+    public static readonly ReviewLayerSystem None = new(null, new Dictionary<string, ReviewCheck>(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The system defaults from the services that hold them; either may be missing (a test host), and then that kind has no upstream.</summary>
+    public static ReviewLayerSystem From(IServiceProvider services)
+    {
+        var workflows = services.GetService(typeof(ReviewWorkflowService)) as ReviewWorkflowService;
+        var catalogue = services.GetService(typeof(ReviewCheckCatalogue)) as ReviewCheckCatalogue;
+        var graph = workflows is null ? null : workflows.ResolveEffective().Workflow ?? workflows.Default;
+        var checks = catalogue?.LoadLocal().Checks ?? [];
+        return new ReviewLayerSystem(graph, checks.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase));
+    }
+}
+
+/// <summary>
+/// GitHub #177: the upstream one bundle's overrides are written against: its parent bundle's files (<see cref="Parent"/> names it:
+/// <c>org</c>, or <c>system</c> for the org layer) over Antiphon's defaults. The workflow graph is the effective default with the
+/// parent's overlay; the checks are the instance catalogue with the parent's checks and checks patch; a prompt is the parent's text
+/// (the built-in brief for <c>reviewer-brief</c>, an instance or seed check's text for a check the parent does not define).
+/// </summary>
+public sealed record ReviewLayerUpstream(string Parent, IReadOnlyDictionary<string, string> ParentFiles, WorkflowDefinition? Graph,
+    IReadOnlyDictionary<string, ReviewCheck>? Checks, ReviewLayerSystem System)
+{
+    public static ReviewLayerUpstream Of(string parent, IReadOnlyDictionary<string, string> parentFiles, ReviewLayerSystem system)
+    {
+        var graph = system.Graph;
+        if (graph is not null && parentFiles.GetValueOrDefault(ReviewBundleLayout.WorkflowFile) is { Length: > 0 } overlay)
+            graph = ReviewWorkflowOverlay.ApplyStack(graph, [(parent, overlay)]).Effective;
+        var checks = new Dictionary<string, ReviewCheck>(system.Checks, StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, text) in parentFiles.Where(f => f.Key.StartsWith(ReviewBundleLayout.ChecksFolder, StringComparison.Ordinal)
+                     && f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            if (ReviewCheckParser.Parse(text, $"{ReviewCheck.BundlePrefix}{parent}:{path}").Check is { } check)
+                checks[check.Id] = check;
+        }
+
+        ReviewChecksPatch.Parse(parentFiles.GetValueOrDefault(ReviewBundleLayout.ChecksPatchFile), parent, [])?.Apply(checks, []);
+        return new ReviewLayerUpstream(parent, parentFiles, graph, checks, system);
+    }
+
+    /// <summary>The upstream document of a prompt and the layer it comes from, or null when no upstream defines it.</summary>
+    public (ReviewPromptDocument Doc, string Layer)? Prompt(string target)
+    {
+        if (target == ReviewPromptTargets.ReviewerBrief)
+            return (DelegationReviewAgentRunner.CanonicalBrief(), ReviewLayerLock.SystemParent);
+        if (ReviewPromptLockHashes.Upstream(target, ParentFiles) is { } doc)
+            return (doc, Parent);
+        if (target.StartsWith(ReviewPromptTargets.CheckPrefix, StringComparison.Ordinal)
+            && Checks?.GetValueOrDefault(target[ReviewPromptTargets.CheckPrefix.Length..]) is { Text: { } text })
+            return (ReviewPromptAnchors.Parse(text, "parent", ReviewPromptAnchors.CheckHeading), ReviewLayerLock.SystemParent);
+        return null;
+    }
+}

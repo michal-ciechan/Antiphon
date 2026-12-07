@@ -548,7 +548,7 @@ public sealed partial class ChannelInboundRecoveryTests
         };
         await using (var pageDb = Db(schema.ConnectionString))
         {
-            var notifier = new IncidentPageNotifier(pageDb,
+            var notifier = new IncidentPageNotifier(new Antiphon.Server.Infrastructure.Data.IncidentPageStore(pageDb), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(pageDb),
                 new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(pageDb), clock, h.Messaging), Options.Create(digest),
                 clock, NullLogger<IncidentPageNotifier>.Instance);
             await notifier.SweepAsync(Ct);
@@ -556,7 +556,7 @@ public sealed partial class ChannelInboundRecoveryTests
         }
         await using (var retryDb = Db(schema.ConnectionString))
         {
-            var retry = new IncidentPageNotifier(retryDb,
+            var retry = new IncidentPageNotifier(new Antiphon.Server.Infrastructure.Data.IncidentPageStore(retryDb), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(retryDb),
                 new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(retryDb), clock, h.Messaging), Options.Create(digest),
                 clock, NullLogger<IncidentPageNotifier>.Instance);
             await retry.SweepAsync(Ct);

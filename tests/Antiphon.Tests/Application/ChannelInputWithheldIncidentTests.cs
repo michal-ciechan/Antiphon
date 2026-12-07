@@ -425,8 +425,8 @@ public sealed partial class ChannelInputWithheldIncidentTests
                     await preferIndex.ExecuteNonQueryAsync(ct);
                 }
                 await using var explain = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "
-                    + ChannelBridgeService.WithheldIncidentQueuePageSql + "\n"
-                    + ChannelBridgeService.WithheldIncidentQueuePageEndSql, connection);
+                    + ChannelBridgeStore.WithheldIncidentQueuePageSql + "\n"
+                    + ChannelBridgeStore.WithheldIncidentQueuePageEndSql, connection);
                 explain.Parameters.AddWithValue("agedAt", now.AddMinutes(-10));
                 explain.Parameters.AddWithValue("pageSize", 64);
                 explain.CommandTimeout = 5;
@@ -537,7 +537,7 @@ public sealed partial class ChannelInputWithheldIncidentTests
             PublicBaseUrl = "https://antiphon.example",
         };
         await using var pageDb = Db(schema.ConnectionString);
-        var notifier = new IncidentPageNotifier(pageDb,
+        var notifier = new IncidentPageNotifier(new Antiphon.Server.Infrastructure.Data.IncidentPageStore(pageDb), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(pageDb),
             new ChatChannelService(new Antiphon.Server.Infrastructure.Data.ChatChannelStore(pageDb), clock, h.Messaging), Options.Create(digest),
             clock, NullLogger<IncidentPageNotifier>.Instance);
         await notifier.SweepAsync(ct);

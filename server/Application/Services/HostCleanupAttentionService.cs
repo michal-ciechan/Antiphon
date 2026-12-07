@@ -1,26 +1,24 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-public sealed class HostCleanupAttentionService(AppDbContext db, IOptions<HostCleanupSettings> settings,
+/// <summary>Host cleanup attention items. CARD-1729 Phase 9: the reads go through <see cref="IHostCleanupAttentionStore"/>.</summary>
+public sealed class HostCleanupAttentionService(IHostCleanupAttentionStore store, IOptions<HostCleanupSettings> settings,
     TimeProvider clock)
 {
     public async Task<IReadOnlyList<AttentionItemDto>> ReadAsync(Guid boardId, CancellationToken cancellationToken)
     {
         if (boardId == Guid.Empty) throw new ValidationException("boardId", "An explicit board is required.");
         var now = clock.GetUtcNow().UtcDateTime;
-        var history = await db.HostCleanupRuns.AsNoTracking().Where(run => run.BoardId == boardId &&
-            run.ReceiptDigest != null && run.FinishedAt <= now)
-            .OrderBy(run => run.FinishedAt).ThenBy(run => run.Id).Take(10_001).ToListAsync(cancellationToken);
+        var history = await store.ListHistoryAsync(boardId, now, cancellationToken);
         // Refuse incomplete history rather than emit an empty projection that clears an episode.
-        if (history.Count > 10_000 || history.Select(run => run.StorageId).Distinct().Count() > 100)
+        if (history.Count > IHostCleanupAttentionStore.HistoryBound || history.Select(run => run.StorageId).Distinct().Count() > 100)
             throw new ConflictException("Cleanup history requires a bounded continuation.", "host_cleanup_history_incomplete");
         var result = new List<AttentionItemDto>();
         var policy = settings.Value;
@@ -29,9 +27,7 @@ public sealed class HostCleanupAttentionService(AppDbContext db, IOptions<HostCl
             var runs = group.ToArray();
             var latest = runs[^1];
             var stale = latest.FinishedAt < now - TimeSpan.FromDays(1);
-            var eligibleCount = await db.HostCleanupCandidates.AsNoTracking()
-                .CountAsync(candidate => candidate.RunId == latest.Id && candidate.Worktree &&
-                    candidate.Disposition == "would-remove", cancellationToken);
+            var eligibleCount = await store.CountEligibleWorktreesAsync(latest.Id, cancellationToken);
             result.Add(Item(latest, AttentionKind.HostCleanupSummary, AlertSeverity.Warning,
                 $"{latest.HostId}: host cleanup {latest.Status}",
                 FormattableString.Invariant($"worktrees eligible but not removed by this job: {eligibleCount}, {latest.EligibleWorktreeBytes / (double)(1024L * 1024 * 1024):0.##} GiB"),
@@ -68,11 +64,8 @@ public sealed class HostCleanupAttentionService(AppDbContext db, IOptions<HostCl
             }
             if (open && qualified is not null)
             {
-                var owners = await db.HostCleanupCandidates.AsNoTracking().Where(candidate =>
-                    candidate.RunId == qualified.Id && candidate.Worktree && candidate.Disposition == "would-remove")
-                    .Select(candidate => new { candidate.ExistingOwner, candidate.OwnerRefusalCode })
-                    .Distinct().OrderBy(candidate => candidate.ExistingOwner).Take(101).ToListAsync(cancellationToken);
-                if (owners.Count > 100)
+                var owners = await store.ListBacklogOwnersAsync(qualified.Id, cancellationToken);
+                if (owners.Count > IHostCleanupAttentionStore.OwnerBound)
                     throw new ConflictException("Cleanup owner inventory is incomplete.", "host_cleanup_history_incomplete");
                 var owner = string.Join(",", owners.Select(row => row.ExistingOwner).Distinct());
                 var refusal = string.Join(",", owners.Select(row => row.OwnerRefusalCode).Where(code => code is not null).Distinct());
@@ -113,10 +106,8 @@ public sealed class HostCleanupAttentionService(AppDbContext db, IOptions<HostCl
                     $"capacityBytes={disk.DiskCapacityBytes}; sampledAt={disk.SampledAt:O}; limitsUnchanged=true", "disk-pressure"));
         }
 
-        var holds = await db.HostCleanupHolds.AsNoTracking().Where(hold => hold.BoardId == boardId &&
-            hold.DisposedAt == null && hold.ExpiresAt <= now).OrderBy(hold => hold.ExpiresAt).Take(1001)
-            .ToListAsync(cancellationToken);
-        if (holds.Count > 1000)
+        var holds = await store.ListExpiredHoldsAsync(boardId, now, cancellationToken);
+        if (holds.Count > IHostCleanupAttentionStore.HoldBound)
             throw new ConflictException("Cleanup hold inventory is incomplete.", "host_cleanup_history_incomplete");
         foreach (var hold in holds)
         {

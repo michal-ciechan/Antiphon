@@ -28,6 +28,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:FixVerify:Threshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
         RoutedGrouping(problems, root, options.RoutedGrouping);
+        BaseMovedScope(problems, root, options.BaseMovedScope);
         // GitHub #155: each round row's PlacementScore must be one of the known scores.
         for (var i = 0; i < (options.Post?.Count ?? 0); i++)
         {
@@ -37,12 +38,26 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         Size(problems, root, options.LargeSizes, options.SizeExclude);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
+        // GitHub #160: each guard names a path and sets a usable bound.
+        for (var i = 0; i < (options.Guards?.Count ?? 0); i++)
+        {
+            var guard = options.Guards![i];
+            if (string.IsNullOrWhiteSpace(guard.Path))
+                problems.Add($"{root}:Guards:{i}:Path is required (a policy path such as post[*].minConfidence).");
+            if (guard.Min is { } min && guard.Max is { } max && min > max)
+                problems.Add($"{root}:Guards:{i} has Min {min} above Max {max}.");
+            if (guard.RaiseOnly && guard.LowerOnly)
+                problems.Add($"{root}:Guards:{i} cannot be both RaiseOnly and LowerOnly.");
+            if (!guard.Locked && guard.Min is null && guard.Max is null && !guard.RaiseOnly && !guard.LowerOnly)
+                problems.Add($"{root}:Guards:{i} ({guard.Path}) sets no bound; set Locked, Min, Max, RaiseOnly or LowerOnly.");
+        }
         foreach (var (repo, entry) in options.Repos)
         {
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
+            BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
@@ -74,6 +89,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
     {
         if (value is not null && ReviewRoutedGrouping.Parse(value) is null)
             problems.Add($"{prefix}:RoutedGrouping '{value}' is not {string.Join(", ", ReviewRoutedGrouping.All)}.");
+    }
+
+    /// <summary>GitHub #163: BaseMovedScope is interdiff or full; null (a repo that leaves it unset) passes.</summary>
+    private static void BaseMovedScope(List<string> problems, string prefix, string? value)
+    {
+        if (value is not null && ReviewBaseMovedScope.Parse(value) is null)
+            problems.Add($"{prefix}:BaseMovedScope '{value}' is not {string.Join(", ", ReviewBaseMovedScope.All)}.");
     }
 
     /// <summary>GitHub #114: ShowCost, CostCurrencySymbol and CostLayout; null (a repo that leaves one unset) passes.</summary>

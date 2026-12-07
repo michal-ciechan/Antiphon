@@ -9,7 +9,7 @@
  * (model, tokens, cost, duration, exit code, errors, compactions, truncation), an errors-only filter, and the content
  * toggle: content is off by default and the caller refetches with `content=true` when it is turned on.
  */
-import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { Alert, Badge, Box, Button, Group, Skeleton, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core'
 import { useMemo, useState, type ReactNode } from 'react'
 import { TbAlertTriangle, TbFold, TbScissors, TbSearch } from 'react-icons/tb'
 import { ApiError, getApiErrorMessage } from '../../api/client'
@@ -32,9 +32,15 @@ function SummaryBar({ summary }: { summary: TraceSummary }) {
   return (
     <Group gap="xs" wrap="wrap" data-testid="trace-summary">
       {summary.model && (
-        <Badge size="sm" variant="light" color="blue" tt="none">
-          {summary.model}
-        </Badge>
+        <Tooltip
+          label={summary.models.length > 1 ? `Models used, costliest first: ${summary.models.join(', ')}` : summary.model}
+          disabled={summary.models.length <= 1}
+        >
+          <Badge size="sm" variant="light" color="blue" tt="none" data-testid="trace-summary-model">
+            {summary.model}
+            {summary.models.length > 1 ? ` +${summary.models.length - 1}` : ''}
+          </Badge>
+        </Tooltip>
       )}
       {tokens && (
         <Text size="xs">
@@ -100,10 +106,12 @@ function LoadedTrace({
   document,
   content,
   treeHeight,
+  spanExtras,
 }: {
   document: OpenTelemetryDocument
   content: boolean
   treeHeight: number
+  spanExtras?: (span: TranscriptSpan) => ReactNode
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
@@ -186,7 +194,7 @@ function LoadedTrace({
           )}
         </Box>
         <Box style={{ flex: '2 1 320px', minWidth: 0 }}>
-          {selected ? <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} /> : null}
+          {selected ? <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} extras={spanExtras?.(selected)} /> : null}
         </Box>
       </Group>
     </Stack>
@@ -196,7 +204,8 @@ function LoadedTrace({
 /**
  * One OTLP trace as a span tree with a details pane. `content` is the caller's flag: it is off by default, and turning
  * it on asks the caller to refetch with `content=true` (`onContentChange`). `toolbar` adds the caller's own controls
- * (the run trace's "Include sessions").
+ * (the run trace's "Include sessions"). GitHub #169: `spanExtras` adds the caller's own content to a selected span's In/Out
+ * tab (the run trace's retained request and response of a model call); it returns null for spans it has nothing for.
  */
 export function TraceViewer({
   document,
@@ -208,6 +217,7 @@ export function TraceViewer({
   toolbar,
   treeHeight = TRACE_TREE_HEIGHT,
   emptyText = 'No trace.',
+  spanExtras,
 }: {
   document: OpenTelemetryDocument | undefined
   loading: boolean
@@ -218,6 +228,7 @@ export function TraceViewer({
   toolbar?: ReactNode
   treeHeight?: number
   emptyText?: string
+  spanExtras?: (span: TranscriptSpan) => ReactNode
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>
@@ -256,7 +267,7 @@ export function TraceViewer({
           </Alert>
         )
       ) : document ? (
-        <LoadedTrace document={document} content={content} treeHeight={treeHeight} />
+        <LoadedTrace document={document} content={content} treeHeight={treeHeight} spanExtras={spanExtras} />
       ) : (
         <Text size="sm" c="dimmed">
           {emptyText}

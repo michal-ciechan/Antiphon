@@ -62,6 +62,40 @@ function PublishDryRunButton({ run }: { run: ReviewRunDetailDto }) {
 }
 
 /**
+ * GitHub #178: the config hash the run recorded and one hash per kind (the layer stamp's, GitHub #177), with the workflow graph and
+ * policy hashes; a run with no layer bundle shows its graph and policy hashes alone. Links to the Effective config tab.
+ */
+export function ConfigHashes({ run }: { run: ReviewRunDetailDto }) {
+  const stamp = run.configBundles
+  const kinds: [string, string][] = [
+    ...Object.entries(stamp?.kinds ?? {}),
+    ...(run.workflowHash ? [['graph', run.workflowHash] as [string, string]] : []),
+    ...(run.policyHash ? [['policy-stamp', run.policyHash] as [string, string]] : []),
+  ]
+  if (!stamp?.configHash && kinds.length === 0) return null
+  const label = kinds.map(([kind, hash]) => `${kind} ${hash.slice(0, 12)}`).join('\n')
+  return (
+    <Box data-testid="review-run-config-hash">
+      <Text size="10px" c="dimmed" tt="uppercase" fw={700} mb={2}>
+        Config
+      </Text>
+      <Tooltip multiline w={320} withArrow label={label} style={{ whiteSpace: 'pre-line' }}>
+        <Anchor component={Link} to={`/reviews/${encodeURIComponent(run.id)}?tab=config`} size="xs" ff="monospace">
+          {stamp?.configHash ? stamp.configHash.slice(0, 12) : 'instance only'}
+        </Anchor>
+      </Tooltip>
+      <Group gap={2} wrap="wrap" maw={240}>
+        {kinds.map(([kind, hash]) => (
+          <Text key={kind} size="10px" c="dimmed" ff="monospace">
+            {kind} {hash.slice(0, 6)}
+          </Text>
+        ))}
+      </Group>
+    </Box>
+  )
+}
+
+/**
  * Subject, status, round, blast radius, owners and cost; Refresh asks the code host for new events,
  * "Request review round" (when given) opens the round modal, and "Close run" (when given) the close
  * confirmation; both hide on a Closed or Merged run.
@@ -200,6 +234,7 @@ export function RunHeader({
               </Text>
               <ModelBadges models={run.models} max={5} />
             </Box>
+            <ConfigHashes run={run} />
             <Button size="xs" variant="default" leftSection={<TbRefresh size={14} />} loading={refreshing} onClick={onRefresh} data-testid="review-run-refresh">
               Refresh
             </Button>

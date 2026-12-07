@@ -2302,7 +2302,7 @@ public class SessionReconciliationServiceTests
         ISessionRunnerDirectory? directory = null) =>
         new(
             new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
-            HerdrLane.ForContext(db, pendingAlerts),
+            HerdrLane.ForContext(new HerdrLaneStore(db), pendingAlerts),
             runnerClient,
             eventBus,
             alerts ?? new NoOpAlertService(),

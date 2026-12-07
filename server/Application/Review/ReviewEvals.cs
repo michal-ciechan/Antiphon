@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -124,7 +125,11 @@ public sealed record ReviewEvalRunState(
     public IReadOnlyList<string> ScoreFlips { get; init; } = [];
 }
 
-public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail);
+public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail)
+{
+    /// <summary>GitHub #165: the finding the check matched (a must-find's hit, a must-not-post's posted finding), for a drill-down to it.</summary>
+    public string? FindingKey { get; init; }
+}
 
 public sealed record ReviewEvalCaseScore(
     string Case,
@@ -155,6 +160,65 @@ public sealed record ReviewEvalCaseScore(
     /// or nothing was sampled.
     /// </summary>
     public IReadOnlyList<string>? Flips { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the run's reviewer calls stopped at a per-call cap (<c>security: MaxTurns 100 reached (101 turns, ...)</c>); null
+    /// when none was.
+    /// </summary>
+    public IReadOnlyList<string>? Capped { get; init; }
+
+    /// <summary>GitHub #172: what the run's reviewers read and what its packs cost; null when not computed (an imported run).</summary>
+    public ReviewEvalContextUse? Context { get; init; }
+
+    /// <summary>GitHub #173: the findings the run raised (posted or not), for the A/B comparison.</summary>
+    public int Findings { get; init; }
+
+    /// <summary>GitHub #173: the reviewers' wall time in seconds (the latest reviewer fan-out, start to end); null when not known.</summary>
+    public double? LatencySeconds { get; init; }
+}
+
+/// <summary>
+/// GitHub #172: one run's (or a sum of runs') context columns. Reads: reviewer <c>Read</c> / <c>Grep</c> calls on files, from the
+/// retained transcripts; <see cref="HeldReads"/> on files the pack already held (reads the plan could have saved),
+/// <see cref="MissedReads"/> on files it did not (files it should have held). Plan quality: <see cref="OpenedSkipped"/> of the
+/// <see cref="OpenedFiles"/> reviewers opened were marked skip by the context plan. Cost: the packs' tokens (each reviewer's first
+/// request), the prompt cache's reads and writes, and every node's input and output tokens.
+/// </summary>
+public sealed record ReviewEvalContextUse(int Reads, int HeldReads, int MissedReads, int OpenedFiles, int OpenedSkipped,
+    long FirstRequestTokens, long CacheReadTokens, long CacheWriteTokens, long TotalTokens)
+{
+    /// <summary>Whether any transcript reads were recorded (without retained transcripts the read columns are zero, not measured).</summary>
+    public bool ReadsRecorded { get; init; }
+
+    /// <summary>The share of files reviewers opened that the plan had marked skip; null when none was opened.</summary>
+    public double? PlanSkipShare => OpenedFiles == 0 ? null : Math.Round((double)OpenedSkipped / OpenedFiles, 4);
+
+    /// <summary>The columns of one run from its read rows and its token figures.</summary>
+    public static ReviewEvalContextUse From(IReadOnlyCollection<ReviewContextRead> reads, long firstRequestTokens, long cacheRead, long cacheWrite,
+        long totalTokens)
+    {
+        var files = reads.GroupBy(r => r.Path, StringComparer.Ordinal).ToList();
+        return new ReviewEvalContextUse(reads.Sum(r => r.Reads + r.Greps), reads.Where(r => r.InPack).Sum(r => r.Reads + r.Greps),
+            reads.Where(r => !r.InPack).Sum(r => r.Reads + r.Greps), files.Count, files.Count(f => f.Any(r => r.PlanDecision == "skip")),
+            firstRequestTokens, cacheRead, cacheWrite, totalTokens)
+        {
+            ReadsRecorded = reads.Count > 0,
+        };
+    }
+
+    /// <summary>The sum over several runs; null when none has columns.</summary>
+    public static ReviewEvalContextUse? Sum(IEnumerable<ReviewEvalContextUse?> uses)
+    {
+        var list = uses.OfType<ReviewEvalContextUse>().ToList();
+        return list.Count == 0
+            ? null
+            : new ReviewEvalContextUse(list.Sum(u => u.Reads), list.Sum(u => u.HeldReads), list.Sum(u => u.MissedReads), list.Sum(u => u.OpenedFiles),
+                list.Sum(u => u.OpenedSkipped), list.Sum(u => u.FirstRequestTokens), list.Sum(u => u.CacheReadTokens), list.Sum(u => u.CacheWriteTokens),
+                list.Sum(u => u.TotalTokens))
+            {
+                ReadsRecorded = list.Any(u => u.ReadsRecorded),
+            };
+    }
 }
 
 public sealed record ReviewEvalCaseDiff(string Case, IReadOnlyList<string> Regressions, IReadOnlyList<string> Improvements);
@@ -192,6 +256,12 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #156: sampled answers whose samples disagreed, across the cases (each case lists its own in <c>flips</c>).</summary>
     public int Flips { get; init; }
+
+    /// <summary>GitHub #164: reviewer calls stopped at a per-call cap, across the cases (each case lists its own in <c>capped</c>).</summary>
+    public int CappedCalls { get; init; }
+
+    /// <summary>GitHub #172: the cases' context columns summed (reads, plan quality, pack and cache tokens); null when no case has them.</summary>
+    public ReviewEvalContextUse? Context { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -354,7 +424,7 @@ public static partial class ReviewEvals
             }
 
             checks.Add(new($"must find {expected}", hit is not null,
-                hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}"));
+                hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
             if (expected.Placement is not { } placement)
                 continue;
 
@@ -363,13 +433,13 @@ public static partial class ReviewEvals
             placementExpected++;
             placementCorrect += placed ? 1 : 0;
             placementByFacts += hit?.PlacedBy == ReviewPlacementScore.Facts ? 1 : 0;
-            checks.Add(new($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit)));
+            checks.Add(new($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit)) { FindingKey = hit?.Key });
         }
 
         foreach (var forbidden in @case.Expect.MustNotPost)
         {
             var hit = run.Findings.FirstOrDefault(f => f.Posted && Matches(forbidden, f));
-            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}"));
+            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
         }
 
         foreach (var category in @case.Expect.Categories)
@@ -401,7 +471,7 @@ public static partial class ReviewEvals
         var noise = posted.Count(f => !matched.Contains(f.Key));
         return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd)
         {
-            SavedUsd = run.SavedUsd, PackMode = run.PackMode,
+            SavedUsd = run.SavedUsd, PackMode = run.PackMode, Findings = run.Findings.Count,
             Placement = placementExpected == 0 ? null : new(placementExpected, placementCorrect, placementByFacts),
             Flips = run.ScoreFlips.Count == 0 ? null : run.ScoreFlips,
         };
@@ -435,6 +505,8 @@ public static partial class ReviewEvals
             Placement = placements.Count == 0 ? null
                 : new(placements.Sum(p => p.Expected), placements.Sum(p => p.Correct), placements.Sum(p => p.ByFacts)),
             Flips = cases.Sum(c => c.Flips?.Count ?? 0),
+            CappedCalls = cases.Sum(c => c.Capped?.Count ?? 0),
+            Context = ReviewEvalContextUse.Sum(cases.Select(c => c.Context)),
         };
     }
 

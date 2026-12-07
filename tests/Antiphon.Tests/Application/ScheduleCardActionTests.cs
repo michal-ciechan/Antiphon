@@ -596,6 +596,7 @@ public class ScheduleCardActionTests
             services.AddScoped<AgentSessionService>();
             services.AddScoped<AgentSessionLaunchComposer>();
             services.AddScoped<RetryScheduler>();
+            services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
             services.AddScoped<ExternalTrackerSyncService>();
             services.AddSingleton<OrchestratorControlState>();
             services.AddSingleton<AgentSessionLaunchQueue>();
@@ -622,6 +623,7 @@ public class ScheduleCardActionTests
                 services.AddSingleton(cardActions);
             else
                 services.AddScoped<IScheduledCardActions>(sp => sp.GetRequiredService<CardService>());
+            services.AddScoped<ICardWorkTransitionStore, CardWorkTransitionStore>();
             services.AddScoped<CardWorkTransitionService>();
             if (delegates is not null)
                 services.AddSingleton(delegates);

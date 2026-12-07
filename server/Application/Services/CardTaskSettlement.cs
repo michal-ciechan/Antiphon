@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -38,34 +36,30 @@ public sealed record CardTaskSettlementResult(
 
 /// <summary>
 /// CARD-0738. Which bound tasks a card close touches, and whether each one has started.
-/// The only card-path caller of <see cref="AgentTaskService.CancelAsync"/>.
+/// The only card-path caller of <see cref="AgentTaskService.CancelAsync"/>. CARD-1729 Phase 9: the reads and the warning
+/// event go through <see cref="ICardTaskSettlementStore"/>, saved through the scoped <see cref="IUnitOfWork"/>.
 /// </summary>
 public sealed class CardTaskSettlement
 {
     private const int ReasonLimit = 4000;
 
-    private static readonly AgentTaskStatus[] OpenStatuses =
-    [
-        AgentTaskStatus.Queued,
-        AgentTaskStatus.Dispatched,
-        AgentTaskStatus.Working,
-        AgentTaskStatus.Blocked,
-    ];
-
-    private readonly AppDbContext _db;
+    private readonly ICardTaskSettlementStore _store;
+    private readonly IUnitOfWork _work;
     private readonly AgentTaskService _tasks;
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _time;
     private readonly ILogger<CardTaskSettlement> _logger;
 
     public CardTaskSettlement(
-        AppDbContext db,
+        ICardTaskSettlementStore store,
+        IUnitOfWork work,
         AgentTaskService tasks,
         IEventBus eventBus,
         TimeProvider time,
         ILogger<CardTaskSettlement> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _tasks = tasks;
         _eventBus = eventBus;
         _time = time;
@@ -74,13 +68,7 @@ public sealed class CardTaskSettlement
 
     public async Task<CardTaskSettlementResult> SettleClosedCardAsync(CardClosure closure, CancellationToken ct)
     {
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId == closure.CardId)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(t => OpenStatuses.Contains(t.Status))
-            .OrderBy(t => t.CreatedAt)
-            .ThenBy(t => t.Id)
-            .ToListAsync(ct);
+        var tasks = await _store.ListOpenBoundTasksAsync(closure.CardId, ct);
 
         var reason = ComposeReason(closure);
         var canceled = new List<SettledTask>();
@@ -132,20 +120,11 @@ public sealed class CardTaskSettlement
     public async Task<ClosedCardSweepDto> SweepAsync(bool apply, CancellationToken ct)
     {
         var asOf = _time.GetUtcNow().UtcDateTime;
-        var tasks = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(t => OpenStatuses.Contains(t.Status))
-            .OrderBy(t => t.CreatedAt)
-            .ThenBy(t => t.Id)
-            .ToListAsync(ct);
+        var tasks = await _store.ListOpenCardBoundTasksAsync(ct);
         var cardIds = tasks.Select(t => t.CardId!.Value).Distinct().ToList();
         var cards = cardIds.Count == 0
             ? new Dictionary<Guid, Card>()
-            : await _db.Cards.AsNoTracking()
-                .Where(c => cardIds.Contains(c.Id)
-                    && (c.Status == CardStatus.Done || c.Status == CardStatus.Canceled || c.ArchivedAt != null))
-                .ToDictionaryAsync(c => c.Id, ct);
+            : await _store.MapClosedCardsAsync(cardIds, ct);
 
         var rows = new List<ClosedCardSweepRowDto>();
         var canceled = 0;
@@ -247,24 +226,17 @@ public sealed class CardTaskSettlement
             return false;
 
         var marker = DelegationReportFormatter.TaskMarker(task.Id);
-        var brief = await _db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Origin == QueuedMessageOrigin.Delegation
-                && (task.DispatchedAt == null || m.CreatedAt >= task.DispatchedAt)
-                && m.Body.Contains(marker))
-            .OrderBy(m => m.Sequence)
-            .Select(m => new { m.Status })
-            .FirstOrDefaultAsync(ct);
-        if (brief is not null)
-            return brief.Status == QueuedMessageStatus.Sent;
+        var brief = await _store.FindBriefStatusAsync(sessionId, marker, task.DispatchedAt, ct);
+        if (brief is { } status)
+            return status == QueuedMessageStatus.Sent;
 
-        var span = await TranscriptPromptSpan.LoadAsync(new TranscriptPromptSpanStore(_db), new EfUnitOfWork(_db), sessionId, task.DispatchedAt, ct);
+        var span = await TranscriptPromptSpan.LoadAsync(_store.PromptSpans, _work, sessionId, task.DispatchedAt, ct);
         return span.TurnPrompts.Count > 0;
     }
 
     private async Task LeaveRunningAsync(AgentTask task, string detail, CancellationToken ct)
     {
-        _db.AgentTaskEvents.Add(new AgentTaskEvent
+        _store.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = task.Id,
@@ -272,7 +244,7 @@ public sealed class CardTaskSettlement
             Detail = Clamp(detail, ReasonLimit),
             At = _time.GetUtcNow().UtcDateTime,
         });
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         await _eventBus.PublishToAllAsync(
             "AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
     }

@@ -76,6 +76,45 @@ public static class GrokStartupScreen
 
     private static bool IsQualifiedSize(int cols, int rows) => (cols, rows) is
         (80, 24) or (100, 30) or (120, 30) or (160, 50) or (200, 60);
+
+    /// <summary>
+    /// GitHub #187: a RESUMED conversation never paints the first-launch dashboard. Its history sits right above
+    /// the composer (which <see cref="Classify"/> reads as Working) and a Herdr pane can be any size (which
+    /// <see cref="Classify"/> reads as Unknown). It is ready once a composer box is on screen, at any size and
+    /// with any history above it. History alone is not enough: a Herdr pane shows the shell's launch-script echo
+    /// before Grok paints. Sign-in and trust still block, and a "Starting session" line is not ready yet.
+    /// The region is the composer box, so the tracker's settle also needs the box to stop moving.
+    /// </summary>
+    public static GrokStartupObservation ClassifyResumed(string? screen, string? rawOutput = null)
+    {
+        var text = (screen ?? "").Replace("\r\n", "\n", StringComparison.Ordinal);
+        var mcp = text.Contains("MCP (", StringComparison.Ordinal);
+        GrokStartupObservation No(GrokStartupReason reason) => new(false, reason, "", mcp);
+        if (GrokSignInPromptDetector.IsVisibleOnScreen(screen)) return No(GrokStartupReason.SignIn);
+        if (GrokTrustPromptDetector.IsVisibleOnScreen(screen)) return No(GrokStartupReason.Trust);
+        if (text.Contains("Starting session", StringComparison.OrdinalIgnoreCase))
+            return No(GrokStartupReason.StartingSession);
+
+        var lines = text.Split('\n');
+        for (var top = lines.Length - 3; top >= 0; top--)
+        {
+            var upper = lines[top].TrimEnd();
+            var left = upper.IndexOf('╭');
+            if (left < 0) continue;
+            var right = upper.LastIndexOf('╮');
+            if (right <= left + 2 || right != upper.Length - 1
+                || upper[(left + 1)..right].Any(c => c != '─')) continue;
+
+            var input = lines[top + 1];
+            var bottom = lines[top + 2];
+            if (input.Length <= right || input[left] != '│' || input[right] != '│'
+                || bottom.Length <= right || bottom[left] != '╰' || bottom[right] != '╯') continue;
+
+            var region = $"{left}:{right}:{top}\n{upper}\n{input[..(right + 1)]}\n{bottom[..(right + 1)]}";
+            return new(true, GrokStartupReason.Ready, region, mcp);
+        }
+        return No(GrokStartupReason.Unknown);
+    }
 }
 
 public sealed class GrokReadyTracker(TimeSpan settle)
@@ -136,6 +175,13 @@ public sealed class GrokReadyWaitOptions
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
     public Action<GrokStartupFailure>? OnFailure { get; init; }
     public Action<GrokStartupSnapshot>? OnSignIn { get; init; }
+
+    /// <summary>
+    /// The screen classifier (rendered screen, raw output). Default: the first-launch dashboard
+    /// <see cref="GrokStartupScreen.Classify"/>; a resumed conversation uses
+    /// <see cref="GrokStartupScreen.ClassifyResumed"/> (GitHub #187).
+    /// </summary>
+    public Func<string?, string?, GrokStartupObservation> Classify { get; init; } = GrokStartupScreen.Classify;
 }
 
 /// <summary>
@@ -278,7 +324,7 @@ public static class GrokReadyWait
             if (isExited?.Invoke() == true) return Fail(GrokStartupReason.Exited);
             elapsed = time.GetElapsedTime(started);
 
-            var observation = GrokStartupScreen.Classify(frame?.RenderedScreen, frame?.RawOutput);
+            var observation = options.Classify(frame?.RenderedScreen, frame?.RawOutput);
             if (observation.Reason == GrokStartupReason.SignIn)
             {
                 signInSeen = true;

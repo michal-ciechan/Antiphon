@@ -52,6 +52,8 @@ public static class ReviewIntakeSteps
         var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note, size));
         NodeUsage? usage = null;
         var output = new Dictionary<string, object?> { ["range"] = scope.Range, ["description"] = scope.Description };
+        if (scope.Interdiff is { } interdiff)
+            output["interdiff"] = interdiff;
 
         if (walk.LatestAnywhereOf("RecordBaseDrift", n => n.Status == ReviewNodeStatus.Succeeded) is { } drift
             && drift.Iteration == PreviousIteration(walk))
@@ -80,12 +82,12 @@ public static class ReviewIntakeSteps
             var fixedKeys = new List<string>();
             if (asked.Count > 0)
             {
-                var diff = await walk.DiffAsync(scope.Range, ct);
+                var diff = await walk.DiffAsync(scope, ct);
                 var questions = asked.Select(f => DecisionQuestion.Noul(StillPresentName(f.Key),
                     $"Is finding {f.Key} ({f.Title}, at {f.FilePath}: `{f.Anchor.Trim()}`) still present after the change below?")).ToList();
                 var state = StillPresentState(asked, diff, walk.Policy.DiffWindowChars);
                 var decided = await walk.Services.GetRequiredService<DecisionChain>()
-                    .DecideAsync(ReviewWorkflowSteps.ChainName(node), new DecisionRequest(state, questions), ct);
+                    .DecideAsync(walk.ChainName(node), new DecisionRequest(state, questions), ct);
                 usage = NodeUsage.From(decided);
                 foreach (var finding in asked)
                 {
@@ -106,7 +108,8 @@ public static class ReviewIntakeSteps
             output["outdated"] = outdated.Select(f => f.Key).ToList();
         }
 
-        return NodeResult.Ok(scope.Range.IsIncremental ? "incremental" : "full", summary.ToString(), output, usage);
+        // GitHub #163: a moved base scoped by interdiff reviews the author's change only, so it is incremental too.
+        return NodeResult.Ok(scope.Range.IsIncremental || scope.Interdiff is not null ? "incremental" : "full", summary.ToString(), output, usage);
     }
 
     /// <summary>One batched decision call (design 4.3); later iterations only raise the blast radius and add categories.</summary>
@@ -133,12 +136,12 @@ public static class ReviewIntakeSteps
         var state = await ReviewStateTemplate.BuildAsync(walk, "categorise", scope, async token =>
         {
             var pr = await walk.Host.GetPullRequestAsync(walk.Binding.Target, token);
-            var diff = await walk.DiffAsync(scope.Range, token);
+            var diff = await walk.DiffAsync(scope, token);
             var note = diff is null ? "The code host will not render this diff (too large); judge from the file list." : null;
             window = diff is null ? null : ReviewDiffWindow.Build(diff, walk.Policy.DiffWindowChars, walk.Services.GetService<ReviewFileClassifier>());
             return ReviewCategorisation.BuildState(walk.Run.Subject.Title, pr.Description, scope.Description, scope.Files, window, note, settings);
         }, ct);
-        var chain = ReviewWorkflowSteps.ChainName(node);
+        var chain = walk.ChainName(node);
         var chains = walk.Services.GetRequiredService<DecisionChain>();
         var request = new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings));
         var first = await chains.DecideAsync(chain, request, ct);

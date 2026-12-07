@@ -18,6 +18,9 @@ internal sealed class ReviewAuditedCodeHost(
 
     public Task<CodeHostPullRequest> GetPullRequestAsync(CodeHostTarget target, CancellationToken ct) => inner.GetPullRequestAsync(target, ct);
 
+    public Task<CodeHostOpenedPullRequest> OpenPullRequestAsync(CodeHostTarget target, CodeHostPullRequestDraft draft, CancellationToken ct) =>
+        inner.OpenPullRequestAsync(target, draft, ct);
+
     public Task<(CodeHostRepositoryIdentity Identity, ReviewRepositoryMetadata Metadata)?> GetRepositoryMetadataAsync(
         CodeHostTarget target, CancellationToken ct) => inner.GetRepositoryMetadataAsync(target, ct);
 

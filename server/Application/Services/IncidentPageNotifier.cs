@@ -1,7 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -12,25 +10,29 @@ namespace Antiphon.Server.Application.Services;
 /// <see cref="DigestSettings.WakeOnIncidentKinds"/> on an AlwaysOn channel-bound agent.
 /// Deduped by <c>AgentIncident.HumanNotifiedAt</c> (not an ack). ProviderCapacity is never
 /// paged — CARD-0281 already sent the capacity notice.
+/// CARD-1729 Phase 9: the reads go through <see cref="IIncidentPageStore"/> and each stamp is saved through <see cref="IUnitOfWork"/>.
 /// </summary>
 public sealed class IncidentPageNotifier
 {
-    internal const string ProviderCapacityReason = "ProviderCapacity";
+    internal const string ProviderCapacityReason = IIncidentPageStore.ProviderCapacityReason;
 
-    private readonly AppDbContext _db;
+    private readonly IIncidentPageStore _store;
+    private readonly IUnitOfWork _work;
     private readonly ChatChannelService _channels;
     private readonly DigestSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<IncidentPageNotifier> _logger;
 
     public IncidentPageNotifier(
-        AppDbContext db,
+        IIncidentPageStore store,
+        IUnitOfWork work,
         ChatChannelService channels,
         IOptions<DigestSettings> settings,
         TimeProvider time,
         ILogger<IncidentPageNotifier> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _channels = channels;
         _settings = settings.Value;
         _time = time;
@@ -43,40 +45,22 @@ public sealed class IncidentPageNotifier
         if (kinds is null || kinds.Count == 0)
             return;
 
-        var channelIds = await _db.ChatChannels.AsNoTracking()
-            .Where(c => c.DigestEnabled)
-            .Select(c => c.Id)
-            .ToListAsync(ct);
+        var channelIds = await _store.ListDigestChannelIdsAsync(ct);
         if (channelIds.Count == 0)
             return;
 
         var cutoff = _time.GetUtcNow().UtcDateTime.AddHours(-24);
-        var candidates = await _db.AgentIncidents
-            .Where(i => kinds.Contains(i.Kind)
-                && i.Severity == AlertSeverity.Critical
-                && i.HumanNotifiedAt == null
-                && i.CreatedAt >= cutoff
-                && i.AgentId != null
-                && i.FailureReason != ProviderCapacityReason)
-            .OrderBy(i => i.CreatedAt)
-            .ToListAsync(ct);
+        var candidates = await _store.ListCandidatesAsync(kinds, cutoff, ct);
         if (candidates.Count == 0)
             return;
 
         var agentIds = candidates.Select(i => i.AgentId!.Value).Distinct().ToList();
-        var alwaysOn = await _db.Agents.AsNoTracking()
-            .Where(a => agentIds.Contains(a.Id) && a.AlwaysOn)
-            .Select(a => new { a.Id, a.Name })
-            .ToListAsync(ct);
+        var alwaysOn = await _store.ListAlwaysOnAgentsAsync(agentIds, ct);
         if (alwaysOn.Count == 0)
             return;
 
         var alwaysOnIds = alwaysOn.Select(a => a.Id).ToList();
-        var boundIds = await _db.ChatChannels.AsNoTracking()
-            .Where(c => c.AgentId != null && c.Enabled && alwaysOnIds.Contains(c.AgentId.Value))
-            .Select(c => c.AgentId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
+        var boundIds = await _store.ListBoundAgentIdsAsync(alwaysOnIds, ct);
         if (boundIds.Count == 0)
             return;
 
@@ -98,7 +82,7 @@ public sealed class IncidentPageNotifier
                 foreach (var channelId in channelIds)
                     await _channels.SendAsync(channelId, ping, ct);
                 incident.HumanNotifiedAt = now;
-                await _db.SaveChangesAsync(ct);
+                await _work.SaveAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

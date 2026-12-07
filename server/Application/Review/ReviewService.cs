@@ -46,9 +46,25 @@ public sealed class ReviewService(
     IOptions<ReviewTraceViewerSettings>? traceViewer = null,
     ReviewTriggerSnapshot? triggerSnapshot = null,
     IOptionsMonitor<ReviewCredentialSettings>? credentials = null,
-    ReviewCredentialKeys? credentialKeys = null)
+    ReviewCredentialKeys? credentialKeys = null,
+    IReviewStoredCredentialStore? storedCredentials = null,
+    ReviewPolicyResolver? policyResolver = null,
+    Layers.ReviewLayerResolver? layerResolver = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
+
+    private readonly Dictionary<Guid, ReviewPolicySettings?> _runPolicies = [];
+
+    /// <summary>
+    /// GitHub #160: the policy a run reads: its stamped layered policy when a layer above the instance applied at intake, else
+    /// the instance policy (exactly as before).
+    /// </summary>
+    private ReviewPolicySettings PolicyFor(ReviewRun run)
+    {
+        if (!_runPolicies.TryGetValue(run.Id, out var layered))
+            _runPolicies[run.Id] = layered = ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy);
+        return layered ?? policy.Value;
+    }
 
     // CARD-1729 Phase 9: scoped reads go through the review store over this service's context, so a
     // tracked read and the SaveChanges after it share one unit of work.
@@ -88,12 +104,13 @@ public sealed class ReviewService(
     /// <paramref name="activeOnly"/> the finished runs (<see cref="ReviewRunActivityRule"/>) are left out there too, before
     /// anything is loaded. One count query gives how many finished runs match the other filters.
     /// </summary>
+    /// <param name="eval">GitHub #165: only eval case runs with these labels (eval id, suite, case, variant); null: any run.</param>
     public async Task<ReviewRunListDto> ListRunsAsync(
         IReadOnlyCollection<ReviewRunStatus>? statuses, string? repo, ReviewStage? stage, string? q, ReviewGateKind? gate, bool activeOnly,
-        CancellationToken ct)
+        CancellationToken ct, ReviewRunEvalFilter? eval = null)
     {
         var days = settings.Value.RunsList.FailedActiveDays;
-        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days));
+        var filter = new ReviewRunFilter(gate, null, stage, repo, q, statuses, FailedActiveSince: FailedActiveSince(days)) { Eval = eval };
         var runs = await store.ListRunsAsync(Scope, activeOnly ? filter with { Activity = ReviewRunActivity.Active } : filter, ct);
         var finished = await store.CountRunsAsync(Scope, filter with { Activity = ReviewRunActivity.Finished }, ct);
         var summaries = await SummariesAsync(runs, ct);
@@ -147,9 +164,10 @@ public sealed class ReviewService(
 
     /// <param name="triggerSource">GitHub #157: <c>polling</c>, <c>kafka</c>, <c>comment</c> or <c>schedule</c> for a run a trigger
     /// starts, whose <c>Review:Credentials:Triggers</c> profile applies when the request names none; null for a manual or eval run.</param>
+    /// <param name="evalLabel">GitHub #165: an eval case run's labels and its variant's run overrides (check set, chains, reviewer routing).</param>
     internal async Task<ReviewRunDetailDto> CreateRunAsync(
         CreateReviewRunRequest request, string trigger, string? steerPrompt, string? repositoryKey, CancellationToken ct, ReviewTemplateSnapshot? templateCandidate = null,
-        CodeHostPullRequest? fresh = null, string? triggerSource = null)
+        CodeHostPullRequest? fresh = null, string? triggerSource = null, ReviewRunEvalLabel? evalLabel = null)
     {
         var steer = Steer(steerPrompt);
         if (string.IsNullOrWhiteSpace(request.Repo))
@@ -189,10 +207,23 @@ public sealed class ReviewService(
         // GitHub #157: the request's credential profile, else the trigger source's, the repo's or the instance's; a profile that
         // is not configured, or not allowed for this repo, is refused before the run exists.
         var credentialProfile = SelectCredentialProfile(credentials?.CurrentValue, policy.Value, request.CredentialProfile, triggerSource, repo);
+        // GitHub #159: who started the run (a person, or a comment command's author; null for polling, Kafka and schedules), and a
+        // stored credential checked against the store: active, allowed for this repo, usable by whoever chose it.
+        var startedBy = triggerSource is null || string.Equals(triggerSource, "comment", StringComparison.OrdinalIgnoreCase) ? viewer.Login : null;
+        await CheckStoredCredentialAsync(credentialProfile, repo, startedBy, !string.IsNullOrWhiteSpace(request.CredentialProfile), ct);
         var restricted = !reads.HasInstanceScope(viewer);
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
             throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
+        // GitHub #175: the run's own layer choices. Another team, or a facet left out, can narrow what the run reviews, so it is a
+        // policy admin's choice; forcing a facet only adds to it.
+        if (request.LayerSelection is { IsEmpty: false } layerSelection)
+        {
+            if (layerSelection.Problem() is { } selectionProblem)
+                throw new ValidationException("layerSelection", selectionProblem);
+            if (layerSelection.NarrowsReview && !ReviewPolicyService.IsPolicyAdmin(reads, viewer))
+                throw new ForbiddenException("Choosing the team or excluding facets for a run needs policy admin rights.", "review_layer_selection_forbidden");
+        }
 
         var snapshot = await ReadIntakeAsync(
             () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
@@ -210,9 +241,25 @@ public sealed class ReviewService(
 
         var now = Now();
         var local = request.Host == ReviewHost.Local;
+        // GitHub #174: the layer bundles (org, team, facets, the repo's at the base SHA, an eval variant's candidates), resolved now
+        // and stamped on the run; with none configured nothing is read and the run is configured exactly as before.
+        var layers = layerResolver is null ? Layers.ReviewResolvedLayers.None
+            : await layerResolver.ResolveAsync(new Layers.ReviewLayerResolver.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber,
+                request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
+                Overrides: evalLabel?.Overrides?.Bundles, Selection: request.LayerSelection, VariantSelection: evalLabel?.Overrides?.LayerSelection), ct);
+        var workflowNotes = new List<string>();
+        // GitHub #177: each layer's workflow overlay checked against its lock at intake (hash comparison only) and stamped as an item.
+        var workflowItems = new List<Layers.ReviewLayerItemState>();
+        // GitHub #179: the guards of the instance and every layer the run reads; each change one refuses is stamped with the guard and layers.
+        var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, layers.Bundles, policy.Value.Guards);
+        var guardDecisions = new List<Layers.ReviewGuardDecision>();
+        if (request.WorkflowRevisionId is not null && layers.WorkflowOverlays.Count > 0)
+            workflowNotes.Add($"The layers' workflow overlays ({string.Join(", ", layers.WorkflowOverlays.Select(o => o.Layer))}) were not applied: "
+                + "the run was started on a named revision.");
         var workflow = request.WorkflowRevisionId is { } chosen
-            ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct)
-            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct);
+            ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct, guards)
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes, layers.Locks, workflowItems, guards, guardDecisions);
+        var stamped = layers.Stamp is { } layerStamp ? (layerStamp with { Workflow = workflowNotes }).WithItems(workflowItems) : null;
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -228,6 +275,39 @@ public sealed class ReviewService(
             OpenedByLogin = local ? viewer.Login : pr.AuthorLogin,
             CreatedAt = now,
         };
+        // GitHub #160: the layered review policy (org, team, workflow graph, the repo file at the base SHA, run overrides) resolved
+        // now and stamped on the run. A refused override stops intake here: 400, or 403 for a gate lowered without permission.
+        ReviewResolvedPolicy? resolvedPolicy = null;
+        if (policyResolver is not null)
+        {
+            resolvedPolicy = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, pr.Repository?.Key,
+                request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
+                workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
+                // GitHub #175: the stored team policy layer is the same team the run's team bundle came from.
+                Team: layers.Stamp?.Team, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+            // A layer can make the run dry (never live when the request or the instance made it dry); a dry run is never the PR's open run.
+            if (!dryRun && resolvedPolicy.Layered && ReviewPolicyLayering.ToSettings(resolvedPolicy.Policy).IsDryRunAt(now))
+            {
+                dryRun = true;
+                openKey = null;
+                openNumber = null;
+            }
+        }
+        else if (request.PolicyOverrides is { Count: > 0 })
+        {
+            throw new BadRequestException("Policy overrides are not available on this server.", "review_policy_rejected");
+        }
+
+        // GitHub #179: a pull request that changes review configuration (the repo's .antiphon/review, or a configured bundle's folder) is
+        // checked against the guards now: its own run reads the base, so each change a guard would refuse once merged is flagged.
+        if (!guards.IsEmpty)
+            guardDecisions.AddRange(await Layers.ReviewGuardAudit.PullRequestAsync(router, settings.Value.Layers, guards, layers.Bundles, policyResolver,
+                new Layers.ReviewGuardAudit.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(),
+                    pr.BaseSha, pr.HeadSha, snapshot.Files.Select(f => f.Path).ToList()), ct));
+        guardDecisions.AddRange(resolvedPolicy?.Guards ?? []);
+        if (guardDecisions.Count > 0)
+            stamped = (stamped ?? Layers.ReviewConfigBundleStamp.ForGuards()).WithGuards(guardDecisions);
+
         var run = new ReviewRun
         {
             Id = Guid.NewGuid(),
@@ -250,10 +330,30 @@ public sealed class ReviewService(
             CliProfile = cliProfile,
             ModelCache = modelCache,
             CredentialProfile = credentialProfile,
+            StartedBy = startedBy,
+            PolicyHash = resolvedPolicy?.Hash,
+            EffectivePolicy = resolvedPolicy is null ? null : ReviewPolicyLayering.StampOf(resolvedPolicy),
+            EvalId = evalLabel?.EvalId,
+            EvalSuite = evalLabel?.Suite,
+            EvalCase = evalLabel?.Case,
+            EvalVariant = evalLabel?.Variant,
+            EvalRepeat = evalLabel?.Repeat,
+            RunOverrides = evalLabel?.Overrides is { IsEmpty: false } runOverrides ? runOverrides.ToJson() : null,
+            ConfigBundles = stamped?.ToJson(),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
         ReviewIntake.Apply(subject, iteration, intakeNode, snapshot, now);
+        // GitHub #175: the intake step says which team and facets the run's layers use, and which facets do not apply, and why.
+        if (layers.Stamp?.Explain() is { Length: > 0 } layersExplained)
+            intakeNode.Summary = $"{intakeNode.Summary} {layersExplained}";
+        // GitHub #177: the run shows each overlay it keeps at the last merged graph or leaves out (the last good graph), and why.
+        if (stamped?.DriftLine() is { Length: > 0 } driftLine)
+            intakeNode.Summary = $"{intakeNode.Summary}\n{driftLine}";
+        // GitHub #179: each change a guard refused at intake (a workflow overlay operation, a policy value) and each one this PR's own
+        // review configuration change would make, with the guard and the layers.
+        if (stamped?.GuardLine() is { Length: > 0 } guardLine)
+            intakeNode.Summary = $"{intakeNode.Summary}\n{guardLine}";
         run.BaseTipSha = pr.BaseSha;
         if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
         {
@@ -377,9 +477,32 @@ public sealed class ReviewService(
     /// </summary>
     private void RequireCredentialAdmin() => RequireCredentialAdmin(reads, viewer);
 
+    /// <summary>GitHub #159: an instance administrator for credentials (see <see cref="RequireCredentialAdmin(ReviewReadScope, ReviewViewer)"/>).</summary>
+    public static bool IsCredentialAdmin(ReviewReadScope reads, ReviewViewer viewer) =>
+        reads.HasInstanceScope(viewer) && reads.IsWorkflowEditor(viewer) && viewer.ByoaKeyId is null;
+
+    /// <summary>
+    /// GitHub #159: when <paramref name="profile"/> (the run's own choice, or the trigger's, repo's or instance's) is a stored credential, it
+    /// must exist, be active, allow <paramref name="repo"/>, and be usable by whoever chose it; the eval start checks every case's repo
+    /// with this before any case's run is created. Throws <see cref="ValidationException"/> on <c>credentialProfile</c>.
+    /// </summary>
+    public async Task CheckStoredCredentialAsync(string? profile, string repo, string? startedBy, bool chosenByRun, CancellationToken ct)
+    {
+        if (!ReviewStoredCredential.TryParseProfile(profile, out var id))
+            return;
+        if (storedCredentials is null)
+            throw new ValidationException("credentialProfile", $"Stored credential {ReviewStoredCredential.Profile(id)} cannot be read on this server.");
+        var credential = await storedCredentials.FindAsync(id, tracked: false, ct);
+        var visible = credential is not null && (!chosenByRun || ReviewStoredCredentialRules.Manages(credential, viewer) || IsCredentialAdmin(reads, viewer));
+        if (credential is null || !visible)
+            throw new ValidationException("credentialProfile", $"Stored credential {ReviewStoredCredential.Profile(id)} does not exist.");
+        if (ReviewStoredCredentialRules.IntakeProblem(credential, Now(), repo, startedBy, chosenByRun ? viewer : null, IsCredentialAdmin(reads, viewer)) is { } problem)
+            throw new ValidationException("credentialProfile", problem);
+    }
+
     public static void RequireCredentialAdmin(ReviewReadScope reads, ReviewViewer viewer)
     {
-        if (!reads.HasInstanceScope(viewer) || !reads.IsWorkflowEditor(viewer) || viewer.ByoaKeyId is not null)
+        if (!IsCredentialAdmin(reads, viewer))
             throw new ForbiddenException("Credential administration needs an instance administrator (instance-wide review access, "
                 + "on Review:WorkflowEditors when that list is set, not a BYOA key).", "review_admin_required");
     }
@@ -455,7 +578,7 @@ public sealed class ReviewService(
                 triggerSnapshot?.TrackingChanged();
                 ReportSync();
                 onChange?.Invoke(pr);
-                if (!run.DryRun && policy.Value.ForRepo(run.Subject.Repo).Policy.FinishComment)
+                if (!run.DryRun && PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FinishComment)
                     await FinishCommentAsync(run, finished, ct);
             }
             await PublishAsync(id, ct);
@@ -1154,7 +1277,7 @@ public sealed class ReviewService(
             }
             catch (CodeHostException ex)
             {
-                if (policy.Value.ForRepo(run.Subject.Repo).Policy.StatusesRequired)
+                if (PolicyFor(run).ForRepo(run.Subject.Repo).Policy.StatusesRequired)
                     throw CodeHostRouter.ToHttp(ex);
                 logger?.LogInformation("Review run {RunId}: the recorded {Context} status was not posted on promotion: {Reason}", id, status.Context, ex.Message);
             }
@@ -1518,7 +1641,7 @@ public sealed class ReviewService(
     private async Task<FixVerifyReport?> FixCheckAsync(ReviewRun run, string reviewedHead, string finalHead, string? baseSha, List<ReviewFinding> findings,
         CodeHostBinding? binding, Func<string, Task<string?>> readAtHead, DateTime now, CancellationToken ct)
     {
-        var settings = policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify;
+        var settings = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify;
         var extension = extensions is null || string.IsNullOrWhiteSpace(settings.Extension) ? null : settings.Extension;
         if (!settings.Enabled || (decisions is null && extension is null) || binding is null || string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase))
             return null;
@@ -1589,7 +1712,7 @@ public sealed class ReviewService(
         {
             report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), ReadAsync, now,
                 e => db.ReviewFindingEvents.Add(e), replyStillPresent, livePullRequest,
-                trustAuthor: policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
+                trustAuthor: PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
         }
         catch (CodeHostException ex)
         {
@@ -1619,14 +1742,14 @@ public sealed class ReviewService(
         // GitHub #66: a verdict on each open thread another reviewer opened.
         if (threadVerdicts)
         {
-            var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, finalHead, policy.Value.ForRepo(run.Subject.Repo).Policy, decisions, ReadAsync,
+            var verdicts = await ReviewThreadVerdicts.ApplyAsync(findings, finalHead, PolicyFor(run).ForRepo(run.Subject.Repo).Policy, decisions, ReadAsync,
                 now, e => db.ReviewFindingEvents.Add(e), ct);
             report = report with { Verdicts = report.Verdicts.Concat(verdicts).ToList() };
         }
 
         // GitHub #65: a model still_present check of what the anchor rule kept open, on the change since the last review; findings
         // the fix check judged (GitHub #115) are not asked again.
-        var repoPolicy = policy.Value.ForRepo(run.Subject.Repo).Policy;
+        var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
         if (repoPolicy.FinishModelCheck && report.HeadMoved && decisions is not null && binding is not null)
             report = await FinishModelCheckAsync(report, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), binding, repoPolicy, now, ct);
 
@@ -1704,7 +1827,7 @@ public sealed class ReviewService(
 
         var findings = await db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == run.Id).ToListAsync(ct);
         return ReviewThreadSync.Apply(run, findings, threads, now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e), postingLogin,
-            policy.Value.ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
+            PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
     }
 
     internal const string BehindDescription = "New commits since the review; comment /antiphon recheck";
@@ -1795,29 +1918,73 @@ public sealed class ReviewService(
     /// <summary>
     /// GitHub #69: a run started on a named revision: an instance or system revision, or one saved for this repository.
     /// </summary>
-    private async Task<(Guid Id, string Name, string Hash)> NamedRevisionAsync(Guid id, string? repositoryKey, CancellationToken ct)
+    private async Task<(Guid Id, string Name, string Hash)> NamedRevisionAsync(Guid id, string? repositoryKey, CancellationToken ct,
+        Layers.ReviewGuardSet? guards = null)
     {
         var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == id)
-            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey }).FirstOrDefaultAsync(ct);
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey, w.GraphJson }).FirstOrDefaultAsync(ct);
         if (revision is null)
             throw new ValidationException("workflowRevisionId", $"Workflow revision {id} does not exist.");
         if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
             throw new ValidationException("workflowRevisionId", $"Workflow revision {id} is saved for another repository.");
+        // GitHub #179: a run's own graph may not drop a node a guard locks (the verify node, a human or merge gate).
+        if (guards is { } g && workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(revision.GraphJson), g, Layers.ReviewGuardSet.RunIndex)
+                is { Count: > 0 } missing)
+            throw new BadRequestException($"Workflow revision {revision.Name} drops {string.Join(", ", missing.Select(m =>
+                $"node '{m.Target}', locked by {m.Layer} ({m.Describe()})"))}; a run cannot start on a graph without a locked node.", "review_guard_rejected");
         return (revision.Id, revision.Name, revision.Hash);
     }
 
-    private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct)
+    /// <param name="overlays">GitHub #174: the layers' workflow overlays, stacked in layer order over the effective default; a saved
+    /// revision (a full graph, not an overlay) still wins, and <paramref name="notes"/> then says the overlays were not applied.</param>
+    /// <param name="locks">GitHub #177: the bundles' locks by label; with them each overlay's drift state is added to <paramref name="items"/>.</param>
+    /// <param name="guards">GitHub #179: a repository's saved revision that drops a locked node is not used (the run takes the effective
+    /// default with the layers, flagged in <paramref name="decisions"/>), and the overlays' refused operations are added there.</param>
+    private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct,
+        IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null,
+        IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null, List<Layers.ReviewLayerItemState>? items = null,
+        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null)
     {
+        var wantGraph = guards is { LockedNodes.Count: > 0 };
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
             .Where(w => w.Scope == ReviewWorkflowScope.Instance
                 || (w.Scope == ReviewWorkflowScope.Repository && repositoryKey != null && w.RepositoryKey == repositoryKey))
             .OrderBy(w => w.Scope == ReviewWorkflowScope.Repository ? 0 : 1)
             .ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
-            .Select(w => new { w.Id, w.Name, w.Hash })
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, GraphJson = wantGraph ? w.GraphJson : null })
             .FirstOrDefaultAsync(ct);
+        if (saved is not null && saved.Scope == ReviewWorkflowScope.Repository && saved.GraphJson is { } savedGraph
+            && workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(savedGraph), guards, guards!.RepoIndex) is { Count: > 0 } missing)
+        {
+            // GitHub #179: the repository's saved graph drops a locked node: the guard refuses it and the run uses the guarded graph.
+            foreach (var rule in missing)
+                decisions?.Add(Layers.ReviewGuardDecision.Of(rule, $"repo saved revision {saved.Name}", rule.Target, "remove", Layers.ReviewGuardDecision.Refused,
+                    $"The repository's saved workflow revision {saved.Name} drops node '{rule.Target}', which is locked by {rule.Layer} ({rule.Describe()}); "
+                    + "the run uses the effective default graph with the layers instead."));
+            saved = null;
+        }
+
         if (saved is not null)
+        {
+            if (overlays is { Count: > 0 })
+                notes?.Add($"The layers' workflow overlays ({string.Join(", ", overlays.Select(o => o.Layer))}) were not applied: "
+                    + $"the run uses the saved revision {saved.Name}.");
             return (saved.Id, saved.Name, saved.Hash);
+        }
+
         var effective = await EnsureEffectiveRevisionAsync(ct);
+        if (overlays is { Count: > 0 })
+        {
+            var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(db, effective.Id, ct);
+            var (graph, name, layerNotes, layerItems, layerGuards) = workflows.ResolveLayered(baseline, overlays, locks, guards);
+            notes?.AddRange(layerNotes);
+            items?.AddRange(layerItems);
+            decisions?.AddRange(layerGuards);
+            var hash = graph.Hash();
+            if (hash != effective.Hash && hash != baseline.Hash())
+                return (await EnsureRevisionAsync(graph, name, hash, ct), workflows.Default.Name, hash);
+        }
+
         return (effective.Id, workflows.Default.Name, effective.Hash);
     }
 
@@ -1899,9 +2066,16 @@ public sealed class ReviewService(
         await reads.RequireRunAsync(runId, viewer, ct);
         var findings = await store.FindingsAsync(Scope, runId, status, ct);
         var verification = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
+        // GitHub #167: the run's policy (its stamped layered policy, else the instance's) for each finding's round bar, and the
+        // keys publish put on a proxy line, for the placement reason.
+        ReviewPolicySettings? runPolicy = null;
+        var proxied = new HashSet<string>(StringComparer.Ordinal);
         if (findings.Count != 0)
         {
-            var revision = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.WorkflowRevisionId).SingleAsync(ct);
+            var header = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId)
+                .Select(r => new { r.WorkflowRevisionId, r.EffectivePolicy, r.Subject.Repo }).SingleAsync(ct);
+            var revision = header.WorkflowRevisionId;
+            runPolicy = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy;
             var workflow = await workflows.LoadPinnedAsync(db, revision, ct);
             var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
             var publishes = await db.ReviewNodeExecutions.AsNoTracking()
@@ -1910,15 +2084,17 @@ public sealed class ReviewService(
                 .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).ToListAsync(ct);
             foreach (var execution in publishes)
             {
-                if (ReviewWalk.Output<PublishOutput>(execution)?.VerificationByFinding is not { } assessments)
+                if (ReviewWalk.Output<PublishOutput>(execution) is not { } output)
                     continue;
-                foreach (var (key, assessment) in assessments)
+                foreach (var line in output.Proxied ?? [])
+                    proxied.Add(line.Split(' ', 2)[0]);
+                foreach (var (key, assessment) in output.VerificationByFinding ?? new Dictionary<string, ReviewVerification>())
                     verification.TryAdd(key, assessment);
             }
         }
 
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
-            .Select(f => ToDto(f) with { Verification = verification.GetValueOrDefault(f.Key) }).ToList();
+            .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key))).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 
@@ -2634,6 +2810,7 @@ public sealed class ReviewService(
         DryRun = run.DryRun,
         ModelCache = run.ModelCache,
         CredentialProfile = run.CredentialProfile,
+        Eval = ReviewRunEvalDto.Of(run),
         BehindHeadSha = run.BehindHeadSha,
         BehindSince = run.BehindSince,
         TriggerPolicyReason = run.TriggerPolicyReason,
@@ -2669,10 +2846,14 @@ public sealed class ReviewService(
             DryRun = summary.DryRun,
             ModelCache = summary.ModelCache,
             CredentialProfile = summary.CredentialProfile,
+            Eval = summary.Eval,
             BehindHeadSha = summary.BehindHeadSha,
             BehindSince = summary.BehindSince,
             TriggerPolicyReason = summary.TriggerPolicyReason,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
+            ConfigBundles = Layers.ReviewConfigBundleStamp.Read(run.ConfigBundles),
+            WorkflowHash = run.WorkflowHash,
+            PolicyHash = run.PolicyHash,
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
             Existing = existing,
@@ -2706,9 +2887,29 @@ public sealed class ReviewService(
         {
             CacheReason = CacheReason(n),
             CostSource = n.CostSource,
+            PromptCacheReadTokens = n.PromptCacheReadTokens,
+            PromptCacheWriteTokens = n.PromptCacheWriteTokens,
+            UncachedInputTokens = n.UncachedInputTokens,
             CredentialProfile = n.CredentialProfile,
             CredentialFingerprint = n.CredentialFingerprint,
+            Cap = CapOf(n),
+            ContextPlan = ReviewTraceMapper.ContextPlan(n),
         };
+    }
+
+    /// <summary>GitHub #164: a capped reviewer's cap and totals, from its stored output; null for any other execution.</summary>
+    public static ReviewCallCap? CapOf(ReviewNodeExecution n)
+    {
+        if (n.Outcome != ReviewNodeExecution.CappedOutcome || n.OutputJson is null)
+            return null;
+        try
+        {
+            return ReviewWalk.Output<ReviewerOutput>(n)?.Cap;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>GitHub #136: the reason the step kept, else a fixed one for a bypass; null when the cache was not in play.</summary>
@@ -2731,17 +2932,29 @@ public sealed class ReviewService(
             g.DecidedViaByoaKeyId is not null);
     }
 
-    public static ReviewFindingDto ToDto(ReviewFinding f) => new(
-        f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
-        f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
-        f.ExternalThreadUrl,
-        f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
-            e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList())
+    /// <summary>
+    /// A finding as the API shows it. GitHub #167: with the run's <paramref name="policy"/> the placement carries the round bar
+    /// applied; <paramref name="verification"/> and <paramref name="proxied"/> (from the publish output) sharpen its reason.
+    /// </summary>
+    public static ReviewFindingDto ToDto(ReviewFinding f, ReviewPolicySettings? policy = null, ReviewVerification? verification = null,
+        bool proxied = false)
     {
-        VerifierFacts = f.VerifierFacts,
-        PlacedBy = f.PlacedBy,
-        Placement = f.Placement,
-    };
+        var placement = ReviewFindingPlacementView.Describe(f, policy, verification, proxied);
+        return new(
+            f.Id, f.RunId, f.Key, f.CheckId, f.CheckWhy, f.Severity, f.Flags, f.BypassesRoundBar, f.Confidence, f.FilePath,
+            f.LineStart, f.LineEnd, f.Anchor, f.Title, f.Body, f.Suggestion, f.Hunk, f.Status, f.RoundRaised, f.Posted, f.SyncState,
+            f.ExternalThreadUrl,
+            f.Events.OrderBy(e => e.CreatedAt).Select(e => new FindingEventDto(e.Id, e.Action, e.ActorLogin, e.ActorDisplayName,
+                e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)).ToList())
+        {
+            Verification = verification,
+            VerifierFacts = f.VerifierFacts,
+            PlacedBy = f.PlacedBy,
+            Placement = placement.Placement,
+            PlacementReason = placement.Reason,
+            RoundBar = placement.RoundBar,
+        };
+    }
 
     private static ReviewNodeExecution PendingIntake(Guid runId, int iteration, int sequence) => new()
     {

@@ -7,9 +7,26 @@ using Antiphon.Server.Application.Settings;
 namespace Antiphon.Server.Application.Review;
 
 public sealed record ReviewSelectedUnit(string Id, string Kind, string Name, string Path, int StartLine, int EndLine,
-    int Tokens, int Score, bool Anchor);
+    int Tokens, int Score, bool Anchor)
+{
+    /// <summary>
+    /// GitHub #168: true when the model scorer could not score this unit (its batch failed even at one question, or the unit
+    /// alone was over the batch budget). It ranks after every model-scored unit, by the heuristic score shown. Null when scored.
+    /// </summary>
+    public bool? Unscored { get; init; }
+}
 
-public sealed record ReviewFindingContext(string CandidateId, string Scorer, IReadOnlyList<ReviewSelectedUnit> Units);
+public sealed record ReviewFindingContext(string CandidateId, string Scorer, IReadOnlyList<ReviewSelectedUnit> Units)
+{
+    /// <summary>
+    /// GitHub #168: why <see cref="Scorer"/> is not the first configured scorer's complete ranking: each earlier scorer that was
+    /// abandoned and why, and the units the model could not score. Null when the first scorer ranked every unit.
+    /// </summary>
+    public string? Fallback { get; init; }
+
+    /// <summary>GitHub #168: how many of the finding's pool units the model could not score; null when none.</summary>
+    public int? UnscoredUnits { get; init; }
+}
 
 internal sealed record ReviewUnitContext(string Text, ReviewFindingContext Selection);
 
@@ -50,13 +67,18 @@ internal static partial class ReviewVerifyUnits
         public int Tokens => (Header.Length + End - Start + 3) / 4;
     }
 
-    public static async Task<(IReadOnlyList<ReviewUnitContext> Contexts, NodeUsage? Usage)> BuildAsync(
+    /// <summary>
+    /// The ranked head context of each finding, the scorers' usage, and (GitHub #168) for each finding that got no ranked context
+    /// because every configured scorer was abandoned, why.
+    /// </summary>
+    public static async Task<(IReadOnlyList<ReviewUnitContext> Contexts, NodeUsage? Usage, IReadOnlyDictionary<string, string> Unranked)> BuildAsync(
         ICodeHost host, CodeHostTarget target, CodeHostRange range, IReadOnlyList<FindingCandidate> candidates,
         ReviewContextSelectionSettings settings, IEnumerable<IReviewUnitSplitter> splitters, DecisionChain? decisions,
         IReadOnlyDictionary<string, IReadOnlyList<string>> relatedFiles, CancellationToken ct)
     {
+        var unranked = new Dictionary<string, string>(StringComparer.Ordinal);
         if (!host.Capabilities.CanReadFiles)
-            return ([], null);
+            return ([], null, unranked);
 
         IReadOnlyList<CodeHostChangedFile> files;
         try
@@ -65,7 +87,7 @@ internal static partial class ReviewVerifyUnits
         }
         catch (CodeHostException)
         {
-            return ([], null);
+            return ([], null, unranked);
         }
 
         var changed = files.Where(f => f.Status != CodeHostFileStatus.Deleted).Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
@@ -103,31 +125,75 @@ internal static partial class ReviewVerifyUnits
                 continue;
 
             ReviewContextScorerSettings[] scorers = settings.Verify.Scorers.Length == 0 ? [new()] : settings.Verify.Scorers;
+            // GitHub #168: each scorer that gave up, and why; the finding's selection (or the node summary) says so.
+            var abandoned = new List<string>();
+            var ranked = false;
             foreach (var scorer in scorers)
             {
                 IReadOnlyDictionary<Unit, int>? scores = null;
                 var name = "heuristic";
+                string? partial = null;
+                var unscored = 0;
                 if (scorer.Kind == ReviewContextScorerKind.DecisionModel)
                 {
+                    name = $"decision-model:{scorer.Chain}";
                     if (decisions is null)
+                    {
+                        abandoned.Add($"{name} skipped: no decision chain is registered");
                         continue;
+                    }
                     var result = await ScoreAsync(decisions, scorer, finding, pool, ct);
                     usage = NodeUsage.Add(usage, result.Usage);
-                    scores = result.Scores;
-                    if (scores is null)
+                    if (result.Scores is null)
+                    {
+                        abandoned.Add($"{name} abandoned: {result.Reason}");
                         continue;
-                    name = $"decision-model:{scorer.Chain}";
+                    }
+                    scores = result.Scores;
+                    unscored = result.Unscored;
+                    partial = result.Reason is null ? null : $"{name} {result.Reason}";
                 }
 
+                ranked = true;
                 if (Rank(finding, pool, anchor, settings.Verify.BudgetTokens * 4, name, scores) is { } context)
-                    contexts.Add(context);
+                {
+                    var fallback = string.Join("; ", partial is null ? abandoned : abandoned.Append(partial));
+                    contexts.Add(context with
+                    {
+                        Selection = context.Selection with
+                        {
+                            Fallback = fallback.Length == 0 ? null : fallback,
+                            UnscoredUnits = unscored == 0 ? null : unscored,
+                        },
+                    });
+                }
                 break;
             }
+            if (!ranked && abandoned.Count > 0)
+                unranked[finding.Cid] = string.Join("; ", abandoned);
         }
-        return (contexts, usage);
+        return (contexts, usage, unranked);
     }
 
-    private static async Task<(IReadOnlyDictionary<Unit, int>? Scores, NodeUsage? Usage)> ScoreAsync(
+    /// <summary>GitHub #168: code tokenizes denser than prose; a batch is budgeted at about 3.5 characters per token.</summary>
+    internal const double CharsPerToken = 3.5;
+
+    /// <summary>GitHub #168: one question's name, type, criteria keys and JSON framing, beyond its text.</summary>
+    internal const int QuestionOverheadTokens = 32;
+
+    /// <summary>GitHub #168: the model name and the request's JSON framing, beyond the state.</summary>
+    internal const int RequestOverheadTokens = 64;
+
+    internal static int EstimateTokens(int chars) => (int)Math.Ceiling(chars / CharsPerToken);
+
+    /// <summary>
+    /// GitHub #168: a model scorer's result. <see cref="Scores"/> is null when the scorer is abandoned (no unit scored, or an
+    /// answer refused or unreadable), with <see cref="Reason"/>. Otherwise it holds every unit the model scored;
+    /// <see cref="Unscored"/> units it could not score, and <see cref="Reason"/> says why.
+    /// </summary>
+    private sealed record ScoreOutcome(IReadOnlyDictionary<Unit, int>? Scores, NodeUsage? Usage, int Unscored, string? Reason);
+
+    private static async Task<ScoreOutcome> ScoreAsync(
         DecisionChain decisions, ReviewContextScorerSettings settings, FindingCandidate finding, IReadOnlyList<Unit> pool,
         CancellationToken ct)
     {
@@ -139,47 +205,95 @@ internal static partial class ReviewVerifyUnits
         var levels = descriptions.Select((description, index) => new DecisionOption(
             (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), description)).ToArray();
         var kind = settings.Question == ReviewContextQuestionKind.Score ? DecisionQuestionKind.Score : DecisionQuestionKind.Noul;
+        var levelChars = kind == DecisionQuestionKind.Score ? levels.Sum(level => level.Value.Length + level.Description!.Length) : 0;
+        // GitHub #168: the provider's limit is in tokens: each batch is the state plus its questions plus their overhead, kept
+        // under the smallest MaxInputTokens of the chain's providers (none set: the character budget alone, as before).
+        var maxInputTokens = decisions.MaxInputTokens(settings.Chain);
+        var stateTokens = EstimateTokens(state.Length) + RequestOverheadTokens;
         var scores = new Dictionary<Unit, int>(ReferenceEqualityComparer.Instance);
         NodeUsage? usage = null;
+        string? failure = null;
+        string? refusal = null;
         for (var index = 0; index < pool.Count;)
         {
-            var start = index;
-            var questions = new List<DecisionQuestion>();
+            var batch = new List<(int Index, DecisionQuestion Question)>();
             var chars = 0;
+            var tokens = stateTokens;
             for (; index < pool.Count; index++)
             {
                 var unit = pool[index];
                 var instructions = settings.Instructions + "\n" +
                     ReviewStateTemplate.Untrusted(unit.Header + unit.Source[unit.Start..unit.End], int.MaxValue);
-                var size = instructions.Length + (kind == DecisionQuestionKind.Score
-                    ? levels.Sum(level => level.Value.Length + level.Description!.Length) : 0);
-                if (size > settings.MaxQuestionChars - chars)
+                var size = instructions.Length + levelChars;
+                var cost = EstimateTokens(size) + QuestionOverheadTokens;
+                if (size > settings.MaxQuestionChars - chars || (maxInputTokens is { } limit && cost > limit - tokens))
                     break;
                 chars += size;
-                questions.Add(new($"unit_{index}", kind, instructions, kind == DecisionQuestionKind.Score ? levels : []));
+                tokens += cost;
+                batch.Add((index, new($"unit_{index}", kind, instructions, kind == DecisionQuestionKind.Score ? levels : [])));
             }
-            if (questions.Count == 0)
-                return (null, usage);
+            if (batch.Count == 0)
+            {
+                // One unit alone is over the batch budget: it stays unscored and the rest are still asked.
+                failure ??= maxInputTokens is { } max
+                    ? $"a unit alone is over the batch budget ({settings.MaxQuestionChars} characters, {max} input tokens)"
+                    : $"a unit alone is over the batch budget ({settings.MaxQuestionChars} characters)";
+                index++;
+                continue;
+            }
+            if (!await AskAsync(batch) || refusal is not null)
+                break;
+        }
 
+        if (refusal is not null)
+            return new(null, usage, 0, refusal);
+        if (scores.Count == 0)
+            return new(null, usage, 0, failure ?? "no unit was scored");
+        var missing = pool.Count - scores.Count;
+        return new(scores, usage, missing,
+            missing == 0 ? null : $"left {missing} of {pool.Count} units unscored (ranked last, by the heuristic): {failure}");
+
+        // False stops the scorer: a failure other than "too large" would fail every later batch the same way.
+        async Task<bool> AskAsync(List<(int Index, DecisionQuestion Question)> batch)
+        {
             DecisionChainResult result;
             try
             {
-                result = await decisions.DecideAsync(settings.Chain, new(state, questions), ct);
+                result = await decisions.DecideAsync(settings.Chain, new(state, batch.Select(entry => entry.Question).ToList()), ct);
             }
             catch (DecisionChainException ex)
             {
-                return (null, NodeUsage.Add(usage, NodeUsage.From(ex.Calls, ex.Calls.Sum(call => call.CostUsd))));
+                usage = NodeUsage.Add(usage, NodeUsage.From(ex.Calls, ex.Calls.Sum(call => call.CostUsd)));
+                if (ex.Kind != DecisionFailureKind.TooLarge)
+                {
+                    failure ??= ex.Message;
+                    return false;
+                }
+                if (batch.Count == 1)
+                {
+                    // Too large even alone: this unit stays unscored; the next batches can still fit.
+                    failure ??= $"too large even as one question: {ex.Message}";
+                    return true;
+                }
+                // GitHub #168: too large for the provider: halve the batch and ask each half, down to one question.
+                var half = batch.Count / 2;
+                return await AskAsync(batch[..half]) && await AskAsync(batch[half..]);
             }
+
             usage = NodeUsage.Add(usage, NodeUsage.From(result.Calls, result.CostUsd));
-            foreach (var question in questions)
+            foreach (var (index, question) in batch)
             {
+                // A refused or unreadable answer abandons the scorer (the next one ranks), as before.
                 if (!result.Answers.TryGetValue(question.Name, out var answer) || answer.Refused ||
                     ReadScore(answer, levels, settings.ScoreReading) is not { } score)
-                    return (null, usage);
-                scores.Add(pool[start++], score);
+                {
+                    refusal = $"no readable score for {question.Name}";
+                    return false;
+                }
+                scores[pool[index]] = score;
             }
+            return true;
         }
-        return (scores, usage);
     }
 
     private static int? ReadScore(DecisionAnswer answer, DecisionOption[] levels, ReviewContextScoreReading reading)
@@ -254,16 +368,20 @@ internal static partial class ReviewVerifyUnits
         var terms = Words($"{finding.Title}\n{finding.Body}\n{finding.Anchor}");
         var name = MemberName(anchor);
         var type = Owner(anchor);
-        int Score(Unit unit) => scores is null ?
+        int Heuristic(Unit unit) =>
             3 * (unit.Identifiers.Count(terms.Contains) + terms.Count(term => term == MemberName(unit)))
             + (name.Length > 0 && unit.Identifiers.Contains(name) ? 12 : 0)
             + (MemberName(unit).Length > 0 && anchor.Identifiers.Contains(MemberName(unit)) ? 12 : 0)
             + (type.Length > 0 && unit.Path == anchor.Path && Owner(unit) == type ? 6 : 0)
-            + (unit.Path == finding.File ? 2 : 0) : scores[unit];
+            + (unit.Path == finding.File ? 2 : 0);
+        // GitHub #168: a unit the model could not score ranks after every scored one, by the heuristic.
+        bool Unscored(Unit unit) => scores is not null && !scores.ContainsKey(unit);
+        int Score(Unit unit) => scores is not null && scores.TryGetValue(unit, out var score) ? score : Heuristic(unit);
 
         var ranked = pool.Where(unit => unit != anchor)
-            .Select(unit => (Unit: unit, Score: Score(unit)))
-            .OrderByDescending(entry => entry.Score)
+            .Select(unit => (Unit: unit, Score: Score(unit), Unscored: Unscored(unit)))
+            .OrderBy(entry => entry.Unscored)
+            .ThenByDescending(entry => entry.Score)
             .ThenBy(entry => entry.Unit.Path, StringComparer.Ordinal)
             .ThenBy(entry => entry.Unit.Start);
 
@@ -274,21 +392,24 @@ internal static partial class ReviewVerifyUnits
 
         var selected = new List<ReviewSelectedUnit>();
         var blocks = new List<string>();
-        Add(pinned, Score(anchor), true);
-        foreach (var (unit, score) in ranked)
+        Add(pinned, Score(anchor), true, Unscored(anchor));
+        foreach (var (unit, score, unscored) in ranked)
         {
             if (unit.Header.Length + unit.End - unit.Start + 2 <= budget)
-                Add(unit, score, false);
+                Add(unit, score, false, unscored);
         }
 
         return new ReviewUnitContext(string.Join("\n\n", blocks), new(finding.Cid, scorer, selected));
 
-        void Add(Unit unit, int score, bool isAnchor)
+        void Add(Unit unit, int score, bool isAnchor, bool unscored)
         {
             var block = unit.Header + unit.Source[unit.Start..unit.End];
             budget -= block.Length + 2;
             blocks.Add(block);
-            selected.Add(new(unit.Id, unit.Kind, unit.Name, unit.Path, unit.StartLine, unit.EndLine, unit.Tokens, score, isAnchor));
+            selected.Add(new(unit.Id, unit.Kind, unit.Name, unit.Path, unit.StartLine, unit.EndLine, unit.Tokens, score, isAnchor)
+            {
+                Unscored = unscored ? true : null,
+            });
         }
     }
 

@@ -24,11 +24,14 @@ internal static class ReviewCredentialHttp
     {
         if (ReviewCredentialScope.Current is not { } scope)
             return new(apiKey, baseUrl, NoHeaders, null);
+        // GitHub #159: a stored credential is checked again now (revoked, expired, provider or base URL outside its scope).
+        var effectiveBaseUrl = scope.BaseUrlFor(providerId) ?? baseUrl;
+        if (scope.RefusalFor(providerId, effectiveBaseUrl) is { } refusal)
+            return new(null, effectiveBaseUrl, scope.HeadersFor(providerId), refusal);
         var credential = scope.For(providerId);
         var key = credential.ApiKey ?? scope.ProviderKey(providerId, apiKeyConfigKey) ?? apiKey;
-        if (scope.Refusal is null)
-            scope.Record(key);
-        return new(key, credential.BaseUrl ?? baseUrl, scope.HeadersFor(providerId), scope.Refusal);
+        scope.Record(key);
+        return new(key, credential.BaseUrl ?? baseUrl, scope.HeadersFor(providerId), null);
     }
 
     public static void AddHeaders(HttpRequestMessage message, IReadOnlyDictionary<string, string> headers)

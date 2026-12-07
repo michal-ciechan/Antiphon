@@ -153,7 +153,7 @@ public sealed class SourceBundleManifestTests
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
             Options.Create(new DeliverablesSettings()), NullLogger<DeliverableBundleService>.Instance);
         await service.TryBuildAsync(task, string.Join(' ', paths.Select(p => $"`{p}`")),
-            db: null, CancellationToken.None);
+            store: null, CancellationToken.None);
         task.DeliverableBundleDir.ShouldNotBeNull();
         return task;
     }

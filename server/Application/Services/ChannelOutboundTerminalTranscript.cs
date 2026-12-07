@@ -1,19 +1,22 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
+/// <summary>
+/// The terminal transcript proof. CARD-1729 Phase 9: the session and stored-row reads go through the caller's
+/// <see cref="IChannelOutboundTerminalTranscriptStore"/> (the dispatcher passes one over its scope's context); the runner
+/// and the session runtime still come from <c>services</c>.
+/// </summary>
 internal static class ChannelOutboundTerminalTranscript
 {
     internal sealed record Proof(DateTime Generation, IReadOnlySet<long> StoredSequences);
     // Null means unknown, including old/unreachable runners, stale generations and partial persistence.
-    internal static async Task<Proof?> CatchUpAsync(IServiceProvider services, Guid sessionId, CancellationToken ct)
+    internal static async Task<Proof?> CatchUpAsync(IChannelOutboundTerminalTranscriptStore store, IServiceProvider services,
+        Guid sessionId, CancellationToken ct)
     {
-        var db = services.GetRequiredService<AppDbContext>();
-        var session = await db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        var session = await store.FindSessionAsync(sessionId, ct);
         if (session is null || session.Status is not (SessionStatus.Stopped or SessionStatus.Failed)) return null;
         var runner = services.GetService<ISessionRunnerClient>();
         var runtime = services.GetService<AgentSessionRuntime>();
@@ -33,8 +36,7 @@ internal static class ChannelOutboundTerminalTranscript
         {
             var uuids = page.Where(e => e.Uuid != null).Select(e => e.Uuid!).ToArray();
             var sequences = page.Where(e => e.Uuid == null).Select(e => e.Sequence).ToArray();
-            var stored = await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == sessionId
-                && (t.Uuid != null && uuids.Contains(t.Uuid) || sequences.Contains(t.Sequence))).ToListAsync(ct);
+            var stored = await store.ListStoredEntriesAsync(sessionId, uuids, sequences, ct);
             foreach (var entry in page)
             {
                 var match = stored.FirstOrDefault(t => (entry.Uuid is null ? t.Sequence == entry.Sequence : t.Uuid == entry.Uuid)
@@ -44,8 +46,7 @@ internal static class ChannelOutboundTerminalTranscript
                 matchedSequences.Add(match.Sequence);
             }
         }
-        return await db.AgentSessions.AnyAsync(s => s.Id == sessionId && s.StartedAt == session.StartedAt
-            && (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed), ct)
+        return await store.IsStillTerminalAsync(sessionId, session.StartedAt, ct)
             ? new Proof(session.StartedAt, matchedSequences) : null;
     }
 }

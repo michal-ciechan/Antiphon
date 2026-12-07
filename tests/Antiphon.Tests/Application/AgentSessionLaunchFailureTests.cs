@@ -835,7 +835,7 @@ public class AgentSessionLaunchFailureTests
                 var reconciliationDb = sweep.ServiceProvider.GetRequiredService<AppDbContext>();
                 var reconciliation = new SessionReconciliationService(
                     new SessionReconciliationStore(reconciliationDb), new EfUnitOfWork(reconciliationDb),
-                    new EfRowLocks(reconciliationDb), HerdrLane.ForContext(reconciliationDb), host.Local,
+                    new EfRowLocks(reconciliationDb), HerdrLane.ForContext(new HerdrLaneStore(reconciliationDb)), host.Local,
                     sweep.ServiceProvider.GetRequiredService<IEventBus>(), sweep.ServiceProvider.GetRequiredService<IAlertService>(),
                     new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
                     new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
@@ -1228,28 +1228,87 @@ public class AgentSessionLaunchFailureTests
         await fixture.LaunchInteractiveAsync(resume: true);
 
         resumeAdapter.Lifecycle.ShouldNotContain("KillGeneration");
+        resumeAdapter.ReadyWaits.ShouldBe(0);
+        resumeAdapter.ResumedReadyWaits.ShouldBe(0);
         await using var db = LaunchFixture.CreateContext();
         (await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId)).Status.ShouldBe(SessionStatus.Running);
     }
 
     /// <summary>
-    /// GitHub #74 (CARD-2198): the ready-wait skip is for a Herdr Claude RESUME only. A pty-host Claude resume and a
-    /// Herdr Claude fresh launch that never show the ready screen still fail and kill.
+    /// GitHub #187: a resumed Herdr Grok conversation never shows the first-launch ready screen either. It is checked
+    /// with the resumed-conversation probe instead of that screen: the seat stays Running and its pane is not killed.
+    /// When the resumed conversation never appears, the probe fails and the launch still fails and kills.
     /// </summary>
     [Test]
-    [Arguments(SessionBackend.PtyHost, true)]
-    [Arguments(SessionBackend.Herdr, false)]
-    public async Task Gh74_ready_false_still_fails_outside_a_Herdr_Claude_resume(SessionBackend backend, bool resume)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Gh187_Herdr_Grok_resume_checks_the_resumed_conversation_not_the_first_launch_screen(bool resumedReady)
+    {
+        var resumeAdapter = new FakeAgentProtocolAdapter { ReadyResult = false, ResumedReadyResult = resumedReady };
+        await using var fixture = await LaunchFixture.CreateAsync(resumeAdapter, new FakeAgentProtocolAdapter());
+        await SetSessionKindAsync(fixture.SessionId, AgentKind.Grok);
+        await SetSessionBackendAsync(fixture.SessionId, SessionBackend.Herdr);
+        var grokHome = Directory.CreateTempSubdirectory("antiphon-gh187-grok-home-").FullName;
+        try
+        {
+            var launch = fixture.LaunchInteractiveAsync(resume: true, spec: GrokSpec(fixture.Workspace, grokHome));
+            if (resumedReady)
+                await launch;
+            else
+                await Should.ThrowAsync<InvalidOperationException>(launch);
+
+            resumeAdapter.ReadyWaits.ShouldBe(0, "the first-launch screen is never waited for on a Herdr Grok resume");
+            resumeAdapter.ResumedReadyWaits.ShouldBe(1);
+            await using var db = LaunchFixture.CreateContext();
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
+            if (resumedReady)
+            {
+                resumeAdapter.Lifecycle.ShouldNotContain("KillGeneration");
+                session.Status.ShouldBe(SessionStatus.Running);
+            }
+            else
+            {
+                resumeAdapter.Lifecycle.ShouldContain("KillGeneration");
+                session.Status.ShouldBe(SessionStatus.Failed);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(grokHome, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>
+    /// GitHub #74 (CARD-2198), #187: the first-launch ready wait is left out only for a Herdr RESUME. A pty-host
+    /// resume and a Herdr fresh launch that never show the ready screen still fail and kill, for Claude and Grok.
+    /// </summary>
+    [Test]
+    [Arguments(SessionBackend.PtyHost, AgentKind.ClaudeCode, true)]
+    [Arguments(SessionBackend.Herdr, AgentKind.ClaudeCode, false)]
+    [Arguments(SessionBackend.PtyHost, AgentKind.Grok, true)]
+    [Arguments(SessionBackend.Herdr, AgentKind.Grok, false)]
+    public async Task Gh74_ready_false_still_fails_outside_a_Herdr_resume(SessionBackend backend, AgentKind kind, bool resume)
     {
         var adapter = new FakeAgentProtocolAdapter { ReadyResult = false };
         await using var fixture = await LaunchFixture.CreateAsync(adapter);
         await using (var seed = LaunchFixture.CreateContext())
             await seed.AgentSessions.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(u => u
-                .SetProperty(s => s.SessionBackend, backend));
-
-        await Should.ThrowAsync<InvalidOperationException>(fixture.LaunchInteractiveAsync(resume: resume));
+                .SetProperty(s => s.SessionBackend, backend)
+                .SetProperty(s => s.AgentKind, kind));
+        var grokHome = Directory.CreateTempSubdirectory("antiphon-gh74-grok-home-").FullName;
+        try
+        {
+            var spec = kind == AgentKind.Grok ? GrokSpec(fixture.Workspace, grokHome) : null;
+            await Should.ThrowAsync<InvalidOperationException>(fixture.LaunchInteractiveAsync(resume: resume, spec: spec));
+        }
+        finally
+        {
+            try { Directory.Delete(grokHome, recursive: true); } catch { /* best effort */ }
+        }
 
         adapter.Lifecycle.ShouldContain("KillGeneration");
+        adapter.ReadyWaits.ShouldBe(1);
+        adapter.ResumedReadyWaits.ShouldBe(0);
         await using var db = LaunchFixture.CreateContext();
         (await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId)).Status.ShouldBe(SessionStatus.Failed);
     }

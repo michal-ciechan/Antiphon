@@ -44,8 +44,8 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
         var runIds = findings.Select(f => f.RunId).Distinct().ToList();
         var subjects = await db.ReviewRuns.Where(r => runIds.Contains(r.Id)).Select(r => new
             {
-                r.Id, r.Subject,
-                HeadSha = r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault(),
+                r.Id, r.Subject, r.EffectivePolicy,
+                HeadSha =r.Iterations.OrderByDescending(i => i.Iteration).Select(i => i.HeadSha).FirstOrDefault(),
             }).ToDictionaryAsync(r => r.Id, ct);
         var handled = 0;
         var publicBaseUrl = settings.Value.PublicBaseUrl;
@@ -54,7 +54,9 @@ public sealed class ReviewFindingSync(AppDbContext db, CodeHostRouter router, IE
             var findingLink = ReviewRunUrl.FindingLink(publicBaseUrl, finding.RunId, finding.Key);
             var run = subjects[finding.RunId];
             var subject = run.Subject;
-            var trustAuthor = policy.Value.ForRepo(subject.Repo).Policy.FixVerify.TrustAuthorFixed;
+            // GitHub #160: a run with a layered policy stamp reads it; any other run the instance policy.
+            var trustAuthor = (ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy.Value)
+                .ForRepo(subject.Repo).Policy.FixVerify.TrustAuthorFixed;
             CodeHostBinding? binding = null;
             try
             {

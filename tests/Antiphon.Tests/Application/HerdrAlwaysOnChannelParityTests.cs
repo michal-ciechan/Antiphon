@@ -931,6 +931,8 @@ public partial class HerdrAlwaysOnChannelParityTests
 
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
+        services.AddScoped<IChannelReplyStore, ChannelReplyStore>();
+        services.AddScoped<IChannelBridgeStore, ChannelBridgeStore>();
         services.AddSingleton<ChannelReplyDispatcher>();
         services.AddSingleton<IOptions<ChannelOutboundSettings>>(Options.Create(new ChannelOutboundSettings
         {
@@ -962,6 +964,7 @@ public partial class HerdrAlwaysOnChannelParityTests
         services.AddScoped<Antiphon.Server.Application.Interfaces.IChatChannelStore, Antiphon.Server.Infrastructure.Data.ChatChannelStore>(); services.AddScoped<ChatChannelService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();

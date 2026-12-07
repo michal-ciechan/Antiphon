@@ -92,6 +92,7 @@ internal static class AgentControlServiceFixture
         services.AddSingleton<SessionMessageQueueService>();
         services.AddScoped<AgentSessionService>();
         services.AddScoped<RetryScheduler>();
+        services.AddScoped<IExternalTrackerSyncStore, ExternalTrackerSyncStore>();
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
@@ -101,6 +102,7 @@ internal static class AgentControlServiceFixture
         services.AddScoped<OrchestratorService>();
         services.AddScoped<CardWorkflowRunFactory>();
         services.AddScoped<AgentService>();
+        services.AddScoped<IHerdrLaunchContextStore, HerdrLaunchContextStore>();
         services.AddScoped<HerdrLaunchContextResolver>();
         var runner = new FakeSessionRunnerClient();
         services.AddSingleton<ISessionRunnerClient>(runner);

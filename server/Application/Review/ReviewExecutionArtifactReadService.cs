@@ -1,7 +1,9 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -21,6 +23,15 @@ public sealed record RetainedReviewTranscriptEventsDto(IReadOnlyList<string> Eve
 
 public sealed record ReviewExecutionArtifactsDto(Guid ExecutionId, ReviewNodeKind Kind, IReadOnlyList<ReviewExecutionArtifactDto> Items);
 
+/// <summary>
+/// GitHub #167: one execution's stored structured output (collate's candidates and drops, the verifier's kept and dropped
+/// lists, publish's placement lists, ...), redacted. <see cref="Output"/> is the JSON when it fits in <see cref="MaxBytes"/>;
+/// otherwise <see cref="Output"/> is null, <see cref="Truncated"/> is true and <see cref="Text"/> holds the first
+/// <see cref="MaxBytes"/> UTF-8 bytes of the redacted JSON. <see cref="Bytes"/> is the redacted JSON's whole size.
+/// </summary>
+public sealed record ReviewExecutionOutputDto(Guid ExecutionId, ReviewNodeKind Kind, int Iteration, string? ItemKey,
+    JsonElement? Output, string? Text, bool Truncated, int Bytes, int MaxBytes);
+
 /// <summary>GitHub #147: one retained transcript artifact of an attempt (<c>transcript</c>, <c>transcript-native</c> or a range).</summary>
 public sealed record ReviewRetainedTranscript(string Part, string Text);
 
@@ -29,6 +40,12 @@ public sealed record ReviewRetainedTranscript(string Part, string Text);
 /// (only when asked for), its output or output metadata, and its transcripts.
 /// </summary>
 public sealed record ReviewRetainedAttempt(int Attempt, string? Input, string? Output, IReadOnlyList<ReviewRetainedTranscript> Transcripts);
+
+/// <summary>GitHub #171: one model call's record and the paged artifact routes of its request and response (null when not kept).</summary>
+public sealed record ReviewModelCallDto(Decisions.ReviewModelCallRecord Record, string? RequestUrl, string? ResponseUrl);
+
+/// <summary>GitHub #171: an execution's model-call records, oldest first.</summary>
+public sealed record ReviewModelCallsDto(Guid ExecutionId, IReadOnlyList<ReviewModelCallDto> Calls);
 
 /// <summary>
 /// Lists and pages stored one-shot artifacts or delegated reviewer task text by scoped execution id.
@@ -60,7 +77,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
             var outputs = parts.Where(part => part.Part == ReviewArtifactParts.OutputMetadata || !Exclude && part.Part == Output)
                 .Select(part => part.Attempt).ToHashSet();
             var extra = parts.Where(part => part.Part is ReviewArtifactParts.PromptSpans or ReviewArtifactParts.PackSpans
-                or ReviewArtifactParts.Pack || !Exclude && ReviewArtifactParts.IsTranscript(part.Part));
+                or ReviewArtifactParts.Pack || !Exclude && ReviewArtifactParts.IsTranscript(part.Part) || ReviewArtifactParts.IsCall(part.Part));
             if (Exclude)
             {
                 foreach (var attempt in inputs.ToArray())
@@ -192,6 +209,126 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
         return attempts;
     }
 
+    /// <summary>GitHub #171: at most this many call records are listed for one execution.</summary>
+    public const int MaxListedCalls = 500;
+
+    /// <summary>
+    /// GitHub #171: an execution's model-call records (one per call: ids, chain and entry, usage split, cost and basis, provider
+    /// call id, outcome, HTTP status and error class), oldest first, each with the routes of its request and response parts.
+    /// </summary>
+    public async Task<ReviewModelCallsDto> ListCallsAsync(Guid runId, Guid executionId, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        var calls = new List<ReviewModelCallDto>();
+        if (artifacts.Enabled)
+        {
+            var records = (await artifacts.ListAsync(execution.Location, ct))
+                .Where(part => ReviewArtifactParts.TryParseCall(part.Part, out _, out var piece) && piece == "record")
+                .OrderBy(part => part.Attempt).Take(MaxListedCalls);
+            foreach (var part in records)
+            {
+                if (ReviewModelCallRecord.Parse(await ReadStoredAsync(execution.Location, part.Attempt, part.Part, ct)) is { } record)
+                    calls.Add(CallDto(execution, record));
+            }
+        }
+        return new(executionId, calls.OrderBy(call => call.Record.StartedAt).ThenBy(call => call.Record.CallSequence).ToList());
+    }
+
+    /// <summary>GitHub #171: one model call's record by its call id (the span's <c>antiphon.call.id</c>); 404 when none is kept.</summary>
+    public async Task<ReviewModelCallDto> ReadCallAsync(Guid runId, Guid executionId, Guid callId, CancellationToken ct)
+    {
+        var execution = await FindAsync(runId, executionId, ct);
+        var name = ReviewArtifactParts.CallRecord(callId);
+        if (artifacts.Enabled
+            && (await artifacts.ListAsync(execution.Location, ct)).Where(part => part.Part == name).Select(part => part.Attempt)
+                .DefaultIfEmpty().Max() is > 0 and var attempt
+            && ReviewModelCallRecord.Parse(await ReadStoredAsync(execution.Location, attempt, name, ct)) is { } record)
+            return CallDto(execution, record);
+        throw reads.NotFound("Review model call", callId.ToString());
+    }
+
+    private static ReviewModelCallDto CallDto(ReviewExecutionRef execution, ReviewModelCallRecord record)
+    {
+        string? Url(string? part) => part is null ? null : ReviewTraceMapper.ArtifactUrl(execution.RunId, execution.Id, part, record.Attempt);
+        return new(record, Url(record.RequestPart), Url(record.ResponsePart));
+    }
+
+    /// <summary>
+    /// GitHub #171: one model call's stored request and response for its trace span: the call's own record parts, else (a call
+    /// kept before records existed) its attempt's <c>input</c> and <c>output</c>; with the artifact routes' exclusion rules.
+    /// </summary>
+    internal async Task<(string? Request, string? Response)> ReadCallContentAsync(ReviewExecutionRef execution, int attempt, Guid? callId,
+        CancellationToken ct)
+    {
+        if (!artifacts.Enabled || attempt < 1)
+            return (null, null);
+        var location = execution.Location;
+        if (callId is { } id)
+        {
+            var request = await ReadStoredAsync(location, attempt, ReviewArtifactParts.CallRequest(id), ct);
+            var response = await ReadStoredAsync(location, attempt, ReviewArtifactParts.CallResponse(id), ct);
+            if (request is not null || response is not null)
+                return (request, response);
+        }
+        return (await ReadStoredAsync(location, attempt, Input, ct), await ReadStoredAsync(location, attempt, Output, ct));
+    }
+
+    /// <summary>GitHub #167: the largest structured output the output route returns whole.</summary>
+    public const int MaxOutputBytes = 256 * 1024;
+
+    /// <summary>
+    /// GitHub #167: an execution's stored output, read through the viewer's scope like the other execution routes, redacted
+    /// as the retained transcripts are (secret-named keys masked, secrets and paths in every string redacted) and bounded.
+    /// </summary>
+    public async Task<ReviewExecutionOutputDto> ReadOutputAsync(Guid runId, Guid executionId, CancellationToken ct) =>
+        StoredOutput(await FindAsync(runId, executionId, ct), MaxOutputBytes);
+
+    internal static ReviewExecutionOutputDto StoredOutput(ReviewExecutionRef execution, int maxBytes)
+    {
+        ReviewExecutionOutputDto Make(JsonElement? output, string? text, bool truncated, int bytes) =>
+            new(execution.Id, execution.Kind, execution.Iteration, execution.ItemKey, output, text, truncated, bytes, maxBytes);
+
+        if (string.IsNullOrEmpty(execution.OutputJson))
+            return Make(null, null, false, 0);
+        string redacted;
+        var json = true;
+        try
+        {
+            redacted = JsonNode.Parse(execution.OutputJson) is { } node ? ReviewCliTranscript.Redact(node).ToJsonString() : "null";
+        }
+        catch (JsonException)
+        {
+            redacted = Redactor.Redact(execution.OutputJson);
+            json = false;
+        }
+
+        var bytes = Encoding.UTF8.GetByteCount(redacted);
+        if (json && bytes <= maxBytes)
+        {
+            using var document = JsonDocument.Parse(redacted);
+            return Make(document.RootElement.Clone(), null, false, bytes);
+        }
+
+        return bytes <= maxBytes ? Make(null, redacted, false, bytes) : Make(null, Cut(redacted, maxBytes), true, bytes);
+    }
+
+    /// <summary>The longest prefix of <paramref name="text"/> within <paramref name="maxBytes"/> UTF-8 bytes, cut between scalars.</summary>
+    private static string Cut(string text, int maxBytes)
+    {
+        var used = 0;
+        var end = 0;
+        while (end < text.Length)
+        {
+            Rune.DecodeFromUtf16(text.AsSpan(end), out var rune, out var consumed);
+            if (used + rune.Utf8SequenceLength > maxBytes)
+                break;
+            used += rune.Utf8SequenceLength;
+            end += consumed;
+        }
+
+        return text[..end];
+    }
+
     internal async Task<string?> ReadTemplateRenderAsync(Guid runId, Guid executionId, CancellationToken ct)
     {
         var execution = await FindAsync(runId, executionId, ct);
@@ -254,7 +391,7 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
     {
         string? text = null;
         if (artifacts.Enabled && (part is Input or Output or Pack or ReviewArtifactParts.PromptSpans
-            or ReviewArtifactParts.PackSpans || ReviewArtifactParts.IsTranscript(part)))
+            or ReviewArtifactParts.PackSpans || ReviewArtifactParts.IsTranscript(part) || ReviewArtifactParts.IsCall(part)))
         {
             var location = execution.Location;
             var selected = attempt ?? (await artifacts.ListAsync(location, ct))
@@ -270,6 +407,10 @@ public sealed class ReviewExecutionArtifactReadService(IReviewStore store, Revie
 
     private async Task<string?> ReadStoredAsync(ReviewArtifactLocation location, int attempt, string part, CancellationToken ct)
     {
+        // GitHub #171: while pull request text is excluded only a call's record is kept (and read); never its request or response.
+        if (ReviewArtifactParts.TryParseCall(part, out _, out var piece))
+            return Exclude && piece != "record" ? null : await artifacts.ReadAsync(location, attempt, part, ct);
+
         if (part == Output)
         {
             var metadata = await artifacts.ReadAsync(location, attempt, ReviewArtifactParts.OutputMetadata, ct);

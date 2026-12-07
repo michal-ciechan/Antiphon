@@ -51,7 +51,7 @@ public sealed class TranscriptBindingIncidentStore(AppDbContext db) : ITranscrip
     /// longer reach with a persistence exception type: the constraint (or table) and what kind of violation it was,
     /// falling back to the innermost message for a non-Postgres failure.
     /// </summary>
-    private static string DescribeDbFailure(DbUpdateException ex)
+    internal static string DescribeDbFailure(DbUpdateException ex)
     {
         if (ex.InnerException is PostgresException pg)
         {

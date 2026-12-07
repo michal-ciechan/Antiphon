@@ -27,6 +27,10 @@ public interface IReviewAgentRunner
 /// that chain, with no checkout); <see cref="ModelProfile"/> a CLI profile they chose, which the <c>cli</c> transport puts after the
 /// run's own profile and the <c>delegation</c> transport maps to an agent kind. <see cref="Tier"/> may also be a named tier such as <c>cheap</c>.
 /// GitHub #153: <see cref="ChainFallbackTier"/> is the tier whose reviewer agent answers when <see cref="Chain"/> gives no usable answer.
+/// GitHub #173: <see cref="Transport"/> is the run's own reviewer transport (<c>cli</c>, <c>api</c>, <c>delegation</c>; an eval variant's
+/// A/B choice), ahead of the group, repo, tier and instance transports; null: no run-level choice.
+/// GitHub #176: <see cref="BriefPatches"/> are the layers' anchored patches of the reviewer brief that applied cleanly at the packs
+/// step, in layer order; null or empty: the built-in brief, byte for byte.
 /// </summary>
 public sealed record ReviewAgentRequest(
     Guid RunId,
@@ -51,9 +55,33 @@ public sealed record ReviewAgentRequest(
     IReadOnlyList<ReviewPromptSpan>? PackSpans = null,
     string? Chain = null,
     string? ModelProfile = null,
-    string? ChainFallbackTier = null);
+    string? ChainFallbackTier = null,
+    string? Transport = null,
+    IReadOnlyList<ReviewPromptPatch>? BriefPatches = null);
 
 public sealed record ReviewPromptSpan(string Source, int Start, int Length);
+
+/// <summary>
+/// GitHub #176: one operation of an anchored prompt patch: <see cref="Op"/> is <c>append</c>, <c>prepend</c>, <c>replace</c> or
+/// <c>remove</c> of the section named <see cref="Anchor"/>, with <see cref="Body"/> the text it adds (empty for <c>remove</c>).
+/// </summary>
+public sealed record ReviewPromptPatchOp(string Op, string Anchor, string Body);
+
+/// <summary>
+/// GitHub #176: one patch file (<c>prompts/*.patch.md</c>) of a layer bundle: the layer it comes from (its label and position in the
+/// run's layer order), the file, the prompt it patches (<c>reviewer-brief</c>, <c>reviewer</c>, <c>check:&lt;id&gt;</c> or
+/// <c>template:&lt;name&gt;</c>), and its operations; or, for a prompt without anchors, a whole-file <see cref="Extends"/> whose
+/// <see cref="ExtendsBody"/> is added at the end. A <see cref="ReviewAgentRequest.BriefPatches"/> entry is a patch of the brief.
+/// </summary>
+public sealed record ReviewPromptPatch(string Layer, int LayerIndex, string File, string Target, IReadOnlyList<ReviewPromptPatchOp> Ops)
+{
+    public bool Extends { get; init; }
+
+    public string? ExtendsBody { get; init; }
+
+    /// <summary>Why the file cannot apply (no front matter, an unknown prompt, a bad operation); null for a patch that can.</summary>
+    public string? Problem { get; init; }
+}
 
 public enum ReviewAgentStatus
 {
@@ -81,6 +109,29 @@ public sealed record ReviewAgentResult(ReviewAgentStatus Status, string? Text, s
 
     /// <summary>GitHub #136: the keyed lookup behind <see cref="Cache"/>, with its key manifest; null when the answer was not keyed.</summary>
     public ReviewModelCacheLookup? CacheLookup { get; init; }
+
+    /// <summary>
+    /// GitHub #164: the per-call cap that stopped the reviewer (<c>Review:Reviewers:Limits</c>); <see cref="Text"/> is then its partial
+    /// output (possibly empty), from which the step keeps the valid findings. Null for a reviewer that finished.
+    /// </summary>
+    public ReviewCallCap? Cap { get; init; }
+}
+
+/// <summary>
+/// GitHub #164: why a reviewer call was stopped and what it had used. <see cref="Limit"/> is the cap's key (<c>MaxTurns</c>,
+/// <c>MaxInputTokens</c>, <c>MaxCostUsd</c>, <c>MaxMinutes</c>); <see cref="Reason"/> says it with its value (<c>MaxTurns 100
+/// reached</c>). The totals are the call's at the stop: turns (null when not counted), input tokens, cost and wall time.
+/// </summary>
+public sealed record ReviewCallCap(string Limit, string Reason)
+{
+    public int? Turns { get; init; }
+    public long InputTokens { get; init; }
+    public decimal CostUsd { get; init; }
+    public double Minutes { get; init; }
+
+    /// <summary><c>MaxTurns 100 reached (101 turns, 2,100,000 input tokens, $1.20, 8.8 min)</c>.</summary>
+    public string Describe() => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{Reason} ({(Turns is { } turns ? $"{turns} turns, " : "")}{InputTokens:N0} input tokens, ${CostUsd:0.00##}, {Minutes:0.#} min)");
 }
 
 /// <summary>
@@ -104,6 +155,26 @@ public sealed record ReviewAgentUsage(
 {
     /// <summary>GitHub #158: the fingerprint of the credential profile key the reviewer's process was launched with; null when none.</summary>
     public string? CredentialFingerprint { get; init; }
+
+    /// <summary>
+    /// GitHub #162: the provider prompt cache's part in the call, summed over its models: input tokens read from the cache, written
+    /// to it, and sent uncached. Each is part of <see cref="InputTokens"/>. Null when the CLI reported no token split.
+    /// </summary>
+    public long? CacheReadTokens { get; init; }
+
+    /// <inheritdoc cref="CacheReadTokens"/>
+    public long? CacheWriteTokens { get; init; }
+
+    /// <inheritdoc cref="CacheReadTokens"/>
+    public long? UncachedInputTokens { get; init; }
+
+    /// <summary>GitHub #173: the share of <see cref="OutputTokens"/> spent thinking, when the provider reports it; null otherwise.</summary>
+    public long? ThinkingTokens { get; init; }
+
+    /// <summary>GitHub #173: the model calls an <c>api</c> reviewer made (its turns) and the tool calls Antiphon ran for it; null for other transports.</summary>
+    public int? Turns { get; init; }
+
+    public int? ToolCalls { get; init; }
 }
 
 /// <summary>

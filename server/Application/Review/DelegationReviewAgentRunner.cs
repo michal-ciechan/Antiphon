@@ -48,7 +48,8 @@ public sealed class DelegationReviewAgentRunner(
     {
         if (ReviewCredentialScope.Current is not { } scope)
             return null;
-        if (scope.Refusal is { } refusal)
+        // GitHub #159: a stored credential refuses the delegation provider (its value never leaves the server).
+        if (scope.RefusalFor(CredentialProvider) is { } refusal)
             return refusal;
         var credential = scope.For(CredentialProvider);
         return credential.ApiKey is not null && string.IsNullOrWhiteSpace(credential.SecretRef)
@@ -311,6 +312,9 @@ public sealed class DelegationReviewAgentRunner(
     /// <paramref name="inlineLimit"/> overrides the inline bound (<c>InlinePackMaxChars</c> capped by the
     /// task goal limit): the one-shot CLI passes <see cref="int.MaxValue"/> to always inline the pack.
     /// With <paramref name="hasCheckout"/> false the reviewer is told it has the pack alone.
+    /// GitHub #162: everything ahead of the pack is the same for every reviewer group of an iteration (no group key, attempt,
+    /// checks or pack hash), so with the pack's shared prefix it forms one byte-identical prompt prefix the provider can cache;
+    /// the group, attempt, assigned checks and pack hash follow the pack.
     /// </summary>
     public static string Brief(ReviewAgentRequest request, ReviewAgentSettings options, int? inlineLimit = null, bool hasCheckout = true)
         => FormatBrief(request, options, inlineLimit, hasCheckout).Text;
@@ -318,39 +322,24 @@ public sealed class DelegationReviewAgentRunner(
     internal static (string Text, bool FetchPack, int? PackStart) FormatBrief(ReviewAgentRequest request, ReviewAgentSettings options,
         int? inlineLimit, bool hasCheckout)
     {
-        var subject = request.PrNumber is { } n ? $"{request.Repo} PR #{n}" : request.Repo;
-        var text = new StringBuilder()
-            .Append("Review ").Append(subject).Append(" at ").Append(request.HeadSha).Append(" for the Antiphon review engine (run ")
-            .Append(request.RunId.ToString("D")).Append(", iteration ").Append(request.Iteration).Append(", round ").Append(request.Round)
-            .Append(", reviewer group ").Append(request.GroupKey).Append(", attempt ").Append(request.Attempt).AppendLine(").")
+        var hash = request.PackHash[..Math.Min(12, request.PackHash.Length)];
+        // GitHub #162: the per-group part, after the pack.
+        var group = new StringBuilder()
             .AppendLine()
-            .AppendLine(hasCheckout
-                ? "This is a read-only code review. Your worktree is checked out at the reviewed head. Do not edit, commit or push,"
-                : "This is a read-only code review. No checkout of the repository is available: your folder is empty and the context pack below is all you have. Do not edit, commit or push,")
-            .AppendLine("do not build or run tests, and do not delegate. The pipeline review rules about checkpoints, review evidence and")
-            .AppendLine("landing do not apply to this task: its only output is the review-findings document described below.")
-            .AppendLine()
-            .AppendLine("Read the context pack: the PR, the diff, the outstanding findings, and your group's checks with their prompts.")
-            .AppendLine(hasCheckout
-                ? "Open any file in the worktree you need, and list each one you read beyond the pack in the context record."
-                : "Review from the pack alone and leave the context record out; mark a check unverified when it needs code the pack does not show.")
-            .AppendLine("Anchor each finding on one line copied verbatim from the file at the reviewed head. Do not re-report the")
-            .AppendLine("outstanding findings the pack lists.")
-            .AppendLine()
+            .Append("You are reviewer group ").Append(request.GroupKey).Append(" (attempt ").Append(request.Attempt).Append(", context pack hash ")
+            .Append(hash).AppendLine(").")
             .Append("Assigned checks (each gets one row in the checks record): ").AppendLine(string.Join(", ", request.AssignedChecks))
-            .AppendLine()
-            // GitHub #154: no built-in threat model; a repo's trust context, when configured, is in the pack's reviewer instructions.
-            .AppendLine("Your final message must contain the answer:")
-            .AppendLine(AbfTemplates.ReviewFindings)
-            .AppendLine("After `=== end` you may add the usual report ending; nothing before the document is read.")
-            .AppendLine();
+            .ToString();
+        // GitHub #176: the brief ahead of the pack is built from named sections the layers can patch (BriefPatches); unpatched, the
+        // sections are the same text, byte for byte.
+        var text = new StringBuilder(BriefDocument(request, hasCheckout).Render());
 
-        var limit = inlineLimit ?? Math.Min(Math.Max(0, options.InlinePackMaxChars), MaxGoalChars - text.Length - 200);
+        var limit = inlineLimit ?? Math.Min(Math.Max(0, options.InlinePackMaxChars), MaxGoalChars - text.Length - group.Length - 200);
         var fetchPack = request.Pack.Length > limit;
         int? packStart = null;
         if (!fetchPack)
         {
-            text.Append("--- context pack (hash ").Append(request.PackHash[..Math.Min(12, request.PackHash.Length)]).AppendLine(") ---");
+            text.AppendLine("--- context pack ---");
             packStart = text.ToString().ReplaceLineEndings("\n").Length;
             text.AppendLine(request.Pack.TrimEnd())
                 .AppendLine("--- end of context pack ---");
@@ -361,7 +350,7 @@ public sealed class DelegationReviewAgentRunner(
             var safeGroup = new string(request.GroupKey.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
             var file = $"antiphon-review-pack-{request.RunId:N}-{request.Iteration}-{safeGroup}.md";
             text.Append("The context pack is ").Append(request.Pack.Length).Append(" characters (hash ")
-                .Append(request.PackHash[..Math.Min(12, request.PackHash.Length)])
+                .Append(hash)
                 .AppendLine("). Save it to a temporary file outside the worktree, then read that file in full:")
                 .AppendLine("Use this task's launch credential from ANTIPHON_TASK_TOKEN as the X-Antiphon-Task-Token header.")
                 .Append("  PowerShell: Invoke-RestMethod -MaximumRedirection 0 -Headers @{'X-Antiphon-Task-Token'=$env:ANTIPHON_TASK_TOKEN} \"$env:ANTIPHON_API").Append(path)
@@ -370,7 +359,66 @@ public sealed class DelegationReviewAgentRunner(
                 .Append(path).Append("\" -o \"${TMPDIR:-/tmp}/").Append(file).AppendLine("\"");
         }
 
+        text.Append(group);
         return (text.ToString().ReplaceLineEndings("\n"), fetchPack, packStart);
+    }
+
+    /// <summary>
+    /// GitHub #176: the brief ahead of the pack as anchored sections (<see cref="Layers.ReviewBriefAnchors"/>): <c>task</c> (locked),
+    /// <c>read-only</c>, <c>how-to-review</c>, the empty insertion points <c>do-not-flag</c> and <c>severity-rubric</c>, and
+    /// <c>answer-format</c> (locked), with the request's <see cref="ReviewAgentRequest.BriefPatches"/> applied in layer order.
+    /// </summary>
+    internal static Layers.ReviewPromptDocument BriefDocument(ReviewAgentRequest request, bool hasCheckout)
+    {
+        var document = new Layers.ReviewPromptDocument(BriefSections(request, hasCheckout)
+            .Select(s => Layers.ReviewPromptSection.Of(s.Anchor, "", false, s.Text, Layers.ReviewPromptAnchors.BuiltIn)).ToList());
+        if (request.BriefPatches is not { Count: > 0 } patches)
+            return document;
+        var resolution = new Layers.ReviewPromptResolution(Layers.ReviewPromptTargets.ReviewerBrief, Layers.ReviewPromptPatchSet.Of(patches));
+        resolution.Add(Layers.ReviewPromptAnchors.BuiltIn, document);
+        resolution.ApplyRemaining();
+        return resolution.Documents[0].Doc;
+    }
+
+    /// <summary>GitHub #176: the built-in brief with a neutral request: the upstream the layers' brief patches are checked and hashed against.</summary>
+    internal static Layers.ReviewPromptDocument CanonicalBrief() =>
+        BriefDocument(new ReviewAgentRequest(Guid.Empty, 0, 0, "", "", "", [], "", null, "", 0), hasCheckout: true);
+
+    private static IReadOnlyList<(string Anchor, string Text)> BriefSections(ReviewAgentRequest request, bool hasCheckout)
+    {
+        var subject = request.PrNumber is { } n ? $"{request.Repo} PR #{n}" : request.Repo;
+        return
+        [
+            (Layers.ReviewBriefAnchors.Task, new StringBuilder()
+                .Append("Review ").Append(subject).Append(" at ").Append(request.HeadSha).Append(" for the Antiphon review engine (run ")
+                .Append(request.RunId.ToString("D")).Append(", iteration ").Append(request.Iteration).Append(", round ").Append(request.Round)
+                .AppendLine(").")
+                .AppendLine().ToString()),
+            (Layers.ReviewBriefAnchors.ReadOnly, new StringBuilder()
+                .AppendLine(hasCheckout
+                    ? "This is a read-only code review. Your worktree is checked out at the reviewed head. Do not edit, commit or push,"
+                    : "This is a read-only code review. No checkout of the repository is available: your folder is empty and the context pack below is all you have. Do not edit, commit or push,")
+                .AppendLine("do not build or run tests, and do not delegate. The pipeline review rules about checkpoints, review evidence and")
+                .AppendLine("landing do not apply to this task: its only output is the review-findings document described below.")
+                .AppendLine().ToString()),
+            (Layers.ReviewBriefAnchors.HowToReview, new StringBuilder()
+                .AppendLine("Read the context pack: the PR, the diff, the outstanding findings, and your group's checks with their prompts.")
+                .AppendLine(hasCheckout
+                    ? "Open any file in the worktree you need, and list each one you read beyond the pack in the context record."
+                    : "Review from the pack alone and leave the context record out; mark a check unverified when it needs code the pack does not show.")
+                .AppendLine("Anchor each finding on one line copied verbatim from the file at the reviewed head. Do not re-report the")
+                .AppendLine("outstanding findings the pack lists. Your reviewer group and its assigned checks follow the context pack.")
+                .AppendLine().ToString()),
+            // Empty insertion points: a layer appends its "do not flag" rules or its severity rubric here.
+            (Layers.ReviewBriefAnchors.DoNotFlag, ""),
+            (Layers.ReviewBriefAnchors.SeverityRubric, ""),
+            // GitHub #154: no built-in threat model; a repo's trust context, when configured, is in the pack's reviewer instructions.
+            (Layers.ReviewBriefAnchors.AnswerFormat, new StringBuilder()
+                .AppendLine("Your final message must contain the answer:")
+                .AppendLine(AbfTemplates.ReviewFindings)
+                .AppendLine("After `=== end` you may add the usual report ending; nothing before the document is read.")
+                .AppendLine().ToString()),
+        ];
     }
 
     private static string Excerpt(string? text) =>

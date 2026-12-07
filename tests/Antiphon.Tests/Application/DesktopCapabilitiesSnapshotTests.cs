@@ -323,8 +323,33 @@ public sealed class DesktopCapabilitiesSnapshotTests
         }
     }
 
+    // GitHub #184: a review-only host has no session runner. The desktop row is absent, nothing is probed, and the
+    // directory says so once instead of warning every minute.
+    [Test]
+    public async Task Desktop_runner_off_answers_absent_without_probing_and_logs_once()
+    {
+        var factory = new PollFactory();
+        using var poll = new DesktopRunnerHostPollClient(factory,
+            Options.Create(new SessionRunnerSettings { BaseUrl = "http://127.0.0.1:1" }));
+        var (directory, runner, time, log) = Build(desktopHostPoll: poll, desktopRunnerOff: true);
+        runner.Throw(new InvalidOperationException("the desktop runner must not be probed"));
+
+        for (var minute = 0; minute < 5; minute++)
+        {
+            AssertStale(await directory.DescribeAsync(null, CancellationToken.None));
+            AssertStale(await directory.DescribeAsync("desktop", CancellationToken.None));
+            AssertStale(await directory.DescribeForPollingAsync(null, CancellationToken.None));
+            time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        factory.Count.ShouldBe(0, "the host-poll client is not called");
+        log.Warnings.ShouldBeEmpty();
+        log.Informations.ShouldHaveSingleItem()
+            .ShouldBe("Desktop runner capabilities probe off: no session runner (ReviewOnly:Enabled)");
+    }
+
     private static (PhoneHomeRunnerDirectory Directory, ScriptedRunner Runner, FakeTimeProvider Time, CapturingLogger Log) Build(
-        int graceSeconds = 180, DesktopRunnerHostPollClient? desktopHostPoll = null)
+        int graceSeconds = 180, DesktopRunnerHostPollClient? desktopHostPoll = null, bool desktopRunnerOff = false)
     {
         var time = new FakeTimeProvider(T0);
         var runner = new ScriptedRunner();
@@ -334,7 +359,7 @@ public sealed class DesktopCapabilitiesSnapshotTests
             Options.Create(new PhoneHomeRunnerSettings { Enabled = false, DesktopCapabilitiesGraceSeconds = graceSeconds }),
             new NoScopeFactory(),
             time,
-            inventoryLogger: log, desktopHostPoll: desktopHostPoll);
+            inventoryLogger: log, desktopHostPoll: desktopHostPoll, desktopRunnerOff: desktopRunnerOff);
         return (directory, runner, time, log);
     }
 

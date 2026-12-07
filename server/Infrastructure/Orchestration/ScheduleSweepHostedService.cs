@@ -46,6 +46,12 @@ public sealed class ScheduleSweepHostedService : BackgroundService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var schedules = scope.ServiceProvider.GetRequiredService<ScheduleService>();
+                // GitHub #185: arm the event schedules the raised events match, and disable or hand over schedules whose
+                // creating task finished or key was revoked, before the claim, so an armed schedule fires this tick.
+                var armed = await schedules.DispatchEventsAsync(stoppingToken);
+                if (armed > 0)
+                    _logger.LogDebug("Armed {Count} event schedule(s)", armed);
+                await schedules.ReconcileCreatorsAsync(stoppingToken);
                 var claimed = await schedules.ClaimDueAsync(stoppingToken);
                 if (claimed > 0)
                     _logger.LogDebug("Claimed {Count} due schedule(s); {Pending} waiting", claimed, _queue.PendingCount);

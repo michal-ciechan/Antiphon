@@ -79,7 +79,7 @@ public sealed class CommitRecoveryObligationsLoaderTests
             await AddAsync(b, AgentTaskEventType.CommitRecoveryStarted, Digest, 10);
 
             await using var db = CreateContext();
-            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(db, a, CancellationToken.None);
+            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(db), a, CancellationToken.None);
 
             var only = pending.ShouldHaveSingleItem();
             only.EventId.ShouldBe(open.Id);
@@ -107,7 +107,7 @@ public sealed class CommitRecoveryObligationsLoaderTests
 
             var counter = new CountingCommandInterceptor();
             await using var db = CreateContext(counter);
-            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(db, [a, b, c], CancellationToken.None);
+            var pending = await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(db), [a, b, c], CancellationToken.None);
 
             pending.Keys.ShouldBe([a, b], ignoreOrder: true);
             pending[a].ShouldHaveSingleItem().EventId.ShouldBe(openA.Id);

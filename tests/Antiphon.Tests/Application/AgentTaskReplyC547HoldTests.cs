@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -137,7 +138,7 @@ public partial class AgentTaskReplyIntegrationTests
 
         await AssertC527RecoveredReceiptAsync(task, parent, C547Report, committed, 1);
         await using var verify = CreateContext();
-        (await CommitRecoveryObligations.LoadUnresolvedAsync(verify, task.Id, CancellationToken.None)).ShouldBeEmpty();
+        (await CommitRecoveryObligations.LoadUnresolvedAsync(new CommitRecoveryObligationsStore(verify), task.Id, CancellationToken.None)).ShouldBeEmpty();
         (await verify.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Committed))
             .At.ShouldBeGreaterThan(startedAt);
         spy.Verbs.Count(v => v == "commit").ShouldBe(1);

@@ -7,8 +7,6 @@ using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,6 +14,7 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// At settlement, a document-producing task gets byte-preserving source copies (or a zip)
 /// under <c>&lt;repo&gt;\.antiphon\deliverables\&lt;taskShort&gt;\</c>. Never throws into settlement.
+/// CARD-1729 Phase 9: the card and workspace reads go through the settling caller's <see cref="IDeliverableBundleStore"/>.
 /// </summary>
 public sealed class DeliverableBundleService
 {
@@ -48,7 +47,7 @@ public sealed class DeliverableBundleService
     public async Task TryBuildAsync(
         AgentTask task,
         string report,
-        AppDbContext? db,
+        IDeliverableBundleStore? store,
         CancellationToken ct)
     {
         if (!_settings.Enabled)
@@ -58,7 +57,7 @@ public sealed class DeliverableBundleService
 
         try
         {
-            await BuildCoreAsync(task, report, db, ct);
+            await BuildCoreAsync(task, report, store, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -142,12 +141,12 @@ public sealed class DeliverableBundleService
     private async Task BuildCoreAsync(
         AgentTask task,
         string report,
-        AppDbContext? db,
+        IDeliverableBundleStore? store,
         CancellationToken ct)
     {
         var log = new StringBuilder();
         var (documents, omitted) = task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
-            ? await CollectCommittedDocumentsAsync(task, report, db, ct)
+            ? await CollectCommittedDocumentsAsync(task, report, store, ct)
             : await CollectDocumentsAsync(task, report, log, ct);
         if (documents.Count == 0 && omitted.Count == 0)
             return;
@@ -164,7 +163,7 @@ public sealed class DeliverableBundleService
         var bundleDir = refOnly ? Path.Combine(root, task.Id.ToString("N")) : Path.Combine(root, ".antiphon", "deliverables", shortId);
         Directory.CreateDirectory(bundleDir);
 
-        var identifier = db is null ? null : await CardIdentifierAsync(db, task, ct);
+        var identifier = store is null ? null : await CardIdentifierAsync(store, task, ct);
         var firstPath = documents.Count > 0 ? documents[0].RepoRelativePath : omitted[0].OriginalRelativePath;
         var stem = $"{CoverStem(identifier, shortId)}-{Slug(firstPath)}";
         var sources = await WriteSourcesAsync(documents, bundleDir, stem, ct);
@@ -180,13 +179,13 @@ public sealed class DeliverableBundleService
     }
 
     private async Task<(List<BundledDocument> Documents, List<OmittedSource> Omitted)> CollectCommittedDocumentsAsync(
-        AgentTask task, string report, AppDbContext? db, CancellationToken ct)
+        AgentTask task, string report, IDeliverableBundleStore? store, CancellationToken ct)
     {
         var named = CommittedDocPattern.Matches(report ?? "").Select(m => m.Groups["path"].Value)
             .Distinct(StringComparer.Ordinal).ToList();
         var omitted = new List<OmittedSource>();
         var documents = new List<BundledDocument>();
-        var source = db is null ? null : await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)), _git, task, ct);
+        var source = store is null ? null : await RefOnlyCommittedSource.ResolveAsync(new TaskWorkspaceContextResolver(store.Workspaces, store.Work, store.RowLocks), _git, task, ct);
         if (source is null)
             return (documents, named.Select(p => new OmittedSource(p, -1, "committed source unavailable")).ToList());
         var repo = source.Workspace.GitWorkingDirectory;
@@ -439,14 +438,11 @@ public sealed class DeliverableBundleService
         return members;
     }
 
-    private static async Task<string?> CardIdentifierAsync(AppDbContext db, AgentTask task, CancellationToken ct)
+    private static async Task<string?> CardIdentifierAsync(IDeliverableBundleStore store, AgentTask task, CancellationToken ct)
     {
         if (task.CardId is not Guid cardId)
             return null;
-        return await db.Cards.AsNoTracking()
-            .Where(c => c.Id == cardId)
-            .Select(c => c.Identifier)
-            .FirstOrDefaultAsync(ct);
+        return await store.FindCardIdentifierAsync(cardId, ct);
     }
 
     private static string CoverStem(string? identifier, string shortId)

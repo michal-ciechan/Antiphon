@@ -4,6 +4,29 @@ using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Review.Decisions;
 
+/// <summary>
+/// GitHub #169: where one model call's retained artifacts went: the execution's artifact attempt number and the parts written
+/// for it (<c>input</c> and <c>output</c>, and any transcript). Empty when nothing was retained (no artifact store, or the
+/// provider captured no input).
+/// </summary>
+internal sealed class ReviewModelCallLink
+{
+    /// <summary>GitHub #171: the chain and entry making the call, for its record (set by the caller).</summary>
+    public string? Chain { get; init; }
+
+    /// <inheritdoc cref="Chain"/>
+    public int? Entry { get; init; }
+
+    public int? Attempt { get; set; }
+    public List<string> Parts { get; } = [];
+
+    /// <summary>GitHub #171: the id Antiphon gave the call (sent to the proxy; names its record parts).</summary>
+    public Guid? CallId { get; set; }
+
+    /// <summary>GitHub #171: the provider's or proxy's own id for the call, when it named one.</summary>
+    public string? ProviderCallId { get; set; }
+}
+
 /// <summary>Numbers actual transport calls within the current workflow execution.</summary>
 internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, ReviewArtifactLocation location, bool exclude, Func<Guid?, object, Task>? record) : IDisposable
 {
@@ -26,6 +49,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     private readonly bool Exclude = exclude;
     private readonly Func<Guid?, object, Task>? Record = record;
     private int _attempt;
+    private int _calls;
 
     public static ReviewModelCallArtifacts? Enter(IReviewArtifactStore? store, ReviewArtifactLocation location, bool exclude = false,
         Func<Guid?, object, Task>? record = null)
@@ -38,29 +62,52 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
     public void Dispose() => Scope.Value = _previous;
 
     public static async Task<T> RunAsync<T>(string kind, string provider, string transport, string? model,
-        Func<Task<T>> run, CancellationToken callerToken, Func<T, string?>? validationError = null, CompletionRequest? completion = null)
+        Func<Task<T>> run, CancellationToken callerToken, Func<T, string?>? validationError = null, CompletionRequest? completion = null,
+        ReviewModelCallLink? link = null)
     {
-        if (Scope.Value is not { } scope)
-            return await run();
-
+        // GitHub #171: every call gets an id of its own, sent to the proxy and kept on the call's record and trace span.
+        var callId = Guid.NewGuid();
+        if (link is not null)
+            link.CallId = callId;
         var previous = ReviewModelCallCapture.Current;
+        if (Scope.Value is not { } scope)
+        {
+            var bare = new ReviewModelCallCapture { CallId = callId };
+            ReviewModelCallCapture.Slot.Value = bare;
+            try
+            {
+                return await run();
+            }
+            finally
+            {
+                ReviewModelCallCapture.Slot.Value = previous;
+                if (link is not null)
+                    link.ProviderCallId = bare.ProviderCallId;
+            }
+        }
+
+        var sequence = Interlocked.Increment(ref scope._calls) - 1;
         var attempt = new Lazy<Task<int?>>(async () => await scope._lastStoredAttempt.Value is { } last
             ? last + Interlocked.Increment(ref scope._attempt) : null);
         using var snapshotStop = new CancellationTokenSource();
         ReviewCliTranscript? transcript = null;
         ReviewCliTranscript? native = null;
         Task? snapshots = null;
+        string? cliInit = null;
         var capture = new ReviewModelCallCapture
         {
             CaptureCliEventLineAsync = scope.Exclude ? null : CaptureEventAsync,
             CaptureNativeCliEventLineAsync = scope.Exclude ? null : CaptureNativeEventAsync,
             ArtifactLocation = scope.Location,
             ArtifactAttemptAsync = () => attempt.Value,
+            CallId = callId,
         };
         ReviewModelCallCapture.Slot.Value = capture;
         var started = Stopwatch.GetTimestamp();
+        var startedAt = DateTime.UtcNow;
         T? result = default;
         string? error = null;
+        Exception? failure = null;
         var status = "completed";
         try
         {
@@ -71,6 +118,7 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
         catch (Exception ex)
         {
             error = ex.Message;
+            failure = ex;
             status = ex switch
             {
                 OperationCanceledException when callerToken.IsCancellationRequested => "cancelled",
@@ -84,6 +132,8 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
         finally
         {
             ReviewModelCallCapture.Slot.Value = previous;
+            if (link is not null)
+                link.ProviderCallId = capture.ProviderCallId;
             if (transcript is not null)
             {
                 await snapshotStop.CancelAsync();
@@ -117,6 +167,27 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
                 var outputPart = scope.Exclude ? ReviewArtifactParts.OutputMetadata : ReviewExecutionArtifactReadService.Output;
                 await scope.WriteAsync(number, outputPart, output);
                 await RecordRetainedAsync(scope.Store, scope.Location, number, scope.Exclude, kind, provider, transport, model, status);
+                if (link is not null)
+                {
+                    link.Attempt = number;
+                    link.Parts.AddRange([ReviewExecutionArtifactReadService.Input, ReviewExecutionArtifactReadService.Output]);
+                }
+
+                // GitHub #171: the call's own record, with its exact request and its raw response (or error) beside it.
+                capture.CliInitEvent ??= cliInit;
+                var call = new ReviewModelCallRecordInput(callId, sequence, kind, provider, transport, model, link?.Chain, link?.Entry,
+                    startedAt, Stopwatch.GetElapsedTime(started), status, result, error, failure, completion?.CorrelationId);
+                var callParts = await ReviewModelCallRecords.WriteAsync(scope.Store, scope.Location, number, scope.Exclude, capture, call);
+                link?.Parts.AddRange(callParts);
+            }
+            // GitHub #169: the call record names the attempt that kept its input, output and transcripts, for its trace span.
+            if (link is not null && attempt.IsValueCreated && await attempt.Value is { } kept)
+            {
+                link.Attempt = kept;
+                if (transcript is not null)
+                    link.Parts.Add(ReviewArtifactParts.Transcript);
+                if (native is not null)
+                    link.Parts.Add(ReviewArtifactParts.NativeTranscript);
             }
         }
 
@@ -131,6 +202,9 @@ internal sealed class ReviewModelCallArtifacts(IReviewArtifactStore store, Revie
 
         async Task CaptureEventAsync(string line)
         {
+            // GitHub #171: the CLI's system/init event (its tools, model and settings) is part of the request it sent.
+            if (cliInit is null && ReviewModelCallRecords.IsCliInit(line))
+                cliInit = line;
             if (transcript is null && await attempt.Value is { } number)
             {
                 transcript = scope.CreateTranscript(number);

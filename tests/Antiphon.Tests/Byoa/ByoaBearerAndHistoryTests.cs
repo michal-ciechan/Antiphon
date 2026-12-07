@@ -118,6 +118,31 @@ public sealed class ByoaBearerAndHistoryTests
     }
 
     [Test]
+    public void Guide_search_finds_the_run_analysis_and_eval_routes_with_their_parameters()
+    {
+        // GitHub #167: traces, transcripts, artifacts, node outputs and the eval trace diff and artifacts are in the guides.
+        const string root = "https://antiphon.example";
+        var trace = ByoaGuides.Search("trace", root).Select(h => h.Request).ToList();
+        trace.ShouldContain("GET https://antiphon.example/api/review-runs/{id}/trace?format=otlp&sessions=true&content=true");
+        trace.ShouldContain("GET https://antiphon.example/api/review-runs/{id}/executions/{executionId}/trace?attempt=1&content=true");
+        trace.ShouldContain("GET https://antiphon.example/api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>");
+
+        var transcripts = ByoaGuides.Search("transcript", root);
+        transcripts.ShouldContain(h => h.Guide.Area == "reviews"
+            && h.Request == "GET https://antiphon.example/api/review-runs/{id}/executions/{executionId}/transcripts/{part}?attempt=1&offset=0");
+
+        var artifacts = ByoaGuides.Search("artifact", root).Select(h => h.Request).ToList();
+        artifacts.ShouldContain("GET https://antiphon.example/api/review-runs/{id}/artifacts.zip");
+        artifacts.ShouldContain("GET https://antiphon.example/api/review-runs/{id}/executions/{executionId}/artifacts/{part}?attempt=1&offset=0");
+        artifacts.ShouldContain("GET https://antiphon.example/api/review-evals/runs/{evalId}/artifacts");
+
+        ByoaGuides.Search("output placement", root).ShouldHaveSingleItem().Request
+            .ShouldBe("GET https://antiphon.example/api/review-runs/{id}/executions/{executionId}/output");
+        var replay = ByoaGuides.Search("replay", root).ShouldHaveSingleItem();
+        (replay.Guide.Area, replay.Scope).ShouldBe(("experiments", ByoaScopes.ExperimentsRead));
+    }
+
+    [Test]
     public void A_proxy_authorization_header_reports_only_its_scheme()
     {
         ByoaRequest.ProxyAuthorizationScheme(Request()).ShouldBeNull();

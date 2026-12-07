@@ -555,14 +555,18 @@ public sealed class CheckpointConfinementLedgerTests : CheckpointTestBase
 
     // Moves the modification time of the worktree files outside .git an hour back, outside the racy window,
     // then waits the window out: setting the mtime moves the ctime to now, and a ctime inside the window is hashed.
+    // The wait is needed only where the real stamp carries a change time (Linux statx). Without one (the portable
+    // stamp: Windows), admission hashes every entry whatever the clock, so no outcome there waits on it.
     private static void AgeWorktree(string root)
     {
         var old = DateTime.UtcNow.AddHours(-1);
         var git = Path.Combine(root, ".git") + Path.DirectorySeparatorChar;
+        string? aged = null;
         foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
             if (!file.StartsWith(git, StringComparison.Ordinal))
-                File.SetLastWriteTimeUtc(file, old);
-        Thread.Sleep(TimeSpan.FromMilliseconds(BuildConfinement.RacyWindow / 1_000_000 + 250));
+                File.SetLastWriteTimeUtc(aged = file, old);
+        if (aged is null || LedgerStat.Of(aged).HasIdentityAndChangeTime)
+            Thread.Sleep(TimeSpan.FromMilliseconds(BuildConfinement.RacyWindow / 1_000_000 + 250));
     }
 
     private string BeginRepo()

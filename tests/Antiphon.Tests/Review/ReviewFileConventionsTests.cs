@@ -222,15 +222,133 @@ public class ReviewFileConventionsTests
         reads.ShouldNotContain(FilePath);
     }
 
+    // ---- GitHub #186: EditorConfig describes the working tree; the stored blobs decide
+
+    private const string CrlfEditorConfig = "[*]\nend_of_line = crlf\n";
+    private const string NewLfFile = "namespace Acme;\n\npublic sealed class Lease\n{\n}\n";
+    private const string NewCrlfFile = "namespace Acme;\r\n\r\npublic sealed class Lock\r\n{\r\n}\r\n";
+    private const string Issue186Note = "Repository note: EditorConfig says CRLF (.editorconfig [*] end_of_line = crlf) but all 3 stored files sampled at "
+        + "the base (*.cs) use LF; git client normalisation (core.autocrlf) is likely, so line endings are checked against the stored files, not EditorConfig.";
+
+    /// <summary>No .gitattributes, EditorConfig CRLF, every .cs blob at the base LF (a Windows team with core.autocrlf=true).</summary>
+    private static readonly IReadOnlyDictionary<string, string> LfBlobs = new Dictionary<string, string>
+    {
+        ["src/Core/Account.cs"] = "namespace Acme;\n\npublic sealed class Account\n{\n}\n",
+        ["src/Core/Ledger.cs"] = "namespace Acme;\n\npublic sealed class Ledger\n{\n}\n",
+        ["tests/LedgerTests.cs"] = "namespace Acme.Tests;\n\npublic sealed class LedgerTests\n{\n}\n",
+    };
+
+    [Test]
+    public async Task Issue_186_new_LF_files_match_the_LF_blobs_when_editorconfig_says_CRLF_and_the_mismatch_is_one_repository_note()
+    {
+        var warnings = new List<string>();
+        var output = await CheckAsync(new("src/Core/Lease.cs", CodeHostFileStatus.Added, 5, 0), null, NewLfFile, CrlfEditorConfig,
+            baseFiles: LfBlobs, addedFiles: new Dictionary<string, string> { ["src/Feature/Lease.cs"] = NewLfFile, ["src/Feature/Renewal.cs"] = NewLfFile },
+            configure: c => c.InferenceSamples = 5, stepWarnings: warnings);
+
+        output.Findings.ShouldBeEmpty("new LF files match the stored LF blobs, in a folder with siblings and in a new folder");
+        output.Warnings.ShouldBe([Issue186Note], "the EditorConfig disagreement is reported once, not per file");
+        warnings.ShouldBe([Issue186Note], "the executor appends step warnings to the conventions node's summary");
+    }
+
+    [Test]
+    public async Task Issue_186_a_new_CRLF_file_differs_from_the_LF_blobs_and_is_still_a_finding()
+    {
+        var output = await CheckAsync(new("src/Feature/Lock.cs", CodeHostFileStatus.Added, 5, 0), null, NewCrlfFile, CrlfEditorConfig,
+            baseFiles: LfBlobs, addedFiles: new Dictionary<string, string> { ["src/Core/Lease.cs"] = NewLfFile },
+            configure: c => c.InferenceSamples = 5);
+
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.Check, finding.File, finding.Line).ShouldBe(("file-conventions/line-endings", "src/Feature/Lock.cs", 1));
+        finding.Body.ShouldBe("5 of 5 lines end with CRLF where the repository standard is LF (3 of 3 files stored at the base in the repository "
+            + "(*.cs files) use LF; .editorconfig [*] end_of_line = crlf describes the working tree).");
+        output.Warnings.ShouldBe([Issue186Note]);
+    }
+
+    [Test]
+    public async Task Issue_186_the_line_endings_source_setting_picks_the_source_or_turns_the_rule_off()
+    {
+        var added = new CodeHostChangedFile("src/Core/Lease.cs", CodeHostFileStatus.Added, 5, 0);
+
+        var editorConfig = await CheckAsync(added, null, NewLfFile, CrlfEditorConfig, baseFiles: LfBlobs,
+            configure: c => (c.InferenceSamples, c.LineEndingsSource) = (5, "EditorConfig"));
+        editorConfig.Findings.ShouldHaveSingleItem().Body.ShouldBe(
+            "5 of 5 lines end with LF where the repository standard is CRLF (.editorconfig [*] end_of_line = crlf).", "the behaviour before #186");
+        editorConfig.Warnings.ShouldBeEmpty();
+        editorConfig.Summary.ShouldNotBeNull().ShouldContain("Line endings from: editorconfig");
+
+        var gitAttributes = await CheckAsync(added, null, NewCrlfFile, CrlfEditorConfig, baseFiles: LfBlobs,
+            configure: c => (c.InferenceSamples, c.LineEndingsSource) = (5, "gitattributes"));
+        gitAttributes.Findings.ShouldBeEmpty("no .gitattributes rule: no line-ending standard, and the stored files are not read for one");
+        (await CheckAsync(added, null, NewCrlfFile, CrlfEditorConfig, "*.cs text\n", baseFiles: LfBlobs, configure: c => c.LineEndingsSource = "gitattributes"))
+            .Findings.ShouldHaveSingleItem().Body.ShouldContain("(.gitattributes: *.cs text (git stores text with LF))");
+
+        var blobs = await CheckAsync(added, null, NewCrlfFile, "[*]\nend_of_line = crlf\n", "*.cs eol=crlf\n", baseFiles: LfBlobs,
+            configure: c => c.LineEndingsSource = "blobs");
+        // blobs reads the stored files only, over .gitattributes and EditorConfig.
+        blobs.Findings.ShouldHaveSingleItem().Body.ShouldEndWith("(3 of 3 files stored at the base in the repository (*.cs files) use LF).");
+
+        var off = await CheckAsync(Modified, LfBase, CrlfHead, LfRule, configure: c => c.LineEndingsSource = "off");
+        off.Findings.ShouldBeEmpty("off turns the line-endings rule off, flips included");
+        (await CheckAsync(Modified, LfBase, CrlfHead.TrimEnd('\r', '\n'), LfWithFinalNewlineRules, configure: c => c.LineEndingsSource = "off"))
+            .Findings.Select(f => f.Check).ShouldBe(["file-conventions/final-newline"], "only the line-endings rule is off");
+
+        var policy = new ReviewPolicySettings
+        {
+            FileConventions = new() { LineEndingsSource = "working-tree", RepositorySamples = -1 },
+            Repos = { ["acme/autocrlf"] = new() { FileConventions = new() { LineEndingsSource = "Blobs" } } },
+        };
+        ReviewPolicySettingsValidator.Problems(policy).ShouldBe([
+            "Review:Policy:FileConventions:LineEndingsSource 'working-tree' is not one of auto, gitattributes, blobs, editorconfig, off.",
+            "Review:Policy:FileConventions:RepositorySamples must be 0 or more.",
+        ]);
+        policy.ForRepo("acme/autocrlf").Policy.FileConventions!.LineEndingsSourceName().ShouldBe("blobs", "a repo entry picks its own source");
+        new ReviewFileConventionsSettings().LineEndingsSourceName().ShouldBe("auto", "the default");
+    }
+
+    [Test]
+    public void Issue_186_stored_blobs_override_only_an_editorconfig_line_ending_and_the_note_needs_a_disagreeing_majority()
+    {
+        var editor = ReviewFileConventionSources.ParseEditorConfig(CrlfEditorConfig, "");
+        var auto = ReviewFileConventionSources.Resolve("src/A.cs", null, [editor], null);
+        (auto.EndOfLine!.Value, auto.EndOfLineIsWorkingTree).ShouldBe(("crlf", true));
+        ReviewFileConventionSources.Resolve("src/A.cs", null, [editor], null, "editorconfig").EndOfLineIsWorkingTree.ShouldBeFalse();
+        ReviewFileConventionSources.Resolve("src/A.cs", null, [editor], null, "gitattributes").EndOfLine.ShouldBeNull();
+        ReviewFileConventionSources.Resolve("src/A.cs", null, [editor], null, "blobs").EndOfLine.ShouldBeNull();
+
+        var stored = ReviewFileConventions.Stored([ReviewLineEndings.Lf, ReviewLineEndings.Lf, ReviewLineEndings.None, ReviewLineEndings.Crlf], "src");
+        stored.ShouldBe(new ReviewConventionRule<string>("lf", "2 of 3 files stored at the base in src use LF"), "a file with no terminator does not count");
+        ReviewFileConventions.Stored([ReviewLineEndings.Lf, ReviewLineEndings.Crlf], "src").ShouldBeNull("a tie is no majority");
+
+        ReviewFileConventions.WithStored(auto, stored).EndOfLine
+            .ShouldBe(new ReviewConventionRule<string>("lf", "2 of 3 files stored at the base in src use LF; .editorconfig [*] end_of_line = crlf describes the working tree"));
+        ReviewFileConventions.WithStored(auto, new("crlf", "x")).ShouldBe(auto, "agreeing blobs leave EditorConfig as the cited source");
+        ReviewFileConventions.WithStored(ReviewFileStandard.None, stored).EndOfLine.ShouldBe(stored);
+        var attributes = ReviewFileConventionSources.Resolve("src/A.cs", ReviewFileConventionSources.ParseGitAttributes("* text=auto\n"), [editor], null);
+        ReviewFileConventions.WithStored(attributes, new("crlf", "x")).ShouldBe(attributes, ".gitattributes decides what git stores");
+
+        ReviewFileConventions.RepositoryNote("crlf", "src", [ReviewLineEndings.Lf, ReviewLineEndings.Lf, ReviewLineEndings.Crlf], [".cs", ".csproj"])
+            .ShouldNotBeNull().ShouldContain("but 2 of 3 stored files sampled at the base (*.cs, *.csproj) use LF");
+        ReviewFileConventions.RepositoryNote("lf", "src", [ReviewLineEndings.Lf, ReviewLineEndings.Lf], [".cs"]).ShouldBeNull("they agree");
+        ReviewFileConventions.RepositoryNote("crlf", "src", [ReviewLineEndings.Lf], [".cs"]).ShouldBeNull("one file is no majority");
+    }
+
     private static async Task<ReviewerOutput> CheckAsync(CodeHostChangedFile file, string? before, string? after,
-        string editorConfig, string? gitAttributes = null, List<string>? reads = null, int? maxFileChars = null)
+        string editorConfig, string? gitAttributes = null, List<string>? reads = null, int? maxFileChars = null,
+        IReadOnlyDictionary<string, string>? baseFiles = null, IReadOnlyDictionary<string, string>? addedFiles = null,
+        Action<ReviewFileConventionsSettings>? configure = null, List<string>? stepWarnings = null)
     {
         var baseSha = new string('a', 40);
         var headSha = new string('b', 40);
         var host = new ScriptedCodeHost();
         host.Capabilities = host.Capabilities with { CanReadFiles = true };
-        host.Open(1, "Bump the web image tag", "dana", baseSha, headSha, [file], "");
+        var added = (addedFiles ?? new Dictionary<string, string>()).Select(a => new CodeHostChangedFile(a.Key, CodeHostFileStatus.Added, 1, 0));
+        host.Open(1, "Bump the web image tag", "dana", baseSha, headSha, [file, .. added], "");
         host.FileContents[(baseSha, ".editorconfig")] = editorConfig;
+        foreach (var (path, text) in baseFiles ?? new Dictionary<string, string>())
+            host.FileContents[(baseSha, path)] = text;
+        foreach (var (path, text) in addedFiles ?? new Dictionary<string, string>())
+            host.FileContents[(headSha, path)] = text;
         if (gitAttributes is not null)
             host.FileContents[(baseSha, ".gitattributes")] = gitAttributes;
         if (before is not null)
@@ -251,6 +369,7 @@ public class ReviewFileConventionsTests
         var conventions = new ReviewFileConventionsSettings { InferenceSamples = 0 };
         if (maxFileChars is { } limit)
             conventions.MaxFileChars = limit;
+        configure?.Invoke(conventions);
         using var services = new ServiceCollection()
             .AddSingleton(Options.Create(new ReviewPolicySettings { FileConventions = conventions }))
             .AddSingleton(new CodeHostRouter([host], Options.Create(hosts)))
@@ -262,6 +381,7 @@ public class ReviewFileConventionsTests
 
         var result = await ReviewFileConventions.CheckAsync(walk, workflow.Node("conventions").ShouldNotBeNull(), new(), CancellationToken.None);
         result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+        stepWarnings?.AddRange(walk.Warnings);
         return result.Output.ShouldBeOfType<ReviewerOutput>();
     }
 

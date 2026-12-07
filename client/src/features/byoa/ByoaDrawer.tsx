@@ -19,6 +19,8 @@ const ONE_OFF_SCOPES: Record<ByoaGuideArea, Record<OneOffAccess, string[]>> = {
   reviews: { read: ['reviews.read'], change: ['reviews.read', 'reviews.dryrun', 'reviews.write'] },
   'cards-and-agents': { read: ['cards.read', 'agents.read'], change: ['cards.read', 'cards.write', 'agents.read', 'agents.write'] },
   experiments: { read: ['experiments.read'], change: ['experiments.read', 'experiments.write', 'experiments.run'] },
+  // GitHub #185: a one-off key may schedule prompts and card moves, never spend.
+  schedules: { read: ['schedules.read'], change: ['schedules.read', 'schedules.write'] },
 }
 
 /**

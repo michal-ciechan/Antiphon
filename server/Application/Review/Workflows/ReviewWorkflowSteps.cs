@@ -73,6 +73,9 @@ internal static class ReviewWorkflowSteps
         ["SimpleChange"] = new(new(ReviewNodeKind.Code, ["simple", "normal"]), ReviewIntakeSteps.SimpleChangeAsync),
         ["Categorise"] = new(new(ReviewNodeKind.Decision, ReviewCategorisation.ChangeKinds, DecisionWithEmptyDefault), ReviewIntakeSteps.CategoriseAsync),
         [SelectChecks] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault), ReviewSelectionSteps.SelectChecksAsync),
+        // GitHub #172: what each reviewer pack holds besides the diff (off by default; Review:ContextPlan:Mode).
+        [ReviewContextPlanSteps.Step] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault, RequiredSteps: [SelectChecks]),
+            ReviewContextPlanSteps.PlanAsync),
         [GroupChecks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [SelectChecks]), ReviewSelectionSteps.GroupChecksAsync),
         [BuildPacks] = new(new(ReviewNodeKind.Code, [], RequiredSteps: [GroupChecks]), ReviewSelectionSteps.BuildPacksAsync),
         [CollateFindings] = new(new(ReviewNodeKind.Join, []), ReviewReviewSteps.CollateAsync),
@@ -100,4 +103,15 @@ internal static class ReviewWorkflowSteps
     public static Registration? Resolve(WorkflowNode node) => Control(node.Kind) ?? Find(node.Run);
 
     public static string ChainName(WorkflowNode node) => Steps[node.Run!].Contract.Chain!.Resolve(node).Value;
+
+    /// <summary>
+    /// GitHub #165: the chain <paramref name="node"/> (a step or a control node) runs under a run's own overrides: the run's chain
+    /// for the step's family when set, else the step's own.
+    /// </summary>
+    public static string ChainName(WorkflowNode node, ReviewRunOverrides? overrides)
+    {
+        var chain = (Resolve(node) ?? throw new InvalidOperationException($"Node '{node.Id}' has no step.")).Contract.Chain!;
+        var resolved = chain.Resolve(node).Value;
+        return overrides is null ? resolved : overrides.ChainFor(chain.Family == ReviewChainFamily.Decision, resolved);
+    }
 }

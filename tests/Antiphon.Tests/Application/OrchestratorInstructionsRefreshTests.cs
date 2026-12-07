@@ -878,6 +878,10 @@ public class OrchestratorInstructionsRefreshTests
                 services.AddScoped<KeepSixShortfall>();
                 services.AddScoped<Antiphon.Server.Application.Interfaces.IKeepSixStore, KeepSixStore>();
                 services.AddScoped<KeepSixService>();
+                // CARD-1729 Phase 9: the instructions service and its snapshot builder read through these stores.
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IOrchestratorInstructionsStore, Antiphon.Server.Infrastructure.Data.OrchestratorInstructionsStore>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.IOrchestratorInstructionsSnapshotStore, Antiphon.Server.Infrastructure.Data.OrchestratorInstructionsSnapshotStore>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ISessionRunnerCatalogueStore, Antiphon.Server.Infrastructure.Data.SessionRunnerCatalogueStore>();
                 services.AddScoped<OrchestratorInstructionsSnapshotBuilder>();
                 services.AddScoped<Antiphon.Server.Application.Interfaces.IRunnerDefaultSettingsStore, RunnerDefaultSettingsStore>();
                 services.AddScoped<RunnerDefaultSettingsService>();

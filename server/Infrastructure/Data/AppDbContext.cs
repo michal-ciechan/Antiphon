@@ -242,6 +242,7 @@ public partial class AppDbContext : DbContext
         ConfigureHostLoadModel(modelBuilder);
         ConfigureReviewEngineModel(modelBuilder);
         ConfigureByoaModel(modelBuilder);
+        CardGrillModel.Configure(modelBuilder);
 
         modelBuilder.Entity<SessionQueuedMessage>().HasIndex(m => m.SourceTaskSupervisionNoticeId)
             .IsUnique().HasFilter("\"SourceTaskSupervisionNoticeId\" IS NOT NULL");
@@ -1323,6 +1324,8 @@ public partial class AppDbContext : DbContext
             entity.Property(a => a.Name).IsRequired().HasMaxLength(200);
             entity.Property(a => a.Slug).IsRequired().HasMaxLength(120);
             entity.Property(a => a.WorkingDirectory).IsRequired().HasMaxLength(1000);
+            // GitHub #185: who the agent belongs to, for schedule permissions; null is the instance's own.
+            entity.Property(a => a.OwnerLogin).HasMaxLength(200);
             // CARD-0604 D-2: the phone-home runner this agent is bound to. Indexed because the
             // dispatcher resolves runner-bound agents by it on every claim.
             entity.Property(a => a.RunnerId).HasMaxLength(64);
@@ -2910,9 +2913,21 @@ public partial class AppDbContext : DbContext
             entity.Property(s => s.Start).IsRequired();
             entity.Property(s => s.SpendAcceptedBy).HasMaxLength(200);
             entity.Property(s => s.AtLocal).HasMaxLength(5);
+            // GitHub #185: event triggers and ownership. Every new column defaults so older rows behave as before.
+            entity.Property(s => s.TriggerSubject).HasMaxLength(300);
+            entity.Property(s => s.TriggerFilter).HasMaxLength(200);
+            entity.Property(s => s.PendingEventJson).HasColumnType("text");
+            entity.Property(s => s.CreatorKind).IsRequired();
+            entity.Property(s => s.CreatorLogin).HasMaxLength(200);
+            entity.Property(s => s.OnCreatorEnd).IsRequired();
+            entity.Property(s => s.CreatorEndNote).HasMaxLength(500);
 
             entity.HasIndex(s => new { s.Enabled, s.NextFireAt })
                 .HasDatabaseName("IX_Schedules_Enabled_NextFireAt");
+            entity.HasIndex(s => new { s.TriggerEvent, s.TriggerSubject })
+                .HasDatabaseName("IX_Schedules_TriggerEvent_TriggerSubject");
+            entity.HasIndex(s => s.CreatorTaskId).HasDatabaseName("IX_Schedules_CreatorTaskId");
+            entity.HasIndex(s => s.CreatorByoaKeyId).HasDatabaseName("IX_Schedules_CreatorByoaKeyId");
             entity.HasIndex(s => s.AgentId).HasDatabaseName("IX_Schedules_AgentId");
             entity.HasIndex(s => s.CardId).HasDatabaseName("IX_Schedules_CardId");
 
@@ -2937,6 +2952,7 @@ public partial class AppDbContext : DbContext
             entity.Property(f => f.ClaimedAt).IsRequired();
             entity.Property(f => f.Outcome).IsRequired();
             entity.Property(f => f.Detail).HasColumnType("text");
+            entity.Property(f => f.EventJson).HasColumnType("text");
             entity.Property(f => f.Manual).IsRequired();
 
             entity.HasIndex(f => new { f.ScheduleId, f.FireNumber })

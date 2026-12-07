@@ -187,7 +187,7 @@ public sealed class ExpectationObservationAdapterTests
             await db.SaveChangesAsync();
         }
         await using var firstDb = world.Db();
-        var first = await new ExpectationSnapshotReader(firstDb).ReadAsync(world.Directive,
+        var first = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(firstDb)).ReadAsync(world.Directive,
             world.Digest, world.Now, ExpectationProbeInput.None, CancellationToken.None);
         first.Notes.Count.ShouldBe(100);
         first.NoteCoverageIncomplete.ShouldBeTrue();
@@ -195,7 +195,7 @@ public sealed class ExpectationObservationAdapterTests
         await using (var scanDb = world.Db())
             await world.Service(scanDb, clock).ScanAsync(world.Directive, ExpectationProbeInput.None, CancellationToken.None);
         await using var secondDb = world.Db();
-        var second = await new ExpectationSnapshotReader(secondDb).ReadAsync(world.Directive,
+        var second = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(secondDb)).ReadAsync(world.Directive,
             world.Digest, world.Now.AddMinutes(1), ExpectationProbeInput.None, CancellationToken.None);
         second.Notes.Count.ShouldBe(5);
         first.Notes.Select(n => n.NotificationId).Concat(second.Notes.Select(n => n.NotificationId))
@@ -233,7 +233,7 @@ public sealed class ExpectationObservationAdapterTests
         var probe = new NoteReadProbe();
         var reading = new DbContextOptionsBuilder<AppDbContext>(world.Options).AddInterceptors(probe).Options;
         await using var firstDb = new AppDbContext(reading);
-        var first = await new ExpectationSnapshotReader(firstDb).ReadAsync(world.Directive,
+        var first = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(firstDb)).ReadAsync(world.Directive,
             world.Digest, world.Now, ExpectationProbeInput.None, CancellationToken.None);
         first.Notes.Count.ShouldBe(100);
         first.NoteCoverageIncomplete.ShouldBeTrue();
@@ -250,7 +250,7 @@ public sealed class ExpectationObservationAdapterTests
             await world.Service(scanDb, clock).ScanAsync(world.Directive,
                 ExpectationProbeInput.None, CancellationToken.None);
         await using var nextDb = world.Db();
-        var next = await new ExpectationSnapshotReader(nextDb).ReadAsync(world.Directive,
+        var next = await new ExpectationSnapshotReader(new ExpectationSnapshotStore(nextDb)).ReadAsync(world.Directive,
             world.Digest, world.Now.AddMinutes(1), ExpectationProbeInput.None, CancellationToken.None);
         next.Notes.Count.ShouldBe(100);
         first.CheckedNoteIds.Intersect(next.CheckedNoteIds).ShouldBeEmpty();

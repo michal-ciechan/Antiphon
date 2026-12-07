@@ -40,7 +40,18 @@ public enum ReviewRunGraph
 /// </summary>
 public sealed record ReviewRunFilter(
     ReviewGateKind? Gate = null, ReviewRunStatus? Status = null, ReviewStage? Stage = null, string? Repo = null, string? Search = null,
-    IReadOnlyCollection<ReviewRunStatus>? Statuses = null, ReviewRunActivity? Activity = null, DateTime? FailedActiveSince = null);
+    IReadOnlyCollection<ReviewRunStatus>? Statuses = null, ReviewRunActivity? Activity = null, DateTime? FailedActiveSince = null)
+{
+    /// <summary>GitHub #165: only the case runs of evals with these labels (each null: any).</summary>
+    public ReviewRunEvalFilter? Eval { get; init; }
+}
+
+/// <summary>GitHub #165: the runs-list eval filters: an eval id, suite, case or variant (each null or blank: any).</summary>
+public sealed record ReviewRunEvalFilter(string? EvalId = null, string? Suite = null, string? Case = null, string? Variant = null)
+{
+    public bool Any => !string.IsNullOrWhiteSpace(EvalId) || !string.IsNullOrWhiteSpace(Suite) || !string.IsNullOrWhiteSpace(Case)
+        || !string.IsNullOrWhiteSpace(Variant);
+}
 
 /// <summary>GitHub #116: whether a run still needs attention on the runs list (active) or is history (finished).</summary>
 public enum ReviewRunActivity

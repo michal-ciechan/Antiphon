@@ -1,0 +1,84 @@
+using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Review;
+
+namespace Antiphon.Server.Api.Endpoints;
+
+/// <summary>
+/// GitHub #160: review policy as layered data. Stored org, team and workflow graph layers (with revisions and diffs), the
+/// effective policy a run was stamped with (every value with its source layer), and a preview for a repo, team and graph.
+/// </summary>
+public static class ReviewPolicyEndpoints
+{
+    public static void MapReviewPolicyEndpoints(this WebApplication app)
+    {
+        var policy = app.MapGroup("/api/review-policy").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        policy.MapGet("/layers", async (ReviewPolicyService service, CancellationToken ct) => Results.Ok(await service.ListLayersAsync(ct)));
+
+        policy.MapGet("/layers/{scope}/{key}", async (string scope, string key, ReviewPolicyService service, CancellationToken ct) =>
+            Results.Ok(await service.GetLayerAsync(scope, key, ct)));
+
+        policy.MapPut("/layers/{scope}/{key}", async (string scope, string key, ReviewPolicyLayerWriteRequest request, ReviewPolicyService service,
+            CancellationToken ct) => Results.Ok(await service.WriteLayerAsync(scope, key, request, ct)));
+
+        policy.MapDelete("/layers/{scope}/{key}", async (string scope, string key, string? reason, ReviewPolicyService service, CancellationToken ct) =>
+        {
+            await service.DeleteLayerAsync(scope, key, reason, ct);
+            return Results.NoContent();
+        });
+
+        policy.MapGet("/layers/{scope}/{key}/revisions", async (string scope, string key, ReviewPolicyService service, CancellationToken ct) =>
+            Results.Ok(await service.RevisionsAsync(scope, key, ct)));
+
+        policy.MapGet("/layers/{scope}/{key}/diff", async (string scope, string key, int? from, int? to, ReviewPolicyService service,
+            CancellationToken ct) => Results.Ok(await service.DiffAsync(scope, key, from, to, ct)));
+
+        policy.MapPost("/preview", async (ReviewPolicyPreviewRequest request, ReviewPolicyService service, CancellationToken ct) =>
+            Results.Ok(await service.PreviewAsync(request, ct)));
+
+        app.MapGet("/api/review-runs/{id:guid}/policy", async (Guid id, ReviewPolicyService service, CancellationToken ct) =>
+                Results.Ok(await service.GetRunPolicyAsync(id, ct)))
+            .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        // GitHub #178: the effective configuration of every kind (checks, prompts, workflow, models, policy) with the layer that set
+        // each value: a run's (from its stamp), a preview's (what a run would get now), and a diff of two.
+        app.MapGet("/api/review-runs/{id:guid}/config", async (Guid id, ReviewEffectiveConfigService service, CancellationToken ct) =>
+                Results.Ok(await service.GetRunAsync(id, ct)))
+            .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        var config = app.MapGroup("/api/review-config").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        config.MapPost("/preview", async (ReviewConfigPreviewRequest request, ReviewEffectiveConfigService service, CancellationToken ct) =>
+            Results.Ok(await service.PreviewAsync(request, ct)));
+
+        config.MapPost("/diff", async (ReviewConfigDiffRequest request, ReviewEffectiveConfigService service, CancellationToken ct) =>
+            Results.Ok(await service.DiffAsync(request, ct)));
+
+        // GitHub #181: the final prompt of every node down to the text sent, each piece labelled with its source: a run's (from its stored
+        // calls), a preview's (what a run would send now), a diff of two; and change by prompt: a change asked for in words, turned into an
+        // anchored patch in the right layer by the change agent, and opened as a pull request on confirmation.
+        app.MapGet("/api/review-runs/{id:guid}/prompts", async (Guid id, ReviewFinalPromptService service, CancellationToken ct) =>
+                Results.Ok(await service.GetRunAsync(id, ct)))
+            .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        config.MapPost("/prompts", async (ReviewFinalPromptPreviewRequest request, ReviewFinalPromptService service, CancellationToken ct) =>
+            Results.Ok(await service.PreviewAsync(request, ct)));
+
+        config.MapPost("/prompts/diff", async (ReviewFinalPromptDiffRequest request, ReviewFinalPromptService service, CancellationToken ct) =>
+            Results.Ok(await service.DiffAsync(request, ct)));
+
+        var changes = app.MapGroup("/api/review-prompt-changes").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        changes.MapGet("", async (Guid? runId, string? repo, ReviewPromptChangeService service, CancellationToken ct) =>
+            Results.Ok(await service.ListAsync(runId, repo, ct)));
+
+        changes.MapGet("/{id:guid}", async (Guid id, ReviewPromptChangeService service, CancellationToken ct) =>
+            Results.Ok(await service.GetAsync(id, ct)));
+
+        changes.MapPost("", async (ReviewPromptChangeCreateRequest request, ReviewPromptChangeService service, CancellationToken ct) =>
+            Results.Ok(await service.CreateAsync(request, ct)));
+
+        changes.MapPost("/{id:guid}/confirm", async (Guid id, ReviewPromptChangeConfirmRequest? request, ReviewPromptChangeService service,
+            CancellationToken ct) => Results.Ok(await service.ConfirmAsync(id, request ?? new ReviewPromptChangeConfirmRequest(), ct)));
+    }
+}
