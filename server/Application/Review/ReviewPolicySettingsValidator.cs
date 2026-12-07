@@ -29,6 +29,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         if (options.ReplyIntent is { } replyIntent && (double.IsNaN(replyIntent.StandingThreshold) || replyIntent.StandingThreshold is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout);
+        RationaleDetail(problems, root, options.Approval);
         RoutedGrouping(problems, root, options.RoutedGrouping);
         BaseMovedScope(problems, root, options.BaseMovedScope);
         // GitHub #155: each round row's PlacementScore must be one of the known scores.
@@ -71,6 +72,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             Check(problems, $"{root}:Repos:{repo}", entry.SimpleChange, entry.Facts, entry.NoHuman);
             VerifyThresholds(problems, $"{root}:Repos:{repo}", entry.FactsDropBelow, entry.WorthSummaryBelow);
             CostDisplay(problems, $"{root}:Repos:{repo}", entry.ShowCost, entry.CostCurrencySymbol, entry.CostLayout);
+            RationaleDetail(problems, $"{root}:Repos:{repo}", entry.Approval);
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
@@ -97,6 +99,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{prefix}:FactsDropBelow must be between 0 and 1.");
         if (worth is { } w && (double.IsNaN(w) || w is < 0 or > 1))
             problems.Add($"{prefix}:WorthSummaryBelow must be between 0 and 1.");
+    }
+
+    /// <summary>GitHub #198: Approval:RationaleDetail is minimal, standard or full; null (the default, standard) passes.</summary>
+    private static void RationaleDetail(List<string> problems, string prefix, ReviewApprovalSettings? approval)
+    {
+        if (approval?.RationaleDetail is { } value && ReviewApprovalDetail.Parse(value) is null)
+            problems.Add($"{prefix}:Approval:RationaleDetail '{value}' is not {string.Join(", ", ReviewApprovalDetail.Levels)}.");
     }
 
     /// <summary>GitHub #153: RoutedGrouping is split, absorb or merge; null (a repo that leaves it unset) passes.</summary>

@@ -9033,20 +9033,21 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
+        "ReviewContextPlanTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPromptNodeTests",
         "ReviewPromptPrefixCacheTests",
-        "ReviewVerifyUnitsTests",
-        "ReviewWorkflowOverlayTests"
+        "ReviewVerifyUnitsTests"
       ],
       "owedClasses": [
+        "ReviewContextPlanTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
@@ -11419,9 +11420,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "ReviewSummaryDetailsTests",
         "ReviewBaseMovedScopeTests",
@@ -11444,6 +11445,7 @@
         "NodeDecisionCallsTests",
         "Phase9ReviewWorkflowEditorStoreTests",
         "ReviewApprovalBarTests",
+        "ReviewApprovalDetailTests",
         "ReviewArtifactPruneApiTests",
         "ReviewArtifactPrunerTests",
         "ReviewBaseMovedScopeTests",
@@ -26368,6 +26370,7 @@
       "path": "server/Application/Exceptions/BadRequestException.cs",
       "classes": [
         "KeepSixValidationTests",
+        "ReviewApprovalDetailTests",
         "ReviewBaseMovedScopeTests",
         "ReviewGuardTests",
         "ReviewPolicyLayeringTests",
@@ -28043,6 +28046,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewApprovalDetail.cs",
+      "classes": [
+        "ReviewApprovalDetailTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewContextPlanSteps.cs",
       "classes": [
         "ReviewContextPlanTests"
@@ -28059,6 +28068,7 @@
       "path": "server/Application/Review/Execution/ReviewDecideSteps.cs",
       "classes": [
         "ReviewApprovalBarTests",
+        "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
@@ -28648,6 +28658,7 @@
     {
       "path": "server/Application/Review/ReviewFacts.cs",
       "classes": [
+        "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests"
       ]
     },
@@ -28776,6 +28787,7 @@
     {
       "path": "server/Application/Review/ReviewLayerLabel.cs",
       "classes": [
+        "ReviewApprovalDetailTests",
         "ReviewPolicyPathLabelTests",
         "ReviewRiskTierTests"
       ]
@@ -28833,6 +28845,7 @@
       "path": "server/Application/Review/ReviewPolicyLayering.cs",
       "classes": [
         "ExpectationOperatorDeliveryUnitTests",
+        "ReviewApprovalDetailTests",
         "ReviewBaseMovedScopeTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
@@ -28854,6 +28867,7 @@
     {
       "path": "server/Application/Review/ReviewPolicySettingsValidator.cs",
       "classes": [
+        "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCostSummaryTests",
@@ -28959,6 +28973,7 @@
     {
       "path": "server/Application/Review/ReviewRiskTiers.cs",
       "classes": [
+        "ReviewApprovalDetailTests",
         "ReviewRiskTierTests"
       ]
     },
@@ -36607,12 +36622,12 @@
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
       "classes": [
         "ReviewApprovalBarTests",
+        "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
-        "ReviewContextPlanTests",
         "ReviewCostSummaryTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",

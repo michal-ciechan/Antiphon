@@ -1625,6 +1625,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline, its body and its suggested change. The reason is the rule that placed it, the same one the run page names (GitHub #193): "the verifier rated it worth 0.40, below 0.50" (`WorthSummaryBelow`), "analyzer findings are listed in the summary" (`Sarif:Placement` summary), else "`path:line` is outside this PR's diff". The suggestion is fenced so it is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
+| `Approval:RationaleDetail` | standard | GitHub #198. How much structured rationale a bot approval carries, folded in a details block after the first line and any configured rationale: `minimal` (none, the body as before #198), `standard` (counts and the notable items) or `full` (every check, gate rule and fact). See [Structured approval rationale](#structured-approval-rationale-github-198). Repo files and layers set it as `approval.rationaleDetail` |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
@@ -2241,8 +2242,9 @@ step), `policy.ref` (the rule's `PolicyRef`, else `NoHuman:PolicyRef`), `rule.id
 with no value renders visibly as `{{name?}}`, and rendering never fails.
 - The rationale is stored on the `needs-human-approval` and `bot-approve` executions (the run's
   `nodes[].approval`), shown in the decide section, and added after the first line of the approval
-  review body. Without a rationale the body stays `Approved by Antiphon: round N is clean and no rule
-  needs a human.`
+  review body. Without a rationale the first line `Approved by Antiphon: round N is clean and no rule
+  needs a human.` is followed directly by the structured rationale (GitHub #198, below), or stands
+  alone with `Approval:RationaleDetail` set to `minimal`.
 - `{{approval.rationale}}` places the rationale in an authored bot approval body: the bot-approve
   node's `summaryTemplate` (GitHub #135, "Gate round summary and approval body"). The Kafka event
   field (GitHub #106) isn't built.
@@ -2251,6 +2253,30 @@ with no value renders visibly as `{{name?}}`, and rendering never fails.
   regular expression, or a `RequireFacts` entry with no allowed value stops startup with its
   configuration key.
 - `Facts` and `NoHuman` can be set at the instance level too; a repo entry replaces each whole.
+
+### Structured approval rationale (GitHub #198)
+
+Every bot approval also says why it was safe to approve, from data the run already has, in a folded
+`<details>` block placed after the first line and any configured rationale (#117). Its summary line
+reads like `Why Antiphon approved: bugfix · 8 of 8 checks passed · no human-gate rule fired`; inside:
+
+- **Change:** the change kind, categories and blast-radius scores (reach, contract, data, rollback,
+  reversal, exposure), or the simple-change rules that explained the change.
+- **Checks:** how many selected checks ran, passed, were not applicable, raised findings that do not
+  block or were unverified, plus the notable ones (major and blocker checks, at most five).
+- **Human-gate rules:** the policy that applied and each rule the approval question evaluated and why
+  it did not fire, for example `contract 2 < 4; no human-required category; size M not in LargeSizes`.
+  The rules are stored on the `needs-human-approval` execution (`evaluated`).
+- **Path policy:** the risk tier (#196) and each named `policyPaths` entry (#197) that applied, with
+  name and reason.
+- **Advice:** the open findings below the approval bar it approved over (listed in the body since #91).
+- **Verify:** what the verifier checked, kept and dropped, nothing to verify, or why it did not run.
+
+`Review:Policy:Approval:RationaleDetail` (repo files and layers: `approval.rationaleDetail`) picks
+`standard` (the default), `full` (every check with its status, every rule, what was not checked and
+the facts) or `minimal`, which leaves the approval body exactly as it was before #198. An unknown
+value stops startup with its key, and a layer that sets one is refused. The cost footer is unchanged,
+and the bot-approve node's `{{defaultBody}}` carries the block too.
 
 ### Shipped changes (GitHub #95)
 
@@ -3942,7 +3968,8 @@ grammar, with exactly one standalone `{{defaultBody}}` or `{{gate.reasons}}`:
 
 When no person is needed, the bot approval carries the GitHub #117 rationale. The bot-approve
 node's `summaryTemplate` replaces the approval body, with exactly one standalone `{{defaultBody}}`
-(the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.` and any
+(the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.`, the
+GitHub #198 structured rationale block unless `Approval:RationaleDetail` is `minimal`, and any
 advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
 plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. An authored
 approval body gets no `ShowCost` footer. Workflow validation rejects an invalid gate or approval

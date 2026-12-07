@@ -1016,6 +1016,13 @@ public sealed class ReviewApprovalSettings
 
     /// <summary>The lowest confidence that blocks approval; null takes any.</summary>
     public double? BlockMinConfidence { get; set; }
+
+    /// <summary>
+    /// GitHub #198: how much of the structured rationale (change, checks, human-gate rules, path policy and risk tier, advice,
+    /// verify) a bot approval carries, folded in a details block: <c>minimal</c> (none: the pre-#198 body byte for byte),
+    /// <c>standard</c> (counts and the notable items) or <c>full</c> (every check, rule and fact). Null is <c>standard</c>.
+    /// </summary>
+    public string? RationaleDetail { get; set; }
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
