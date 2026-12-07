@@ -144,6 +144,10 @@ namespace Antiphon.Nightly
             {
                 return Error(StateFailed, "state file and lock must be regular files: " + _statePath);
             }
+            catch (UnsupportedLockPlatformException ex)
+            {
+                return Error(StateFailed, ex.Message);
+            }
             catch (JsonException)
             {
                 return Error(StateFailed, "invalid state file");
@@ -217,10 +221,10 @@ namespace Antiphon.Nightly
         {
             token.ThrowIfCancellationRequested();
             if (OperatingSystem.IsWindows()) return OpenWindowsLock(path);
+            var architecture = RuntimeInformation.ProcessArchitecture.ToString();
             var mac = OperatingSystem.IsMacOS();
-            if (!mac && !OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-            return OpenPosixLock(path, mac ? OSPlatform.OSX : OSPlatform.Linux,
-                RuntimeInformation.ProcessArchitecture.ToString(), token);
+            if (!mac && !OperatingSystem.IsLinux()) throw new UnsupportedLockPlatformException("this OS", architecture);
+            return OpenPosixLock(path, mac ? OSPlatform.OSX : OSPlatform.Linux, architecture, token);
         }
 
         private static SafeFileHandle OpenWindowsLock(string path)
@@ -256,9 +260,20 @@ namespace Antiphon.Nightly
 
         internal static int? PosixLockNoFollowFlag(OSPlatform platform, string architecture)
         {
-            if (platform == OSPlatform.OSX) return 0x100;
-            if (platform != OSPlatform.Linux) return null;
-            return architecture is nameof(Architecture.Arm) or nameof(Architecture.Arm64) ? 0x8000 : 0x20000;
+            if (platform == OSPlatform.Linux)
+            {
+                return architecture switch
+                {
+                    nameof(Architecture.X64) => 0x20000, // Linux UAPI include/uapi/asm-generic/fcntl.h (x86).
+                    nameof(Architecture.Arm64) => 0x8000, // Linux UAPI arch/arm64/include/uapi/asm/fcntl.h.
+                    _ => null,
+                };
+            }
+
+            if (platform == OSPlatform.OSX && architecture is nameof(Architecture.X64) or nameof(Architecture.Arm64))
+                return 0x100; // Darwin XNU bsd/sys/fcntl.h.
+
+            return null;
         }
 
         internal static SafeFileHandle OpenPosixLock(string path, OSPlatform platform, string architecture, CancellationToken token)
@@ -268,7 +283,8 @@ namespace Antiphon.Nightly
             const int exclusiveNonBlocking = 2 | 4; // LOCK_EX | LOCK_NB
             const int macLockFlags = 0x4 | 0x20000 | 0x01000000; // O_NONBLOCK | O_NOCTTY | O_CLOEXEC
             var mac = platform == OSPlatform.OSX;
-            var noFollow = PosixLockNoFollowFlag(platform, architecture) ?? throw new PlatformNotSupportedException();
+            var noFollow = PosixLockNoFollowFlag(platform, architecture)
+                ?? throw new UnsupportedLockPlatformException(platform.ToString(), architecture);
             var flags = readWrite | noFollow | (mac ? macLockFlags : LinuxNonBlockingCloseOnExec | 0x100); // Linux O_NOCTTY = 0x100
             var wouldBlock = mac ? 35 : 11;
             var symlinkLoop = mac ? 62 : 40; // ELOOP
@@ -426,6 +442,8 @@ namespace Antiphon.Nightly
 
         private sealed class NonRegularInputException : IOException { }
         private sealed class StateLockBusyException : IOException { }
+        private sealed class UnsupportedLockPlatformException(string platform, string architecture)
+            : PlatformNotSupportedException($"cannot open state lock on {platform} architecture {architecture}") { }
 
         private const int PosixPathMissing = 2;
         private const int LinuxNonBlockingCloseOnExec = 0x800 | 0x80000;

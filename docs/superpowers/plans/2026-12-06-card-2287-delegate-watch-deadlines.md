@@ -53,8 +53,8 @@ the timer's maximum interval.
 | CP-9 | S3b | `tests/Antiphon.Tests.Scripts -> bin-c2287-round2-green/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1 through V-6, R-1 | 28 passed, 0 failed or skipped on Linux | 28 | 5 | true |
 | CP-10 | S4a | `tests/Antiphon.Tests.Scripts -> bin-c2287-round3-red/` | red | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/(Selects_the_posix_lock_no_follow_flag_by_abi)\|(Refuses_an_unlisted_posix_lock_abi)\|(Refuses_an_unlisted_lock_architecture_before_creating_files_or_polling)` | V-7 | 5 passed, 10 assertion failures, 0 skipped on Linux | 15 | 5 | true |
 | CP-11 | S4b | `tests/Antiphon.Tests.Scripts -> bin-c2287-round3-green/` | green | `/*/Antiphon.Tests.Scripts/DelegateWatchScriptTests/*` | V-1 through V-7, R-1 | 43 passed, 0 failed or skipped on Linux | 43 | 5 | true |
-| CP-12 | S4b | `tests/Antiphon.Tests.Invariants -> bin-c2287-round3-invariants/` | green | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-3 | 2 passed, 0 failed or skipped | 2 | 4 | true |
-| CP-13 | S4b | CP-12 | green | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-4 | 1 passed, 0 failed or skipped | 1 | 2 | true |
+| CP-12 | S4b | CP-3 | green | `/*/Antiphon.Tests.Invariants/TestLaneCategoryGuardTests/*` | R-3 | 2 passed, 0 failed or skipped | 2 | 2 | true |
+| CP-13 | S4b | `tests/Antiphon.Tests.Invariants -> bin-c2287-round3-invariants/` | green | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-4 | 1 passed, 0 failed or skipped | 1 | 4 | true |
 
 The single-row checkpoint command runs each entry with the committed source SHA.
 The assigned server's plan route returns HTTP 422. Use CP-3's verified build for
@@ -87,7 +87,9 @@ in-process fake HTTP callback. The contention and deadline tests advance a fake
 clock and start no child processes. Retain checkpoint TRX, phase records and
 slot wait separately. Estimates are provisional pending the round-two receipts.
 
-Round three budgets five minutes per Scripts checkpoint, four minutes to
-build and run the lane guard, and two minutes to reuse that build for the
-fixture cleanup guard. The estimates are provisional. The ABI tests use
-temporary files and a fake HTTP callback and need no shared services.
+Round three budgets five minutes per Scripts checkpoint, twelve minutes for
+one server assembly build and the endpoint class, two minutes each to reuse
+that build for the lane guard and offline impact classes, and four minutes
+for the fixture cleanup guard in its smaller project. The estimates are
+provisional. The ABI tests use temporary files and a fake HTTP callback and
+need no shared services.
