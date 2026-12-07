@@ -696,6 +696,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ICardWorktreeMirrorCleanupStore, CardWorktreeMirrorCleanupStore>();
         builder.Services.AddScoped<SettlementSyncRecoveryService>();
         builder.Services.AddScoped<IAgentTaskInputStore, AgentTaskInputStore>();
+        builder.Services.AddScoped<IAgentTaskCardBinderStore, AgentTaskCardBinderStore>();
         builder.Services.AddScoped<AgentTaskInputService>();
         builder.Services.AddScoped<IAgentTaskDecisionQuestionStore, AgentTaskDecisionQuestionStore>();
         builder.Services.AddScoped<AgentTaskDecisionQuestionService>();

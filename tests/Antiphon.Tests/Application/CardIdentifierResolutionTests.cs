@@ -356,7 +356,7 @@ public class CardIdentifierResolutionTests
 
         var viaApi = await cards.ResolveCardIdAsync(shared, ctx, CancellationToken.None);
         var viaBinder = await AgentTaskCardBinder.BindAsync(
-            db,
+            new AgentTaskCardBinderStore(db),
             shared,
             new AgentTaskCardBinder.Context(
                 AgentTaskRole.Custom,

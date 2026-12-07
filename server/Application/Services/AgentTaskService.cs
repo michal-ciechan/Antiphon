@@ -866,7 +866,7 @@ public sealed class AgentTaskService
         // still appended below, in the order it always was.
         var title = BuildTitle(request);
         var binding = await AgentTaskCardBinder.BindAsync(
-            _db,
+            new AgentTaskCardBinderStore(_db),
             request.Card,
             new AgentTaskCardBinder.Context(
                 request.Role,
