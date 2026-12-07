@@ -378,6 +378,7 @@ public class CardReviewServiceIntegrationTests
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         // OrchestratorService depends on AgentSessionLaunchComposer since 1b1b667 (2026-08-26);
         // this harness's copy of that registration was missed at the time.
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));

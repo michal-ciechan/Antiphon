@@ -9,6 +9,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.Agents;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -1061,6 +1062,8 @@ public class AgentTaskCheckSweepTests
             services.AddOptions<AgentRegistrySettings>();
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             // A RECORDING runner client, so "the check never wrote to the delegate" is a mechanical
             // assertion rather than a consequence of the fake doing nothing.
             services.AddSingleton<ISessionRunnerClient>(Runner);

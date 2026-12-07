@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
@@ -1343,6 +1344,8 @@ public sealed class WorktreeRetirementRaceTests
             });
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);

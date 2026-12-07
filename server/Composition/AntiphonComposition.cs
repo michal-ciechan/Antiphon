@@ -881,6 +881,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<RetryScheduler>();
         builder.Services.AddSingleton<OrchestratorControlState>();
         builder.Services.AddSingleton<AgentSessionLaunchQueue>();
+        builder.Services.AddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         builder.Services.AddSingleton<ILaunchOwnership>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         builder.Services.AddSingleton<ILaunchDrain>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         builder.Services.AddScoped<IOperatorShutdownStore, OperatorShutdownStore>();

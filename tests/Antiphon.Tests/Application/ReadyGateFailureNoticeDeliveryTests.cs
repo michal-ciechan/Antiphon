@@ -9,6 +9,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -417,6 +418,8 @@ public class ReadyGateFailureNoticeDeliveryTests
             services.AddOptions<AgentRegistrySettings>();
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton(parent.Runtime);
             services.AddSingleton(parent.Queue);
             services.AddSingleton<IDelegateSessionStopper>(stopper);

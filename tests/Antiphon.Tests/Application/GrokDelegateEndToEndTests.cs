@@ -1011,6 +1011,7 @@ public class GrokDelegateEndToEndTests
         services.AddSingleton<IWorkspaceHookRunner, Antiphon.Server.Infrastructure.WorkspaceHooks.WorkspaceHookRunner>();
         services.AddScoped<WorkspaceHookService>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         // Without this, PersistTranscriptAsync returns empty and the Grok rules ack is never
         // stored, so rules init waits out its deadline (CARD-0870).
         services.AddSingleton(Options.Create(new SessionStateSettings()));

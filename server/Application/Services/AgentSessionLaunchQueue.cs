@@ -4,9 +4,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -192,10 +190,8 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
             {
                 if (owner.AdmissionDeferred)
                 {
-                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    if (!await db.AgentSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId
-                            && s.StartedAt == acceptedGeneration && s.Status == SessionStatus.Starting,
-                            _stopping))
+                    var store = scope.ServiceProvider.GetRequiredService<IAgentSessionLaunchQueueStore>();
+                    if (!await store.StartingGenerationExistsAsync(sessionId, acceptedGeneration, _stopping))
                         return;
                 }
                 try
@@ -307,7 +303,8 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
     {
         using var span = Antiphon.Observability.AntiphonTrace.Span("session.launch");
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IAgentSessionLaunchQueueStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var retryScheduler = scope.ServiceProvider.GetRequiredService<RetryScheduler>();
         var timeProvider = scope.ServiceProvider.GetRequiredService<TimeProvider>();
         var eventBus = scope.ServiceProvider.GetRequiredService<IEventBus>();
@@ -316,9 +313,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         {
             var service = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
             var result = await service.StartAsync(request, spec, CancellationToken.None);
-            var attempt = await db.RunAttempts
-                .AsNoTracking()
-                .SingleAsync(a => a.Id == result.RunAttemptId, CancellationToken.None);
+            var attempt = await store.RunAttemptAsync(result, CancellationToken.None);
             var now = timeProvider.GetUtcNow().UtcDateTime;
 
             if (attempt.Phase == RunPhase.Succeeded)
@@ -328,20 +323,20 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                 if (behavior.MoveToReviewOnSuccess)
                 {
                     (notification, queueRemoval) = await MoveCardToReviewAsync(
-                        db,
+                        store,
                         request.CardId,
                         now,
                         CancellationToken.None);
                 }
 
                 if (behavior.ScheduleContinuationOnSuccess)
-                    await retryScheduler.ScheduleContinuationAsync(new RetrySchedulerStore(db), request.CardId, now, CancellationToken.None);
+                    await retryScheduler.ScheduleContinuationAsync(store.RetrySchedules, request.CardId, now, CancellationToken.None);
                 if (behavior.StopOnSuccess)
                     await StopCompletedSessionAsync(service, result.SessionId, CancellationToken.None);
                 if (behavior.ReleaseClaimOnSuccess)
                 {
                     notification = await CompleteClaimAsync(
-                        db,
+                        store,
                         request.CardId,
                         SessionStatus.Stopped,
                         null,
@@ -349,7 +344,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                         CancellationToken.None) ?? notification;
                 }
 
-                await db.SaveChangesAsync(CancellationToken.None);
+                await work.SaveAsync(CancellationToken.None);
                 await PublishCardChangedAsync(eventBus, notification, CancellationToken.None);
                 if (queueRemoval is not null)
                     await CardLifecycleTransitions.PublishQueueRemovalAsync(eventBus, queueRemoval, CancellationToken.None);
@@ -360,48 +355,45 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
                 if (behavior.ScheduleRetryOnFailure)
                 {
                     await retryScheduler.ScheduleFailureAsync(
-                        new RetrySchedulerStore(db),
+                        store.RetrySchedules,
                         request.CardId,
                         attempt.ErrorDetails ?? $"Run attempt ended in phase {attempt.Phase}.",
                         now,
                         CancellationToken.None);
                 }
                 var notification = await CompleteClaimAsync(
-                    db,
+                    store,
                     request.CardId,
                     SessionStatus.Failed,
                     attempt.ErrorDetails ?? $"Run attempt ended in phase {attempt.Phase}.",
                     now,
                     CancellationToken.None);
-                await db.SaveChangesAsync(CancellationToken.None);
+                await work.SaveAsync(CancellationToken.None);
                 await PublishCardChangedAsync(eventBus, notification, CancellationToken.None);
                 return;
             }
 
-            await db.SaveChangesAsync(CancellationToken.None);
+            await work.SaveAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
             if (behavior.ScheduleRetryOnFailure)
-                await retryScheduler.ScheduleFailureAsync(new RetrySchedulerStore(db), request.CardId, ex.Message, now, CancellationToken.None);
-            var notification = await CompleteClaimAsync(db, request.CardId, SessionStatus.Failed, ex.Message, now, CancellationToken.None);
-            await db.SaveChangesAsync(CancellationToken.None);
+                await retryScheduler.ScheduleFailureAsync(store.RetrySchedules, request.CardId, ex.Message, now, CancellationToken.None);
+            var notification = await CompleteClaimAsync(store, request.CardId, SessionStatus.Failed, ex.Message, now, CancellationToken.None);
+            await work.SaveAsync(CancellationToken.None);
             await PublishCardChangedAsync(eventBus, notification, CancellationToken.None);
             throw;
         }
     }
 
     private static async Task<(CardChangedNotification? Notification, AgentQueueRemoval? QueueRemoval)> MoveCardToReviewAsync(
-        AppDbContext db,
+        IAgentSessionLaunchQueueStore store,
         Guid cardId,
         DateTime utcNow,
         CancellationToken ct)
     {
-        var card = await db.Cards
-            .Include(c => c.BoardColumn)
-            .Include(c => c.Board).ThenInclude(b => b.Columns)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct);
+        var card = await store.FindCardWithColumnsAsync(cardId, ct);
         if (card is null)
             return (null, null);
 
@@ -410,7 +402,7 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
 
         // Reaching Review finishes the card's queue entry — leaving it enqueued makes the next
         // agent start re-spawn a session onto it (CARD-0001 respawn loop).
-        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(new CardLifecycleTransitionsStore(db), card, utcNow, ct);
+        var queueRemoval = await CardLifecycleTransitions.DequeueFinishedCardAsync(store.CardLifecycle, card, utcNow, ct);
         return (new CardChangedNotification(card.BoardId, card.Id), queueRemoval);
     }
 
@@ -430,16 +422,14 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
     }
 
     private static async Task<CardChangedNotification?> CompleteClaimAsync(
-        AppDbContext db,
+        IAgentSessionLaunchQueueStore store,
         Guid cardId,
         SessionStatus sessionStatus,
         string? failureReason,
         DateTime utcNow,
         CancellationToken ct)
     {
-        var card = await db.Cards
-            .Include(c => c.OwnerSession)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct);
+        var card = await store.FindCardWithOwnerSessionAsync(cardId, ct);
         if (card is null)
             return null;
 

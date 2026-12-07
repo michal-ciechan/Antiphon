@@ -61,6 +61,7 @@ public sealed class AgentTaskLandAdmissionControlledTests
             });
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>(); // No worker consumes this fixture queue.
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();

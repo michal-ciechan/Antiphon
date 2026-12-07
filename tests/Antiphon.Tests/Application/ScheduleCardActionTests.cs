@@ -601,6 +601,7 @@ public class ScheduleCardActionTests
             services.AddScoped<ExternalTrackerSyncService>();
             services.AddSingleton<OrchestratorControlState>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<OrchestratorService>();

@@ -427,6 +427,7 @@ public class OrchestratorStateProjectionTests
             services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
             services.AddLogging();
             services.AddScoped(CreateOrchestrator);
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
 
             var provider = services.BuildServiceProvider();
