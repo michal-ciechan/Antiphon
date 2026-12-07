@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
@@ -34,6 +35,7 @@ public sealed record ChainReviewOutcome(ReviewAgentResult Result, ChainReviewTra
 public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionChain? chains, ReviewAgentSettings settings,
     ReviewReviewerLimitSettings? limits = null, TimeProvider? time = null) : IReviewAgentRunner
 {
+    private const string CappedReasonPrefix = "capped: ";
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>The provider a fallback hand-off goes to in the answer trace: <c>reviewer tier deep</c>.</summary>
@@ -84,7 +86,7 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
             var calls = (ex as CompletionChainCanceledException)?.Calls ?? [];
             var reached = caps.Reached(ReviewCallLimits.Minutes);
             if (fallback is not null)
-                return await FallBackAsync(calls, $"capped: {reached}");
+                return await FallBackAsync(calls, CappedReasonPrefix + reached);
             var spent = calls.Count == 0 ? null : Usage(calls, calls[^1]);
             return new(ReviewAgentResult.Completed("", spent) with
             {
@@ -107,8 +109,31 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
             var spent = calls.Count == 0 ? null : Usage(calls, calls[^1]);
             var merged = result with { Usage = Add(spent, result.Usage) };
             return new(merged, new ChainReviewTrace(calls, [Trace(calls, FallbackProvider(fallback!), result.Usage, reason)], fallback,
-                $"completion chain '{chain}' gave no usable answer: {reason}"));
+                FormatFallbackReason(chain, reason)));
         }
+    }
+
+    private static string FormatFallbackReason(string chain, string? reason) =>
+        $"completion chain '{chain}' gave no usable answer: {reason}";
+
+    /// <summary>Reads the wall-time stop from a stored fallback reason, using the same invariant precision as the cap display.</summary>
+    internal static string? WallTimeCapFromFallback(string? chain, string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(chain) || reason is null)
+            return null;
+
+        var prefix = FormatFallbackReason(chain.Trim(), CappedReasonPrefix);
+        var capPrefix = prefix + ReviewCallLimits.Minutes + " ";
+        const string suffix = " reached";
+        var length = reason.Length - capPrefix.Length - suffix.Length;
+        if (length <= 0 || !reason.StartsWith(capPrefix, StringComparison.Ordinal) || !reason.EndsWith(suffix, StringComparison.Ordinal))
+            return null;
+
+        var minutes = reason.AsSpan(capPrefix.Length, length);
+        return decimal.TryParse(minutes, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+            && minutes.SequenceEqual(value.ToString("0.#", CultureInfo.InvariantCulture))
+            ? reason[prefix.Length..]
+            : null;
     }
 
     /// <summary>GitHub #153 with #151: why a chain answer cannot be the group's review, or null when it can.</summary>

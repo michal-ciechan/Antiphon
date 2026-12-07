@@ -52,7 +52,7 @@ public sealed class ReviewCallCapWorkflowTests
         services.AddSingleton<IReviewAgentRunner>(new CappedRunner(cap));
         await using var provider = services.BuildServiceProvider();
 
-        var runId = await RunAsync(provider, pr, ReviewerGroup(), ct);
+        var runId = await RunAsync(provider, pr, ReviewerGroup(), dryRun: false, ct);
 
         await using var reader = provider.CreateAsyncScope();
         var db = reader.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -100,7 +100,7 @@ public sealed class ReviewCallCapWorkflowTests
         await using var provider = services.BuildServiceProvider();
 
         var group = ReviewerGroup() with { Route = new("chain", Chain, ReviewModelRoute.CheckSource) { Fallback = FallbackTier } };
-        var runId = await RunAsync(provider, pr, group, ct);
+        var runId = await RunAsync(provider, pr, group, dryRun: true, ct);
         fallback.Invocations.ShouldBe(1);
 
         await using (var reader = provider.CreateAsyncScope())
@@ -148,14 +148,14 @@ public sealed class ReviewCallCapWorkflowTests
 
     private static ReviewGroup ReviewerGroup() => new(Group, ["SEED-0001"], false, "deep", 20);
 
-    private static async Task<Guid> RunAsync(ServiceProvider provider, ScriptedPr pr, ReviewGroup group, CancellationToken ct)
+    private static async Task<Guid> RunAsync(ServiceProvider provider, ScriptedPr pr, ReviewGroup group, bool dryRun, CancellationToken ct)
     {
         Guid runId;
-        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed review workflow"))
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed"))
         await using (var scope = provider.CreateAsyncScope())
-            runId = await QueueAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), pr, group, ct);
+            runId = await QueueAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), pr, group, dryRun, ct);
 
-        using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "run review workflow"))
+        using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "run"))
             (await provider.GetRequiredService<ReviewWorkflowExecutor>().RunPendingAsync(ct)).ShouldBe(1);
         return runId;
     }
@@ -165,7 +165,7 @@ public sealed class ReviewCallCapWorkflowTests
         var root = Directory.CreateTempSubdirectory("antiphon-review-cap-");
         try
         {
-            using (TestTiming.BeginPhase(TestPhaseKind.Filesystem, "write eval suite"))
+            using (TestTiming.BeginPhase(TestPhaseKind.Filesystem, "prepare"))
             {
                 var suite = root.CreateSubdirectory(EvalSuite);
                 await File.WriteAllTextAsync(Path.Combine(suite.FullName, $"{EvalCase}.yaml"), $"""
@@ -183,22 +183,23 @@ public sealed class ReviewCallCapWorkflowTests
             var scorer = new ReviewEvalService(db, null!, services.GetRequiredService<ReviewWorkflowService>(), new("tester", null, []),
                 new ReviewReadScope(store, settings, services.GetRequiredService<CodeHostRouter>()), store, settings, evalStore: new ReviewEvalStore(db));
             ReviewEvalScore score;
-            using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "score review eval"))
+            using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "after"))
                 score = await scorer.ScoreAsync(EvalId, null, ct);
             var scored = score.Cases.ShouldHaveSingleItem();
             scored.RunId.ShouldBe(runId);
             scored.State.ShouldBe("scored");
+            scored.Passed.ShouldBeTrue();
             score.CappedCalls.ShouldBe(1);
             scored.Capped.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(expected);
         }
         finally
         {
-            using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "remove eval suite");
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "cleanup");
             root.Delete(recursive: true);
         }
     }
 
-    private static async Task<Guid> QueueAsync(AppDbContext db, ScriptedPr pr, ReviewGroup group, CancellationToken ct)
+    private static async Task<Guid> QueueAsync(AppDbContext db, ScriptedPr pr, ReviewGroup group, bool dryRun, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var revisionId = Guid.NewGuid();
@@ -243,7 +244,7 @@ public sealed class ReviewCallCapWorkflowTests
         {
             Id = id, SubjectId = subject.Id, Subject = subject, Status = ReviewRunStatus.Queued, Stage = ReviewStage.Review,
             WorkflowName = workflow.Name, WorkflowRevisionId = revisionId, WorkflowHash = workflow.Hash(), StartedAt = now, UpdatedAt = now,
-            DryRun = true, EvalId = EvalId, EvalSuite = EvalSuite, EvalCase = EvalCase, EvalRepeat = 1,
+            DryRun = dryRun, EvalId = EvalId, EvalSuite = EvalSuite, EvalCase = EvalCase, EvalRepeat = 1,
             Iterations = [new() { Id = Guid.NewGuid(), RunId = id, Iteration = 1, Round = 1, BaseSha = pr.BaseSha, HeadSha = pr.HeadSha,
                 StartedAt = now, Trigger = ReviewEvals.Trigger(EvalId, EvalSuite, EvalCase) }],
             Nodes =
