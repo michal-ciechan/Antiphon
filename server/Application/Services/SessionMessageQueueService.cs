@@ -2761,14 +2761,14 @@ public sealed partial class SessionMessageQueueService
                 continue;
             if (!AgentTaskCheckService.TryParseCheckConversationKey(message.ConversationKey, out var taskId))
                 continue;
-            var supersession = await AgentTaskCheckService.EvaluateAsync(db, taskId, ct);
+            var supersession = await AgentTaskCheckService.EvaluateAsync(new AgentTaskCheckStore(db), taskId, ct);
             if (supersession is not { Settled: true } settled)
                 continue;
 
             var task = await db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
                 .Select(t => new { t.ParentSessionId, t.RootTaskId }).FirstOrDefaultAsync(ct);
             if (task?.ParentSessionId is Guid parentSession
-                && await AgentTaskCheckService.HasCompletionNoteAsync(db, parentSession, task.RootTaskId, ct))
+                && await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(db), parentSession, task.RootTaskId, ct))
             {
                 message.Status = QueuedMessageStatus.Canceled;
                 message.CanceledAt = UtcNow();

@@ -249,7 +249,7 @@ public sealed partial class PostLandMutationDeliveryTests
         await using (var observer = settled.World.Host.CreateContext())
         {
             (await observer.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
-            (await AgentTaskCheckService.HasCompletionNoteAsync(observer, settled.Bridge.SessionId,
+            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(observer), settled.Bridge.SessionId,
                 settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
             var task = await observer.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId);
             task.CompletionNoteQueuedAt.ShouldNotBeNull();
@@ -269,7 +269,7 @@ public sealed partial class PostLandMutationDeliveryTests
             await Task.Delay(1500);
             await using var recovered = settled.World.Host.CreateContext();
             (await recovered.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
-            (await AgentTaskCheckService.HasCompletionNoteAsync(recovered, settled.Bridge.SessionId,
+            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(recovered), settled.Bridge.SessionId,
                 settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
             settled.Bridge.Adapter.Inputs.Count.ShouldBe(typed);
         }
@@ -346,7 +346,7 @@ public sealed partial class PostLandMutationDeliveryTests
             var task = await observer.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId);
             task.CompletionNoteQueuedAt.ShouldNotBeNull();
             task.CompletionNoteDigest.ShouldBe(DelegationNoteDigest.Compute(task.Result!));
-            (await AgentTaskCheckService.HasCompletionNoteAsync(observer, settled.Bridge.SessionId,
+            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(observer), settled.Bridge.SessionId,
                 settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
         }
 
@@ -364,7 +364,7 @@ public sealed partial class PostLandMutationDeliveryTests
             await Task.Delay(1500);
             await using var recovered = settled.World.Host.CreateContext();
             (await recovered.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(0);
-            (await AgentTaskCheckService.HasCompletionNoteAsync(recovered, settled.Bridge.SessionId,
+            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(recovered), settled.Bridge.SessionId,
                 settled.World.TaskId, CancellationToken.None)).ShouldBeTrue();
             settled.Bridge.Adapter.Inputs.Count.ShouldBe(typed);
         }
@@ -1402,7 +1402,7 @@ public sealed partial class PostLandMutationDeliveryTests
             new LandNotificationStore(observer), new EfUnitOfWork(observer), h.Queue, new CompletionNoteFlushQueue(),
             h.Runtime, TimeProvider.System);
         await service.ReconcileAsync(note.Id, CancellationToken.None);
-        (await AgentTaskCheckService.HasCompletionNoteAsync(observer, h.SessionId, land.Fixture.TaskId, CancellationToken.None))
+        (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(observer), h.SessionId, land.Fixture.TaskId, CancellationToken.None))
             .ShouldBeFalse();
     }
 

@@ -440,7 +440,7 @@ public class ReceiptFailureDeliveryTests
             var stamped = await verify.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
             stamped.CompletionNoteQueuedAt.ShouldNotBeNull();
             stamped.CompletionNoteDigest.ShouldBe(obligation.ContentDigest);
-            (await AgentTaskCheckService.HasCompletionNoteAsync(verify, callerId, task.RootTaskId, default))
+            (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(verify), callerId, task.RootTaskId, default))
                 .ShouldBeTrue();
             // A further recreation must neither produce another queue row nor type again.
             await recovered.DisposeAsync();

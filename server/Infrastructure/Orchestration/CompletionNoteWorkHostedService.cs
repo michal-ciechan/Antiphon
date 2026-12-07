@@ -161,7 +161,7 @@ public sealed class CompletionNoteWorkHostedService(
                 try
                 {
                     var parent = task.ParentSessionId!.Value;
-                    if (await AgentTaskCheckService.HasCompletionNoteAsync(db, parent, task.RootTaskId, ct)) continue;
+                    if (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(db), parent, task.RootTaskId, ct)) continue;
                     if (busySessions.Contains(parent)) continue;
                     if (services.GetService<LandDeliveryBoundary>() is { } boundary)
                         await boundary.ReachedAsync("completion-scan", task.Id, parent, ct);

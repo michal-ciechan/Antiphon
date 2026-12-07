@@ -822,6 +822,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
         builder.Services.AddScoped<DelegateCheckProbe>();
         builder.Services.AddSingleton<AgentTaskCheckQueue>();
+        builder.Services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
         builder.Services.AddScoped<AgentTaskCheckService>();
         builder.Services.AddSingleton<ScheduleFireQueue>();
         builder.Services.AddScoped<IScheduledDelegatesStore, ScheduledDelegatesStore>();

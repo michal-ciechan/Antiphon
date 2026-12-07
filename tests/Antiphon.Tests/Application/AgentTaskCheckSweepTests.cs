@@ -1076,6 +1076,7 @@ public class AgentTaskCheckSweepTests
             services.AddSingleton<AgentTaskCheckQueue>();
             services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
             services.AddScoped<DelegateCheckProbe>();
+            services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
             services.AddScoped<AgentTaskCheckService>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddScoped<AgentTaskDispatcher>();
@@ -1130,7 +1131,7 @@ public class AgentTaskCheckSweepTests
         {
             var db = CreateContext();
             return new AgentTaskCheckService(
-                db,
+                new AgentTaskCheckStore(db), new EfUnitOfWork(db),
                 new DelegateCheckProbe(
                     new DelegateCheckProbeStore(db), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                     TimeProvider.System, Options.Create(new SupervisionSettings())),
@@ -1241,8 +1242,9 @@ public class AgentTaskCheckSweepTests
         {
             var dead = CreateContext();
             dead.Dispose();
+            var checkDb = CreateContext();
             return new AgentTaskCheckService(
-                CreateContext(),
+                new AgentTaskCheckStore(checkDb), new EfUnitOfWork(checkDb),
                 new DelegateCheckProbe(
                     new DelegateCheckProbeStore(dead), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), TimeProvider.System,
                     Options.Create(new SupervisionSettings())),

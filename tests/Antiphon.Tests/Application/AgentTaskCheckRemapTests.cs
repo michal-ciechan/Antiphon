@@ -25,7 +25,7 @@ public class AgentTaskCheckRemapTests
         var seeded = await h.SeedBlockedCheckAsync("LOOKS STUCK — session idle 28m.");
 
         (await AgentTaskCheckService.RemapBlockedInterpretationsAsync(
-            h.Db, h.Clock, CancellationToken.None)).ShouldBe(1);
+            new AgentTaskCheckStore(h.Db), new EfUnitOfWork(h.Db), h.Clock, CancellationToken.None)).ShouldBe(1);
 
         var row = await h.ReloadAsync(seeded.TaskId);
         row.Status.ShouldBe(AgentTaskStatus.Succeeded);
@@ -42,7 +42,7 @@ public class AgentTaskCheckRemapTests
         (await h.ReloadAgentAsync(seeded.AgentId)).ShouldNotBeNull();
 
         (await AgentTaskCheckService.RemapBlockedInterpretationsAsync(
-            h.Db, h.Clock, CancellationToken.None)).ShouldBe(0);
+            new AgentTaskCheckStore(h.Db), new EfUnitOfWork(h.Db), h.Clock, CancellationToken.None)).ShouldBe(0);
         (await h.EventsAsync(seeded.TaskId))
             .Count(e => e.Type == AgentTaskEventType.Completed && e.Detail.Contains("CARD-0302"))
             .ShouldBe(1);
@@ -55,7 +55,7 @@ public class AgentTaskCheckRemapTests
         var code = await h.SeedBlockedCodeAsync("Should negatives throw?");
 
         (await AgentTaskCheckService.RemapBlockedInterpretationsAsync(
-            h.Db, h.Clock, CancellationToken.None)).ShouldBe(0);
+            new AgentTaskCheckStore(h.Db), new EfUnitOfWork(h.Db), h.Clock, CancellationToken.None)).ShouldBe(0);
 
         (await h.ReloadAsync(code)).Status.ShouldBe(AgentTaskStatus.Blocked);
     }
@@ -68,7 +68,7 @@ public class AgentTaskCheckRemapTests
         var missing = await h.SeedBlockedCheckAsync(result: null);
 
         (await AgentTaskCheckService.RemapBlockedInterpretationsAsync(
-            h.Db, h.Clock, CancellationToken.None)).ShouldBe(0);
+            new AgentTaskCheckStore(h.Db), new EfUnitOfWork(h.Db), h.Clock, CancellationToken.None)).ShouldBe(0);
 
         (await h.ReloadAsync(empty.TaskId)).Status.ShouldBe(AgentTaskStatus.Blocked);
         (await h.ReloadAsync(missing.TaskId)).Status.ShouldBe(AgentTaskStatus.Blocked);

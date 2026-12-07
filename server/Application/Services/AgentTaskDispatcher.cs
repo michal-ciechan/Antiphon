@@ -444,7 +444,8 @@ public sealed partial class AgentTaskDispatcher
         // Remap them before anything else so the attention feed and notifier see Succeeded.
         sweepFailures += await RunSweepAsync(
             "remap blocked check interpretations",
-            (d, ct2) => AgentTaskCheckService.RemapBlockedInterpretationsAsync(d._db, d._timeProvider, ct2),
+            (d, ct2) => AgentTaskCheckService.RemapBlockedInterpretationsAsync(
+                new AgentTaskCheckStore(d._db), new EfUnitOfWork(d._db), d._timeProvider, ct2),
             ct);
 
         // Before dispatching new work, deal with running work that has gone quiet — IF any role
@@ -5606,7 +5607,7 @@ public sealed partial class AgentTaskDispatcher
                 continue;
             if (!AgentTaskCheckService.TryParseCheckConversationKey(note.ConversationKey, out var taskId))
                 continue;
-            var supersession = await AgentTaskCheckService.EvaluateAsync(_db, taskId, ct);
+            var supersession = await AgentTaskCheckService.EvaluateAsync(new AgentTaskCheckStore(_db), taskId, ct);
             if (supersession is not { Settled: true } settled)
                 continue;
             if (settled.SettledAt <= note.CreatedAt)
@@ -5615,7 +5616,7 @@ public sealed partial class AgentTaskDispatcher
             var task = await _db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
                 .Select(t => new { t.ParentSessionId, t.RootTaskId }).FirstOrDefaultAsync(ct);
             if (task?.ParentSessionId is not Guid parentSession
-                || !await AgentTaskCheckService.HasCompletionNoteAsync(_db, parentSession, task.RootTaskId, ct))
+                || !await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(_db), parentSession, task.RootTaskId, ct))
                 continue;
 
             var capturedAt = AgentTaskCheckService.TryReadCapturedAt(note.Body, out var parsed)
