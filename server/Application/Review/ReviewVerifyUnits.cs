@@ -213,7 +213,7 @@ internal static partial class ReviewVerifyUnits
         var scores = new Dictionary<Unit, int>(ReferenceEqualityComparer.Instance);
         NodeUsage? usage = null;
         string? failure = null;
-        string? unreadable = null;
+        string? stoppingReason = null;
         var requests = 0;
         for (var index = 0; index < pool.Count;)
         {
@@ -246,8 +246,8 @@ internal static partial class ReviewVerifyUnits
                 break;
         }
 
-        if (unreadable is not null)
-            failure = failure is null ? unreadable : $"{unreadable}; {failure}";
+        if (stoppingReason is not null)
+            failure = failure is null ? stoppingReason : $"{stoppingReason}; {failure}";
         if (scores.Count == 0)
             return new(null, usage, 0, failure ?? "no unit was scored");
         var missing = pool.Count - scores.Count;
@@ -268,8 +268,11 @@ internal static partial class ReviewVerifyUnits
                 usage = NodeUsage.Add(usage, NodeUsage.From(ex.Calls, ex.Calls.Sum(call => call.CostUsd)));
                 if (ex.Kind != DecisionFailureKind.TooLarge)
                 {
-                    if (ex.Kind == DecisionFailureKind.SchemaFailure || ex.Calls.Any(call => call.Outcome == "schema-failure"))
-                        unreadable = $"batch {batchNumber}: unreadable decision response (schema failure)";
+                    if (ex.Kind == DecisionFailureKind.SchemaFailure
+                        || (ex.Kind is null && ex.Calls.LastOrDefault()?.Outcome == "schema-failure"))
+                        stoppingReason = $"batch {batchNumber}: unreadable decision response (schema failure)";
+                    else if (ex.Kind == DecisionFailureKind.Rejected)
+                        stoppingReason = ex.Message;
                     else
                         failure ??= ex.Message;
                     return false;
@@ -292,7 +295,7 @@ internal static partial class ReviewVerifyUnits
                 if (!result.Answers.TryGetValue(question.Name, out var answer) || answer.Refused ||
                     ReadScore(answer, levels, settings.ScoreReading) is not { } score)
                 {
-                    unreadable = $"batch {batchNumber}: no readable score for {question.Name}";
+                    stoppingReason = $"batch {batchNumber}: no readable score for {question.Name}";
                     return false;
                 }
                 batchScores.Add((pool[index], score));
