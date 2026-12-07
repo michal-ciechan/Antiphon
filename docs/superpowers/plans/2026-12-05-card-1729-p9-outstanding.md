@@ -97,18 +97,18 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 | `server/Application/Services/AgentTaskReplyService.cs` | open |
 | `server/Application/Services/AgentTaskService.cs` | open |
 | `server/Application/Services/AgentTaskWorktreeBaseResolver.cs` | open |
-| `server/Application/Services/AgentTuiMetrics.cs` | open |
-| `server/Application/Services/ApiErrorStubText.cs` | open |
-| `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | open |
-| `server/Application/Services/AttentionService.ChannelOutbound.cs` | open |
+| `server/Application/Services/AgentTuiMetrics.cs` | claimed: bottom z13 |
+| `server/Application/Services/ApiErrorStubText.cs` | claimed: bottom z13 |
+| `server/Application/Services/AppHostWatchdogStateAttentionService.cs` | claimed: bottom z13 |
+| `server/Application/Services/AttentionService.ChannelOutbound.cs` | claimed: bottom z13 |
 | `server/Application/Services/AttentionService.cs` | open |
-| `server/Application/Services/AttentionService.Leaks.cs` | open |
-| `server/Application/Services/AttentionService.Seats.cs` | open |
-| `server/Application/Services/AttentionService.Supervision.cs` | open |
-| `server/Application/Services/AttentionService.TaskInputs.cs` | open |
-| `server/Application/Services/AwayDigestNotifier.cs` | open |
-| `server/Application/Services/AwayDigestProjection.cs` | open |
-| `server/Application/Services/BlockedSeatEscalationNotifier.cs` | open |
+| `server/Application/Services/AttentionService.Leaks.cs` | claimed: bottom z13 |
+| `server/Application/Services/AttentionService.Seats.cs` | claimed: bottom z13 |
+| `server/Application/Services/AttentionService.Supervision.cs` | claimed: bottom z13 |
+| `server/Application/Services/AttentionService.TaskInputs.cs` | claimed: bottom z13 |
+| `server/Application/Services/AwayDigestNotifier.cs` | claimed: bottom z13 |
+| `server/Application/Services/AwayDigestProjection.cs` | claimed: bottom z13 |
+| `server/Application/Services/BlockedSeatEscalationNotifier.cs` | claimed: bottom z13 |
 | `server/Application/Services/BlockedTaskNotifier.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/BootPromptDeliveryHistory.cs` | done: 7cef715ae2 (bottom z12) |
 | `server/Application/Services/BootReplyWatch.cs` | done: b6c16412aa (top d48) |
