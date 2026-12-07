@@ -1014,6 +1014,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IHerdrLaneStore, HerdrLaneStore>();
         builder.Services.AddScoped<IHerdrLane, HerdrLane>();
         builder.Services.AddScoped<IAgentIncidentRecorder>(sp => sp.GetRequiredService<AgentSupervisorService>());
+        builder.Services.AddScoped<IAppHostWatchdogStateAttentionStore, AppHostWatchdogStateAttentionStore>();
         builder.Services.AddScoped<AppHostWatchdogStateAttentionService>();
         builder.Services.AddScoped<IChannelIngressIncidentStore, ChannelIngressIncidentStore>();
         builder.Services.AddScoped<ChannelIngressIncidentService>();
