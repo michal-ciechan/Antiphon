@@ -475,6 +475,8 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
             services.AddSingleton<IReviewRepoAccess>(RepoAccess);
             services.RemoveAll<ICodeHost>();
             services.AddSingleton<ICodeHost>(Host);
+            // Source-pin tests supply their own sources and comparisons.
+            services.RemoveAll<IReviewWatchedSourceProvider>();
             services.RemoveAll<IDecisionModel>();
             services.AddSingleton<IDecisionModel>(Decisions);
             services.RemoveAll<IReviewAgentRunner>();
