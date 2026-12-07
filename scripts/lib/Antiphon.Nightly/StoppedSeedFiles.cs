@@ -620,6 +620,11 @@ namespace Antiphon.Nightly
                 return null;
             }
 
+            private static bool IsExecutionProof(HistoryWalkFile file) =>
+                file.Name is "rc-chunk-receipts.json" or "groups-executed.json" or "groups-executed.state.json"
+                || file.FullName.Split(Path.DirectorySeparatorChar).Contains("groups-executed.journal", StringComparer.Ordinal)
+                    && (file.Name is "current.json" or "metadata.json" || IsJournalRecord(file));
+
             private static bool IsJournalRecord(HistoryWalkFile file) =>
                 file.Extension == ".json" && file.Name.Length == 13 && file.Name.Take(8).All(char.IsAsciiDigit);
 
