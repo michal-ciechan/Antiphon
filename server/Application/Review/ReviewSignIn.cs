@@ -3,8 +3,6 @@ using System.Security.Claims;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -59,7 +57,7 @@ public sealed class ReviewSignInService(
     IOptions<ReviewPollingSettings> polling,
     IOptions<ReviewAgentSettings> agents,
     IOptions<ReviewCodeHostSettings> hosts,
-    AppDbContext db,
+    IReviewSignInStore store,
     IReviewRepoAccess access,
     ILogger<ReviewSignInService> logger, IReviewTriggerStore? triggerStore = null)
 {
@@ -74,7 +72,7 @@ public sealed class ReviewSignInService(
         var configured = polling.Value.Repos.Select(r => r.Repo)
             .Concat(agents.Value.Repos.Select(r => r.Repo))
             .Concat(hosts.Value.Repos.Where(r => string.IsNullOrWhiteSpace(r.LocalPath)).Select(r => r.Repo));
-        var reviewed = await db.ReviewSubjects.AsNoTracking().Where(s => s.Host == ReviewHost.GitHub).Select(s => s.Repo).Distinct().ToListAsync(ct);
+        var reviewed = await store.ListReviewedGitHubReposAsync(ct);
         var triggerRepos = triggerStore is null ? [] : await triggerStore.RepositoriesAsync(ct);
         return configured.Concat(reviewed).Concat(triggerRepos.Where(r => r.Host == ReviewHost.GitHub).Select(r => r.FullName))
             .Select(r => r?.Trim() ?? "")

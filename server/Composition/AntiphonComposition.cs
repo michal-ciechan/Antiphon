@@ -1516,6 +1516,7 @@ internal static class AntiphonComposition
         // Sign-in with GitHub (Review:Auth): the OAuth web flow, and each person's access to the reviewed repos.
         builder.Services.AddHttpClient<IGitHubSignIn, GitHubSignInClient>();
         builder.Services.AddScoped<IReviewRepoAccess, GitHubReviewRepoAccess>();
+        builder.Services.AddScoped<IReviewSignInStore, ReviewSignInStore>();
         builder.Services.AddScoped<ReviewSignInService>();
         builder.Services.AddScoped<ReviewService>();
         builder.Services.AddScoped<ReviewEvalService>();
