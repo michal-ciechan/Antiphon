@@ -200,7 +200,8 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             (await showLockTimeout.ExecuteScalarAsync(ct)).ShouldBe("0");
         await using var locker = await ConnectAsync(schema.ConnectionString, ct);
         await ExecuteAsync(locker, PrebuildSql, ct);
-        var before = await ObservePredecessorAsync(db, ct);
+        var ledger = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
+        var catalog = await WholeMigrationHistoryTests.CatalogAsync(db, ct);
         var migrator = db.GetService<IMigrator>();
         if (downgrade)
             await migrator.MigrateAsync(Target, ct);
@@ -226,8 +227,8 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
             .Select(c => c.Sql.TrimStart()).ToArray();
         migrationSql[0].ShouldStartWith("SET LOCAL lock_timeout");
         migrationSql[1].ShouldStartWith("SET LOCAL statement_timeout");
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
-        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(ledger);
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(catalog);
     }
 
     [Test]
