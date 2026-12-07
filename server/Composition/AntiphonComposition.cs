@@ -848,6 +848,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<OutputDistillationService>();
         builder.Services.AddScoped<IDiagnoseStore, DiagnoseStore>();
         builder.Services.AddScoped<DiagnoseService>();
+        builder.Services.AddScoped<ICardDiagnosisSweepStore, CardDiagnosisSweepStore>();
         builder.Services.AddScoped<CardDiagnosisSweep>();
         // The "what is stuck" projection (CARD-0035). Read-only — every verb it names is an endpoint
         // that already exists, and it is scoped because it is one query burst per request.
