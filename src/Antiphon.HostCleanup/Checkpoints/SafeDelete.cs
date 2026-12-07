@@ -286,7 +286,49 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
             return listed.Stderr.Contains("not a git repository", StringComparison.OrdinalIgnoreCase)
                 ? "not-a-repository"
                 : "git-failed";
-        return listed.Stdout.Length == 0 ? null : "tracked";
+        return listed.Stdout.Length == 0 ? FoldedMatch(git, toplevel, [full], timeoutMs) : "tracked";
+    }
+
+    // git's --icase-pathspecs folds ASCII only, while NTFS also folds non-ASCII letters: C:\repo\ädir\é.txt opens the
+    // tracked ÄDir/É.txt that git calls untracked. So on Windows, when git found nothing and a path's part inside the
+    // checkout holds a non-ASCII character (or cannot be placed under the root as spelled), one full listing of the
+    // index is compared with Unicode case folding (OrdinalIgnoreCase: an entry equal to the path or under it).
+    // A match is tracked; a failed or undecodable listing refuses. ASCII-only paths start no extra child.
+    private string? FoldedMatch(string git, string root, IReadOnlyCollection<string> fulls, int timeoutMs)
+    {
+        if (Io.Platform != CheckpointPlatform.Windows)
+            return null;
+        var rootSlash = root.Replace('\\', '/').TrimEnd('/');
+        var relatives = new List<string>();
+        foreach (var full in fulls)
+        {
+            var spelled = full.Replace('\\', '/').TrimEnd('/');
+            string? relative = string.Equals(spelled, rootSlash, StringComparison.OrdinalIgnoreCase) ? ""
+                : spelled.StartsWith(rootSlash + "/", StringComparison.OrdinalIgnoreCase) ? spelled[(rootSlash.Length + 1)..]
+                : null;
+            if (relative is null)
+            {
+                if (spelled.Any(c => c > 0x7F)) return "git-failed";
+                continue;
+            }
+            if (relative.Any(c => c > 0x7F))
+                relatives.Add(relative);
+        }
+        if (relatives.Count == 0)
+            return null;
+        var listed = RunGit(git, root, ["-C", root, "ls-files", "-z", "--", "."], timeoutMs);
+        if (listed.Failure is not null)
+            return listed.Failure;
+        if (listed.ExitCode != 0 || listed.Stdout.Contains('\uFFFD'))
+            return "git-failed";
+        var entries = listed.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var relative in relatives)
+            foreach (var entry in entries)
+                if (relative.Length == 0
+                    || string.Equals(entry, relative, StringComparison.OrdinalIgnoreCase)
+                    || entry.StartsWith(relative + "/", StringComparison.OrdinalIgnoreCase))
+                    return "tracked";
+        return null;
     }
 
     private bool? TrackedInProcess(string owner, IReadOnlyCollection<string> fullPaths, string? gitExecutable) =>
@@ -486,7 +528,7 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
         var last = Consume(batch, ref matched);
         if (last is not null)
             return last;
-        return matched ? "tracked" : null;
+        return matched ? "tracked" : FoldedMatch(git, owner, paths, timeout);
 
         string? Consume(List<string> arguments, ref bool any)
         {
