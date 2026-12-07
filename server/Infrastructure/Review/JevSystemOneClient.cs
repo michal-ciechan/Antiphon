@@ -491,22 +491,17 @@ public sealed class JevSystemOneClient(HttpClient http, IOptions<ReviewDecisionS
         if (distribution is not JsonObject entries)
             throw InvalidAnswer(question, "has an invalid score distribution");
 
-        var indexed = new Dictionary<int, double>();
         foreach (var (key, value) in entries)
         {
-            if (key.Any(character => !char.IsAsciiDigit(character))
-                || !int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                || index >= question.Options.Count)
-                throw InvalidAnswer(question, "has a probability index outside its levels");
+            if (!int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index >= question.Options.Count
+                || key != index.ToString(CultureInfo.InvariantCulture))
+                throw InvalidAnswer(question, "has an invalid score probability index");
             var probability = Number(value);
             if (probability is not (>= 0 and <= 1))
                 throw InvalidAnswer(question, "has an invalid score probability");
-            if (!indexed.TryAdd(index, probability.Value))
-                throw InvalidAnswer(question, "has a duplicate probability index");
+            probabilities[question.Options[index].Value] = probability.Value;
         }
-
-        foreach (var (index, probability) in indexed)
-            probabilities[question.Options[index].Value] = probability;
         return probabilities;
     }
 
