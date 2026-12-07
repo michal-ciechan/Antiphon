@@ -22,8 +22,8 @@ public sealed class RoutingPinConflictException : HttpException
 
 /// <summary>
 /// CARD-0305: the resolved alias is on the stage-wide pin's <c>ForbiddenAliases</c> list. HTTP 409,
-/// <c>code: routing_pin_forbidden</c>. A <b>Human</b> card pin is the deliberate exception and is
-/// never checked against it (CARD-0301 pins fable while the Plan stage forbids fable).
+/// <c>code: routing_pin_forbidden</c>. Manual creation allows a <b>Human</b> card pin to override
+/// the stage rule (CARD-0301 pins fable while the Plan stage forbids fable).
 /// </summary>
 public sealed class RoutingPinForbiddenException : HttpException
 {

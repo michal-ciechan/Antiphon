@@ -340,6 +340,10 @@ public sealed class AgentTaskService
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background) =>
         CreateCoreAsync(request, caller, null, ct, admissionWait);
 
+    internal Task<AgentTaskCreatedDto> CreateScheduledAsync(CreateAgentTaskRequest request, CancellationToken ct) =>
+        CreateCoreAsync(request, new Caller(null, null, string.Empty), null, ct,
+            WorkspaceAdmissionWaitPolicy.Background, scheduledFire: true);
+
     internal async Task<AgentTaskCreatedDto> CreateReviewPackTaskAsync(
         CreateAgentTaskRequest request, Caller caller, Guid taskId, ReviewPackTaskBinding binding,
         WorkspaceAdmissionWaitPolicy admissionWait, CancellationToken ct)
@@ -364,7 +368,7 @@ public sealed class AgentTaskService
     private async Task<AgentTaskCreatedDto> CreateCoreAsync(
         CreateAgentTaskRequest request, Caller caller, Guid? handoffActionId, CancellationToken ct,
         WorkspaceAdmissionWaitPolicy admissionWait, bool acceptSpend = false, Guid? reservedTaskId = null,
-        ReviewPackTaskBinding? reviewerBinding = null)
+        ReviewPackTaskBinding? reviewerBinding = null, bool scheduledFire = false)
     {
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
@@ -1034,6 +1038,14 @@ public sealed class AgentTaskService
             }
         }
 
+        if (scheduledFire && pinDecision.StagePin is not null && pinnedStandingAgent is { } standing
+            && ModelAlias.Normalize(standing.Kind, standing.ModelId) is { } standingAlias)
+        {
+            RoutingPinService.EnforceScheduledForbiddenAlias(pinDecision, standingAlias);
+            // The standing agent keeps its exact alias across candidate tiers.
+            pinDecision = pinDecision with { StagePin = null };
+        }
+
         // CARD-0644 D-3. A configured pin that names an existing agent is known only after the pin
         // overlay. Reuse that checkout instead of provisioning a worktree the process will not use.
         if (workspaceDefaulted && workspace == WorkspaceMode.Worktree && request.AgentId is not null
@@ -1403,6 +1415,12 @@ public sealed class AgentTaskService
 
         requestedModelAlias ??= ExplicitDelegatableAlias(
             agentKind, request.Model, pinnedStandingAgent?.ModelId);
+        if (scheduledFire)
+        {
+            RoutingPinService.EnforceScheduledForbiddenAlias(pinDecision,
+                requestedModelAlias ?? DispatchModelAlias.Resolve(agentKind, level, pinnedStandingAgent?.ModelId));
+        }
+
         if (requestedModelAlias is not null
             && !explicitHoldApplied
             && _modelAvailability is not null

@@ -94,7 +94,7 @@ public sealed class ScheduledDelegates(IServiceScopeFactory scopes, IScheduledDe
         };
         await using var scope = scopes.CreateAsyncScope();
         var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
-        return (await tasks.CreateAsync(request, new AgentTaskService.Caller(null, null, string.Empty), ct)).Id;
+        return (await tasks.CreateScheduledAsync(request, ct)).Id;
     }
 
     public Task<bool> IsOpenAsync(Guid taskId, CancellationToken ct) => store.IsTaskOpenAsync(taskId, ct);
