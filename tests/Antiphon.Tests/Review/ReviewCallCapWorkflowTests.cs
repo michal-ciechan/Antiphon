@@ -270,7 +270,7 @@ public sealed class ReviewCallCapWorkflowTests
             var db = services.GetRequiredService<AppDbContext>();
             var settings = Options.Create(new ReviewSettings { EvalSuitesPath = root.FullName });
             var store = new ReviewStore(db);
-            var scorer = new ReviewEvalService(db, null!, services.GetRequiredService<ReviewWorkflowService>(), new("tester", null, []),
+            var scorer = new ReviewEvalService(new ReviewEvalScoreStore(db), null!, services.GetRequiredService<ReviewWorkflowService>(), new("tester", null, []),
                 new ReviewReadScope(store, settings, services.GetRequiredService<CodeHostRouter>()), store, settings, evalStore: new ReviewEvalStore(db));
             ReviewEvalScore score;
             using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "after"))

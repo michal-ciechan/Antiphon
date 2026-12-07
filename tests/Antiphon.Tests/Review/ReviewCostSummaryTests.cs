@@ -465,7 +465,7 @@ public class ReviewCostSummaryTests
             Iterations = [new() { Iteration = 1, Round = 1, StartedAt = At(9, 51, 0) }, current],
             Nodes = nodes,
         };
-        return new ReviewWalk(services, null!, run, current, workflow ?? ReviewWorkflowYaml.LoadDefault(),
+        return new ReviewWalk(services, null!, null!, run, current, workflow ?? ReviewWorkflowYaml.LoadDefault(),
             new FakeTimeProvider(new DateTimeOffset(now)));
     }
 

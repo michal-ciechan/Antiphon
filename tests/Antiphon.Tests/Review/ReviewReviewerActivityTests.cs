@@ -236,7 +236,7 @@ public class ReviewReviewerActivityTests
             Iterations = [current],
             Nodes = [correctness, style, security, collate],
         };
-        return new ReviewWalk(services, null!, run, current, ReviewWorkflowYaml.LoadDefault(), new FakeTimeProvider(Now));
+        return new ReviewWalk(services, null!, null!, run, current, ReviewWorkflowYaml.LoadDefault(), new FakeTimeProvider(Now));
 
         static ReviewNodeExecution Reviewer(string group, int sequence, ReviewerActivity activity, ReviewCallCap? cap = null) => new()
         {

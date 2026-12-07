@@ -144,6 +144,8 @@ public sealed class ReviewWalkUnitTests
 
         public Task<int> ConcededDisputesAsync(ReviewRun run, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<List<ReviewFinding>> EarlierRoundFindingsAsync(ReviewWalkKey walk, CancellationToken ct) => Task.FromResult(new List<ReviewFinding>());
+
         public Task<Dictionary<string, ReviewFinding>> FindingsByKeyAsync(ReviewWalkKey walk, List<string> keys, CancellationToken ct) =>
             throw new NotSupportedException();
 
