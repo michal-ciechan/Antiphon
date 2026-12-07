@@ -1,6 +1,8 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Antiphon.Postgres;
 using Antiphon.Server.Composition;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -18,10 +20,12 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -427,6 +431,172 @@ public class ScheduleCardActionTests
     }
 
     [Test]
+    [Arguments("routing pins")]
+    [Arguments("card row")]
+    [Arguments("creation gate")]
+    public async Task scheduled_admission_times_out_on_a_held_lock_and_admits_the_next_occurrence(string heldLock)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var probe = new ScheduledAdmissionProbe();
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock, interceptor: probe);
+        var card = heldLock == "card row" ? await world.SeedCardAsync(CardStatus.Backlog) : null;
+        var request = DueDelegateSchedule(clock);
+        var schedule = await world.Schedules.CreateAsync(
+            request with { Delegate = request.Delegate! with { Card = card?.Id.ToString("D") } }, CancellationToken.None);
+        var claim = (await world.ClaimDueFiresAsync(clock)).ShouldHaveSingleItem();
+        FormattableString conflictingLock = heldLock switch
+        {
+            "card row" => $"SELECT 1 FROM \"Cards\" WHERE \"Id\" = {card!.Id} FOR UPDATE",
+            "creation gate" => $"SELECT pg_advisory_xact_lock(hashtext({DelegationOpenGate.AdvisoryLockKey}))",
+            _ => $"LOCK TABLE \"RoutingPins\" IN ROW EXCLUSIVE MODE",
+        };
+
+        await world.RunClaimWhileLockedAsync(claim, conflictingLock);
+
+        probe.FailedSqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+        var refused = await AssertVisibleBusyRefusalAsync(world, schedule);
+        refused.Manual.ShouldBeFalse();
+        var next = (await world.ClaimDueFiresAsync(clock)).ShouldHaveSingleItem();
+        next.ScheduleId.ShouldBe(schedule.Id);
+        next.FireNumber.ShouldBe(refused.FireNumber + 1);
+        await world.RunClaimAsync(next, CancellationToken.None);
+
+        var fires = await world.FiresAsync(schedule.Id);
+        fires.Count.ShouldBe(2);
+        fires[1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fires[1].Detail);
+        fires[1].CreatedTaskId.ShouldBe((await world.TasksAsync()).ShouldHaveSingleItem().Id);
+    }
+
+    [Test]
+    public async Task scheduled_admission_refuses_a_confirmed_deadlock_rollback()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var probe = new ScheduledAdmissionProbe
+        {
+            BeforePinLock = (command, _) =>
+            {
+                command.CommandText = "DO $$ BEGIN RAISE SQLSTATE '40P01' USING MESSAGE = 'injected admission deadlock'; END $$";
+                return Task.CompletedTask;
+            },
+        };
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock, interceptor: probe);
+        var schedule = await world.Schedules.CreateAsync(DueDelegateSchedule(clock), CancellationToken.None);
+        var claim = (await world.ClaimDueFiresAsync(clock)).ShouldHaveSingleItem();
+
+        await world.RunClaimAsync(claim, CancellationToken.None);
+
+        probe.FailedSqlState.ShouldBe(PostgresErrorCodes.DeadlockDetected);
+        await AssertVisibleBusyRefusalAsync(world, schedule);
+    }
+
+    [Test]
+    public async Task scheduled_admission_reports_failure_after_commit_started()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var probe = new AfterScheduledTaskCommit();
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock, interceptor: probe);
+        var schedule = await world.Schedules.CreateAsync(DueDelegateSchedule(clock), CancellationToken.None);
+        var claim = (await world.ClaimDueFiresAsync(clock)).ShouldHaveSingleItem();
+
+        await world.RunClaimAsync(claim, CancellationToken.None);
+
+        var fire = (await world.FiresAsync(schedule.Id)).ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Failed, fire.Detail);
+        fire.Detail!.ShouldContain("injected failure after task commit");
+        fire.CreatedTaskId.ShouldBeNull();
+        (await world.TasksAsync()).ShouldHaveSingleItem();
+    }
+
+    [Test]
+    public async Task concurrent_scheduled_fires_compete_for_the_last_slot()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var bothAtAdmission = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var probe = new ScheduledAdmissionProbe
+        {
+            BeforePinLock = (_, ct) =>
+            {
+                if (Interlocked.Increment(ref attempts) == 2)
+                    bothAtAdmission.SetResult();
+                return bothAtAdmission.Task.WaitAsync(ct);
+            },
+        };
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock, interceptor: probe, maxOpenTasks: 1);
+        var request = DueDelegateSchedule(clock);
+        var first = await world.Schedules.CreateAsync(request, CancellationToken.None);
+        var second = await world.Schedules.CreateAsync(request with { Name = "Another scheduled plan" }, CancellationToken.None);
+        var claims = await world.ClaimDueFiresAsync(clock);
+        claims.Count.ShouldBe(2);
+        claims.ShouldAllBe(claim => !claim.Manual);
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(claims.Select(claim => world.RunClaimAsync(claim, deadline.Token)));
+
+        attempts.ShouldBe(2);
+        var fires = (await world.FiresAsync(first.Id)).Concat(await world.FiresAsync(second.Id)).ToArray();
+        fires.Length.ShouldBe(2);
+        var created = fires.Where(f => f.Outcome == ScheduleFireOutcome.Delegated).ShouldHaveSingleItem();
+        var refused = fires.Where(f => f.Outcome == ScheduleFireOutcome.Refused).ShouldHaveSingleItem();
+        refused.Detail!.ShouldStartWith("concurrency_limit:");
+        refused.CreatedTaskId.ShouldBeNull();
+        created.CreatedTaskId.ShouldBe((await world.TasksAsync()).ShouldHaveSingleItem().Id);
+    }
+
+    [Test]
+    public async Task one_shot_admission_busy_is_visible_and_can_be_fired_manually()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var world = await World.CreateAsync(realDelegates: true, clock: clock);
+        var schedule = await world.Schedules.CreateAsync(DueDelegateSchedule(clock) with
+        {
+            Repeat = ScheduleRepeat.Once,
+            FireAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
+        }, CancellationToken.None);
+        var claim = (await world.ClaimDueFiresAsync(clock)).ShouldHaveSingleItem();
+
+        await world.RunClaimWhileLockedAsync(claim, $"LOCK TABLE \"RoutingPins\" IN ROW EXCLUSIVE MODE");
+
+        await AssertVisibleBusyRefusalAsync(world, schedule);
+        (await world.ReloadScheduleAsync(schedule.Id)).NextFireAt.ShouldBeNull();
+        (await world.ClaimDueFiresAsync(clock)).ShouldBeEmpty();
+        await world.FireNowAndRunAsync(schedule.Id);
+
+        var fires = await world.FiresAsync(schedule.Id);
+        fires.Count.ShouldBe(2);
+        fires[1].Manual.ShouldBeTrue();
+        fires[1].Outcome.ShouldBe(ScheduleFireOutcome.Delegated, fires[1].Detail);
+        fires[1].CreatedTaskId.ShouldBe((await world.TasksAsync()).ShouldHaveSingleItem().Id);
+    }
+
+    private static CreateScheduleRequest DueDelegateSchedule(FakeTimeProvider clock) =>
+        DelegateSchedule(acceptSpend: true) with
+        {
+            EveryMinutes = 60,
+            AnchorAt = clock.GetUtcNow().UtcDateTime.AddHours(1),
+            Delegate = new CreateAgentTaskRequest("Plan the scheduled work", Role: AgentTaskRole.Plan,
+                Workspace: WorkspaceMode.Shared, WorkingDirectory: DelegateScriptRunner.RepoRoot),
+        };
+
+    private static async Task<ScheduleFireDto> AssertVisibleBusyRefusalAsync(World world, ScheduleDto schedule)
+    {
+        var result = await world.Schedules.GetAsync(schedule.Id, CancellationToken.None);
+        var fire = result.Fires!.ShouldHaveSingleItem();
+        fire.Outcome.ShouldBe(ScheduleFireOutcome.Refused, fire.Detail);
+        fire.CreatedTaskId.ShouldBeNull();
+        fire.Detail!.ShouldStartWith("admission_busy:");
+        fire.Detail!.ShouldContain("transient");
+        fire.Detail!.ShouldContain("safe to fire again");
+        result.LastOutcome.ShouldBe(ScheduleFireOutcome.Refused);
+        var warning = (await world.AttentionAsync()).Items
+            .Where(item => item.Kind == AttentionKind.ScheduleMisfired && item.Title == schedule.Name).ShouldHaveSingleItem();
+        warning.Headline.ShouldContain("Refused");
+        warning.Evidence.ShouldBe(fire.Detail);
+        (await world.TasksAsync()).ShouldBeEmpty();
+        return fire;
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task delegate_save_rejects_a_pinned_stage(bool patch)
@@ -758,6 +928,42 @@ public class ScheduleCardActionTests
             }
 
             return result;
+        }
+    }
+
+    private sealed class ScheduledAdmissionProbe : DbCommandInterceptor
+    {
+        public Func<DbCommand, CancellationToken, Task>? BeforePinLock { get; init; }
+        public string? FailedSqlState { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (BeforePinLock is { } before && command.CommandText == "LOCK TABLE \"RoutingPins\" IN SHARE MODE")
+                await before(command, cancellationToken);
+
+            return result;
+        }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (eventData.Exception is PostgresException postgres)
+                FailedSqlState = postgres.SqlState;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AfterScheduledTaskCommit : DbTransactionInterceptor
+    {
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<AgentTask>().Any())
+                throw new PostgresException("injected failure after task commit", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+
+            return Task.CompletedTask;
         }
     }
 
@@ -1103,6 +1309,7 @@ public class ScheduleCardActionTests
                 {
                     npgsql.MigrationsAssembly("Antiphon.Server.Persistence");
                     npgsql.SetPostgresVersion(16, 0);
+                    npgsql.CommandTimeout(PostgresConnection.FallbackCommandTimeoutSeconds);
                 });
                 if (interceptor is not null)
                     options.AddInterceptors(interceptor);
@@ -1319,6 +1526,49 @@ public class ScheduleCardActionTests
                 if (claim.ScheduleId == scheduleId)
                     await Schedules.FireAsync(claim, CancellationToken.None);
             }
+        }
+
+        public async Task<List<FireClaim>> ClaimDueFiresAsync(FakeTimeProvider clock)
+        {
+            clock.Advance(TimeSpan.FromHours(1));
+            await Schedules.ClaimDueAsync(CancellationToken.None);
+            var claims = new List<FireClaim>();
+            while (Queue.TryDequeue(out var claim))
+                claims.Add(claim);
+            return claims;
+        }
+
+        public async Task RunClaimAsync(FireClaim claim, CancellationToken ct)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ScheduleService>().FireAsync(claim, ct);
+        }
+
+        public async Task RunClaimWhileLockedAsync(FireClaim claim, FormattableString conflictingLock)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var ct = CancellationToken.None;
+            await scope.ServiceProvider.GetRequiredService<DispatchConcurrencySettingsService>().EnsureInitializedAsync(ct);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await using var holder = await db.Database.BeginTransactionAsync(ct);
+            var timeout = await db.Database.SqlQueryRaw<string>("SELECT current_setting('lock_timeout') AS \"Value\"").ToListAsync(ct);
+            timeout.ShouldHaveSingleItem().ShouldBe("0");
+            await db.Database.ExecuteSqlInterpolatedAsync(conflictingLock, ct);
+
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            var elapsed = Stopwatch.StartNew();
+            await RunClaimAsync(claim, deadline.Token);
+            elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        }
+
+        public async Task<AttentionDto> AttentionAsync()
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var attention = new AttentionService(services.GetRequiredService<AppDbContext>(), new FakeSessionRunnerClient(),
+                services.GetRequiredService<IOptions<SupervisionSettings>>(), services.GetRequiredService<IOptions<DelegationSettings>>(),
+                services.GetRequiredService<TimeProvider>(), NullLogger<AttentionService>.Instance);
+            return await attention.GetAsync(CancellationToken.None, includeProgressProbe: false);
         }
 
         public async Task AssertFirstPromptAsync(AgentTask created, DispatcherAdmissionFixture.RecordingSink launches)
