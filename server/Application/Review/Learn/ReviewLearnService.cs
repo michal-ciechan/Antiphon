@@ -44,6 +44,20 @@ public sealed record ReviewLearnProposalDto(Guid Id, Guid LearnRunId, string Tri
     public string? PromptVersion { get; init; }
     public decimal CostUsd { get; init; }
     public string? EvalResult { get; init; }
+
+    /// <summary>GitHub #192: the A/B: its suite, the proposal's own cases, the two evals and the candidate variant, cost, and the outcome table.</summary>
+    public string? EvalSuite { get; init; }
+
+    public IReadOnlyList<string> EvalCases { get; init; } = [];
+    public string? EvalBaselineId { get; init; }
+    public string? EvalCandidateId { get; init; }
+    public string? EvalVariant { get; init; }
+    public decimal EvalEstimateUsd { get; init; }
+    public decimal EvalCostUsd { get; init; }
+    public DateTime? EvalStartedAt { get; init; }
+    public DateTime? EvalCompletedAt { get; init; }
+    public JsonElement? Eval { get; init; }
+
     public IReadOnlyList<Guid> PromotedFrom { get; init; } = [];
     public Guid? PromotedToId { get; init; }
     public int? PullRequestNumber { get; init; }
@@ -61,6 +75,9 @@ public sealed record ReviewLearnProposalDto(Guid Id, Guid LearnRunId, string Tri
         Guard = p.Guard, GateId = p.GateId, Problem = p.Problem, SignalIds = p.SignalIds, SourceThreads = p.SourceThreads,
         Provenance = p.ProvenanceJson is { } json ? JsonDocument.Parse(json).RootElement.Clone() : null, Chain = p.Chain, Model = p.Model,
         PromptVersion = p.PromptVersion, CostUsd = p.CostUsd, EvalResult = p.EvalResult, PromotedFrom = p.PromotedFrom, PromotedToId = p.PromotedToId,
+        EvalSuite = p.EvalSuite, EvalCases = p.EvalCases, EvalBaselineId = p.EvalBaselineId, EvalCandidateId = p.EvalCandidateId, EvalVariant = p.EvalVariant,
+        EvalEstimateUsd = p.EvalEstimateUsd, EvalCostUsd = p.EvalCostUsd, EvalStartedAt = p.EvalStartedAt, EvalCompletedAt = p.EvalCompletedAt,
+        Eval = p.EvalJson is { } eval ? JsonDocument.Parse(eval).RootElement.Clone() : null,
         PullRequestNumber = p.PullRequestNumber, PullRequestUrl = p.PullRequestUrl, Branch = p.Branch, RequestedBy = p.RequestedBy, CreatedAt = p.CreatedAt,
         UpdatedAt = p.UpdatedAt,
     };
@@ -94,7 +111,8 @@ public sealed class ReviewLearnService(
     CodeHostRouter router,
     IOptions<ReviewSettings> settings,
     IReviewLearnAgent agent,
-    TimeProvider time)
+    TimeProvider time,
+    ReviewLearnCaseStore? cases = null)
 {
     public const string Scheduled = "scheduled";
     public const string OnDemand = "on-demand";
@@ -165,6 +183,19 @@ public sealed class ReviewLearnService(
         var effective = ReviewLearnProposals.Effective(signals).Where(s => !consumed.Contains(s.Id)).ToList();
         var groups = ReviewLearnProposals.Group(effective, learn.MinDismissals).Take(Math.Max(1, learn.MaxGroups)).ToList();
 
+        // GitHub #192: each classified signal read here creates or updates the eval case of its PR (the A/B gate replays it).
+        if (learn.Eval is { Enabled: true } && cases is not null)
+        {
+            try
+            {
+                problems.AddRange((await cases.EnsureAsync(effective, ct)).Problems);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or YamlDotNet.Core.YamlException)
+            {
+                problems.Add($"The learn cases could not be written: {ex.Message}");
+            }
+        }
+
         var findingIds = groups.SelectMany(g => g.Signals).Select(s => s.FindingId).Distinct().ToList();
         var findings = await db.ReviewFindings.AsNoTracking().Where(f => findingIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
         var eventIds = groups.SelectMany(g => g.Signals).Select(s => s.FindingEventId).OfType<Guid>().Distinct().ToList();
@@ -211,9 +242,8 @@ public sealed class ReviewLearnService(
         }
 
         // Promotion by repetition: repo proposals to the team layer, then team proposals to the org layer.
-        var pool = await db.ReviewLearnProposals
-            .Where(p => p.Status == ReviewLearnStatuses.Proposed || p.Status == ReviewLearnStatuses.AwaitingEval || p.Status == ReviewLearnStatuses.Promoted)
-            .ToListAsync(ct);
+        var poolStates = ReviewLearnStatuses.Open.Append(ReviewLearnStatuses.Promoted).Append(ReviewLearnStatuses.Gated).ToList();
+        var pool = await db.ReviewLearnProposals.Where(p => poolStates.Contains(p.Status)).ToListAsync(ct);
         pool.AddRange(created.Where(p => !pool.Contains(p)));
         foreach (var (from, threshold) in new[] { (ReviewLayerKinds.Repo, learn.PromoteRepos), (ReviewLayerKinds.Team, learn.PromoteTeams) })
         {

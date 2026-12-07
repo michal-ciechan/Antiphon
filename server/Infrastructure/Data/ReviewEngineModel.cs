@@ -91,6 +91,14 @@ public partial class AppDbContext
             e.Property(p => p.PromptVersion).HasMaxLength(64);
             e.Property(p => p.CostUsd).HasPrecision(18, 6);
             e.Property(p => p.EvalResult).HasMaxLength(4000);
+            e.Property(p => p.EvalSuite).HasMaxLength(64);
+            e.Property(p => p.EvalBaselineId).HasMaxLength(16);
+            e.Property(p => p.EvalCandidateId).HasMaxLength(16);
+            e.Property(p => p.EvalVariant).HasMaxLength(64);
+            e.Property(p => p.EvalEstimateUsd).HasPrecision(18, 6);
+            e.Property(p => p.EvalCostUsd).HasPrecision(18, 6);
+            e.Property(p => p.EvalJson).HasColumnType("jsonb");
+            e.HasIndex(p => new { p.Status, p.EvalStartedAt });
             e.Property(p => p.PullRequestUrl).HasMaxLength(500);
             e.Property(p => p.Branch).HasMaxLength(200);
             e.Property(p => p.RequestedBy).HasMaxLength(200);

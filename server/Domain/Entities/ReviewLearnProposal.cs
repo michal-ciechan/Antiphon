@@ -14,6 +14,9 @@ namespace Antiphon.Server.Domain.Entities;
 /// signal went to a <c>LearnProposal</c> gate (<see cref="GateId"/>) instead.</item>
 /// <item><c>failed</c>: no usable change (the model had none, the patch does not apply, the layer is not configured).</item>
 /// <item><c>promoted</c>: the same normalised change was seen in enough repos (teams) and went into a team (org) proposal (<see cref="PromotedToId"/>).</item>
+/// <item>GitHub #192: <c>evaluating</c> (the A/B runs), <c>passed</c> (it passed; its pull request waits for its other proposals),
+/// <c>merged</c> (its pull request was merged), <c>gated</c> (the A/B, its budget or a low classifier confidence sent it to a
+/// <c>LearnProposal</c> gate), <c>approved</c> or <c>rejected</c> (a person decided that gate).</item>
 /// </list>
 /// </summary>
 public sealed class ReviewLearnProposal
@@ -98,6 +101,28 @@ public sealed class ReviewLearnProposal
 
     /// <summary>GitHub #192: the A/B eval gate's result; null while <c>awaiting-eval</c>.</summary>
     public string? EvalResult { get; set; }
+
+    /// <summary>GitHub #192: the A/B suite (golden set plus the proposal's cases, <c>lab-&lt;id8&gt;</c>) under <c>Review:EvalSuitesPath</c>.</summary>
+    public string? EvalSuite { get; set; }
+
+    /// <summary>GitHub #192: the proposal's own cases in <see cref="EvalSuite"/>, built from its signals' PRs (the rest are the golden set).</summary>
+    public List<string> EvalCases { get; set; } = [];
+
+    /// <summary>GitHub #192: the A/B's evals: the current configuration, and the candidate variant <see cref="EvalVariant"/> with the patch.</summary>
+    public string? EvalBaselineId { get; set; }
+
+    public string? EvalCandidateId { get; set; }
+    public string? EvalVariant { get; set; }
+
+    /// <summary>GitHub #192: what the A/B was estimated to cost before it started, and what its runs spent.</summary>
+    public decimal EvalEstimateUsd { get; set; }
+
+    public decimal EvalCostUsd { get; set; }
+    public DateTime? EvalStartedAt { get; set; }
+    public DateTime? EvalCompletedAt { get; set; }
+
+    /// <summary>GitHub #192: the A/B outcome table (per variant recall, must-not-post, noise, placement, cost; regressions; the new cases).</summary>
+    public string? EvalJson { get; set; }
 
     public List<Guid> PromotedFrom { get; set; } = [];
     public Guid? PromotedToId { get; set; }

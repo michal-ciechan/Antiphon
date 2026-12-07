@@ -2697,7 +2697,7 @@ its own, or `Review:Learn:MinDismissals` false positives), asks the learn agent 
 the check, a `checks.patch.yaml` severity, or a new `shadow` check. Each file carries its provenance (threads, classifier answers,
 model, prompt version). A change that would weaken a locked or `requiresHuman` check is refused and queued as a **Learn proposal**
 gate on the run. The same change in two repos of a team (two teams) is proposed again on the team (org) layer. New proposals are
-opened as one pull request per layer and wait there for the eval gate (#192, `awaiting-eval`); `GET /api/review-learn/proposals`
+opened as one pull request per layer and wait there for the eval gate (#192, `awaiting-eval`, below); `GET /api/review-learn/proposals`
 lists them. Like change requests, learn proposals need `Review:Layers` configured.
 
 | Setting (`Review:Learn:`) | Default | Meaning |
@@ -2709,6 +2709,21 @@ lists them. Like change requests, learn proposals need `Review:Layers` configure
 | `PromoteRepos` / `PromoteTeams` | `2` / `2` | Repos of a team (teams) with the same change before it is proposed one layer up |
 | `MaxGroups` | `20` | Signal groups sent to the model per pass |
 | `OpenPullRequests` | `true` | Open one pull request per layer for the new proposals |
+| `Eval:Enabled` | `false` | GitHub #192: the A/B eval gate (below); off, proposals stay `awaiting-eval` |
+| `Eval:CaseSuite` / `Eval:GoldenSuite` | `learn` / `golden` | Suite folders under `Review:EvalSuitesPath`: the learn cases, and the golden set every A/B replays |
+| `Eval:MaxProposalUsd` / `Eval:MaxDailyUsd` | `5` / `25` | Cost caps; an A/B estimated above either is refused and the proposal gated |
+| `Eval:CaseRunUsd` | `0.5` | The estimate for a case run with no earlier cost |
+| `Eval:MinConfidence` | `0.7` | A signal read below this (or by a regex) gates the proposal whatever the A/B says |
+| `Eval:AutoMerge` / `Eval:MergeMethod` | `true` / `squash` | Merge a passing proposal's pull request without a person |
+
+#### The A/B eval gate (GitHub #192)
+
+With `Review:Learn:Eval:Enabled` and `Review:EvalSuitesPath` set, each learn pass writes an eval case per PR from the signals it reads
+(a wrong direction: a must-find naming the expected `direction` plus a `mustNotSuggest` on the rejected suggestion), and each proposal
+in an open pull request is A/B tested (`POST /api/review-learn/proposals/{id}/eval`, or the scheduled pass): the golden set plus its
+cases, without and with the patch (a named variant `learn-<id8>` whose runs read the patch in its layer). The table is posted on the
+pull request; when nothing regresses and the new case passes, the pull request is merged without a person, otherwise the proposal
+waits at a **Learn proposal** gate that a review policy administrator approves (merge) or closes (reject).
 
 #### Guards for every kind and layer (GitHub #179)
 

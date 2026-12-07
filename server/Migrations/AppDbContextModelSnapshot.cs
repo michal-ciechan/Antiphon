@@ -9110,9 +9110,46 @@ namespace Antiphon.Server.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("EvalBaselineId")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("EvalCandidateId")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.PrimitiveCollection<List<string>>("EvalCases")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTime?>("EvalCompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("EvalCostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<decimal>("EvalEstimateUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<string>("EvalJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("EvalResult")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime?>("EvalStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EvalSuite")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EvalVariant")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("FilePath")
                         .HasMaxLength(500)
@@ -9253,6 +9290,8 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("NormalizedKey", "LayerKind");
 
                     b.HasIndex("Repo", "CreatedAt");
+
+                    b.HasIndex("Status", "EvalStartedAt");
 
                     b.ToTable("ReviewLearnProposals", (string)null);
                 });

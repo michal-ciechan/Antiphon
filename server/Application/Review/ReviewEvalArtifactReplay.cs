@@ -31,6 +31,8 @@ internal static class ReviewEvalArtifactReplay
             {
                 // GitHub #155: the placement decision and the scores behind it, for placement expectations.
                 Placement = f.Placement, PlacedBy = f.PlacedBy, Confidence = f.Confidence, Facts = f.VerifierFacts,
+                // GitHub #192: the suggestion, for mustNotSuggest and a must-find's direction.
+                Suggestion = f.Suggestion,
             }).ToList(),
             run.CostUsd, saved) { VerifyDecisions = decisions.ToList(), PackMode = packMode?.ToString() };
 

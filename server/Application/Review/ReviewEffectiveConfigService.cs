@@ -54,7 +54,7 @@ public sealed class ReviewEffectiveConfigService(
         var baseSha = stamp?.Bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Sha
             ?? run.Iterations.OrderBy(i => i.Iteration).FirstOrDefault()?.BaseSha ?? run.Subject.BaseSha;
         var bundles = stamp is { Bundles.Count: > 0 } && layerResolver is not null
-            ? await layerResolver.LoadAsync(stamp, binding, baseSha, problems, ct)
+            ? await layerResolver.LoadAsync(stamp, binding, baseSha, problems, ct, ReviewRunOverrides.Read(run.RunOverrides)?.Files)
             : [];
 
         var revision = run.WorkflowRevisionId is { } revisionId

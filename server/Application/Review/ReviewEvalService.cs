@@ -211,6 +211,17 @@ public sealed class ReviewEvalService(
                 throw new ValidationException("bundles", $"bundles names the {twice.Key.Kind} layer{(twice.Key.Item2 is { } facet ? $" {facet}" : "")} more than once.");
         }
 
+        // GitHub #192: candidate files name a repo, team or org layer and a bundle file, each at most once.
+        if (overrides.Files is { Count: > 0 } files)
+        {
+            if (files.Count > 20)
+                throw new ValidationException("files", "files lists at most 20 candidate layer files.");
+            if (files.Select(f => f.Problem()).OfType<string>().FirstOrDefault() is { } fileProblem)
+                throw new ValidationException("files", fileProblem);
+            if (files.GroupBy(f => (f.Kind, f.Path!.Trim())).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                throw new ValidationException("files", $"files names {twice.Key.Kind}:{twice.Key.Item2} more than once.");
+        }
+
         // GitHub #175: the variant's team is org/team, its facets are facet names, and none is both forced and excluded.
         if (overrides.LayerSelection?.Problem() is { } selectionProblem)
             throw new ValidationException("layerSelection", selectionProblem);

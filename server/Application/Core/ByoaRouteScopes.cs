@@ -89,6 +89,9 @@ public static class ByoaRouteScopes
         // GitHub #191: a learn pass runs the learn agent, records proposals and opens pull requests, so it is a write; the list only reads.
         new("POST", "/api/review-learn/runs", ByoaScopes.ReviewsWrite),
         new("GET", "/api/review-learn/proposals", ByoaScopes.ReviewsRead),
+        // GitHub #192: the A/B eval gate starts eval runs and may merge the proposal's pull request or open a gate, so it is a write.
+        new("POST", "/api/review-learn/proposals/{id}/eval", ByoaScopes.ReviewsWrite,
+            Note: "Starts two eval runs of the A/B suite and may merge the proposal's pull request; needs instance-wide review access."),
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),

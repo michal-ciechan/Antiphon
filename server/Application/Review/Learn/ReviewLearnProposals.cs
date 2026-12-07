@@ -16,15 +16,38 @@ public static class ReviewLearnStatuses
 {
     public const string Proposed = "proposed";
 
-    /// <summary>In an open pull request, waiting for the A/B eval gate (GitHub #192): the seam #192 fills.</summary>
+    /// <summary>In an open pull request, waiting for the A/B eval gate (GitHub #192, <see cref="ReviewLearnEvalService"/>) to start.</summary>
     public const string AwaitingEval = "awaiting-eval";
 
     public const string Refused = "refused";
     public const string Failed = "failed";
     public const string Promoted = "promoted";
 
-    /// <summary>The states that count for promotion and that keep their signals from being proposed again by a later pass.</summary>
-    public static bool Live(string status) => status is Proposed or AwaitingEval or Promoted;
+    /// <summary>GitHub #192: the A/B variants are running.</summary>
+    public const string Evaluating = "evaluating";
+
+    /// <summary>GitHub #192: the A/B passed; the pull request waits for its other proposals (or a person, without auto-merge).</summary>
+    public const string Passed = "passed";
+
+    /// <summary>GitHub #192: its pull request was merged (by the gate, or after a person approved).</summary>
+    public const string Merged = "merged";
+
+    /// <summary>GitHub #192: the A/B, its budget or a low classifier confidence routed it to a <c>LearnProposal</c> gate.</summary>
+    public const string Gated = "gated";
+
+    /// <summary>GitHub #192: a person approved (rejected) its <c>LearnProposal</c> gate.</summary>
+    public const string Approved = "approved";
+
+    public const string Rejected = "rejected";
+
+    /// <summary>The states of a change that is on its way in or in (it counts for promotion on its layer); a gated one waits for a person.</summary>
+    public static readonly IReadOnlyList<string> Open = [Proposed, AwaitingEval, Evaluating, Passed, Approved, Merged];
+
+    /// <summary>
+    /// The states that keep the same change from being promoted to this layer again (a gated one waits for its person); <see cref="Open"/>
+    /// ones also count for promotion from this layer.
+    /// </summary>
+    public static bool Live(string status) => Open.Contains(status) || status is Promoted or Gated;
 }
 
 /// <summary>GitHub #191: the changes a learn proposal can make.</summary>
@@ -60,7 +83,7 @@ public static class ReviewLearnProposals
 {
     public const string PatchPrefix = "learn-";
     public const string NewCheckFolder = "checks/learn/";
-    public const string AwaitingEvalText = "Awaiting the eval gate (GitHub #192): no A/B result yet.";
+    public const string AwaitingEvalText = "Awaiting the eval gate (GitHub #192): the A/B table is posted on this pull request when it is scored.";
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = false };
 
@@ -290,7 +313,7 @@ public static class ReviewLearnProposals
     {
         var all = proposals.ToList();
         var toLayer = fromLayer == ReviewLayerKinds.Repo ? ReviewLayerKinds.Team : ReviewLayerKinds.Org;
-        var live = all.Where(p => p.LayerKind == fromLayer && p.Status is ReviewLearnStatuses.Proposed or ReviewLearnStatuses.AwaitingEval).ToList();
+        var live = all.Where(p => p.LayerKind == fromLayer && ReviewLearnStatuses.Open.Contains(p.Status)).ToList();
         var higher = all.Where(p => p.LayerKind == toLayer && ReviewLearnStatuses.Live(p.Status)).ToList();
         var result = new List<ReviewLearnPromotion>();
         if (fromLayer == ReviewLayerKinds.Repo)

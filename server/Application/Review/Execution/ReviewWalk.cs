@@ -473,7 +473,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             return _bundles = [];
         // GitHub #177: the items intake flagged (a workflow overlay kept at its last merged nodes or left out) ask for their re-merge.
         RequestReMerges(stamp.Items ?? []);
-        return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct);
+        // GitHub #192: with the run's candidate files (an eval variant's learn proposal patch) written into their layers again.
+        return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct, Overrides?.Files);
     }
 
     /// <summary>

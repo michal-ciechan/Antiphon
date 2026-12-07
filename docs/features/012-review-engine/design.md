@@ -1842,13 +1842,44 @@ accepts; a comment on `checks.patch.yaml`; the check's `provenance:`) and stored
 classifier's answers, the model, chain and prompt version (`learn-v1-<hash>` of the agent's prompt), and the eval result. Each
 change is checked against the layers as if merged (#178's preview with the file added to its bundle), so a guard decides (#179); on
 top, a learn proposal never weakens a locked check (`lockChecks`, any layer) or a `requiresHuman` check: any text change or a lower
-severity there is `refused`, naming the guard, and routed to a `LearnProposal` gate on the signals' run (the gate only queues it for a
-person; deciding it is not built yet). Learn proposals never write workflow overlays, so a locked node is never touched. Promotion
+severity there is `refused`, naming the guard, and routed to a `LearnProposal` gate on the signals' run (a review policy administrator decides it, #192: approve
+leaves a guarded change to be made by hand, close rejects it). Learn proposals never write workflow overlays, so a locked node is never touched. Promotion
 by repetition: the same normalised change (kind, check, the agent's `normalized` statement) proposed in `PromoteRepos` (2) repos of a
 team is proposed again on the team layer, in `PromoteTeams` (2) teams on the org layer (the instance overlay), with the repos'
 proposals marked `promoted`. The new proposals are opened as one pull request per layer, through the code host as change by prompt
 (#181) opens its own, with the files, the evidence thread links, the classifier's answers and an A/B result section; their status
-is then `awaiting-eval`, the seam for the eval gate (#192), which fills `evalResult` and the PR's A/B section.
+is then `awaiting-eval`, waiting for the A/B eval gate (#192).
+
+**A/B eval gate (GitHub #192, first cut built).** With `Review:Learn:Eval:Enabled` (off by default: proposals stay
+`awaiting-eval`, as before) every learn pass turns each classified signal it reads into an eval case for that signal's PR
+(`Review:EvalSuitesPath/<Eval:CaseSuite>/<repo>-<pr>-<hash>.yaml`, created or updated; each expectation names its `source`, the run
+and finding, so a person's correction replaces the classifier's reading). The classification decides the expectations, not only the
+finding's status as `ImportRunAsync` (#94) does: a wrong direction is a must-find on the problem (file, line window, severity) that
+names the expected `direction` (the person's instruction) plus a `mustNotSuggest` on the rejected suggestion; a false positive or by
+design is a must-not-post; a standing instruction is a must-find on that PR's finding (the historical case it was given on) with the
+instruction as its direction. The two new expectation kinds score in every suite: `mustNotSuggest` (text or `pattern`, in the file
+and line window, against a posted finding's suggestion or body) and a must-find's `direction` (text, `/pattern/`, or two thirds of
+its words of four letters or more in the matched finding's suggestion, body or title), each a check of its own. For each proposal in
+an open pull request (`POST /api/review-learn/proposals/{id}/eval`, and the scheduled learn pass) the gate writes an A/B suite
+`ab-<id8>` (the golden set `Eval:GoldenSuite` plus the proposal's cases), estimates its cost (two variants, each case at its mean
+earlier run cost or `CaseRunUsd`) and refuses it, gating the proposal, above `MaxProposalUsd` or the UTC day's `MaxDailyUsd`. Else it
+runs the suite as two evals (#165): the current configuration, and a named variant `learn-<id8>` whose runs read the proposal's file
+written into its layer as if merged (variant and run override `files`: repo, team or org, a bundle path and its text; applied at
+intake and whenever the run reads its bundles again, so the stamp's per-kind hashes change only for what the patch touches and the
+model cache (#118) is reused where inputs are unchanged). Once both are scored it compares them: per variant must-find recall,
+must-not-post failures, noise, placement and cost; per case the expectations that regressed or improved. The table is posted on the
+proposal's pull request and the one-line result stored (`evalResult`, the outcome in `eval`) and written into the provenance. The
+pull request is merged without a person (`AutoMerge`, `MergeMethod`) when no golden must-find, must-not-post, must-not-suggest or
+direction expectation regresses, every new case passes with the patch and no signal was read below `MinConfidence` (a regex reading
+counts as low, a person's correction as sure), once every proposal in it passed or was approved; otherwise the proposal goes to a
+`LearnProposal` gate on its signals' run with the reasons and the diff of outcomes, decided through `POST /api/review-gates/{id}/decision`
+(approve: approved, its pull request merges with the others; close: rejected). Not built yet: a GitHub PR case replays the PR as
+the host serves it (intake cannot pin an older head, so the reviewed base and head are recorded in the case's header only); a
+standing instruction is checked only on the PR it was given on (no synthetic case is generated, and no other historical PR is
+searched for a fitting one); the A/B runs one repeat; a proposal's table is a PR comment, not an edit of the body's A/B section.
+
+The learn loop (#189) now runs end to end: reply, signal, proposal and its pull request, case, A/B, merge or gate, provenance
+(`ReviewEndToEndApiTests.A_wrong_direction_reply_becomes_a_case_whose_ab_merges_its_proposal_and_a_patch_that_drops_a_golden_must_find_is_gated`).
 
 **The same data also:**
 - calibrates fallback confidence (7.5)

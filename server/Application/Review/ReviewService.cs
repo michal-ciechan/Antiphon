@@ -247,7 +247,8 @@ public sealed class ReviewService(
         var layers = layerResolver is null ? Layers.ReviewResolvedLayers.None
             : await layerResolver.ResolveAsync(new Layers.ReviewLayerResolver.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber,
                 request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
-                Overrides: evalLabel?.Overrides?.Bundles, Selection: request.LayerSelection, VariantSelection: evalLabel?.Overrides?.LayerSelection), ct);
+                Overrides: evalLabel?.Overrides?.Bundles, Selection: request.LayerSelection, VariantSelection: evalLabel?.Overrides?.LayerSelection,
+                Files: evalLabel?.Overrides?.Files), ct);
         var workflowNotes = new List<string>();
         // GitHub #177: each layer's workflow overlay checked against its lock at intake (hash comparison only) and stamped as an item.
         var workflowItems = new List<Layers.ReviewLayerItemState>();
@@ -2437,6 +2438,8 @@ public sealed class ReviewService(
     public async Task<ReviewRunDetailDto> DecideAsync(Guid gateId, GateDecisionRequest request, CancellationToken ct)
     {
         var gate = await OpenGateAsync(gateId, ct);
+        if (gate.Kind == ReviewGateKind.LearnProposal)
+            return await DecideLearnProposalAsync(gate, request, ct);
         var run = await store.FindRunAsync(Scope, gate.RunId, ReviewRunGraph.Walk, tracked: true, ct)
             ?? throw reads.NotFound("Review gate", gateId);
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
@@ -2546,6 +2549,30 @@ public sealed class ReviewService(
     }
 
     /// <summary>
+    /// GitHub #192: a person decides a learn proposal's gate (it sits on the signals' run, which may be finished; the run itself does not
+    /// change). Approve merges a gated proposal's pull request once its other proposals passed or were approved; close rejects it. Who
+    /// decides changes review configuration for the repo, so it is a review policy administrator.
+    /// </summary>
+    private async Task<ReviewRunDetailDto> DecideLearnProposalAsync(ReviewGate gate, GateDecisionRequest request, CancellationToken ct)
+    {
+        if (!ReviewPolicyService.IsPolicyAdmin(reads, viewer))
+            throw new ForbiddenException("A learn proposal changes review configuration; a review policy administrator decides its gate.",
+                "review_gate_not_decider");
+        if (request.Decision is not (ReviewGateDecision.Approve or ReviewGateDecision.Close))
+            throw new ConflictException($"Gate {gate.Id} does not allow {request.Decision}.", "review_gate_decision_not_allowed");
+        var tracked = await db.ReviewGates.SingleAsync(g => g.Id == gate.Id, ct);
+        var now = Now();
+        (tracked.Status, tracked.Decision, tracked.DecidedAt, tracked.DecidedBy, tracked.DecidedViaByoaKeyId) =
+            (ReviewQueueItemStatus.Done, request.Decision, now, viewer.Login, viewer.ByoaKeyId);
+        tracked.SteerPrompt = string.IsNullOrWhiteSpace(request.SteerPrompt) ? null : request.SteerPrompt.Trim();
+        await Learn.ReviewLearnMerges.DecideAsync(db, router, settings.Value.Learn?.Eval ?? new ReviewLearnEvalSettings(), tracked, request.Decision,
+            viewer.Login, now, ct);
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(gate.RunId, ct);
+        return await GetRunAsync(gate.RunId, ct);
+    }
+
+    /// <summary>
     /// GitHub #135: a decided approval or review gate says so on the PR: approved by whom, another round with its steer, or closed.
     /// Called once, by the request whose decision committed (<see cref="DecideAsync"/>), so the post is once per gate decision. A
     /// dry run records it instead. Best effort: a host without conversation comments or a refused post leaves the decision as it is.
@@ -2596,6 +2623,9 @@ public sealed class ReviewService(
     {
         if (gate.NodeId is { } id && workflow.Node(id) is { Kind: ReviewNodeKind.Gate } node)
             return node.Decisions.Select(ReviewGateRule.Find).OfType<ReviewGateRule>().ToArray();
+        // GitHub #192: a learn proposal's gate is approved (its pull request merges) or closed (the proposal is rejected).
+        if (gate.Kind == ReviewGateKind.LearnProposal)
+            return ReviewGateRule.All.Where(rule => rule.Decision is ReviewGateDecision.Approve or ReviewGateDecision.Close).ToArray();
         return gate.Kind is ReviewGateKind.ReviewGate or ReviewGateKind.ApprovalGate ? ReviewGateRule.All : [];
     }
 

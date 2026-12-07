@@ -8,7 +8,8 @@ namespace Antiphon.Server.Application.Review.Learn;
 
 /// <summary>
 /// GitHub #191: the scheduled learn pass. Every <c>Review:Learn:IntervalMinutes</c> (0, the default: only on request) with
-/// <c>Review:Layers</c> configured, it runs <see cref="ReviewLearnService.LearnAsync"/> over every repo's new signals.
+/// <c>Review:Layers</c> configured, it runs <see cref="ReviewLearnService.LearnAsync"/> over every repo's new signals; GitHub #192: then,
+/// with <c>Review:Learn:Eval:Enabled</c>, <see cref="ReviewLearnEvalService.AdvanceAllAsync"/> (start and decide the A/Bs).
 /// </summary>
 public sealed class ReviewLearnScheduler(
     IServiceScopeFactory scopes,
@@ -35,6 +36,10 @@ public sealed class ReviewLearnScheduler(
                 if (result.Proposals.Count > 0)
                     logger.LogInformation("Review learn pass {LearnRunId}: {Groups} signal groups, {Proposals} proposals, {PullRequests} pull requests",
                         result.LearnRunId, result.Groups, result.Proposals.Count, result.PullRequests.Count(p => p.Number is not null));
+                // GitHub #192: then the A/B eval gate starts the new proposals' A/Bs and decides the finished ones.
+                if (settings.Value.Learn?.Eval is { Enabled: true }
+                    && await scope.ServiceProvider.GetRequiredService<ReviewLearnEvalService>().AdvanceAllAsync(stoppingToken) is > 0 and var advanced)
+                    logger.LogInformation("Review learn A/B gate: {Advanced} proposals changed state", advanced);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -91,5 +91,9 @@ public static class ReviewPolicyEndpoints
 
         learn.MapGet("/proposals", async (string? repo, string? status, Guid? learnRunId, ReviewLearnService service, CancellationToken ct) =>
             Results.Ok(await service.ListAsync(repo, status, learnRunId, ct)));
+
+        // GitHub #192: the A/B eval gate on one proposal: start its A/B, or score and decide it (merge or gate) once its runs are done.
+        learn.MapPost("/proposals/{id:guid}/eval", async (Guid id, ReviewLearnEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.EvalAsync(id, ct)));
     }
 }

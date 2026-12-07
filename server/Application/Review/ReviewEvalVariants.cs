@@ -63,6 +63,12 @@ public record ReviewEvalVariantDefinition
     /// </summary>
     public Layers.ReviewLayerSelection? LayerSelection { get; init; }
 
+    /// <summary>
+    /// GitHub #192: candidate files written into the case runs' layers as if merged (repo, team or org; a path inside the bundle and its
+    /// text): a learn proposal's A/B candidate runs its patch before the pull request merges.
+    /// </summary>
+    public List<Layers.ReviewLayerFileOverride>? Files { get; init; }
+
     /// <summary>The definition's own fields (no name or bookkeeping), for storage.</summary>
     public ReviewEvalVariantDefinition ToDefinition() => new()
     {
@@ -75,6 +81,7 @@ public record ReviewEvalVariantDefinition
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
+        Files = Files is { Count: > 0 } files ? files.ToList() : null,
     };
 
     /// <summary>The run overrides (check set, chains, reviewer routing) this variant gives each case run; null when it gives none.</summary>
@@ -85,6 +92,7 @@ public record ReviewEvalVariantDefinition
         ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
+        Files = Files is { Count: > 0 } files ? files : null,
     } is { IsEmpty: false } overrides ? overrides : null;
 
     public static ReviewEvalVariantDefinition Read(string json) =>
@@ -136,7 +144,7 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
             CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
-            ReviewerTransport = d.ReviewerTransport, Bundles = d.Bundles, LayerSelection = d.LayerSelection,
+            ReviewerTransport = d.ReviewerTransport, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
         };
     }
 }

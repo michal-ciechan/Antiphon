@@ -41,6 +41,12 @@ public sealed class ReviewEvalExpectations
     /// <summary>Known false positives or out-of-scope items that must not be posted.</summary>
     public List<ReviewEvalFindingExpectation> MustNotPost { get; set; } = [];
 
+    /// <summary>
+    /// GitHub #192: suggestions a good review must not make: a posted finding (in the file, within the line window) whose suggestion
+    /// carries the text or matches the pattern fails it (the direction a person rejected: "mark it temporary").
+    /// </summary>
+    public List<ReviewEvalSuggestionExpectation> MustNotSuggest { get; set; } = [];
+
     /// <summary>Categories categorise must assign.</summary>
     public List<string> Categories { get; set; } = [];
 
@@ -75,8 +81,38 @@ public sealed class ReviewEvalFindingExpectation
     /// </summary>
     public string? Placement { get; set; }
 
+    /// <summary>
+    /// GitHub #192: the direction a must-find's suggestion should take (text, or <c>/pattern/</c>): set, a separate check scores whether the
+    /// matched finding's suggestion or body carries it (the text, or most of its words of four letters or more).
+    /// </summary>
+    public string? Direction { get; set; }
+
+    /// <summary>GitHub #192: where the expectation came from (a learn case's finding), so a later signal on that finding replaces it.</summary>
+    public string? Source { get; set; }
+
     public override string ToString() =>
         $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}{(Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")}";
+}
+
+/// <summary>GitHub #192: a suggestion that must not be made: in the file (a suffix match), within a line window, its text or pattern.</summary>
+public sealed class ReviewEvalSuggestionExpectation
+{
+    public string File { get; set; } = "";
+
+    /// <summary>[first, last] line window; empty for any line.</summary>
+    public List<int> Lines { get; set; } = [];
+
+    /// <summary>Text the suggestion must not carry (case-insensitive).</summary>
+    public string? Text { get; set; }
+
+    /// <summary>A .NET regular expression the suggestion must not match (case-insensitive).</summary>
+    public string? Pattern { get; set; }
+
+    /// <summary>Where the expectation came from (a learn case's finding).</summary>
+    public string? Source { get; set; }
+
+    public override string ToString() =>
+        $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")} {(Text is { Length: > 0 } text ? $"\"{text}\"" : $"/{Pattern}/")}";
 }
 
 public sealed class ReviewEvalVerifyExpectation
@@ -99,6 +135,9 @@ public sealed record ReviewEvalFinding(string Key, string File, int Line, Review
     public double? Confidence { get; init; }
 
     public double? Facts { get; init; }
+
+    /// <summary>GitHub #192: the finding's suggested change, for <c>mustNotSuggest</c> and a must-find's <c>direction</c>.</summary>
+    public string? Suggestion { get; init; }
 }
 
 /// <summary>
@@ -331,7 +370,63 @@ public static partial class ReviewEvals
                     $"{c.Name}.expect.{name}[{i}].minSeverity");
             }
         }
+
+        // GitHub #192: a must-not-suggest with neither text nor pattern would pass vacuously, and a pattern that does not compile never matches.
+        for (var i = 0; i < c.Expect.MustNotSuggest.Count; i++)
+        {
+            var expectation = c.Expect.MustNotSuggest[i];
+            if (string.IsNullOrWhiteSpace(expectation.Text) && string.IsNullOrWhiteSpace(expectation.Pattern))
+                throw new ArgumentException($"Case '{suite}/{c.Name}': a mustNotSuggest needs text or a pattern.", $"{c.Name}.expect.mustNotSuggest[{i}]");
+            if (expectation.Pattern is { Length: > 0 } pattern && TryRegex(pattern) is null)
+                throw new ArgumentException($"Case '{suite}/{c.Name}': pattern '{pattern}' is not a regular expression.",
+                    $"{c.Name}.expect.mustNotSuggest[{i}].pattern");
+        }
     }
+
+    private static Regex? TryRegex(string pattern)
+    {
+        try
+        {
+            return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// GitHub #192: whether <paramref name="text"/> carries <paramref name="wanted"/>: a <c>/pattern/</c> matches it, or the text contains it,
+    /// or (<paramref name="byWords"/>) it holds at least two thirds of the wanted text's words of four letters or more.
+    /// </summary>
+    internal static bool Carries(string text, string wanted, bool byWords)
+    {
+        wanted = wanted.Trim();
+        if (wanted.Length > 2 && wanted.StartsWith('/') && wanted.EndsWith('/'))
+            return TryRegex(wanted[1..^1]) is { } regex && SafeMatch(regex, text);
+        if (text.Contains(wanted, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!byWords)
+            return false;
+        var words = Regex.Matches(wanted.ToLowerInvariant(), @"[a-z0-9]{4,}").Select(m => m.Value).Distinct().ToList();
+        var lower = text.ToLowerInvariant();
+        return words.Count > 0 && words.Count(w => lower.Contains(w, StringComparison.Ordinal)) * 3 >= words.Count * 2;
+    }
+
+    private static bool SafeMatch(Regex regex, string text)
+    {
+        try
+        {
+            return regex.IsMatch(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>GitHub #192: the text a suggestion expectation reads of a finding: its suggestion, else its body.</summary>
+    private static string SuggestionText(ReviewEvalFinding f) => string.IsNullOrWhiteSpace(f.Suggestion) ? f.Body : f.Suggestion + "\n" + f.Body;
 
     private static bool IsSeverity(string raw) =>
         Enum.GetNames<ReviewSeverity>().Any(n => string.Equals(n, raw.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -349,8 +444,8 @@ public static partial class ReviewEvals
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitEmptyCollections | DefaultValuesHandling.OmitNull)
         .Build();
 
-    public static string Write(ReviewEvalCase c) =>
-        "# Imported from a review run (GitHub #94). Review the expectations before relying on them.\n" + YamlOut.Serialize(new
+    public static string Write(ReviewEvalCase c, string? header = null) =>
+        (header ?? "# Imported from a review run (GitHub #94). Review the expectations before relying on them.\n") + YamlOut.Serialize(new
         {
             c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.CliProfile, c.Expect,
         });
@@ -425,6 +520,14 @@ public static partial class ReviewEvals
 
             checks.Add(new($"must find {expected}", hit is not null,
                 hit is null ? Near(expected, run.Findings) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
+            // GitHub #192: the direction the finding's suggestion should take.
+            if (expected.Direction is { Length: > 0 } direction)
+            {
+                var taken = hit is not null && Carries(SuggestionText(hit) + "\n" + hit.Title, direction, byWords: true);
+                checks.Add(new($"direction of {expected}: {direction}", taken,
+                    hit is null ? "not found" : taken ? $"{hit.Key} suggests it" : $"{hit.Key} suggests: {Short(SuggestionText(hit))}") { FindingKey = hit?.Key });
+            }
+
             if (expected.Placement is not { } placement)
                 continue;
 
@@ -440,6 +543,15 @@ public static partial class ReviewEvals
         {
             var hit = run.Findings.FirstOrDefault(f => f.Posted && Matches(forbidden, f));
             checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : $"{hit.Key} posted at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
+        }
+
+        // GitHub #192: suggestions a person rejected must not be made again.
+        foreach (var forbidden in @case.Expect.MustNotSuggest)
+        {
+            var wanted = forbidden.Text is { Length: > 0 } text ? text : $"/{forbidden.Pattern}/";
+            var hit = run.Findings.FirstOrDefault(f => f.Posted && InWindow(forbidden.File, forbidden.Lines, f) && Carries(SuggestionText(f), wanted, byWords: false));
+            checks.Add(new($"must not suggest {forbidden}", hit is null, hit is null ? "not suggested" : $"{hit.Key} suggests it at {hit.File}:{hit.Line}")
+                { FindingKey = hit?.Key });
         }
 
         foreach (var category in @case.Expect.Categories)
@@ -532,11 +644,19 @@ public static partial class ReviewEvals
     internal static ReviewEvalFinding? FindExpected(ReviewEvalFindingExpectation expected, ReviewEvalRunState run) =>
         run.Findings.FirstOrDefault(f => Matches(expected, f) && (!expected.Posted || expected.Placement is not null || f.Posted));
 
+    private static bool InWindow(string file, List<int> lines, ReviewEvalFinding finding) =>
+        (file.Length == 0 || finding.File.Replace('\\', '/').EndsWith(file.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
+        && (lines.Count != 2 || (finding.Line >= lines[0] && finding.Line <= lines[1]));
+
+    private static string Short(string text)
+    {
+        var line = text.ReplaceLineEndings(" ").Trim();
+        return line.Length <= 120 ? line : line[..119] + "…";
+    }
+
     private static bool Matches(ReviewEvalFindingExpectation expected, ReviewEvalFinding finding)
     {
-        if (expected.File.Length > 0 && !finding.File.Replace('\\', '/').EndsWith(expected.File.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (expected.Lines.Count == 2 && (finding.Line < expected.Lines[0] || finding.Line > expected.Lines[1]))
+        if (!InWindow(expected.File, expected.Lines, finding))
             return false;
         if (expected.MinSeverity is { } raw && Enum.TryParse<ReviewSeverity>(raw, ignoreCase: true, out var least) && finding.Severity < least)
             return false;

@@ -36,9 +36,10 @@ public sealed class ReviewLearnProposalSchemaTests
         var indexes = await db.Database.SqlQueryRaw<string>("""
             SELECT indexname AS "Value" FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'ReviewLearnProposals' ORDER BY indexname
             """).ToListAsync();
+        // GitHub #192 (AddReviewLearnEval) adds the Status/EvalStartedAt index for the A/B gate's pass and its per-day cost cap.
         indexes.ShouldBe([
             "IX_ReviewLearnProposals_LearnRunId", "IX_ReviewLearnProposals_NormalizedKey_LayerKind", "IX_ReviewLearnProposals_Repo_CreatedAt",
-            "PK_ReviewLearnProposals",
+            "IX_ReviewLearnProposals_Status_EvalStartedAt", "PK_ReviewLearnProposals",
         ]);
 
         var now = DateTime.UtcNow;
