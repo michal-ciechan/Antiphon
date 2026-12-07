@@ -14,6 +14,9 @@ public class ReviewRoundsPolicyTests
 {
     private static readonly ReviewPolicySettings Policy = new();
 
+    /// <summary>GitHub #200: the legacy rule, where a later round's row decides for every open finding.</summary>
+    private static readonly ReviewPolicySettings CurrentRound = new() { Rounds = new() { CarryForward = "currentRound" } };
+
     [Test]
     public void The_bar_rises_by_round_and_the_last_row_holds_for_later_rounds()
     {
@@ -51,7 +54,8 @@ public class ReviewRoundsPolicyTests
     {
         var nit = Finding(ReviewSeverity.Nit, 0.9);
         ReviewRoundsPolicy.IsBlocking(nit, 1, Policy).ShouldBeTrue();
-        ReviewRoundsPolicy.IsBlocking(nit, 2, Policy).ShouldBeFalse("an open round-1 nit is below round 2's bar");
+        ReviewRoundsPolicy.IsBlocking(nit, 2, Policy).ShouldBeTrue("GitHub #200: an open round-1 nit keeps round 1's bar (raisedRound)");
+        ReviewRoundsPolicy.IsBlocking(nit, 2, CurrentRound).ShouldBeFalse("with currentRound an open round-1 nit is below round 2's bar");
         ReviewRoundsPolicy.IsBlocking(Finding(ReviewSeverity.Blocker, 0.1), 5, Policy).ShouldBeTrue("an open blocker always blocks (D-21)");
         ReviewRoundsPolicy.IsBlocking(Finding(ReviewSeverity.Minor, 0.2, bypass: true), 4, Policy).ShouldBeTrue();
         ReviewRoundsPolicy.IsBlocking(Finding(ReviewSeverity.Major, 0.9, ReviewFindingStatus.Fixed), 1, Policy).ShouldBeFalse();
@@ -105,7 +109,10 @@ public class ReviewRoundsPolicyTests
             .ShouldBe(ReviewPlacement.Inline);
         by.ShouldBe("facts");
         ReviewRoundsPolicy.IsBlocking(finding, 1, policy).ShouldBeTrue("posted on its facts score, it blocks like any posted finding");
-        ReviewRoundsPolicy.IsBlocking(finding, 2, policy).ShouldBeFalse("round 2's row compares the reviewer's 0.40");
+        ReviewRoundsPolicy.IsBlocking(finding, 2, policy).ShouldBeTrue("GitHub #200: it keeps round 1's row and facts score in round 2");
+        policy.Rounds = new ReviewRoundsSettings { CarryForward = "currentRound" };
+        ReviewRoundsPolicy.IsBlocking(finding, 2, policy).ShouldBeFalse("with currentRound, round 2's row compares the reviewer's 0.40");
+        policy.Rounds = null;
         ReviewRoundsPolicy.IsBlocking(finding, 1, Policy).ShouldBeFalse("the default bar compares the reviewer's 0.40");
 
         policy.Approval = new ReviewApprovalSettings { BlockMinConfidence = 0.8 };

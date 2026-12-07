@@ -9033,20 +9033,21 @@
     },
     {
       "path": "server/Application/Settings/ReviewPolicySettings.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyPathLabelTests",
         "ReviewPromptNodeTests",
-        "ReviewPromptPrefixCacheTests",
-        "ReviewVerifyUnitsTests"
+        "ReviewPromptPrefixCacheTests"
       ],
       "owedClasses": [
+        "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
@@ -11420,9 +11421,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "ReviewSummaryDetailsTests",
         "ReviewBaseMovedScopeTests",
@@ -11450,6 +11451,7 @@
         "ReviewArtifactPrunerTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapTests",
+        "ReviewCarryForwardTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeHostAuditTests",
         "ReviewContextReadSchemaTests",
@@ -28096,6 +28098,7 @@
     {
       "path": "server/Application/Review/Execution/ReviewGateSummary.cs",
       "classes": [
+        "ReviewCarryForwardTests",
         "ReviewGateSummaryTests"
       ]
     },
@@ -28435,6 +28438,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewCarriedFindings.cs",
+      "classes": [
+        "ReviewCarryForwardTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewCategorisation.cs",
       "classes": [
         "ReviewCategorisationTests",
@@ -28722,6 +28731,7 @@
         "RemoteControlModalWatchServiceUnitTests",
         "RemoteWorkspaceServiceUnitTests",
         "RetrySchedulerUnitTests",
+        "ReviewCarryForwardTests",
         "ReviewEndToEndApiTests",
         "ReviewFixVerifierTests",
         "ScheduledDelegatesUnitTests",
@@ -28848,6 +28858,7 @@
         "ExpectationOperatorDeliveryUnitTests",
         "ReviewApprovalDetailTests",
         "ReviewBaseMovedScopeTests",
+        "ReviewCarryForwardTests",
         "ReviewGuardTests",
         "ReviewLayerBundleTests",
         "ReviewPolicyLayeringTests",
@@ -28871,6 +28882,7 @@
         "ReviewApprovalDetailTests",
         "ReviewApprovalRationaleTests",
         "ReviewBaseMovedScopeTests",
+        "ReviewCarryForwardTests",
         "ReviewCostSummaryTests",
         "ReviewFileConventionsTests",
         "ReviewRiskTierTests",
@@ -28982,6 +28994,7 @@
       "path": "server/Application/Review/ReviewRoundsPolicy.cs",
       "classes": [
         "ReviewApprovalBarTests",
+        "ReviewCarryForwardTests",
         "ReviewFindingPlacementViewTests",
         "ReviewFixVerifierTests",
         "ReviewRoundsPolicyTests",
@@ -36628,7 +36641,7 @@
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
-        "ReviewCliFailureWorkflowTests",
+        "ReviewCarryForwardTests",
         "ReviewCostSummaryTests",
         "ReviewCredentialProfileTests",
         "ReviewEndToEndApiTests",

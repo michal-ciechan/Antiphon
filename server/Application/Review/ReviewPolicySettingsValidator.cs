@@ -39,6 +39,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 problems.Add($"{root}:Post:{i}:PlacementScore '{options.Post[i].PlacementScore}' is not {string.Join(", ", ReviewPlacementScore.All)}.");
         }
         Size(problems, root, options.LargeSizes, options.SizeExclude);
+        CarryForward(problems, root, options.Rounds);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
         // GitHub #160: each guard names a path and sets a usable bound.
@@ -76,9 +77,51 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             RoutedGrouping(problems, $"{root}:Repos:{repo}", entry.RoutedGrouping);
             BaseMovedScope(problems, $"{root}:Repos:{repo}", entry.BaseMovedScope);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude);
+            CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             problems.AddRange(entry.FileConventions?.Problems($"{root}:Repos:{repo}:FileConventions") ?? []);
         }
         return problems;
+    }
+
+    /// <summary>
+    /// GitHub #200: what startup warns about but does not refuse. <c>Post</c> rows (the instance's, merged into the defaults under
+    /// <c>MergeLists</c>, and each risk tier's over them) that compare different <c>PlacementScore</c> values: a finding placed on
+    /// one score in its round is compared with another in a later round, so it can change bars between rounds.
+    /// </summary>
+    public static IReadOnlyList<string> Warnings(ReviewPolicySettings options)
+    {
+        var warnings = new List<string>();
+        var root = ReviewPolicySettings.SectionName;
+        var rows = options.MergeLists ? MergeRows(new ReviewPolicySettings().EffectivePost, options.Post ?? []) : options.EffectivePost;
+        MixedPlacementScores(warnings, $"{root}:Post", rows, options.EffectiveCarryForward);
+        foreach (var tier in options.RiskTiers?.Tiers ?? [])
+        {
+            if (tier.Policy?.Post is { Count: > 0 } tierRows)
+                MixedPlacementScores(warnings, $"{root}:RiskTiers:Tiers ({tier.Name}):Post", MergeRows(rows, tierRows), options.EffectiveCarryForward);
+        }
+        return warnings;
+    }
+
+    private static IReadOnlyList<ReviewRoundBarSettings> MergeRows(IEnumerable<ReviewRoundBarSettings> under, IEnumerable<ReviewRoundBarSettings> over) =>
+        under.Where(row => over.All(o => o.Round != row.Round)).Concat(over).OrderBy(row => row.Round).ToList();
+
+    private static void MixedPlacementScores(List<string> warnings, string key, IReadOnlyList<ReviewRoundBarSettings> rows, string carryForward)
+    {
+        var scores = rows.GroupBy(row => row.PlacementScore, StringComparer.Ordinal).ToList();
+        if (scores.Count < 2)
+            return;
+        var detail = string.Join("; ", scores.Select(g => $"{(g.Count() == 1 ? "round" : "rounds")} {string.Join(", ", g.Select(r => r.Round))}: {g.Key}"));
+        warnings.Add($"{key} rows use different PlacementScore values ({detail}), so a finding placed on one score can be compared with "
+            + "another in a later round. " + (carryForward == ReviewCarryForward.RaisedRound
+                ? "Rounds:CarryForward raisedRound holds each open finding to the row and score of the round that raised it."
+                : "With Rounds:CarryForward currentRound an open finding can drop below a later row's bar without being fixed."));
+    }
+
+    /// <summary>GitHub #200: Rounds:CarryForward is raisedRound or currentRound; null (unset) passes.</summary>
+    private static void CarryForward(List<string> problems, string prefix, ReviewRoundsSettings? rounds)
+    {
+        if (rounds?.CarryForward is { } value && ReviewCarryForward.Parse(value) is null)
+            problems.Add($"{prefix}:Rounds:CarryForward '{value}' is not {string.Join(", ", ReviewCarryForward.All)}.");
     }
 
     /// <summary>

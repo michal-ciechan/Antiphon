@@ -127,6 +127,11 @@ public partial class ReviewEndToEndApiTests
         dropped[0].Reason.ShouldBe("duplicate of open finding F1");
         dropped[1].Reason.ShouldStartWith("duplicate of open finding F1 (cross-check:");
         dropped[2].Reason.ShouldBe("anchor not found at the reviewed head");
+
+        // GitHub #200: route counts the round-1 finding it carries and lists it with its fix verdict, as the summaries do.
+        var routed = Node(await WaitForNodeAsync(client, id, 2, "route"), 2, "route");
+        routed.GetProperty("outcome").GetString().ShouldBe("findings");
+        routed.GetProperty("summary").GetString()!.ShouldContain("Round 2: 1 open findings above the bar (F1 major); carried from round 1: F1 major, ");
     }
 
     /// <summary>

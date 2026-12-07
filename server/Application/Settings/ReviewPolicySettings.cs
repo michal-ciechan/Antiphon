@@ -16,6 +16,16 @@ public sealed class ReviewPolicySettings
     /// <summary><c>rounds.post</c>: the posting bar per round; the last row applies to every later round.</summary>
     public List<ReviewRoundBarSettings>? Post { get; set; }
 
+    /// <summary>
+    /// GitHub #200: <c>Review:Policy:Rounds</c>, how a later round treats findings raised in an earlier one. Null (the default) is
+    /// <c>CarryForward: raisedRound</c>. Left out of the policy tree while unset, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRoundsSettings? Rounds { get; set; }
+
+    /// <summary>GitHub #200: the carry-forward rule in force: <see cref="ReviewRoundsSettings.CarryForward"/>, else <c>raisedRound</c>.</summary>
+    public string EffectiveCarryForward => ReviewCarryForward.Parse(Rounds?.CarryForward) ?? ReviewCarryForward.RaisedRound;
+
     /// <summary><c>rounds.bypassCategories</c> (D-35): posted in any round, in their own reviewer group.</summary>
     public List<string>? BypassCategories { get; set; }
 
@@ -370,6 +380,7 @@ public sealed class ReviewPolicySettings
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
         policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
+        policy.Rounds = entry.Rounds ?? Rounds;
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -498,6 +509,34 @@ public sealed class ReviewRepoPolicySettings
     /// path-scoped tier declarations, which no repo-layer guard caps.
     /// </summary>
     public ReviewRiskTierSettings? RiskTiers { get; set; }
+
+    /// <summary>GitHub #200: this repo's <c>Rounds</c> (replaces the instance <c>Rounds</c> whole).</summary>
+    public ReviewRoundsSettings? Rounds { get; set; }
+}
+
+/// <summary>GitHub #200: <c>Review:Policy:Rounds</c> (and <c>rounds</c> in a policy layer).</summary>
+public sealed class ReviewRoundsSettings
+{
+    /// <summary>
+    /// Which bar an open finding raised in an earlier round is held to. <c>raisedRound</c> (the default): the bar of the round that
+    /// raised it, compared with the score it was placed on, until a person or the fix check changes its state (fixed, dismissed,
+    /// deferred, outdated); a finding placed below that bar stays out. <c>currentRound</c>: the current round's row, as before
+    /// GitHub #200, so a later, stricter row can drop it. Any other value stops startup.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CarryForward { get; set; }
+}
+
+/// <summary>GitHub #200: the values of <see cref="ReviewRoundsSettings.CarryForward"/>.</summary>
+public static class ReviewCarryForward
+{
+    public const string RaisedRound = "raisedRound";
+    public const string CurrentRound = "currentRound";
+
+    public static readonly IReadOnlyList<string> All = [RaisedRound, CurrentRound];
+
+    /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
+    public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
 }
 
 /// <summary>

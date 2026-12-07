@@ -39,10 +39,19 @@ internal static class ReviewSummaryRenderer
         Dictionary<string, ReviewFinding> findings = keys.Count == 0 ? new(StringComparer.Ordinal) :
             await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == walk.Run.Id && keys.Contains(f.Key))
                 .ToDictionaryAsync(f => f.Key, StringComparer.Ordinal, ct);
+        var report = ReviewFixVerifySteps.Report(walk);
+        // GitHub #200: the carried findings, as publish lists them (none before round 2).
+        string? carried = null;
+        if (walk.Run.Round > 1 && walk.Services is not null && walk.Db is not null)
+        {
+            var earlier = await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == walk.Run.Id && f.RoundRaised < walk.Run.Round).ToListAsync(ct);
+            carried = ReviewCarriedFindings.SummarySection(
+                ReviewCarriedFindings.Of(earlier, walk.Run.Round, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, report));
+        }
         return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
             published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
-            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(ReviewFixVerifySteps.Report(walk)), inspect,
-            published?.VerificationByFinding).Body;
+            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(report), inspect,
+            published?.VerificationByFinding, carried).Body;
 
         List<ReviewFinding> Select(IReadOnlyList<string>? group) =>
             (group ?? []).Select(key => findings.GetValueOrDefault(key)).OfType<ReviewFinding>().ToList();
@@ -52,7 +61,7 @@ internal static class ReviewSummaryRenderer
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
         string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null,
         Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null,
-        IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null)
+        IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null, string? carried = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
         if (templateOverride.Text is { } overrideText)
@@ -65,7 +74,7 @@ internal static class ReviewSummaryRenderer
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
         // GitHub #197: each named policyPaths entry that applied to the run says so, with its reason; none adds nothing.
-        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline));
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried);
         var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
@@ -201,7 +210,7 @@ internal static class ReviewSummaryRenderer
     }
 
     private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null,
-        string? policyPaths = null)
+        string? policyPaths = null, string? carried = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
@@ -211,6 +220,9 @@ internal static class ReviewSummaryRenderer
         // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
         if (fixCheck is not null)
             text.Append(newline).Append(fixCheck).Append(newline);
+        // GitHub #200: every still-open finding from earlier rounds, with its fix verdict; none adds nothing.
+        if (carried is not null)
+            text.Append(newline).Append(carried).Append(newline);
         if (policyPaths is not null)
             text.Append(newline).Append(policyPaths).Append(newline);
         return text.ToString();

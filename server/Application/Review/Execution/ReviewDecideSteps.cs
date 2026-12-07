@@ -10,7 +10,17 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
-public sealed record RouteOutput(int Blocking, IReadOnlyList<string> BlockingKeys, int BotOnlyRounds, int Limit);
+public sealed record RouteOutput(int Blocking, IReadOnlyList<string> BlockingKeys, int BotOnlyRounds, int Limit)
+{
+    /// <summary>
+    /// GitHub #200: the still-open findings from earlier rounds, with whether each blocks and its fix verdict (those that block are in
+    /// <see cref="BlockingKeys"/> too); null in outputs stored before it existed.
+    /// </summary>
+    public IReadOnlyList<ReviewCarriedFinding>? Carried { get; init; }
+
+    /// <summary>GitHub #200: the <c>Rounds:CarryForward</c> rule the route counted by; null in outputs stored before it existed.</summary>
+    public string? CarryForward { get; init; }
+}
 
 /// <summary>The approval question's answer; <see cref="PolicySource"/> is <c>instance</c> or the <c>Review:Policy:Repos</c> entry that applied.</summary>
 public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reasons, IReadOnlyList<string> NotChecked, string PolicySource = "instance")
@@ -57,8 +67,10 @@ public static class ReviewDecideSteps
 
     /// <summary>
     /// Route (design 3.3, 5): counts this round as bot-only (a human response or decision resets the
-    /// counter), then <c>findings</c> when an open finding still clears this round's bar, or
-    /// <c>bot-round-limit</c> once the bot-only limit is reached; otherwise <c>clean</c>.
+    /// counter), then <c>findings</c> when an open finding still clears its bar, or
+    /// <c>bot-round-limit</c> once the bot-only limit is reached; otherwise <c>clean</c>. GitHub #200: a finding from an earlier
+    /// round keeps that round's bar (<c>Rounds:CarryForward raisedRound</c>, the default), and the summary lists every carried
+    /// finding with its fix verdict, by the same rule the gate summary and bot approval use.
     /// </summary>
     public static async Task<NodeResult> RouteAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -71,12 +83,18 @@ public static class ReviewDecideSteps
 
         var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
         var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
+        var carried = ReviewCarriedFindings.Of(findings, run.Round, policy, ReviewFixVerifySteps.Report(walk));
         var outcome = ReviewRoundsPolicy.Route(blocking.Count, run.BotOnlyRounds, policy);
         var summary = $"Round {run.Round}: {blocking.Count} open findings above the bar"
             + (blocking.Count > 0 ? $" ({string.Join(", ", blocking.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))})" : "")
+            + (ReviewCarriedFindings.Describe(carried) is { } text ? $"; {text}" : "")
             + $"; bot-only rounds {run.BotOnlyRounds}/{policy.HumanGateAfterBotOnlyRounds}";
         return NodeResult.Ok(outcome, summary,
-            new RouteOutput(blocking.Count, blocking.Select(f => f.Key).ToList(), run.BotOnlyRounds, policy.HumanGateAfterBotOnlyRounds));
+            new RouteOutput(blocking.Count, blocking.Select(f => f.Key).ToList(), run.BotOnlyRounds, policy.HumanGateAfterBotOnlyRounds)
+            {
+                Carried = carried.Count > 0 ? carried : null,
+                CarryForward = policy.EffectiveCarryForward,
+            });
     }
 
     /// <summary>

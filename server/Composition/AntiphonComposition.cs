@@ -250,6 +250,8 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewPolicySettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewPolicySettings>, ReviewPolicySettingsValidator>();
+        // GitHub #200: Post rows that compare different PlacementScore values are logged as a warning at startup.
+        builder.Services.AddHostedService<ReviewPolicyStartupWarnings>();
         builder.Services.AddOptions<ReviewContextSelectionSettings>()
             .Bind(builder.Configuration.GetSection(ReviewContextSelectionSettings.SectionName))
             .Validate(s => Enum.IsDefined(s.Verify.Mode)

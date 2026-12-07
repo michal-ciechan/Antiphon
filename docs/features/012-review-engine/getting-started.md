@@ -1607,7 +1607,8 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | Key | Default | Meaning |
 |---|---|---|
 | `HumanGateAfterBotOnlyRounds` | 3 | Bot-only rounds before `human-review` opens |
-| `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`, `PlacementScore`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. `PlacementScore` `reviewer` in every row. | What each round posts. `PlacementScore` (GitHub #155) is the score `MinConfidence` is compared with: `reviewer` (the reviewer's own confidence), `facts` (the verifier's facts score; a finding it did not score is below the bar), `max` (the higher of the two) or `factsWhenVerified` (facts when the verifier scored the finding, else the reviewer's). The same score decides whether an open finding blocks the round and the `Approval` bar's `BlockMinConfidence`. Each finding records its facts score, which score decided (`placedBy`) and where it went (`placement`: inline, summary or below-bar); the run page shows both scores and marks the deciding one. Any other value stops startup naming the key. |
+| `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`, `PlacementScore`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. `PlacementScore` `reviewer` in every row. | What each round posts. `PlacementScore` (GitHub #155) is the score `MinConfidence` is compared with: `reviewer` (the reviewer's own confidence), `facts` (the verifier's facts score; a finding it did not score is below the bar), `max` (the higher of the two) or `factsWhenVerified` (facts when the verifier scored the finding, else the reviewer's). The same score decides whether an open finding blocks the round and the `Approval` bar's `BlockMinConfidence`. Each finding records its facts score, which score decided (`placedBy`) and where it went (`placement`: inline, summary or below-bar); the run page shows both scores and marks the deciding one. Any other value stops startup naming the key. GitHub #200: rows (the instance's, or a risk tier's over them) that use different `PlacementScore` values log a startup warning, since a finding placed on one score could otherwise be compared with another in a later round. |
+| `Rounds:CarryForward` | `raisedRound` | GitHub #200. Which bar a still-open finding from an earlier round is held to. `raisedRound`: the `Post` row of the round that raised it, compared with the score that row placed it on (`placedBy`), until a person or the fix check changes its state (fixed, dismissed, deferred, outdated); a finding that publish placed below its round's bar (the nit cap) stays out. So a round-1 nit or major left open keeps blocking in round 2 and later, and a finding's blocking state no longer flips because the round number rose. `currentRound`: the current round's row and score, as before (a round-1 nit left open is below round 2's bar). Route, the antiphon/review status, the gate summary and bot approval all count by this rule, and each round's summaries list every carried finding with its fix verdict. A repo entry (`Repos:<repo>:Rounds`) or a policy layer (`rounds.carryForward`) can set it. Any other value stops startup naming the key. |
 | `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and are posted every round |
 | `HumanRequiredCategories` | migration, auth, security, public-api, infra, session-runtime | A change in one of these needs a person to approve |
 | `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person |
@@ -3929,6 +3930,15 @@ A human approval is still required because:
 
 Waiting on @acme/payments. [Open the gate in Antiphon](<https://antiphon.example/reviews/...>)
 ```
+
+GitHub #200: the outcome lists every still-open finding raised in an earlier round, with this
+iteration's fix verdict, for example `2 open findings above the bar (F1, F5); F4 fixed; carried
+from round 1: F1 major, fix not verified (p=0.60); F5 minor, not fixed (p=0.87)`. A carried
+finding that does not block says why (`, below round 2's bar (Rounds:CarryForward currentRound)`
+or `, advice, below the approval bar`), and with one listed the outcome reads "no open findings
+above the bar" rather than "no open findings". Route's summary and its output (`carried`,
+`carryForward`) and the publish summary's "Still open from earlier rounds" line list the same
+findings by the same rule, so the text and what blocks agree.
 
 The same gate sets `antiphon/approval` to pending with the short reasons, for example
 `Human approval: XL size; persistent-data check`, cut on a whole character with an ellipsis at
