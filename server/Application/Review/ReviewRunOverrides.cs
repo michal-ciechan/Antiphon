@@ -54,9 +54,12 @@ public sealed record ReviewRunOverrides
     /// </summary>
     public IReadOnlyList<Layers.ReviewBundleOverride>? Bundles { get; init; }
 
+    /// <summary>GitHub #175: the team and facets this run's layers use, over what Antiphon picks (the run request's own win over these).</summary>
+    public Layers.ReviewLayerSelection? LayerSelection { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 };
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 } && LayerSelection is not { IsEmpty: false };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 
@@ -79,18 +82,27 @@ public sealed record ReviewRunOverrides
     public string ChainFor(bool decision, string resolved) =>
         (decision ? DecisionChain : CompletionChain) is { } chain && !string.IsNullOrWhiteSpace(chain) ? chain.Trim() : resolved;
 
-    /// <summary>The check set limited to <see cref="CheckIds"/> (case-insensitive); an id the catalogue lacks is reported as a problem.</summary>
-    public ReviewCheckSet Apply(ReviewCheckSet set)
+    /// <summary>
+    /// The check set limited to <see cref="CheckIds"/> (case-insensitive); an id the catalogue lacks is reported as a problem. GitHub #179:
+    /// a check a guard locks stays in the set even when the list leaves it out (a run's own list cannot disable it), with a decision.
+    /// </summary>
+    public ReviewCheckSet Apply(ReviewCheckSet set, Layers.ReviewGuardSet? guards = null)
     {
         if (CheckIds is not { Count: > 0 } ids)
             return string.IsNullOrWhiteSpace(ChecksFolder) ? set : set with { Sources = $"{set.Sources}; run checks folder" };
         var wanted = ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var kept = set.Checks.Where(c => wanted.Contains(c.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+        var locked = Layers.ReviewGuardEnforcement.LockedOutOf(guards, set.Checks.Where(c => c.IsActive && !kept.Contains(c)));
+        kept.AddRange(locked.Select(l => l.Check));
         var missing = wanted.Where(id => !set.Checks.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))).ToList();
         var problems = missing.Count == 0 ? set.Problems
             : [.. set.Problems, $"Run check set: {string.Join(", ", missing)} not in the catalogue."];
-        return new ReviewCheckSet(kept, $"{set.Sources}; run check set {kept.Count} of {set.Checks.Count}", problems);
+        var decisions = locked.Select(l => Layers.ReviewGuardDecision.Of(l.Rule, Layers.ReviewGuardSet.RunLayer, l.Check.Id, "leave out",
+            Layers.ReviewGuardDecision.Refused, $"run: the run's check set leaves out {l.Check.Id}, which is locked by {l.Rule.Layer} ({l.Rule.Describe()}); "
+            + "the run reviews it anyway.")).ToList();
+        return new ReviewCheckSet(kept.OrderBy(c => c.Id, StringComparer.Ordinal).ToList(),
+            $"{set.Sources}; run check set {kept.Count} of {set.Checks.Count}", problems) { Guards = [.. set.Guards, .. decisions] };
     }
 
     /// <summary><paramref name="instance"/> with this run's reviewer routes laid over it; the instance object itself when there are none.</summary>

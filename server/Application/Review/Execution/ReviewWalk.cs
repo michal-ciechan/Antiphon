@@ -412,7 +412,47 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             overrides?.ChecksFolder, bundles.Count == 0 ? null : bundles);
         if (BundleProblems.Count > 0)
             set = set with { Problems = [.. set.Problems, .. BundleProblems] };
-        return _checks = overrides is null ? set : overrides.Apply(set);
+        // GitHub #176: each check the layers patched by anchor, as resolved, on the run's stamp.
+        foreach (var prompt in set.Prompts)
+            RecordPrompt(prompt);
+        // GitHub #177: each layer's checks patch, with its lock state, on the run's stamp.
+        RecordItems(set.LayerItems);
+        // GitHub #179: each change to a check a guard refused (and a run check list that would leave a locked check out) on the stamp.
+        RecordGuards(set.Guards);
+        if (overrides is null)
+            return _checks = set;
+        var applied = overrides.Apply(set, await GuardsAsync(ct));
+        RecordGuards(applied.Guards.Except(set.Guards).ToList());
+        return _checks = applied;
+    }
+
+    private Layers.ReviewGuardSet? _guards;
+
+    /// <summary>GitHub #179: the guards in force for this run: the instance's and each of its stamped layers' <c>layer.yaml</c> guards.</summary>
+    public async Task<Layers.ReviewGuardSet> GuardsAsync(CancellationToken ct)
+    {
+        if (_guards is not null)
+            return _guards;
+        _guards = Layers.ReviewGuardSet.From(Services.GetService<IOptions<ReviewSettings>>()?.Value.Layers, await BundlesAsync(ct),
+            Services.GetService<IOptions<ReviewPolicySettings>>()?.Value.Guards);
+        // A guard entry that does not read is reported on the step, never ignored.
+        Warnings.AddRange(_guards.Problems.Where(p => !Warnings.Contains(p)).ToList());
+        return _guards;
+    }
+
+    /// <summary>
+    /// GitHub #179: records guard decisions (a refused change, a raised model route) on the run's stamp; a run with no layer bundle gets a
+    /// stamp that only carries them. Each is a warning on the step too.
+    /// </summary>
+    internal void RecordGuards(IReadOnlyList<Layers.ReviewGuardDecision> decisions)
+    {
+        if (decisions.Count == 0)
+            return;
+        var stamp = Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) ?? Layers.ReviewConfigBundleStamp.ForGuards();
+        var json = stamp.WithGuards(decisions).ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        Warnings.AddRange(decisions.Select(d => d.Describe()).Where(d => !Warnings.Contains(d)).ToList());
     }
 
     private IReadOnlyList<Layers.ReviewBundle>? _bundles;
@@ -431,7 +471,71 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
         if (Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { Bundles.Count: > 0 } stamp
             || Services.GetService<Layers.ReviewLayerResolver>() is not { } resolver)
             return _bundles = [];
+        // GitHub #177: the items intake flagged (a workflow overlay kept at its last merged nodes or left out) ask for their re-merge.
+        RequestReMerges(stamp.Items ?? []);
         return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct);
+    }
+
+    /// <summary>
+    /// GitHub #176: records one prompt as the run resolved it (its sections' provenance and what each anchored patch did) on the run's
+    /// stamp, in place of that prompt's earlier entry. A run with no stamp (no bundle configured) has no patches and records nothing.
+    /// GitHub #177: with each patch file's lock state as a stamp item.
+    /// </summary>
+    internal void RecordPrompt(Layers.ReviewPromptStampEntry entry)
+    {
+        if (Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { } stamp)
+            return;
+        var updated = stamp.WithPrompt(entry);
+        var json = updated.ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        RequestReMerges(updated.Items?.Where(i => entry.Items.Any(e => e.Key == i.Key)) ?? []);
+    }
+
+    /// <summary>
+    /// GitHub #177 point 5: records layer items (their lock state and what the run did) on the run's stamp, in place of the same items'
+    /// earlier states; a flagged item asks the watcher for its re-merge. A run with no stamp records nothing.
+    /// </summary>
+    internal void RecordItems(IReadOnlyList<Layers.ReviewLayerItemState> items)
+    {
+        if (items.Count == 0 || Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is not { } stamp)
+            return;
+        var updated = stamp.WithItems(items);
+        var json = updated.ToJson();
+        if (!string.Equals(json, Run.ConfigBundles, StringComparison.Ordinal))
+            Run.ConfigBundles = json;
+        var keys = items.Select(i => i.Key).ToHashSet(StringComparer.Ordinal);
+        RequestReMerges(updated.Items?.Where(i => keys.Contains(i.Key)) ?? []);
+    }
+
+    /// <summary>GitHub #177: asks the source watcher (GitHub #68) to re-merge the watched upstream of each flagged item.</summary>
+    private void RequestReMerges(IEnumerable<Layers.ReviewLayerItemState> items)
+    {
+        if (Services.GetService<ReviewSourceWatcher>() is not { } watcher)
+            return;
+        foreach (var item in items.Where(i => i.ReMerge is not null && Layers.ReviewDriftStates.Flags(i.State)))
+            watcher.RequestReMerge(item.ReMerge!, item.Describe());
+    }
+
+    private IReadOnlyDictionary<string, string>? _configKinds;
+    private bool _configKindsRead;
+
+    /// <summary>
+    /// GitHub #177 point 5: the per-kind hashes of the run's layer bundles (its stamp's <c>kinds</c>), which the model-call cache keys
+    /// take; null for a run with no bundles (its keys are as before).
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ConfigKinds
+    {
+        get
+        {
+            if (!_configKindsRead)
+            {
+                _configKinds = Layers.ReviewConfigBundleStamp.Read(Run.ConfigBundles) is { Bundles.Count: > 0, Kinds: { Count: > 0 } kinds } ? kinds : null;
+                _configKindsRead = true;
+            }
+
+            return _configKinds;
+        }
     }
 
     private StrongBox<ReviewRunOverrides?>? _overrides;

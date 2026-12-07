@@ -1490,10 +1490,13 @@ internal static class AntiphonComposition
             sp.GetService<AppDbContext>() is { } policyDb ? new ReviewPolicyStore(policyDb) : null!);
         builder.Services.AddScoped<ReviewPolicyResolver>();
         builder.Services.AddScoped<ReviewPolicyService>();
+        // GitHub #178: the effective configuration view and preview of every kind.
+        builder.Services.AddScoped<ReviewEffectiveConfigService>();
         // GitHub #174: layered configuration bundles (Review:Layers): the resolver each new run stamps its bundles with, the facet
-        // selection hook (none selected until GitHub #175) and the agent that re-merges a layer when its upstream moves.
+        // selection (GitHub #175: a facet applies when the PR's production files match its selectors; with no facet configured
+        // there is nothing to select) and the agent that re-merges a layer when its upstream moves.
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Layers.ReviewLayerResolver>();
-        builder.Services.AddSingleton<IReviewFacetSelector, Antiphon.Server.Application.Review.Layers.NoReviewFacetSelector>();
+        builder.Services.AddSingleton<IReviewFacetSelector, Antiphon.Server.Application.Review.Layers.ReviewFacetSelector>();
         builder.Services.AddScoped<IReviewLayerMergeAgent, Antiphon.Server.Application.Review.Layers.CompletionReviewLayerMergeAgent>();
         // CARD-1729 Phase 9: the pin decisions. A host whose test composition drops the database resolves no store,
         // and the source watcher then reads no decisions, as it did before the port.

@@ -631,6 +631,23 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   foundByOthers?: number
   /** GitHub #118: what the run's cached model calls cost when first made (saved, not in costUsd) */
   cacheSavedUsd?: number
+  /**
+   * GitHub #174-#177: the layer bundles the run read, with (GitHub #177) one hash per kind and the config hash; null when no layer
+   * bundle is configured.
+   */
+  configBundles?: ReviewConfigBundleStampDto | null
+  /** GitHub #178: SHA-256 of the workflow graph the run started on */
+  workflowHash?: string | null
+  /** GitHub #178: SHA-256 of the effective policy stamped on the run */
+  policyHash?: string | null
+}
+
+/** GitHub #174-#177: the run's layer stamp, as far as the run page reads it. */
+export interface ReviewConfigBundleStampDto {
+  team?: string | null
+  configHash?: string | null
+  kinds?: Record<string, string> | null
+  drift?: string[] | null
 }
 
 export interface FindingEventDto {

@@ -1506,18 +1506,54 @@ repo wins:
   - Bundle sources are settings (`Review:Layers:Org`, `Teams` with a `default` path template, `Facets`), not `Org` and
     `Team` entities; each is a repo, a folder, and a pinned `Sha` or a floating `Ref` resolved at intake. The team is
     the repo's layer team as policy layers (#160) and trigger rules (#100) find it.
-  - Facets are a layer now: a selection hook between the team and the repo that selects none until #175.
+  - Facets are a layer now, between the team and the repo. #175: a facet applies when the PR's production files (the
+    `Review:Files` production and config classes) match the globs or languages its `layer.yaml` declares (a facet named
+    after a known language selects it); several apply in `facetOrder`; a chosen facet applies from every bundle holding
+    it (facets source, org, team). The team is the run's choice, else `Review:Layers:RepoTeams` (per path for a
+    monorepo), else the layer team. Runs and eval variants force or exclude facets and choose the team
+    (`layerSelection`); the stamp records the team's reason and every facet decision with file counts.
   - Each bundle has one layout (`layer.yaml`, `policy.yaml`, `workflow.yaml` overlay, `models.yaml`, `checks/`,
     `checks.patch.yaml`, `prompts/`, `facets/<name>/`, `sources.lock`). `sources.lock` is per bundle, not repo-only: it
     records the parents' commits and the merges, and Antiphon writes it in the re-merge proposal. There is no
     `resolved/` folder: the agent re-merge proposes new override files for the bundle repo instead.
   - Merge per kind: policy by key (#160), checks by id plus `checks.patch.yaml`, models by key, workflow overlays
-    stacked (`set`, `skip`, `replace`, sub-path insert added to #81), prompts appended (anchored patches are #176).
+    stacked (`set`, `skip`, `replace`, sub-path insert added to #81), prompts appended (anchored patches: #176, below).
   - The run stamps every bundle read (repo, folder, commit, hash) in `ReviewRuns.ConfigBundles` and reads them again at
     those commits. Per-item hashes and drift states are #177; guards beyond the instance policy guards are #179.
   - Re-merge: a moved parent is watched like a #68 source; the agent re-merge (top-tier chain by default) is approved
     without a person when it has no conflict and enough confidence, else it waits at the source's gate. The PR to the
     bundle repo is not opened yet.
+- **As built (GitHub #176): anchored prompt patches.** The declarative `patch` mode above is built as patch files in any
+  layer's `prompts/` (`*.patch.md`): front matter `patches: <prompt>` (`reviewer-brief`, `reviewer`, `check:<id>`,
+  `template:<name>`), then `@append`, `@prepend`, `@replace` or `@remove <anchor>` operations; `extends: <prompt>` adds a
+  whole body at the end of a prompt that has no anchors. Anchors are `<!-- @section: id -->` lines (or `{{!-- @section:
+  id --}}` in templates) that are never rendered; a check's `# @audience: name` headings are anchors too, and the built-in
+  reviewer brief is built from named sections (`task`, `read-only`, `how-to-review`, the empty `do-not-flag` and
+  `severity-rubric`, `answer-format`). Patches apply in layer order after their layer's own text; a whole copy (a layer's
+  `prompts/<name>.tpl`, a check with the same id) still replaces what is below it. A patch applies whole or not at all: a
+  missing anchor, or a `replace`/`remove` of an anchor a layer above locked (`layer.yaml` `guards.lockAnchors`,
+  `Review:Layers:LockAnchors`, and built in for the brief's `task` and `answer-format`), is a conflict; the prompt stays as
+  resolved before it, later patches of it wait, and the run's stamp lists the conflict (`promptConflicts`). The stamp's
+  `prompts` record, per prompt, each anchored or patched section's layer and patchers (also the pack's spans) and each
+  operation's anchor, the layer that wrote it and the hash of the section as written. `sources.lock` gains `anchors`: per
+  anchor the layer's patches name, the hash of that section in the parent it was merged onto (written by the re-merge), so a
+  patch is drifted only when its own section changed upstream; drift states and run behaviour on drift are #177.
+- **As built (GitHub #177): per-item lock and drift states.** `sources.lock` is per item, not per file: `parents`
+  (with `system: { version: <antiphon commit> }`), `items` keyed by the bundle file (a prompt patch: `patches`, `base: {
+  layer, hash, anchors }`, `resolvedHash`; `workflow.yaml`: `base: { layer, graphHash, nodes }`; `checks.patch.yaml`: `base:
+  { layer, hash, checks }`, one hash per check over the fields the patch sets), `merges` (kept across merges), and `texts`
+  (by hash, the upstream text of each touched anchor section and node definition as last merged). Antiphon writes it in the
+  re-merge proposal and proposes one for an unlocked bundle in `GET /api/review-layers`; #176's `anchors` map is still read.
+  Each item is `current`, `drifted-clean` (only untouched parts changed), `drifted-touched` (an anchor, node or patched check
+  field changed), `conflict` (one is gone) or `unlocked` (no lock to compare with), by hash comparison only: workflow
+  overlays at intake (the overlay stack), checks patches when the catalogue layers them, prompt patches when each prompt is
+  resolved, and every bundle on the watcher's schedule against the org bundle now. Run behaviour: `drifted-clean` applies
+  to the new upstream; `drifted-touched` keeps the last merged result (the patch applies to the lock's section text, the
+  overlay to the lock's node definitions; a checks patch keeps its fields' values, which are what the merge set) and asks the
+  watcher to re-merge the watched upstream; `conflict` uses the last good result (the prompt or graph without the override)
+  and flags the run. Deviations: the last merged result is rebuilt per touched part from `texts`, not stored whole (the
+  rest follows the new upstream); the built-in brief is rendered per request, so its patches have no last merged text and
+  apply to the new upstream; a repo layer's lock is not written by Antiphon yet (repos are not watched).
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.

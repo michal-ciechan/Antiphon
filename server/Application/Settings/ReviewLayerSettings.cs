@@ -7,8 +7,9 @@ namespace Antiphon.Server.Application.Settings;
 /// of a shared prompts repo) at a pinned commit or a floating ref, holding <c>layer.yaml</c>, <c>policy.yaml</c>,
 /// <c>workflow.yaml</c> (an overlay), <c>models.yaml</c>, <c>checks/</c>, <c>checks.patch.yaml</c>, <c>prompts/</c>, optional
 /// <c>facets/&lt;name&gt;/</c> and <c>sources.lock</c>. Layers, lowest first: system defaults, the org/instance layer (today's instance
-/// settings and files, then <see cref="Org"/>), the repo's layer team (<see cref="Teams"/>), the language/framework facets the
-/// facet selector picks (none by default), the repo's own <c>.antiphon/review/</c> at the base SHA, then run and eval overrides.
+/// settings and files, then <see cref="Org"/>), the run's team (<see cref="Teams"/>; chosen by the run, <see cref="RepoTeams"/>, else
+/// the repo's layer team), the language/framework facets whose selectors match the PR's production files (GitHub #175), the
+/// repo's own <c>.antiphon/review/</c> at the base SHA, then run and eval overrides.
 /// Nothing is configured by default, and then every run reads its configuration exactly as before.
 /// </summary>
 public sealed class ReviewLayerSettings
@@ -30,8 +31,26 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public Dictionary<string, ReviewBundleSourceSettings> Teams { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Facet bundles: one source whose path holds <c>{facet}</c>, for example <c>facets/{facet}</c>. Selection is GitHub #175.</summary>
+    /// <summary>
+    /// Facet bundles: one source whose path holds <c>{facet}</c>, for example <c>facets/{facet}</c>; each folder there is a facet.
+    /// GitHub #175: a facet applies to a run when the PR's production files match the globs or languages its <c>layer.yaml</c>
+    /// <c>selectors</c> declare (a facet named after a known language, such as <c>csharp</c>, selects that language when it
+    /// declares none); a run or eval variant can force or exclude facets.
+    /// </summary>
     public ReviewBundleSourceSettings? Facets { get; set; }
+
+    /// <summary>
+    /// GitHub #175: the order facets apply in when several do (later wins), unless an org or team bundle's <c>layer.yaml</c>
+    /// declares its own <c>facetOrder</c>. Facets not listed come after the listed ones, by name.
+    /// </summary>
+    public List<string> FacetOrder { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #175: the explicit repo-to-team map, over the repo's layer team (GitHub #100, #160: stored, else the CODEOWNERS
+    /// catch-all owner). The most specific entry for the repo wins (<c>owner/name</c>, then <c>owner/*</c>, then <c>*</c>; the
+    /// last of equal breadth). An entry's <c>Paths</c> give a monorepo a team per path: the team owning most changed files wins.
+    /// </summary>
+    public List<ReviewLayerRepoTeamSettings> RepoTeams { get; set; } = [];
 
     /// <summary>
     /// Also read the repo's own bundle files that only layering uses (<c>.antiphon/review/workflow.yaml</c>, <c>models.yaml</c>,
@@ -44,6 +63,21 @@ public sealed class ReviewLayerSettings
 
     /// <summary>A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person.</summary>
     public double MergeMinConfidence { get; set; } = 0.8;
+
+    /// <summary>
+    /// GitHub #176 point 6: anchors the instance locks for every layer bundle: a layer's anchored prompt patch may append or prepend to
+    /// them but not replace or remove them. Each entry is an anchor (<c>do-not-flag</c>, in every prompt) or <c>&lt;prompt&gt;#&lt;anchor&gt;</c>
+    /// (<c>reviewer#severity-rubric</c>). The reviewer brief's <c>task</c> and <c>answer-format</c> are always locked.
+    /// </summary>
+    public List<string> LockAnchors { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #179: the instance's guards for every layer below it (org, team, facets, the repo and a run's own overrides): checks no
+    /// layer may disable, replace or weaken, workflow nodes no overlay may remove, skip or change, and a minimum reviewer model tier.
+    /// Prompt anchors are <see cref="LockAnchors"/>; policy guards are <c>Review:Policy:Guards</c>. Any layer's <c>layer.yaml</c>
+    /// <c>guards:</c> adds the same guards for the layers below it. Empty: no guard (today's behaviour).
+    /// </summary>
+    public ReviewLayerGuardSettings Guards { get; set; } = new();
 
     public bool IsConfigured => Org is not null || Teams.Count > 0 || Facets is not null || RepoBundle;
 
@@ -61,6 +95,40 @@ public sealed class ReviewLayerSettings
             Check($"{SectionName}:Facets", facets, "{facet}");
         if (MergeMinConfidence is < 0 or > 1)
             problems.Add($"{SectionName}:MergeMinConfidence is {MergeMinConfidence}; use a value from 0 to 1.");
+        for (var i = 0; i < FacetOrder.Count; i++)
+        {
+            if (!IsFacetName(FacetOrder[i]))
+                problems.Add($"{SectionName}:FacetOrder:{i} ('{FacetOrder[i]}') is not a facet name (letters, digits, '-', '_' or '.').");
+        }
+
+        for (var i = 0; i < LockAnchors.Count; i++)
+        {
+            if (!IsLockAnchor(LockAnchors[i]))
+                problems.Add($"{SectionName}:LockAnchors:{i}: '{LockAnchors[i]}' is not an anchor ('anchor' or '<prompt>#anchor', the prompt "
+                    + "reviewer-brief, reviewer, check:<id> or template:<name>).");
+        }
+
+        problems.AddRange((Guards ?? new()).Problems($"{SectionName}:Guards"));
+
+        for (var i = 0; i < RepoTeams.Count; i++)
+        {
+            var entry = RepoTeams[i];
+            var key = $"{SectionName}:RepoTeams:{i}";
+            if (entry.Repos.All(string.IsNullOrWhiteSpace))
+                problems.Add($"{key} needs at least one entry in Repos (owner/name, owner/* or *).");
+            if (string.IsNullOrWhiteSpace(entry.Team) && entry.Paths.Count == 0)
+                problems.Add($"{key} needs a Team or Paths.");
+            if (entry.Team is { Length: > 0 } team && !IsTeam(team))
+                problems.Add($"{key}:Team '{team}' is not org/team.");
+            foreach (var (glob, pathTeam) in entry.Paths)
+            {
+                if (string.IsNullOrWhiteSpace(glob) || glob.Contains('\\') || glob.TrimStart().StartsWith('/'))
+                    problems.Add($"{key}:Paths '{glob}' is not a repo-relative glob with '/' separators.");
+                if (!IsTeam(pathTeam))
+                    problems.Add($"{key}:Paths:{glob} team '{pathTeam}' is not org/team.");
+            }
+        }
+
         return problems;
 
         void Check(string key, ReviewBundleSourceSettings source, string? template)
@@ -73,6 +141,115 @@ public sealed class ReviewLayerSettings
                 problems.Add($"{key}:Path '{source.Path}' needs '{template}' to name each bundle's folder.");
         }
     }
+
+    /// <summary>
+    /// GitHub #176: a <see cref="LockAnchors"/> entry: an anchor id (letters, digits, <c>-</c>, <c>_</c>, <c>.</c>; starting with a letter
+    /// or digit), optionally after <c>&lt;prompt&gt;#</c> where the prompt is <c>reviewer-brief</c>, <c>reviewer</c>,
+    /// <c>reviewer-instructions</c>, <c>check:&lt;id&gt;</c> or <c>template:&lt;name&gt;</c>.
+    /// </summary>
+    public static bool IsLockAnchor(string? entry)
+    {
+        var text = (entry ?? "").Trim();
+        var hash = text.LastIndexOf('#');
+        var anchor = text[(hash + 1)..];
+        if (anchor is not { Length: > 0 and <= 64 } || !char.IsAsciiLetterOrDigit(anchor[0]) || !anchor.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+            return false;
+        if (hash < 0)
+            return true;
+        var prompt = text[..hash].Trim();
+        return prompt is "reviewer-brief" or "reviewer" or "reviewer-instructions"
+            || ((prompt.StartsWith("check:", StringComparison.OrdinalIgnoreCase) || prompt.StartsWith("template:", StringComparison.OrdinalIgnoreCase))
+                && prompt[(prompt.IndexOf(':') + 1)..].Trim() is { Length: > 0 and <= 128 } name
+                && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
+    }
+
+    /// <summary>GitHub #175: a facet's name: 1 to 64 letters, digits, <c>-</c>, <c>_</c> or <c>.</c> (a folder name under the facets source).</summary>
+    public static bool IsFacetName(string? name) =>
+        name is { Length: > 0 and <= 64 } && name.Trim() == name && name != "." && name != ".."
+        && name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.');
+
+    /// <summary>An <c>org/team</c> slug (an optional leading <c>@</c>), as team policy layers and trigger rules name teams.</summary>
+    public static bool IsTeam(string? team) =>
+        team?.Trim().TrimStart('@').Split('/') is [{ Length: > 0 } org, { Length: > 0 } slug]
+        && (org + slug).All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
+}
+
+/// <summary>
+/// GitHub #175: one entry of the explicit repo-to-team map (<c>Review:Layers:RepoTeams</c>): the repos it covers (<c>owner/name</c>,
+/// <c>owner/*</c> or <c>*</c>, case-insensitive, as <c>Review:RepoReviewerInstructions</c> entries list them, so an entry moves over
+/// as it is), the team for the whole repo, and per-path teams for a monorepo (glob to <c>org/team</c>; the most specific
+/// matching glob, the longest, owns a path; a path no glob matches belongs to <see cref="Team"/>).
+/// </summary>
+public sealed class ReviewLayerRepoTeamSettings
+{
+    public List<string> Repos { get; set; } = [];
+
+    public string? Team { get; set; }
+
+    public Dictionary<string, string> Paths { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>How specifically the entry matches <paramref name="repo"/>: -1 not at all, 0 <c>*</c>, 1 <c>owner/*</c>, 2 the repo itself.</summary>
+    public int Specificity(string repo) => ReviewRepoInstructionsSettings.MatchSpecificity(Repos, repo);
+}
+
+/// <summary>
+/// GitHub #179: guards one layer sets for the layers below it (<c>Review:Layers:Guards</c> for the instance; a bundle's
+/// <c>layer.yaml</c> <c>guards:</c> has the same keys plus <c>lockAnchors</c> and <c>policy</c>).
+/// </summary>
+public sealed class ReviewLayerGuardSettings
+{
+    /// <summary>Check id globs (<c>SEC-*</c>) a lower layer may not disable, replace, lower in severity or status, retrigger, or patch by replacing a section.</summary>
+    public List<string> LockChecks { get; set; } = [];
+
+    /// <summary>Check id globs whose <c>requiresHuman</c> a lower layer may raise to true but not lower (a locked check is raise-only too).</summary>
+    public List<string> RequiresHumanRaiseOnly { get; set; } = [];
+
+    /// <summary>Workflow node ids (the verify node, the human gate, the merge gate) a lower layer's overlay may not remove, skip, replace or change.</summary>
+    public List<string> LockNodes { get; set; } = [];
+
+    /// <summary>The lowest reviewer model tier per check category, check id glob or check folder glob; a lower route is raised to it.</summary>
+    public ReviewMinModelTierSettings MinModelTier { get; set; } = new();
+
+    public bool IsEmpty => LockChecks.Count == 0 && RequiresHumanRaiseOnly.Count == 0 && LockNodes.Count == 0 && MinModelTier.IsEmpty;
+
+    /// <summary>Why the guards cannot work, each naming its key; empty when they can.</summary>
+    public IReadOnlyList<string> Problems(string root)
+    {
+        var problems = new List<string>();
+        foreach (var (name, list) in new[] { ("LockChecks", LockChecks), ("RequiresHumanRaiseOnly", RequiresHumanRaiseOnly), ("LockNodes", LockNodes) })
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(list[i]) || list[i].Length > 200)
+                    problems.Add($"{root}:{name}:{i} is blank or over 200 characters.");
+            }
+        }
+
+        foreach (var (scope, map) in MinModelTier.Scopes)
+        {
+            foreach (var (key, tier) in map)
+            {
+                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(tier))
+                    problems.Add($"{root}:MinModelTier:{scope}:{key} needs a key and a tier name.");
+            }
+        }
+
+        return problems;
+    }
+}
+
+/// <summary>GitHub #179: the minimum reviewer model tier by check category, check id glob, or check folder glob (as <c>Review:Reviewers:Paths</c>).</summary>
+public sealed class ReviewMinModelTierSettings
+{
+    public Dictionary<string, string> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, string> Checks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, string> Paths { get; set; } = new(StringComparer.Ordinal);
+
+    public bool IsEmpty => Categories.Count == 0 && Checks.Count == 0 && Paths.Count == 0;
+
+    public IEnumerable<(string Scope, Dictionary<string, string> Map)> Scopes => [("categories", Categories), ("checks", Checks), ("paths", Paths)];
 }
 
 /// <summary>GitHub #174: where one bundle lives: a repo and folder on a code host, at a pinned commit or a floating ref.</summary>

@@ -208,6 +208,10 @@ public sealed class ReviewEvalService(
                 throw new ValidationException("bundles", $"bundles names the {twice.Key.Kind} layer{(twice.Key.Item2 is { } facet ? $" {facet}" : "")} more than once.");
         }
 
+        // GitHub #175: the variant's team is org/team, its facets are facet names, and none is both forced and excluded.
+        if (overrides.LayerSelection?.Problem() is { } selectionProblem)
+            throw new ValidationException("layerSelection", selectionProblem);
+
         // GitHub #172: the context plan's mode for the case runs.
         if (overrides.ContextPlanMode is { } planMode && !ReviewContextPlanSettings.TryParseMode(planMode, out _))
             throw new ValidationException("contextPlanMode", $"Context plan mode '{planMode}' is not off, rules or model.");
@@ -239,6 +243,20 @@ public sealed class ReviewEvalService(
                 .Select(r => $"reviewers '{r.Key}': completion chain '{r.Value.Chain}' is not configured (Review:Completions:Chains)."));
             if (problems.Count > 0)
                 throw new ValidationException("reviewers", string.Join(" ", problems));
+            // GitHub #179: a variant's category route may not go below the instance's minimum tier for that category (the runs would
+            // raise it anyway; a write that tries is refused with the guard and the layer that set it).
+            var tiers = (agentSettings?.Value ?? new ReviewAgentSettings()).EffectiveTiers;
+            var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, []);
+            var below = guards.Rules.Where(r => r.Rule == Layers.ReviewGuardRules.MinModelTier && r.Scope == "categories")
+                .SelectMany(r => routes.Categories.Where(c => string.Equals(c.Key, r.Target, StringComparison.OrdinalIgnoreCase))
+                    .Select(c => (Rule: r, Route: c.Value)))
+                .Where(x => Layers.ReviewModelTiers.Rank(x.Route.Tier is { Length: > 0 } ? Checks.ReviewModelChoice.TierKind
+                        : x.Route.Chain is { Length: > 0 } ? Checks.ReviewModelChoice.ChainKind : Checks.ReviewModelChoice.ProfileKind,
+                    x.Route.Tier ?? x.Route.Chain ?? x.Route.Profile, tiers) < Layers.ReviewModelTiers.Rank(x.Rule.Tier, tiers))
+                .Select(x => $"reviewers '{x.Rule.Target}' routes below the minimum tier {x.Rule.Tier} set by {x.Rule.Layer} ({x.Rule.Describe()}).")
+                .ToList();
+            if (below.Count > 0)
+                throw new ValidationException("reviewers", string.Join(" ", below));
         }
     }
 

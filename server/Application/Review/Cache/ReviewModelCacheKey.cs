@@ -177,6 +177,33 @@ public static class ReviewModelCacheKey
         return material;
     }
 
+    /// <summary>GitHub #177: the layer kinds a decision or completion call reads (its state templates and prompts).</summary>
+    public static readonly IReadOnlyList<string> PromptKinds = ["prompts"];
+
+    /// <summary>GitHub #177: the layer kinds a reviewer session reads (its brief and instructions, and its checks).</summary>
+    public static readonly IReadOnlyList<string> ReviewerKinds = ["checks", "prompts"];
+
+    /// <summary>
+    /// GitHub #177 point 5: <paramref name="material"/> with <c>config</c>: the run's layer hash of each of <paramref name="kinds"/>
+    /// (<c>config.prompts</c>, <c>config.checks</c>), so a layer change to what the call reads is a miss even where the request text
+    /// would not show it, and a change to another kind (the workflow, the models) still hits. A run with no bundles adds nothing.
+    /// </summary>
+    public static JsonObject WithConfig(JsonObject material, IReadOnlyDictionary<string, string>? hashes, IReadOnlyList<string> kinds)
+    {
+        if (hashes is not { Count: > 0 })
+            return material;
+        var config = new JsonObject();
+        foreach (var kind in kinds)
+        {
+            if (hashes.TryGetValue(kind, out var hash))
+                config[kind] = hash;
+        }
+
+        if (config.Count > 0)
+            material["config"] = config;
+        return material;
+    }
+
     /// <summary>The request with its run identity blanked: the brief names the run, but the answer does not depend on it.</summary>
     public static ReviewAgentRequest Neutral(ReviewAgentRequest request) => request with
     {

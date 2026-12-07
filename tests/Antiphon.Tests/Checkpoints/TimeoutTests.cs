@@ -300,11 +300,27 @@ public sealed class TimeoutTests : CheckpointTestBase
         try
         {
             var command = "start /b pwsh -NoProfile -NonInteractive -Command Start-Sleep -Seconds 600 # " + marker;
-            var result = await RowTimeout.RunWithDeadlineAsync(
+            // The row deadline fires once the grandchild is seen running (it used to be a real one-minute
+            // wait), so the sweep is proven against a live start /b grandchild, not one that never started.
+            var time = new FakeTimeProvider();
+            var deadline = TimeSpan.FromMinutes(1);
+            var row = RowTimeout.RunWithDeadlineAsync(
                 new ProcessDriver(),
                 new DriverRequest("cmd.exe", ["/d", "/c", command], TempDir()),
-                TimeSpan.FromMinutes(1),
+                deadline,
+                time,
                 cancellationToken);
+            var seen = Stopwatch.StartNew();
+            // Only the pwsh grandchild counts: cmd.exe carries the marker in its own argument, so matching it
+            // would fire the deadline before start /b has created the grandchild.
+            while (PidsWithMarker(marker, "pwsh.exe").Length == 0)
+            {
+                row.IsCompleted.ShouldBeFalse("the row ended before its start /b grandchild was observed");
+                seen.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), "the start /b grandchild never appeared");
+                await Task.Delay(250, cancellationToken);
+            }
+            time.Advance(deadline);
+            var result = await row.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
             result.TimedOut.ShouldBeTrue();
             PidsWithMarker(marker).ShouldBeEmpty();
         }
@@ -323,11 +339,12 @@ public sealed class TimeoutTests : CheckpointTestBase
         }
     }
 
-    private static int[] PidsWithMarker(string marker)
+    private static int[] PidsWithMarker(string marker, string? imageName = null)
     {
         var split = marker.Length / 2;
+        var nameFilter = imageName is null ? "" : " -and $_.Name -eq '" + imageName + "'";
         var script = "$m='" + marker[..split] + "'+'" + marker[split..] + "'; "
-            + "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*'+$m+'*') -and $_.ProcessId -ne $PID } "
+            + "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*'+$m+'*') -and $_.ProcessId -ne $PID" + nameFilter + " } "
             + "| ForEach-Object { $_.ProcessId }";
         var start = new ProcessStartInfo("powershell.exe")
         {

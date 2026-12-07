@@ -2256,7 +2256,8 @@ today:
 | The decision prompt for `claude-cli` | `server/Infrastructure/Review/ClaudeCliModels.cs` |
 
 So you tune a review through checks: what to look for (`@model` sections) and when it applies
-(`triggers` and the selector). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
+(`triggers` and the selector). GitHub #176: the reviewer's brief is built from named sections a layer bundle can patch
+(see "Anchored prompt patches"). A repo `prompts/` folder, `groups/` and `policy.yaml` are in the design
 (section 3.6) but are **not built yet**.
 
 ### Reviewer instructions: layers and precedence (GitHub #72, #119, #154)
@@ -2301,10 +2302,10 @@ that apply to a run, layers them, and stamps exactly what it read on the run. No
 every run is configured exactly as before.
 
 **Layers, lowest first.** System defaults; the org/instance layer (today's instance settings and files, then the
-`Org` bundle); the repo's **layer team** (the team policy layers and trigger rules use: the repo's catch-all code owner
-unless set) from `Teams`; language/framework **facets** (none are selected yet: the selection rules are GitHub #175); the
-repo's own `.antiphon/review/` at the base SHA (D-8: never the head's), with its `policyPaths`; then the run's own and an
-eval variant's overrides.
+`Org` bundle); the run's **team** from `Teams` (see "Teams and facets per run" below: the run's choice, the repo-to-team
+map, else the repo's layer team, the team policy layers and trigger rules use); language/framework **facets** whose
+selectors match the PR's production files (GitHub #175); the repo's own `.antiphon/review/` at the base SHA (D-8: never
+the head's), with its `policyPaths`; then the run's own and an eval variant's overrides.
 
 **One layout for every bundle:**
 
@@ -2316,7 +2317,8 @@ eval variant's overrides.
   models.yaml         # reviewer routing in the shape of Review:Reviewers: categories, paths, chainFallback
   checks/             # new checks, or checks that replace one below by id
   checks.patch.yaml   # disable inherited checks, or change some of their fields
-  prompts/            # reviewer.md (appended to the reviewer instructions)
+  prompts/            # reviewer.md (appended to the reviewer instructions), <name>.tpl state templates,
+                      # *.patch.md anchored patches (GitHub #176)
   facets/<name>/      # optional nested facet bundles
   sources.lock        # written by Antiphon (the re-merge proposal), never by hand
 ```
@@ -2345,6 +2347,60 @@ reads, so the code host must be able to read files.
 under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
 repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
 
+**Teams and facets per run (GitHub #175).** A team owns one bundle (its own repo, or a folder of the shared repo through
+the `default` template) and Antiphon picks the team for each run, first match wins:
+
+1. the run's own choice (`POST /api/review-runs` `"layerSelection": { "team": "acme/payments" }`, or an eval variant's
+   `layerSelection.team`; the request's wins over the variant's);
+2. the explicit repo-to-team map `Review:Layers:RepoTeams`: the most specific entry for the repo (`owner/name`, then
+   `owner/*`, then `*`; the last of equal breadth). An entry's `Paths` give a monorepo a team per path: each changed file
+   belongs to the longest glob it matches (else to the entry's `Team`), and the team owning most changed files wins;
+3. the repo's layer team (GitHub #100, #160): stored for the repo, else the owner of the CODEOWNERS catch-all `*` rule.
+
+The stored team policy layer (#160) of the run is the same team. Facets are every folder of the `Facets` source (one
+folder per facet, `{facet}` a whole folder name) and every org or team bundle's `facets/<name>/`. A facet declares what
+it applies to in its `layer.yaml`; a facet that declares nothing and is named after a known language (`csharp`,
+`typescript`, `javascript`, `python`, `go`, `java`, `kotlin`, `rust`, `ruby`, `php`, `swift`, `cpp`, `sql`, `shell`,
+`powershell`, `terraform`, `docker`, `k8s`, `helm`, `fsharp`) selects that language. A language matches its source files
+and its project files (`csharp`: `*.cs` and `*.csproj`, `*.sln`, `Directory.Build.props`; `go`: `*.go` and `go.mod`;
+`javascript`: `*.js` and `package.json`; `k8s`: kustomization files).
+
+```yaml
+# facets/k8s/layer.yaml
+name: k8s
+selectors:
+  globs: ["**/kustomization.yaml", "**/kustomization.yml"]
+  languages: []            # e.g. [csharp]; C# and cs are read as csharp, kubernetes as k8s
+```
+
+A facet applies when at least one of the PR's **production files** matches: the files `Review:Files` classes as
+production or config (code and its project, build and deploy files; not tests, docs, snapshots or generated files), or
+every changed file but generated ones when no production file changed. Several apply in the declared `facetOrder`: an
+org or team bundle's `layer.yaml` `facetOrder: [csharp, k8s]` (the team's over the org's), else
+`Review:Layers:FacetOrder`, then by name; later wins. A chosen facet applies from every bundle that holds it, lowest
+first: the facets source's folder, then the org's `facets/<name>/`, then the team's. The run (or eval variant) can force
+facets (`"layerSelection": { "facets": ["k8s"] }`) or leave them out (`"excludeFacets": ["csharp"]`). Choosing the team
+or excluding a facet on a run request needs policy admin rights (it can narrow the review); forcing a facet does not.
+
+```json
+"Review": {
+  "Layers": {
+    "Teams":  { "default": { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" } },
+    "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
+    "FacetOrder": [ "csharp", "k8s" ],
+    "RepoTeams": [
+      { "Repos": [ "acme/widgets", "acme/billing" ], "Team": "acme/payments" },
+      { "Repos": [ "acme/mono" ], "Team": "acme/platform", "Paths": { "services/payments/**": "acme/payments" } }
+    ]
+  }
+}
+```
+
+**Moving `Review:RepoReviewerInstructions` into team bundles.** Today's instance files and settings stay the org level
+unchanged. An entry's text moves to the team bundle's `prompts/reviewer.md`, and its `Repos` list moves as it is into a
+`RepoTeams` entry for that team (both list `owner/name`, `owner/*` or `*`); then delete the entry. The team's prompt
+reaches that team's repos only, after the instance's layers.
+
 **How each kind resolves:**
 
 - **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
@@ -2361,7 +2417,8 @@ repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
     SEED-0001: { severity: minor, requiresHuman: true, status: shadow, model: { tier: deep }, triggers: { globs: ["src/**"] } }
   ```
 - **Prompts**: each bundle's `prompts/reviewer.md` joins the reviewer instructions after the instance's layers and
-  before the repo's own file. Anchored patches of a section (`*.patch.md`) are GitHub #176.
+  before the repo's own file. A bundle's `prompts/<name>.tpl` replaces the state template below it whole, and its
+  `prompts/*.patch.md` change one named section of a prompt below it: see "Anchored prompt patches" below.
 - **Models**: each bundle's `models.yaml` lies over `Review:Reviewers` by key, in layer order, under a run's or eval
   variant's own routes. A bundle whose routes name an unknown tier or an unsafe profile is left out with a warning.
 
@@ -2378,9 +2435,131 @@ repo's `checks/`, `prompts/reviewer.md` and `policy.yaml` are read as before.
 
 **On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,
 pinned or the floating ref, content hash, file count, why it applies, whether it is an eval candidate), the team and
-facets chosen, what was left out, the overlays' outcome, and one hash over them all. The run's later steps read its
+why (`teamReason`), the facets chosen (`facets`) and the facets considered that do not apply (`skippedFacets`), each with
+its reason and file counts (`files` of `of` production files matched), what was left out, the overlays' outcome, and one
+hash over them all. The intake step's summary says the same in one line (`Layers: team acme/payments (...); facet csharp
+(3 of 3 production files match languages csharp); not k8s (0 of 3 production files match globs ...)`). The run's later steps read its
 bundles again at the stamped commits (the repo bundle at the iteration's base SHA), so a run is reproducible. Checks
 from a bundle show their layer in the select summary (`1 from org org@<sha12>`).
+
+**Anchored prompt patches (GitHub #176).** A layer changes part of an upstream prompt with a small patch instead of a
+full copy, so the rest keeps following upstream. Upstream prompts carry named **anchors**: a line
+`<!-- @section: do-not-flag -->` in markdown, or `{{!-- @section: do-not-flag --}}` in a state template. A section runs to
+the next anchor or to `<!-- @end -->`. Anchors are ids, not headings, so they survive rewording, and they are never
+rendered: a prompt with anchors and no patch reads exactly as the same text without them. The prompts you can patch:
+
+| Prompt (`patches:`) | Anchors |
+|---|---|
+| `reviewer-brief` | The built-in reviewer brief: `task` (locked), `read-only`, `how-to-review`, `do-not-flag` and `severity-rubric` (empty: places to add your own), `answer-format` (locked) |
+| `reviewer` (or `reviewer-instructions`) | The anchors in the reviewer instructions' layers (the instance file, `RepoReviewerInstructions` files, the bundles' `prompts/reviewer.md`, the repo's): the latest layer that defines the anchor |
+| `check:<id>` | A check's `# @model: Prompt` style headings (`prompt`, `selector`, `examples`, ...: the name in lower case, words joined by `-`) and any anchor lines in it |
+| `template:<name>` | The anchors in the state template (`packs`, `select`, `verify`, ...) as the layers below resolved it |
+
+A patch is a file in any layer's `prompts/` folder ending `.patch.md` (the repo's `.antiphon/review/prompts/` too):
+
+```markdown
+---
+patches: reviewer        # or reviewer-brief, check:<id>, template:<name>
+---
+@append do-not-flag
+- Generated client code under `**/Generated/**`.
+
+@replace severity-rubric
+Blocker only for data loss or a security boundary crossed.
+
+@remove legacy-hints
+```
+
+`append`, `prepend` and `replace` take the text below them; `remove` takes none. For a prompt without anchors,
+`extends: <prompt>` (in place of `patches:`) adds the file's whole body at the end. Patches apply in layer order (org,
+team, facets, repo), each after its own layer's text; a whole copy still replaces what is below it (a layer's
+`prompts/<name>.tpl` template, or a check with the same id), and patches above it then no longer apply to it.
+
+A patch applies whole or not at all. An anchor that is missing (the upstream removed or renamed it) is a **conflict**,
+never ignored: the prompt stays as it was resolved before that patch (the last good prompt), later patches of the same
+prompt are not applied, and the run is flagged: its stamp lists the conflict in `promptConflicts`, and the packs step's
+summary says `Prompt patch conflicts (the run uses the last good prompt): ...`. A patch file that does not read (no front
+matter, an unknown prompt, `@remove` with text) is reported the same way.
+
+**Guards.** A layer can lock anchors in its `layer.yaml` (`guards: { lockAnchors: [severity-rubric,
+"reviewer-brief#do-not-flag"] }`): the layers below it may append or prepend to a locked anchor but not replace or remove
+it. Since GitHub #179 a guard refuses only that one operation (outcome `refused`, with the guard and the layer that set
+it); the patch's other operations and later patches still apply, and the prompt is not flagged as a conflict.
+`Review:Layers:LockAnchors` locks anchors for every bundle; the brief's `task` and `answer-format` are always locked.
+Guards for every other kind are below ("Guards for every kind and layer").
+
+**Provenance and drift.** The run's stamp (`GET /api/review-runs/{id}` `configBundles.prompts`) records, for each patched
+prompt, every anchored or patched section with the layer that wrote it and the layers that patched it (`append by team
+acme/payments@<sha12>`), and every patch operation: its anchor, the layer that wrote the anchored section, the hash of
+that section as written (`anchorHash`) and the outcome (`applied`, `conflict`, `skipped`, `invalid`). In the pack
+artifact's spans the reviewer instructions' anchored sections are named the same way (`policy#do-not-flag org
+org@<sha12>; append by team acme/payments@<sha12>`). When Antiphon re-merges a layer onto a moved parent, it writes the
+hash of each anchor the layer's patches name into the layer's `sources.lock` (`anchors: { "reviewer#do-not-flag":
+<sha256> }`); a run compares it with the section it patched (`lockedHash`, `drifted`), so the upstream rewording another
+section is not drift for the patch, while a change to the patched section is (`drifted: true`) and a removed anchor is a
+conflict. Drift states and what a run does about drift are below (GitHub #177).
+
+**Per-item lock and drift states (GitHub #177).** Antiphon records, for every override in a bundle, exactly which upstream
+it was written against, so an upstream change is classed per item and a re-merge only touches what changed. The bundle's
+`sources.lock` (written by Antiphon, never by hand) holds:
+
+```yaml
+parents:
+  org:    { repo: acme/review-config, path: "company", ref: main, sha: <commit> }
+  system: { version: <antiphon commit> }
+items:
+  prompts/reviewer.patch.md:
+    patches: reviewer
+    base: { layer: org, hash: <h>, anchors: { do-not-flag: <h>, severity-rubric: <h> } }
+    resolvedHash: <h>
+  workflow.yaml:
+    base: { layer: org, graphHash: <h>, nodes: { verify: <h> } }
+    resolvedHash: <h>
+  checks.patch.yaml:
+    base: { layer: org, hash: <h>, checks: { SEED-0001: <h> } }
+merges:
+  - { parent: org, from: <sha>, to: <sha>, method: agent, model: "...", confidence: 0.92, approvedBy: "auto" }
+texts:
+  <h>: "the touched section or node as last merged"
+```
+
+A prompt patch's `anchors` are its anchors' section hashes and `hash` the upstream document it patches; a workflow
+overlay's `nodes` are the nodes it removes, skips, replaces, overrides, `set`s a field of or inserts next to, and
+`graphHash` the graph below it; a checks patch has one hash per check over the fields it sets (`severity`, `status` for a
+disable, ...). `texts` keeps the touched sections and node definitions as last merged. The agent re-merge writes the
+whole lock against the new parent, and `GET /api/review-layers` proposes one (`proposedLock`) for a bundle that has none
+or whose upstream only changed parts it does not touch: commit it to the bundle repo.
+
+Each item is in one **drift state**, by hash comparison only:
+
+| State | Means | The run |
+|---|---|---|
+| `current` | The upstream is what the lock records | Applies the override |
+| `drifted-clean` | The upstream changed only parts the override does not touch | Applies the override to the new upstream |
+| `drifted-touched` | The upstream changed an anchor, node or check field the override changes | Keeps the last merged result (the patch applies to the section as last merged, the overlay to the node as last merged; a checks patch keeps its fields' values) until a merge is accepted, flags the run and asks for the re-merge |
+| `conflict` | An anchor, node or check the override names is gone | Uses the last good result (the prompt or graph without the override; the checks without the gone one) and flags the run |
+| `unlocked` | No lock records the override (not merged by Antiphon yet) | Applies the override; only a gone part can be told |
+
+The run checks the workflow overlays at intake, the checks patches when it layers the catalogue and the prompt patches
+when it resolves each prompt, and stamps every item it used in `configBundles.items` (bundle, file, prompt, state, each
+touched part with its locked and current hash, what the run did, and `reMerge`: the watched upstream
+`layer-<kind>-<name>-from-<parent>` whose re-merge a flagged org or team item asks the watcher for). Flagged items are in
+`configBundles.drift`, the step summaries (`Layer drift: ...` on intake and packs) and the step warnings. The stamp also
+carries one hash per kind of configuration (`kinds`: `prompts`, `checks`, `workflow`, `models`, `policy`, `layers`) and
+`configHash` over them; the model-call cache keys (GitHub #118) take `config.prompts` (and, for a reviewer, `config.checks`),
+so a layer change to a prompt misses while a workflow-only change still hits. A run with no bundle stamps nothing new and
+keeps its keys. The built-in brief is rendered per request, so a drifted brief patch applies to the new upstream (it has
+no last merged text).
+
+**`GET /api/review-layers`** lists every configured bundle (the org, each team with its own `Teams` entry, each facet of
+the facets source) as the source watcher's last pass found it (checked now when it has not run; `POST
+/api/review-layers/check` checks the sources and the layers again): where it was read, `locked`, its `pins` (each parent's
+locked commit, the upstream commit now, the watched source, its state, its re-merge proposal gate and whether drift asked
+for a re-merge), its `items` and drift states against the upstream now (the org bundle against the system defaults, a team
+or facet against the org bundle now), the worst state, and `proposedLock`. On the watcher's schedule
+(`Review:SourceWatchMinutes`) the same check runs, logs each newly flagged item once and asks for its re-merge; `GET
+/api/review-sources` shows a layer upstream's flagged items (`layerDrift`) and open request (`reMergeRequest`) next to its
+re-merge proposal.
 
 **Upstream moves and the agent re-merge.** A team (or org) bundle records the parent it overrides and the commit it was
 written against: `sources.lock` `parents: { org: { repo, path, ref, sha } }`, else `layer.yaml` `pins`. With
@@ -2398,12 +2577,93 @@ not open the PR against the bundle repo yet: take the proposed files from the dr
 **Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
 `"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
 candidate to that team and names a facet). Run the suite with that variant and with one without it, and compare the two
-as any variants. The case runs' stamps mark the candidate bundle.
+as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
+`excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** facet selection (GitHub #175), anchored prompt patches and `*.tpl` templates from bundles (#176),
-per-item lock hashes and drift states (#177), the effective configuration view (#178), guards for checks, workflow,
-models and prompts and guards declared by lower layers (#179), tiers and reviewer counts in `models.yaml`, and the PR
-against the bundle repo.
+**Not built yet:** tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer
+written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or
+`.tpl` copies.
+
+#### Effective configuration: what set each value (GitHub #178)
+
+With org, team, facet and repo layers, the run page's **Effective config** tab (it replaces the Policy tab; `?tab=policy`
+still opens its Policy section) shows every kind the run used, each row with the layer that set it and its commit:
+
+- **Layers**: system (built-in defaults), instance, each bundle the run read (repo, folder, commit with a link, why it
+  applies, a candidate marked), the repo layer at the base SHA and the run's own overrides; the hash of each kind and the
+  config hash; the lock state (#177) of every override and what the run did about it.
+- **Checks**: each resolved check as `default`, `added`, `replaced` (and what it replaced), `patched` or `disabled`, the
+  layer whose definition the run reads with its file and link, and each field (severity, status, requiresHuman, model,
+  triggers, prompt) with the layer that set it: a `checks.patch.yaml` field shows the patching layer.
+- **Prompts**: the reviewer brief (with a neutral run identity; the final prompt a reviewer received is #181), the reviewer
+  instructions, every check prompt and the state templates, full text coloured by the layer that set each section: an
+  anchored patch shows its layer over the section it patched (`setBy`), the writer and the patch records on hover.
+- **Workflow**: every node as `default`, `added`, `inserted`, `replaced`, `overridden`, `set`, `skipped` or `removed`, with
+  the layer that did it.
+- **Models**: per check the tier, chain or profile and the rule that chose it (front matter, a `paths` glob, a
+  `categories` row or the severity rule) with the layer that set the rule; the run's reviewer groups.
+- **Policy**: GitHub #160's view, each value with its source layer.
+- **Diff**: this run against another run, or against a preview of the repo now (optionally with a candidate team bundle
+  commit), kind by kind and value by value, with the layer that set each side.
+
+The same data is `GET /api/review-runs/{id}/config`, read from the run's stamp (the bundles at the stamped commits), so
+it does not move when the layers do. `POST /api/review-config/preview` with `{ repo, baseSha, changedPaths, team?,
+facets?, bundles? }` resolves what a run would get now without running: its `recordedConfigHash` is the config hash a run
+of the same repo, base and paths records, and its `hashes` match that run's view kind by kind. `POST
+/api/review-config/diff` compares two runs, two previews or one of each. The run header shows the recorded config hash and
+one hash per kind (with the graph and policy hashes) and links to the tab.
+
+#### Guards for every kind and layer (GitHub #179)
+
+A layer holds the layers below it to a floor with `guards:` in its `layer.yaml` (the instance with `Review:Layers:Guards`,
+`Review:Layers:LockAnchors` and `Review:Policy:Guards`). A guard binds every layer after the one that set it (org, then team,
+facets, the repo's `.antiphon/review` and a run's own overrides, eval variants included); a lower layer can add guards
+(tighten) but never drops a parent's, and of two minimum tiers the higher holds. With no guard configured every run is
+configured as before (only the brief's `task` and `answer-format` stay locked).
+
+```yaml
+guards:
+  lockChecks: [ "SEC-*" ]               # not disabled, replaced by id, lowered in severity or status, retriggered; sections append-only
+  requiresHumanRaiseOnly: [ "*" ]        # requiresHuman may go to true, never back to false (a locked check is raise-only too)
+  lockNodes: [ verify, human-approve, merge-gate ]   # an overlay may not remove, skip, replace, override, set or cut edges of them
+  minModelTier: { categories: { security: deep }, checks: { "PAY-*": standard }, paths: { "security/**": deep } }
+  lockAnchors: [ do-not-flag, "reviewer-brief#severity-rubric" ]
+  policy: [ { path: approval.blockMinConfidence, max: 0.8 }, { path: humanRequiredCategories, raiseOnly: true } ]
+```
+
+`minModelTier: { security: deep }` reads as categories; `paths` are check folder globs, as `Review:Reviewers:Paths`. Tiers
+rank as `Review:Agents:Tiers` lists them (least capable first); a chain named `...-<tier>` ranks as that tier, a CLI profile
+as the top tier, any other chain lowest. Policy guard bounds are measured from the policy as the guarding layer left it.
+
+**What a violation does.** It refuses that one change, never the whole layer: the run uses the guarded value and the layer's
+other changes, and records a guard decision naming the guard, the layer that set it and the layer that tried:
+
+| Kind | Refused | The run |
+|---|---|---|
+| Checks | a patch disabling a locked check, lowering its severity, setting it to a non-active status or changing its triggers; turning `requiresHuman` off; a lower layer's check (bundle `checks/` or the repo's `.antiphon/review/checks/`) replacing a locked id; a run's (eval variant's) `checkIds` leaving a locked check out | keeps the check as the layers above set it (a left-out locked check is reviewed anyway) |
+| Workflow | an overlay's `remove`, `skip`, `replace`, `override` or `set` of a locked node, or a `removeEdges` into or out of one | keeps the node (the rest of the overlay applies); a repository's saved revision that drops a locked node is not used (the run takes the effective default with the layers) |
+| Models | a route (a `models.yaml` row, a run's routes, front matter or the severity rule) below the minimum tier | runs the check on the minimum tier (outcome `raised`) |
+| Prompts | `@replace`/`@remove` of a locked anchor, or of any section of a locked check | keeps the section; the patch's appends and other operations apply |
+| Policy | a value outside a guard (locked, min, max, raise-only, lower-only) | uses the value as it was before the layer; the layer's other values apply |
+
+The decisions are on the run's stamp (`configBundles.guards`; a run with no bundle gets a stamp that carries only them), in
+the step summaries (`Guards: ...` on intake, select, group and packs) and warnings, on the policy stamp (`guards`), and in
+the effective configuration view: a **Guards** section lists every guard with the layer that set it and every decision with
+the layer that tried, check and node rows carry a `guarded` badge, and a raised model row says what it replaced.
+
+**API writes are refused with 400** naming the guard and the layer that set it: a stored team or graph policy layer
+(`PUT /api/review-policy/layers/...`, checked against the instance guards and the org bundle's policy and guards),
+`policyOverrides` on a run or an eval, a run started on a named workflow revision that drops a locked node
+(`review_guard_rejected`), a repository or next-round workflow save that drops one (`review_guard_rejected`), and an eval
+variant whose category route is below the instance's minimum tier.
+
+**Pull requests that change review configuration.** A pull request's own run reads its `.antiphon/review` at the base SHA,
+so it cannot weaken its own review. When it changes `.antiphon/review/**` (or a configured org, team or facet bundle folder
+in the bundle repo), intake also checks the head against the guards of the layers above it and flags each change a guard
+would refuse once merged (outcome `flagged`, layer `repo@<head> (this pull request)`), and a guard the head's `layer.yaml`
+drops. With layers or guards configured, the catalogue also carries the built-in layer review checks (`LAYER-0001` policy
+and guard changes, `LAYER-0002` prompt changes, `LAYER-0003` disabled checks, skipped gates and weaker model routes,
+category `review-config`), candidates only when a pull request changes a bundle file.
 
 ### Review prompt templates (GitHub #102)
 

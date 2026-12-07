@@ -215,6 +215,15 @@ public sealed class ReviewService(
         var grantedKey = restricted ? await reads.GrantedRepositoryKeyAsync(viewer, request.Host, repo, ct) : repositoryKey;
         if (restricted && grantedKey is null)
             throw new ForbiddenException("You need access to the repository to start a review run.", "review_run_repo_scope");
+        // GitHub #175: the run's own layer choices. Another team, or a facet left out, can narrow what the run reviews, so it is a
+        // policy admin's choice; forcing a facet only adds to it.
+        if (request.LayerSelection is { IsEmpty: false } layerSelection)
+        {
+            if (layerSelection.Problem() is { } selectionProblem)
+                throw new ValidationException("layerSelection", selectionProblem);
+            if (layerSelection.NarrowsReview && !ReviewPolicyService.IsPolicyAdmin(reads, viewer))
+                throw new ForbiddenException("Choosing the team or excluding facets for a run needs policy admin rights.", "review_layer_selection_forbidden");
+        }
 
         var snapshot = await ReadIntakeAsync(
             () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
@@ -237,14 +246,20 @@ public sealed class ReviewService(
         var layers = layerResolver is null ? Layers.ReviewResolvedLayers.None
             : await layerResolver.ResolveAsync(new Layers.ReviewLayerResolver.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber,
                 request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
-                Overrides: evalLabel?.Overrides?.Bundles), ct);
+                Overrides: evalLabel?.Overrides?.Bundles, Selection: request.LayerSelection, VariantSelection: evalLabel?.Overrides?.LayerSelection), ct);
         var workflowNotes = new List<string>();
+        // GitHub #177: each layer's workflow overlay checked against its lock at intake (hash comparison only) and stamped as an item.
+        var workflowItems = new List<Layers.ReviewLayerItemState>();
+        // GitHub #179: the guards of the instance and every layer the run reads; each change one refuses is stamped with the guard and layers.
+        var guards = Layers.ReviewGuardSet.From(settings.Value.Layers, layers.Bundles, policy.Value.Guards);
+        var guardDecisions = new List<Layers.ReviewGuardDecision>();
         if (request.WorkflowRevisionId is not null && layers.WorkflowOverlays.Count > 0)
             workflowNotes.Add($"The layers' workflow overlays ({string.Join(", ", layers.WorkflowOverlays.Select(o => o.Layer))}) were not applied: "
                 + "the run was started on a named revision.");
         var workflow = request.WorkflowRevisionId is { } chosen
-            ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct)
-            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes);
+            ? await NamedRevisionAsync(chosen, pr.Repository?.Key, ct, guards)
+            : await SelectIntakeRevisionAsync(pr.Repository?.Key, ct, layers.WorkflowOverlays, workflowNotes, layers.Locks, workflowItems, guards, guardDecisions);
+        var stamped = layers.Stamp is { } layerStamp ? (layerStamp with { Workflow = workflowNotes }).WithItems(workflowItems) : null;
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(),
@@ -268,7 +283,8 @@ public sealed class ReviewService(
             resolvedPolicy = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, pr.Repository?.Key,
                 request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), pr.BaseSha, snapshot.Files.Select(f => f.Path).ToList(),
                 workflow.Name, workflow.Id, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
-                Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+                // GitHub #175: the stored team policy layer is the same team the run's team bundle came from.
+                Team: layers.Stamp?.Team, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
             // A layer can make the run dry (never live when the request or the instance made it dry); a dry run is never the PR's open run.
             if (!dryRun && resolvedPolicy.Layered && ReviewPolicyLayering.ToSettings(resolvedPolicy.Policy).IsDryRunAt(now))
             {
@@ -281,6 +297,16 @@ public sealed class ReviewService(
         {
             throw new BadRequestException("Policy overrides are not available on this server.", "review_policy_rejected");
         }
+
+        // GitHub #179: a pull request that changes review configuration (the repo's .antiphon/review, or a configured bundle's folder) is
+        // checked against the guards now: its own run reads the base, so each change a guard would refuse once merged is flagged.
+        if (!guards.IsEmpty)
+            guardDecisions.AddRange(await Layers.ReviewGuardAudit.PullRequestAsync(router, settings.Value.Layers, guards, layers.Bundles, policyResolver,
+                new Layers.ReviewGuardAudit.Context(request.Host, repo, pr.Repository?.Key, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(),
+                    pr.BaseSha, pr.HeadSha, snapshot.Files.Select(f => f.Path).ToList()), ct));
+        guardDecisions.AddRange(resolvedPolicy?.Guards ?? []);
+        if (guardDecisions.Count > 0)
+            stamped = (stamped ?? Layers.ReviewConfigBundleStamp.ForGuards()).WithGuards(guardDecisions);
 
         var run = new ReviewRun
         {
@@ -313,11 +339,21 @@ public sealed class ReviewService(
             EvalVariant = evalLabel?.Variant,
             EvalRepeat = evalLabel?.Repeat,
             RunOverrides = evalLabel?.Overrides is { IsEmpty: false } runOverrides ? runOverrides.ToJson() : null,
-            ConfigBundles = layers.Stamp is { } stamp ? (stamp with { Workflow = workflowNotes }).ToJson() : null,
+            ConfigBundles = stamped?.ToJson(),
         };
         var iteration = new ReviewIteration { Id = Guid.NewGuid(), RunId = run.Id, Iteration = 1, Round = 1, Trigger = trigger, StartedAt = now };
         var intakeNode = PendingIntake(run.Id, 1, 1);
         ReviewIntake.Apply(subject, iteration, intakeNode, snapshot, now);
+        // GitHub #175: the intake step says which team and facets the run's layers use, and which facets do not apply, and why.
+        if (layers.Stamp?.Explain() is { Length: > 0 } layersExplained)
+            intakeNode.Summary = $"{intakeNode.Summary} {layersExplained}";
+        // GitHub #177: the run shows each overlay it keeps at the last merged graph or leaves out (the last good graph), and why.
+        if (stamped?.DriftLine() is { Length: > 0 } driftLine)
+            intakeNode.Summary = $"{intakeNode.Summary}\n{driftLine}";
+        // GitHub #179: each change a guard refused at intake (a workflow overlay operation, a policy value) and each one this PR's own
+        // review configuration change would make, with the guard and the layers.
+        if (stamped?.GuardLine() is { Length: > 0 } guardLine)
+            intakeNode.Summary = $"{intakeNode.Summary}\n{guardLine}";
         run.BaseTipSha = pr.BaseSha;
         if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
         {
@@ -1882,29 +1918,52 @@ public sealed class ReviewService(
     /// <summary>
     /// GitHub #69: a run started on a named revision: an instance or system revision, or one saved for this repository.
     /// </summary>
-    private async Task<(Guid Id, string Name, string Hash)> NamedRevisionAsync(Guid id, string? repositoryKey, CancellationToken ct)
+    private async Task<(Guid Id, string Name, string Hash)> NamedRevisionAsync(Guid id, string? repositoryKey, CancellationToken ct,
+        Layers.ReviewGuardSet? guards = null)
     {
         var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Id == id)
-            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey }).FirstOrDefaultAsync(ct);
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.RepositoryKey, w.GraphJson }).FirstOrDefaultAsync(ct);
         if (revision is null)
             throw new ValidationException("workflowRevisionId", $"Workflow revision {id} does not exist.");
         if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
             throw new ValidationException("workflowRevisionId", $"Workflow revision {id} is saved for another repository.");
+        // GitHub #179: a run's own graph may not drop a node a guard locks (the verify node, a human or merge gate).
+        if (guards is { } g && workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(revision.GraphJson), g, Layers.ReviewGuardSet.RunIndex)
+                is { Count: > 0 } missing)
+            throw new BadRequestException($"Workflow revision {revision.Name} drops {string.Join(", ", missing.Select(m =>
+                $"node '{m.Target}', locked by {m.Layer} ({m.Describe()})"))}; a run cannot start on a graph without a locked node.", "review_guard_rejected");
         return (revision.Id, revision.Name, revision.Hash);
     }
 
     /// <param name="overlays">GitHub #174: the layers' workflow overlays, stacked in layer order over the effective default; a saved
     /// revision (a full graph, not an overlay) still wins, and <paramref name="notes"/> then says the overlays were not applied.</param>
+    /// <param name="locks">GitHub #177: the bundles' locks by label; with them each overlay's drift state is added to <paramref name="items"/>.</param>
+    /// <param name="guards">GitHub #179: a repository's saved revision that drops a locked node is not used (the run takes the effective
+    /// default with the layers, flagged in <paramref name="decisions"/>), and the overlays' refused operations are added there.</param>
     private async Task<(Guid Id, string Name, string Hash)> SelectIntakeRevisionAsync(string? repositoryKey, CancellationToken ct,
-        IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null)
+        IReadOnlyList<(string Layer, string Yaml)>? overlays = null, List<string>? notes = null,
+        IReadOnlyDictionary<string, Layers.ReviewLayerLock>? locks = null, List<Layers.ReviewLayerItemState>? items = null,
+        Layers.ReviewGuardSet? guards = null, List<Layers.ReviewGuardDecision>? decisions = null)
     {
+        var wantGraph = guards is { LockedNodes.Count: > 0 };
         var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
             .Where(w => w.Scope == ReviewWorkflowScope.Instance
                 || (w.Scope == ReviewWorkflowScope.Repository && repositoryKey != null && w.RepositoryKey == repositoryKey))
             .OrderBy(w => w.Scope == ReviewWorkflowScope.Repository ? 0 : 1)
             .ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
-            .Select(w => new { w.Id, w.Name, w.Hash })
+            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, GraphJson = wantGraph ? w.GraphJson : null })
             .FirstOrDefaultAsync(ct);
+        if (saved is not null && saved.Scope == ReviewWorkflowScope.Repository && saved.GraphJson is { } savedGraph
+            && workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(savedGraph), guards, guards!.RepoIndex) is { Count: > 0 } missing)
+        {
+            // GitHub #179: the repository's saved graph drops a locked node: the guard refuses it and the run uses the guarded graph.
+            foreach (var rule in missing)
+                decisions?.Add(Layers.ReviewGuardDecision.Of(rule, $"repo saved revision {saved.Name}", rule.Target, "remove", Layers.ReviewGuardDecision.Refused,
+                    $"The repository's saved workflow revision {saved.Name} drops node '{rule.Target}', which is locked by {rule.Layer} ({rule.Describe()}); "
+                    + "the run uses the effective default graph with the layers instead."));
+            saved = null;
+        }
+
         if (saved is not null)
         {
             if (overlays is { Count: > 0 })
@@ -1917,8 +1976,10 @@ public sealed class ReviewService(
         if (overlays is { Count: > 0 })
         {
             var baseline = workflows.ResolveEffective().Workflow ?? await workflows.LoadPinnedAsync(db, effective.Id, ct);
-            var (graph, name, layerNotes) = workflows.ResolveLayered(baseline, overlays);
+            var (graph, name, layerNotes, layerItems, layerGuards) = workflows.ResolveLayered(baseline, overlays, locks, guards);
             notes?.AddRange(layerNotes);
+            items?.AddRange(layerItems);
+            decisions?.AddRange(layerGuards);
             var hash = graph.Hash();
             if (hash != effective.Hash && hash != baseline.Hash())
                 return (await EnsureRevisionAsync(graph, name, hash, ct), workflows.Default.Name, hash);
@@ -2791,6 +2852,8 @@ public sealed class ReviewService(
             TriggerPolicyReason = summary.TriggerPolicyReason,
             CacheSavedUsd = run.Nodes.Sum(n => n.CacheSavedUsd),
             ConfigBundles = Layers.ReviewConfigBundleStamp.Read(run.ConfigBundles),
+            WorkflowHash = run.WorkflowHash,
+            PolicyHash = run.PolicyHash,
             DryRunWrites = ReviewDryRunCodeHost.Read(run),
             FoundByOthers = foundByOthers,
             Existing = existing,

@@ -18,6 +18,7 @@ using Antiphon.Messaging.Client;
 using Antiphon.Server.Api;
 using Antiphon.Server.Api.Endpoints;
 using Antiphon.Server.Api.Middleware;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Decisions;
@@ -486,9 +487,31 @@ try
         ]
     });
 
-    // SPA fallback for production (serves React build from wwwroot)
     app.UseStaticFiles();
-    app.MapFallbackToFile("index.html");
+
+    // Route the SPA separately so its GET/HEAD fallback cannot affect API method selection.
+    var spa = new ApplicationBuilder(app.Services);
+    spa.UseRouting();
+    spa.UseEndpoints(endpoints => endpoints.MapFallbackToFile("index.html"));
+    var serveSpa = spa.Build();
+
+    // GitHub #180: an unmatched request under a prefix the server owns (/api, /hubs, ...) is a JSON 404 with code
+    // route_not_found; only other paths fall back to the client. A wrong method on a mapped route has routing's 405
+    // endpoint, so it never gets here.
+    app.Use(next => context =>
+    {
+        if (context.GetEndpoint() is not null)
+            return next(context);
+
+        var path = context.Request.Path;
+        if (ServerRoutePrefixes.Owns(path))
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            throw new RouteNotFoundException(context.Request.Method, path.Value ?? "/");
+        }
+
+        return serveSpa(context);
+    });
 
     var reviewAuth = app.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.Auth;
     if (reviewAuth.IsGitHub)
