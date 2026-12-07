@@ -39,31 +39,31 @@ force-with-lease the branch to the same commit. After a landing, rebase local wo
 
 | File | Status |
 |---|---|
-| `server/Application/Interfaces/IReviewStore.cs` | claimed: bottom z16 |
-| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | claimed: bottom z16 |
-| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | claimed: bottom z16 |
-| `server/Application/Review/DelegationReviewAgentRunner.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewDecideSteps.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewGateSummary.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewReviewSteps.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewStateTemplate.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | claimed: bottom z16 |
-| `server/Application/Review/Execution/ReviewWalk.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewDemoSeeder.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewEvalService.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewFindingSync.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewIntakeResolutionService.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewModelCacheReadService.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewService.cs` | claimed: bottom z16 |
+| `server/Application/Interfaces/IReviewStore.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Cache/ReviewModelCacheExplainer.cs` | done: 21dce1d76f (bottom z16) |
+| `server/Application/Review/Cache/ReviewModelCacheStore.cs` | done: 21dce1d76f (bottom z16) |
+| `server/Application/Review/DelegationReviewAgentRunner.cs` | done: 785ea92ddb (bottom z16) |
+| `server/Application/Review/Execution/ReviewDecideSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewFixVerifySteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewGateSummary.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewIntakeSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewReviewSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewSelectionSteps.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewStateTemplate.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewSummaryRenderer.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewTemplateHistory.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/Execution/ReviewWalk.cs` | done: 4d7681cb0c (bottom z16) |
+| `server/Application/Review/ReviewDemoSeeder.cs` | done: 1108056cb9 (bottom z16) |
+| `server/Application/Review/ReviewEvalService.cs` | open |
+| `server/Application/Review/ReviewFindingSync.cs` | done: a34623adb3 (bottom z16) |
+| `server/Application/Review/ReviewIntakeResolutionService.cs` | done: 9382bad8f0 (bottom z16) |
+| `server/Application/Review/ReviewModelCacheReadService.cs` | done: 21dce1d76f (bottom z16) |
+| `server/Application/Review/ReviewService.cs` | open |
 | `server/Application/Review/ReviewSignIn.cs` | done: 6e2a178bf0 (bottom z15) |
-| `server/Application/Review/ReviewTaskGateway.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewTriggerDispatcher.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewWorkflowExecutor.cs` | claimed: bottom z16 |
-| `server/Application/Review/ReviewWorkflowService.cs` | claimed: bottom z16 |
+| `server/Application/Review/ReviewTaskGateway.cs` | done: ebd585fd7c (bottom z16) |
+| `server/Application/Review/ReviewTriggerDispatcher.cs` | n/a: EF removed by 479d6d3345 (bottom z16) |
+| `server/Application/Review/ReviewWorkflowExecutor.cs` | open |
+| `server/Application/Review/ReviewWorkflowService.cs` | done: 4d7681cb0c (bottom z16) |
 | `server/Application/Review/ScheduledReviewRuns.cs` | done: a492674fb1 (bottom z15) |
 | `server/Application/Services/AgedQueueRowExpiry.cs` | done: dc80ef9fd6 (bottom z14) |
 | `server/Application/Services/AgentBundleAttachments.cs` | done: d0f39db2fd (bottom z15) |
