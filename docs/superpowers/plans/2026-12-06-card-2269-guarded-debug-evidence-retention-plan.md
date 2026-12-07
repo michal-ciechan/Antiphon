@@ -76,6 +76,17 @@ baseline. Review `019ea076` validated its CP-2 and CP-3 at 1/1 each in 1m20s and
 slot wait. The Review stopped the destructive slice on eight blockers. Historical receipts and
 costs remain with that revision and Review. Round-two CP-4 is a new row in this table.
 
+### Round-two baseline witnesses
+
+Run records for the pre-fix commits stay in the task evidence root. CP-5A ran after correcting
+the fixture callback origin and adding a valid task token.
+
+| CP | After | Build | Group | Filter | Covers | Observed | Executed | EstimatedMinutes | Serial |
+|---|---|---|---|---|---|---|---:|---:|---|
+| CP-4 | census-red | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-red/` | red | `/*/Antiphon.SessionRunner.Tests/C2126EvidenceRetentionTests/Debug_evidence_census_guards` | V-3, R-1, R-2, R-3 | 4 feature failures on old code | 4 | 3 | true |
+| CP-5 | census-red | `tests/Antiphon.Tests -> bin-c2269-r2-red/` | red | `/*/Antiphon.Tests.Application/C1677TempSweepServerTests/Debug_census_*` | R-3, R-4 | 3 feature failures and 2 fixture startup errors | 5 | 15 | true |
+| CP-5A | census-auth-red | `tests/Antiphon.Tests -> bin-c2269-r2-auth-red/` | red | `/*/Antiphon.Tests.Application/C1677TempSweepServerTests/Debug_census_http_uses_machine_and_operator_credentials` | V-2 | 2 feature failures | 2 | 15 | true |
+
 ### Checkpoints
 
 Run these single-row checkpoints on committed HEAD via `scripts/antiphon checkpoints row` using
@@ -86,14 +97,11 @@ checked TRX identities and clean SHA-bound receipts. Unit assembly rosters belon
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-4 | census-red | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-red/` | red | `/*/Antiphon.SessionRunner.Tests/C2126EvidenceRetentionTests/Debug_evidence_census_guards` | V-3, R-1, R-2, R-3 | 4 feature failures on old code | 4 | 3 | true |
-| CP-5 | census-red | `tests/Antiphon.Tests -> bin-c2269-r2-red/` | red | `/*/Antiphon.Tests.Application/C1677TempSweepServerTests/Debug_census_*` | R-3, R-4 | 3 feature failures and 2 fixture startup errors | 5 | 15 | true |
-| CP-5A | census-auth-red | `tests/Antiphon.Tests -> bin-c2269-r2-auth-red/` | red | `/*/Antiphon.Tests.Application/C1677TempSweepServerTests/Debug_census_http_uses_machine_and_operator_credentials` | V-2 | 2 feature failures | 2 | 15 | true |
 | CP-6 | census-green | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-r2-green/` | green | `/*/*/(C2126EvidenceRetentionTests*)|(C1677TempSweepDispatchTests*)|(C1677TempFamilyRegistryTests*)|(C1677TempSweepTests*)|(C1677TempSweepNativeTests*)/*` | V-1, V-3, R-1, R-2, R-3, R-5, R-6 | 0 failed, every named class where Linux admits it | 25 | 5 | true |
-| CP-7 | census-green | `tests/Antiphon.Tests -> bin-c2269-r2-green/` | green | `/*/*/(C1677TempSweepServerTests*)|(RunnerWorktreeRetentionServiceUnitTests*)|(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(TestLaneCategoryGuardTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(ReleaseGatePlatformTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)/*` | V-2, R-1, R-3, R-4, R-5, R-6 | 0 failed, every named class/method | 75 | 15 | true |
-| CP-8 | census-green | `tests/Antiphon.Tests.Invariants -> bin-c2269-r2-green/` | green | `/*/*/(TestFixtureCleanupGuardTests*)|(TestProjectSolutionMembershipTests*)/*` | R-6 | 0 failed, both named classes | 2 | 3 | true |
-| CP-9 | census-green | `tests/Antiphon.Server.Persistence.Tests -> bin-c2269-r2-green/` | green | `/*/*/(AppDbContextModelTests*)|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | 0 failed, both named classes | 2 | 9 | true |
-| CP-10 | census-green | `tests/Antiphon.E2E -> bin-c2269-r2-green/` | green | `/*/*/(ContractSnapshotTests*)/*` | R-6 | 0 failed, contract snapshot class | 1 | 10 | true |
+| CP-7 | census-green | `tests/Antiphon.Tests -> bin-c2269-r2-server-green/` | green | `/*/*/(C1677TempSweepServerTests*)|(RunnerWorktreeRetentionServiceUnitTests*)|(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(TestLaneCategoryGuardTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(ReleaseGatePlatformTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)/*` | V-2, R-1, R-3, R-4, R-5, R-6 | 0 failed, every named class/method | 75 | 15 | true |
+| CP-8 | census-green | `tests/Antiphon.Tests.Invariants -> bin-c2269-r2-invariants-green/` | green | `/*/*/(TestFixtureCleanupGuardTests*)|(TestProjectSolutionMembershipTests*)/*` | R-6 | 0 failed, both named classes | 2 | 3 | true |
+| CP-9 | census-green | `tests/Antiphon.Server.Persistence.Tests -> bin-c2269-r2-model-green/` | green | `/*/*/(AppDbContextModelTests*)|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | 0 failed, both named classes | 2 | 9 | true |
+| CP-10 | census-green | `tests/Antiphon.E2E -> bin-c2269-r2-contract-green/` | green | `/*/*/(ContractSnapshotTests*)/*` | R-6 | 0 failed, contract snapshot class | 1 | 10 | true |
 
 Ordinary estimated execution is 42 minutes across isolated projects, led by the cold server graph.
 The rows bound the work to named classes and methods. No full assembly exceptions apply. CP-4 was
