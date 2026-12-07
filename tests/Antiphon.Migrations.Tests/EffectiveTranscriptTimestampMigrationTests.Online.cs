@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Postgres;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
@@ -20,6 +21,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
     private const string Target = "20261207030000_AddTranscriptEffectiveTimeIndex";
     private const string Predecessor = "20261207020000_AddReviewRunConfigBundles";
     private const string CleanupName = IndexName + "_invalid";
+    private const string AlternateName = "operator_transcript_effective_time";
     private const string Procedure = "docs/database-migrations.md#transcript-effective-time-index";
     private const string PrebuildSql = $"""
         CREATE INDEX CONCURRENTLY "{IndexName}"
@@ -52,13 +54,15 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         capture.Commands.ShouldNotContain(c => c.Sql.Contains(IndexName, StringComparison.Ordinal));
 
         await migrator.MigrateAsync(Predecessor, ct);
-        capture.Commands.Where(c => c.Sql.Contains("DROP INDEX ", StringComparison.Ordinal))
-            .ShouldHaveSingleItem().Transactional.ShouldBeTrue();
-        (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(installed);
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
-        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).Where(row => !row.Contains(IndexName, StringComparison.Ordinal))
+            .ShouldBe(before.Catalog);
         (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
         await AssertExactReadsAsync(reader, services, queries, data, ct);
+
+        await migrator.MigrateAsync(Target, ct);
+        (await AssertInstalledAsync(db, before, ct)).ShouldBe(installed);
     }
 
     [Test]
@@ -103,7 +107,7 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
     }
 
     [Test]
-    public async Task Above_inline_limit_requires_operator_prebuild_and_refuses_inline_downgrade(CancellationToken ct)
+    public async Task Above_inline_limit_requires_operator_prebuild_and_keeps_it_on_downgrade(CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
         var capture = new MigrationCommands();
@@ -125,10 +129,122 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await ExecuteAsync(operatorConnection, PrebuildSql, ct);
         await migrator.MigrateAsync(Target, ct);
         var installed = await AssertInstalledAsync(db, before, ct);
-        error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Predecessor, ct));
-        error.MessageText.ShouldContain("above the inline limit");
+        await migrator.MigrateAsync(Predecessor, ct);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(installed);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+    }
+
+    [Test]
+    public async Task Equivalent_index_with_another_name_is_adopted(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        await SeedAsync(db, 0, ct);
+        await using var connection = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(connection, PrebuildSql.Replace(IndexName, AlternateName, StringComparison.Ordinal), ct);
+        var prebuilt = (await ReadIndexAsync(db, AlternateName, ct)).ShouldNotBeNull();
+        prebuilt.ShapeMatches.ShouldBeTrue();
+        prebuilt.Valid.ShouldBeTrue();
+        prebuilt.Ready.ShouldBeTrue();
+        prebuilt.Live.ShouldBeTrue();
+        var before = await ObservePredecessorAsync(db, ct);
+
+        await db.GetService<IMigrator>().MigrateAsync(Target, ct);
+
+        (await ReadIndexAsync(db, AlternateName, ct)).ShouldBe(prebuilt);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger.Append(Target));
+        (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
+    }
+
+    [Test]
+    public async Task Physically_large_heap_is_refused_after_rows_are_deleted(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "TranscriptEntries" SET (autovacuum_enabled = false);""", ct);
+        await SeedAsync(db, 40_000, ct);
+        await db.Database.ExecuteSqlRawAsync("""
+            DELETE FROM "TranscriptEntries" WHERE "Timestamp" < {0};
+            """, [At], ct);
+        (await db.TranscriptEntries.CountAsync(ct)).ShouldBe(10);
+        (await db.Database.SqlQuery<long>(
+                $"""SELECT pg_relation_size('"TranscriptEntries"') AS "Value" """).SingleAsync(ct))
+            .ShouldBeGreaterThan(8 * 1024 * 1024);
+        var before = await ObservePredecessorAsync(db, ct);
+
+        var error = await Should.ThrowAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(Target, ct));
+        error.MessageText.ShouldContain("above the inline size limit");
         error.MessageText.ShouldContain(Procedure);
-        (await AssertInstalledAsync(db, before, ct)).ShouldBe(installed);
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBeNull();
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+        (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Exclusive_transcript_lock_bounds_upgrade_and_allows_downgrade(bool downgrade, CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        var capture = new MigrationCommands();
+        await using var db = MigrationDatabase.Open(schema.ConnectionString, capture);
+        db.Database.SetCommandTimeout(PostgresConnection.MigrationCommandTimeoutSeconds);
+        await using var locker = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(locker, PrebuildSql, ct);
+        var before = await ObservePredecessorAsync(db, ct);
+        var migrator = db.GetService<IMigrator>();
+        if (downgrade)
+            await migrator.MigrateAsync(Target, ct);
+        capture.Commands.Clear();
+
+        await using (var held = await locker.BeginTransactionAsync(ct))
+        {
+            await ExecuteAsync(locker, """LOCK TABLE "TranscriptEntries" IN ACCESS EXCLUSIVE MODE;""", ct);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(8));
+            if (downgrade)
+                await migrator.MigrateAsync(Predecessor, deadline.Token);
+            else
+            {
+                var error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Target, deadline.Token));
+                error.SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+            }
+            await held.RollbackAsync(ct);
+        }
+
+        var migrationSql = capture.Commands.Where(c => c.Transactional &&
+            (c.Sql.Contains("SET LOCAL", StringComparison.Ordinal) || c.Sql.Contains("DO $index$", StringComparison.Ordinal)));
+        migrationSql.First().Sql.TrimStart().ShouldStartWith("SET LOCAL lock_timeout");
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
+    }
+
+    [Test]
+    public async Task Downgrade_preserves_equivalent_replacement_at_the_reserved_name(CancellationToken ct)
+    {
+        await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
+        await using var db = MigrationDatabase.Open(schema.ConnectionString);
+        var before = await ObservePredecessorAsync(db, ct);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(Target, ct);
+        var installed = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+        await using var connection = await ConnectAsync(schema.ConnectionString, ct);
+        await ExecuteAsync(connection, $"""ALTER INDEX "{IndexName}" RENAME TO "{AlternateName}";""", ct);
+        await ExecuteAsync(connection, PrebuildSql, ct);
+        var replacement = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+        replacement.Oid.ShouldNotBe(installed.Oid);
+        var catalog = await WholeMigrationHistoryTests.CatalogAsync(db, ct);
+
+        await migrator.MigrateAsync(Predecessor, ct);
+
+        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(replacement);
+        (await ReadIndexAsync(db, AlternateName, ct)).ShouldBe(installed);
+        (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(catalog);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
+        (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
     }
 
     [Test]
@@ -146,11 +262,13 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await ExecuteAsync(connection, unique
             ? $"""CREATE UNIQUE INDEX "{IndexName}" ON "TranscriptEntries" ("AgentSessionId", (COALESCE("Timestamp", "CreatedAt")));"""
             : $"""CREATE INDEX "{IndexName}" ON "TranscriptEntries" ("AgentSessionId", "CreatedAt");""", ct);
-        await AssertUnsafeIndexPreservedAsync(db, unique ? "indisunique=t" : "does not match", ct);
+        await AssertUnsafeIndexPreservedAsync(db, IndexName, unique ? "indisunique=t" : "does not match", ct);
     }
 
     [Test]
-    public async Task Interrupted_prebuild_survives_upgrade_and_downgrade(CancellationToken ct)
+    [Arguments(IndexName)]
+    [Arguments(AlternateName)]
+    public async Task Interrupted_prebuild_survives_upgrade_and_downgrade(string name, CancellationToken ct)
     {
         await using var schema = await MigrationDatabase.ClonePredecessorAsync(Target, ct);
         await using var db = MigrationDatabase.Open(schema.ConnectionString);
@@ -161,15 +279,16 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await using (var transaction = await writer.BeginTransactionAsync(ct))
         {
             await ExecuteAsync(writer, """LOCK TABLE "TranscriptEntries" IN ROW EXCLUSIVE MODE;""", ct);
-            var interrupted = await Should.ThrowAsync<PostgresException>(() => ExecuteAsync(builder, PrebuildSql, ct));
+            var interrupted = await Should.ThrowAsync<PostgresException>(
+                () => ExecuteAsync(builder, PrebuildSql.Replace(IndexName, name, StringComparison.Ordinal), ct));
             interrupted.SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
             await transaction.RollbackAsync(ct);
         }
 
-        var invalid = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+        var invalid = (await ReadIndexAsync(db, name, ct)).ShouldNotBeNull();
         invalid.Valid.ShouldBeFalse();
         invalid.ShapeMatches.ShouldBeTrue();
-        await AssertUnsafeIndexPreservedAsync(db, "indisvalid=f", ct);
+        await AssertUnsafeIndexPreservedAsync(db, name, "indisvalid=f", ct);
     }
 
     [Test]
@@ -238,26 +357,25 @@ public sealed partial class EffectiveTranscriptTimestampMigrationTests
         await AssertInstalledAsync(first, before, ct);
     }
 
-    private static async Task AssertUnsafeIndexPreservedAsync(AppDbContext db, string finding, CancellationToken ct)
+    private static async Task AssertUnsafeIndexPreservedAsync(AppDbContext db, string name, string finding, CancellationToken ct)
     {
         var before = await ObservePredecessorAsync(db, ct);
-        var collision = (await ReadIndexAsync(db, IndexName, ct)).ShouldNotBeNull();
+        var collision = (await ReadIndexAsync(db, name, ct)).ShouldNotBeNull();
         var migrator = db.GetService<IMigrator>();
         var error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Target, ct));
         error.MessageText.ShouldContain(finding);
+        error.MessageText.ShouldContain(name);
         error.MessageText.ShouldContain(Procedure);
         (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
-        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(collision);
+        (await ReadIndexAsync(db, name, ct)).ShouldBe(collision);
 
         // Simulate a catalog change after deployment so EF invokes the real Down on the collision.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ({Target}, '9.0.20');
             """, ct);
-        error = await Should.ThrowAsync<PostgresException>(() => migrator.MigrateAsync(Predecessor, ct));
-        error.MessageText.ShouldContain(finding);
-        error.MessageText.ShouldContain(Procedure);
-        (await ReadIndexAsync(db, IndexName, ct)).ShouldBe(collision);
-        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger.Append(Target));
+        await migrator.MigrateAsync(Predecessor, ct);
+        (await ReadIndexAsync(db, name, ct)).ShouldBe(collision);
+        (await db.Database.GetAppliedMigrationsAsync(ct)).ShouldBe(before.Ledger);
         (await WholeMigrationHistoryTests.CatalogAsync(db, ct)).ShouldBe(before.Catalog);
         (await ReadRowsDigestAsync(db, ct)).ShouldBe(before.RowDigest);
     }
