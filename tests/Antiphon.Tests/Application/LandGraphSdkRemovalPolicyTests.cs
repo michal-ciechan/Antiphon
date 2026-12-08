@@ -59,6 +59,54 @@ public sealed partial class LandGraphEvaluationTests
         }
     }
 
+    // CARD-2368 (Review c6603400): the pin reads every assignment through typed XML traversal. A PropertyGroup child
+    // or a property child whose name collides with an XmlNode member (ChildNodes, LocalName, InnerXml) must not hide a
+    // sibling or nested RefAssembliesFolderName value MSBuild still evaluates; nor may a different casing or a
+    // Choose/When/Otherwise group. No approval manifest is written for any of them.
+    [Test]
+    [Arguments("allowed", 0)]
+    [Arguments("allowed-casing", 0)]
+    [Arguments("childnodes", 1)]
+    [Arguments("localname", 1)]
+    [Arguments("innerxml", 1)]
+    [Arguments("casing", 1)]
+    [Arguments("choose-when", 1)]
+    [Arguments("choose-otherwise", 1)]
+    public async Task C2368_RefAssembliesFolderNamePinSeesEveryAssignment(string variant, int expectedExit)
+    {
+        const string targets = "Directory.Build.targets";
+        const string pinned = "<RefAssembliesFolderName>compilation-references</RefAssembliesFolderName>";
+        const string escaped = @"<RefAssembliesFolderName>..\x</RefAssembliesFolderName>";
+        var body = variant switch
+        {
+            "allowed" => $"<PropertyGroup><Nullable>enable</Nullable>{pinned}</PropertyGroup>",
+            "allowed-casing" => "<PropertyGroup><Nullable>enable</Nullable><refassembliesfoldername>compilation-references</refassembliesfoldername></PropertyGroup>",
+            "childnodes" => $"<PropertyGroup><ChildNodes>x</ChildNodes>{escaped}</PropertyGroup>",
+            "localname" => @"<PropertyGroup><Nullable>enable</Nullable><RefAssembliesFolderName>..\x<LocalName>Nullable</LocalName></RefAssembliesFolderName></PropertyGroup>",
+            "innerxml" => @"<PropertyGroup><Nullable>enable</Nullable><RefAssembliesFolderName>..\x<InnerXml>compilation-references</InnerXml></RefAssembliesFolderName></PropertyGroup>",
+            "casing" => @"<PropertyGroup><Nullable>enable</Nullable><REFASSEMBLIESFOLDERNAME>..\x</REFASSEMBLIESFOLDERNAME></PropertyGroup>",
+            "choose-when" => $"<Choose><When Condition=\"'$(AntiphonCheckpointBuild)' == 'true'\"><PropertyGroup>{escaped}</PropertyGroup></When></Choose>",
+            "choose-otherwise" => $"<Choose><When Condition=\"false\" /><Otherwise><PropertyGroup><Nullable>enable</Nullable>{escaped}</PropertyGroup></Otherwise></Choose>",
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, null),
+        };
+        await using var repo = await AuditRepo.CreateAsync(new()
+        {
+            ["App/App.csproj"] = SdkProject(""),
+            [targets] = $"<Project>{body}</Project>",
+        });
+        var manifest = repo.Full("precheck-manifest.txt");
+
+        var run = await RunPrecheckAsync(repo.Root, "-Update", manifest);
+
+        run.ExitCode.ShouldBe(expectedExit, $"{variant}: {run.Text}");
+        File.Exists(manifest).ShouldBe(expectedExit == 0, $"{variant}: {run.Text}");
+        if (expectedExit != 0)
+        {
+            run.Text.ShouldContain("definition file sets a pinned property to a value the audit does not allow", customMessage: variant);
+            run.Text.ShouldContain($"{targets} RefAssembliesFolderName", Case.Insensitive, variant);
+        }
+    }
+
     [Test]
     [Arguments("_SourceItemsToCopyToOutputDirectory")]
     [Arguments("_SourceItemsToCopyToOutputDirectoryAlways")]
