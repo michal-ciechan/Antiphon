@@ -53,7 +53,10 @@ public static class ReviewContextPlanSteps
                 .MissedAsync(walk.Run.Subject.Repo, walk.Run.Id, walk.Iteration.Iteration, settings.HistoryMaxFiles, ct)
             : [];
         ReviewContextPlanSearch? search = null;
-        var candidates = await GatherAsync(walk, scope, sections, classifier, checks, settings, history, ct, s => search = s);
+        ReviewContextPlanProducers? producers = null;
+        ReviewContextPlanFailurePaths? failurePaths = null;
+        var candidates = await GatherAsync(walk, scope, sections, classifier, checks, settings, history, ct, s => search = s,
+            p => producers = p, f => failurePaths = f);
         var budget = await BudgetAsync(walk, checks, settings, ct);
 
         var entries = ReviewContextPlanner.Rules(candidates, classifier, settings);
@@ -77,6 +80,8 @@ public static class ReviewContextPlanSteps
             OverBudget = over,
             Budget = budget,
             Search = search,
+            Producers = producers,
+            FailurePaths = failurePaths,
         };
         return NodeResult.Ok(null, output.Describe(), output, usage);
     }
@@ -135,13 +140,20 @@ public static class ReviewContextPlanSteps
     internal static async Task<List<ReviewContextPlanCandidate>> GatherAsync(ReviewWalk walk, DeltaScope scope,
         IReadOnlyDictionary<string, string> sections, ReviewFileClassifier classifier, IReadOnlyList<ReviewCheck> checks,
         ReviewContextPlanSettings settings, IReadOnlyList<ReviewContextReadHistory> history, CancellationToken ct,
-        Action<ReviewContextPlanSearch>? search = null)
+        Action<ReviewContextPlanSearch>? search = null, Action<ReviewContextPlanProducers>? producers = null,
+        Action<ReviewContextPlanFailurePaths>? failurePaths = null)
     {
         var head = walk.WholeRange.HeadSha;
         var candidates = new List<ReviewContextPlanCandidate>();
         var byPath = new Dictionary<string, int>(StringComparer.Ordinal);
         var symbols = new HashSet<string>(StringComparer.Ordinal);
         var changed = scope.Files.Select(f => f.Path).ToList();
+        // GitHub #211: the changed readers' parse calls, and in a delta round the changed failure handlers and what they call.
+        var readers = new List<(string Path, ReviewParsedReader Reader)>();
+        var isDelta = scope.Range.SinceSha is not null || scope.Interdiff is not null;
+        var handlers = new List<string>();
+        var throwSites = new List<string>();
+        var failureCallees = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var file in scope.Files)
         {
@@ -162,6 +174,7 @@ public static class ReviewContextPlanSteps
             var text = await ReadAsync(walk, head, file.Path, ct);
             IReadOnlyList<ReviewVerifyUnits.Unit> units = [];
             IReadOnlyList<string> signatures = [];
+            IReadOnlyList<string> reaching = [];
             if (text is not null && kind is ReviewFileClass.Production or ReviewFileClass.Test
                 && await walk.ContextDocumentAsync(file.Path, ct) is { } document)
             {
@@ -169,13 +182,35 @@ public static class ReviewContextPlanSteps
                 units = document.Units.Where(u => lines.Any(l => l >= u.StartLine && l <= u.EndLine)).ToList();
                 signatures = Signatures(document);
                 if (kind == ReviewFileClass.Production)
+                {
                     foreach (var unit in units)
+                    {
                         symbols.UnionWith(Names(unit));
+                        if (ReviewParsedData.ReadKeys(unit, document.Text) is { Count: > 0 } keys)
+                            readers.Add((file.Path, new ReviewParsedReader(unit, keys)));
+                    }
+
+                    // GitHub #211: a delta round that changes failure classification holds the throw sites reaching the changed
+                    // handler, even where those lines are unchanged.
+                    if (isDelta)
+                    {
+                        var headLines = document.Text.Split('\n');
+                        var failureLines = lines.Where(l => l >= 1 && l <= headLines.Length
+                            && ReviewParsedData.ChangesFailureClassification(headLines[l - 1])).ToList();
+                        var (changedHandlers, callees, sites) = ReviewParsedData.Reaching(document.Units, failureLines);
+                        handlers.AddRange(changedHandlers.Select(h => $"{file.Path}: {UnitName(h)}"));
+                        failureCallees.UnionWith(callees);
+                        throwSites.AddRange(sites.Select(s => $"{file.Path}: {UnitName(s)}"));
+                        var extra = sites.Where(s => !units.Contains(s)).ToList();
+                        reaching = extra.Select(UnitName).ToList();
+                        units = units.Concat(extra).ToList();
+                    }
+                }
             }
 
             Add(new ReviewContextPlanCandidate(file.Path, kind, ReviewContextPlanRoles.Changed, text?.Length ?? 0)
             {
-                Added = added, Removed = removed, Units = units.Select(PlanUnit).ToList(), Signatures = signatures,
+                Added = added, Removed = removed, Units = units.Select(PlanUnit).ToList(), Signatures = signatures, ThrowSites = reaching,
             });
         }
 
@@ -221,10 +256,63 @@ public static class ReviewContextPlanSteps
                 var role = isTest && (paired || named.Count > 0) ? ReviewContextPlanRoles.Test
                     : !isTest && matching.Count > 0 ? ReviewContextPlanRoles.Consumer
                     : ReviewContextPlanRoles.Related;
+                // GitHub #211: a callee of a changed failure handler that can throw is a throw site reaching it.
+                List<ReviewVerifyUnits.Unit> reach = failureCallees.Count == 0 || isTest ? []
+                    : document.Units.Where(u => failureCallees.Contains(ReviewParsedData.MemberName(u)) && ReviewParsedData.HasThrowSite(u)).ToList();
+                if (reach.Count > 0)
+                {
+                    throwSites.AddRange(reach.Select(u => $"{path}: {UnitName(u)}"));
+                    if (role == ReviewContextPlanRoles.Related)
+                        role = ReviewContextPlanRoles.ThrowSite;
+                    matching = reach.Select(PlanUnit).Concat(matching).DistinctBy(u => u.Id).ToList();
+                }
+
                 Add(new ReviewContextPlanCandidate(path, kind, role, document.Text.Length)
                 {
-                    Units = matching, Symbols = named, Signatures = Signatures(document),
+                    Units = matching, Symbols = named, Signatures = Signatures(document), ThrowSites = reach.Select(UnitName).ToList(),
                 });
+            }
+        }
+
+        if (handlers.Count > 0)
+            failurePaths?.Invoke(new ReviewContextPlanFailurePaths(handlers, throwSites.Distinct(StringComparer.Ordinal).ToList()));
+
+        // GitHub #211: producers of parsed data: the files at the head that write a key a changed reader's parse call reads. The
+        // reader and the writer share no symbol, only the key, so the related-file discovery above never finds them.
+        if (readers.Count > 0)
+        {
+            var planReaders = readers.Select(r => new ReviewContextPlanReader(r.Path, UnitName(r.Reader.Unit), r.Reader.Unit.StartLine,
+                r.Reader.Unit.EndLine, r.Reader.Keys)).ToList();
+            if (settings.ProducerMaxFiles <= 0)
+                producers?.Invoke(new(ReviewContextPlanProducers.Off, 0, 0, planReaders, []));
+            else if (headPaths is null)
+                producers?.Invoke(new(ReviewContextPlanProducers.Unlisted, 0, 0, planReaders, []));
+            else
+            {
+                var found = await ReviewParsedData.SearchAsync(walk, readers, headPaths, readers.Select(r => r.Path).ToHashSet(StringComparer.Ordinal),
+                    settings.ProducerMaxFiles, settings.ProducerScanFiles, ct);
+                foreach (var producer in found.Producers)
+                {
+                    var units = producer.Units.Select(PlanUnit).ToList();
+                    if (byPath.TryGetValue(producer.Path, out var at))
+                    {
+                        // A file found only by folder, import or an earlier read that writes a parsed key is a producer.
+                        var known = candidates[at];
+                        candidates[at] = known.Role is ReviewContextPlanRoles.Related or ReviewContextPlanRoles.History
+                            ? known with { Role = ReviewContextPlanRoles.Producer, Units = units, Keys = producer.Keys }
+                            : known with { Keys = producer.Keys };
+                        continue;
+                    }
+
+                    Add(new ReviewContextPlanCandidate(producer.Path, classifier.Classify(producer.Path), ReviewContextPlanRoles.Producer, producer.Chars)
+                    {
+                        Units = units, Keys = producer.Keys,
+                        Signatures = await walk.ContextDocumentAsync(producer.Path, ct) is { } document ? Signatures(document) : [],
+                    });
+                }
+
+                producers?.Invoke(new(found.Capped ? ReviewContextPlanProducers.Capped : ReviewContextPlanProducers.Searched, found.Scanned, found.Sources,
+                    planReaders, found.Producers.Select(p => new ReviewContextPlanProducer(p.Path, p.Keys, p.Units.Select(PlanUnit).ToList())).ToList()));
             }
         }
 
@@ -431,8 +519,10 @@ public static class ReviewContextPlanSteps
     private static IReadOnlyList<string> Signatures(ReviewContextDocument document) =>
         document.Units.Where(u => u.Name.Length > 0).Take(12).Select(u => $"{u.Kind} {u.Name} ({u.StartLine}-{u.EndLine})").ToList();
 
-    private static ReviewContextPlanUnit PlanUnit(ReviewVerifyUnits.Unit unit) =>
-        new(unit.Id, unit.Name.Length > 0 ? unit.Name : unit.Kind, unit.StartLine, unit.EndLine, unit.Tokens);
+    internal static ReviewContextPlanUnit PlanUnit(ReviewVerifyUnits.Unit unit) =>
+        new(unit.Id, UnitName(unit), unit.StartLine, unit.EndLine, unit.Tokens);
+
+    private static string UnitName(ReviewVerifyUnits.Unit unit) => unit.Name.Length > 0 ? unit.Name : unit.Kind;
 
     /// <summary>A changed unit's names other files would use: its member name and its owning type.</summary>
     private static IEnumerable<string> Names(ReviewVerifyUnits.Unit unit)

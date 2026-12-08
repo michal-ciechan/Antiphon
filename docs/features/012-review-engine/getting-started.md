@@ -3969,6 +3969,8 @@ Review:
     SnippetMaxUnits: 4
     MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
     HistoryMaxFiles: 20        # files reviewers opened in earlier runs while their pack did not hold them
+    ProducerMaxFiles: 4        # GitHub #211: files writing a key a changed reader parses; 0 turns the search off
+    ProducerScanFiles: 200     # GitHub #211: source files at the head the producer search reads, nearest to the readers first
     Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
 ```
 
@@ -3976,6 +3978,26 @@ Review:
   production files (the `ChangedAndRelated` discovery: imports, test pairs, symbol references); the selected checks'
   `relatedFiles`; and the files reviewers of the repo opened (`Read` / `Grep` in their retained transcripts) in earlier runs
   or rounds while their pack did not hold them.
+- **Producers of parsed data (GitHub #211).** A reader and the code that writes the data it parses often share no symbol,
+  only a key as a string literal, so the discovery above never links them. For each changed production unit whose parse
+  calls read a key (`TryGetProperty("key", ...)`, `GetProperty`, `GetValue<T>("key")`, through a same-file string constant
+  or `nameof`, and `["key"]` / `.get("key")` in a file that parses JSON or YAML), the plan reads up to `ProducerScanFiles`
+  source files at the head (not tests, nearest to the reader first) for writes of the same key: `Utf8JsonWriter` writes
+  (`WriteNull("key")`, `WriteString`, `WriteNumber`, `WritePropertyName`...), `[JsonPropertyName("key")]` and other JSON-name
+  attributes or tags, `["key"] =`, `.Add("key", ...)`, `"key":` literals, and DTO properties named after the key in a file
+  that serializes. The `ProducerMaxFiles` files writing the most keys are `producer` candidates holding their writing units
+  (`rule:producer`, the callers-and-consumers priority). The node summary has a `Producers of parsed data:` line and the
+  output `producers` (`status` `searched` / `capped` / `off` / `unlisted`, the readers and their keys, the producers and their
+  units). Pack coverage counts a producer outside the pack, or a capped producer search, as insufficient. The verifier gets
+  the same producer units (`producers.<cid>` input, `contextSelections` scorer `producers`) for a finding in a reader file
+  whose line is in a unit that parses a key, or whose text names a key that file's readers parse; with no plan (off, or
+  per-check packs) it searches the finding's unit the same way. `ProducerMaxFiles: 0` turns both off.
+- **Failure paths in a delta round (GitHub #211).** When a round reviews the changes since the last reviewed head (or a
+  moved base's interdiff) and a changed line changes failure classification (a `catch` / `except`, a log level, a `Failed`,
+  `Skipped` or "could not run" state), the plan holds the throw sites that can reach the changed handler, even where those
+  lines are unchanged: the handler's callees that can throw (a `throw`, a parse, a typed JSON read), in the same file (after
+  its changed units, beyond `SnippetMaxUnits`) and in related files (`throw-site` candidates, `rule:throw-site`). The node
+  summary has a `Failure classification changed:` line and the output `failurePaths` lists the handlers and throw sites.
 - **Rules.** A deleted file is skipped (its diff is in the pack). Snapshots, fixtures and generated files are summarised.
   A changed production or test file under `FullFileMaxChars` is `full`, a larger one holds its changed units. Tests of the
   changed files are `full`; callers and consumers hold the units naming a changed symbol; a declared file is `full`; a file

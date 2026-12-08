@@ -42,6 +42,12 @@ public static class ReviewContextPlanRoles
 
     /// <summary>In a changed file's folder or imports, naming no changed symbol.</summary>
     public const string Related = "related";
+
+    /// <summary>GitHub #211: writes serialized data (a key or JSON name) that a changed reader's parse call reads.</summary>
+    public const string Producer = "producer";
+
+    /// <summary>GitHub #211: holds a throw site that can reach a failure handler a delta round changed.</summary>
+    public const string ThrowSite = "throw-site";
 }
 
 /// <summary>GitHub #172: one unit a snippet holds (its id is the unit id the splitters give: <c>path:start-end</c>).</summary>
@@ -69,6 +75,15 @@ public sealed record ReviewContextPlanCandidate(string Path, ReviewFileClass Cla
 
     /// <summary>How many earlier runs' reviewers opened the file while their pack did not hold it.</summary>
     public int HistoryRuns { get; init; }
+
+    /// <summary>GitHub #211: the keys a producer writes that a changed reader parses.</summary>
+    public IReadOnlyList<string> Keys { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #211: the throw sites in this file that can reach a failure handler a delta round changed (unit names); in a changed
+    /// file they are the last units of <see cref="Units"/>, after its changed units.
+    /// </summary>
+    public IReadOnlyList<string> ThrowSites { get; init; } = [];
 }
 
 /// <summary>
@@ -85,6 +100,9 @@ public sealed record ReviewContextPlanEntry(string Path, ReviewFileClass Class, 
 
     /// <summary>The checks that declared the file; a file only one group's checks declared goes in that group's tail, not the shared section.</summary>
     public IReadOnlyList<string>? Checks { get; init; }
+
+    /// <summary>GitHub #211: a producer's keys that a changed reader parses; null for any other role.</summary>
+    public IReadOnlyList<string>? Keys { get; init; }
 
     /// <summary>Lower-case decision, as the transcript reads and the eval store it.</summary>
     [JsonIgnore]
@@ -121,6 +139,18 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
     /// </summary>
     public ReviewContextPlanSearch? Search { get; init; }
 
+    /// <summary>
+    /// GitHub #211: the changed readers' parse calls, the keys they read, and the files at the head that write those keys; null when
+    /// no changed unit parses a key (or in outputs stored before it).
+    /// </summary>
+    public ReviewContextPlanProducers? Producers { get; init; }
+
+    /// <summary>
+    /// GitHub #211: in a delta round that changes failure classification, the changed handlers and the throw sites that can reach
+    /// them (held even where unchanged); null otherwise.
+    /// </summary>
+    public ReviewContextPlanFailurePaths? FailurePaths { get; init; }
+
     public int Count(ReviewContextPlanDecision decision) => PlanLedger.Count(e => e.Decision == decision);
 
     /// <summary>
@@ -141,6 +171,10 @@ public sealed record ReviewContextPlanOutput(string Mode, int BudgetTokens, int 
             text.Append("\n").Append(HistoryCandidates).Append(" candidates from files reviewers opened in earlier runs");
         if (Search is { Complete: false } search)
             text.Append("\nCallers and consumers: ").Append(search.Note);
+        if (Producers is { } producers)
+            text.Append("\nProducers of parsed data: ").Append(producers.Describe());
+        if (FailurePaths is { } failure)
+            text.Append("\nFailure classification changed: ").Append(failure.Describe());
         if (Chain is not null)
             text.Append("\nModel (chain ").Append(Chain).Append("): ").Append(ModelNote ?? $"adjusted {ModelAdjusted} files");
         foreach (var entry in PlanLedger.Where(e => e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet).Take(12))
@@ -172,6 +206,57 @@ public sealed record ReviewContextPlanSearch(string Status, string Note)
     public bool Complete => Status is Searched or NoSource;
 }
 
+/// <summary>GitHub #211: a changed reader unit and the keys its parse calls read.</summary>
+public sealed record ReviewContextPlanReader(string Path, string Unit, int StartLine, int EndLine, IReadOnlyList<string> Keys);
+
+/// <summary>GitHub #211: a file at the head that writes keys a changed reader parses, and its writing units.</summary>
+public sealed record ReviewContextPlanProducer(string Path, IReadOnlyList<string> Keys, IReadOnlyList<ReviewContextPlanUnit> Units);
+
+/// <summary>
+/// GitHub #211: the context plan's "producers of parsed data" search. <see cref="Status"/> is <c>searched</c> (every source file at
+/// the head was read), <c>capped</c> (more source files than <c>Review:ContextPlan:ProducerScanFiles</c>; the farthest from the
+/// readers were not read), <c>off</c> (<c>ProducerMaxFiles</c> 0) or <c>unlisted</c> (the code host listed no files at the head).
+/// </summary>
+public sealed record ReviewContextPlanProducers(string Status, int Scanned, int Sources, IReadOnlyList<ReviewContextPlanReader> Readers,
+    IReadOnlyList<ReviewContextPlanProducer> Producers)
+{
+    public const string Searched = "searched";
+    public const string Capped = "capped";
+    public const string Off = "off";
+    public const string Unlisted = "unlisted";
+
+    /// <summary>Whether the search read every source file it could have found a producer in.</summary>
+    [JsonIgnore]
+    public bool Complete => Status == Searched;
+
+    /// <summary>"2 readers parse 3 keys (a, b, c); 1 producer (src/Writer.cs writes a, b); searched 40 source files".</summary>
+    public string Describe()
+    {
+        var keys = Readers.SelectMany(r => r.Keys).Distinct(StringComparer.Ordinal).ToList();
+        var text = new StringBuilder().Append(Readers.Count).Append(Readers.Count == 1 ? " reader parses " : " readers parse ").Append(keys.Count)
+            .Append(keys.Count == 1 ? " key (" : " keys (").Append(string.Join(", ", keys.Take(6))).Append(keys.Count > 6 ? ", ..." : "").Append("); ")
+            .Append(Producers.Count).Append(Producers.Count == 1 ? " producer" : " producers");
+        if (Producers.Count > 0)
+            text.Append(" (").Append(string.Join("; ", Producers.Take(4).Select(p => $"{p.Path} writes {string.Join(", ", p.Keys.Take(4))}"))).Append(')');
+        return text.Append(Status switch
+        {
+            Capped => $"; scanned {Scanned} of {Sources} source files (Review:ContextPlan:ProducerScanFiles), the rest not searched",
+            Off => "; not searched (Review:ContextPlan:ProducerMaxFiles 0)",
+            Unlisted => "; not searched (the code host listed no files at the head)",
+            _ => $"; searched {Scanned} source files",
+        }).ToString();
+    }
+}
+
+/// <summary>GitHub #211: a delta round's changed failure handlers (<c>path: unit</c>) and the throw sites that reach them.</summary>
+public sealed record ReviewContextPlanFailurePaths(IReadOnlyList<string> Handlers, IReadOnlyList<string> ThrowSites)
+{
+    public string Describe() =>
+        $"{Handlers.Count} {(Handlers.Count == 1 ? "handler" : "handlers")} ({string.Join(", ", Handlers.Take(4))}); "
+        + $"{ThrowSites.Count} throw {(ThrowSites.Count == 1 ? "site" : "sites")} reaching {(Handlers.Count == 1 ? "it" : "them")} held"
+        + (ThrowSites.Count == 0 ? "" : $" ({string.Join(", ", ThrowSites.Take(6))}{(ThrowSites.Count > 6 ? ", ..." : "")})");
+}
+
 /// <summary>
 /// GitHub #173 follow-up: whether the packs hold what the change needs, from the context plan (#172): every changed production file
 /// and every caller or consumer of the changed code held in full or as a snippet (and readable at the head), after a caller search
@@ -189,7 +274,11 @@ public static class ReviewContextPlanCoverage
         var consumers = plan.PlanLedger.Where(e => e.Role == ReviewContextPlanRoles.Consumer).ToList();
         var changedOut = changed.Where(e => !Held(e)).ToList();
         var consumersOut = consumers.Where(e => !Held(e)).ToList();
-        var outside = changedOut.Concat(consumersOut).Select(e => e.Path).Distinct(StringComparer.Ordinal).ToList();
+        // GitHub #211: the writers of the data a changed reader parses, and the throw sites reaching a changed failure handler.
+        var producers = plan.PlanLedger.Where(e => e.Role == ReviewContextPlanRoles.Producer).ToList();
+        var producersOut = producers.Where(e => !Held(e)).ToList();
+        var throwSitesOut = plan.PlanLedger.Where(e => e.Role == ReviewContextPlanRoles.ThrowSite && !Held(e)).ToList();
+        var outside = changedOut.Concat(consumersOut).Concat(producersOut).Concat(throwSitesOut).Select(e => e.Path).Distinct(StringComparer.Ordinal).ToList();
         string Names(IReadOnlyList<ReviewContextPlanEntry> entries) => string.Join(", ", entries.Take(3)
                 .Select(e => $"{e.Path} {(e.Decision is ReviewContextPlanDecision.Full or ReviewContextPlanDecision.Snippet ? "unreadable" : e.DecisionName)}"))
             + (entries.Count > 3 ? $", +{entries.Count - 3} more" : "");
@@ -200,6 +289,12 @@ public static class ReviewContextPlanCoverage
             parts.Add($"{changedOut.Count} of {changed.Count} changed production files outside the pack ({Names(changedOut)})");
         if (plan.Search is { Complete: false } search)
             parts.Add($"the caller search was cut short: {search.Note}");
+        if (producersOut.Count > 0)
+            parts.Add($"{producersOut.Count} of {producers.Count} producers of parsed data outside the pack ({Names(producersOut)})");
+        if (throwSitesOut.Count > 0)
+            parts.Add($"{throwSitesOut.Count} files with throw sites reaching a changed failure handler outside the pack ({Names(throwSitesOut)})");
+        if (plan.Producers is { Complete: false, Readers.Count: > 0 } producerSearch)
+            parts.Add($"the producer search was cut short: {producerSearch.Describe()}");
         if (parts.Count > 0)
             return new ReviewPackCoverage(false, string.Join("; ", parts))
             {
@@ -207,7 +302,8 @@ public static class ReviewContextPlanCoverage
                 OutsideCount = outside.Count,
             };
         return new ReviewPackCoverage(true, $"the pack holds the {changed.Count} changed production {(changed.Count == 1 ? "file" : "files")} "
-            + $"and the {consumers.Count} {(consumers.Count == 1 ? "caller or consumer" : "callers or consumers")} the plan found");
+            + $"and the {consumers.Count} {(consumers.Count == 1 ? "caller or consumer" : "callers or consumers")} the plan found"
+            + (producers.Count > 0 ? $", and the {producers.Count} {(producers.Count == 1 ? "producer" : "producers")} of the data the changed readers parse" : ""));
     }
 }
 
@@ -365,6 +461,8 @@ public static class ReviewContextPlanner
     public const string RuleDeclared = "rule:declared";
     public const string RuleHistory = "rule:history";
     public const string RuleRelated = "rule:related";
+    public const string RuleProducer = "rule:producer";
+    public const string RuleThrowSite = "rule:throw-site";
     public const string ByModel = "model";
     public const string ByBudget = "budget";
 
@@ -394,10 +492,13 @@ public static class ReviewContextPlanner
         {
             var rule = c.Class == ReviewFileClass.Production ? RuleChangedProduction : RuleChangedTest;
             var what = c.Class == ReviewFileClass.Production ? "production file, changed in this scope" : "test file, changed in this scope";
+            // GitHub #211: a delta round that changes failure classification holds the throw sites reaching the changed handler.
+            var reach = c.ThrowSites.Count == 0 ? ""
+                : $"; the delta changes failure classification, and holds the throw sites reaching the changed handler ({string.Join(", ", c.ThrowSites.Take(6))})";
             if (c.Chars > 0 && c.Chars <= cap)
-                return Entry(c, ReviewContextPlanDecision.Full, what, rule);
+                return Entry(c, ReviewContextPlanDecision.Full, what + reach, rule);
             if (c.Units.Count > 0)
-                return Snippet(c, $"{what}; over FullFileMaxChars ({c.Chars} characters), its changed units only", rule, settings);
+                return Snippet(c, $"{what}; over FullFileMaxChars ({c.Chars} characters), its changed units only{reach}", rule, settings, c.ThrowSites.Count);
             return Entry(c, ReviewContextPlanDecision.Summary,
                 c.Chars == 0 ? $"{what}; not readable at the head" : $"{what}; over FullFileMaxChars ({c.Chars} characters) with no changed unit found", rule);
         }
@@ -419,6 +520,18 @@ public static class ReviewContextPlanner
                 return c.Units.Count > 0
                     ? Snippet(c, $"caller or consumer of the change{names}{history}", RuleConsumer, settings)
                     : Entry(c, ReviewContextPlanDecision.Summary, $"caller or consumer of the change{names}{history}", RuleConsumer);
+            case ReviewContextPlanRoles.Producer:
+                var writes = $"producer of parsed data: writes {string.Join(", ", c.Keys.Take(6))}, which a changed reader parses{history}";
+                if (c.Units.Count > 0)
+                    return Snippet(c, writes, RuleProducer, settings);
+                return c.Chars > 0 && c.Chars <= cap / 4
+                    ? Entry(c, ReviewContextPlanDecision.Full, writes, RuleProducer)
+                    : Entry(c, ReviewContextPlanDecision.Summary, $"{writes}; no writing unit found", RuleProducer);
+            case ReviewContextPlanRoles.ThrowSite:
+                var throws = $"holds throw sites reaching a failure handler the delta changed ({string.Join(", ", c.ThrowSites.Take(6))}){history}";
+                return c.Units.Count > 0
+                    ? Snippet(c, throws, RuleThrowSite, settings)
+                    : Entry(c, ReviewContextPlanDecision.Summary, throws, RuleThrowSite);
             case ReviewContextPlanRoles.Declared:
                 var declared = $"declared by check {string.Join(", ", c.Checks)} (relatedFiles){history}";
                 if (c.Chars > 0 && c.Chars <= cap)
@@ -490,7 +603,7 @@ public static class ReviewContextPlanner
         ReviewContextPlanRoles.Changed when entry.Class == ReviewFileClass.Production => 0,
         ReviewContextPlanRoles.Changed when entry.Class == ReviewFileClass.Test => 1,
         ReviewContextPlanRoles.Test => 1,
-        ReviewContextPlanRoles.Consumer => 2,
+        ReviewContextPlanRoles.Consumer or ReviewContextPlanRoles.Producer or ReviewContextPlanRoles.ThrowSite => 2,
         ReviewContextPlanRoles.Declared => 3,
         ReviewContextPlanRoles.History => 4,
         ReviewContextPlanRoles.Changed => 5,
@@ -549,11 +662,14 @@ public static class ReviewContextPlanner
         {
             Changed = c.Changed,
             Checks = c.Checks.Count > 0 ? c.Checks : null,
+            Keys = c.Keys.Count > 0 ? c.Keys : null,
         };
 
-    private static ReviewContextPlanEntry Snippet(ReviewContextPlanCandidate c, string reason, string by, ReviewContextPlanSettings settings)
+    private static ReviewContextPlanEntry Snippet(ReviewContextPlanCandidate c, string reason, string by, ReviewContextPlanSettings settings, int extra = 0)
     {
-        var units = c.Units.Take(settings.SnippetMaxUnits).ToList();
+        // GitHub #211: a changed file's throw sites come after its changed units and do not count against SnippetMaxUnits.
+        var units = extra <= 0 ? c.Units.Take(settings.SnippetMaxUnits).ToList()
+            : c.Units.Take(c.Units.Count - extra).Take(settings.SnippetMaxUnits).Concat(c.Units.Skip(c.Units.Count - extra)).ToList();
         return new ReviewContextPlanEntry(c.Path, c.Class, c.Role, ReviewContextPlanDecision.Snippet,
             $"{reason}; units {string.Join(", ", units.Select(u => $"{u.Name} ({u.StartLine}-{u.EndLine})"))}",
             units.Sum(u => u.Tokens) + (c.Path.Length + FileOverheadChars + 3) / 4, by)
@@ -561,6 +677,7 @@ public static class ReviewContextPlanner
             Changed = c.Changed,
             Units = units,
             Checks = c.Checks.Count > 0 ? c.Checks : null,
+            Keys = c.Keys.Count > 0 ? c.Keys : null,
         };
     }
 }

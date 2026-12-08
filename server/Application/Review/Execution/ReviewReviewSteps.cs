@@ -859,11 +859,14 @@ public static class ReviewReviewSteps
                 walk.Services.GetServices<IReviewUnitSplitter>(), walk.Services.GetService<DecisionChain>(), related, ct);
         }
 
+        // GitHub #211: a finding about a parsed value gets the code that writes the data its reader parses (the plan's producers).
+        var producers = await ReviewParsedData.VerifyContextsAsync(walk, candidates,
+            walk.Services.GetService<IOptions<ReviewContextPlanSettings>>()?.Value ?? new ReviewContextPlanSettings(), ct);
         var covered = units.Select(context => context.Selection.CandidateId).ToHashSet(StringComparer.Ordinal);
         var fallback = candidates.Where(candidate => !covered.Contains(candidate.Cid)).ToList();
         var diff = templateContext is not null || fallback.Count == 0 ? null
             : VerifyContext(fallback, await walk.DiffAsync(walk.WholeRange, ct), walk.Policy.DiffWindowChars);
-        var allSelections = units.Select(context => context.Selection).Concat(templateSelections).ToList();
+        var allSelections = units.Select(context => context.Selection).Concat(templateSelections).Concat(producers.Select(p => p.Selection)).ToList();
         var selections = allSelections.Count == 0 ? null : allSelections;
         var contextFallbacks = unranked.Count == 0 ? null : unranked;
         var description = templateContext is not null ? "the configured verify template"
@@ -872,6 +875,8 @@ public static class ReviewReviewSteps
                 + (diff is null ? "" : $"; diff fallback for {fallback.Count} findings ({diff.Describe()})");
         var evidence = templateContext is not null ? "the supplied review context"
             : units.Count == 0 ? "the diff" : "the supplied head context (matched by finding ID) and any diff";
+        if (producers.Count > 0)
+            evidence += " and the producers of parsed data (matched by finding ID)";
         CompletionRequest Request(IReadOnlyList<FindingCandidate> asked) => new(
             $"""
             Score each finding on two independent questions using {evidence}.
@@ -891,6 +896,8 @@ public static class ReviewReviewSteps
                 .. (string.IsNullOrWhiteSpace(prDescription) ? [] : new[] { new CompletionInput("pr-description", prDescription) { ArtifactSource = "pr-description" } }),
                 .. units.Where(context => asked.Any(c => c.Cid == context.Selection.CandidateId))
                     .Select(context => new CompletionInput($"head-context.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
+                .. producers.Where(context => asked.Any(c => c.Cid == context.Selection.CandidateId))
+                    .Select(context => new CompletionInput($"producers.{context.Selection.CandidateId}", context.Text) { ArtifactSource = "file" }),
                 .. (diff is null || asked.All(c => covered.Contains(c.Cid)) ? [] : new[] { new CompletionInput("diff", diff.Text) { ArtifactSource = "diff" } }),
             ],
             "decision-response/1.0") { HasArtifactSources = true, CorrelationId = correlationId };
