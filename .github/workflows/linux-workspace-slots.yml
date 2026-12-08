@@ -35,6 +35,15 @@ jobs:
           dotnet-version: "9.0.x"
       - name: Build session runner tests
         run: dotnet build tests/Antiphon.SessionRunner.Tests --nologo
+      - name: Install the production Linux holder observer
+        shell: bash
+        run: |
+          observer=/usr/local/lib/antiphon-workspace-holder-probe
+          cc -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 \
+            -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now \
+            docker/session-runner-grok/antiphon-workspace-holder-probe.c -o "$RESULTS_DIR/holder-observer"
+          sudo install -o root -g "$(id -gn)" -m 0750 "$RESULTS_DIR/holder-observer" "$observer"
+          sudo setcap cap_dac_read_search,cap_sys_ptrace=ep "$observer"
       - name: Run the native Linux slot reset class
         shell: bash
         run: |

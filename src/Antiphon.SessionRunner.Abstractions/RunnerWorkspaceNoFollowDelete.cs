@@ -649,10 +649,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         ct.ThrowIfCancellationRequested();
         confirmBeforeUnlink?.Invoke();
         if (referenceAssembly)
-        {
             RequireReferenceAssemblyHeader(handle, relative);
-            afterValidation?.Invoke(Path.Combine(root, relative));
-        }
         checkParent();
         if (info.Directory && repositoryPath is not null)
             RequireNoLinuxGitMetadata(handle.DangerousGetHandle().ToInt32(), Path.Combine(root, relative),
@@ -668,6 +665,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         CheckMount(parent, name, named, device, mount, readMount);
         if ((!info.Directory && current != info) || named != current
             || referenceAssembly && LinuxMetadata(parent, name) != current) Changed(relative);
+        if (referenceAssembly)
+            afterValidation?.Invoke(Path.Combine(root, relative));
         // The unleased slot and holder scan limit who can race the refs sweep. A process in
         // the runner container can still rename a leaf after this check: unlinkat uses a name.
         UnlinkLinux(parent, name, info.Directory);

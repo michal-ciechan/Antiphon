@@ -17,19 +17,38 @@ namespace Antiphon.SessionRunner.Tests;
 [NativeLinuxOnly("CARD-0824 Linux-only by construction: S1 workspace slots are Linux/server2 only and the git fault seam runs /bin/sh")]
 public sealed class C0824WorkspaceSlotResetTests
 {
+    private enum LooseFanout { Directory, Symlink, SeparatelySelectedSymlink }
+
     [Test]
     public Task C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag(CancellationToken ct) =>
         ReleasePreservesExternalTagAsync("nested/objects", "nested", ct);
 
     [Test]
-    public Task C2368_ReleasePreservesLooseOnlyAlternateUnderCheckpointProject(CancellationToken ct) =>
-        ReleasePreservesExternalTagAsync("tests/X/bin-row/artifacts/obj/Antiphon.Server.Git", "tests/X/bin-row", ct);
+    public async Task C2368_ReleasePreservesLooseOnlyAlternateUnderCheckpointProject(CancellationToken ct)
+    {
+        const string store = "tests/X/bin-row/artifacts/obj/Antiphon.Server.Git";
+        await ReleasePreservesExternalTagAsync(store, "tests/X/bin-row", ct);
+        await ReleasePreservesExternalTagAsync(store, "tests/X/bin-row", ct, LooseFanout.Symlink);
+        await ReleasePreservesExternalTagAsync(store, "tests/X/bin-row", ct, LooseFanout.SeparatelySelectedSymlink);
+    }
 
-    private static async Task ReleasePreservesExternalTagAsync(string relativeStore, string ignoredRoot, CancellationToken ct)
+    private static async Task ReleasePreservesExternalTagAsync(string relativeStore, string ignoredRoot,
+        CancellationToken ct, LooseFanout layout = LooseFanout.Directory)
     {
         using var scratch = Create();
+        var request = scratch.RequestA();
+        const string trackedAnchor = "tracked.txt";
+        if (layout == LooseFanout.SeparatelySelectedSymlink)
+        {
+            var tracked = relativeStore + "/" + trackedAnchor;
+            Git(scratch.Origin, "checkout", BranchA);
+            Plant(scratch.Origin, tracked, "split the ignored selection");
+            Git(scratch.Origin, "add", "-f", "--", tracked);
+            Git(scratch.Origin, "commit", "-m", "track file inside alternate root");
+            request = Request(TaskA, BranchA, ScratchGit.Head(scratch.Origin));
+        }
         var pool = scratch.Pool();
-        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var lease = await pool.LeaseAsync(request, ct);
         var external = Path.Combine(scratch.Root, "external.git");
         Git(scratch.Root, "init", "--bare", "-q", external);
         const string content = "unpublished fixture object";
@@ -39,21 +58,43 @@ public sealed class C0824WorkspaceSlotResetTests
         const string tag = "refs/tags/only-object";
         Git(external, "update-ref", tag, objectId);
         var alternate = Path.Combine(lease.Path, relativeStore);
-        var objectDirectory = objectId[..2];
+        var fanout = Path.Combine(alternate, objectId[..2]);
+        var payload = layout == LooseFanout.Directory ? fanout : Path.Combine(alternate, "payload");
         Directory.CreateDirectory(alternate);
-        Directory.Move(Path.Combine(external, "objects", objectDirectory), Path.Combine(alternate, objectDirectory));
+        Directory.Move(Path.Combine(external, "objects", objectId[..2]), payload);
+        if (layout != LooseFanout.Directory)
+            Directory.CreateSymbolicLink(fanout, "payload");
         File.WriteAllText(Path.Combine(external, "objects", "info", "alternates"), alternate + "\n");
         Git(external, "cat-file", "-p", tag).ShouldBe(content);
-        Directory.GetFileSystemEntries(alternate).ShouldBe([Path.Combine(alternate, objectDirectory)]);
-        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! " + ignoredRoot + "/\0");
+        string[] expectedEntries = layout switch
+        {
+            LooseFanout.Directory => [fanout],
+            LooseFanout.Symlink => [fanout, payload],
+            _ => [fanout, payload, Path.Combine(alternate, trackedAnchor)]
+        };
+        Directory.GetFileSystemEntries(alternate).Order(StringComparer.Ordinal)
+            .ShouldBe(expectedEntries.Order(StringComparer.Ordinal));
+        var status = Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching");
+        if (layout == LooseFanout.SeparatelySelectedSymlink)
+        {
+            status.ShouldContain("!! " + relativeStore + "/" + objectId[..2] + "\0");
+            status.ShouldContain("!! " + relativeStore + "/payload/\0");
+        }
+        else
+            status.ShouldContain("!! " + ignoredRoot + "/\0");
 
         var outcome = await Release(pool, lease, TaskA);
 
         var after = GitExit(external, "cat-file", "-p", tag);
         after.Exit.ShouldBe(0, "the external tag must still resolve its only copy after slot release");
         after.Stdout.ShouldBe(content);
+        if (layout != LooseFanout.Directory)
+            new DirectoryInfo(fanout).LinkTarget.ShouldBe("payload");
+        File.Exists(Path.Combine(payload, objectId[2..])).ShouldBeTrue();
         outcome.Outcome.ShouldBe("quarantined");
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+        var quarantine = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        quarantine.Path.ShouldBe(lease.Path);
+        quarantine.Error.ShouldContain("protected_repository");
     }
 
     [Test]
@@ -99,7 +140,11 @@ public sealed class C0824WorkspaceSlotResetTests
         Git(scratch.Origin, "cherry-pick", published);
         var tip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
         Git(scratch.Origin, "checkout", "main");
-        var pool = scratch.Pool();
+        var service = scratch.Service();
+        using var pool = new RunnerWorkspaceSlotPool(service, Settings(), 1, scratch.Clock, scratch.FileSystem,
+            disk: scratch.Disk);
+        service.SlotPool = pool;
+        var probe = pool.SelectedProcesses.ShouldBeOfType<ProcWorkspaceSlotProcessProbe>();
         var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
         CopyReferenceAssembly(lease.Path, project + "/obj/Debug/refs");
         var symbols = Path.ChangeExtension(typeof(C0824WorkspaceSlotResetTests).Assembly.Location, ".pdb");
@@ -113,6 +158,9 @@ public sealed class C0824WorkspaceSlotResetTests
         var reset = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(
             Guid.NewGuid(), [lease.SlotId], false, "c2368", "exercise cold output under tracked project"), ct);
         reset.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+        var idle = probe.Scan(lease.Path, ct);
+        idle.Complete.ShouldBeTrue();
+        idle.Holders.ShouldBeEmpty();
 
         var outcome = await Release(pool, lease, TaskA);
 
@@ -126,6 +174,12 @@ public sealed class C0824WorkspaceSlotResetTests
         Directory.Exists(Path.Combine(lease.Path, project, "obj")).ShouldBeFalse();
         Directory.Exists(Path.Combine(lease.Path, project, "bin")).ShouldBeFalse();
         File.ReadAllText(Path.Combine(lease.Path, projectFile)).ShouldBe("<Project />");
+
+        var next = await pool.LeaseAsync(scratch.RequestB(), ct);
+        next.SlotId.ShouldBe(lease.SlotId);
+        next.Path.ShouldBe(lease.Path);
+        ScratchGit.Head(next.Path).ShouldBe(scratch.ShaB);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
     }
 
     [Test]

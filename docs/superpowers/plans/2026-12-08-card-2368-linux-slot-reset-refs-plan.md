@@ -74,14 +74,22 @@ For reset, a tracked project directory is proved by a regular `.csproj` blob at 
 
 The native rows use the existing fixture and the eight-minute provisional budget, excluding admission wait. CP-7 checks the one matching hand-maintained impact row, `test-fixture-cleanup`. The hosted exact-SHA workflow and the staged rollout canary remain release gates.
 
+### Round 3 verification
+
+Review `5e4f7f5e` found three blockers at `a23de796179f259fbe76a4877a8faa285c7fd384`. Run CP-3, CP-4 and CP-5 on the committed witness precursor, then CP-6 on the committed repair. Retain the historical CP-1, CP-2 and CP-7 receipts. CP-6 and the exact-SHA Linux workflow still run 23 cases.
+
+- **V-4, R-4.** Keep the regular loose-object case and add two two-hex fanout link layouts to the external-tag witness. One selects the entire output tree. The other tracks a file inside the alternate so Git selects the link and its payload separately. Preserve the symlink, payload and external tag and quarantine the original directory in each link layout.
+- **V-5, R-5.** Replace the assembly after the existing pathname and mount checks in both runs. The pre-fix witness loses the replacement. The repair checks the name again after the swap and retains the exact replacement bytes in the original, quarantined directory.
+- **V-6, R-6.** Use the pool's default Linux probe for the tracked-project cold-release witness. Verify a complete, empty scan before reset, then Free at the original directory, zero quarantines and a second task at its exact target SHA there. The hosted workflow installs the same read-only observer as the runner image so the non-root test can account for mixed-UID processes.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | --- |
 | CP-1 | S0 | tests/Antiphon.SessionRunner.Tests -> bin-c2368-red/ | native-linux-reset-red | `/*/*/C0824WorkspaceSlotResetTests/C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents` | V-1, R-1 | 2 executed, both fail at the release assertion, 0 skipped | 2 | 8 | true |
 | CP-2 | S1 | tests/Antiphon.SessionRunner.Tests -> bin-c2368-green/ | native-linux-reset-green | `/*/*/C0824WorkspaceSlotResetTests/*` | V-1, R-1, V-2, R-2, V-3, R-3 | 20 executed and passed, 0 failed or skipped | 20 | 8 | true |
-| CP-3 | Round 2 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-loose-red/ | native-linux-loose-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ReleasePreservesLooseOnlyAlternateUnderCheckpointProject` | V-4, R-4 | 1 executed, external tag resolution fails, 0 skipped | 1 | 8 | true |
-| CP-4 | Round 2 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-replaced-red/ | native-linux-replaced-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ReleaseQuarantinesAndRetainsReplacedReferenceAssembly` | V-5, R-5 | 1 executed, replacement-survival assertion fails, 0 skipped | 1 | 8 | true |
-| CP-5 | Round 2 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-cold-red/ | native-linux-cold-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ColdReleaseClearsOutputUnderTrackedGitNamedProject` | V-6, R-6 | 1 executed, release assertion fails with protected_repository, 0 skipped | 1 | 8 | true |
-| CP-6 | Round 2 repairs | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round2-green/ | native-linux-reset-round2-green | `/*/*/C0824WorkspaceSlotResetTests/*` | V-1 through V-6, R-1 through R-6 | 23 executed and passed, 0 failed or skipped | 23 | 8 | true |
+| CP-3 | Round 3 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-loose-red/ | native-linux-loose-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ReleasePreservesLooseOnlyAlternateUnderCheckpointProject` | V-4, R-4 | 1 executed, external tag resolution fails for the symlinked fanout, 0 skipped | 1 | 8 | true |
+| CP-4 | Round 3 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-replaced-red/ | native-linux-replaced-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ReleaseQuarantinesAndRetainsReplacedReferenceAssembly` | V-5, R-5 | 1 executed, post-mount-check replacement-survival assertion fails, 0 skipped | 1 | 8 | true |
+| CP-5 | Round 3 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-cold-red/ | native-linux-cold-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ColdReleaseClearsOutputUnderTrackedGitNamedProject` | V-6, R-6 | 1 executed, release assertion fails with runner-owned cleanup descriptors reported as lingering, 0 skipped | 1 | 8 | true |
+| CP-6 | Round 3 repairs | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-green/ | native-linux-reset-round3-green | `/*/*/C0824WorkspaceSlotResetTests/*` | V-1 through V-6, R-1 through R-6 | 23 executed and passed, 0 failed or skipped | 23 | 8 | true |
 | CP-7 | Round 2 repairs | tests/Antiphon.Tests.Invariants -> bin-c2368-round2-fixture/ | fixture-cleanup-impact | `/*/*/TestFixtureCleanupGuardTests/*` | Fixture cleanup impact | 1 executed and passed, 0 failed or skipped | 1 | 8 | true |
