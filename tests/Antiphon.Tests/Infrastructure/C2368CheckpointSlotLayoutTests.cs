@@ -121,20 +121,123 @@ public sealed class C2368CheckpointSlotLayoutTests
         violations.ShouldBeEmpty("fallback projection contract\n" + JsonSerializer.Serialize(new { evaluated, records }, Indented));
     }
 
-    // G-1 / PC-1. The checkpoint step carries the reference folder as a command-line global property on native Linux
-    // (no tracked definition sets or reads it); a Windows-model call never emits it and an explicit row value stays.
+    // G-1 / PC-1. The checkpoint step carries the reference folder as a command-line global property only on native Linux
+    // inside the Antiphon repository (both marker files at the repository root); another repository, a project directory,
+    // a call without a root and a Windows-model call carry none, and an explicit row value stays.
     [Test]
     [Explicit]
     [Timeout(30_000)]
     public void C2368_ReferenceFolderIsOnLinuxCommandLine()
     {
-        var linux = BuildStep.BuildArguments("tests/Antiphon.Tests", "bin-x/", BuildStep.PropertyArguments([], isWindows: false), 0);
-        var windows = BuildStep.BuildArguments("tests/Antiphon.Tests", "bin-x/", BuildStep.PropertyArguments([], isWindows: true), 0);
-        var explicitFolder = BuildStep.PropertyArguments([new(Folder, "custom-refs")], isWindows: false);
-        var expected = OperatingSystem.IsLinux() ? CopyLeaf : "absent";
-        FolderValue(linux).ShouldBe(expected, "native Linux checkpoint build command line");
-        FolderValue(windows).ShouldBe("absent", "Windows-model checkpoint build command line");
-        FolderValue(explicitFolder).ShouldBe("custom-refs", "an explicit row value keeps its own name");
+        var antiphon = TempRepository("antiphon-shaped", antiphon: true);
+        var foreign = TempRepository("foreign", antiphon: false);
+        try
+        {
+            string Value(string? root, bool windows = false) => FolderValue(BuildStep.BuildArguments("tests/Antiphon.Tests",
+                "bin-x/", BuildStep.PropertyArguments([], windows, repositoryRoot: root), 0));
+            var expected = OperatingSystem.IsLinux() ? CopyLeaf : "absent";
+            Value(CheckpointFixtures.RepoRoot).ShouldBe(expected, "this Antiphon checkout on native Linux");
+            Value(antiphon).ShouldBe(expected, "an Antiphon-shaped repository on native Linux");
+            Value(foreign).ShouldBe("absent", "another repository keeps its own layout");
+            Value(Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests")).ShouldBe("absent",
+                "a project directory is not the repository root");
+            Value(null).ShouldBe("absent", "no repository root");
+            Value(CheckpointFixtures.RepoRoot, windows: true).ShouldBe("absent", "Windows-model checkpoint build command line");
+            FolderValue(BuildStep.PropertyArguments([new(Folder, "custom-refs")], isWindows: false, repositoryRoot: antiphon))
+                .ShouldBe("custom-refs", "an explicit row value keeps its own name");
+        }
+        finally
+        {
+            DeleteFixture(antiphon);
+            DeleteFixture(foreign);
+        }
+    }
+
+    // G-5 (round 3, Review 85f3c8b8 blocker). A repository that is not Antiphon declares its own reference folder
+    // directly, in Directory.Build.props, through a wildcard import and through an imported props file: the checkpoint
+    // command line carries no folder default, so the real SDK evaluates the project's own value.
+    [Test]
+    [Explicit]
+    [Timeout(240_000)]
+    public async Task C2368_ForeignRepositoryKeepsItsOwnReferenceFolder(CancellationToken ct)
+    {
+        const string Own = "project-references";
+        var definition = $"<Project><PropertyGroup><{Folder}>{Own}</{Folder}></PropertyGroup></Project>";
+        var variants = new (string Name, string Body, (string Path, string Text)[] Files)[]
+        {
+            ("direct", $"<PropertyGroup><{Folder}>{Own}</{Folder}></PropertyGroup>", []),
+            ("directory-build-props", "", [("Directory.Build.props", definition)]),
+            ("wildcard-import", "<Import Project=\"../build/*.props\" />", [("build/layout.props", definition)]),
+            ("imported-props", "<Import Project=\"../eng/layout.props\" />", [("eng/layout.props", definition)]),
+        };
+        var observed = new List<string>();
+        foreach (var variant in variants)
+        {
+            var root = TempRepository("foreign-" + variant.Name, antiphon: false);
+            try
+            {
+                foreach (var (path, text) in variant.Files)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, path))!);
+                    await File.WriteAllTextAsync(Path.Combine(root, path), text, ct);
+                }
+                var project = Path.Combine(root, "App", "App.csproj");
+                Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+                await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
+                    + "<TargetFramework>net10.0</TargetFramework></PropertyGroup>" + variant.Body + "</Project>", ct);
+                var arguments = BuildStep.PropertyArguments([], isWindows: false, repositoryRoot: root);
+                var evaluated = await EvaluateAsync(project, arguments.Select(item => item["--property:".Length..]), [Folder], ct);
+                observed.Add($"{variant.Name}: commandLine={FolderValue(arguments)} sdk={evaluated[Folder]}");
+            }
+            finally
+            {
+                DeleteFixture(root);
+            }
+        }
+
+        observed.ShouldBe(variants.Select(variant => $"{variant.Name}: commandLine=absent sdk={Own}").ToList(),
+            "a foreign repository's own reference folder survives the checkpoint command line");
+    }
+
+    // G-6 (round 3, Review 7ddc862e replay blocker). The build stamp records the repository decision; the replay derives
+    // it from the same root and refuses a stamp whose decision differs, even when the argument lists are identical
+    // (an explicit row value names the folder either way).
+    [Test]
+    [Explicit]
+    [Timeout(30_000)]
+    public void C2368_ReplayRefusesADifferentReferenceFolderDecision()
+    {
+        var root = TempRepository("replay", antiphon: true);
+        try
+        {
+            const string project = "App";
+            Directory.CreateDirectory(Path.Combine(root, project));
+            var source = new SourceObservation(new string('a', 40), 0, "c2368-fingerprint", DateTimeOffset.UtcNow, "known");
+            CheckpointBuildBinding Binding() => CheckpointBuildBinding.Expected(root, project, "bin-x/",
+                BuildStep.PropertyArguments([new(Folder, CopyLeaf)], isWindows: false, repositoryRoot: root), source);
+            var produced = Binding();
+            Directory.CreateDirectory(produced.OutputPath);
+            produced.Write().ShouldBeNull("the producer stamp is written");
+            string? Recorded() => (string?)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(produced.PathName))!["refFolderDefault"];
+            Recorded().ShouldBe("on", "the stamp records the Antiphon repository decision");
+            Binding().Check().ShouldBe("verified", "the replay recomputes the same decision from the same root");
+
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(produced.PathName))!;
+            json["refFolderDefault"] = "off";
+            File.WriteAllText(produced.PathName, json.ToJsonString());
+            Binding().Check().ShouldBe("mismatch", "a stamp recording a different decision is refused");
+
+            json["refFolderDefault"] = "on";
+            File.WriteAllText(produced.PathName, json.ToJsonString());
+            File.Delete(Path.Combine(root, "tools", "Antiphon.Checkpoints", "Antiphon.Checkpoints.csproj"));
+            var replay = Binding();
+            replay.Properties.ShouldBe(produced.Properties, "the argument lists are identical (explicit row value)");
+            replay.Check().ShouldBe("mismatch", "the replay recomputes 'off' at a root that is no longer Antiphon and refuses");
+        }
+        finally
+        {
+            DeleteFixture(root);
+        }
     }
 
     // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project. Review cbbb803b: the evaluations bind
@@ -558,6 +661,21 @@ public sealed class C2368CheckpointSlotLayoutTests
         text.AppendLine("observed:");
         text.AppendLine(JsonSerializer.Serialize(records, Indented));
         return text.ToString();
+    }
+
+    // A temporary Git repository outside this checkout; Antiphon-shaped means the two repository-root marker files.
+    private static string TempRepository(string name, bool antiphon)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "c2368-" + name + "-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        LibGit2Sharp.Repository.Init(root);
+        if (antiphon)
+        {
+            File.WriteAllText(Path.Combine(root, "Antiphon.sln"), "");
+            Directory.CreateDirectory(Path.Combine(root, "tools", "Antiphon.Checkpoints"));
+            File.WriteAllText(Path.Combine(root, "tools", "Antiphon.Checkpoints", "Antiphon.Checkpoints.csproj"), "<Project />");
+        }
+        return root;
     }
 
     private static void DeleteFixture(string path)

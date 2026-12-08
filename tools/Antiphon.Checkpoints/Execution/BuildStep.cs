@@ -12,7 +12,8 @@ public static class BuildStep
         IEnumerable<KeyValuePair<string, string>> properties,
         bool isWindows,
         int repeat = 1,
-        string? canonicalProject = null)
+        string? canonicalProject = null,
+        string? repositoryRoot = null)
     {
         if (repeat < 1 || repeat > 1 && string.IsNullOrWhiteSpace(canonicalProject))
             throw new ManifestValidationException("repeat", "repeat requires a selected canonical TUnit project");
