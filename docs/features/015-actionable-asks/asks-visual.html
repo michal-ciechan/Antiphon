@@ -1,0 +1,887 @@
+<!doctype html>
+<!--
+  Topic: Asks: actionable updates out of Antiphon (#183), CARD-2339. Visual v2, kind: prototype.
+  Lands on: Antiphon /inbox (client/src/features/asks/AsksPage.tsx inside shared/Layout.tsx), plus chat copies of the
+  same ask in Slack (Block Kit buttons), Microsoft Teams (Adaptive Card) and Telegram (inline keyboard).
+
+  Questions reflected (all eight are answered; nothing is assumed, so there are no "assumed" regions):
+    q1  ask kinds sent to chat      -> review gates, card questions (grill) and agent task inputs.
+    q2  risky actions from chat     -> all but merge gates, large spend and UI-only actions; those say "Confirm in Antiphon".
+    q3  linking a chat account      -> one-time code from Inbox > Chat accounts, sent as /link <code>.
+    q4  immediate vs digest         -> gates and agent questions at once; card questions and findings wait for quiet
+                                       hours and come batched in a digest.
+    q5  findings to PR authors      -> every posted finding incl. Minor by default; each author picks digest only or
+                                       one message per finding, a per-round cap and a minimum severity.
+    q6  /wontfix and /dispute       -> /wontfix <reason> dismisses + learn signal; /dispute goes to a reviewer.
+    q7  unanswered asks             -> gates remind at 4h, widen to code owners at 24h, never act on their own; card
+                                       questions and findings remind once, then expire.
+    q8  channels                    -> Slack first (another team's instance); Teams stays a library, not hosted yet.
+
+  v2 changes: Slack digest (2 card questions with one button per option + "Open grill page", 1 Minor finding with
+  /fixed, /wontfix, /dispute, /explain) per Q1/Q4/Q5/Q6; author finding preferences panel in the inbox (Q5);
+  escalation timeline on the gate ask replaces "expires" (Q7); switcher marks Slack "first channel (external
+  instance)" and Teams "library only, not hosted yet" (Q8); link texts say "Inbox > Chat accounts" (Q3); every
+  "assumed · Qn open" marker and the legend toggle removed. New scenario "Digest + finding".
+
+  Existing parts (header, nav, Inbox title, Open/History control, ask card, notifications, chat accounts, quiet-hours
+  preferences) are drawn as they are in the code today; the merge-confirm dialog stands in for today's
+  window.confirm. Mantine v7 dark scheme (App.tsx defaultColorScheme="dark") and the app theme's "active" palette.
+  Fonts: Mantine's own system stack; Slack's Lato and Teams' Segoe UI fall back to the system stack. No network.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asks prototype</title>
+<style>
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji";
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;
+  --d0:#c9c9c9;--d1:#b8b8b8;--d2:#828282;--d3:#696969;--d4:#424242;--d5:#3b3b3b;--d6:#2e2e2e;--d7:#242424;--d8:#1f1f1f;--d9:#141414;
+  --a3:#5c99ff;--a4:#3b7bf5;--a6:#2563b8;--a8:#164688;--a9:#0f3870;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--font);background:var(--d7);color:var(--d0);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+button{font-family:inherit}
+input{font-family:inherit}
+
+/* ---------- prototype bar (not part of any surface) ---------- */
+.pbar{position:sticky;top:0;z-index:100;background:#101113;border-bottom:1px solid #2c2e33;padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:13px;color:#a6a7ab}
+.pbar .lbl{font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11px;color:#909296}
+.pseg{display:inline-flex;background:#1a1b1e;border:1px solid #2c2e33;border-radius:6px;padding:3px;gap:2px}
+.pseg button{background:none;border:0;color:#a6a7ab;font-size:13px;font-weight:500;padding:4px 10px;border-radius:4px;cursor:pointer}
+.pseg button.on{background:#373a40;color:#fff}
+.pbar .chk{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.pbar .rst{background:none;border:1px solid #373a40;color:#a6a7ab;border-radius:4px;padding:4px 10px;cursor:pointer;font-size:13px}
+.phint{background:#16171a;border-bottom:1px solid #2c2e33;color:#c1c2c5;font-size:13px;padding:6px 16px}
+.phint b{color:#fff}
+.pseg button small{display:block;font-size:10px;font-weight:400;color:#909296;line-height:1.2}
+.pseg button.on small{color:#c1c2c5}
+
+/* ---------- Antiphon (Mantine dark) ---------- */
+.mt-app{min-height:calc(100vh - 80px);background:var(--d7);position:relative}
+.mt-header{height:56px;border-bottom:1px solid var(--d4);background:var(--d7);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:16px}
+.mt-logo{font-size:20px;font-weight:700;background:linear-gradient(45deg,var(--a8),#0c8599);-webkit-background-clip:text;background-clip:text;color:transparent;cursor:pointer;white-space:nowrap}
+.mt-nav{display:flex;gap:20px;align-items:center;flex-wrap:nowrap;overflow:hidden;min-width:0}
+.mt-nav a{color:var(--d2);font-weight:500;text-decoration:none;white-space:nowrap;cursor:pointer;font-size:16px}
+.mt-nav a.on{color:var(--a4)}
+.mt-right{display:flex;gap:12px;align-items:center;flex-shrink:0}
+.mt-icon{width:28px;height:28px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;color:var(--d0);cursor:pointer}
+.mt-icon:hover{background:var(--d6)}
+.mt-avatar{width:26px;height:26px;border-radius:50%;background:rgba(37,99,184,.15);color:var(--a4);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.mt-main{padding:16px}
+.mt-container{max-width:1140px;margin:0 auto;padding:32px 16px}
+.mt-stack{display:flex;flex-direction:column;gap:20px}
+.mt-stack-xs{display:flex;flex-direction:column;gap:10px}
+.mt-stack-4{display:flex;flex-direction:column;gap:4px}
+.mt-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mt-row.between{justify-content:space-between}
+.mt-row.nowrap{flex-wrap:nowrap}
+.mt-row.end{align-items:flex-end}
+h2.mt{font-size:26px;line-height:1.35;font-weight:700;margin:0;color:var(--d0)}
+h4.mt{font-size:18px;line-height:1.45;font-weight:700;margin:0;color:var(--d0)}
+.sm{font-size:14px}.xs{font-size:12px}
+.dimmed{color:var(--d2)}
+.fw600{font-weight:600}
+.pre{white-space:pre-wrap}
+.mt-anchor{color:var(--a4);text-decoration:none;cursor:pointer}
+.mt-anchor:hover{text-decoration:underline}
+.mt-seg{display:inline-flex;background:var(--d8);border-radius:4px;padding:4px;width:240px}
+.mt-seg button{flex:1;background:none;border:0;color:var(--d1);font-size:14px;font-weight:500;padding:4px 10px;border-radius:4px;cursor:pointer}
+.mt-seg button.on{background:var(--d5);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.1)}
+.mt-card{background:var(--d6);border:1px solid var(--d4);border-radius:4px;padding:16px;transition:box-shadow .3s}
+.mt-card.flash{box-shadow:0 0 12px 4px rgba(59,123,245,.35)}
+.mt-badge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:1000px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.25px;white-space:nowrap;color:#fff}
+.mt-badge.blue{background:#1971c2}.mt-badge.green{background:#2f9e44}.mt-badge.gray{background:#495057}
+.mt-badge.light{background:rgba(37,99,184,.15);color:var(--a4)}
+.mt-btn{height:30px;padding:0 14px;font-size:12px;font-weight:600;border-radius:4px;border:1px solid transparent;cursor:pointer;white-space:nowrap;line-height:1}
+.mt-btn.filled{background:var(--a8);color:#fff}.mt-btn.filled:hover{background:var(--a9)}
+.mt-btn.light{background:rgba(37,99,184,.15);color:var(--a4)}.mt-btn.light:hover{background:rgba(37,99,184,.2)}
+.mt-btn.light.red{background:rgba(250,82,82,.15);color:#ff8787}.mt-btn.light.red:hover{background:rgba(250,82,82,.2)}
+.mt-btn.subtle{background:transparent;color:var(--a4)}.mt-btn.subtle:hover{background:rgba(37,99,184,.12)}
+.mt-btn.subtle.red{color:#ff8787}.mt-btn.subtle.red:hover{background:rgba(250,82,82,.12)}
+.mt-btn.default{background:var(--d6);border-color:var(--d4);color:var(--d0)}
+.mt-btn.sm{height:36px;font-size:14px;padding:0 18px}
+.mt-input{height:36px;padding:0 12px;font-size:14px;background:var(--d6);border:1px solid var(--d4);border-radius:4px;color:var(--d0);outline:none;width:100%}
+.mt-input:focus{border-color:var(--a8)}
+.mt-input::placeholder{color:var(--d3)}
+.mt-field{display:flex;flex-direction:column}
+.mt-field label{font-size:14px;font-weight:500;color:var(--d0);margin-bottom:2px}
+.mt-alert{border-radius:4px;padding:12px 16px;font-size:14px;background:rgba(34,139,230,.15)}
+.mt-alert.red{background:rgba(250,82,82,.15)}
+.mt-alert .t{font-weight:700;color:#4dabf7;margin-bottom:4px}
+.mt-alert.red .t{color:#ff8787}
+.mt-check{display:flex;gap:12px;align-items:center;font-size:14px;cursor:pointer}
+.mt-check .box{width:20px;height:20px;border-radius:4px;border:1px solid var(--d4);background:var(--d6);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.mt-check .box.on{background:var(--a8);border-color:var(--a8)}
+.thr-refusal{color:#ff6b6b}.thr-dim{color:var(--d2)}
+.code{font-family:var(--mono);letter-spacing:.08em}
+.mt-overlay{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding-top:12vh;z-index:50}
+.mt-modal{background:var(--d7);border-radius:4px;width:440px;max-width:calc(100% - 32px);padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.05),rgba(0,0,0,.05) 0 36px 28px -7px,rgba(0,0,0,.04) 0 17px 17px -7px,rgba(0,0,0,.05) 0 0 0 1px}
+.mt-modal .mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-weight:600;font-size:16px}
+.mt-select{height:36px;padding:0 10px;font-size:14px;background:var(--d6);border:1px solid var(--d4);border-radius:4px;color:var(--d0);outline:none;width:100%;font-family:inherit}
+.mt-seg.auto{width:auto}
+.mt-seg.auto button{white-space:nowrap}
+.mt-fieldset{border:1px solid var(--d4);border-radius:4px;padding:12px 16px}
+/* escalation timeline (Q7) */
+.esc{display:flex;align-items:flex-start;gap:0;margin:2px 0 0;font-size:12px;color:var(--d2);flex-wrap:wrap}
+.esc .st{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.esc .dot{width:8px;height:8px;border-radius:50%;border:2px solid var(--d3);flex-shrink:0}
+.esc .dot.done{background:var(--a4);border-color:var(--a4)}
+.esc .ln{width:22px;height:2px;background:var(--d4);margin:7px 6px 0}
+.esc b{color:var(--d1);font-weight:600}
+.esc .never{color:#ffa94d}
+
+/* ---------- chat stage ---------- */
+.stage{padding:28px 16px 48px;background:#3d3f44;min-height:calc(100vh - 80px)}
+.cap{max-width:1180px;margin:0 auto 18px;color:#e9ecef;font-size:13px}
+.cap b{color:#fff}
+.win{max-width:1180px;margin:0 auto;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+
+/* ---------- Slack ---------- */
+.sl{font-family:Lato,var(--font);color:#1d1c1d;background:#fff;overflow:visible}
+.sl-top{height:40px;background:#350d36;border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center}
+.sl-search{width:44%;height:26px;border-radius:6px;background:rgba(255,255,255,.2);color:rgba(255,255,255,.8);font-size:13px;display:flex;align-items:center;padding:0 10px}
+.sl-body{display:grid;grid-template-columns:220px 1fr 360px;height:720px;border-radius:0 0 8px 8px;overflow:hidden}
+.sl-body.nothread{grid-template-columns:220px 1fr}
+.sl-side{background:#3f0e40;color:rgba(255,255,255,.7);font-size:15px;padding:10px 0;overflow:hidden}
+.sl-ws{color:#fff;font-weight:900;font-size:18px;padding:4px 16px 12px;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:10px}
+.sl-sec{padding:6px 16px 2px;font-size:14px}
+.sl-it{padding:3px 16px 3px 26px;white-space:nowrap}
+.sl-it.on{background:#1164a3;color:#fff}
+.sl-main{display:flex;flex-direction:column;min-width:0;border-right:1px solid #e2e2e2}
+.sl-chead{height:50px;border-bottom:1px solid #e2e2e2;display:flex;align-items:center;padding:0 20px;font-weight:900;font-size:18px;gap:8px}
+.sl-msgs{flex:1;overflow:auto;padding:12px 0;position:relative}
+.sl-msg{display:flex;gap:8px;padding:8px 20px}
+.sl-msg:hover{background:#f8f8f8}
+.sl-av{width:36px;height:36px;border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px;background:linear-gradient(45deg,#164688,#0c8599)}
+.sl-av.me{background:#e8912d}
+.sl-mb{min-width:0;flex:1}
+.sl-name{font-weight:900;font-size:15px}
+.sl-app{font-size:10px;font-weight:700;background:rgba(29,28,29,.13);color:rgba(29,28,29,.7);padding:1px 3px;border-radius:2px;margin-left:5px;vertical-align:2px}
+.sl-time{font-size:12px;color:#616061;margin-left:8px}
+.sl-text{font-size:15px;line-height:1.46;margin-top:2px}
+.sl-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin-top:8px;font-size:15px}
+.sl-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.sl-btn{height:28px;padding:0 12px;font-size:13px;font-weight:700;border-radius:4px;border:1px solid rgba(29,28,29,.3);background:#fff;color:#1d1c1d;cursor:pointer}
+.sl-btn:hover{background:#f8f8f8}
+.sl-btn.primary{background:#007a5a;border-color:#007a5a;color:#fff}
+.sl-btn.danger{color:#e01e5a;border-color:#e01e5a}
+.sl-ctx{font-size:13px;color:#616061;margin-top:8px}
+.sl-ctx code,.sl-text code{font-family:var(--mono);font-size:12px;color:#e01e5a;background:rgba(29,28,29,.04);border:1px solid rgba(29,28,29,.13);border-radius:3px;padding:0 3px}
+.sl-replies{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-weight:700;color:#1264a3;cursor:pointer}
+.sl-replies .mini{width:20px;height:20px;border-radius:4px;background:linear-gradient(45deg,#164688,#0c8599)}
+.sl-edited{font-size:12px;color:#616061}
+.sl-eph{font-size:12px;color:#616061;margin-bottom:2px}
+.sl-done{border-left:4px solid #2eb67d;padding-left:10px;margin-top:6px}
+.sl-comp{margin:0 20px 18px;border:1px solid #bbbabb;border-radius:8px;display:flex;align-items:center;padding:0 8px 0 12px;height:44px}
+.sl-comp input{flex:1;border:0;outline:none;font-size:15px;background:none;color:#1d1c1d}
+.sl-send{background:#007a5a;color:#fff;border:0;border-radius:4px;height:28px;width:34px;cursor:pointer;font-weight:900}
+.sl-thread{display:flex;flex-direction:column;min-width:0;background:#fff}
+.sl-thead{height:50px;border-bottom:1px solid #e2e2e2;display:flex;align-items:center;padding:0 16px;gap:8px}
+.sl-thead b{font-size:18px;font-weight:900}
+.sl-thead span{font-size:13px;color:#616061}
+.sl-sep{display:flex;align-items:center;gap:8px;color:#616061;font-size:13px;padding:4px 16px}
+.sl-sep:after{content:"";flex:1;border-top:1px solid #e2e2e2}
+.sl-thread .sl-msg{padding:8px 16px}
+.sl-thread .sl-comp{margin:0 16px 16px}
+.sl-day{display:flex;align-items:center;gap:8px;padding:6px 20px;color:#1d1c1d;font-size:13px;font-weight:700}
+.sl-day:before,.sl-day:after{content:"";flex:1;border-top:1px solid #e2e2e2}
+.sl-day span{border:1px solid #e2e2e2;border-radius:12px;padding:1px 12px}
+.sl-dg{border:1px solid #e2e2e2;border-radius:6px;margin-top:8px;overflow:hidden}
+.sl-dg-item{padding:10px 12px;border-top:1px solid #e2e2e2}
+.sl-dg-item:first-child{border-top:0}
+.sl-kind{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#616061}
+.sl-sev{display:inline-block;font-size:11px;font-weight:700;border-radius:3px;padding:0 5px;margin-right:4px;background:#fff4d6;color:#8a5a00;border:1px solid #f2c94c}
+.sl-in{display:flex;gap:6px;margin-top:8px}
+.sl-in input{flex:1;height:30px;border:1px solid #bbbabb;border-radius:4px;padding:0 8px;font-size:14px;outline:none;color:#1d1c1d;background:#fff;font-family:inherit}
+.sl-in input:focus{border-color:#1264a3;box-shadow:0 0 0 1px #1264a3}
+.sl-res{margin-top:6px;font-size:14px;border-left:4px solid #2eb67d;padding-left:8px}
+.sl-res.warn{border-color:#ecb22e}
+.sl-help{margin-top:6px;font-size:14px;background:#f8f8f8;border-radius:4px;padding:6px 8px}
+.tm-banner{background:#fff4ce;border-bottom:1px solid #f1d58a;color:#5c4400;font-size:13px;padding:8px 16px}
+
+/* ---------- Teams ---------- */
+.tms{font-family:"Segoe UI",var(--font);color:#242424;background:#f5f5f5;border-radius:8px;overflow:visible}
+.tm-top{height:48px;background:#ebebeb;border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #e0e0e0}
+.tm-search{width:40%;height:30px;border-radius:4px;background:#fff;color:#616161;font-size:13px;display:flex;align-items:center;padding:0 10px;border:1px solid #e0e0e0}
+.tm-body{display:grid;grid-template-columns:68px 300px 1fr;height:660px;border-radius:0 0 8px 8px;overflow:hidden}
+.tm-rail{background:#ebebeb;display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:12px;font-size:10px;color:#616161}
+.tm-rail div{display:flex;flex-direction:column;align-items:center;gap:2px}
+.tm-rail i{display:block;width:22px;height:22px;border:2px solid #616161;border-radius:6px}
+.tm-rail .on{color:#5b5fc7}.tm-rail .on i{border-color:#5b5fc7;background:rgba(91,95,199,.12)}
+.tm-list{background:#f5f5f5;border-right:1px solid #e0e0e0;padding:12px 8px}
+.tm-list h3{font-size:18px;margin:4px 8px 12px;font-weight:700}
+.tm-li{display:flex;gap:10px;align-items:center;padding:8px;border-radius:4px;font-size:14px}
+.tm-li.on{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.tm-li .av{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;background:linear-gradient(45deg,#164688,#0c8599);flex-shrink:0}
+.tm-li .sub{font-size:12px;color:#616161;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm-main{display:flex;flex-direction:column;min-width:0;background:#f5f5f5}
+.tm-chead{height:56px;background:#fff;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;padding:0 20px;gap:10px;font-weight:700;font-size:16px}
+.tm-chead .tab{font-weight:600;font-size:14px;color:#242424;border-bottom:3px solid #5b5fc7;padding:16px 4px 13px;margin-left:16px}
+.tm-msgs{flex:1;overflow:auto;padding:16px 20px}
+.tm-m{display:flex;gap:10px;margin-bottom:14px}
+.tm-m .av{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;background:linear-gradient(45deg,#164688,#0c8599)}
+.tm-meta{font-size:12px;color:#616161;margin-bottom:4px}
+.tm-meta b{color:#242424;font-weight:600;margin-right:6px}
+.tm-bub{background:#fff;border-radius:6px;padding:8px 12px;font-size:14px;box-shadow:0 1px 2px rgba(0,0,0,.08);max-width:560px}
+.tm-m.me{justify-content:flex-end}
+.tm-m.me .tm-bub{background:#e8ebfa}
+.tm-card{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:16px;width:520px;max-width:100%;box-shadow:0 1px 2px rgba(0,0,0,.08);font-size:14px}
+.tm-title{font-size:17px;font-weight:700;margin-bottom:6px}
+.tm-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0;font-size:14px}
+.tm-facts b{font-weight:600}
+.tm-in{width:100%;height:32px;border:1px solid #d1d1d1;border-bottom:1px solid #616161;border-radius:4px;padding:0 10px;font-size:14px;outline:none;background:#fff;color:#242424}
+.tm-in:focus{border-bottom:2px solid #5b5fc7}
+.tm-inlbl{font-size:13px;margin:10px 0 4px}
+.tm-acts{display:flex;gap:8px;margin-top:12px}
+.tm-acts button{flex:1;height:32px;border:1px solid #d1d1d1;background:#fff;border-radius:4px;font-size:14px;font-weight:600;color:#242424;cursor:pointer}
+.tm-acts button:hover{background:#f5f5f5}
+.tm-acts button.pos{background:#5b5fc7;border-color:#5b5fc7;color:#fff}
+.tm-acts button.neg{color:#c4314b}
+.tm-err{color:#c4314b;font-size:13px;margin-top:6px}
+.tm-cmds{font-size:12px;color:#616161;margin-top:10px}
+.tm-cmds code,.tm-bub code{font-family:var(--mono);font-size:12px;background:#f0f0f0;border-radius:3px;padding:0 3px}
+.tm-edited{font-size:12px;color:#616161}
+.tm-link{display:inline-block;margin-top:8px;background:#5b5fc7;color:#fff;border-radius:4px;padding:5px 12px;font-weight:600;cursor:pointer;font-size:14px}
+.tm-comp{margin:0 20px 18px;background:#fff;border-radius:6px;border-bottom:2px solid #5b5fc7;display:flex;align-items:center;padding:0 8px 0 12px;height:44px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.tm-comp input{flex:1;border:0;outline:none;font-size:14px;background:none;color:#242424}
+.tm-comp button{background:none;border:0;color:#5b5fc7;font-weight:700;cursor:pointer;font-size:16px}
+
+/* ---------- Telegram ---------- */
+.tgw{display:flex;justify-content:center}
+.tg{width:400px;height:780px;border:10px solid #111;border-radius:40px;overflow:visible;font-family:Roboto,var(--font);position:relative;background:#111}
+.tg-in{position:absolute;inset:0;border-radius:30px;overflow:hidden;display:flex;flex-direction:column}
+.tg-status{height:26px;background:#4a7397;color:#fff;font-size:12px;display:flex;justify-content:space-between;padding:4px 20px 0}
+.tg-head{height:56px;background:#517da2;color:#fff;display:flex;align-items:center;gap:12px;padding:0 12px}
+.tg-head .av{width:40px;height:40px;border-radius:50%;background:linear-gradient(45deg,#164688,#0c8599);display:flex;align-items:center;justify-content:center;font-weight:700}
+.tg-head .nm{font-weight:500;font-size:17px;line-height:1.2}
+.tg-head .st{font-size:13px;opacity:.75}
+.tg-chat{flex:1;overflow:auto;padding:10px 8px;background:#a8c79c;background-image:radial-gradient(circle at 20% 15%,rgba(255,255,255,.18) 0 22%,transparent 23%),radial-gradient(circle at 80% 60%,rgba(255,255,255,.12) 0 18%,transparent 19%),linear-gradient(160deg,#b7d3a4,#8fb48c 60%,#a6c391)}
+.tg-day{text-align:center;margin:4px 0 10px}
+.tg-day span{background:rgba(0,0,0,.22);color:#fff;font-size:13px;border-radius:12px;padding:2px 10px}
+.tg-b{max-width:84%;background:#fff;border-radius:12px 12px 12px 4px;padding:6px 10px 6px;font-size:15px;line-height:1.38;box-shadow:0 1px 1px rgba(0,0,0,.12);margin:0 0 6px;color:#000;position:relative;word-wrap:break-word}
+.tg-b.me{background:#effedd;border-radius:12px 12px 4px 12px;margin-left:auto}
+.tg-b .tm{font-size:12px;color:#a0acb6;float:right;margin:8px 0 -4px 10px}
+.tg-b.me .tm{color:#5fa952}
+.tg-b .cmd{color:#168acd;cursor:pointer}
+.tg-b .q{border-left:2px solid #4fae4e;padding-left:7px;margin-bottom:4px;font-size:14px}
+.tg-b .q b{color:#4fae4e;font-weight:500;display:block;font-size:13px}
+.tg-b .q span{color:#555;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.tg-kb{max-width:84%;display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:-2px 0 8px}
+.tg-kb button{height:38px;border:0;border-radius:8px;background:rgba(36,64,30,.36);color:#fff;font-size:14px;font-weight:500;cursor:pointer}
+.tg-kb button:hover{background:rgba(36,64,30,.48)}
+.tg-kb button.wide{grid-column:1 / -1}
+.tg-reply{background:#fff;border-top:1px solid #e6e6e6;display:flex;gap:10px;align-items:center;padding:6px 12px;font-size:13px}
+.tg-reply .bar{width:2px;align-self:stretch;background:#3a8fd6}
+.tg-reply b{color:#3a8fd6;font-weight:500;display:block}
+.tg-reply span{color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:300px}
+.tg-comp{background:#fff;display:flex;align-items:center;padding:0 10px;height:52px;gap:8px}
+.tg-comp input{flex:1;border:0;outline:none;font-size:16px;background:none;color:#000}
+.tg-comp button{background:none;border:0;color:#3a8fd6;font-size:20px;cursor:pointer;font-weight:700}
+.tg-toast{position:absolute;left:50%;top:100px;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;font-size:14px;padding:8px 14px;border-radius:8px;white-space:nowrap;z-index:9}
+
+@media (max-width:900px){
+  .mt-nav{display:none}
+  .sl-body,.sl-body.nothread{grid-template-columns:1fr}
+  .sl-side{display:none}
+  .sl-thread{border-top:1px solid #e2e2e2}
+  .sl-body{height:auto}
+  .tm-body{grid-template-columns:1fr;height:auto;min-height:600px}
+  .tm-rail,.tm-list{display:none}
+  .tg{width:100%;max-width:400px}
+}
+</style>
+</head>
+<body>
+<div class="pbar" id="pbar"></div>
+<div class="phint" id="phint"></div>
+<div id="stage"></div>
+
+<script>
+'use strict';
+const CODE = 'K7QM29XD';
+const PROV = { antiphon: 'Antiphon', slack: 'Slack', teams: 'Teams', telegram: 'Telegram' };
+const EXPLAIN = 'PR #412 raises the retry budget for failed card charges from 3 to 5 attempts per invoice and adds jittered backoff (30 s base, 10 min cap). The one finding, a metric named retries_total instead of billing_retry_attempts_total, was fixed in a1c9e3f. The main risk is extra load on the payment provider during an outage; the budget is capped at 200 retries per tenant per hour.';
+const CMDS = '/accept · /reject <reason> · /explain · /defer <time>';
+const LINK_MSG = 'Link your account: send /link <code> from here (code shown in Antiphon, Inbox > Chat accounts)';
+const TIMES = ['13:56', '13:57', '13:58', '13:59', '14:00', '14:01'];
+/* Q1 + Q4: card questions (grill) reach chat, held in quiet hours and batched into the digest. */
+const CARDQ = [
+  { id: 'cq1', card: 'CARD-2352', q: 'Q2', text: 'Where should the CSV export settings live?', opts: ['Per ledger (recommended)', 'Per tenant', 'Both, ledger overrides'] },
+  { id: 'cq2', card: 'CARD-2352', q: 'Q3', text: 'Who can change the export settings?', opts: ['Admins only', 'Code owners of ledger/ (recommended)', 'Anyone on the team'] },
+];
+/* Q5 + Q6: a Minor finding on lee's own PR, sent to lee as the PR author. */
+const FINDING = {
+  sev: 'Minor', pr: '#418 ledger: rounding mode', file: 'ledger/rounding.ts:42', run: '#2297',
+  text: 'roundHalfEven is called with the currency exponent from the request rather than the ledger, so a JPY ledger fed a USD request rounds to 2 places.',
+  explain: 'The helper rounds with request.currency.exponent. Every caller today passes a request in the ledger currency, so nothing is wrong yet; a cross-currency request (planned in CARD-2360) would round JPY amounts to cents. Using ledger.currency.exponent fixes it in one line.',
+};
+const FCMDS = ['/fixed', '/wontfix <reason>', '/dispute <reason>', '/explain'];
+
+let S;
+function fresh() {
+  return {
+    surface: S ? S.surface : 'antiphon', preset: 'open', gate: 'review',
+    links: { slack: true, teams: true, telegram: true }, paused: {}, delivered: { slack: 0, teams: 0, telegram: 0 },
+    answered: null, deferred: null, events: [], tick: 0,
+    tab: 'open', threadOpen: true, codeShown: false, codeUsed: false, reasonFor: null, reply: null, modal: false,
+    flash: false, toast: null, teamsErr: null,
+    /* Q5 author preferences (defaults: one message per finding, cap 5, every severity incl. Minor) */
+    fpref: S ? S.fpref : { mode: 'each', cap: '5', min: 'Minor' },
+    cq: {}, finding: { state: null, reason: '', explained: false, inputFor: null, err: null },
+    stick: true, scrollTo: null,
+    inp: { apcmd: '', apreason: '', slack: '', slackMain: '', teams: '', teamsReason: '', telegram: '', freason: '' }, focus: null,
+  };
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const now = () => TIMES[Math.min(S.tick++, TIMES.length - 1)];
+const SEVS = ['Minor', 'Major', 'Critical'];
+const findingSent = () => SEVS.indexOf(FINDING.sev) >= SEVS.indexOf(S.fpref.min) && (parseInt(S.fpref.cap, 10) || 0) > 0;
+/* Q7 escalation for gates and agent questions: remind at 4h, widen at 24h, never act. */
+function escalation(dark) {
+  const st = (done, label, when) => `<span class="st"><span class="dot ${done ? 'done' : ''}"></span><span><b>${label}</b> ${when}</span></span>`;
+  const ln = '<span class="ln"></span>';
+  if (!dark) return `Reminder at 4h (5:48 PM) · widened to all billing/ code owners at 24h (tomorrow 1:48 PM) · never acts on its own`;
+  return `<div class="esc" title="Q7: gates and agent questions">${st(true, 'Asked', '13:48')}${ln}${st(false, 'Reminder', '4h · 17:48')}${ln}${st(false, 'Widened to all billing/ code owners', '24h · tomorrow 13:48')}${ln}<span class="st never">never acts on its own</span></div>`;
+}
+const h12 = (t) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
+function ask() {
+  const merge = S.gate === 'merge';
+  return {
+    title: merge ? 'Merge gate: PR #412 billing retry budget' : 'Approval needed: PR #412 billing retry budget',
+    summary: merge
+      ? 'Review run #2291 approved PR #412 (billing: retry budget) and every check is green. Accept merges it into main with a squash commit.'
+      : 'Review run #2291 on PR #412 (billing: retry budget) found 0 blocking and 1 minor finding, fixed in a1c9e3f. 418 tests passed. The run is waiting on this gate before it posts the review.',
+    gateLabel: merge ? 'merge gate' : 'review gate',
+  };
+}
+function answerLine() {
+  const a = S.answered;
+  if (a.action === 'accept') return S.gate === 'merge' ? `Gate opened by ${a.by} at ${a.at} in Antiphon; PR #412 is merging.` : `Gate opened by ${a.by} at ${a.at}; the run continues.`;
+  return `Gate rejected by ${a.by} at ${a.at}: ${a.reason}. The run stops.`;
+}
+
+/* ---------- events ---------- */
+function thread(src, author, kind, text, t) { S.events.push({ scope: 'thread', src, author, kind, text, t: t || now() }); }
+function local(src, e) { S.events.push(Object.assign({ scope: 'local', src, t: now() }, e)); }
+
+/* One parser and one rule set for every surface, as the design says (commands parsed by Antiphon, not gateways). */
+function act(src, id, arg) {
+  const chat = src !== 'antiphon';
+  if (id === 'link') return doLink(src, arg);
+  if (chat && !S.links[src]) { local(src, { special: 'link' }); return; }
+  if (id === 'help') { say(src, `Commands: ${CMDS} · /help. Any other text is a question for the run's helper.`); return; }
+  if (id === 'unknown') { say(src, `Unknown command ${arg}. Try /help.`); return; }
+  if (S.answered && (id === 'accept' || id === 'reject' || id === 'defer')) {
+    const msg = `Already answered by ${S.answered.by} at ${S.answered.at}.`;
+    say(src, msg, true); thread(src, 'lee', 'refusal', `${PROV[src]}: ${msg}`); return;
+  }
+  switch (id) {
+    case 'accept':
+      if (S.gate === 'merge') {
+        if (!chat) { S.modal = true; return; }
+        local(src, { special: 'confirm' });
+        thread(src, 'lee', 'refusal', `${PROV[src]}: merge gates are confirmed in Antiphon; a link was sent`);
+        return;
+      }
+      answer(src, 'accept'); return;
+    case 'reject':
+      if (!arg) { say(src, 'Reject needs a reason: /reject <reason>', true); return; }
+      answer(src, 'reject', arg); return;
+    case 'defer':
+      if (!arg) { say(src, 'Defer needs a time: /defer 30m, 2h, 1d or 1w', true); return; }
+      S.deferred = arg; thread(src, 'lee', 'action', `defer ${arg} (${PROV[src]})`);
+      say(src, `Deferred for ${arg}. It comes back with a reminder.`); return;
+    case 'explain': {
+      const t = now(); thread(src, 'lee', 'prompt', '/explain', t); thread(src, 'helper', 'reply', EXPLAIN, t);
+      if (!chat) S.reply = { text: 'Explanation (helper): ' + EXPLAIN };
+      return;
+    }
+    case 'prompt': {
+      const t = now(); thread(src, 'lee', 'prompt', arg, t);
+      const ans = `On "${arg}": the budget is per invoice and per tenant, and nothing reaches the ledger until a charge succeeds. The run saw no other change to billing; the PR thread has the full diff.`;
+      thread(src, 'helper', 'reply', ans, t);
+      if (!chat) S.reply = { text: 'Answer (helper): ' + ans };
+      return;
+    }
+  }
+}
+function say(src, text, red) { if (src === 'antiphon') S.reply = { text, red }; else local(src, { text }); }
+function answer(src, action, reason) {
+  S.answered = { action, by: 'lee', at: '14:02', src, reason };
+  thread(src, 'lee', 'action', `${action}${reason ? ': ' + reason : ''} (${PROV[src]})`, '14:02');
+  if (src === 'antiphon') {
+    S.reply = { text: action === 'accept' ? (S.gate === 'merge' ? 'Merge gate opened by lee; PR #412 is merging.' : 'Gate approved by lee; the run continues.') : `Gate rejected by lee: ${reason}.` };
+    S.tab = 'history';
+  } else if (src === 'telegram') S.toast = action === 'accept' ? 'Gate opened' : 'Gate rejected';
+}
+function doLink(src, code) {
+  if (src === 'antiphon') return;
+  if ((code || '').toUpperCase() === CODE && S.codeShown && !S.codeUsed) {
+    S.codeUsed = true; S.links[src] = true;
+    local(src, { text: 'Linked to lee. Asks for lee now come to this chat.' });
+    S.delivered[src] = S.events.length;
+  } else local(src, { text: 'That code is not valid or has expired. Make a new one in Antiphon, Inbox > Chat accounts.' });
+}
+/* Q6: the author's answers to a finding. /wontfix with a reason dismisses it and records a learn signal; /dispute goes to a reviewer. */
+function fact(action, reason) {
+  const f = S.finding; f.err = null;
+  if (!findingSent()) return;
+  if (f.state && action !== 'explain') { f.err = 'Already answered by lee.'; return; }
+  if (action === 'explain') { f.explained = true; return; }
+  if ((action === 'wontfix' || action === 'dispute') && !reason) {
+    f.inputFor = action; f.err = action === 'wontfix' ? 'Won\'t fix needs a reason: /wontfix <reason>' : 'Dispute needs a reason: /dispute <reason>';
+    S.focus = 'in-freason'; return;
+  }
+  f.state = action; f.reason = reason || ''; f.inputFor = null;
+}
+function factLine() {
+  const f = S.finding;
+  if (f.state === 'fixed') return 'Marked fixed by the author at 14:03. The next review round checks it.';
+  if (f.state === 'wontfix') return `Dismissed by the author: ${f.reason} (recorded as a learn signal)`;
+  if (f.state === 'dispute') return `Sent to a reviewer (billing/ code owners) with the author's reason: ${f.reason}`;
+  return '';
+}
+function parse(src, raw) {
+  const t = raw.trim(); if (!t) return;
+  if (t[0] !== '/') return act(src, 'prompt', t);
+  const sp = t.indexOf(' '); const cmd = (sp < 0 ? t : t.slice(0, sp)).toLowerCase(); const rest = sp < 0 ? '' : t.slice(sp + 1).trim();
+  if (src === 'slack' && ['/fixed', '/wontfix', '/dispute'].includes(cmd) && findingSent()) {
+    fact(cmd.slice(1), rest); if (S.finding.err) local(src, { text: S.finding.err }); S.finding.err = null; return;
+  }
+  const map = { '/accept': 'accept', '/reject': 'reject', '/explain': 'explain', '/defer': 'defer', '/help': 'help', '/link': 'link', '/start': 'help' };
+  if (cmd === '/start' && src !== 'antiphon' && !S.links[src]) return act(src, 'help');
+  act(src, map[cmd] || 'unknown', map[cmd] ? rest : cmd);
+}
+
+/* ---------- presets ---------- */
+function preset(name) {
+  S = Object.assign(fresh(), { preset: name });
+  thread('slack', 'lee', 'prompt', '/explain', '13:55');
+  thread('slack', 'helper', 'reply', EXPLAIN, '13:55');
+  if (name === 'answered') { S.answered = { action: 'accept', by: 'lee', at: '14:02', src: 'slack' }; thread('slack', 'lee', 'action', 'accept (Slack)', '14:02'); S.tab = 'history'; }
+  if (name === 'merge') { S.gate = 'merge'; S.surface = 'slack'; local('slack', { special: 'confirm', t: '13:58' }); thread('slack', 'lee', 'refusal', 'Slack: merge gates are confirmed in Antiphon; a link was sent', '13:58'); S.tick = 3; }
+  if (name === 'unlinked') {
+    S.surface = 'telegram'; S.links.telegram = false;
+    local('telegram', { mine: true, text: '/accept', t: '13:57' }); local('telegram', { special: 'link', t: '13:57' }); S.tick = 2;
+  }
+  if (name === 'digest') { S.surface = 'slack'; S.stick = false; S.scrollTo = 'sl-digest'; }
+  render();
+}
+
+/* ---------- prototype bar ---------- */
+function renderBar() {
+  const seg = (items, cur, act) => `<span class="pseg">${items.map(([v, l, sub]) => `<button class="${v === cur ? 'on' : ''}" data-a="${act}:${v}">${l}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</span>`;
+  const chat = S.surface !== 'antiphon';
+  document.getElementById('pbar').innerHTML = `
+    <span class="lbl">Prototype · #183 asks</span>
+    ${seg([['antiphon', 'Antiphon inbox'], ['slack', 'Slack', 'first channel (external instance)'], ['teams', 'Teams', 'library only, not hosted yet'], ['telegram', 'Telegram']], S.surface, 'surf')}
+    <span class="lbl">Scenario</span>
+    ${seg([['open', 'Open ask'], ['answered', 'Answered'], ['merge', 'Merge gate (Q2)'], ['unlinked', 'Unlinked sender (Q3)'], ['digest', 'Digest + finding (Q4-Q6)']], S.preset, 'preset')}
+    ${chat ? `<span class="lbl">This ${PROV[S.surface]} account</span>${seg([['1', 'Linked'], ['0', 'Unlinked']], S.links[S.surface] ? '1' : '0', 'linked')}` : ''}
+    <button class="rst" data-a="reset">Reset</button>`;
+  const hints = {
+    open: '<b>Open ask.</b> Press Explain or Accept, or type <code>/reject &lt;reason&gt;</code>, in any surface: one rule set, and every copy updates. The gate came at once; it reminds at 4h, widens to code owners at 24h and never acts on its own.',
+    answered: '<b>Answered from Slack at 14:02.</b> Every chat copy is edited in place and loses its buttons; the inbox moves it to History.',
+    merge: '<b>Q2: merge gate.</b> Accept from chat is not applied; it replies with a link to confirm in Antiphon. Follow the link.',
+    unlinked: '<b>Q3: unlinked sender.</b> Telegram is not linked, so nothing is applied. Go to Antiphon, Inbox &gt; Chat accounts, Link a chat account, then send <code>/link &lt;code&gt;</code> here.',
+    digest: '<b>Q1, Q4-Q6: the 7:00 digest.</b> Card questions and findings held over quiet hours come in one message; gates do not wait. Pick an option, or answer the Minor finding with Fixed, Won\'t fix, Dispute or Explain. Change how findings reach you in Antiphon under Findings on my pull requests.',
+  };
+  document.getElementById('phint').innerHTML = hints[S.preset] || '';
+}
+
+/* ---------- Antiphon ---------- */
+const NAV = ['Home', 'Inbox', 'Workflows', 'Boards', 'Agents', 'Schedules', 'Hosts', 'Channels', 'Reviews', 'Review queue', 'Orchestrator', 'Settings'];
+const ICON = {
+  key: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4M18 5l2 2M15 8l2 2"/></svg>',
+  bug: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9V8a3 3 0 0 1 6 0v1"/><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1-10 0v-3a6 6 0 0 1 1-3M3 13h4M17 13h4M12 20v-6M4 19l3.35-2M20 19l-3.35-2M4 7l3.75 2.4M20 7l-3.75 2.4"/></svg>',
+  wifi: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#40c057" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18h.01M9.17 15.17a4 4 0 0 1 5.66 0M6.34 12.34a8 8 0 0 1 11.31 0M3.51 9.51a12 12 0 0 1 16.97 0"/></svg>',
+};
+function renderAntiphon() {
+  const k = ask(); const a = S.answered;
+  const showCard = S.tab === 'open' ? !a : !!a;
+  const thr = S.events.filter((e) => e.scope === 'thread');
+  const kcls = (kd) => (kd === 'refusal' ? 'thr-refusal' : kd === 'reply' ? '' : 'thr-dim');
+  let card = '';
+  if (showCard) {
+    card = `<div class="mt-card ${S.flash ? 'flash' : ''}" id="askcard"><div class="mt-stack-xs">
+      <div class="mt-row between nowrap"><div class="fw600">${esc(k.title)}</div><span class="mt-badge ${a ? 'green' : 'blue'}">${a ? 'Answered' : 'Open'}</span></div>
+      <div class="sm pre">${esc(k.summary)}</div>
+      <div class="xs dimmed">Asked: lee (code owner of billing/) · <a class="mt-anchor xs">Open the ${k.gateLabel}</a>${S.deferred && !a ? ` · deferred for ${esc(S.deferred)}` : ''}</div>
+      ${!a ? escalation(true) : ''}
+      ${a ? `<div class="sm">Answered by lee (${a.action}${a.reason ? ': ' + esc(a.reason) : ''})</div>` : ''}
+      ${!a ? `<div class="mt-row" style="gap:10px">
+        <button class="mt-btn filled" data-a="ap-act:accept" title="${S.gate === 'merge' ? 'Approve and merge PR #412 (asks to confirm)' : 'Approve and continue'}">Accept</button>
+        <button class="mt-btn light red" data-a="ap-act:reject" title="/reject <reason>">Reject</button>
+        <button class="mt-btn light" data-a="ap-act:explain" title="/explain">Explain</button>
+        <button class="mt-btn light" data-a="ap-act:defer" title="/defer <time>">Defer</button>
+      </div>` : ''}
+      ${S.reasonFor ? `<div class="mt-row end nowrap">
+        <div class="mt-field" style="flex:1"><label>${S.reasonFor === 'defer' ? 'For how long (30m, 2h, 1d)' : 'Why (Reject)'}</label>
+        <input class="mt-input" id="apreason" data-bind="apreason" data-enter="ap-reason-send" value="${esc(S.inp.apreason)}"></div>
+        <button class="mt-btn filled" data-a="ap-reason-send">Send</button><button class="mt-btn subtle" data-a="ap-reason-cancel">Cancel</button></div>` : ''}
+      <div class="mt-row end nowrap">
+        <input class="mt-input" id="apcmd" aria-label="Command or question" data-bind="apcmd" data-enter="ap-send" placeholder="/accept, /reject &lt;reason&gt;, /help, or ask a question" value="${esc(S.inp.apcmd)}" style="flex:1">
+        <button class="mt-btn light" data-a="ap-send">Send</button>
+        <button class="mt-btn subtle" data-a="ap-thread">${S.threadOpen ? 'Hide thread' : 'Thread'}</button>
+      </div>
+      ${S.reply ? `<div class="mt-alert ${S.reply.red ? 'red' : ''}">${esc(S.reply.text)}</div>` : ''}
+      ${S.threadOpen ? `<div class="mt-stack-4">${thr.map((e) => `<div class="xs ${kcls(e.kind)}"><b>${esc(e.author)}</b> · ${e.kind}: ${esc(e.text)}</div>`).join('')}</div>` : ''}
+    </div></div>`;
+  }
+  const history = S.tab === 'history' ? `<div class="mt-card"><div class="mt-stack-xs">
+      <div class="mt-row between nowrap"><div class="fw600">Approval needed: PR #398 ledger export</div><span class="mt-badge green">Answered</span></div>
+      <div class="sm">Review run #2240 on PR #398 (ledger: CSV export) found 0 blocking findings. 377 tests passed.</div>
+      <div class="xs dimmed">Asked: lee (code owner of billing/) · <a class="mt-anchor xs">Open the review gate</a></div>
+      <div class="sm">Answered by lee (accept)</div></div></div>` : '';
+  const empty = S.tab === 'open' && a ? '<div class="dimmed">Nothing is waiting for you.</div>' : '';
+
+  /* Teams is a library only (Q8): it cannot be linked until a Teams gateway is hosted, so it is not listed here. */
+  const provs = ['slack', 'telegram'].filter((p) => S.links[p]);
+  const disp = { slack: 'lee (acme-eng)', teams: 'lee (acme)', telegram: 'lee' };
+  const fp = S.fpref;
+  const fprefs = `<div class="mt-fieldset mt-stack-xs" id="findingprefs">
+        <div class="fw600 sm">Findings on my pull requests</div>
+        <div class="xs dimmed">Every posted finding, Minor included, reaches your linked chat accounts unless you change it here. Answer with /fixed, /wontfix &lt;reason&gt;, /dispute &lt;reason&gt; or /explain. The PR thread works as before.</div>
+        <div class="mt-row end" style="gap:16px">
+          <div class="mt-field"><label>How they reach me</label>
+            <div class="mt-seg auto"><button class="${fp.mode === 'each' ? 'on' : ''}" data-a="fp-mode:each">One message per finding</button><button class="${fp.mode === 'digest' ? 'on' : ''}" data-a="fp-mode:digest">Digest only</button></div></div>
+          <div class="mt-field" style="width:140px"><label>At most per round</label><input class="mt-input" id="fp-cap" data-bind="fpcap" value="${esc(fp.cap)}" inputmode="numeric"></div>
+          <div class="mt-field" style="width:170px"><label>Minimum severity</label>
+            <select class="mt-select" id="fp-min" data-change="fp-min">${SEVS.map((s) => `<option ${s === fp.min ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        </div>
+        <div class="xs dimmed">${findingSent()
+          ? (fp.mode === 'digest' ? `Findings wait for the next digest (every 60 minutes, and after quiet hours), at most ${esc(fp.cap)} per review round.` : `Each finding comes as its own message, at most ${esc(fp.cap)} per review round; in quiet hours they wait for the digest.`)
+          : 'With these settings, PR #418\'s Minor finding is not sent to chat; it stays in the PR thread.'}</div>
+      </div>`;
+  const accounts = `<div class="mt-stack-xs" id="chataccounts" style="gap:6px">
+      <h4 class="mt">Chat accounts</h4>
+      <div class="sm dimmed">Asks can also reach you in Slack or Telegram, where you can act on them. Link an account with a one-time code.</div>
+      ${provs.map((p) => `<div class="mt-row" style="gap:10px"><span class="mt-badge light">${p}</span><span class="sm">${disp[p]}</span>
+        <button class="mt-btn subtle" data-a="ap-pause:${p}">${S.paused[p] ? 'Resume delivery' : 'Pause delivery'}</button>
+        <button class="mt-btn subtle red" data-a="ap-unlink:${p}">Unlink</button></div>`).join('')}
+      <div class="mt-row"><button class="mt-btn light" data-a="ap-code">Link a chat account</button></div>
+      ${S.codeShown ? `<div class="mt-alert"><div class="t">Link code: <span class="code">${CODE}</span>${S.codeUsed ? ' (used)' : ''}</div>Send <span class="code">/link ${CODE}</span> to the Antiphon bot from the chat account you want to link. It works once, for 10 minutes.</div>` : ''}
+      <div class="mt-stack-xs">
+        ${fprefs}
+        <div class="mt-row end" style="margin-top:4px">
+          <div class="mt-field" style="width:140px"><label>Quiet hours</label><input class="mt-input" value="22:00-07:00"></div>
+          <div class="mt-field" style="width:180px"><label>Time zone</label><input class="mt-input" value="Europe/London"></div>
+          <div class="mt-field" style="width:160px"><label>Digest every (minutes)</label><input class="mt-input" value="60"></div>
+          <button class="mt-btn light">Save quiet hours</button>
+          <span class="xs dimmed">Always at once: review-gate, agent-question. Held for the digest: card-question, finding.</span>
+        </div>
+      </div>
+    </div>`;
+
+  const modal = S.modal ? `<div class="mt-overlay"><div class="mt-modal">
+      <div class="mh">Accept: merge PR #412<span class="mt-icon" data-a="modal-cancel">&#x2715;</span></div>
+      <div class="sm">Merges PR #412 (billing: retry budget) into main with a squash commit. A merge cannot be undone from Antiphon.</div>
+      <div class="mt-row" style="justify-content:flex-end;margin-top:16px"><button class="mt-btn default sm" data-a="modal-cancel">Cancel</button><button class="mt-btn filled sm" data-a="modal-ok">Merge</button></div>
+    </div></div>` : '';
+
+  return `<div class="mt-app">
+    <div class="mt-header">
+      <span class="mt-logo">Antiphon</span>
+      <nav class="mt-nav">${NAV.map((n) => `<a class="${n === 'Inbox' ? 'on' : ''}">${n}</a>`).join('')}</nav>
+      <div class="mt-right"><span class="mt-icon" title="BYOA">${ICON.key}</span><span class="mt-icon" title="Report a bug">${ICON.bug}</span><span class="mt-icon" title="Connected">${ICON.wifi}</span><span class="mt-avatar">L</span></div>
+    </div>
+    <div class="mt-main"><div class="mt-container"><div class="mt-stack">
+      <div><h2 class="mt">Inbox</h2><div class="sm dimmed">What Antiphon needs from you: gates to decide, questions to answer. Type /help on any ask for its commands.</div></div>
+      <div class="mt-seg"><button class="${S.tab === 'open' ? 'on' : ''}" data-a="ap-tab:open">Open</button><button class="${S.tab === 'history' ? 'on' : ''}" data-a="ap-tab:history">History</button></div>
+      ${empty}${card}${history}
+      <div class="mt-stack-xs" style="gap:6px"><h4 class="mt">Notifications</h4>
+        <div class="sm fw600"><a class="mt-anchor">Grill invitation: CARD-2339 Asks: actionable updates (#183)</a></div>
+        <div class="sm"><a class="mt-anchor">Proposal on CARD-2301 was accepted</a></div></div>
+      ${accounts}
+    </div></div></div>
+    ${modal}
+  </div>`;
+}
+
+/* ---------- shared chat helpers ---------- */
+function chatEvents(src) {
+  const d = S.delivered[src];
+  const pre = []; const post = [];
+  S.events.forEach((e, i) => {
+    const mine = e.scope === 'local' && e.src === src;
+    const reply = e.scope === 'thread' && e.kind === 'reply';
+    if (mine) (i < d || !S.links[src] ? pre : post).push(e);
+    else if (reply && S.links[src] && i >= d) post.push(e);
+  });
+  return { pre, post };
+}
+const cmdsHtml = (wrap) => CMDS.split(' · ').map((c) => wrap(esc(c))).join(' · ');
+
+/* ---------- Slack ---------- */
+function slMsg(e) {
+  if (e.mine) return `<div class="sl-msg"><div class="sl-av me">L</div><div class="sl-mb"><div><span class="sl-name">lee</span><span class="sl-time">${h12(e.t)}</span></div><div class="sl-text">${esc(e.text)}</div></div></div>`;
+  const head = `<div><span class="sl-name">Antiphon</span><span class="sl-app">APP</span><span class="sl-time">${h12(e.t)}</span></div>`;
+  let body;
+  if (e.special === 'link') body = `<div style="margin-top:4px"><div class="sl-eph">Only visible to you</div><div class="sl-text">Link your account: send <code>/link &lt;code&gt;</code> from here (code shown in Antiphon, <a class="mt-anchor" style="color:#1264a3" data-a="go-code">Inbox &gt; Chat accounts</a>)</div></div>`;
+  else if (e.special === 'confirm') body = `<div style="margin-top:4px"><div class="sl-eph">Only visible to you</div><div class="sl-text">Merge gates are not applied from chat. Confirm in Antiphon: <span style="color:#1264a3">antiphon/inbox?ask=1187</span></div><div class="sl-actions"><button class="sl-btn primary" data-a="go-confirm">Confirm in Antiphon</button></div></div>`;
+  else if (e.scope === 'thread') body = `<div class="sl-text"><b>Explanation (helper):</b> ${esc(e.text)}</div>`;
+  else body = `<div class="sl-text">${esc(e.text)}</div>`;
+  return `<div class="sl-msg"><div class="sl-av">A</div><div class="sl-mb">${head}${body}</div></div>`;
+}
+/* Q1 + Q4 + Q5 + Q6: the digest of card questions and findings held over quiet hours. */
+function slDigest() {
+  const head = `<div><span class="sl-name">Antiphon</span><span class="sl-app">APP</span><span class="sl-time">7:00 AM</span></div>`;
+  const cqs = CARDQ.map((c) => {
+    const pick = S.cq[c.id];
+    return `<div class="sl-dg-item"><div class="sl-kind">Card question · ${c.card} grill · ${c.q}</div>
+      <div class="sl-text"><b>${esc(c.text)}</b></div>
+      ${pick !== undefined
+        ? `<div class="sl-res">Answered by lee: ${esc(c.opts[pick])}. Recorded on the grill page. <span class="sl-edited">(edited)</span></div>`
+        : `<div class="sl-actions">${c.opts.map((o, i) => `<button class="sl-btn" data-a="cq:${c.id}:${i}">${esc(o)}</button>`).join('')}<button class="sl-btn" data-a="noop" title="Opens the ${c.card} grill page in Antiphon">Open grill page &#x2197;</button></div>`}
+    </div>`;
+  }).join('');
+  const f = S.finding; const sent = findingSent();
+  const fin = !sent ? '' : `<div class="sl-dg-item" id="sl-finding"><div class="sl-kind">Finding on your pull request · PR ${esc(FINDING.pr)} · run ${FINDING.run}</div>
+      <div class="sl-text"><span class="sl-sev">${FINDING.sev}</span><code>${esc(FINDING.file)}</code> ${esc(FINDING.text)}</div>
+      ${f.explained ? `<div class="sl-help"><b>Explanation (helper):</b> ${esc(FINDING.explain)}</div>` : ''}
+      ${f.state ? `<div class="sl-res ${f.state === 'fixed' ? '' : 'warn'}">${esc(factLine())} <span class="sl-edited">(edited)</span></div>` : `
+        <div class="sl-actions"><button class="sl-btn primary" data-a="f:fixed">Fixed</button><button class="sl-btn" data-a="f-in:wontfix">Won't fix&#8230;</button><button class="sl-btn" data-a="f-in:dispute">Dispute&#8230;</button>${f.explained ? '' : '<button class="sl-btn" data-a="f:explain">Explain</button>'}</div>
+        ${f.inputFor ? `<div class="sl-in"><input id="in-freason" data-bind="freason" data-enter="f-send" placeholder="${f.inputFor === 'wontfix' ? 'Why not fix it? Recorded as a learn signal' : 'Why is the finding wrong? Sent to a reviewer'}" value="${esc(S.inp.freason)}"><button class="sl-btn primary" data-a="f-send">${f.inputFor === 'wontfix' ? 'Won\'t fix' : 'Dispute'}</button><button class="sl-btn" data-a="f-cancel">Cancel</button></div>` : ''}
+        ${f.err ? `<div style="color:#e01e5a;font-size:13px;margin-top:4px">${esc(f.err)}</div>` : ''}
+        <div class="sl-ctx">Commands: ${FCMDS.map((c) => `<code>${esc(c)}</code>`).join(' · ')}. Won't fix dismisses the finding on your own PR; Dispute sends it to a reviewer.</div>`}
+    </div>`;
+  const n = CARDQ.length; const what = `${n} card questions${sent ? ' and 1 finding' : ''}`;
+  const modeLine = !sent ? 'Your settings keep Minor findings out of chat.' : S.fpref.mode === 'digest'
+    ? `Your findings setting: digest only, at most ${esc(S.fpref.cap)} per round.`
+    : `Your findings setting: one message per finding outside quiet hours, at most ${esc(S.fpref.cap)} per round.`;
+  return `<div class="sl-msg" id="sl-digest"><div class="sl-av">A</div><div class="sl-mb">${head}
+      <div class="sl-text"><b>Digest</b> · ${what} held during quiet hours (22:00-07:00)</div>
+      <div class="sl-dg">${cqs}${fin}</div>
+      <div class="sl-ctx">Gates and agent questions are never held for a digest; they arrive at once. Card questions and findings remind once, then expire. ${modeLine} <a class="mt-anchor" style="color:#1264a3" data-a="go-prefs">Change in Antiphon</a></div>
+    </div></div>`;
+}
+function renderSlack() {
+  const k = ask(); const a = S.answered; const linked = S.links.slack;
+  const { pre, post } = chatEvents('slack');
+  const replies = post.length;
+  let askMsg = '';
+  if (linked) {
+    askMsg = `<div class="sl-day"><span>Today</span></div>${slDigest()}<div class="sl-msg"><div class="sl-av">A</div><div class="sl-mb">
+      <div><span class="sl-name">Antiphon</span><span class="sl-app">APP</span><span class="sl-time">1:48 PM</span></div>
+      <div class="sl-text"><b>${esc(k.title)}</b></div>
+      ${a ? `<div class="sl-done"><div class="sl-text">${esc(answerLine())} <span class="sl-edited">(edited)</span></div></div>` : `
+        <div class="sl-text">${esc(k.summary)}</div>
+        <div class="sl-fields"><div><b>Run</b><br>#2291 · review</div><div><b>Asked</b><br>lee (code owner of billing/)</div></div>
+        <div class="sl-actions"><button class="sl-btn primary" data-a="chat:slack:accept">Accept</button><button class="sl-btn" data-a="chat:slack:explain">Explain</button></div>
+        <div class="sl-ctx">Reply in the thread: <code>/reject &lt;reason&gt;</code> · <code>/defer &lt;time&gt;</code> · or ask a question.<br>Commands: ${cmdsHtml((c) => `<code>${c}</code>`)}</div>
+        <div class="sl-ctx">Sent at once: gates skip quiet hours and the digest. ${escalation(false)}.</div>`}
+      ${replies ? `<div class="sl-replies"><span class="mini"></span>${replies} ${replies === 1 ? 'reply' : 'replies'}</div>` : ''}
+    </div></div>`;
+  }
+  const threadPane = linked ? `<div class="sl-thread">
+      <div class="sl-thead"><b>Thread</b><span>Antiphon</span></div>
+      <div class="sl-msgs">
+        <div class="sl-msg"><div class="sl-av">A</div><div class="sl-mb"><div><span class="sl-name">Antiphon</span><span class="sl-app">APP</span><span class="sl-time">1:48 PM</span></div><div class="sl-text"><b>${esc(k.title)}</b></div></div></div>
+        ${replies ? `<div class="sl-sep">${replies} ${replies === 1 ? 'reply' : 'replies'}</div>` : ''}
+        ${post.map(slMsg).join('')}
+      </div>
+      <div class="sl-comp"><input id="in-slack" data-bind="slack" data-enter="send:slack" placeholder="Reply... (a command or a question)" value="${esc(S.inp.slack)}"><button class="sl-send" data-a="send:slack">&#x27A4;</button></div>
+    </div>` : '';
+  return `<div class="cap"><b>Slack</b> · the first channel, run on another team's instance (external) · DM with the Antiphon app in workspace acme-eng. Review gates, card questions and agent task inputs come here. Block Kit buttons for the actions without an argument; the ones that need one are in the context line and typed in the thread. The thread is the prompt box.</div>
+    <div class="win sl">
+      <div class="sl-top"><div class="sl-search">Search acme-eng</div></div>
+      <div class="sl-body ${linked ? '' : 'nothread'}">
+        <div class="sl-side"><div class="sl-ws">acme-eng</div>
+          <div class="sl-sec">Channels</div><div class="sl-it"># billing</div><div class="sl-it"># reviews</div>
+          <div class="sl-sec" style="margin-top:8px">Apps</div><div class="sl-it on">Antiphon</div></div>
+        <div class="sl-main">
+          <div class="sl-chead">Antiphon <span class="sl-app">APP</span></div>
+          <div class="sl-msgs">${pre.map(slMsg).join('')}${askMsg}</div>
+          <div class="sl-comp"><input id="in-slackMain" data-bind="slackMain" data-enter="send:slackMain" placeholder="Message Antiphon" value="${esc(S.inp.slackMain)}"><button class="sl-send" data-a="send:slackMain">&#x27A4;</button></div>
+        </div>
+        ${threadPane}
+      </div>
+    </div>`;
+}
+
+/* ---------- Teams ---------- */
+function tmMsg(e) {
+  if (e.mine) return `<div class="tm-m me"><div><div class="tm-meta" style="text-align:right">${e.t}</div><div class="tm-bub">${esc(e.text)}</div></div></div>`;
+  let body;
+  if (e.special === 'link') body = `<div class="tm-bub">Link your account: send <code>/link &lt;code&gt;</code> from here (code shown in Antiphon, <a class="mt-anchor" style="color:#5b5fc7" data-a="go-code">Inbox &gt; Chat accounts</a>)</div>`;
+  else if (e.special === 'confirm') body = `<div class="tm-card" style="width:420px"><div>Merge gates are not applied from Teams. Confirm the merge in Antiphon.</div><span class="tm-link" data-a="go-confirm">Confirm in Antiphon</span></div>`;
+  else if (e.scope === 'thread') body = `<div class="tm-bub"><b>Explanation (helper):</b> ${esc(e.text)}</div>`;
+  else body = `<div class="tm-bub">${esc(e.text)}</div>`;
+  return `<div class="tm-m"><div class="av">A</div><div><div class="tm-meta"><b>Antiphon</b>${e.t}</div>${body}</div></div>`;
+}
+function renderTeams() {
+  const k = ask(); const a = S.answered; const linked = S.links.teams;
+  const { pre, post } = chatEvents('teams');
+  const card = linked ? `<div class="tm-m"><div class="av">A</div><div><div class="tm-meta"><b>Antiphon</b>13:48${a ? ' <span class="tm-edited">Edited</span>' : ''}</div>
+      <div class="tm-card"><div class="tm-title">${esc(k.title)}</div>
+      ${a ? `<div style="color:#237b4b;font-weight:600">${esc(answerLine())}</div>` : `
+        <div>${esc(k.summary)}</div>
+        <div class="tm-facts"><b>Run</b><span>#2291 · review</span><b>PR</b><span>#412 billing: retry budget</span><b>Asked</b><span>lee (code owner of billing/)</span><b>Escalation</b><span>reminder 17:48 (4h) · all billing/ code owners tomorrow 13:48 (24h) · never acts on its own</span></div>
+        <div class="tm-inlbl">Reason (Reject) or time (Defer: 30m, 2h, 1d)</div>
+        <input class="tm-in" id="in-teamsReason" data-bind="teamsReason" value="${esc(S.inp.teamsReason)}">
+        <div class="tm-acts"><button class="pos" data-a="tm:accept">Accept</button><button class="neg" data-a="tm:reject">Reject</button><button data-a="tm:explain">Explain</button><button data-a="tm:defer">Defer</button></div>
+        ${S.teamsErr ? `<div class="tm-err">${esc(S.teamsErr)}</div>` : ''}
+        <div class="tm-cmds">Commands: ${cmdsHtml((c) => `<code>${c}</code>`)}. Any other message is a question for the run's helper.</div>`}
+      </div></div></div>` : '';
+  return `<div class="cap"><b>Microsoft Teams</b> · library only, not hosted yet: the Teams gateway exists as a library and is not deployed (Q8). This is how the ask renders once a tenant needs it. Chat with the Antiphon bot. The ask is an Adaptive Card: each action is an Action.Submit, with a reason input for the actions that need one. The compose box is the prompt box.</div>
+    <div class="win tms">
+      <div class="tm-top"><div class="tm-search">Search</div></div>
+      <div class="tm-banner"><b>Library only, not hosted yet.</b> Teams accounts cannot be linked until a Teams gateway is hosted; Slack is the first channel.</div>
+      <div class="tm-body">
+        <div class="tm-rail"><div><i></i>Activity</div><div class="on"><i></i>Chat</div><div><i></i>Teams</div><div><i></i>Calendar</div></div>
+        <div class="tm-list"><h3>Chat</h3>
+          <div class="tm-li on"><span class="av">A</span><div style="min-width:0"><div>Antiphon</div><div class="sub">${linked ? esc(k.title) : 'Link your account'}</div></div></div>
+          <div class="tm-li"><span class="av" style="background:#8764b8">B</span><div><div>Billing team</div><div class="sub">standup moved to 10:15</div></div></div></div>
+        <div class="tm-main">
+          <div class="tm-chead"><span class="av" style="width:32px;height:32px;border-radius:50%;background:linear-gradient(45deg,#164688,#0c8599);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px">A</span>Antiphon<span class="tab">Chat</span></div>
+          <div class="tm-msgs">${pre.map(tmMsg).join('')}${card}${post.map(tmMsg).join('')}</div>
+          <div class="tm-comp"><input id="in-teams" data-bind="teams" data-enter="send:teams" placeholder="Type a message (a command or a question)" value="${esc(S.inp.teams)}"><button data-a="send:teams">&#x27A4;</button></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------- Telegram ---------- */
+function tgCmds(text) {
+  return esc(text).replace(/(\/(?:accept|reject|explain|defer|help|link)(?: &lt;[a-z]+&gt;)?)/g, (m) => `<span class="cmd" data-a="tgcmd:${m.split(' ')[0]}">${m}</span>`);
+}
+function tgMsg(e) {
+  if (e.mine) return `<div class="tg-b me">${S.links.telegram && e.reply ? `<div class="q"><b>Antiphon</b><span>${esc(ask().title)}</span></div>` : ''}${esc(e.text)}<span class="tm">${e.t} &#10003;&#10003;</span></div>`;
+  if (e.special === 'link') return `<div class="tg-b">${tgCmds(LINK_MSG)}<span class="tm">${e.t}</span></div>`;
+  if (e.special === 'confirm') return `<div class="tg-b">Merge gates are not applied from chat. Confirm in Antiphon:<br><span class="cmd">antiphon/inbox?ask=1187</span><span class="tm">${e.t}</span></div><div class="tg-kb"><button class="wide" data-a="go-confirm">Confirm in Antiphon &#x2197;</button></div>`;
+  if (e.scope === 'thread') return `<div class="tg-b"><div class="q"><b>Antiphon</b><span>${esc(ask().title)}</span></div><b>Explanation (helper):</b> ${esc(e.text)}<span class="tm">${e.t}</span></div>`;
+  return `<div class="tg-b">${tgCmds(e.text)}<span class="tm">${e.t}</span></div>`;
+}
+function renderTelegram() {
+  const k = ask(); const a = S.answered; const linked = S.links.telegram;
+  const { pre, post } = chatEvents('telegram');
+  const askMsg = linked ? (a
+    ? `<div class="tg-b"><b>${esc(k.title)}</b><br>${esc(answerLine())}<span class="tm">edited 14:02</span></div>`
+    : `<div class="tg-b"><b>${esc(k.title)}</b><br>${esc(k.summary)}<br><br>Asked: lee (code owner of billing/)<br>Reply to this message with ${cmdsHtml((c) => tgCmds(c.replace(/&lt;/g, '<').replace(/&gt;/g, '>')))}, or a question.<span class="tm">13:48</span></div>
+       <div class="tg-kb"><button data-a="chat:telegram:accept">Accept</button><button data-a="chat:telegram:explain">Explain</button></div>`) : '';
+  return `<div class="cap" style="max-width:640px"><b>Telegram</b> · chat with the Antiphon bot. Inline keyboard for Accept and Explain; the commands that need an argument are tappable in the text and sent as a reply to the ask, which is also the prompt box.</div>
+    <div class="tgw"><div class="tg"><div class="tg-in">
+      <div class="tg-status"><span>14:02</span><span>5G &#9646;&#9646;&#9646;</span></div>
+      <div class="tg-head"><span style="font-size:20px">&#8592;</span><div class="av">A</div><div><div class="nm">Antiphon</div><div class="st">bot</div></div></div>
+      <div class="tg-chat" id="tgchat"><div class="tg-day"><span>Today</span></div>${pre.map(tgMsg).join('')}${askMsg}${post.map(tgMsg).join('')}</div>
+      ${linked && !a ? `<div class="tg-reply"><span class="bar"></span><div style="min-width:0"><b>Reply to Antiphon</b><span>${esc(k.title)}</span></div></div>` : ''}
+      <div class="tg-comp"><span style="color:#8a8a8a;font-size:20px">&#9786;</span><input id="in-telegram" data-bind="telegram" data-enter="send:telegram" placeholder="Message" value="${esc(S.inp.telegram)}"><button data-a="send:telegram">&#x27A4;</button></div>
+      ${S.toast ? `<div class="tg-toast">${esc(S.toast)}</div>` : ''}
+    </div></div></div>`;
+}
+
+/* ---------- render + events ---------- */
+function render() {
+  renderBar();
+  const st = document.getElementById('stage');
+  const prevScroll = [...document.querySelectorAll('.sl-msgs,.tm-msgs,.tg-chat')].map((el) => el.scrollTop);
+  st.className = S.surface === 'antiphon' ? '' : 'stage';
+  st.innerHTML = { antiphon: renderAntiphon, slack: renderSlack, teams: renderTeams, telegram: renderTelegram }[S.surface]();
+  /* keep each chat's scroll position across re-renders; jump to the bottom on a new surface or a send */
+  const surfChanged = S.lastSurf !== S.surface; S.lastSurf = S.surface;
+  document.querySelectorAll('.sl-msgs,.tm-msgs,.tg-chat').forEach((el, i) => {
+    el.scrollTop = (S.stick || surfChanged || prevScroll[i] === undefined) ? el.scrollHeight : prevScroll[i];
+  });
+  if (S.scrollTo) { const t = document.getElementById(S.scrollTo); const sc = t && t.closest('.sl-msgs'); if (sc) sc.scrollTop = t.offsetTop - 8; S.scrollTo = null; }
+  S.stick = false;
+  if (S.focus) { const f = document.getElementById(S.focus); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } S.focus = null; }
+  if (S.toast) setTimeout(() => { S.toast = null; const t = document.querySelector('.tg-toast'); if (t) t.remove(); }, 1600);
+  if (S.flash) setTimeout(() => { S.flash = false; const c = document.getElementById('askcard'); if (c) c.classList.remove('flash'); }, 1500);
+}
+
+function sendChat(key) {
+  const src = key === 'slackMain' ? 'slack' : key;
+  const text = S.inp[key].trim(); if (!text) return;
+  S.inp[key] = '';
+  local(src, { mine: true, text, reply: S.links[src] });
+  parse(src, text);
+  S.focus = 'in-' + key; S.stick = true;
+  render();
+}
+
+function handle(a) {
+  const [kind, x, y] = a.split(':');
+  switch (kind) {
+    case 'surf': S.surface = x; break;
+    case 'preset': return preset(x);
+    case 'reset': return preset(S.preset);
+    case 'linked':
+      S.links[S.surface] = x === '1';
+      if (x === '1') S.delivered[S.surface] = 0;
+      else { local(S.surface, { mine: true, text: S.surface === 'telegram' ? '/start' : 'hi' }); local(S.surface, { special: 'link' }); }
+      break;
+    case 'ap-tab': S.tab = x; S.reply = null; break;
+    case 'ap-thread': S.threadOpen = !S.threadOpen; break;
+    case 'ap-act':
+      S.reply = null;
+      if (x === 'reject' || x === 'defer') { S.reasonFor = x; S.inp.apreason = ''; S.focus = 'apreason'; break; }
+      act('antiphon', x); break;
+    case 'ap-reason-send': {
+      const r = S.inp.apreason.trim(); if (!r) return;
+      const which = S.reasonFor; S.reasonFor = null; S.inp.apreason = ''; S.reply = null;
+      act('antiphon', which, r); break;
+    }
+    case 'ap-reason-cancel': S.reasonFor = null; break;
+    case 'ap-send': { const t = S.inp.apcmd.trim(); if (!t) return; S.inp.apcmd = ''; S.reply = null; parse('antiphon', t); S.focus = 'apcmd'; break; }
+    case 'ap-code': S.codeShown = true; S.codeUsed = false; break;
+    case 'ap-unlink': S.links[x] = false; break;
+    case 'ap-pause': S.paused[x] = !S.paused[x]; break;
+    case 'modal-cancel': S.modal = false; break;
+    case 'modal-ok': S.modal = false; answer('antiphon', 'accept'); break;
+    case 'chat': act(x, y); S.stick = true; break;
+    case 'cq': S.cq[x] = Number(y); break;
+    case 'f': fact(x); break;
+    case 'f-in': S.finding.err = null; S.finding.inputFor = x; S.inp.freason = ''; S.focus = 'in-freason'; break;
+    case 'f-send': fact(S.finding.inputFor, S.inp.freason.trim()); if (S.finding.state) S.inp.freason = ''; break;
+    case 'f-cancel': S.finding.inputFor = null; S.finding.err = null; S.inp.freason = ''; break;
+    case 'fp-mode': S.fpref.mode = x; break;
+    case 'go-prefs': S.surface = 'antiphon'; S.modal = false; render(); document.getElementById('findingprefs').scrollIntoView({ block: 'center' }); return;
+    case 'noop': return;
+    case 'tm': {
+      S.teamsErr = null; const r = S.inp.teamsReason.trim();
+      if ((x === 'reject' || x === 'defer') && !r) { S.teamsErr = x === 'reject' ? 'Reject needs a reason. Type it in the box above.' : 'Defer needs a time, such as 2h. Type it in the box above.'; break; }
+      if (x === 'reject' || x === 'defer') S.inp.teamsReason = '';
+      act('teams', x, r); break;
+    }
+    case 'send': return sendChat(x);
+    case 'tgcmd': {
+      const c = x; const needs = { '/reject': ' ', '/defer': ' ', '/link': ' ' };
+      if (c === '/link' && S.codeShown && !S.codeUsed) { S.inp.telegram = '/link ' + CODE; S.focus = 'in-telegram'; break; }
+      if (needs[c]) { S.inp.telegram = c + ' '; S.focus = 'in-telegram'; break; }
+      S.inp.telegram = c; return sendChat('telegram');
+    }
+    case 'go-confirm': S.surface = 'antiphon'; S.tab = 'open'; S.modal = !S.answered; S.flash = true; S.reply = null; break;
+    case 'go-code': S.surface = 'antiphon'; S.modal = false; render(); document.getElementById('chataccounts').scrollIntoView({ block: 'center' }); return;
+    default: return;
+  }
+  render();
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  if (el.type === 'checkbox') { handle(el.dataset.a); return; }
+  e.preventDefault(); handle(el.dataset.a);
+});
+document.addEventListener('input', (e) => {
+  const b = e.target.dataset && e.target.dataset.bind; if (!b) return;
+  if (b === 'fpcap') { S.fpref.cap = e.target.value.replace(/[^0-9]/g, ''); return; }
+  S.inp[b] = e.target.value;
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'fp-cap') render();
+  if (e.target.dataset && e.target.dataset.change === 'fp-min') { S.fpref.min = e.target.value; render(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const en = e.target.dataset && e.target.dataset.enter; if (!en) return;
+  e.preventDefault(); handle(en);
+});
+
+preset('open');
+</script>
+</body>
+</html>
