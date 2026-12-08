@@ -39,6 +39,9 @@ namespace Antiphon.Nightly
         /// <summary>The server port.</summary>
         public const int ServerPort = 17202;
 
+        internal const string ClientUrl = "http://localhost:17203/";
+        internal const string PublicHealthUrl = "https://antiphon.desktop.codeperf.net/health";
+
         /// <summary>The always-on session runner's port, which no AppHost command touches.</summary>
         public const int SessionRunnerPort = 17204;
 

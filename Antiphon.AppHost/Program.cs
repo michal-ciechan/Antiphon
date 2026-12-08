@@ -1,4 +1,5 @@
 using Antiphon.Observability;
+using Antiphon.AppHost;
 using Microsoft.Extensions.Hosting;
 using Antiphon.AppHost.Supervisor;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,7 +90,12 @@ if (!string.IsNullOrWhiteSpace(liveBroker))
 // logs/client.mode (default "built") and runs either a built bundle behind `vite preview` or a
 // plain `vite` dev server on this same port, swapping between them without an AppHost restart
 // when `scripts/antiphon client-mode` changes the mode file. See AGENTS.md, "Running Locally".
-builder.AddNpmApp("client", "../client", "serve")
+// Windows npm lifecycle scripts run through cmd.exe, which discards an inherited PATH
+// over 8191 characters. The serve shim already launches Vite through process.execPath.
+var client = OperatingSystem.IsWindows()
+    ? builder.AddExecutable("client", ClientNodeExecutable.Resolve(Environment.GetEnvironmentVariable("PATH")), "../client", "scripts/serve.mjs")
+    : builder.AddNpmApp("client", "../client", "serve");
+client
     .WithReference(server)
     .WaitFor(server)
     .WithEnvironment("BROWSER", "none")
@@ -122,6 +128,9 @@ logger.LogInformation(
     "Client (port 17203) starting in {Mode} mode ({Source})",
     string.IsNullOrWhiteSpace(clientMode) ? "built" : clientMode,
     string.IsNullOrWhiteSpace(clientMode) ? "default - no logs/client.mode yet" : "logs/client.mode");
+if (OperatingSystem.IsWindows())
+    logger.LogInformation("Client starts with native Node (inherited PATH length {PathLength})",
+        Environment.GetEnvironmentVariable("PATH")?.Length ?? 0);
 
 if (!string.IsNullOrWhiteSpace(liveBroker))
 {

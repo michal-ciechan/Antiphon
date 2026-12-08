@@ -157,7 +157,11 @@ namespace Antiphon.Nightly
             Endpoint("Backend health", backend + "/health", expect: "Healthy");
             Endpoint("Frontend API proxy", frontend + "/api/projects");
             Endpoint("Frontend SignalR", frontend + "/hubs/antiphon/negotiate?negotiateVersion=1", post: true);
-            if (dashboard != null) Endpoint("Aspire dashboard", dashboard);
+            if (dashboard != null)
+            {
+                Endpoint("Aspire dashboard", dashboard);
+                Endpoint("Public ingress health", AppHost.PublicHealthUrl);
+            }
 
             // 4. Optional browser smoke.
             if (!options.SkipBrowser)

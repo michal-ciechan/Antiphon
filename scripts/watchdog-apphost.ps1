@@ -3,13 +3,11 @@
 .SYNOPSIS
     Thin launcher for `antiphon-scripts watchdog-apphost` (scripts/lib/Antiphon.Nightly/AppHostWatchdog.cs): the
     health-triggered desktop AppHost watchdog. One fire observes the outage, skips maintenance and in-flight launches, probes
-    17202/health and 17203 three times, and after three down rounds (Docker answering, no cooldown, under the flap cap)
+    17202/health, 17203 and public ingress health, and after three locally down rounds (Docker answering, no cooldown, under the flap cap)
     runs restart-apphost in process, preserving the session runner on 17204.
 
-    Unit 31 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md: kept because the per-user Scheduled Task
-    "Antiphon AppHost Watchdog" (`scripts\antiphon.cmd install-autostart`) starts this file by path every two minutes. Delete it when
-    that registration names the command. Agents run `scripts/antiphon watchdog-apphost --probe-only`; Windows runbooks
-    `scripts\antiphon.cmd watchdog-apphost --probe-only`.
+    The per-user Scheduled Task "Antiphon AppHost Watchdog" starts this file by path every two minutes. PowerShell starts
+    the native CLI with the full environment. Use `scripts\watchdog-apphost.ps1 -ProbeOnly` for an observation-only fire.
 
     The parameters are the script's, passed when given: -ProbeOnly, -CooldownMinutes, -MaxRestartsPerWindow,
     -IntervalSeconds, -LockMaxAgeMinutes, -ProbeTimeoutSec, -HealthUrl, -ClientUrl. -RestartScript is refused (exit 2): the

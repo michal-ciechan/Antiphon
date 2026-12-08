@@ -43,6 +43,7 @@
   <Import Project="../Shared/StagedHelpers.targets" />
   <!-- Helpers Antiphon.Tests still compiles; the classes that moved here use them too. -->
   <ItemGroup>
+    <Compile Include="../../Antiphon.AppHost/ClientNodeExecutable.cs" Link="Scripts/ClientNodeExecutable.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneEvidence.cs" Link="Scripts/LiveLaneEvidence.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneInputCensusReader.cs" Link="Scripts/LiveLaneInputCensusReader.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs" Link="Scripts/LiveLaneNightlySources.cs" />

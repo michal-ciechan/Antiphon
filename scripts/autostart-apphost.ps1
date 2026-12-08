@@ -6,9 +6,8 @@
     Docker Desktop, no-ops when 17202 already listens, brings up the dev compose services (ANTIPHON_SKIP_DEV_POSTGRES=1 keeps
     the desktop Postgres stopped), runs the dev-aspire command (--no-browser) and waits for /health. Logs to logs/autostart-apphost.log.
 
-    Unit 31 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md: kept because the per-user Scheduled Task
-    "Antiphon AppHost" (`scripts\antiphon.cmd install-autostart`) starts this file by path at logon. Delete it when that registration
-    names the command.
+    The per-user Scheduled Task "Antiphon AppHost" starts this file by path at logon. PowerShell starts the native CLI
+    with the full environment.
 
     The parameters are the script's, passed when given: -NoBuild, -DockerTimeoutSec, -HealthTimeoutSec. The command's exit
     code is returned (0 healthy or already up, 1 otherwise); 9 when the CLI cannot be built or started (one stderr line).
