@@ -764,7 +764,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 411,
+      "classes": 412,
       "reason": "allowlist"
     },
     {
@@ -3561,23 +3561,24 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "ByoaKeyApiTests",
         "ReviewCallCapTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
-        "ReviewModelPricingTests",
-        "ReviewModelRoutingTests"
+        "ReviewModelPricingTests"
       ],
       "owedClasses": [
         "ByoaKeyApiTests",
         "ReviewCallCapTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
@@ -11669,9 +11670,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 120,
+      "classes": 121,
       "reason": "cap",
-      "owed": 95,
+      "owed": 96,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11719,6 +11720,7 @@
         "ReviewCredentialProfileSchemaTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDryRunStatusParseTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewEvalVariantSchemaTests",
@@ -19700,9 +19702,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 88,
+      "classes": 89,
       "reason": "cap",
-      "owed": 63,
+      "owed": 64,
       "first": [
         "AdditiveMigrationRuleWitnessTests",
         "CodexGpt62LadderTests",
@@ -19758,6 +19760,7 @@
         "RegisterPostgresSnapshotTests",
         "ReleaseBranchModelDocumentationTests",
         "RepositoryChildRecoveryCommandInvariantTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewTestQualityChecklistWitnessTests",
         "RunnerDrainScriptInvariantTests",
         "RunnerSlotsCommandInvariantTests",
@@ -29103,6 +29106,7 @@
         "ReviewApprovalRationaleTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewFactsBlockTests",
         "ReviewGateSummaryTests",
         "ReviewOutboxNodeEffectsTests",
@@ -29229,6 +29233,7 @@
         "ReviewCheckLinksTests",
         "ReviewContextPlanTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewModelRoutingTests",
@@ -29545,6 +29550,7 @@
         "ReviewCategoriseSamplingTests",
         "ReviewDiffWindowTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewPromptInputTests",
@@ -29711,6 +29717,7 @@
       "path": "server/Application/Review/ReviewEvalArtifactReplay.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewEvalsTests",
         "ReviewPackComparisonTests",
@@ -29722,6 +29729,7 @@
       "classes": [
         "ApiReviewAgentRunnerTests",
         "ReviewContextPlanTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewEvalVariantTests"
       ]
     },
@@ -29764,6 +29772,7 @@
         "ReviewCategoriseSamplingTests",
         "ReviewCliProfileTests",
         "ReviewContextPlanTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewEvalImportTests",
         "ReviewEvalVariantTests",

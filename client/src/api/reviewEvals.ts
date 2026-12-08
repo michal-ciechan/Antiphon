@@ -10,6 +10,8 @@ export interface ReviewEvalCheckDto {
   expectation: string
   passed: boolean
   detail: string
+  /** GitHub #207: a soft expectation's check (labelled `soft: `): reported, not counted in the case's pass or recall */
+  soft?: boolean
 }
 
 /**
@@ -41,6 +43,8 @@ export interface ReviewEvalCaseScoreDto {
   costUsd: number
   savedUsd: number
   passed: boolean
+  /** GitHub #207: soft checks that failed (reported, not counted in `passed`) */
+  softFailed?: number
   /** GitHub #153: the run's reviewer groups; absent for runs that recorded none */
   groups?: ReviewGroupRecordDto[] | null
   /** GitHub #155: placement decisions against the case's `placement` expectations; absent when it states none */

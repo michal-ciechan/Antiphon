@@ -130,6 +130,12 @@ public static class ReviewRunEndpoints
         // GitHub #94: regression evals: replay a suite of cases as dry runs and score them.
         var evals = review.MapGroup("/api/review-evals");
         evals.MapGet("/suites", (ReviewEvalService service) => Results.Ok(service.ListSuites())).AllowRepositoryReview();
+        // GitHub #207: every case of a suite read and checked (parse and field errors, ignored fields) without running it.
+        evals.MapGet("/suites/{suite}/validate", (string suite, HttpContext http, ReviewEvalService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.ValidateSuite(suite));
+        }).AllowRepositoryReview();
         evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
             Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
         evals.MapPost("/suites/{suite}/import", async (string suite, ReviewEvalImportRequest request, ReviewEvalService service, CancellationToken ct) =>

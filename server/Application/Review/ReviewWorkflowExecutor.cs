@@ -768,6 +768,8 @@ public sealed class ReviewWorkflowExecutor(
                 run.Nodes.Sum(n => n.CacheSavedUsd));
             state = ReviewEvalArtifactReplay.WithPackEvidence(state, run,
                 run.Nodes.Where(n => walk.Workflow.Node(n.NodeId)?.Run == ReviewWorkflowSteps.BuildPacks));
+            // GitHub #207: the human gate, the bot approval, categorise's change kind and scores and select's candidates, for replays.
+            state = ReviewEvalArtifactReplay.WithOutcome(state, run, run.Nodes, id => walk.Workflow.Node(id)?.Run);
             var exclude = walk.Services.GetService<IOptions<ReviewArtifactSettings>>()?.Value.ExcludePullRequestText == true;
             await ReviewEvalArtifactReplay.SaveAsync(artifacts, location, state, exclude, ct);
         }

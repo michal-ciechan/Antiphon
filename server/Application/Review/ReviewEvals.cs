@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -31,6 +32,13 @@ public sealed class ReviewEvalCase
     public string? CliProfile { get; set; }
 
     public ReviewEvalExpectations Expect { get; set; } = new();
+
+    /// <summary>
+    /// GitHub #207: soft expectations, the same fields as <see cref="Expect"/> (for those with no item to mark <c>soft: true</c>, such as
+    /// <c>needsHuman</c> or <c>categories</c>): scored and reported (each check labelled <c>soft: </c>) but not counted in pass/fail, recall
+    /// or placement accuracy, so stretch goals and known model gaps live in the same case. Null: none.
+    /// </summary>
+    public ReviewEvalExpectations? SoftExpect { get; set; }
 
     /// <summary>
     /// GitHub #206: the case file's text as it was read (null for a case built in code), which an eval start snapshots on each case run,
@@ -69,9 +77,75 @@ public sealed class ReviewEvalExpectations
 
     public int? MaxPosted { get; set; }
     public decimal? MaxCostUsd { get; set; }
+
+    // ---- GitHub #207: categorise beyond categories ----
+
+    /// <summary>Categories categorise must not assign.</summary>
+    public List<string> CategoriesExclude { get; set; } = [];
+
+    /// <summary>The change kinds categorise may answer (one of them).</summary>
+    public List<string> ChangeKindIn { get; set; } = [];
+
+    /// <summary>Bounds (1-5, inclusive) on categorise's blast-radius scores; a bound on a score not scored fails.</summary>
+    public int? ReachAtLeast { get; set; }
+    public int? ReachAtMost { get; set; }
+    public int? ExternalContractAtLeast { get; set; }
+    public int? ExternalContractAtMost { get; set; }
+    public int? DataAtLeast { get; set; }
+    public int? DataAtMost { get; set; }
+    public int? RollbackAtReleaseAtLeast { get; set; }
+    public int? RollbackAtReleaseAtMost { get; set; }
+    public int? ReversalAfterMonthsAtLeast { get; set; }
+    public int? ReversalAfterMonthsAtMost { get; set; }
+    public int? ExposureAtLeast { get; set; }
+    public int? ExposureAtMost { get; set; }
+
+    /// <summary>GitHub #207: checks select must consider (a candidate after the trigger prefilter), selected or not.</summary>
+    public List<string> CandidatesInclude { get; set; } = [];
+
+    // ---- GitHub #207: the human gate and the run outcome ----
+
+    /// <summary>The human-approval question's answer: true, a person must approve; false, no rule needs one.</summary>
+    public bool? NeedsHuman { get; set; }
+
+    /// <summary>
+    /// Reasons the human-approval question must (or must not) give, each a case-insensitive substring of a reason or a <c>/pattern/</c>:
+    /// a rule name such as <c>LargeSizes</c>, <c>HumanRequiredExternalContractAtLeast</c>, <c>HumanRequiredCategories</c>, or
+    /// <c>check SEC-01 requires a human</c>.
+    /// </summary>
+    public List<string> HumanReasonsInclude { get; set; } = [];
+
+    public List<string> HumanReasonsExclude { get; set; } = [];
+
+    /// <summary>Whether the bot approves (its bot-approve step succeeded).</summary>
+    public bool? BotApproves { get; set; }
+
+    /// <summary>The run's final status must be one of these (<c>approved</c>, <c>atGate</c>, <c>awaitingFixes</c>, ...; case and dashes ignored).</summary>
+    public List<string> StatusIn { get; set; } = [];
+
+    /// <summary>The blast-radius score bounds as (score name, at least, at most).</summary>
+    internal IEnumerable<(string Score, int? AtLeast, int? AtMost)> ScoreBounds() =>
+    [
+        ("reach", ReachAtLeast, ReachAtMost), ("externalContract", ExternalContractAtLeast, ExternalContractAtMost),
+        ("data", DataAtLeast, DataAtMost), ("rollbackAtRelease", RollbackAtReleaseAtLeast, RollbackAtReleaseAtMost),
+        ("reversalAfterMonths", ReversalAfterMonthsAtLeast, ReversalAfterMonthsAtMost), ("exposure", ExposureAtLeast, ExposureAtMost),
+    ];
 }
 
-/// <summary>A finding to look for: same file (a suffix match), within a line window, every phrase in its title or body.</summary>
+/// <summary>GitHub #207: one place a finding may anchor: a file (a suffix match) and an optional [first, last] line window.</summary>
+public sealed class ReviewEvalLocation
+{
+    public string File { get; set; } = "";
+
+    public List<int> Lines { get; set; } = [];
+
+    public override string ToString() => $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}";
+}
+
+/// <summary>
+/// A finding to look for: same file (a suffix match), within a line window, every phrase in its title or body. GitHub #207: or in any of
+/// <see cref="Locations"/>, with at least <see cref="MinPhrases"/> of <see cref="AnyPhrases"/>, and matching <see cref="Pattern"/>.
+/// </summary>
 public sealed class ReviewEvalFindingExpectation
 {
     public string File { get; set; } = "";
@@ -79,7 +153,26 @@ public sealed class ReviewEvalFindingExpectation
     /// <summary>[first, last] line window; empty for any line.</summary>
     public List<int> Lines { get; set; } = [];
 
+    /// <summary>
+    /// GitHub #207: more places the finding may anchor (any of them; with <see cref="File"/> or <see cref="Lines"/> set too, that place is
+    /// one more of them).
+    /// </summary>
+    public List<ReviewEvalLocation> Locations { get; set; } = [];
+
     public List<string> Phrases { get; set; } = [];
+
+    /// <summary>GitHub #207: phrases of which at least <see cref="MinPhrases"/> (default one) must be in the title or body.</summary>
+    public List<string> AnyPhrases { get; set; } = [];
+
+    public int? MinPhrases { get; set; }
+
+    /// <summary>GitHub #207: a .NET regular expression the title or body must match (case-insensitive).</summary>
+    public string? Pattern { get; set; }
+
+    /// <summary>GitHub #207: scored and reported, not counted in pass/fail, recall or placement accuracy.</summary>
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool Soft { get; set; }
+
     public string? MinSeverity { get; set; }
 
     /// <summary>Must it be posted (inline or in the summary), not only found? Default true.</summary>
@@ -100,8 +193,12 @@ public sealed class ReviewEvalFindingExpectation
     /// <summary>GitHub #192: where the expectation came from (a learn case's finding), so a later signal on that finding replaces it.</summary>
     public string? Source { get; set; }
 
+    /// <summary>Unchanged for a case without the GitHub #207 fields, so a diff against an older eval lines up.</summary>
     public override string ToString() =>
-        $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")}{(Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")}";
+        ReviewEvals.Where(File, Lines, Locations)
+        + (Phrases.Count > 0 ? $" \"{string.Join("\" \"", Phrases)}\"" : "")
+        + (AnyPhrases.Count > 0 ? $" {(MinPhrases is > 1 and var min ? $"{min} of" : "any of")} \"{string.Join("\" \"", AnyPhrases)}\"" : "")
+        + (Pattern is { Length: > 0 } pattern ? $" /{pattern}/" : "");
 }
 
 /// <summary>GitHub #192: a suggestion that must not be made: in the file (a suffix match), within a line window, its text or pattern.</summary>
@@ -111,6 +208,13 @@ public sealed class ReviewEvalSuggestionExpectation
 
     /// <summary>[first, last] line window; empty for any line.</summary>
     public List<int> Lines { get; set; } = [];
+
+    /// <summary>GitHub #207: more places the suggestion may be made (any of them).</summary>
+    public List<ReviewEvalLocation> Locations { get; set; } = [];
+
+    /// <summary>GitHub #207: scored and reported, not counted in pass/fail.</summary>
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool Soft { get; set; }
 
     /// <summary>Text the suggestion must not carry (case-insensitive).</summary>
     public string? Text { get; set; }
@@ -122,7 +226,7 @@ public sealed class ReviewEvalSuggestionExpectation
     public string? Source { get; set; }
 
     public override string ToString() =>
-        $"{File}{(Lines.Count == 2 ? $":{Lines[0]}-{Lines[1]}" : "")} {(Text is { Length: > 0 } text ? $"\"{text}\"" : $"/{Pattern}/")}";
+        $"{ReviewEvals.Where(File, Lines, Locations)} {(Text is { Length: > 0 } text ? $"\"{text}\"" : $"/{Pattern}/")}";
 }
 
 public sealed class ReviewEvalVerifyExpectation
@@ -130,6 +234,10 @@ public sealed class ReviewEvalVerifyExpectation
     public string File { get; set; } = "";
     public string Title { get; set; } = "";
     public string Outcome { get; set; } = "";
+
+    /// <summary>GitHub #207: scored and reported, not counted in pass/fail.</summary>
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool Soft { get; set; }
 }
 
 /// <summary>What the scorer reads of one finding.</summary>
@@ -179,6 +287,46 @@ public sealed record ReviewEvalRunState(
     /// scores what was posted.
     /// </summary>
     public bool PostedFromPlacement { get; init; }
+
+    /// <summary>
+    /// GitHub #207: the human-approval question's answer (the run's sticky <c>NeedsHumanApproval</c>): true, a person must approve;
+    /// false, none; null when the question was not reached (or an older bundle).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NeedsHuman { get; init; }
+
+    /// <summary>GitHub #207: the reasons the latest human-approval question gave (empty when none, or it did not run).</summary>
+    public IReadOnlyList<string> HumanReasons { get; init; } = [];
+
+    /// <summary>GitHub #207: whether the bot-approve step succeeded; null in an older bundle (scored from an <c>Approved</c> status).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BotApproved { get; init; }
+
+    /// <summary>GitHub #207: categorise's change kind; null when categorise did not answer (or an older bundle).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChangeKind { get; init; }
+
+    /// <summary>GitHub #207: categorise's blast-radius scores; null in an older bundle.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewEvalBlast? Blast { get; init; }
+
+    /// <summary>GitHub #207: the checks select considered after the trigger prefilter, selected or not.</summary>
+    public IReadOnlyList<string> Candidates { get; init; } = [];
+}
+
+/// <summary>GitHub #207: a run's blast-radius scores (1-5 each), null where categorise scored none.</summary>
+public sealed record ReviewEvalBlast(int? Reach, int? ExternalContract, int? Data, int? RollbackAtRelease, int? ReversalAfterMonths, int? Exposure)
+{
+    public int? Of(string score) => score switch
+    {
+        "reach" => Reach,
+        "externalContract" => ExternalContract,
+        "data" => Data,
+        "rollbackAtRelease" => RollbackAtRelease,
+        "reversalAfterMonths" => ReversalAfterMonths,
+        "exposure" => Exposure,
+        _ => null,
+    };
 }
 
 /// <summary>GitHub #206: what a case's "posted" was scored from: what publish posted, or its placement decision (would it post).</summary>
@@ -227,10 +375,30 @@ public sealed record ReviewEvalCaseSnapshot(string Hash, string Text);
 /// </summary>
 public sealed record ReviewEvalScoredCase(ReviewEvalCase Case, string Source, string? Hash, bool? Changed);
 
+/// <summary>GitHub #207: one problem in a case file: the field's path (<c>case.expect.mustFind[0].minSeverity</c>) and what is wrong.</summary>
+public sealed record ReviewEvalProblem(string Field, string Message);
+
+/// <summary>
+/// GitHub #207: one case file of a suite checked without running it: valid when it parses and has no field errors (a run would accept
+/// it); warnings name what a run would ignore or what makes the case pass vacuously.
+/// </summary>
+public sealed record ReviewEvalCaseValidation(string Case, string File, bool Valid, IReadOnlyList<ReviewEvalProblem> Errors,
+    IReadOnlyList<ReviewEvalProblem> Warnings);
+
+/// <summary>GitHub #207: a suite checked without running it: valid when every case is, the counts, and each case's result.</summary>
+public sealed record ReviewEvalSuiteValidation(string Suite, bool Valid, int CaseCount, int Invalid, int Warnings,
+    IReadOnlyList<ReviewEvalCaseValidation> Cases);
+
 public sealed record ReviewEvalCheck(string Expectation, bool Passed, string Detail)
 {
     /// <summary>GitHub #165: the finding the check matched (a must-find's hit, a must-not-post's posted finding), for a drill-down to it.</summary>
     public string? FindingKey { get; init; }
+
+    /// <summary>
+    /// GitHub #207: a soft expectation's check (<c>soft: true</c>, or under <c>softExpect</c>): reported, its expectation labelled
+    /// <c>soft: </c>, but not counted in the case's pass/fail, recall or placement accuracy, nor guarded by an A/B gate.
+    /// </summary>
+    public bool Soft { get; init; }
 }
 
 public sealed record ReviewEvalCaseScore(
@@ -242,7 +410,12 @@ public sealed record ReviewEvalCaseScore(
     int Noise,
     decimal CostUsd)
 {
-    public bool Passed => State == "scored" && Checks.All(c => c.Passed);
+    /// <summary>Every counted check passed; GitHub #207: a soft check is not counted.</summary>
+    public bool Passed => State == "scored" && Checks.All(c => c.Passed || c.Soft);
+
+    /// <summary>GitHub #207: soft checks that failed (reported, not counted in <see cref="Passed"/>).</summary>
+    public int SoftFailed => Checks.Count(c => c.Soft && !c.Passed);
+
     public string? PackMode { get; init; }
 
     /// <summary>GitHub #118: what the run's model-cache hits saved; <see cref="CostUsd"/> is what it spent.</summary>
@@ -458,6 +631,9 @@ public static partial class ReviewEvals
 {
     public const string TriggerPrefix = "eval:";
 
+    /// <summary>GitHub #207: the label prefix of a soft expectation's check (so the A/B gates' must-find and must-not-post prefixes skip it).</summary>
+    public const string SoftPrefix = "soft: ";
+
     /// <summary>The iteration trigger holds 64 characters: <c>eval:</c>, a 12-character eval id, <c>:</c>, then suite/case.</summary>
     public const int MaxSuiteCaseLength = 64 - 5 - 12 - 1;
 
@@ -482,8 +658,7 @@ public static partial class ReviewEvals
         if (!Directory.Exists(folder))
             throw new DirectoryNotFoundException($"Suite '{suite}' has no folder under Review:EvalSuitesPath.");
         var cases = new List<ReviewEvalCase>();
-        foreach (var file in Directory.GetFiles(folder).Where(f => f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
-                     .Order(StringComparer.Ordinal))
+        foreach (var file in CaseFiles(folder))
         {
             var text = File.ReadAllText(file);
             var parsed = Parse(text);
@@ -493,47 +668,238 @@ public static partial class ReviewEvals
             cases.Add(parsed);
         }
 
-        foreach (var c in cases.Where(c => !Slug().IsMatch(c.Name) || suite.Length + 1 + c.Name.Length > MaxSuiteCaseLength))
-            throw new ArgumentException($"Case '{suite}/{c.Name}' needs a short slug name (suite/case at most {MaxSuiteCaseLength} characters).");
+        foreach (var c in cases.Where(c => NameProblem(suite, c.Name) is not null))
+            throw new ArgumentException(NameProblem(suite, c.Name));
         foreach (var c in cases)
-            RefuseUnknownSeverity(suite, c);
+        {
+            if (Problems(suite, c).FirstOrDefault() is { } problem)
+                throw new ArgumentException(problem.Message, problem.Field);
+        }
+
         return cases;
     }
 
+    private static string? NameProblem(string suite, string name) =>
+        Slug().IsMatch(name) && suite.Length + 1 + name.Length <= MaxSuiteCaseLength
+            ? null
+            : $"Case '{suite}/{name}' needs a short slug name (suite/case at most {MaxSuiteCaseLength} characters).";
+
+    private static IEnumerable<string> CaseFiles(string folder) =>
+        Directory.GetFiles(folder).Where(f => f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal);
+
     /// <summary>
-    /// CARD-2214: a <c>minSeverity</c> that names no severity (a typo such as <c>majr</c>, or a number) would be ignored and the
-    /// expectation pass vacuously, so the case is refused; <see cref="ArgumentException.ParamName"/> is the field's path.
+    /// The case's field errors, each with the field's path (<c>case.expect.mustFind[0].minSeverity</c>); <see cref="Load"/> refuses the
+    /// suite on the first, <see cref="Validate"/> reports them all. CARD-2214: a <c>minSeverity</c> that names no severity (a typo such as
+    /// <c>majr</c>, or a number) would be ignored and the expectation pass vacuously, so the case is refused.
     /// </summary>
-    private static void RefuseUnknownSeverity(string suite, ReviewEvalCase c)
+    public static IEnumerable<ReviewEvalProblem> Problems(string suite, ReviewEvalCase c)
     {
-        foreach (var (list, name) in new[] { (c.Expect.MustFind, "mustFind"), (c.Expect.MustNotPost, "mustNotPost") })
+        foreach (var problem in Problems(suite, c, c.Expect, "expect"))
+            yield return problem;
+        if (c.SoftExpect is { } soft)
+        {
+            foreach (var problem in Problems(suite, c, soft, "softExpect"))
+                yield return problem;
+        }
+    }
+
+    private static IEnumerable<ReviewEvalProblem> Problems(string suite, ReviewEvalCase c, ReviewEvalExpectations expect, string block)
+    {
+        var at = $"Case '{suite}/{c.Name}':";
+        foreach (var (list, name) in new[] { (expect.MustFind, "mustFind"), (expect.MustNotPost, "mustNotPost") })
         {
             for (var i = 0; i < list.Count; i++)
             {
+                var field = $"{c.Name}.{block}.{name}[{i}]";
                 // GitHub #155: an unknown placement would never match, and mustNotPost scores no placement, so either is refused.
                 if (list[i].Placement is { } placement && (name != "mustFind" || !ReviewPlacementNames.Expectable.Contains(placement, StringComparer.Ordinal)))
-                    throw new ArgumentException(name != "mustFind"
-                            ? $"Case '{suite}/{c.Name}': placement is a mustFind expectation; mustNotPost already means not posted."
-                            : $"Case '{suite}/{c.Name}': placement '{placement}' is not one of {string.Join(", ", ReviewPlacementNames.Expectable)}.",
-                        $"{c.Name}.expect.{name}[{i}].placement");
-                if (list[i].MinSeverity is not { } raw || IsSeverity(raw))
-                    continue;
-                throw new ArgumentException(
-                    $"Case '{suite}/{c.Name}': minSeverity '{raw}' is not one of {string.Join(", ", Enum.GetNames<ReviewSeverity>().Select(n => n.ToLowerInvariant()))}.",
-                    $"{c.Name}.expect.{name}[{i}].minSeverity");
+                    yield return new($"{field}.placement", name != "mustFind"
+                        ? $"{at} placement is a mustFind expectation; mustNotPost already means not posted."
+                        : $"{at} placement '{placement}' is not one of {string.Join(", ", ReviewPlacementNames.Expectable)}.");
+                if (list[i].MinSeverity is { } raw && !IsSeverity(raw))
+                    yield return new($"{field}.minSeverity",
+                        $"{at} minSeverity '{raw}' is not one of {string.Join(", ", Enum.GetNames<ReviewSeverity>().Select(n => n.ToLowerInvariant()))}.");
+                // GitHub #207: minPhrases counts anyPhrases, and a pattern that does not compile never matches.
+                if (list[i].MinPhrases is { } min && (list[i].AnyPhrases.Count == 0 || min < 1 || min > list[i].AnyPhrases.Count))
+                    yield return new($"{field}.minPhrases", list[i].AnyPhrases.Count == 0
+                        ? $"{at} minPhrases needs anyPhrases."
+                        : $"{at} minPhrases {min} is not 1 to the {list[i].AnyPhrases.Count} anyPhrases.");
+                if (list[i].Pattern is { Length: > 0 } findPattern && TryRegex(findPattern) is null)
+                    yield return new($"{field}.pattern", $"{at} pattern '{findPattern}' is not a regular expression.");
+                foreach (var problem in LocationProblems(at, field, list[i].Locations))
+                    yield return problem;
             }
         }
 
         // GitHub #192: a must-not-suggest with neither text nor pattern would pass vacuously, and a pattern that does not compile never matches.
-        for (var i = 0; i < c.Expect.MustNotSuggest.Count; i++)
+        for (var i = 0; i < expect.MustNotSuggest.Count; i++)
         {
-            var expectation = c.Expect.MustNotSuggest[i];
+            var expectation = expect.MustNotSuggest[i];
+            var field = $"{c.Name}.{block}.mustNotSuggest[{i}]";
             if (string.IsNullOrWhiteSpace(expectation.Text) && string.IsNullOrWhiteSpace(expectation.Pattern))
-                throw new ArgumentException($"Case '{suite}/{c.Name}': a mustNotSuggest needs text or a pattern.", $"{c.Name}.expect.mustNotSuggest[{i}]");
+                yield return new(field, $"{at} a mustNotSuggest needs text or a pattern.");
             if (expectation.Pattern is { Length: > 0 } pattern && TryRegex(pattern) is null)
-                throw new ArgumentException($"Case '{suite}/{c.Name}': pattern '{pattern}' is not a regular expression.",
-                    $"{c.Name}.expect.mustNotSuggest[{i}].pattern");
+                yield return new($"{field}.pattern", $"{at} pattern '{pattern}' is not a regular expression.");
+            foreach (var problem in LocationProblems(at, field, expectation.Locations))
+                yield return problem;
         }
+
+        // GitHub #207: an unknown status never matches; a bound outside the 1-5 scale, or a range with nothing in it, never holds.
+        foreach (var status in expect.StatusIn.Where(s => StatusOf(s) is null))
+            yield return new($"{c.Name}.{block}.statusIn",
+                $"{at} status '{status}' is not one of {string.Join(", ", Enum.GetNames<ReviewRunStatus>().Select(Camel))}.");
+        foreach (var (score, least, most) in expect.ScoreBounds())
+        {
+            if (least is < 1 or > 5)
+                yield return new($"{c.Name}.{block}.{score}AtLeast", $"{at} {score}AtLeast {least} is not 1 to 5.");
+            if (most is < 1 or > 5)
+                yield return new($"{c.Name}.{block}.{score}AtMost", $"{at} {score}AtMost {most} is not 1 to 5.");
+            if (least is { } low && most is { } high && low > high)
+                yield return new($"{c.Name}.{block}.{score}AtLeast", $"{at} {score}AtLeast {low} is above {score}AtMost {high}.");
+        }
+
+        foreach (var (reason, name) in expect.HumanReasonsInclude.Select(r => (r, "humanReasonsInclude"))
+                     .Concat(expect.HumanReasonsExclude.Select(r => (r, "humanReasonsExclude"))))
+        {
+            var trimmed = reason.Trim();
+            if (trimmed.Length == 0)
+                yield return new($"{c.Name}.{block}.{name}", $"{at} a {name} entry is blank.");
+            else if (trimmed.Length > 2 && trimmed.StartsWith('/') && trimmed.EndsWith('/') && TryRegex(trimmed[1..^1]) is null)
+                yield return new($"{c.Name}.{block}.{name}", $"{at} '{trimmed}' is not a regular expression.");
+        }
+    }
+
+    /// <summary>GitHub #207: a location with neither a file nor lines would match anywhere, and a line window is [first, last].</summary>
+    private static IEnumerable<ReviewEvalProblem> LocationProblems(string at, string field, List<ReviewEvalLocation> locations)
+    {
+        for (var i = 0; i < locations.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(locations[i].File) && locations[i].Lines.Count == 0)
+                yield return new($"{field}.locations[{i}]", $"{at} a location needs a file or a line window.");
+            else if (locations[i].Lines.Count is not (0 or 2) || (locations[i].Lines.Count == 2 && locations[i].Lines[0] > locations[i].Lines[1]))
+                yield return new($"{field}.locations[{i}].lines", $"{at} a location's lines are [first, last].");
+        }
+    }
+
+    /// <summary>GitHub #207: a run status by name, ignoring case, dashes and underscores (<c>at-gate</c>, <c>AtGate</c>); null when none.</summary>
+    internal static ReviewRunStatus? StatusOf(string name) =>
+        Enum.TryParse<ReviewRunStatus>(name.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal).Trim(), ignoreCase: true,
+            out var status) && Enum.IsDefined(status) && !int.TryParse(name, out _)
+            ? status
+            : null;
+
+    private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    /// <summary>
+    /// GitHub #207: checks a suite without running it: every case file is read, and each reports its parse error or its field errors
+    /// (what <see cref="Load"/> would refuse the suite on), and as warnings its fields the case format does not know (ignored when it runs)
+    /// and an empty expectation set (it would always pass).
+    /// </summary>
+    public static ReviewEvalSuiteValidation Validate(string root, string suite, Func<ReviewEvalCase, IEnumerable<ReviewEvalProblem>>? more = null)
+    {
+        if (!Slug().IsMatch(suite))
+            throw new ArgumentException($"Suite '{suite}' is not a folder name.", nameof(suite));
+        var folder = Path.Combine(root, suite);
+        if (!Directory.Exists(folder))
+            throw new DirectoryNotFoundException($"Suite '{suite}' has no folder under Review:EvalSuitesPath.");
+        var results = new List<ReviewEvalCaseValidation>();
+        foreach (var file in CaseFiles(folder))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            var errors = new List<ReviewEvalProblem>();
+            var warnings = new List<ReviewEvalProblem>();
+            if (NameProblem(suite, name) is { } nameProblem)
+                errors.Add(new(name, nameProblem));
+            var text = File.ReadAllText(file);
+            ReviewEvalCase? parsed = null;
+            try
+            {
+                parsed = Parse(text);
+                parsed.Name = name;
+                UnknownFields(text, name, warnings);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or YamlDotNet.Core.YamlException)
+            {
+                errors.Add(new(name, $"Case '{suite}/{name}' does not parse: {ex.Message}"));
+            }
+
+            if (parsed is not null)
+            {
+                errors.AddRange(Problems(suite, parsed));
+                if (more is not null)
+                    errors.AddRange(more(parsed));
+                if (Score(parsed, new ReviewEvalRunState(Guid.Empty, ReviewRunStatus.Closed, [], [], [], 0m)).Checks.Count == 0)
+                    warnings.Add(new($"{name}.expect", $"Case '{suite}/{name}' states no expectations, so it always passes."));
+            }
+
+            results.Add(new(name, Path.GetFileName(file), errors.Count == 0, errors, warnings));
+        }
+
+        return new(suite, results.All(r => r.Valid), results.Count, results.Count(r => !r.Valid), results.Sum(r => r.Warnings.Count), results);
+    }
+
+    /// <summary>GitHub #207: the case's fields the format does not know (a misspelt <c>anyPhrase</c>), which a run ignores.</summary>
+    private static void UnknownFields(string text, string name, List<ReviewEvalProblem> warnings)
+    {
+        var stream = new YamlDotNet.RepresentationModel.YamlStream();
+        stream.Load(new StringReader(text));
+        if (stream.Documents.Count > 0)
+            UnknownFields(stream.Documents[0].RootNode, typeof(ReviewEvalCase), name, warnings);
+    }
+
+    private static void UnknownFields(YamlDotNet.RepresentationModel.YamlNode node, Type type, string path, List<ReviewEvalProblem> warnings)
+    {
+        if (node is not YamlDotNet.RepresentationModel.YamlMappingNode map)
+            return;
+        var fields = type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(p => p.CanWrite && !p.IsDefined(typeof(YamlIgnoreAttribute), inherit: true))
+            .ToDictionary(p => CamelCaseNamingConvention.Instance.Apply(p.Name), p => p.PropertyType, StringComparer.Ordinal);
+        foreach (var (keyNode, value) in map.Children)
+        {
+            var key = (keyNode as YamlDotNet.RepresentationModel.YamlScalarNode)?.Value ?? "";
+            if (!fields.TryGetValue(key, out var fieldType))
+            {
+                warnings.Add(new($"{path}.{key}", $"'{key}' is not a field of the case format here; a run ignores it."));
+                continue;
+            }
+
+            if (fieldType.IsGenericType && fieldType.GetGenericTypeDefinition() == typeof(List<>)
+                && fieldType.GetGenericArguments()[0] is { IsClass: true } item && item != typeof(string)
+                && value is YamlDotNet.RepresentationModel.YamlSequenceNode items)
+            {
+                for (var i = 0; i < items.Children.Count; i++)
+                    UnknownFields(items.Children[i], item, $"{path}.{key}[{i}]", warnings);
+            }
+            else if (fieldType.IsClass && fieldType != typeof(string) && !fieldType.IsGenericType)
+                UnknownFields(value, fieldType, $"{path}.{key}", warnings);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #207 item 7: the cases an eval start runs and how many times each: <paramref name="names"/> (null or empty: the whole suite,
+    /// in the suite's order), each <paramref name="repeats"/> times unless <paramref name="caseRepeats"/> names it. An unknown case, a
+    /// <paramref name="caseRepeats"/> entry for a case not run, or a count outside 1 to <paramref name="maxRepeats"/> is refused
+    /// (<see cref="ArgumentException.ParamName"/> is the request field).
+    /// </summary>
+    public static IReadOnlyList<(ReviewEvalCase Case, int Repeats)> Plan(IReadOnlyList<ReviewEvalCase> suite, IReadOnlyCollection<string>? names, int repeats,
+        IReadOnlyDictionary<string, int>? caseRepeats, int maxRepeats)
+    {
+        var chosen = names is { Count: > 0 }
+            ? names.Select(n => (n ?? "").Trim()).ToHashSet(StringComparer.Ordinal)
+            : suite.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        if (chosen.Where(n => suite.All(c => c.Name != n)).Order(StringComparer.Ordinal).ToList() is { Count: > 0 } unknown)
+            throw new ArgumentException($"The suite has no case {string.Join(", ", unknown.Select(n => $"'{n}'"))}.", "cases");
+        foreach (var (name, count) in caseRepeats ?? new Dictionary<string, int>())
+        {
+            if (!chosen.Contains(name))
+                throw new ArgumentException($"caseRepeats names '{name}', which this eval does not run.", "caseRepeats");
+            if (count < 1 || count > maxRepeats)
+                throw new ArgumentException($"caseRepeats '{name}' is 1 to {maxRepeats}.", "caseRepeats");
+        }
+
+        return suite.Where(c => chosen.Contains(c.Name))
+            .Select(c => (c, caseRepeats is not null && caseRepeats.TryGetValue(c.Name, out var n) ? n : repeats)).ToList();
     }
 
     private static Regex? TryRegex(string pattern)
@@ -599,8 +965,9 @@ public static partial class ReviewEvals
     /// <summary>
     /// GitHub #206: the cases an eval is scored against. On a snapshot (the default) each of <paramref name="evalCases"/> (the cases the
     /// eval ran) reads its snapshot, and its current file only when the eval kept none (an eval started before GitHub #206); a case added
-    /// to the suite later is not part of an eval that kept snapshots. With <paramref name="useCurrent"/> (or an eval that kept no snapshot
-    /// at all) every case of the current suite is scored, as before GitHub #206. <see cref="ReviewEvalScoredCase.Changed"/> compares the
+    /// to the suite later is not part of an eval that kept snapshots. With <paramref name="useCurrent"/> the eval's cases are scored against
+    /// their current files (GitHub #207: only the cases it ran, so an eval of selected cases stays those); an eval that kept no snapshot
+    /// at all scores every case of the current suite, as before GitHub #206. <see cref="ReviewEvalScoredCase.Changed"/> compares the
     /// snapshot's hash with the current file's (a removed file has changed); <paramref name="current"/> is null when the suite could not
     /// be read, and is then needed only for a case without a snapshot.
     /// </summary>
@@ -616,7 +983,11 @@ public static partial class ReviewEvals
         {
             if (current is null)
                 throw new InvalidOperationException("The suite's current case files are needed and could not be read.");
-            return current.Select(c => new ReviewEvalScoredCase(c, ReviewEvalCaseSources.Current, c.SourceHash, Changed(c.Name))).ToList();
+            // GitHub #207: an eval that kept snapshots is the cases it ran (the suite as it started, or the cases a start selected), so a
+            // re-score against the current files scores those; a case added since, or one it did not select, is not part of it.
+            var ran = snapshots.Count == 0 ? null : evalCases.ToHashSet(StringComparer.Ordinal);
+            return current.Where(c => ran is null || ran.Contains(c.Name))
+                .Select(c => new ReviewEvalScoredCase(c, ReviewEvalCaseSources.Current, c.SourceHash, Changed(c.Name))).ToList();
         }
 
         var cases = new List<ReviewEvalScoredCase>();
@@ -660,7 +1031,7 @@ public static partial class ReviewEvals
     public static string Write(ReviewEvalCase c, string? header = null) =>
         (header ?? "# Imported from a review run (GitHub #94). Review the expectations before relying on them.\n") + YamlOut.Serialize(new
         {
-            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.CliProfile, c.Expect,
+            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.CliProfile, c.Expect, c.SoftExpect,
         });
 
     /// <summary>The window either side of a finding's line that an imported expectation accepts.</summary>
@@ -727,80 +1098,141 @@ public static partial class ReviewEvals
             : $"{f.Key} posted at {f.File}:{f.Line}";
 
         var matched = new HashSet<string>(StringComparer.Ordinal);
-        var found = 0;
+        var (found, counted) = (0, 0);
         var (placementExpected, placementCorrect, placementByFacts) = (0, 0, 0);
-        foreach (var expected in @case.Expect.MustFind)
-        {
-            var hit = FindExpected(expected, run, basis);
-            if (hit is not null)
-            {
-                matched.Add(hit.Key);
-                found++;
-            }
-
-            checks.Add(new($"must find {expected}", hit is not null,
-                hit is null ? Near(expected, run.Findings, basis) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}") { FindingKey = hit?.Key });
-            // GitHub #192: the direction the finding's suggestion should take.
-            if (expected.Direction is { Length: > 0 } direction)
-            {
-                var taken = hit is not null && Carries(SuggestionText(hit) + "\n" + hit.Title, direction, byWords: true);
-                checks.Add(new($"direction of {expected}: {direction}", taken,
-                    hit is null ? "not found" : taken ? $"{hit.Key} suggests it" : $"{hit.Key} suggests: {Short(SuggestionText(hit))}") { FindingKey = hit?.Key });
-            }
-
-            if (expected.Placement is not { } placement)
-                continue;
-
-            // GitHub #155: the placement decision, with the scores that made it.
-            var placed = hit is not null && ReviewPlacementNames.Satisfies(hit.Placement, placement);
-            placementExpected++;
-            placementCorrect += placed ? 1 : 0;
-            placementByFacts += hit?.PlacedBy == ReviewPlacementScore.Facts ? 1 : 0;
-            checks.Add(new($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit)) { FindingKey = hit?.Key });
-        }
-
-        foreach (var forbidden in @case.Expect.MustNotPost)
-        {
-            var hit = run.Findings.FirstOrDefault(f => IsPosted(f) && Matches(forbidden, f));
-            checks.Add(new($"must not post {forbidden}", hit is null, hit is null ? "not posted" : PostedAt(hit)) { FindingKey = hit?.Key });
-        }
-
-        // GitHub #192: suggestions a person rejected must not be made again.
-        foreach (var forbidden in @case.Expect.MustNotSuggest)
-        {
-            var wanted = forbidden.Text is { Length: > 0 } text ? text : $"/{forbidden.Pattern}/";
-            var hit = run.Findings.FirstOrDefault(f => IsPosted(f) && InWindow(forbidden.File, forbidden.Lines, f) && Carries(SuggestionText(f), wanted, byWords: false));
-            checks.Add(new($"must not suggest {forbidden}", hit is null, hit is null ? "not suggested" : $"{hit.Key} suggests it at {hit.File}:{hit.Line}")
-                { FindingKey = hit?.Key });
-        }
-
-        foreach (var category in @case.Expect.Categories)
-            checks.Add(new($"category {category}", run.Categories.Contains(category, StringComparer.OrdinalIgnoreCase),
-                $"categories: {string.Join(", ", run.Categories)}"));
-        foreach (var check in @case.Expect.SelectIncludes)
-            checks.Add(new($"select includes {check}", run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
-        foreach (var check in @case.Expect.SelectExcludes)
-            checks.Add(new($"select excludes {check}", !run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}"));
-
-        foreach (var expected in @case.Expect.Verify)
-        {
-            var outcomes = run.VerifyDecisions.Where(d =>
-                    !string.IsNullOrWhiteSpace(expected.File) && d.File.EndsWith(expected.File, StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrWhiteSpace(expected.Title) && d.Title.Contains(expected.Title, StringComparison.OrdinalIgnoreCase))
-                .Select(d => d.Outcome).Distinct(StringComparer.Ordinal).ToList();
-            checks.Add(new($"verify {expected.File} \"{expected.Title}\" as {expected.Outcome}",
-                outcomes.Count == 1 && outcomes[0] == expected.Outcome,
-                outcomes.Count == 0 ? "no matching verifier decision" : string.Join(", ", outcomes)));
-        }
-
         var posted = run.Findings.Where(IsPosted).ToList();
-        if (@case.Expect.MaxPosted is { } maxPosted)
-            checks.Add(new($"at most {maxPosted} posted", posted.Count <= maxPosted,
-                basis == ReviewEvalPostedBasis.Placement ? $"{posted.Count} posted (by placement)" : $"{posted.Count} posted"));
-        if (@case.Expect.MaxCostUsd is { } maxCost)
-            checks.Add(new($"cost at most ${maxCost}", run.CostUsd <= maxCost, $"${run.CostUsd:0.####}"));
 
-        var recall = @case.Expect.MustFind.Count == 0 ? (double?)null : (double)found / @case.Expect.MustFind.Count;
+        // GitHub #207: a soft check is labelled and flagged, and counts in neither pass/fail, recall nor placement accuracy.
+        void Add(string expectation, bool passed, string detail, string? findingKey, bool soft) =>
+            checks.Add(new(soft ? SoftPrefix + expectation : expectation, passed, detail) { FindingKey = findingKey, Soft = soft });
+
+        void Expect(ReviewEvalExpectations expect, bool allSoft)
+        {
+            foreach (var expected in expect.MustFind)
+            {
+                var soft = allSoft || expected.Soft;
+                var hit = FindExpected(expected, run, basis);
+                if (hit is not null)
+                    matched.Add(hit.Key);
+                if (!soft)
+                {
+                    counted++;
+                    found += hit is null ? 0 : 1;
+                }
+
+                Add($"must find {expected}", hit is not null,
+                    hit is null ? Near(expected, run.Findings, basis) : $"{hit.Key} {hit.Severity.ToString().ToLowerInvariant()} at {hit.File}:{hit.Line}", hit?.Key, soft);
+                // GitHub #192: the direction the finding's suggestion should take.
+                if (expected.Direction is { Length: > 0 } direction)
+                {
+                    var taken = hit is not null && Carries(SuggestionText(hit) + "\n" + hit.Title, direction, byWords: true);
+                    Add($"direction of {expected}: {direction}", taken,
+                        hit is null ? "not found" : taken ? $"{hit.Key} suggests it" : $"{hit.Key} suggests: {Short(SuggestionText(hit))}", hit?.Key, soft);
+                }
+
+                if (expected.Placement is not { } placement)
+                    continue;
+
+                // GitHub #155: the placement decision, with the scores that made it.
+                var placed = hit is not null && ReviewPlacementNames.Satisfies(hit.Placement, placement);
+                if (!soft)
+                {
+                    placementExpected++;
+                    placementCorrect += placed ? 1 : 0;
+                    placementByFacts += hit?.PlacedBy == ReviewPlacementScore.Facts ? 1 : 0;
+                }
+
+                Add($"place {expected} {placement}", placed, hit is null ? "not found" : PlacementDetail(hit), hit?.Key, soft);
+            }
+
+            foreach (var forbidden in expect.MustNotPost)
+            {
+                var hit = run.Findings.FirstOrDefault(f => IsPosted(f) && Matches(forbidden, f));
+                Add($"must not post {forbidden}", hit is null, hit is null ? "not posted" : PostedAt(hit), hit?.Key, allSoft || forbidden.Soft);
+            }
+
+            // GitHub #192: suggestions a person rejected must not be made again.
+            foreach (var forbidden in expect.MustNotSuggest)
+            {
+                var wanted = forbidden.Text is { Length: > 0 } text ? text : $"/{forbidden.Pattern}/";
+                var hit = run.Findings.FirstOrDefault(f => IsPosted(f) && InAnyWindow(forbidden.File, forbidden.Lines, forbidden.Locations, f)
+                    && Carries(SuggestionText(f), wanted, byWords: false));
+                Add($"must not suggest {forbidden}", hit is null, hit is null ? "not suggested" : $"{hit.Key} suggests it at {hit.File}:{hit.Line}", hit?.Key,
+                    allSoft || forbidden.Soft);
+            }
+
+            var categories = $"categories: {string.Join(", ", run.Categories)}";
+            foreach (var category in expect.Categories)
+                Add($"category {category}", run.Categories.Contains(category, StringComparer.OrdinalIgnoreCase), categories, null, allSoft);
+            // GitHub #207: categories categorise must not assign, its change kind, and bounds on its blast-radius scores.
+            foreach (var category in expect.CategoriesExclude)
+                Add($"category excludes {category}", !run.Categories.Contains(category, StringComparer.OrdinalIgnoreCase), categories, null, allSoft);
+            if (expect.ChangeKindIn.Count > 0)
+                Add($"change kind in {string.Join(", ", expect.ChangeKindIn)}",
+                    run.ChangeKind is { } kind && expect.ChangeKindIn.Contains(kind, StringComparer.OrdinalIgnoreCase),
+                    run.ChangeKind is null ? "categorise gave no change kind" : $"change kind {run.ChangeKind}", null, allSoft);
+            foreach (var (score, least, most) in expect.ScoreBounds())
+            {
+                var value = run.Blast?.Of(score);
+                var detail = value is null ? $"{score} not scored" : $"{score} {value}";
+                if (least is { } low)
+                    Add($"{score} at least {low}", value >= low, detail, null, allSoft);
+                if (most is { } high)
+                    Add($"{score} at most {high}", value <= high, detail, null, allSoft);
+            }
+
+            foreach (var check in expect.SelectIncludes)
+                Add($"select includes {check}", run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}", null, allSoft);
+            foreach (var check in expect.SelectExcludes)
+                Add($"select excludes {check}", !run.Selected.Contains(check, StringComparer.OrdinalIgnoreCase), $"selected: {string.Join(", ", run.Selected)}", null, allSoft);
+            // GitHub #207: a check select considered (after the trigger prefilter), whether or not it picked it.
+            foreach (var check in expect.CandidatesInclude)
+                Add($"candidates include {check}", run.Candidates.Contains(check, StringComparer.OrdinalIgnoreCase),
+                    run.Candidates.Count == 0 ? "no candidates recorded" : $"candidates: {string.Join(", ", run.Candidates)}", null, allSoft);
+
+            foreach (var expected in expect.Verify)
+            {
+                var outcomes = run.VerifyDecisions.Where(d =>
+                        !string.IsNullOrWhiteSpace(expected.File) && d.File.EndsWith(expected.File, StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(expected.Title) && d.Title.Contains(expected.Title, StringComparison.OrdinalIgnoreCase))
+                    .Select(d => d.Outcome).Distinct(StringComparer.Ordinal).ToList();
+                Add($"verify {expected.File} \"{expected.Title}\" as {expected.Outcome}", outcomes.Count == 1 && outcomes[0] == expected.Outcome,
+                    outcomes.Count == 0 ? "no matching verifier decision" : string.Join(", ", outcomes), null, allSoft || expected.Soft);
+            }
+
+            // GitHub #207: the human gate and the run's outcome.
+            var reasons = run.HumanReasons.Count == 0 ? "no reasons" : string.Join("; ", run.HumanReasons);
+            if (expect.NeedsHuman is { } needsHuman)
+                Add(needsHuman ? "needs human" : "needs no human", run.NeedsHuman == needsHuman,
+                    run.NeedsHuman is null ? "the human-approval question did not run" : run.NeedsHuman == true ? $"needs human: {reasons}" : "no rule needs a human",
+                    null, allSoft);
+            foreach (var reason in expect.HumanReasonsInclude)
+                Add($"human reasons include {reason}", run.HumanReasons.Any(r => Carries(r, reason, byWords: false)), reasons, null, allSoft);
+            foreach (var reason in expect.HumanReasonsExclude)
+                Add($"human reasons exclude {reason}", !run.HumanReasons.Any(r => Carries(r, reason, byWords: false)), reasons, null, allSoft);
+            if (expect.BotApproves is { } botApproves)
+            {
+                var approved = run.BotApproved ?? run.Status == ReviewRunStatus.Approved;
+                Add(botApproves ? "bot approves" : "bot does not approve", approved == botApproves,
+                    approved ? "the bot approved" : $"the bot did not approve (status {Camel(run.Status.ToString())})", null, allSoft);
+            }
+
+            if (expect.StatusIn.Count > 0)
+                Add($"status in {string.Join(", ", expect.StatusIn)}", expect.StatusIn.Any(s => StatusOf(s) == run.Status),
+                    $"status {Camel(run.Status.ToString())}", null, allSoft);
+
+            if (expect.MaxPosted is { } maxPosted)
+                Add($"at most {maxPosted} posted", posted.Count <= maxPosted,
+                    basis == ReviewEvalPostedBasis.Placement ? $"{posted.Count} posted (by placement)" : $"{posted.Count} posted", null, allSoft);
+            if (expect.MaxCostUsd is { } maxCost)
+                Add($"cost at most ${maxCost}", run.CostUsd <= maxCost, $"${run.CostUsd:0.####}", null, allSoft);
+        }
+
+        Expect(@case.Expect, allSoft: false);
+        if (@case.SoftExpect is { } softExpect)
+            Expect(softExpect, allSoft: true);
+
+        var recall = counted == 0 ? (double?)null : (double)found / counted;
         var noise = posted.Count(f => !matched.Contains(f.Key));
         return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd)
         {
@@ -892,6 +1324,28 @@ public static partial class ReviewEvals
         (file.Length == 0 || finding.File.Replace('\\', '/').EndsWith(file.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
         && (lines.Count != 2 || (finding.Line >= lines[0] && finding.Line <= lines[1]));
 
+    /// <summary>
+    /// GitHub #207: the places an expectation accepts: its <paramref name="file"/> and <paramref name="lines"/> alone (as before), or with
+    /// <paramref name="locations"/> each of those, plus the file and lines when either is set.
+    /// </summary>
+    private static IReadOnlyList<(string File, List<int> Lines)> Places(string file, List<int> lines, List<ReviewEvalLocation> locations)
+    {
+        if (locations.Count == 0)
+            return [(file, lines)];
+        var places = new List<(string File, List<int> Lines)>();
+        if (file.Length > 0 || lines.Count > 0)
+            places.Add((file, lines));
+        places.AddRange(locations.Select(l => (l.File ?? "", l.Lines ?? [])));
+        return places;
+    }
+
+    private static bool InAnyWindow(string file, List<int> lines, List<ReviewEvalLocation> locations, ReviewEvalFinding finding) =>
+        Places(file, lines, locations).Any(p => InWindow(p.File, p.Lines, finding));
+
+    /// <summary>GitHub #207: an expectation's places as its label writes them (<c>a.cs:1-5 or b.cs:9-12</c>); one place reads as before.</summary>
+    internal static string Where(string file, List<int> lines, List<ReviewEvalLocation> locations) =>
+        string.Join(" or ", Places(file, lines, locations).Select(p => new ReviewEvalLocation { File = p.File, Lines = p.Lines }.ToString()));
+
     private static string Short(string text)
     {
         var line = text.ReplaceLineEndings(" ").Trim();
@@ -900,18 +1354,25 @@ public static partial class ReviewEvals
 
     private static bool Matches(ReviewEvalFindingExpectation expected, ReviewEvalFinding finding)
     {
-        if (!InWindow(expected.File, expected.Lines, finding))
+        if (!InAnyWindow(expected.File, expected.Lines, expected.Locations, finding))
             return false;
         if (expected.MinSeverity is { } raw && Enum.TryParse<ReviewSeverity>(raw, ignoreCase: true, out var least) && finding.Severity < least)
             return false;
         var text = finding.Title + "\n" + finding.Body;
-        return expected.Phrases.All(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
+        if (!expected.Phrases.All(p => text.Contains(p, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        // GitHub #207: at least minPhrases (default one) of the any-of phrases, and the pattern.
+        if (expected.AnyPhrases.Count > 0
+            && expected.AnyPhrases.Count(p => text.Contains(p, StringComparison.OrdinalIgnoreCase)) < Math.Max(1, expected.MinPhrases ?? 1))
+            return false;
+        return expected.Pattern is not { Length: > 0 } pattern || (TryRegex(pattern) is { } regex && SafeMatch(regex, text));
     }
 
     private static string Near(ReviewEvalFindingExpectation expected, IReadOnlyList<ReviewEvalFinding> findings, string basis)
     {
-        var sameFile = findings.Where(f => expected.File.Length == 0
-            || f.File.Replace('\\', '/').EndsWith(expected.File.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase)).ToList();
+        var files = Places(expected.File, expected.Lines, expected.Locations).Select(p => p.File).Distinct(StringComparer.Ordinal).ToList();
+        var sameFile = findings.Where(f => files.Any(file => file.Length == 0
+            || f.File.Replace('\\', '/').EndsWith(file.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))).ToList();
         // GitHub #206: on the placement basis a finding that would not post says where publish placed it.
         string NotPosted(ReviewEvalFinding f) => ReviewEvalPostedBasis.IsPosted(f, basis) ? ""
             : basis == ReviewEvalPostedBasis.Placement ? $" (not posted: {f.Placement ?? "not placed"})" : " (not posted)";

@@ -60,8 +60,10 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
       {score.checks
         .filter((c) => !c.passed)
         .map((c) => (
-          <Text key={c.expectation} size="xs" c="red">
+          // GitHub #207: a soft expectation's failure is reported but does not fail the case.
+          <Text key={c.expectation} size="xs" c={c.soft ? 'orange' : 'red'} data-testid={c.soft ? 'eval-case-soft-miss' : undefined}>
             ✗ {c.expectation}
+            {c.soft ? ' (not counted)' : ''}
           </Text>
         ))}
       {/* GitHub #156: sampled answers whose samples disagreed in this run */}

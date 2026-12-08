@@ -19,8 +19,11 @@ namespace Antiphon.Server.Application.Review;
 /// <param name="Variant">GitHub #165: a stored variant (name or id) applied to every case run alone; its fields give way to this
 /// request's explicit <paramref name="ModelCache"/>, <paramref name="CredentialProfile"/> and <paramref name="PolicyOverrides"/>.</param>
 /// <param name="Repeats">GitHub #165: how many times each case runs (1 to <see cref="ReviewEvalService.MaxRepeats"/>, default 1).</param>
+/// <param name="Cases">GitHub #207: the suite's cases to run (by name); null or empty runs the whole suite.</param>
+/// <param name="CaseRepeats">GitHub #207: repeats for named cases among those run, in place of <paramref name="Repeats"/>.</param>
 public sealed record ReviewEvalStartRequest(string Suite, string? ModelCache = null, string? Template = null, string? TemplateText = null,
-    string? CredentialProfile = null, System.Text.Json.Nodes.JsonObject? PolicyOverrides = null, string? Variant = null, int? Repeats = null);
+    string? CredentialProfile = null, System.Text.Json.Nodes.JsonObject? PolicyOverrides = null, string? Variant = null, int? Repeats = null,
+    IReadOnlyList<string>? Cases = null, IReadOnlyDictionary<string, int>? CaseRepeats = null);
 
 public sealed record ReviewEvalStartedCase(string Case, Guid RunId, int Repeat = 1);
 
@@ -93,6 +96,30 @@ public sealed class ReviewEvalService(
         return ReviewEvals.Suites(Root).Select(s => new ReviewEvalSuiteDto(s, LoadSuite(s).Select(c => c.Name).ToList())).ToList();
     }
 
+    /// <summary>
+    /// GitHub #207: checks a suite without running it: every case file's parse error, field errors (what a start would refuse, including a
+    /// CLI profile it would not run) and warnings (fields a run ignores, a case with no expectations). 404 for a suite with no folder.
+    /// </summary>
+    public ReviewEvalSuiteValidation ValidateSuite(string suite)
+    {
+        RequireInstanceScope();
+        suite = (suite ?? "").Trim();
+        try
+        {
+            return ReviewEvals.Validate(Root, suite, c => ReviewCliProfiles.Problem($"Case '{c.Name}' cliProfile", c.CliProfile) is { } problem
+                ? new[] { new ReviewEvalProblem($"{c.Name}.cliProfile", problem) }
+                : Array.Empty<ReviewEvalProblem>());
+        }
+        catch (DirectoryNotFoundException ex)
+        {
+            throw new NotFoundException("Review eval suite", suite, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException("suite", ex.Message.Replace(" (Parameter 'suite')", "", StringComparison.Ordinal));
+        }
+    }
+
     public async Task<ReviewEvalStarted> StartAsync(ReviewEvalStartRequest request, CancellationToken ct)
     {
         RequireInstanceScope();
@@ -103,6 +130,18 @@ public sealed class ReviewEvalService(
         var repeats = request.Repeats ?? 1;
         if (repeats is < 1 or > MaxRepeats)
             throw new ValidationException("repeats", $"repeats is 1 to {MaxRepeats}.");
+        // GitHub #207: the selected cases (default the whole suite) and each one's repeats, refused before any run is created.
+        IReadOnlyList<(ReviewEvalCase Case, int Repeats)> plan;
+        try
+        {
+            plan = ReviewEvals.Plan(cases, request.Cases, repeats, request.CaseRepeats, MaxRepeats);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException(ex.ParamName ?? "cases", ex.Message.Replace($" (Parameter '{ex.ParamName}')", "", StringComparison.Ordinal));
+        }
+
+        cases = plan.Select(p => p.Case).ToList();
 
         // GitHub #165: a named variant, applied to each case run alone; the request's explicit fields win over it.
         var variant = string.IsNullOrWhiteSpace(request.Variant) ? null
@@ -165,9 +204,9 @@ public sealed class ReviewEvalService(
 
         var evalId = NewEvalId();
         var started = new List<ReviewEvalStartedCase>();
-        foreach (var c in cases)
+        foreach (var (c, caseRepeats) in plan)
         {
-            for (var repeat = 1; repeat <= repeats; repeat++)
+            for (var repeat = 1; repeat <= caseRepeats; repeat++)
             {
                 // GitHub #165: each case run carries its eval labels, and the variant's check set, chains and reviewer routing.
                 var run = await reviews.CreateRunAsync(
@@ -896,6 +935,7 @@ public sealed class ReviewEvalService(
         var runs = await scoring.RunsAsync(runIds, ct);
         var findings = (await scoring.FindingsAsync(runIds, ct)).ToLookup(f => f.RunId);
         var decisions = await scoring.DecisionsAsync(runIds, ct);
+        var decisionRows = decisions.ToLookup(n => n.RunId);
         var selects = decisions
             .Where(n => n.NodeId == "select")
             .GroupBy(n => n.RunId)
@@ -950,8 +990,11 @@ public sealed class ReviewEvalService(
                 if (!pinned.TryGetValue(revision, out var workflow))
                     pinned[revision] = workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
                 var packIds = workflow.Nodes.Where(n => n.Run == ReviewWorkflowSteps.BuildPacks).Select(n => n.Id).ToList();
-                var verifyIds = workflow.Nodes.Where(n => c.Expect.Verify.Count > 0 && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
-                var evidenceIds = packIds.Concat(verifyIds).Distinct().ToList();
+                var hasVerify = c.Expect.Verify.Count > 0 || c.SoftExpect?.Verify.Count > 0;
+                var verifyIds = workflow.Nodes.Where(n => hasVerify && n.Run == "VerifyFindings").Select(n => n.Id).ToList();
+                // GitHub #207: the human-approval question and bot approval (code nodes) for the gate and outcome expectations.
+                var outcomeIds = workflow.Nodes.Where(n => ReviewEvalArtifactReplay.OutcomeSteps.Contains(n.Run)).Select(n => n.Id).ToList();
+                var evidenceIds = packIds.Concat(verifyIds).Concat(outcomeIds).Distinct().ToList();
                 var rows = await scoring.EvidenceAsync(runId, evidenceIds, ct);
                 state = state with
                 {
@@ -959,6 +1002,8 @@ public sealed class ReviewEvalService(
                     PackMode = ReviewEvalArtifactReplay.PackMode(rows.Where(n => packIds.Contains(n.NodeId)))?.ToString(),
                     ScoreFlips = flips.GetValueOrDefault(runId) ?? [],
                 };
+                state = ReviewEvalArtifactReplay.WithOutcome(state, run, rows.Where(n => outcomeIds.Contains(n.NodeId)).Concat(decisionRows[runId]),
+                    id => workflow.Node(id)?.Run);
             }
 
             var pathPolicies = ReviewPolicyLayering.LabelledSentencesOf(run?.EffectivePolicy);

@@ -114,10 +114,10 @@ public sealed class ReviewEvalCaseSnapshotTests
             ], "a case added later is not part of the eval");
             kept[0].Case.Expect.MustFind.Single().Phrases.ShouldBe(["released before the save"], "scored against what was asked then");
 
+            // GitHub #207: the re-score covers the cases the eval ran (a case added since, or one a start did not select, is not part of it).
             var now = ReviewEvals.CasesToScore(current, snapshots, ["lease", "steady"], useCurrent: true);
             now.Select(c => (c.Case.Name, c.Source, c.Changed)).ShouldBe([
-                ("added", ReviewEvalCaseSources.Current, (bool?)null), ("lease", ReviewEvalCaseSources.Current, (bool?)true),
-                ("steady", ReviewEvalCaseSources.Current, (bool?)false),
+                ("lease", ReviewEvalCaseSources.Current, (bool?)true), ("steady", ReviewEvalCaseSources.Current, (bool?)false),
             ]);
             now.Single(c => c.Case.Name == "lease").Case.Expect.MustFind.Single().Phrases.ShouldBe(["released early"]);
 
@@ -141,7 +141,7 @@ public sealed class ReviewEvalCaseSnapshotTests
             (scored.Passed, scored.Recall, scored.Expectations, scored.CaseChanged, scored.CaseHash)
                 .ShouldBe((false, (double?)0.0, ReviewEvalCaseSources.Snapshot, (bool?)true, ReviewEvals.CaseHash(LocalCase)));
             ReviewEvals.Summarise("e1", "golden", [scored]).CasesChanged.ShouldBe(1);
-            ReviewEvals.Labelled(ReviewEvals.Score(now.Single(c => c.Case.Name == "lease").Case, run), now[1]).Passed.ShouldBeTrue();
+            ReviewEvals.Labelled(ReviewEvals.Score(now.Single(c => c.Case.Name == "lease").Case, run), now[0]).Passed.ShouldBeTrue();
 
             ReviewEvalCaseSources.UseCurrent(null).ShouldBeFalse();
             ReviewEvalCaseSources.UseCurrent(" Current ").ShouldBeTrue();

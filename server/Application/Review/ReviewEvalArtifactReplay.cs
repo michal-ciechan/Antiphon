@@ -44,6 +44,45 @@ internal static class ReviewEvalArtifactReplay
     /// <summary>GitHub #206: whether the run could not post its findings: a dry run, or a code host that takes no reviews (Local).</summary>
     internal static bool CouldNotPost(ReviewRun run) => run.DryRun || run.Subject?.Host == ReviewHost.Local;
 
+    /// <summary>
+    /// GitHub #207: the gate, outcome and categorise facts the case format's <c>needsHuman</c>, <c>humanReasonsInclude</c>,
+    /// <c>botApproves</c>, <c>changeKindIn</c>, score bounds and <c>candidatesInclude</c> read: the run's sticky human-approval answer and
+    /// blast-radius scores, and from <paramref name="executions"/> (the run's node executions; <paramref name="stepOf"/> names each node's
+    /// step) the latest human-approval reasons, whether bot-approve succeeded, categorise's change kind and select's candidates.
+    /// </summary>
+    internal static ReviewEvalRunState WithOutcome(ReviewEvalRunState state, ReviewRun run, IEnumerable<ReviewNodeExecution> executions,
+        Func<string, string?> stepOf)
+    {
+        var latest = executions.Where(n => n.ItemKey == null && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)
+            .GroupBy(n => stepOf(n.NodeId) ?? "")
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence).First(), StringComparer.Ordinal);
+        T? Output<T>(string step) where T : class
+        {
+            try
+            {
+                return latest.TryGetValue(step, out var node) ? ReviewWalk.Output<T>(node) : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        return state with
+        {
+            NeedsHuman = run.NeedsHumanApproval,
+            HumanReasons = Output<ApprovalVerdict>("NeedsHumanApproval")?.Reasons ?? [],
+            BotApproved = latest.ContainsKey("BotApprove"),
+            ChangeKind = Output<CategorisationOutcome>("Categorise")?.ChangeKind,
+            Blast = new ReviewEvalBlast(run.BlastReach, run.BlastExternalContract, run.BlastData, run.BlastRollbackAtRelease,
+                run.BlastReversalAfterMonths, run.BlastExposure),
+            Candidates = Output<SelectOutput>(Workflows.ReviewWorkflowSteps.SelectChecks)?.Candidates.Select(c => c.Id).ToList() ?? [],
+        };
+    }
+
+    /// <summary>GitHub #207: the steps whose latest output <see cref="WithOutcome"/> reads beside categorise and select (code nodes).</summary>
+    internal static readonly IReadOnlyList<string> OutcomeSteps = ["NeedsHumanApproval", "BotApprove"];
+
     internal static ReviewPackContextMode? PackMode(IEnumerable<ReviewNodeExecution> executions) =>
         ReviewWalk.Output<PacksOutput>(executions.Where(n => n.ItemKey == null
             && n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null)

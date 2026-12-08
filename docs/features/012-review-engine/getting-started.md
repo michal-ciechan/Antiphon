@@ -3713,9 +3713,46 @@ expect:
   maxCostUsd: 0.50
 ```
 
+GitHub #207 adds fields for labels that are worded many ways, anchor in more than one place, or are about the gate and the
+outcome rather than a finding:
+
+```yaml
+expect:
+  mustFind:
+    - locations:             # any of these places (file suffix, optional line window)
+        - { file: src/Sync.cs, lines: [38, 45] }
+        - { file: src/Retry.cs, lines: [10, 20] }
+      phrases: [loop]        # all of these (as before)
+      anyPhrases: [aborts, stops, bails]  # at least minPhrases (default 1) of these
+      minPhrases: 1
+      pattern: "abort(s|ed)?|bail"        # a case-insensitive .NET regular expression on the title or body
+    - file: src/Cache.cs
+      phrases: [eviction]
+      soft: true             # a stretch goal: scored and reported, not counted
+  categoriesExclude: [security]
+  changeKindIn: [refactor, test]
+  externalContractAtMost: 3  # bounds on categorise's 1-5 scores: reach, externalContract, data,
+  reachAtLeast: 2            # rollbackAtRelease, reversalAfterMonths, exposure (AtLeast / AtMost)
+  candidatesInclude: [SEED-0003]  # select considered it, picked or not
+  needsHuman: false          # the human-approval question's answer
+  humanReasonsInclude: [LargeSizes]   # substrings (or /pattern/) of its reasons, such as a rule name
+  humanReasonsExclude: [HumanRequiredExternalContractAtLeast]
+  botApproves: true
+  statusIn: [approved]       # the run's final status (approved, atGate, awaitingFixes, ...)
+softExpect:                  # any expectation, all soft (for fields with no item to mark)
+  needsHuman: true
+```
+
 - `GET /api/review-evals/suites` lists the suites and their cases.
+- `GET /api/review-evals/suites/{suite}/validate` (GitHub #207) checks a suite before you spend on a run: every case file's
+  parse error and field errors (what a start would refuse), and as warnings the fields a run would ignore (a misspelt
+  `anyPhrase`) and cases with no expectations.
 - `POST /api/review-evals/runs { suite, modelCache? }` starts one dry run (#88) per case (`modelCache`: see the model-call cache below) and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
+  `cases: [names]` (GitHub #207) runs only those cases, and `caseRepeats: { name: n }` repeats one case more than the others.
+- A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
+  field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
+  not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
 - `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still

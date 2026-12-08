@@ -272,8 +272,9 @@ public static class ByoaGuides
             | Action | Request | Scope |
             |---|---|---|
             | List eval suites | `GET {{BASE_URL}}/api/review-evals/suites` | experiments.read |
+            | Check a suite's case files without running it (parse and field errors, ignored fields) | `GET {{BASE_URL}}/api/review-evals/suites/{suite}/validate` | experiments.read |
             | One eval run, optionally against a baseline (scored against the cases as it started; `expectations=current` re-scores against the files now) | `GET {{BASE_URL}}/api/review-evals/runs/{evalId}?baseline=<evalId>&expectations=current` | experiments.read |
-            | Start an eval run | `POST {{BASE_URL}}/api/review-evals/runs` | experiments.run |
+            | Start an eval run (the whole suite, or `cases: [names]` with optional `caseRepeats`) | `POST {{BASE_URL}}/api/review-evals/runs` | experiments.run |
             | Import cases into a suite | `POST {{BASE_URL}}/api/review-evals/suites/{suite}/import` | experiments.write |
             | List evals by suite and variant | `GET {{BASE_URL}}/api/review-evals/runs?suite=&variant=` | experiments.read |
             | Compare evals, variants by case | `GET {{BASE_URL}}/api/review-evals/compare?evals=a,b,c` | experiments.read |

@@ -53,6 +53,8 @@ public static class ByoaRouteScopes
         new("GET", "/api/byoa/activity", ByoaScopes.ReviewsRead),
 
         // Experiments: the review-evals routes (before the review GETs).
+        // GitHub #207: checking a suite reads its case files only (no run, no model call).
+        new("GET", "/api/review-evals/suites/{suite}/validate", ByoaScopes.ExperimentsRead),
         new("GET", "/api/review-evals/**", ByoaScopes.ExperimentsRead),
         new("POST", "/api/review-evals/runs", ByoaScopes.ExperimentsRun),
         new("POST", "/api/review-evals/suites/{suite}/import", ByoaScopes.ExperimentsWrite),
