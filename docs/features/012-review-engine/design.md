@@ -1593,6 +1593,20 @@ repo wins:
   the pull request once scored, and an approved re-merge merges only then and only with no must-find or must-not-post
   regression (else it goes to a person). Deviations: the running evidence lives with the draft in memory (a restart leaves
   the pull request to a person); a pull request merged by hand on the code host records no decision row.
+- **As built (GitHub #68, owner steer 2026-12-08): self-learning by default, per-layer gate, full justification.**
+  "I want the system to be self learning by default, without human intervention, just want the PR / commit reasoning to
+  have enough info in it to justify in future." `MergeMaxDiffLines` defaults to 0 (no limit). `MergeMinConfidence` and
+  `MergeMaxDiffLines` are overridable per layer (a bundle entry's `MergeMinConfidence` / `MergeMaxDiffLines`, or its
+  `layer.yaml` `merge: { minConfidence, maxDiffLines }`); the narrowest layer that sets one wins (instance, then the org's
+  settings and `layer.yaml` for a team under the org, then the layer's own), validated at startup and when `layer.yaml` is
+  read. The draft records the effective gate and its source (`mergeGate`), the approval rule (`lock-refresh` or
+  `confident-merge`) and the merge prompt version. The justification (summary line, upstream range and commit messages,
+  items with drift state and rationale, chain, model, prompt version, confidence and bar, changed lines and limit, guards
+  checked and touched, conflicts, hashes) heads the draft, the pull request body and the pull request's commits; the merge
+  commit (GitHub `commit_title` / `commit_message`, `ICodeHost.MergeAsync` with a `CodeHostMergeCommit`) adds the eval
+  evidence and the approver. Deviations: no new `ReviewSourcePinEvents` columns; the justification lives in the row's
+  `Draft` (it comes first, so draft truncation cuts the proposed files, not it) and the bar, limit, rule, model, prompt
+  version and range in its `Note`.
 - **Repo changes needed.**
   - Add a `.gitignore` exception for `.antiphon/review/`.
   - Stop task footprints skipping `.antiphon/review/`.
@@ -1930,6 +1944,25 @@ candidate variant's `files`), its table kept on the proposal (`evalTable`), and 
 only after a passing A/B or an approval. `POST /api/review-learn/backfill` classifies replies recorded before #190 that have no signal.
 Not built yet: a client view of learn proposals and their tables (the API and the gate's reasons carry them); a severity change
 scoped to some repos of a shared layer.
+
+**Self-learning by default (GitHub #204 follow-up, owner steer 2026-12-08, built).** "I want the system to be self learning by default,
+without human intervention, just want the PR / commit reasoning to have enough info in it to justify in future." This reverses the
+first cut's "`AutoMerge` off by default". Defaults: `IntervalMinutes` 60, `Eval:Enabled`, `Eval:BeforePullRequest` and `Eval:AutoMerge`
+true. The guards stay: a locked or `requiresHuman` check (`autoMergeBlock`), a regression or a low classifier confidence, and the cost
+caps still send a proposal to a `LearnProposal` gate. Every switch resolves per proposal (`ReviewLearnSettings.For`): the instance,
+then the bundle entry of the layer it is written on (`Review:Layers:Org`, then `Teams:<team>`: `LearnEval`, `LearnAutoMerge`,
+`LearnBeforePullRequest`, `LearnOpenPullRequests`), then the repo's `RepoTargets` entries (`EvalEnabled`, `AutoMerge`,
+`BeforePullRequest`, `OpenPullRequests`, broadest first); each switch carries the key that decided it. Prerequisites
+(`ReviewLearnPrerequisites`): the scheduled pass needs `Review:Layers`; with the A/B on, `Review:EvalSuitesPath` and the golden suite
+folder; with pull requests on, a configured code host that can open them (`CodeHostRouter.PullRequestProblem`). A missing one skips
+the pass and is logged once (at startup, and when the set changes); it never fails. On request, without `EvalSuitesPath` the A/B is
+skipped as if off. Justification (`ReviewLearnJustification`, the summary-first format of the #68 re-merge): the pull request body
+and the merge commit (`ICodeHost.MergeAsync` with a `CodeHostMergeCommit`) start with a summary line, then per proposal the kind and
+rationale, the layer and scope, the merge plan (rule `learn-ab-pass` by `antiphon:learn-ab` and the switch that allowed it, or why a
+person decides), the evidence threads with the quoted replies (kept in the proposal's provenance under `replies`, not in the file it
+writes), the classifier's answers, the model and prompt version, the cost and caps, the patch and the full A/B table; the commit adds
+the decision (rule, or who approved and why a person was needed), also stored in the provenance as `merge`. Not built: per-layer
+switches in a bundle's `layer.yaml` (only the instance's bundle entries); facet layers (learn proposals are never written there).
 
 The learn loop (#189) now runs end to end: reply, signal, proposal and its pull request, case, A/B, merge or gate, provenance
 (`ReviewEndToEndApiTests.A_wrong_direction_reply_becomes_a_case_whose_ab_merges_its_proposal_and_a_patch_that_drops_a_golden_must_find_is_gated`).

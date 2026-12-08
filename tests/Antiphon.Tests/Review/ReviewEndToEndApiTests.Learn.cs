@@ -62,7 +62,8 @@ public partial class ReviewEndToEndApiTests
                 RepoBundle = true,
                 Guards = new ReviewLayerGuardSettings { LockChecks = ["SEED-0002"] },
             };
-            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap" };
+            // The pull request at once, waiting for the A/B (GitHub #204 turned the gate on by default; this test is about the learn pass alone).
+            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap", IntervalMinutes = 0, Eval = new ReviewLearnEvalSettings { Enabled = false } };
 
             using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
             created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());

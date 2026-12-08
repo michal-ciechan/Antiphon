@@ -243,6 +243,7 @@ public partial class AppDbContext : DbContext
         ConfigureReviewEngineModel(modelBuilder);
         ConfigureByoaModel(modelBuilder);
         CardGrillModel.Configure(modelBuilder);
+        AskModel.Configure(modelBuilder);
 
         modelBuilder.Entity<SessionQueuedMessage>().HasIndex(m => m.SourceTaskSupervisionNoticeId)
             .IsUnique().HasFilter("\"SourceTaskSupervisionNoticeId\" IS NOT NULL");

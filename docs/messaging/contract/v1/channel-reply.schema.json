@@ -92,7 +92,66 @@
         ]
       }
     },
-    "rawOverrides": true
+    "rawOverrides": true,
+    "ask": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "pattern": "^-?(?:0|[1-9]\\d*)$"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "actions": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "needsReason": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "command"
+        ]
+      }
+    },
+    "editMessageId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
   },
   "required": [
     "channel"

@@ -95,6 +95,9 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
     /// <summary>GitHub #179: every guard this layer sets for the layers below it (checks, workflow nodes, model tiers, anchors, policy).</summary>
     public ReviewLayerGuards Guards { get; init; } = ReviewLayerGuards.Empty;
 
+    /// <summary>GitHub #68 (owner steer 2026-12-08): <c>merge: { minConfidence, maxDiffLines }</c>, this layer's re-merge gate over the instance's.</summary>
+    public ReviewLayerMergeOverrides Merge { get; init; } = ReviewLayerMergeOverrides.None;
+
     public static ReviewBundleLayerFile Parse(string? text, string label, List<string>? problems)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -110,12 +113,63 @@ public sealed record ReviewBundleLayerFile(string? Name, string? Parent, IReadOn
             {
                 FacetOrder = ReviewBundleYaml.List(root, "facetOrder"),
                 Guards = ReviewLayerGuards.Parse(ReviewBundleYaml.Child(root, "guards"), label, problems),
+                Merge = ReviewLayerMergeOverrides.Parse(root, label, problems),
             };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {
             problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} was left out: {ex.Message}");
             return Empty;
+        }
+    }
+}
+
+/// <summary>
+/// GitHub #68 (owner steer 2026-12-08): a layer's own re-merge gate in its <c>layer.yaml</c>, <c>merge: { minConfidence: 0.9, maxDiffLines: 0 }</c>:
+/// the confidence bar (0 to 1) and the changed-line limit (0: no limit) of this layer's re-merge, over the instance's and the bundle settings'.
+/// A value out of range is a problem and is left out.
+/// </summary>
+public sealed record ReviewLayerMergeOverrides(double? MinConfidence, int? MaxDiffLines)
+{
+    public static readonly ReviewLayerMergeOverrides None = new(null, null);
+
+    public static ReviewLayerMergeOverrides Parse(YamlMappingNode root, string label, List<string>? problems)
+    {
+        if (ReviewBundleYaml.Child(root, "merge") is not YamlMappingNode merge)
+            return None;
+        double? confidence = null;
+        int? lines = null;
+        if (ReviewBundleYaml.Scalar(merge, "minConfidence") is { Length: > 0 } c)
+        {
+            if (double.TryParse(c, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) && value is >= 0 and <= 1)
+                confidence = value;
+            else
+                problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} merge.minConfidence '{c}' is not a number from 0 to 1; it was left out.");
+        }
+
+        if (ReviewBundleYaml.Scalar(merge, "maxDiffLines") is { Length: > 0 } l)
+        {
+            if (int.TryParse(l, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0)
+                lines = value;
+            else
+                problems?.Add($"{label}: {ReviewBundleLayout.LayerFile} merge.maxDiffLines '{l}' is not 0 (no limit) or more; it was left out.");
+        }
+
+        return new ReviewLayerMergeOverrides(confidence, lines);
+    }
+
+    /// <summary>The overrides of one <c>layer.yaml</c> text (none when it is empty or unreadable).</summary>
+    public static ReviewLayerMergeOverrides Of(string? layerYaml, string label, List<string>? problems)
+    {
+        if (string.IsNullOrWhiteSpace(layerYaml))
+            return None;
+        try
+        {
+            return ReviewBundleYaml.Root(layerYaml) is { } root ? Parse(root, label, problems) : None;
+        }
+        catch (Exception ex) when (ex is YamlException or FormatException)
+        {
+            return None;
         }
     }
 }

@@ -132,7 +132,7 @@ internal sealed class InMemoryReviewStore : IReviewStore
             runs.Count(r => r.Status == ReviewRunStatus.AtGate || r.WaitingOn == ReviewWaitingOn.Humans),
             runs.Count == 0 ? 0 : runs.Average(r => r.Round),
             nodes.Where(n => (n.CompletedAt ?? n.StartedAt) >= since).Sum(n => n.CostUsd),
-            runs.Sum(r => r.CostUsd),
+            nodes.Sum(n => n.CostUsd),
             Findings.Count(f => ids.Contains(f.RunId) && acceptedStatuses.Contains(f.Status)),
             usage));
     }

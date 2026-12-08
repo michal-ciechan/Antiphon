@@ -21,7 +21,7 @@ import {
   type WorkflowScope,
 } from '../../api/reviewEngine'
 import { getReviewRunOtlpTrace, getReviewRunTrace, reviewTraceKeys } from '../../api/reviewTrace'
-import { reviewProblem, notifyReviewError } from './reviewErrors'
+import { reviewProblem, notifyReviewError, runExistsForHead } from './reviewErrors'
 import { currentReviewApiMode, reviewApi } from './reviewApi'
 import { IN_REVIEW_STATUSES } from './runs/runFilters'
 import { useReviewUiStore } from './useReviewUiStore'
@@ -137,7 +137,10 @@ export function useCreateReviewRun() {
   return useMutation({
     mutationFn: (request: CreateReviewRunRequest) => reviewApi().createRun(request),
     onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(run.id), run),
-    onError: (error) => notifyReviewError('Review not started', error),
+    // GitHub #209: a run already on this head is shown in the New review dialog, with "Start a new run anyway"
+    onError: (error) => {
+      if (!runExistsForHead(error)) notifyReviewError('Review not started', error)
+    },
     onSettled: (run) => invalidateRun(queryClient, run?.id),
   })
 }

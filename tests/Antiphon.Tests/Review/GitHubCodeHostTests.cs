@@ -292,12 +292,22 @@ public class GitHubCodeHostTests
         {
             sent.RootElement.GetProperty("sha").GetString().ShouldBe(head);
             sent.RootElement.GetProperty("merge_method").GetString().ShouldBe("rebase");
+            sent.RootElement.TryGetProperty("commit_message", out _).ShouldBeFalse();
         }
 
         var refused = await Should.ThrowAsync<CodeHostException>(() => host.MergeAsync(Bound, new string('d', 40), "rebase", CancellationToken.None));
         refused.StatusCode.ShouldBe(409);
         refused.Message.ShouldContain("Head branch was modified");
         handler.Requests.Count.ShouldBe(2, "a 409 is not retried; only 405 (mergeability not computed yet) is");
+
+        // GitHub #68: a merge with its commit's title and message (the layer re-merge's justification).
+        (await ((ICodeHost)host).MergeAsync(Bound, head, "squash", new CodeHostMergeCommit("Title (#42)", "Why.\n\nDetails."), CancellationToken.None))
+            .Merged.ShouldBeTrue();
+        using (var sent = System.Text.Json.JsonDocument.Parse(body!))
+        {
+            (sent.RootElement.GetProperty("commit_title").GetString(), sent.RootElement.GetProperty("commit_message").GetString())
+                .ShouldBe(("Title (#42)", "Why.\n\nDetails."));
+        }
     }
 
     [Test]
@@ -446,6 +456,31 @@ public class GitHubCodeHostTests
         var configured = new GitHubCodeHost(new HttpClient(appHandler), Options.Create(settings), new CodeHostResponseCache(), new GitHubAppTokens());
         (await configured.GetPostingLoginAsync(Bound, CancellationToken.None)).ShouldBe("configured[bot]");
         appHandler.Requests.Count.ShouldBe(1, "a configured login needs no lookup");
+    }
+
+    [Test]
+    public async Task The_bots_approval_at_the_head_is_found_and_others_are_not()
+    {
+        // GitHub #209: bot-approve and publish-dry-run skip a second approval of the same head.
+        const string head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/user" => Json(HttpStatusCode.OK, """{ "login": "review-machine" }"""),
+            "/api/v3/repositories/501/pulls/42/reviews?per_page=100&page=1" => Json(HttpStatusCode.OK, $$"""
+                [ { "id": 1, "state": "APPROVED", "commit_id": "{{head}}", "user": { "login": "dana" } },
+                  { "id": 2, "state": "COMMENTED", "commit_id": "{{head}}", "user": { "login": "review-machine" } },
+                  { "id": 3, "state": "APPROVED", "commit_id": "cccccccccccccccccccccccccccccccccccccccc", "user": { "login": "review-machine" } },
+                  { "id": 4, "state": "APPROVED", "commit_id": "{{head}}", "user": { "login": "Review-Machine" },
+                    "html_url": "https://ghe.example/acme/widgets/pull/42#pullrequestreview-4" } ]
+                """),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+
+        var found = await host.FindApprovalAsync(Bound, head, CancellationToken.None);
+        found.ShouldNotBeNull();
+        (found.ReviewId, found.Url).ShouldBe(("4", "https://ghe.example/acme/widgets/pull/42#pullrequestreview-4"));
+        (await host.FindApprovalAsync(Bound, new string('e', 40), CancellationToken.None)).ShouldBeNull();
     }
 
     [Test]

@@ -112,13 +112,113 @@ public class ReviewLayerReMergeTests
         host.Opened(9001).Merges.ShouldHaveSingleItem();
         host.Opened(9001).Labels.ShouldBe([ReviewLayerSettings.DefaultMergeLabel]);
 
+        // GitHub #68 (owner steer 2026-12-08): the pull request body, its commits and the merge commit carry the justification, summary line first.
+        var commit = host.Opened(9001).MergeCommits.ShouldHaveSingleItem();
+        commit.Title.ShouldBe($"review layers: re-merge team acme/payments onto org {OrgTip[..12]} (#9001)");
+        pr.Body.Split('\n')[2].ShouldStartWith($"Auto-approved (rule confident-merge): team acme/payments re-merged onto org {OrgPin[..12]} -> {OrgTip[..12]}");
+        commit.Message.ShouldStartWith("Auto-approved (rule confident-merge)");
+        foreach (var text in new[] { pr.Body, pr.CommitMessage, commit.Message })
+        {
+            text.ShouldContain($"`{OrgPin}` -> `{OrgTip}`");
+            text.ShouldContain($"{OrgTip[..12]} Widen do-not-flag to comments");
+            text.ShouldContain("`prompts/append.patch.md` (reviewer): drifted-touched [do-not-flag changed] - The team's bullet now covers comments too.");
+            text.ShouldContain("chain `completions-team`, model `top-tier`, prompt version `layer-merge@test`");
+            text.ShouldContain("- Confidence: 0.95, bar 0.80 (set by Review:Layers:MergeMinConfidence)");
+            text.ShouldContain("- Changed lines: 2, limit no limit (set by Review:Layers:MergeMaxDiffLines)");
+            text.ShouldContain("checked, none touched");
+            text.ShouldContain("reviewer-brief#answer-format");
+            text.ShouldContain("None of them is touched.");
+            text.ShouldContain("auto-approved by `antiphon:agent-remerge` under rule `confident-merge`");
+        }
+
+        commit.Message.ShouldContain("- None was gathered (Review:Layers:MergeEvidence is off).");
+        commit.Message.ShouldContain("- antiphon:agent-remerge: the gate auto-approved it under rule `confident-merge`");
+        commit.Message.ShouldContain("- Pull request: https://github.com/acme/payments-review/pull/9001");
+        (draft.ApprovalRule, draft.PromptVersion, draft.FromSha).ShouldBe((ReviewLayerReMerge.RuleConfidentMerge, "layer-merge@test", OrgPin));
+        draft.MergeGate.ShouldBe(new ReviewLayerMergeGateDto(0.8, "Review:Layers:MergeMinConfidence", 0, "Review:Layers:MergeMaxDiffLines"));
+
         // Audited: who approved, how, with which model and confidence, the hashes and the pull request.
         var accepted = pins.Events.ShouldHaveSingleItem();
         (accepted.Actor, accepted.MergeMethod, accepted.MergeModel, accepted.MergeConfidence, accepted.PullRequestUrl)
             .ShouldBe((ReviewLayerReMerge.Actor, "agent", "top-tier", 0.95, "https://github.com/acme/payments-review/pull/9001"));
         accepted.OldHash.ShouldBe(draft.OldHash);
         accepted.NewHash.ShouldBe(draft.NewHash);
+        accepted.Note.ShouldNotBeNull().ShouldContain("(rule confident-merge): confidence 0.95 >= bar 0.80 (Review:Layers:MergeMinConfidence), 2 changed line(s), "
+            + "limit no limit (Review:Layers:MergeMaxDiffLines)");
+        accepted.Note.ShouldContain($"prompt layer-merge@test; upstream {OrgPin} -> {OrgTip}");
+        accepted.Draft.ShouldNotBeNull().ShouldContain("## Justification");
         watcher.Status.ShouldHaveSingleItem().State.ShouldBe("current");
+    }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): self-learning by default (no changed-line limit), with the bar and the limit overridable per layer: a
+    /// stricter limit on one bundle holds that layer's re-merge for a person while another layer, whose layer.yaml sets its own bar, is approved
+    /// without one; each draft names the effective values and the layer that set them.
+    /// </summary>
+    [Test]
+    public async Task By_default_a_re_merge_has_no_diff_limit_and_a_stricter_per_layer_limit_holds_only_that_layers_re_merge()
+    {
+        new ReviewLayerSettings().MergeMaxDiffLines.ShouldBe(0, "self-learning by default: no changed-line limit");
+
+        var host = Host(OrgReviewer.Replace("- Missing XML docs.", "- Missing XML docs or comments.", StringComparison.Ordinal));
+        host.FileContents[(TeamPin, "teams/payments/layer.yaml")] = "name: payments\nparent: org\nmerge:\n  minConfidence: 0.9\n";
+        host.FileContents[(TeamPin, "teams/billing/layer.yaml")] = "name: billing\nparent: org\n";
+        host.FileContents[(TeamPin, "teams/billing/sources.lock")] = host.FileContents[(TeamPin, "teams/payments/sources.lock")];
+        host.FileContents[(TeamPin, "teams/billing/prompts/append.patch.md")] = TeamPatch;
+        // A big merge: well over the old default of 40 changed lines.
+        var merged = TeamPatch.Replace("- Generated client code.",
+            "- Generated client code (also its comments).\n" + string.Join("\n", Enumerable.Range(1, 45).Select(i => $"- Generated file {i}.")),
+            StringComparison.Ordinal);
+        var agent = new FakeMergeAgent(new ReviewLayerMergeProposal(new Dictionary<string, string> { ["prompts/append.patch.md"] = merged }, 0.95, [], "ok"));
+        var pins = new MemoryPinStore();
+        var settings = Settings(layers => layers.Teams["acme/billing"] = new ReviewBundleSourceSettings
+        {
+            Repo = "acme/payments-review", Path = "teams/billing", Sha = TeamPin, MergeMaxDiffLines = 10,
+        });
+        using var services = Services(host, agent, pins);
+        var watcher = Watcher(services, settings);
+        (await watcher.CheckAsync(CancellationToken.None)).Count(s => s.State == "moved").ShouldBe(2);
+
+        var payments = await watcher.ReMergeAsync(Name, CancellationToken.None);
+        var billing = await watcher.ReMergeAsync("layer-team-acme-billing-from-org", CancellationToken.None);
+
+        payments.DiffLines.ShouldNotBeNull().ShouldBeGreaterThan(40);
+        payments.Gate.ShouldBe(ReviewLayerReMerge.AutoApproved);
+        payments.MergeGate.ShouldBe(new ReviewLayerMergeGateDto(0.9, "team acme/payments layer.yaml merge.minConfidence", 0, "Review:Layers:MergeMaxDiffLines"));
+        payments.Text.ShouldContain("- Confidence: 0.95, bar 0.90 (set by team acme/payments layer.yaml merge.minConfidence)");
+
+        billing.Gate.ShouldBe(ReviewLayerReMerge.HumanGate);
+        billing.MergeGate.ShouldBe(new ReviewLayerMergeGateDto(0.8, "Review:Layers:MergeMinConfidence", 10, "Review:Layers:Teams:acme/billing:MergeMaxDiffLines"));
+        billing.Reasons.ShouldBe([$"the diff is {billing.DiffLines} lines, over 10 (Review:Layers:Teams:acme/billing:MergeMaxDiffLines)"]);
+        billing.ApprovalRule.ShouldBeNull();
+        billing.Text.ShouldContain("Held for a person (the diff is");
+        billing.Text.ShouldContain("- Changed lines: 47, limit 10 (set by Review:Layers:Teams:acme/billing:MergeMaxDiffLines)");
+
+        pins.Events.ShouldHaveSingleItem().SourceName.ShouldBe(Name);
+        watcher.Status.Single(s => s.Name == "layer-team-acme-billing-from-org").State.ShouldBe("moved");
+    }
+
+    [Test]
+    public void Per_layer_gate_values_are_validated_at_startup_and_when_a_layer_yaml_is_read()
+    {
+        var settings = new ReviewLayerSettings
+        {
+            Teams = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["acme/x"] = new ReviewBundleSourceSettings { Repo = "acme/x-review", Sha = TeamPin, MergeMinConfidence = 1.5, MergeMaxDiffLines = -1 },
+            },
+        };
+        settings.Problems().ShouldBe(["Review:Layers:Teams:acme/x:MergeMinConfidence is 1.5; use a value from 0 to 1.",
+            "Review:Layers:Teams:acme/x:MergeMaxDiffLines is -1; use 0 (no limit) or more."]);
+
+        var problems = new List<string>();
+        ReviewBundleLayerFile.Parse("name: x\nmerge:\n  minConfidence: 0.75\n  maxDiffLines: 12\n", "team acme/x", problems).Merge
+            .ShouldBe(new ReviewLayerMergeOverrides(0.75, 12));
+        problems.ShouldBeEmpty();
+        ReviewBundleLayerFile.Parse("name: x\nmerge:\n  minConfidence: 2\n  maxDiffLines: -3\n", "team acme/x", problems).Merge
+            .ShouldBe(ReviewLayerMergeOverrides.None);
+        problems.ShouldBe(["team acme/x: layer.yaml merge.minConfidence '2' is not a number from 0 to 1; it was left out.",
+            "team acme/x: layer.yaml merge.maxDiffLines '-3' is not 0 (no limit) or more; it was left out."]);
     }
 
     [Test]
@@ -223,6 +323,9 @@ public class ReviewLayerReMergeTests
             evidence.Read.ShouldHaveSingleItem().ShouldBe(("pin00001", "cand0001"), "read once more, now scored");
             host.Opened(9001).ConversationReplies.ShouldBe(["### Eval evidence\ntable"]);
             host.Opened(9001).Merges.ShouldHaveSingleItem().HeadSha.ShouldBe(head);
+            host.Opened(9001).MergeCommits.ShouldHaveSingleItem().Message
+                .ShouldContain("the gate auto-approved it under rule `confident-merge` and the eval evidence (no-regression)");
+            host.Opened(9001).MergeCommits.Single().Message.ShouldContain("- Suite `golden`: no-regression (current pin eval pin00001, candidate eval cand0001)");
             pins.Events.ShouldHaveSingleItem().Note.ShouldNotBeNull().ShouldContain("eval evidence on suite golden: no-regression; merged https://github.com/acme/payments-review/pull/9001.");
             watcher.Status.ShouldHaveSingleItem().State.ShouldBe("current");
             var attached = watcher.DraftFor(Name, OrgTip).ShouldNotBeNull().Evidence.ShouldNotBeNull();
@@ -364,7 +467,7 @@ public class ReviewLayerReMergeTests
         public Task<ReviewLayerMergeProposal> MergeAsync(ReviewLayerMergeRequest request, CancellationToken ct)
         {
             Requests.Add(request);
-            return Task.FromResult(proposal with { Model = "top-tier" });
+            return Task.FromResult(proposal with { Model = "top-tier", PromptVersion = "layer-merge@test" });
         }
     }
 

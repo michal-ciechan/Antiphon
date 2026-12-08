@@ -20,6 +20,21 @@ public sealed record IntakeSnapshot(CodeHostPullRequest PullRequest, IReadOnlyLi
 
     /// <summary>The counted size's bucket (GitHub #137): what the large-PR gate reads.</summary>
     public string SizeBucket => Size.Bucket;
+
+    /// <summary>
+    /// GitHub #212: the pull request's own head when intake read a pinned range (an eval case's <c>baseSha</c>/<c>headSha</c>) in place
+    /// of the PR's current one; null when the read was not pinned. <see cref="PullRequest"/> then carries the pinned SHAs.
+    /// </summary>
+    public string? PullRequestHeadSha { get; init; }
+}
+
+/// <summary>
+/// GitHub #212: a pinned intake: the base and head the run reviewed (an eval case's <c>baseSha</c>/<c>headSha</c>) and the pull request's own
+/// head when intake read it. <see cref="Moved"/>: the PR's head is not the pinned one (the author pushed since the case was written).
+/// </summary>
+public sealed record ReviewIntakePin(string BaseSha, string HeadSha, string PullRequestHeadSha)
+{
+    public bool Moved => !string.Equals(HeadSha, PullRequestHeadSha, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -35,7 +50,10 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
     /// The intake node's output: where the subject's owners came from (null when owners were not resolved), and the PR's
     /// counted and total size (GitHub #137).
     /// </summary>
-    public sealed record IntakeOutput(string? OwnersSource, ReviewSize? Size = null);
+    /// <param name="Pin">GitHub #212: the pinned range the run reviewed in place of the PR's current one; null (left out) when not pinned.</param>
+    public sealed record IntakeOutput(string? OwnersSource, ReviewSize? Size = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        ReviewIntakePin? Pin = null);
 
     public const string NodeId = "intake";
 
@@ -45,28 +63,37 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
     public Task<IntakeSnapshot> ReadAsync(ReviewHost host, string repo, int? prNumber, string? baseRef, string? headRef, CancellationToken ct) =>
         ReadAsync(host, repo, prNumber, baseRef, headRef, expectedRepositoryKey: null, ct);
 
+    /// <param name="pin">GitHub #212: a range to review in place of the pull request's current base and head (an eval case's pinned
+    /// <c>baseSha</c>/<c>headSha</c>; a blank base keeps the PR's); the PR is still read for its title, state and identity.</param>
     public Task<IntakeSnapshot> ReadAsync(ReviewHost host, string repo, int? prNumber, string? baseRef, string? headRef,
-        string? expectedRepositoryKey, CancellationToken ct, CodeHostPullRequest? fresh = null)
+        string? expectedRepositoryKey, CancellationToken ct, CodeHostPullRequest? fresh = null, CodeHostRange? pin = null)
     {
         var binding = router.Resolve(host, repo, prNumber, baseRef, headRef);
         binding = binding with { Target = binding.Target with { Repository = CodeHostRepositoryIdentity.Parse(expectedRepositoryKey) } };
-        return ReadAsync(binding, ct, fresh);
+        return ReadAsync(binding, ct, fresh, pin);
     }
 
-    public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct, CodeHostPullRequest? fresh = null) =>
-        ReadAsync(router.Resolve(subject), ct, fresh);
+    public Task<IntakeSnapshot> ReadAsync(ReviewSubject subject, CancellationToken ct, CodeHostPullRequest? fresh = null, CodeHostRange? pin = null) =>
+        ReadAsync(router.Resolve(subject), ct, fresh, pin);
 
-    private async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct, CodeHostPullRequest? fresh = null)
+    private async Task<IntakeSnapshot> ReadAsync(CodeHostBinding binding, CancellationToken ct, CodeHostPullRequest? fresh = null, CodeHostRange? pin = null)
     {
-        var pr = fresh ?? await binding.Host.GetPullRequestAsync(binding.Target, ct);
-        if (binding.Target.Repository is { } expected && pr.Repository != expected)
+        var live = fresh ?? await binding.Host.GetPullRequestAsync(binding.Target, ct);
+        if (binding.Target.Repository is { } expected && live.Repository != expected)
             throw new CodeHostException(CodeHostFailureKind.NotFound, "The pull request belongs to a different repository identity.");
+        // GitHub #212: a pinned range is reviewed as pinned, whatever the PR's head is now.
+        var pr = pin is null ? live : live with
+        {
+            BaseSha = string.IsNullOrWhiteSpace(pin.BaseSha) ? live.BaseSha : pin.BaseSha.Trim(),
+            HeadSha = pin.HeadSha.Trim(),
+        };
         var files = await binding.Host.ListChangedFilesAsync(binding.Target, new CodeHostRange(pr.BaseSha, pr.HeadSha), ct);
         var owners = await ReviewCodeOwners.ResolveAsync(binding, binding.Target.Repo, pr.BaseSha, files,
             settings?.Value.Owners ?? new Antiphon.Server.Application.Settings.ReviewOwnerSettings(), ct);
         return new IntakeSnapshot(pr, files, owners)
         {
             Size = ReviewSize.Measure(files, policy?.Value.ForRepo(binding.Target.Repo).Policy, classifier),
+            PullRequestHeadSha = pin is null ? null : live.HeadSha,
         };
     }
 
@@ -100,9 +127,25 @@ public sealed class ReviewIntake(CodeHostRouter router, Microsoft.Extensions.Opt
             note = string.IsNullOrWhiteSpace(note) ? line : note + "\n" + line;
         }
 
-        node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners?.Source, snapshot.Size), OutputJson);
-        node.Summary = Summary(snapshot.Files, $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}", note, snapshot.Size);
+        // GitHub #212: a pinned range says so, and names the PR's own head when the author pushed since the case was written.
+        var pin = snapshot.PullRequestHeadSha is { } live ? new ReviewIntakePin(pr.BaseSha, pr.HeadSha, live) : null;
+        var detail = $"base {Short(pr.BaseSha)}, head {Short(pr.HeadSha)}" + (pin is null ? ""
+            : pin.Moved ? $" (pinned by the eval case; the pull request's head is now {Short(pin.PullRequestHeadSha)})"
+            : " (pinned by the eval case, the pull request's head)");
+        node.OutputJson = System.Text.Json.JsonSerializer.Serialize(new IntakeOutput(owners?.Source, snapshot.Size, pin), OutputJson);
+        node.Summary = Summary(snapshot.Files, detail, note, snapshot.Size);
     }
+
+    /// <summary>GitHub #212: the pinned range of the latest intake that recorded one; null when the run's intake was never pinned.</summary>
+    public static ReviewIntakePin? Pin(IEnumerable<ReviewNodeExecution> nodes) =>
+        nodes.Where(n => n.NodeId == NodeId && n.ItemKey == null && n.OutputJson is { Length: > 0 })
+            .OrderByDescending(n => n.Iteration).ThenByDescending(n => n.Sequence)
+            .Select(n => TryOutput(n.OutputJson!)?.Pin)
+            .FirstOrDefault(p => p is not null);
+
+    /// <summary>GitHub #212: the range a later intake of the run re-reads (the run's pin), or null to read the PR's current head.</summary>
+    public static CodeHostRange? PinnedRange(IEnumerable<ReviewNodeExecution> nodes) =>
+        Pin(nodes) is { } pin ? new CodeHostRange(pin.BaseSha, pin.HeadSha) : null;
 
     /// <summary>GitHub #137: the PR's counted and total size from the latest intake output; null before an intake recorded one.</summary>
     public static ReviewSize? Size(IEnumerable<ReviewNodeExecution> nodes) =>

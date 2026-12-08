@@ -53,6 +53,16 @@ public sealed class ReviewContextPlanSettings
     /// <summary>The most files from earlier runs' reads (opened by reviewers, not in their pack) the plan considers.</summary>
     public int HistoryMaxFiles { get; set; } = 20;
 
+    /// <summary>
+    /// GitHub #211: the most "producers of parsed data" the plan considers: files at the head that write a key (a serializer write,
+    /// <c>WriteNull("key")</c>, a JSON name) that a changed reader's parse call reads. The verifier gets the same producer units for
+    /// a finding about a parsed value. 0 turns the search off.
+    /// </summary>
+    public int ProducerMaxFiles { get; set; } = 4;
+
+    /// <summary>GitHub #211: the most source files at the head the producer search reads, nearest to the readers first.</summary>
+    public int ProducerScanFiles { get; set; } = 200;
+
     /// <summary>The decision chain the <c>Model</c> mode asks; null uses the node's chain (the decisions default).</summary>
     public string? Chain { get; set; }
 
@@ -85,6 +95,10 @@ public sealed class ReviewContextPlanSettingsValidator : IValidateOptions<Review
             problems.Add($"{section}:MaxRelatedFiles must be between 0 and 100.");
         if (options.HistoryMaxFiles is < 0 or > 200)
             problems.Add($"{section}:HistoryMaxFiles must be between 0 and 200.");
+        if (options.ProducerMaxFiles is < 0 or > 20)
+            problems.Add($"{section}:ProducerMaxFiles must be between 0 and 20.");
+        if (options.ProducerScanFiles is < 0 or > 5_000)
+            problems.Add($"{section}:ProducerScanFiles must be between 0 and 5000.");
         if (options.Chain is { } chain && string.IsNullOrWhiteSpace(chain))
             problems.Add($"{section}:Chain must name a decision chain when set.");
         return problems.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(problems);

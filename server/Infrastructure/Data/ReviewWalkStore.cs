@@ -101,6 +101,11 @@ public sealed class ReviewWalkStore(AppDbContext db) : IReviewWalkStore
         db.ReviewRuns.AsNoTracking().Where(row => row.Id == walk.Run.Id)
             .Select(row => row.TemplateSnapshotJson).SingleAsync(ct);
 
+    public Task<Guid?> ApprovedAtHeadAsync(ReviewRun run, string headSha, CancellationToken ct) =>
+        run.Subject.PrNumber is { } number
+            ? ReviewHeadRunQueries.ApprovedAtHeadAsync(db, run.Subject.Host, run.Subject.Repo, run.Subject.ProviderRepositoryKey, number, headSha, null, ct)
+            : Task.FromResult<Guid?>(null);
+
     public Task<ReviewEarlierRunRow?> EarlierRunAsync(ReviewWalkKey walk, ReviewSubject subject, CancellationToken ct) =>
         db.ReviewRuns.AsNoTracking()
             .Where(run => !run.DryRun && run.Id != walk.Run.Id && run.StartedAt < walk.Run.StartedAt

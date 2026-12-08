@@ -71,12 +71,18 @@ export interface ReviewEvalCaseScoreDto {
   /** GitHub #206: the content hash of the case text scored against */
   caseHash?: string | null
   /** GitHub #206: the case file changed (or was removed) since this eval ran; absent when the eval kept no snapshot */
-  caseChanged?: boolean | null
+  caseChanged?: boolean | null  /** GitHub #212: the head SHA the case's run reviewed */
+  reviewedHeadSha?: string | null
+  /** GitHub #212: the pull request's head when the run started (differs from reviewedHeadSha when the run was pinned to the case's headSha) */
+  pullRequestHeadSha?: string | null
+  /** GitHub #212: a GitHub case pinning headSha whose pull request's head had moved from it when the run started */
+  headMoved?: boolean | null
 }
 
 /**
  * GitHub #152 follow-up: how many calls one cost source ('cli', 'price-table', 'mixed', 'unpriced') and table (a
  * Review:Providers table's name, or the CLI and version whose built-in table priced them) priced, and what they cost.
+ * GitHub #214: 'unrecorded' for calls that cost something without recording a source, so an eval case's rows sum to its costUsd.
  */
 export interface ReviewPricedCallsDto {
   source: string
@@ -165,6 +171,8 @@ export interface ReviewEvalScoreDto {
   expectations?: string | null
   /** GitHub #206: cases whose file changed (or was removed) since the eval ran */
   casesChanged?: number
+  /** GitHub #212: GitHub cases whose pull request's head had moved from the pinned headSha when their run started */
+  headsMoved?: number
 }
 
 /** GitHub #153: `split` (default), `absorb` or `merge` (Review:Policy:RoutedGrouping). */

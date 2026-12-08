@@ -279,7 +279,7 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` (and GitHub #173 `api`, until the first answer) reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
 | `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
 | `PrefixAsSystemPrompt` | GitHub #162 follow-up: `auto` (default) or `off`. With `auto` the shared prefix is its own cached block: appended system text for the `claude-code` CLI profile (`--append-system-prompt-file`, only the group's part on stdin), a second system block with a breakpoint for the `api` transport's `anthropic-messages` dialect. `off`: the whole brief is one user block, as before. |
-| `CacheAffinity`, `CacheAffinityHeader` | GitHub #162 follow-up: the routing key every reviewer call carries so a load-balancing gateway keeps the reviewers that share a prefix on one backend (each backend has its own prompt cache): `off` (default, no header), `pack` (a hash of the shared prefix) or `run` (the run id), in the header `x-session-affinity` (a request header on the `api` transport, an `ANTHROPIC_CUSTOM_HEADERS` line for the `claude-code` CLI profile). The gateway must be set up to route on it. |
+| `CacheAffinity`, `CacheAffinityHeader` | GitHub #162 follow-up: the routing key every reviewer call carries so a load-balancing gateway keeps the reviewers that share a prefix on one backend (each backend has its own prompt cache): `pack` (default, a hash of the shared prefix), `run` (the run id) or `off` (no header), in the header `x-session-affinity` (a request header on the `api` transport, an `ANTHROPIC_CUSTOM_HEADERS` line for the `claude-code` CLI profile). The gateway must be set up to route on it; a gateway that ignores the header is unaffected. |
 | `Limits:MaxTurns`, `Limits:MaxInputTokens`, `Limits:MaxCostUsd`, `Limits:MaxMinutes` | GitHub #164: per-call caps on one reviewer call. Defaults: 100 turns and 30 minutes, no token or cost cap (about 3x the p95 of normal calls, which take 8 to 32 turns and a few minutes, so they never touch one). 0 turns a cap off. Overrides, most specific first: `Limits:Groups:<group>` (the key, or its name before `@`), `Limits:Chains:<chain>`, `Limits:Models:<model>`, `Limits:Tiers:<tier>`. Claude Code gets `--max-turns` and `--max-budget-usd`; other caps stop the call on the stream's running totals (input tokens; cost when a `Review:Providers` price row prices the model; Codex tool calls as turns) or the clock, killing the process tree as the timeout does. A capped call is not a failure: the findings its partial output holds are kept, the reviewer node is `capped` with the reason and the call's totals (node panel, `ShowCost` footer, eval report), and the fan-out warns. A chain-routed group gets `MaxMinutes` only (a chain entry is one completion with no tools) and goes to its fallback tier when capped. Delegated reviewers are not capped. |
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
@@ -674,12 +674,12 @@ picks checks.
   **Gateway backend affinity.** Behind a load-balancing gateway (LiteLLM and similar) that spreads calls over several backend
   deployments, each deployment has its own prompt cache, so a reviewer routed to another deployment writes the prefix again even
   with the layout above (a probe of one gateway: 8 reads in 18 identical calls). Cross-reviewer cache reads need the gateway to
-  route the calls that share a prefix to one deployment: set `Review:Reviewers:CacheAffinity` to `pack` (`pack-` and a hash of the
-  shared prefix, so reviewers and later runs with the same prefix share a key) or `run` (`run-` and the run id), and configure the
-  gateway's sticky routing / session affinity on the header `Review:Reviewers:CacheAffinityHeader` (`x-session-affinity`). Every
-  reviewer call then carries it: the `api` transport as a request header, the `claude-code` profile as a `Name: Value` line in
-  `ANTHROPIC_CUSTOM_HEADERS` (after any value the server or the credential profile already sets). `off` (the default) sends no
-  header, as before; a gateway that does not route on the header ignores it.
+  route the calls that share a prefix to one deployment. `Review:Reviewers:CacheAffinity` is `pack` by default (`pack-` and a hash of
+  the shared prefix, so reviewers and later runs with the same prefix share a key); `run` sends `run-` and the run id instead.
+  Configure the gateway's sticky routing / session affinity on the header `Review:Reviewers:CacheAffinityHeader`
+  (`x-session-affinity`). Every reviewer call carries it: the `api` transport as a request header, the `claude-code` profile as a
+  `Name: Value` line in `ANTHROPIC_CUSTOM_HEADERS` (after any value the server or the credential profile already sets). A gateway
+  that does not route on the header ignores it and is unaffected; set `off` to send no header.
   Each reviewer output records its first turn against the cache and the prefix hit (the part of the shared prefix that turn read,
   estimated at four characters a token), and the `ShowCost` footer adds `prefix hit: security 0 of 14.5k tokens (first turn 0
   read, 36.8k written); data-loss 14.5k of 14.5k tokens (first turn 19k read, 17.7k written)` (also the inline slot
@@ -1121,6 +1121,14 @@ carries `costSource` and `costTable`, and once any call recorded its source the 
 `priced: 3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261), 1 unpriced`. The eval score
 carries the same per case (`pricing`, `pricedBy`) and summed over the eval, and the eval page shows
 it. With no row configured, costs are recorded exactly as before.
+
+GitHub #214: a run's cost is every execution's, the reviewer fan-out items included. The stored
+`ReviewRuns.CostUsd` adds each reviewer call as it lands (before #214 it left them out), and the
+eval case and eval `costUsd`, the eval list, the learn A/B estimate and the KPI total are summed
+over the executions, so runs recorded before the fix read right too. They match the run API's
+`costUsd` and the ShowCost footer, and an eval case's `pricing` rows sum to its `costUsd`: an
+execution that cost something without recording a source (an API decision, say) is an
+`unrecorded` row ("no recorded source" in `pricedBy`).
 
 ### Credential profiles (GitHub #157)
 
@@ -1723,6 +1731,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except in a bypass category |
 | `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
 | `WorthDemotedInline` | false | GitHub #193. When true, a finding whose line is in the diff and that `WorthSummaryBelow` would list in the summary only is posted inline instead, as advice: its comment opens with "_Advice: the verifier rated it worth 0.40, below 0.50._" and the publish node summary counts these. Findings outside the diff that the worth rule demoted stay in the summary (no proxy thread). Blocking is unchanged: placement does not decide whether a finding blocks. A repo can set its own value under `Repos`. |
+| `ShadowChecks` | true | GitHub #210. Whether checks with `status: shadow` run. A shadow check is selected and reviewed by reviewers of its own; its findings are recorded on the run (the run page's "Shadow checks" panel, `shadowFindings` on `GET /api/review-runs/{id}`) and in the trace, and are never verified, posted, or counted toward approval, blocking or a gate. `false` skips them, as before #210. Set it per repo under `Repos` or in any policy layer (`shadowChecks: false`). See [Shadow checks](#shadow-checks-github-210). |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a production file that does not fit is shown as its hunk headers (GitHub #161). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
@@ -2511,7 +2520,7 @@ its bypass group.
 id: ACME-0001
 title: Untrusted input reaches a query, command, path or secret
 severity: blocker            # nit | minor | major | blocker
-status: active               # candidate | shadow | active | retired; only active checks run
+status: active               # candidate | shadow | active | retired; active runs, shadow runs but never posts (GitHub #210)
 requiresHuman: false         # true: a PR this check applies to needs a person to approve
 flags: [security]            # a flag in BypassCategories: own reviewer, posted every round
 triggers: { tags: [external-contract, auth, security], globs: ["**/*.cs", "**/*.ts"] }
@@ -2633,12 +2642,13 @@ reads, so the code host must be able to read files.
     "Org":    { "repo": "acme/review-config", "path": "company", "sha": "<pinned commit>" },
     "Teams": {
       "default":  { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" },
-      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>", "mergeChain": "completions-deep" }
+      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>", "mergeChain": "completions-deep",
+                    "mergeMinConfidence": 0.9, "mergeMaxDiffLines": 200 }
     },
     "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
     "MergeChain": "completions-deep",
     "MergeMinConfidence": 0.8,
-    "MergeMaxDiffLines": 40,
+    "MergeMaxDiffLines": 0,
     "MergeDelivery": "draft",
     "MergeLabels": [ "antiphon:layer-merge" ],
     "MergeReviewChecksFolder": null,
@@ -2650,7 +2660,8 @@ reads, so the code host must be able to read files.
 ```
 
 The `Merge*` keys drive the agent re-merge of a layer whose upstream moved (below): the chain (a bundle's own `mergeChain`
-wins for that layer), the gate's confidence bar and largest diff (0: no limit), how the proposal is delivered (`draft`, the
+wins for that layer), the gate's confidence bar and largest diff (0, the default: no limit; a bundle's own
+`mergeMinConfidence` / `mergeMaxDiffLines`, or its `layer.yaml` `merge:`, wins for that layer), how the proposal is delivered (`draft`, the
 default, or `pull-request`), the pull request's labels, and the check set Antiphon reviews a re-merge pull request with.
 `EvidenceSuite` (default `golden`, the golden set) is the suite a layer candidate is compared on against the current pin,
 and `MergeEvidence: true` attaches that comparison to every re-merge pull request (GitHub #165 follow-up, below).
@@ -2937,10 +2948,37 @@ reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask agai
 - **Output.** The changed override files (patches where possible: a proposed file that is a resolved copy of a parent
   file it did not copy before is a conflict), the new `sources.lock` (`merges` records the method, model, confidence and
   `approvedBy`), a rationale per item and a confidence.
-- **Gate.** Approved without a person when every item is current or drifted-clean, or when there is no conflict, the
-  confidence is at least `MergeMinConfidence`, the diff is at most `MergeMaxDiffLines` changed lines (default 40; 0 for no
-  limit) and no guarded part is touched (a locked anchor, a locked or raise-only check, a locked node, or `models.yaml` /
-  `policy.yaml` while a minimum model tier or policy guard holds). The draft lists the reasons otherwise.
+- **Gate.** Approved without a person when every item is current or drifted-clean (rule `lock-refresh`), or when there is
+  no conflict, the confidence is at least `MergeMinConfidence`, the diff is at most `MergeMaxDiffLines` changed lines and no
+  guarded part is touched (rule `confident-merge`; a guarded part is a locked anchor, a locked or raise-only check, a locked
+  node, or `models.yaml` / `policy.yaml` while a minimum model tier or policy guard holds). The draft lists the reasons
+  otherwise. The re-merge is self-learning by default (owner steer, 2026-12-08): `MergeMaxDiffLines` defaults to 0, no
+  limit, so a confident, guard-clean merge of any size goes through without a person; set a limit to hold bigger ones.
+- **Per-layer gate.** `MergeMinConfidence` and `MergeMaxDiffLines` can be set per layer; for a layer's re-merge the
+  narrowest layer that sets a value wins: `Review:Layers:*`, then (for a team under the org) `Review:Layers:Org:*` and the
+  org's `layer.yaml` `merge:` at the new upstream commit, then the layer's own bundle entry
+  (`Review:Layers:Teams:<team>:MergeMinConfidence` / `MergeMaxDiffLines`, or `Review:Layers:Org:*` for the org) and its own
+  `layer.yaml`:
+
+  ```yaml
+  # layer.yaml
+  merge:
+    minConfidence: 0.9   # 0..1
+    maxDiffLines: 50     # 0: no limit
+  ```
+
+  Bundle settings out of range are refused at startup; a `layer.yaml` value out of range is reported when the file is read
+  and left out (in a re-merge it is a conflict, so that re-merge goes to a person). The draft's `mergeGate` gives the
+  effective bar and limit and the key or `layer.yaml` that set each.
+- **Justification.** The draft (and so the pull request body and the audit row's draft), the pull request's commits and the
+  merge commit in the bundle repo carry the re-merge's justification, readable without Antiphon: a summary line first
+  (`Auto-approved (rule confident-merge): ...` or `Held for a person (...)`), then the upstream repo, ref and full from/to
+  commits, the layer and its commit, the approval and its rule, the method, chain, model and merge prompt version
+  (`layer-merge@<hash>`), the confidence and the bar, the changed lines and the limit (each with the layer that set it), the
+  guards checked and whether any was touched, the conflicts, the layer's old and new hash, each item's drift state and
+  rationale, and the upstream commit messages of the range. The merge commit adds the eval evidence (when gathered) and who
+  approved it (`antiphon:agent-remerge` and the rule, or the person who accepted it). The audit row's note repeats the rule,
+  bar, limit, model, prompt version and upstream range.
 - **Delivery.** With `MergeDelivery: pull-request`, the proposal is one pull request per bundle per upstream move on the
   bundle's repo (the team repo, or the shared repo with the files under the bundle's folder), labelled `MergeLabels`
   (default `antiphon:layer-merge`), with the proposal as its body. A second proposal for the same move (`POST .../draft`, a
@@ -3059,8 +3097,8 @@ patches, which a run reads only with `Review:Layers` configured (`RepoBundle: tr
 #### Learn proposals (GitHub #191)
 
 What people say on Antiphon's findings (the learn signals of #190) becomes proposed check and prompt changes. A learn pass runs
-on request (`POST /api/review-learn/runs` with a `findingId`, a `repo`, or neither as a review policy administrator) and, with
-`Review:Learn:IntervalMinutes` set, on a schedule. It groups the new signals by check, path and repo (a standing instruction on
+on request (`POST /api/review-learn/runs` with a `findingId`, a `repo`, or neither as a review policy administrator) and on a
+schedule every `Review:Learn:IntervalMinutes` (60 by default since GitHub #204; 0 turns the schedule off). It groups the new signals by check, path and repo (a standing instruction on
 its own, or `Review:Learn:MinDismissals` false positives), asks the learn agent (`Review:Learn:Chain`, by default
 `completions-deep`) for the smallest change, and writes it on the narrowest layer: `prompts/learn-<id>.patch.md` in the repo's
 `.antiphon/review` (or the team bundle for a team-scoped instruction) appending a do-not-flag line, an example or a context note to
@@ -3072,7 +3110,7 @@ lists them. Like change requests, learn proposals need `Review:Layers` configure
 
 | Setting (`Review:Learn:`) | Default | Meaning |
 |---|---|---|
-| `IntervalMinutes` | `0` | How often the scheduled pass runs; 0 only on request |
+| `IntervalMinutes` | `60` | How often the scheduled pass runs; 0 only on request (GitHub #204: was 0) |
 | `Chain` | `completions-deep` | The completion chain the learn agent uses |
 | `LookbackDays` | `90` | Signals older than this are not read |
 | `MinDismissals` | `2` | Dismissals on one check, path and repo before a change is proposed |
@@ -3081,14 +3119,14 @@ lists them. Like change requests, learn proposals need `Review:Layers` configure
 | `OpenPullRequests` | `true` | Open one pull request per layer for the new proposals |
 | `TargetLayer` | `narrowest` | GitHub #204: `team` or `org` writes every proposal into that layer's bundle (a config repo), its scope in the file |
 | `TargetBundle` | none | GitHub #204: `{ Layer, Repo, Path, Branch }`: the named bundle proposals go to (the one runs read for `Layer`) and the branch their pull requests target |
-| `RepoTargets` | `[]` | GitHub #204: `{ Repos, TargetLayer, TargetBundle }` per repo (`owner/name`, `owner/*`, `*`; most specific wins) |
-| `Eval:Enabled` | `false` | GitHub #192: the A/B eval gate (below); off, proposals stay `awaiting-eval` |
+| `RepoTargets` | `[]` | GitHub #204: `{ Repos, TargetLayer, TargetBundle, EvalEnabled, AutoMerge, BeforePullRequest, OpenPullRequests }` per repo (`owner/name`, `owner/*`, `*`; most specific wins); an entry with only switches leaves the target alone |
+| `Eval:Enabled` | `true` | GitHub #192: the A/B eval gate (below); off, proposals stay `awaiting-eval`. GitHub #204: on by default; skipped (as if off) without `Review:EvalSuitesPath` |
 | `Eval:CaseSuite` / `Eval:GoldenSuite` | `learn` / `golden` | Suite folders under `Review:EvalSuitesPath`: the learn cases, and the golden set every A/B replays |
 | `Eval:MaxProposalUsd` / `Eval:MaxDailyUsd` | `5` / `25` | Cost caps; an A/B estimated above either is refused and the proposal gated |
 | `Eval:CaseRunUsd` | `0.5` | The estimate for a case run with no earlier cost |
 | `Eval:MinConfidence` | `0.7` | A signal read below this (or by a regex) gates the proposal whatever the A/B says |
-| `Eval:AutoMerge` / `Eval:MergeMethod` | `false` / `squash` | Merge a passing proposal's pull request without a person (GitHub #204: off by default; never for a proposal that touches a locked or `requiresHuman` check) |
-| `Eval:BeforePullRequest` | `false` | GitHub #204: A/B test proposals in place first; open the pull request only after a passing A/B or a person's approval |
+| `Eval:AutoMerge` / `Eval:MergeMethod` | `true` / `squash` | Merge a passing proposal's pull request without a person (GitHub #204, owner steer 2026-12-08: on by default; never for a proposal that touches a locked or `requiresHuman` check) |
+| `Eval:BeforePullRequest` | `true` | GitHub #204: A/B test proposals in place first; open the pull request only after a passing A/B or a person's approval |
 
 #### The A/B eval gate (GitHub #192)
 
@@ -3099,10 +3137,57 @@ cases, without and with the patch (a named variant `learn-<id8>` whose runs read
 pull request; when nothing regresses and the new case passes, the pull request is merged without a person, otherwise the proposal
 waits at a **Learn proposal** gate that a review policy administrator approves (merge) or closes (reject).
 
-#### Minimum safe setup for the learn loop (GitHub #204)
+#### Defaults and how to turn it off (GitHub #204)
 
-To try the learn loop on a shared instance without opening pull requests in product repositories or merging review config without a
-person:
+The learn loop is self-learning by default (owner steer 2026-12-08: "I want the system to be self learning by default, without human
+intervention, just want the PR / commit reasoning to have enough info in it to justify in future"). With nothing set:
+
+- **Scheduled pass** every 60 minutes (`Review:Learn:IntervalMinutes`; `0` turns it off).
+- **A/B gate on, before the pull request** (`Review:Learn:Eval:Enabled`, `Eval:BeforePullRequest`): a new proposal is A/B tested in
+  place; its pull request opens only after a passing A/B (or a person's approval at its gate), carrying the A/B table.
+- **Auto-merge when the A/B shows no regression** (`Review:Learn:Eval:AutoMerge`): no existing must-find, must-not-post,
+  must-not-suggest or direction regressed, the proposal's new cases pass, and every signal was read at `Eval:MinConfidence` or more.
+  The merge is rule `learn-ab-pass`, made by `antiphon:learn-ab`.
+- **Still a person** for a proposal that touches a locked or `requiresHuman` check, directly or indirectly (`autoMergeBlock`); a
+  regression or a low classifier confidence (a **Learn proposal** gate with the diff); an A/B over `Eval:MaxProposalUsd` or the day's
+  `Eval:MaxDailyUsd` (refused and gated); and a proposal whose auto-merge is switched off.
+
+**Missing prerequisites skip, never fail.** The scheduled pass runs only when what it needs is there: `Review:Layers` configured; with the
+A/B gate on, `Review:EvalSuitesPath` and its golden suite folder (`<path>/<Eval:GoldenSuite>`); with pull requests on, a configured
+code host that can open them. Otherwise the server logs once, at startup, which prerequisite is missing (again only when that changes)
+and skips the pass. On request a pass still runs: without `Review:EvalSuitesPath` the A/B gate is skipped as if off (pull requests open
+at once and wait for a person), and a missing golden folder replays only the proposal's own cases.
+
+**Every switch is overridable per instance, layer and repo.** The narrowest setting wins, and the setting key that decided each switch
+is named in the pull request and merge commit:
+
+| Where | Keys |
+|---|---|
+| Instance | `Review:Learn:Eval:Enabled`, `Eval:AutoMerge`, `Eval:BeforePullRequest`, `Review:Learn:OpenPullRequests`, `IntervalMinutes` |
+| Layer (the layer a proposal is written on: the org's entry, then the team's for a team or repo layer) | `Review:Layers:Org` / `Teams:<team>`: `LearnEval`, `LearnAutoMerge`, `LearnBeforePullRequest`, `LearnOpenPullRequests` |
+| Repo (the proposal's signals' repo; broadest entry first, most specific last) | `Review:Learn:RepoTargets:<n>`: `Repos` plus `EvalEnabled`, `AutoMerge`, `BeforePullRequest`, `OpenPullRequests` |
+
+```jsonc
+"Review": {
+  "Learn": {
+    "IntervalMinutes": 0,                                     // no scheduled pass
+    "Eval": { "AutoMerge": false },                           // a person merges every passing proposal
+    "RepoTargets": [ { "Repos": [ "acme/payments" ], "EvalEnabled": false, "OpenPullRequests": false } ]
+  },
+  "Layers": { "Teams": { "platform": { "Repo": "acme/review-config", "Path": "teams/platform", "Ref": "main", "LearnAutoMerge": false } } }
+}
+```
+
+**Justification in the pull request and the merge commit.** Both start with a summary line (the change, the layer, the signals and
+repos, the A/B result and, in the commit title, the decision), then per proposal: the kind and rationale, the layer and scope it is
+written to, how it is merged (rule `learn-ab-pass` and the switch that allowed it, or why a person decides), the evidence threads with
+the quoted replies, the classifier's answers (outcome, confidence, model, chain), the proposing model and prompt version, the cost (the
+proposal, the A/B estimate and spend, and the caps), the patch, and the A/B table (baseline against candidate per variant, and per case
+what regressed or improved). The merge commit (GitHub `commit_title` / `commit_message`, through `ICodeHost.MergeAsync` with a
+`CodeHostMergeCommit`, as the layer re-merge of GitHub #68) adds the decision: the auto-merge rule, or the person who approved the gate
+and why a person was needed. The decision is also kept in the proposal's provenance (`merge`).
+
+**Setting it up on a shared instance** (without pull requests in product repositories):
 
 1. **Layers.** Configure the bundle the proposals go to: a dedicated config repository read as the org or team layer, for example
    `Review:Layers:Org = { Repo: acme/review-config, Path: org, Ref: main }` (or `Teams:default` with `Path: teams/{team}`).
@@ -3111,26 +3196,27 @@ person:
    proposal fails naming both. A proposal from one repo's replies is written there with `scope: { repos: [acme/widgets], paths: [...] }`
    in its front matter, so only runs of that repo read it; a severity change (one `checks.patch.yaml` per layer) cannot be scoped and
    fails, naming why. `RepoTargets` keeps some repos on their own `.antiphon/review` (`TargetLayer: narrowest`).
-3. **No merge without a person.** Leave `Review:Learn:Eval:AutoMerge` at `false` (the default since GitHub #204): a passing proposal
-   waits at a **Learn proposal** gate, and only an approval merges it. Even with it on, a proposal that touches a locked or
-   `requiresHuman` check, directly or indirectly (a reviewer-brief change while such a check exists, or a merge that changes how one
-   reads), is never merged without a person (`autoMergeBlock`).
-4. **A/B before any pull request.** `Review:Learn:Eval:Enabled: true` with `Review:Learn:Eval:BeforePullRequest: true`: new proposals stay
-   `proposed`, the A/B evaluates the candidate layer in place (an eval variant with the proposal's file), the table is kept on the
-   proposal (`GET /api/review-learn/proposals/{id}`, `evalTable`), and the pull request is opened on the config repository only after a
-   passing A/B or a person's approval. `Review:Learn:OpenPullRequests: false` never opens one: the A/B still runs in place and the
-   result stays in Antiphon.
+3. **Merging without a person.** On by default (`Review:Learn:Eval:AutoMerge`, owner steer 2026-12-08, which reverses this issue's
+   first "off by default"). Set it to `false` (or `LearnAutoMerge: false` on a layer, `AutoMerge: false` on a repo entry) to have a
+   passing proposal wait at a **Learn proposal** gate, where only an approval merges it. Even with it on, a proposal that touches a
+   locked or `requiresHuman` check, directly or indirectly (a reviewer-brief change while such a check exists, or a merge that changes
+   how one reads), is never merged without a person (`autoMergeBlock`).
+4. **A/B before any pull request.** On by default (`Review:Learn:Eval:Enabled` with `Review:Learn:Eval:BeforePullRequest`): new
+   proposals stay `proposed`, the A/B evaluates the candidate layer in place (an eval variant with the proposal's file), the table is
+   kept on the proposal (`GET /api/review-learn/proposals/{id}`, `evalTable`), and the pull request is opened on the config repository
+   only after a passing A/B or a person's approval. `Review:Learn:OpenPullRequests: false` never opens one: the A/B still runs in place
+   and the result stays in Antiphon.
 5. **Eval suites.** `Review:EvalSuitesPath` points at a folder the server can write: the learn cases go to
    `<path>/<Eval:CaseSuite>` (default `learn`), one per PR, and every A/B replays the golden set in `<path>/<Eval:GoldenSuite>` (default
    `golden`). The golden set is yours: import finished runs as cases (`POST /api/review-evals/imports`, GitHub #94) or write them by
-   hand; a missing golden folder replays only the proposal's own cases, which shows the change helps but not that it breaks nothing.
-   Keep `Eval:MaxProposalUsd` and `Eval:MaxDailyUsd` low while trying it.
+   hand. The scheduled pass waits for the golden folder (without it an A/B cannot show that nothing regressed); on request a missing
+   golden folder replays only the proposal's own cases. Keep `Eval:MaxProposalUsd` and `Eval:MaxDailyUsd` low while trying it.
 6. **Credentials.** The code-host token (the GitHub App installation or PAT the host uses for the config repository) needs write access
-   to the target bundle's repository (contents and pull requests) to open proposal pull requests, and merge rights there only if you
-   turn auto-merge on. It needs no write access to product repositories: with a target bundle nothing is written to them.
+   to the target bundle's repository (contents and pull requests) to open proposal pull requests, and merge rights there (auto-merge is
+   on by default). It needs no write access to product repositories: with a target bundle nothing is written to them.
 7. **Old replies.** `POST /api/review-learn/backfill { repo?, since? }` (a review policy administrator) classifies replies recorded
    before GitHub #190 that have no learn signal yet, at most 200 per call (call again while `remaining` is above 0); it is idempotent.
-   Then run a pass (`POST /api/review-learn/runs`) or set `Review:Learn:IntervalMinutes`.
+   Then run a pass (`POST /api/review-learn/runs`) or wait for the scheduled one.
 
 #### Guards for every kind and layer (GitHub #179)
 
@@ -3426,7 +3512,9 @@ becomes one check, and the rules that apply to all of them become the reviewer i
    can go to the instance-wide file, to an instance per-repo entry (`Review:RepoReviewerInstructions`)
    or to the repo's own file. See "Reviewer instructions: layers and precedence".
 5. **Start in shadow.** Give new checks `status: shadow`. Run a few PRs, or a regression eval suite
-   (see "Regression evals" below), then set `status: active`.
+   (see "Regression evals" below), then set `status: active`. A shadow check runs on every PR it
+   applies to but never posts (see "Shadow checks" below); to try one on a single PR, start a dry run
+   with `"enableChecks": ["<id>"]`.
 6. **Mind the seeds.** The seven built-in seed checks stay on as a base layer while
    `Review:IncludeSeeds` is true (the default). If you set it to `false`, the seeds run **only** when
    there are no instance and no repo checks, so your first imported check turns them all off. Import
@@ -3434,6 +3522,36 @@ becomes one check, and the rules that apply to all of them become the reviewer i
 
 Put instance checks under `Review:InstanceChecksPath/<category>/<id>.md`, or a repo's under
 `.antiphon/review/checks/`. A run's select step summary then shows each check with its layer.
+
+#### Shadow checks (GitHub #210)
+
+A check with `status: shadow` runs on live traffic without anyone seeing it on the PR. Learned
+checks (`checks/learn/<id>.md`) start in shadow, so the learn loop measures them by default.
+
+- **Selection.** A shadow check is a candidate like an active one (the same round bar and
+  triggers), but its `applies` questions go in a call of their own, so the real selection request
+  and its answers do not change. The select summary lists shadow checks on a `Shadow:` line. They
+  are never in the run's selected checks, so they never make a PR need a person
+  (`requiresHuman`), never appear in the approval rationale and never affect the real packs.
+- **Grouping and cost.** Shadow checks are grouped among themselves by the same rules (routes,
+  bypass categories, `GroupTokenBudget`, `RoutedGrouping`, per-check packs), never mixed into a
+  real group, and each group is keyed `shadow-<group>`. A run whose PR one or more shadow checks
+  apply to therefore costs one extra `applies` call and usually one extra reviewer call per
+  shadow model tier. There is no verifier call: shadow findings are not verified. A run that
+  selects no shadow check costs nothing extra. A failed shadow reviewer is a warning, never a
+  failed review.
+- **Results.** Collate keeps the shadow reviewers' findings and check rows apart (`shadow` and
+  `shadowChecks` on the collate output, which is the trace). They are never findings of the run.
+  They are not posted, verified, carried forward, counted by `Approval`, the facts block or any
+  gate, and their `outstanding` rows never confirm a fix. The run page shows them in a "Shadow
+  checks" panel under the findings, and `GET /api/review-runs/{id}` returns them as
+  `shadowFindings` and `shadowChecks`. Reviewer spans in the trace carry `antiphon.review.shadow`.
+- **Switch.** `Review:Policy:ShadowChecks` (default `true`) turns this off for the instance, a
+  repo (`Repos`) or any policy layer (`shadowChecks: false`).
+- **One PR.** `POST /api/review-runs` with `"dryRun": true, "enableChecks": ["<id>"]` makes the
+  named checks `active` for that dry run only, whatever their status, without editing any layer.
+  This replaces the facet workaround (`checks.patch.yaml` `change: { <id>: { status: active } }`).
+  The checks are reviewed with the real review and their findings are the run's own.
 
 **Worked example.** This is an illustrative review skill of the kind teams publish for coding agents.
 It is not a specific project's text:
@@ -3754,6 +3872,13 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
 - `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
+- A GitHub case can pin `baseSha` and `headSha` (GitHub #212), as a Local case does. Its runs review that range instead of the
+  pull request's current head, so the case keeps its meaning after the author pushes a fix (and after the PR merges); the intake
+  step says the range was pinned and names the PR's head when it has moved. Without `headSha` the run reviews the PR's head as
+  before. Each pin is a commit SHA (7 to 64 hex digits), and `baseSha` needs `headSha` (anything else refuses the suite). Imported
+  and learn cases are pinned at the head the run reviewed. The score shows each case's `reviewedHeadSha`, the PR's
+  `pullRequestHeadSha` when the run started and `headMoved`, and a `reviews the pinned head` check that fails with "head moved
+  since the case was written" when a run reviewed another head.
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
@@ -3859,6 +3984,8 @@ Review:
     SnippetMaxUnits: 4
     MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
     HistoryMaxFiles: 20        # files reviewers opened in earlier runs while their pack did not hold them
+    ProducerMaxFiles: 4        # GitHub #211: files writing a key a changed reader parses; 0 turns the search off
+    ProducerScanFiles: 200     # GitHub #211: source files at the head the producer search reads, nearest to the readers first
     Chain: null                # the model mode's decision chain; null uses the node's (decisions-default)
 ```
 
@@ -3866,6 +3993,26 @@ Review:
   production files (the `ChangedAndRelated` discovery: imports, test pairs, symbol references); the selected checks'
   `relatedFiles`; and the files reviewers of the repo opened (`Read` / `Grep` in their retained transcripts) in earlier runs
   or rounds while their pack did not hold them.
+- **Producers of parsed data (GitHub #211).** A reader and the code that writes the data it parses often share no symbol,
+  only a key as a string literal, so the discovery above never links them. For each changed production unit whose parse
+  calls read a key (`TryGetProperty("key", ...)`, `GetProperty`, `GetValue<T>("key")`, through a same-file string constant
+  or `nameof`, and `["key"]` / `.get("key")` in a file that parses JSON or YAML), the plan reads up to `ProducerScanFiles`
+  source files at the head (not tests, nearest to the reader first) for writes of the same key: `Utf8JsonWriter` writes
+  (`WriteNull("key")`, `WriteString`, `WriteNumber`, `WritePropertyName`...), `[JsonPropertyName("key")]` and other JSON-name
+  attributes or tags, `["key"] =`, `.Add("key", ...)`, `"key":` literals, and DTO properties named after the key in a file
+  that serializes. The `ProducerMaxFiles` files writing the most keys are `producer` candidates holding their writing units
+  (`rule:producer`, the callers-and-consumers priority). The node summary has a `Producers of parsed data:` line and the
+  output `producers` (`status` `searched` / `capped` / `off` / `unlisted`, the readers and their keys, the producers and their
+  units). Pack coverage counts a producer outside the pack, or a capped producer search, as insufficient. The verifier gets
+  the same producer units (`producers.<cid>` input, `contextSelections` scorer `producers`) for a finding in a reader file
+  whose line is in a unit that parses a key, or whose text names a key that file's readers parse; with no plan (off, or
+  per-check packs) it searches the finding's unit the same way. `ProducerMaxFiles: 0` turns both off.
+- **Failure paths in a delta round (GitHub #211).** When a round reviews the changes since the last reviewed head (or a
+  moved base's interdiff) and a changed line changes failure classification (a `catch` / `except`, a log level, a `Failed`,
+  `Skipped` or "could not run" state), the plan holds the throw sites that can reach the changed handler, even where those
+  lines are unchanged: the handler's callees that can throw (a `throw`, a parse, a typed JSON read), in the same file (after
+  its changed units, beyond `SnippetMaxUnits`) and in related files (`throw-site` candidates, `rule:throw-site`). The node
+  summary has a `Failure classification changed:` line and the output `failurePaths` lists the handlers and throw sites.
 - **Rules.** A deleted file is skipped (its diff is in the pack). Snapshots, fixtures and generated files are summarised.
   A changed production or test file under `FullFileMaxChars` is `full`, a larger one holds its changed units. Tests of the
   changed files are `full`; callers and consumers hold the units naming a changed symbol; a declared file is `full`; a file

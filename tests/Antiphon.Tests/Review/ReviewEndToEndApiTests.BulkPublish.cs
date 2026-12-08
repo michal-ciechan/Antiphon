@@ -37,7 +37,8 @@ public partial class ReviewEndToEndApiTests
         var cleanRun = await StartDryRunAsync(client, BulkRepo, clean);
         foreach (var id in new[] { currentRun, staleRun, closedRun, olderRun, cleanRun })
             await WaitForAsync(client, id, "Closed");
-        var newerRun = await StartDryRunAsync(client, BulkRepo, twice);
+        // GitHub #209: a second dry run on the same head is an explicit choice.
+        var newerRun = await StartDryRunAsync(client, BulkRepo, twice, newRun: true);
         await WaitForAsync(client, newerRun, "Closed");
         stalePr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
         closedPr.State = CodeHostPullRequestState.Closed;

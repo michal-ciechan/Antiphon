@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Antiphon.Messaging;
 
@@ -36,6 +37,27 @@ public sealed record ChannelReply
     /// <c>disable_notification</c>). Kept raw on purpose so full channel features stay reachable.
     /// </summary>
     public JsonElement? RawOverrides { get; init; }
+
+    /// <summary>
+    /// Contract v1.1: the Antiphon ask this reply shows. A gateway that posted a message for the same ask in the same conversation
+    /// edits it in place for a newer version (where the channel can), else posts a new one. Omitted from the wire when null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AskReference? Ask { get; init; }
+
+    /// <summary>
+    /// Contract v1.1: the ask's actions, rendered as buttons where the channel can. An empty list on an edit removes the buttons
+    /// (the ask is answered). Gateways that do not render actions ignore it: <see cref="Text"/> already lists the commands.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReplyAction>? Actions { get; init; }
+
+    /// <summary>
+    /// Contract v1.1: the channel-native id of an earlier message to edit in place instead of posting a new one. A gateway that
+    /// cannot edit (or cannot find it) posts a new message. Omitted from the wire when null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EditMessageId { get; init; }
 }
 
 /// <summary>See <see cref="ChannelReply.Kind"/>. Order matters for JSON back-compat: Answer is the default.</summary>

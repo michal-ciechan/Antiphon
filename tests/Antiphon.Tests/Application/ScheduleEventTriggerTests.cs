@@ -72,6 +72,37 @@ public sealed class ScheduleEventTriggerTests
         (await world.Schedules().DispatchEventsAsync(CancellationToken.None)).ShouldBe(0);
     }
 
+    /// <summary>
+    /// GitHub #183 meets #185: an 'ask answered' trigger fires from a real ask event. An agent asks alice a question, a schedule
+    /// waits for its answer, alice answers through the ask service, and the save's AskAnswered event prompts the orchestrator
+    /// with who answered what.
+    /// </summary>
+    [Test]
+    public async Task An_ask_answered_trigger_fires_from_a_real_ask_and_prompts_with_the_answer()
+    {
+        await using var world = await World.CreateAsync();
+        var (agent, sessionId) = await world.SeedAgentAsync("orchestrator", owner: null);
+        world.RegisterIdle(sessionId);
+        var ask = await world.Asks().CreateAsync(new CreateAskRequest("Ship the release today?", ["alice"],
+            Options: [new CreateAskOption("yes", "Ship it"), new CreateAskOption("no", "Wait")]), "release-bot", CancellationToken.None);
+        ScheduleTriggers.Catalogue.Single(t => t.Event == ScheduleTriggerEvent.AskAnswered).Live.ShouldBeTrue();
+
+        var created = await world.Schedules().CreateAsync(new CreateScheduleRequest(
+            Name: "", Kind: ScheduleKind.Prompt, Repeat: ScheduleRepeat.Event, Agent: agent.Id.ToString("D"),
+            PromptText: "{{ask.answeredBy}} answered \"{{ask.question}}\": {{ask.answer}}",
+            TriggerEvent: ScheduleTriggerEvent.AskAnswered, TriggerSubject: ask.Id.ToString("N"), TriggerOnce: true), CancellationToken.None);
+        created.TriggerSubject.ShouldBe(ask.Id.ToString("D"));
+
+        var answered = await world.Asks().ActAsync(ask.Id, "alice", new AskActRequest("/no CI is red"), null, CancellationToken.None);
+        answered.Applied.ShouldBeTrue();
+        answered.Ask.State.ShouldBe(AskState.Answered);
+
+        (await world.Schedules().DispatchEventsAsync(CancellationToken.None)).ShouldBe(1);
+        await world.ClaimAndFireAsync(created.Id);
+        var message = (await world.QueuedForAsync(sessionId)).ShouldHaveSingleItem();
+        message.Body.ShouldContain("alice answered \"Ship the release today?\": no: CI is red");
+    }
+
     [Test]
     public async Task A_byoa_key_schedules_into_its_owners_agent_and_is_refused_another_users()
     {
@@ -234,6 +265,11 @@ public sealed class ScheduleEventTriggerTests
             services.AddScoped<IScheduleStore, ScheduleStore>();
             services.AddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<ScheduleService>();
+            // GitHub #183: asks, so an ask's answer raises the AskAnswered event through the same save interceptor.
+            services.AddSingleton(Options.Create(new AskSettings()));
+            services.AddSingleton(Options.Create(new ReviewSettings()));
+            services.AddScoped<IAskStore, AskStore>();
+            services.AddScoped<AskService>();
             _provider = services.BuildServiceProvider();
             Queue = _provider.GetRequiredService<ScheduleFireQueue>();
             _capture = capture;
@@ -252,6 +288,8 @@ public sealed class ScheduleEventTriggerTests
         }
 
         public ScheduleService Schedules() => _provider.CreateScope().ServiceProvider.GetRequiredService<ScheduleService>();
+
+        public AskService Asks() => _provider.CreateScope().ServiceProvider.GetRequiredService<AskService>();
 
         /// <summary>The session is live and idle: a submitted prompt lands in its transcript and the turn ends (ScheduleSweepTests' RegisterIdle).</summary>
         public void RegisterIdle(Guid sessionId)

@@ -40,6 +40,10 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
     private ClientWebSocket? _socket;
     private string? _botUserId;
 
+    // GitHub #183 (grill Q8): in Http mode the host's /slack/events endpoint hands verified requests here; ReceiveAsync drains them.
+    private readonly System.Threading.Channels.Channel<(string Kind, JsonElement Payload)> _httpInbox =
+        System.Threading.Channels.Channel.CreateUnbounded<(string Kind, JsonElement Payload)>(new() { SingleReader = true });
+
     public SlackChannelAdapter(HttpClient http, SlackSettings settings, ILogger<SlackChannelAdapter> logger)
     {
         _http = http;
@@ -88,6 +92,13 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
 
     public async IAsyncEnumerable<ChannelMessage> ReceiveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        if (_settings.IsHttpMode)
+        {
+            await foreach (var received in ReceiveHttpAsync(cancellationToken))
+                yield return received;
+            yield break;
+        }
+
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -182,33 +193,127 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
                 case "events_api":
                     break;
 
+                case "interactive":
+                    // Contract v1.1 (GitHub #183): a button press on an ask's message.
+                    if (root.TryGetProperty("payload", out var interactive) && interactive.ValueKind == JsonValueKind.Object
+                        && await TryNormalizeAskActionAsync(interactive, ct) is { } pressed)
+                        return new SocketOutcome([pressed], Reconnect: false);
+                    return SocketOutcome.Empty;
+
                 default:
-                    // slash_commands / interactive envelopes: acked (so Slack stops resending) but
-                    // not handled in v1 — the app subscribes to message.* events only.
+                    // slash_commands envelopes: acked (so Slack stops resending) but not handled —
+                    // the app subscribes to message.* events and ask buttons only.
                     return SocketOutcome.Empty;
             }
 
             if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
                 return SocketOutcome.Empty;
 
-            var message = await TryNormalizeAsync(payload, ct);
-            if (message is null)
-                return SocketOutcome.Empty;
+            var message = await NormalizeEventAsync(payload, ct);
+            return message is null ? SocketOutcome.Empty : new SocketOutcome([message], Reconnect: false);
+        }
+    }
 
-            // The reply-loop guard. Slack — unlike Telegram's getUpdates — delivers the bot's OWN
-            // chat.postMessage back down this same stream, so an unguarded echo is an infinite loop
-            // (agent reply -> event -> inbound -> routed to the agent -> reply -> ...).
-            // ChannelBridgeService drops IsSelf too; this is the belt to that pair of braces.
-            if (message.Author.IsSelf)
+    /// <summary>An Events API <c>event_callback</c> (from the socket or the HTTP URL) as a message, minus our own echoes.</summary>
+    private async Task<ChannelMessage?> NormalizeEventAsync(JsonElement payload, CancellationToken ct)
+    {
+        var message = await TryNormalizeAsync(payload, ct);
+        if (message is null)
+            return null;
+
+        // The reply-loop guard. Slack — unlike Telegram's getUpdates — delivers the bot's OWN
+        // chat.postMessage back down this same stream, so an unguarded echo is an infinite loop
+        // (agent reply -> event -> inbound -> routed to the agent -> reply -> ...).
+        // ChannelBridgeService drops IsSelf too; this is the belt to that pair of braces.
+        if (message.Author.IsSelf)
+        {
+            _logger.LogDebug("[slack] dropping our own echo in {Conversation}", message.Conversation.Id);
+            return null;
+        }
+
+        if (message.Attachments.Count > 0)
+            message = message with { Attachments = await HydrateAttachmentsAsync(message.Attachments, ct) };
+        return message;
+    }
+
+    // ---------------------------------------------------------------- inbound over HTTP (Mode = Http)
+
+    /// <summary>
+    /// GitHub #183 (grill Q8): one request Slack sent to the gateway's Events / Interactivity URL (<c>/slack/events</c>), with its
+    /// <c>X-Slack-Request-Timestamp</c> and <c>X-Slack-Signature</c> headers and the raw body. Every request is verified with
+    /// <c>Slack:SigningSecret</c> first (v0 HMAC, 5-minute window); an unsigned, mis-signed or stale one gets 401 and nothing else
+    /// happens. A <c>url_verification</c> is answered with its challenge. Events and button presses are queued for
+    /// <see cref="ReceiveAsync"/> and acknowledged at once (Slack retries what is not acknowledged within 3 seconds).
+    /// </summary>
+    public Task<(int StatusCode, string? Body)> AcceptHttpAsync(string? timestamp, string? signature, string body, CancellationToken cancellationToken)
+    {
+        body ??= "";
+        if (!_settings.IsHttpMode)
+            return Task.FromResult<(int, string?)>((404, "Slack:Mode is not Http"));
+        var failure = SlackRequestSignature.Verify(_settings.SigningSecret, timestamp, signature, body, DateTimeOffset.UtcNow, _settings.RequestToleranceSeconds);
+        if (failure is not null)
+        {
+            _logger.LogWarning("[slack] refused a request to the events URL: {Reason}", failure);
+            return Task.FromResult<(int, string?)>((401, "invalid Slack request signature"));
+        }
+
+        var kind = "events_api";
+        var json = body;
+        if (body.StartsWith("payload=", StringComparison.Ordinal) || body.Contains("&payload=", StringComparison.Ordinal))
+        {
+            // Interactivity posts application/x-www-form-urlencoded with one field, payload (the JSON).
+            kind = "interactive";
+            json = body.Split('&').Select(part => part.Split('=', 2)).Where(kv => kv.Length == 2 && kv[0] == "payload")
+                .Select(kv => System.Net.WebUtility.UrlDecode(kv[1])).FirstOrDefault() ?? "";
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return Task.FromResult<(int, string?)>((400, "not JSON"));
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return Task.FromResult<(int, string?)>((400, "not a JSON object"));
+            if (kind == "events_api" && GetString(root, "type") == "url_verification")
+                return Task.FromResult<(int, string?)>((200, GetString(root, "challenge") ?? ""));
+            _httpInbox.Writer.TryWrite((kind, root.Clone()));
+            return Task.FromResult<(int, string?)>((200, null));
+        }
+    }
+
+    private async IAsyncEnumerable<ChannelMessage> ReceiveHttpAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        await EnsureIdentityAsync(ct);
+        while (!ct.IsCancellationRequested)
+        {
+            ChannelMessage? message = null;
+            var stop = false;
+            try
             {
-                _logger.LogDebug("[slack] dropping our own echo in {Conversation}", message.Conversation.Id);
-                return SocketOutcome.Empty;
+                var item = await _httpInbox.Reader.ReadAsync(ct);
+                message = item.Kind == "interactive" ? await TryNormalizeAskActionAsync(item.Payload, ct) : await NormalizeEventAsync(item.Payload, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                stop = true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[slack] could not read a request from the events URL");
             }
 
-            if (message.Attachments.Count > 0)
-                message = message with { Attachments = await HydrateAttachmentsAsync(message.Attachments, ct) };
-
-            return new SocketOutcome([message], Reconnect: false);
+            if (stop)
+                yield break;
+            if (message is not null)
+                yield return message;
         }
     }
 
@@ -426,6 +531,72 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
             // "C123|1700000000.000100" in a thread, bare "C123" otherwise — see plan §5.
             ReplyHandle = threadTs is { Length: > 0 } ? $"{channelId}|{threadTs}" : channelId,
             Raw = payload.Clone(),
+            // Contract v1.1: the provider user and workspace (the gateway stamps its id on ingress).
+            Sender = string.IsNullOrEmpty(userId) || author.IsSelf
+                ? null
+                : new VerifiedSender { ProviderUserId = userId, DisplayName = author.DisplayName ?? author.Username, Workspace = GetString(payload, "team_id") },
+        };
+    }
+
+    /// <summary>
+    /// Contract v1.1 (GitHub #183): a <c>block_actions</c> payload whose first action is an ask button (<c>action_id</c>
+    /// <c>ask:&lt;actionId&gt;</c>, <c>value</c> <c>&lt;askId&gt;|&lt;version&gt;|&lt;actionId&gt;</c>) becomes a message carrying
+    /// <see cref="ChannelMessage.Action"/>, replying to the ask's message. Anything else is ignored.
+    /// </summary>
+    private async Task<ChannelMessage?> TryNormalizeAskActionAsync(JsonElement payload, CancellationToken ct)
+    {
+        if (GetString(payload, "type") is not "block_actions")
+            return null;
+        if (!payload.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array || actions.GetArrayLength() == 0)
+            return null;
+        var action = actions[0];
+        if (GetString(action, "action_id") is not { } actionKey || !actionKey.StartsWith("ask:", StringComparison.Ordinal))
+            return null;
+        var parts = (GetString(action, "value") ?? "").Split('|');
+        if (parts.Length != 3 || parts[0].Length == 0 || parts[2].Length == 0)
+            return null;
+
+        payload.TryGetProperty("container", out var container);
+        var channelId = (payload.TryGetProperty("channel", out var channel) ? GetString(channel, "id") : null)
+            ?? GetString(container, "channel_id");
+        if (string.IsNullOrEmpty(channelId))
+            return null;
+        if (_allowed.Count > 0 && !_allowed.Contains(channelId))
+            return null;
+
+        var userId = payload.TryGetProperty("user", out var user) ? GetString(user, "id") : null;
+        if (string.IsNullOrEmpty(userId))
+            return null;
+        var author = await BuildAuthorAsync(userId, null, ct);
+        var messageTs = GetString(container, "message_ts") ?? "";
+        var threadTs = GetString(container, "thread_ts");
+        var actionTs = GetString(action, "action_ts") ?? "";
+        var team = payload.TryGetProperty("team", out var teamEl) ? GetString(teamEl, "id") : null;
+
+        return new ChannelMessage
+        {
+            Id = Guid.NewGuid().ToString("n"),
+            Channel = ChannelKey,
+            ChannelMessageId = $"action:{messageTs}:{actionTs}",
+            Conversation = new Conversation
+            {
+                Id = channelId,
+                Kind = ConversationKindOf(null, channelId),
+                Title = await ResolveConversationTitleAsync(channelId, ct),
+            },
+            Author = author,
+            Timestamp = ParseTs(actionTs),
+            Text = null,
+            Action = new ChannelAction
+            {
+                AskId = parts[0],
+                Version = int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) ? version : null,
+                ActionId = parts[2],
+            },
+            ReplyTo = messageTs.Length > 0 ? new ReplyReference { ChannelMessageId = messageTs } : null,
+            ReplyHandle = threadTs is { Length: > 0 } ? $"{channelId}|{threadTs}" : channelId,
+            Raw = payload.Clone(),
+            Sender = new VerifiedSender { ProviderUserId = userId, DisplayName = author.DisplayName ?? author.Username, Workspace = team },
         };
     }
 
@@ -643,9 +814,29 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
         SendResult? last = null;
         if (reply.Text is not null)
         {
-            last = await SendTextAsync(reply, channelId, threadTs, cancellationToken);
-            if (!last.Ok)
-                return last;
+            // Contract v1.1: a newer version of an ask edits the message posted for it, where we know it.
+            var askKey = reply.Ask is { } ask ? $"{channelId}|{ask.Id}" : null;
+            var editTs = reply.EditMessageId
+                ?? (askKey is not null && _askMessages.TryGetValue(askKey, out var remembered) ? remembered : null);
+            if (editTs is not null)
+            {
+                last = await UpdateTextAsync(reply, channelId, editTs, cancellationToken);
+                if (!last.Ok)
+                {
+                    _logger.LogInformation("[slack] chat.update failed ({Error}); posting a new message for the ask", last.Error);
+                    last = null;
+                }
+            }
+
+            if (last is null)
+            {
+                last = await SendTextAsync(reply, channelId, threadTs, cancellationToken);
+                if (!last.Ok)
+                    return last;
+            }
+
+            if (askKey is not null && last.ChannelMessageId is { Length: > 0 } posted)
+                RememberAskMessage(askKey, posted);
         }
 
         foreach (var attachment in reply.Attachments)
@@ -708,22 +899,50 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
         }
     }
 
+    /// <summary>Contract v1.1: <c>chat.update</c> of the ask's earlier message (text and buttons), with the send retry budget.</summary>
+    private async Task<SendResult> UpdateTextAsync(ChannelReply reply, string channelId, string ts, CancellationToken ct)
+    {
+        var payload = new Dictionary<string, object?> { ["channel"] = channelId, ["ts"] = ts };
+        AddTextAndBlocks(payload, reply);
+        if (reply.RawOverrides is { ValueKind: JsonValueKind.Object } overrides)
+            foreach (var prop in overrides.EnumerateObject())
+                payload[prop.Name] = prop.Value;
+        var payloadJson = JsonSerializer.Serialize(payload);
+        var maxAttempts = Math.Max(0, _settings.SendRetryAttempts) + 1;
+        for (var attempt = 1; ; attempt++)
+        {
+            var (result, retryDelay) = await TryPostJsonAsync(
+                "chat.update", payloadJson, root => ReadPostedTs(root) ?? ts, lastAttempt: attempt >= maxAttempts, ct);
+            if (result is not null)
+                return result;
+            await Task.Delay(retryDelay.GetValueOrDefault(ErrorBackoff), ct);
+        }
+    }
+
+    private const int AskMemory = 1024;
+    private readonly ConcurrentDictionary<string, string> _askMessages = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _askOrder = new();
+
+    /// <summary>Which message shows an ask in a conversation ("channel|askId" → ts), bounded FIFO; lost on restart (then a new post).</summary>
+    private void RememberAskMessage(string key, string ts)
+    {
+        if (_askMessages.TryAdd(key, ts))
+        {
+            _askOrder.Enqueue(key);
+            while (_askOrder.Count > AskMemory && _askOrder.TryDequeue(out var old))
+                _askMessages.TryRemove(old, out _);
+        }
+        else
+        {
+            _askMessages[key] = ts;
+        }
+    }
+
     private string BuildPostMessagePayload(ChannelReply reply, string channelId, string? threadTs)
     {
         var payload = new Dictionary<string, object?> { ["channel"] = channelId };
 
-        if (reply.Text is not null)
-        {
-            // Render the reply kind visibly: interim progress notes and blocking questions read
-            // differently from a final answer. The markers are plain emoji, safe in mrkdwn.
-            var text = reply.Kind switch
-            {
-                ChannelReplyKind.Progress => $"⏳ {reply.Text}",
-                ChannelReplyKind.Question => $"❓ {reply.Text}",
-                _ => reply.Text,
-            };
-            payload["text"] = ShouldFormat(reply) ? SlackMrkdwnRenderer.ToMrkdwn(text) : text;
-        }
+        AddTextAndBlocks(payload, reply);
 
         if (threadTs is not null)
             payload["thread_ts"] = threadTs;
@@ -734,6 +953,68 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
                 payload[prop.Name] = prop.Value;
 
         return JsonSerializer.Serialize(payload);
+    }
+
+    /// <summary>
+    /// The reply's text (kind marker, mrkdwn) and, for an ask (contract v1.1, <see cref="ChannelReply.Actions"/> set), Block Kit
+    /// blocks: the text as a section, one button per action that takes no reason, and a context line with the typed commands for
+    /// the ones that do. An empty action list leaves only the section, which removes the buttons on an edit.
+    /// </summary>
+    private void AddTextAndBlocks(Dictionary<string, object?> payload, ChannelReply reply)
+    {
+        if (reply.Text is null)
+            return;
+        // Render the reply kind visibly: interim progress notes and blocking questions read
+        // differently from a final answer. The markers are plain emoji, safe in mrkdwn.
+        var text = reply.Kind switch
+        {
+            ChannelReplyKind.Progress => $"⏳ {reply.Text}",
+            ChannelReplyKind.Question => $"❓ {reply.Text}",
+            _ => reply.Text,
+        };
+        var rendered = ShouldFormat(reply) ? SlackMrkdwnRenderer.ToMrkdwn(text) : text;
+        payload["text"] = rendered;
+        if (reply.Actions is not { } actions)
+            return;
+
+        // A section's text is capped at 3000 characters; the full text stays in "text".
+        var blocks = new List<object>
+        {
+            new Dictionary<string, object?>
+            {
+                ["type"] = "section",
+                ["text"] = new Dictionary<string, object?> { ["type"] = "mrkdwn", ["text"] = rendered.Length <= 3000 ? rendered : rendered[..2999] + "…" },
+            },
+        };
+        var buttons = actions.Where(a => !a.NeedsReason).Take(25).Select(a =>
+        {
+            var button = new Dictionary<string, object?>
+            {
+                ["type"] = "button",
+                ["text"] = new Dictionary<string, object?> { ["type"] = "plain_text", ["text"] = a.Label.Length <= 75 ? a.Label : a.Label[..75] },
+                ["action_id"] = $"ask:{a.Id}",
+                ["value"] = $"{reply.Ask?.Id}|{reply.Ask?.Version.ToString(CultureInfo.InvariantCulture)}|{a.Id}",
+            };
+            if (a.Style is "primary" or "danger")
+                button["style"] = a.Style;
+            return (object)button;
+        }).ToList();
+        if (buttons.Count > 0)
+            blocks.Add(new Dictionary<string, object?> { ["type"] = "actions", ["elements"] = buttons });
+        var typed = actions.Where(a => a.NeedsReason).Select(a => a.Command).ToList();
+        if (typed.Count > 0)
+        {
+            blocks.Add(new Dictionary<string, object?>
+            {
+                ["type"] = "context",
+                ["elements"] = new object[]
+                {
+                    new Dictionary<string, object?> { ["type"] = "mrkdwn", ["text"] = "Reply in the thread: " + string.Join(", ", typed.Select(c => $"`{c}`")) },
+                },
+            });
+        }
+
+        payload["blocks"] = blocks;
     }
 
     private bool ShouldFormat(ChannelReply reply)

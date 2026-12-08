@@ -68,4 +68,54 @@ public sealed class SlackSettings
     /// after base64 (hence 14 MB raw). Bigger files keep metadata only. 0 disables inbound downloads.
     /// </summary>
     public long MaxInlineAttachmentBytes { get; set; } = 14 * 1024 * 1024;
+
+    /// <summary>
+    /// GitHub #183 (grill Q8): how Slack reaches this gateway. <c>"Socket"</c> (default): Socket Mode over the app token, no public
+    /// URL. <c>"Http"</c>: Slack posts events and interactivity to the gateway's <c>/slack/events</c> URL, and every request must carry
+    /// a valid <c>X-Slack-Signature</c> (<see cref="SigningSecret"/>). See docs/messaging/slack-setup.md.
+    /// </summary>
+    public string Mode { get; set; } = "Socket";
+
+    /// <summary>
+    /// The Slack app's signing secret (Basic Information &gt; App Credentials). In <c>Http</c> mode every inbound request is verified
+    /// with it (v0 HMAC-SHA256 over <c>v0:&lt;timestamp&gt;:&lt;body&gt;</c>, timestamp within <see cref="RequestToleranceSeconds"/>);
+    /// without it every request is refused. Never commit it.
+    /// </summary>
+    public string SigningSecret { get; set; } = "";
+
+    /// <summary>How old a signed request's <c>X-Slack-Request-Timestamp</c> may be (replay window); Slack's guidance is 5 minutes.</summary>
+    public int RequestToleranceSeconds { get; set; } = 300;
+
+    /// <summary>Whether Slack reaches the gateway over HTTP (<see cref="Mode"/> <c>Http</c>) rather than Socket Mode.</summary>
+    public bool IsHttpMode => string.Equals(Mode?.Trim(), "Http", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #183 (grill Q8): what is missing or inconsistent for this Slack app, as lines the gateway logs at startup (no secret is
+    /// ever printed). Empty when the settings are complete.
+    /// </summary>
+    public IReadOnlyList<string> SelfCheck()
+    {
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(BotToken))
+            problems.Add("Slack:BotToken is empty: the bot cannot post (OAuth & Permissions > Bot User OAuth Token, xoxb-...).");
+        else if (!BotToken.StartsWith("xoxb-", StringComparison.Ordinal))
+            problems.Add("Slack:BotToken does not start with xoxb-: use the Bot User OAuth Token, not a user or app token.");
+        var mode = Mode?.Trim() ?? "";
+        if (!mode.Equals("Socket", StringComparison.OrdinalIgnoreCase) && !mode.Equals("Http", StringComparison.OrdinalIgnoreCase))
+            problems.Add($"Slack:Mode is '{mode}': use Socket (Socket Mode, no public URL) or Http (events and interactivity URL).");
+        else if (IsHttpMode)
+        {
+            if (string.IsNullOrWhiteSpace(SigningSecret))
+                problems.Add("Slack:SigningSecret is empty: in Http mode every request to /slack/events is refused (Basic Information > App Credentials > Signing Secret).");
+        }
+        else if (string.IsNullOrWhiteSpace(AppToken))
+            problems.Add("Slack:AppToken is empty: Socket Mode cannot connect (Basic Information > App-Level Tokens, scope connections:write, xapp-...).");
+        else if (!AppToken.StartsWith("xapp-", StringComparison.Ordinal))
+            problems.Add("Slack:AppToken does not start with xapp-: Socket Mode needs an app-level token with connections:write.");
+        if (!Uri.TryCreate(ApiBaseUrl, UriKind.Absolute, out _))
+            problems.Add($"Slack:ApiBaseUrl '{ApiBaseUrl}' is not an absolute URL.");
+        if (RequestToleranceSeconds is < 1 or > 3600)
+            problems.Add("Slack:RequestToleranceSeconds should be between 1 and 3600 (Slack's guidance is 300).");
+        return problems;
+    }
 }

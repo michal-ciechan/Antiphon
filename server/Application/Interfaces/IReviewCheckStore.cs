@@ -18,9 +18,9 @@ public interface IReviewCheckStore
     Task<List<ReviewCheckFindingRow>> FindingsAsync(ReviewRunScope scope, string checkId, DateTime since, int take, CancellationToken ct);
 
     /// <summary>
-    /// Top-level node outputs in scope started at or after <paramref name="since"/> whose JSON holds every one of <paramref name="needles"/>,
-    /// newest first, at most <paramref name="take"/>.
+    /// Top-level node outputs in scope started at or after <paramref name="since"/> whose JSON contains the JSON document
+    /// <paramref name="contained"/> (jsonb containment, <c>@&gt;</c>; GitHub #213), newest first, at most <paramref name="take"/>.
     /// </summary>
-    Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, IReadOnlyList<string> needles, DateTime since, int take,
+    Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, string contained, DateTime since, int take,
         CancellationToken ct);
 }

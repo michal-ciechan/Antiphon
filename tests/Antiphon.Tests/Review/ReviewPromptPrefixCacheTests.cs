@@ -37,7 +37,8 @@ public class ReviewPromptPrefixCacheTests
     {
         var root = NewRoot();
         var cli = new PromptCachingCli();
-        using var runner = Runner(cli, root, new ReviewReviewerSettings { PrefixWarmup = "off", CacheAffinity = "pack" });
+        // CacheAffinity is left at its default (pack since 2026-12-08).
+        using var runner = Runner(cli, root, new ReviewReviewerSettings { PrefixWarmup = "off" });
         try
         {
             var security = await RunToEndAsync(runner, Group("security", "SEED-0001"));
@@ -52,10 +53,15 @@ public class ReviewPromptPrefixCacheTests
             second.Request.Prompt.ShouldStartWith("## Checks\n### SEED-0002");
             second.Request.Prompt.ShouldNotContain("shared diff line");
             File.Exists(first.Request.AppendSystemPromptFile!).ShouldBeFalse("the system prompt file is removed after the call");
-            // The cache affinity key: the same for both (a hash of the shared prefix).
-            first.Request.CustomHeaders.ShouldNotBeNull()[ReviewReviewerSettings.DefaultCacheAffinityHeader].ShouldStartWith("pack-");
+            // The cache affinity key, sent by default: the same for both (a hash of the shared prefix).
+            var packKey = "pack-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(first.Appended!)))[..16];
+            first.Request.CustomHeaders.ShouldNotBeNull()[ReviewReviewerSettings.DefaultCacheAffinityHeader].ShouldBe(packKey);
             second.Request.CustomHeaders![ReviewReviewerSettings.DefaultCacheAffinityHeader]
                 .ShouldBe(first.Request.CustomHeaders[ReviewReviewerSettings.DefaultCacheAffinityHeader]);
+            // ... and Claude Code receives it as an ANTHROPIC_CUSTOM_HEADERS line.
+            ClaudeCliProcess.LaunchEnvironment(CliProfileAdapters.ClaudeCode, first.Request, null, _ => null)[ClaudeCliProcess.CustomHeadersVariable]
+                .ShouldBe($"x-session-affinity: {packKey}");
+            ClaudeCliProcess.CustomHeadersVariable.ShouldBe("ANTHROPIC_CUSTOM_HEADERS");
 
             security.CacheReadTokens.ShouldBe(0, "nothing was cached before the first call");
             security.CacheWriteTokens.ShouldBe(first.SystemTokens + first.UserTokens);
@@ -177,8 +183,16 @@ public class ReviewPromptPrefixCacheTests
         ReviewPromptPrefix.AffinityKey(packed, request, "shared prefix").ShouldBe(pack, "the same prefix, the same key");
         ReviewPromptPrefix.AffinityKey(packed, request, "another prefix").ShouldNotBe(pack);
         ReviewPromptPrefix.AffinityKey(new ReviewReviewerSettings { CacheAffinity = "Run" }, request, "x").ShouldBe($"run-{RunId:N}");
-        ReviewPromptPrefix.AffinityHeader(null, request, "x").ShouldBeNull("off is the default: no header, as before");
-        ReviewPromptPrefix.AffinityHeader(new ReviewReviewerSettings(), request, "x").ShouldBeNull();
+        // pack is the default (2026-12-08): no settings, default settings and a blank value all send the prefix hash.
+        foreach (var settings in new[] { null, new ReviewReviewerSettings() })
+        {
+            var byDefault = ReviewPromptPrefix.AffinityHeader(settings, request, "shared prefix");
+            byDefault.ShouldNotBeNull("pack is the default: the prefix hash is sent");
+            byDefault.Value.Key.ShouldBe("x-session-affinity");
+            byDefault.Value.Value.ShouldBe(pack);
+        }
+        ReviewPromptPrefix.AffinityKey(new ReviewReviewerSettings { CacheAffinity = " " }, request, "shared prefix").ShouldBe(pack);
+        ReviewPromptPrefix.AffinityHeader(new ReviewReviewerSettings { CacheAffinity = "Off" }, request, "x").ShouldBeNull("off sends no header");
         var header = ReviewPromptPrefix.AffinityHeader(new ReviewReviewerSettings { CacheAffinity = "pack", CacheAffinityHeader = "x-sticky" }, request, "x");
         header.ShouldNotBeNull().Key.ShouldBe("x-sticky");
     }
@@ -295,13 +309,16 @@ public class ReviewPromptPrefixCacheTests
             "Review:Reviewers:PrefixWarmup 'eager' is not known; use 'auto' (the default) or 'off'.",
             "Review:Reviewers:PrefixWarmupMaxWaitSeconds must not be negative.",
             "Review:Reviewers:PrefixAsSystemPrompt 'always' is not known; use 'auto' (the default) or 'off'.",
-            "Review:Reviewers:CacheAffinity 'group' is not known; use 'off' (the default), 'pack' or 'run'.",
+            "Review:Reviewers:CacheAffinity 'group' is not known; use 'pack' (the default), 'off' or 'run'.",
         ]);
         ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { CacheAffinity = "pack", CacheAffinityHeader = "x affinity" },
                 new ReviewAgentSettings())
             .ShouldBe(["Review:Reviewers:CacheAffinityHeader 'x affinity' is not a valid header name (for example 'x-session-affinity')."]);
         ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { CacheAffinityHeader = "" }, new ReviewAgentSettings())
-            .ShouldBeEmpty("no header is sent with the key off (the default)");
+            .ShouldBe(["Review:Reviewers:CacheAffinityHeader '' is not a valid header name (for example 'x-session-affinity')."],
+                "pack is the default, so the header name is checked");
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { CacheAffinity = "off", CacheAffinityHeader = "" }, new ReviewAgentSettings())
+            .ShouldBeEmpty("no header is sent with the key off");
     }
 
     private static CliReviewAgentRunner Runner(IClaudeCli cli, string root, ReviewReviewerSettings reviewers) =>

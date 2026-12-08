@@ -51,6 +51,13 @@ function CaseScore({ score, diff }: { score: ReviewEvalCaseScoreDto | undefined;
           </Badge>
         )}
       </Group>
+      {/* GitHub #212: the head the run reviewed, and the pull request's head when it had moved on from the case's pinned headSha */}
+      {score.reviewedHeadSha && (
+        <Text size="xs" c={score.headMoved ? 'orange' : 'dimmed'} ff="monospace" data-testid="eval-case-head">
+          reviewed {score.reviewedHeadSha.slice(0, 7)}
+          {score.headMoved && score.pullRequestHeadSha ? ` · head moved since the case was written: PR now at ${score.pullRequestHeadSha.slice(0, 7)}` : ''}
+        </Text>
+      )}
       {/* GitHub #206: a dry run or a host that takes no reviews posts nothing, so posting was scored from publish's placement */}
       {score.postedBasis === 'placement' && (
         <Text size="xs" c="dimmed" data-testid="eval-case-posted-basis">

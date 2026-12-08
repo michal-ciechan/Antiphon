@@ -18,11 +18,15 @@ public static class ReviewLearnPullRequests
     /// <summary>
     /// Opens the pull requests of <paramref name="proposals"/> (those with a file), branch <c>&lt;stem&gt;-&lt;layer&gt;-&lt;n&gt;</c>. Each opened
     /// proposal gets its number, link and branch, and <paramref name="status"/> when given (else it keeps its status); a refused open records
-    /// the problem on its proposals.
+    /// the problem on its proposals. GitHub #204: the body carries the full justification (<see cref="ReviewLearnJustification"/>), with how
+    /// each proposal is merged (<paramref name="decidedBy"/>: the person who approved it).
     /// </summary>
-    public static async Task<IReadOnlyList<ReviewLearnPullRequestDto>> OpenAsync(CodeHostRouter router, ReviewLearnSettings learn,
-        IReadOnlyList<ReviewLearnProposal> proposals, string stem, string label, string? status, DateTime now, CancellationToken ct)
+    public static async Task<IReadOnlyList<ReviewLearnPullRequestDto>> OpenAsync(CodeHostRouter router, ReviewSettings settings,
+        IReadOnlyList<ReviewLearnProposal> proposals, string stem, string label, string? status, DateTime now, CancellationToken ct, string? decidedBy = null)
     {
+        var learn = settings.Learn ?? new ReviewLearnSettings();
+        var eval = learn.Eval ?? new ReviewLearnEvalSettings();
+        string Merge(ReviewLearnProposal p) => ReviewLearnJustification.MergePlan(p, ReviewLearnMerges.Switches(settings, p), eval.MinConfidence, decidedBy);
         var result = new List<ReviewLearnPullRequestDto>();
         var index = 0;
         foreach (var layer in proposals.Where(p => p.LayerRepo is not null && p.FilePath is not null)
@@ -34,7 +38,7 @@ public static class ReviewLearnPullRequests
             var branch = $"{stem}-{layer.Key.LayerKind}-{index}";
             var title = Short($"Review learn: {list.Count} proposal{(list.Count == 1 ? "" : "s")} for the {layer.Key.LayerKind} layer"
                 + (list.Count == 1 && list[0].Summary is { Length: > 0 } summary ? $" ({summary})" : ""), 120);
-            var draft = new CodeHostPullRequestDraft(branch, layer.Key.Base, title, ReviewLearnProposals.PullRequestBody(layer.Key.LayerKind, layer.Key.Layer, list),
+            var draft = new CodeHostPullRequestDraft(branch, layer.Key.Base, title, ReviewLearnProposals.PullRequestBody(layer.Key.LayerKind, layer.Key.Layer, list, Merge, eval),
                 ReviewLearnProposals.PullRequestFiles(list), $"review learn: {list.Count} proposal(s) for {layer.Key.Layer} ({label})");
             try
             {

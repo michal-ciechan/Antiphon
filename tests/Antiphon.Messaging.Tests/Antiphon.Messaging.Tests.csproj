@@ -35,6 +35,7 @@
     <ProjectReference Include="..\..\src\Antiphon.Messaging\Antiphon.Messaging.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Telegram\Antiphon.Messaging.Telegram.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Slack\Antiphon.Messaging.Slack.csproj" />
+    <ProjectReference Include="..\..\src\Antiphon.Messaging.Teams\Antiphon.Messaging.Teams.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Client\Antiphon.Messaging.Client.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Client.Testing\Antiphon.Messaging.Client.Testing.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />

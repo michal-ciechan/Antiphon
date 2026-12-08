@@ -21,4 +21,15 @@ public sealed class ReviewSystemViewer
         scope.ServiceProvider.GetRequiredService<ReviewSystemViewer>().Viewer = new ReviewViewer(actor, null, []) { LoginSource = "system" };
         return scope;
     }
+
+    /// <summary>
+    /// GitHub #183 phase 2: a new scope whose <see cref="ReviewViewer"/> is <paramref name="viewer"/> (a linked chat account's login),
+    /// so an action from chat passes the same recipient and subject checks as the API.
+    /// </summary>
+    public static AsyncServiceScope CreateScope(IServiceScopeFactory scopes, ReviewViewer viewer)
+    {
+        var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ReviewSystemViewer>().Viewer = viewer;
+        return scope;
+    }
 }

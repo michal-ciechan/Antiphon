@@ -33,6 +33,15 @@ public sealed record ReviewGroup(string Key, IReadOnlyList<string> CheckIds, boo
     /// in order; null when none was (and in outputs stored before it existed).
     /// </summary>
     public IReadOnlyList<string>? RoutedFrom { get; init; }
+
+    /// <summary>
+    /// GitHub #210: a group of shadow checks only, keyed <c>shadow-&lt;key&gt;</c>. Its reviewer runs like any other, but collate keeps
+    /// its findings apart: recorded on the run, never verified, stored, posted or counted toward approval, blocking or a gate.
+    /// </summary>
+    public bool Shadow { get; init; }
+
+    /// <summary>GitHub #210: the key prefix of a shadow group.</summary>
+    public const string ShadowPrefix = "shadow-";
 }
 
 /// <summary>GitHub #153: the values of <c>Review:Policy:RoutedGrouping</c> (see <see cref="Settings.ReviewPolicySettings.RoutedGrouping"/>).</summary>

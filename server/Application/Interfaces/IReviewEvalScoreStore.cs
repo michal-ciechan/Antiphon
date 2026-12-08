@@ -77,10 +77,20 @@ public sealed record ReviewEvalNodeTokensRow
 /// </summary>
 public sealed record ReviewEvalPricingRow
 {
+    /// <summary>GitHub #214: the source of an execution that cost something but recorded no cost source (an API call, say).</summary>
+    public const string Unrecorded = "unrecorded";
+
     public Guid RunId { get; init; }
     public string Source { get; init; } = "";
     public string? Table { get; init; }
     public int Calls { get; init; }
+    public decimal CostUsd { get; init; }
+}
+
+/// <summary>GitHub #214: a run's cost summed over all its node executions.</summary>
+public sealed record ReviewEvalRunCostRow
+{
+    public Guid RunId { get; init; }
     public decimal CostUsd { get; init; }
 }
 
@@ -116,7 +126,7 @@ public interface IReviewEvalScoreStore
     /// <summary>The warnings of the succeeded node executions of <paramref name="runIds"/> that have any.</summary>
     Task<List<ReviewEvalWarningRow>> SucceededWarningsAsync(Guid[] runIds, CancellationToken ct);
 
-    /// <summary>The runs among <paramref name="runIds"/>, by id.</summary>
+    /// <summary>The runs among <paramref name="runIds"/> with their subjects (GitHub #212: the head each reviewed), by id.</summary>
     Task<Dictionary<Guid, ReviewRun>> RunsAsync(List<Guid> runIds, CancellationToken ct);
 
     /// <summary>The findings of <paramref name="runIds"/>.</summary>
@@ -143,6 +153,16 @@ public interface IReviewEvalScoreStore
     /// <summary>Each run's prompt-cache reads and writes and its nodes' tokens, by run.</summary>
     Task<Dictionary<Guid, ReviewEvalNodeTokensRow>> NodeTokensAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
 
-    /// <summary>GitHub #152 follow-up: each run's priced executions by cost source and table (cache hits left out).</summary>
+    /// <summary>
+    /// GitHub #152 follow-up: each run's priced executions by cost source and table (cache hits left out). GitHub #214: an execution
+    /// that cost something without recording a source is a <see cref="ReviewEvalPricingRow.Unrecorded"/> row, so the rows sum
+    /// to the run's cost.
+    /// </summary>
     Task<List<ReviewEvalPricingRow>> PricingAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #214: each run's cost summed over all its node executions, the reviewer fan-out items included (as the run API and the
+    /// cost footer count it), by run; runs with no executions are absent.
+    /// </summary>
+    Task<Dictionary<Guid, decimal>> RunCostsAsync(IReadOnlyCollection<Guid> runIds, CancellationToken ct);
 }

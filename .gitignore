@@ -58,7 +58,9 @@ bin-*/
 
 # Agent briefs and retained reports. Do not scratch-clean .antiphon/reports/ while
 # task rows reference it; canonical reports survive delegate worktree cleanup.
-.antiphon/
+.antiphon/*
+# GitHub #154: the repo's own review layer (trust context, checks, policy) is tracked.
+!.antiphon/review/
 
 # Qualification checkouts keep these root markers (git clean -fdx -e). They are
 # ownership, not source. Unignored, checkpoint porcelain reports dirty=2 and the

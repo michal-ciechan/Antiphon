@@ -113,6 +113,46 @@ public sealed class Phase9ReviewEvalScoreStoreTests
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// GitHub #214: a case's cost is the run's over all its executions, the reviewer fan-out items included, not the run row's stored
+    /// figure (which left them out); the pricing rows sum to it, an execution that cost something without a source as "unrecorded",
+    /// and the eval list's run rows carry the same figure.
+    /// </summary>
+    [Test]
+    public async Task Run_costs_pricing_and_eval_rows_count_every_execution_the_reviewer_items_included()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var run = Seed(db, 1, "opened");
+        var empty = Seed(db, 2, "opened");
+        var outsider = Seed(db, 3, "opened");
+        (run.EvalId, run.EvalSuite, run.EvalCase, run.CostUsd) = ("e214", "core", "a", 0.26m);
+        (empty.EvalId, empty.EvalSuite, empty.EvalCase) = ("e214", "core", "b");
+        var categorise = Node(run, "categorise", 1, ReviewNodeKind.Decision, ReviewNodeStatus.Succeeded);
+        categorise.CostUsd = 0.26m;
+        var fanOut = Node(run, "review", 2, ReviewNodeKind.FanOut, ReviewNodeStatus.Succeeded);
+        var reviewer = Node(run, "review", 3, ReviewNodeKind.Agent, ReviewNodeStatus.Succeeded);
+        (reviewer.ItemKey, reviewer.CostUsd, reviewer.CostSource, reviewer.CostTable) = ("security", 2.29m, "price-table", "gateway");
+        var hit = Node(run, "review", 4, ReviewNodeKind.Agent, ReviewNodeStatus.Succeeded);
+        (hit.ItemKey, hit.CacheStatus, hit.CostSource) = ("data-loss", "hit", "cli");
+        var outside = Node(outsider, "categorise", 1, ReviewNodeKind.Decision, ReviewNodeStatus.Succeeded);
+        outside.CostUsd = 9m;
+        db.ReviewNodeExecutions.AddRange(categorise, fanOut, reviewer, hit, outside);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewEvalScoreStore(db);
+        List<Guid> runIds = [run.Id, empty.Id];
+
+        (await store.RunCostsAsync(runIds, default)).ShouldBe(new Dictionary<Guid, decimal> { [run.Id] = 2.55m });
+        var pricing = await store.PricingAsync(runIds, default);
+        pricing.Select(p => (p.Source, p.Table, p.Calls, p.CostUsd)).ShouldBe(
+            [("price-table", "gateway", 1, 2.29m), (ReviewEvalPricingRow.Unrecorded, null, 1, 0.26m)], ignoreOrder: true);
+        pricing.Sum(p => p.CostUsd).ShouldBe(2.55m);
+        var rows = await new ReviewEvalStore(db).EvalRunsAsync("e214", default);
+        rows.Select(r => (r.Case, r.CostUsd)).ShouldBe([("a", 2.55m), ("b", 0m)]);
+        db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
     private static ReviewRun Seed(AppDbContext db, int pr, string trigger)
     {
         var subject = Phase9ReviewSignInStoreTests.Subject(ReviewHost.GitHub, "org/eval", pr);

@@ -171,6 +171,10 @@ public static class ByoaGuides
             Publishing it posts to the code host, so it is under "Change things". More: "Dry runs (review without posting)"
             in docs/features/012-review-engine/getting-started.md in the repository.
 
+            A PR head that already has a run (open, finished with a posted outcome, or for a dry run any earlier dry run)
+            answers 409 `review_run_exists_for_head` naming it (`existingRunId`, `existingOutcome`). Read that run first; send
+            `"newRun": true` only when a second run on the same head is really wanted.
+
             ## Change things
 
             | Action | Request | Scope |
@@ -243,6 +247,16 @@ public static class ByoaGuides
             | Accept or reject a proposal | `POST {{BASE_URL}}/api/cards/{id}/proposals/{proposalId}/accept` (or `/reject`) | cards.write |
             | Publish a page for people (schema, markdown, HTML) | `POST {{BASE_URL}}/api/cards/{id}/agent-pages` | cards.write |
             | Your inbox | `GET {{BASE_URL}}/api/inbox` | cards.read |
+            | Your asks (review gates and questions waiting on you; GitHub #183) | `GET {{BASE_URL}}/api/asks` | cards.read |
+            | One ask with its thread | `GET {{BASE_URL}}/api/asks/{id}` | cards.read |
+            | Act on an ask (`{"text":"/accept"}`, `/reject <reason>`, `/explain`, `/help`, or a question) | `POST {{BASE_URL}}/api/asks/{id}/act` | cards.write (a review gate's also reviews.approve) |
+            | Answer a prompt into an ask's thread (an agent) | `POST {{BASE_URL}}/api/asks/{id}/reply` | cards.write |
+            | Ask people a question (an agent) | `POST {{BASE_URL}}/api/asks` | cards.write |
+            | Your linked chat accounts (Slack, Telegram) | `GET {{BASE_URL}}/api/asks/links` | cards.read |
+            | Pause or resume asks to a linked chat account (`{"enabled":false}`) | `PUT {{BASE_URL}}/api/asks/links/{id}` | cards.write |
+            | Revoke a linked chat account (making a link code takes a signed-in person, not a key) | `DELETE {{BASE_URL}}/api/asks/links/{id}` | cards.write |
+            | Your ask preferences (findings on your pull requests sent to you) | `GET {{BASE_URL}}/api/asks/preferences` | cards.read |
+            | Opt out of findings sent to you as asks (`{"findingAsks":false}`), choose how they arrive (`{"findingDelivery":"digest","findingMaxPerRound":5,"findingMinSeverity":"Major"}`), or set quiet hours and digests (`{"quietHours":"22:00-07:00","timeZone":"Europe/London","digestMinutes":60}`) | `PUT {{BASE_URL}}/api/asks/preferences` | cards.write |
 
             ## Agents
 

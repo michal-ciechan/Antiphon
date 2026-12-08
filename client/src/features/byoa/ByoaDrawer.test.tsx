@@ -141,10 +141,65 @@ describe('ByoaDrawer', () => {
   })
 
   it('behind a gateway that does not pass keys, shows the device-flow command and offers no key', async () => {
-    server.use(http.get('/api/byoa/auth', () => HttpResponse.json({ ...AUTH, mode: 'header-identity', keysReachApp: false, deviceFlowCommand: 'antiphon-token --device' })))
+    server.use(http.get('/api/byoa/auth', () => HttpResponse.json({ ...AUTH, mode: 'header-identity', keysReachApp: false, deviceFlowCommand: 'antiphon-token --device', gatewaySetup: 'B' })))
     renderWithProviders(<ByoaDrawer opened onClose={() => undefined} />)
     await waitFor(() => expect(screen.getByTestId('byoa-auth-device-flow').textContent).toContain('antiphon-token --device'))
     expect(screen.queryByTestId('byoa-one-off')).toBeNull()
     expect(preview()).toContain('Authorization: Bearer $ANTIPHON_TOKEN')
+    // GitHub #208: no credential source is configured, so none is offered; the guide names set-up B and shows the Envoy route.
+    expect(screen.queryByTestId('byoa-gateway-credential')).toBeNull()
+    expect(screen.getByTestId('byoa-gateway-setup').textContent).toContain('Set-up B')
+  })
+
+  it('GitHub #208: behind set-up C, names the forwarded token, offers a credential only on request, and warns once it is in the copy', async () => {
+    let asked: unknown = null
+    server.use(
+      http.get('/api/byoa/auth', () =>
+        HttpResponse.json({
+          ...AUTH,
+          mode: 'header-identity',
+          keysReachApp: false,
+          deviceFlowCommand: 'antiphon-token --device',
+          proxyAuthorizationScheme: 'Bearer',
+          forwardedAccessToken: true,
+          gatewaySetup: 'C',
+          credentialSource: 'token-exchange',
+          forwardedTokenExpiresAt: '2026-12-08T11:00:00Z',
+          envoySnippet: 'kind: HTTPRoute\n# x-antiphon-api-key',
+        } satisfies ByoaAuthModeDto),
+      ),
+      http.post('/api/byoa/gateway-token', async ({ request }) => {
+        asked = await request.json()
+        return HttpResponse.json({
+          source: 'token-exchange',
+          token: 'fake-exchanged-test-token',
+          header: 'Authorization',
+          scheme: 'Bearer',
+          environmentVariable: 'ANTIPHON_TOKEN',
+          expiresAt: '2026-12-08T10:15:00Z',
+          scope: 'antiphon.read',
+          access: 'read',
+          issuedAt: '2026-12-08T10:00:00Z',
+        })
+      }),
+    )
+    renderWithProviders(<ByoaDrawer opened onClose={() => undefined} />)
+    await waitFor(() => expect(screen.getByTestId('byoa-gateway-setup').textContent).toContain('Set-up C'))
+    expect(screen.getByTestId('byoa-gateway-forwarded').textContent).toContain('forwards your access token')
+    expect(screen.getByTestId('byoa-envoy-snippet').textContent).toContain('x-antiphon-api-key')
+    // Off by default: nothing is in the copy until asked for.
+    expect(preview()).not.toContain('fake-exchanged-test-token')
+    expect(screen.queryByTestId('byoa-gateway-credential-warning')).toBeNull()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByTestId('byoa-gateway-credential'))
+    await waitFor(() => expect(preview()).toContain("export ANTIPHON_TOKEN='fake-exchanged-test-token'"))
+    expect(asked).toEqual({ access: 'read' })
+    expect(preview()).toContain('expires 2026-12-08T10:15:00Z')
+    expect(preview()).toContain('antiphon-token --device')
+    expect(screen.getByTestId('byoa-gateway-credential-warning').textContent).toContain('AI tools keep chat history')
+
+    await user.click(screen.getByText('Remove'))
+    expect(preview()).not.toContain('fake-exchanged-test-token')
   })
 })

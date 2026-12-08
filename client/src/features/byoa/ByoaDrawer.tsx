@@ -4,13 +4,13 @@ import { useMemo, useState } from 'react'
 import { TbBraces, TbCheck, TbCopy, TbKey } from 'react-icons/tb'
 import { Link, useLocation } from 'react-router'
 import { getApiErrorMessage } from '../../api/client'
-import { BYOA_KEY_ENV, BYOA_KEY_HEADER } from '../../api/byoa'
+import { BYOA_KEY_ENV, BYOA_KEY_HEADER, BYOA_TOKEN_ENV, type ByoaAuthModeDto } from '../../api/byoa'
 import { mergeByoaContext, useByoaContextStore, type ByoaGuideArea } from './byoaContext'
 import { copyByoaJson, copyByoaText } from './byoaClipboard'
-import { buildByoaJson, buildByoaPrompt, formatByoaSize, type ByoaOneOffKey } from './byoaPrompt'
+import { buildByoaJson, buildByoaPrompt, formatByoaSize, type ByoaGatewayCredential, type ByoaOneOffKey } from './byoaPrompt'
 import { BYOA_SHORTCUT_LABEL } from './byoaShortcut'
 import { ByoaIcon } from './ByoaIcon'
-import { useByoaAuthMode, useCreateByoaKey } from './useByoa'
+import { useByoaAuthMode, useCreateByoaGatewayCredential, useCreateByoaKey } from './useByoa'
 
 type OneOffAccess = 'read' | 'change'
 
@@ -42,6 +42,8 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
   const [selectedOnly, setSelectedOnly] = useState(false)
   const [access, setAccess] = useState<OneOffAccess>('read')
   const [oneOffKey, setOneOffKey] = useState<ByoaOneOffKey | null>(null)
+  const [gatewayCredential, setGatewayCredential] = useState<ByoaGatewayCredential | null>(null)
+  const createCredential = useCreateByoaGatewayCredential()
   const [copied, setCopied] = useState<'prompt' | 'json' | null>(null)
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin
@@ -58,6 +60,7 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
     login: auth.data?.viewerLogin ?? null,
     auth: auth.data ?? null,
     oneOffKey,
+    gatewayCredential,
     serverVersion: `UI build ${__ANTIPHON_SHA__.slice(0, 12)}`,
   }
   // Built only while open: a closed drawer does no work when a page's context changes.
@@ -67,8 +70,9 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
   const keysReachApp = auth.data?.keysReachApp ?? true
 
   const close = () => {
-    // The short-lived key lives only in this drawer: closing forgets it.
+    // The short-lived key or credential lives only in this drawer: closing forgets it.
     setOneOffKey(null)
+    setGatewayCredential(null)
     setCopied(null)
     onClose()
   }
@@ -102,6 +106,15 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
       },
     )
   }
+
+  const makeGatewayCredential = () => {
+    createCredential.mutate(access, {
+      onSuccess: (c) => setGatewayCredential({ token: c.token, header: c.header, scheme: c.scheme, source: c.source, scope: c.scope, expiresAt: c.expiresAt }),
+      onError: (error) => notifications.show({ color: 'danger', title: 'Could not get a credential', message: getApiErrorMessage(error, 'No credential was issued.') }),
+    })
+  }
+  // GitHub #208: behind a gateway that does not pass keys, the server may issue a short-lived credential instead.
+  const gatewaySource = !keysReachApp && auth.data?.credentialSource && auth.data.credentialSource !== 'one-off-key' ? auth.data.credentialSource : null
 
   return (
     <Drawer
@@ -146,6 +159,7 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
         <Tabs.Panel value="agent" pt="sm">
           <Stack gap="xs">
             <AuthLine mode={auth.data?.mode ?? null} keysReachApp={keysReachApp} deviceFlowCommand={auth.data?.deviceFlowCommand ?? null} proxyScheme={auth.data?.proxyAuthorizationScheme ?? null} loading={auth.isLoading} />
+            {auth.data?.mode === 'header-identity' && <GatewayGuide auth={auth.data} />}
             <Group gap="lg" wrap="wrap">
               <Switch size="xs" checked={includeBodies} onChange={(e) => setIncludeBodies(e.currentTarget.checked)} label="Bodies" data-testid="byoa-toggle-bodies" />
               <Switch size="xs" checked={includeDiffs} onChange={(e) => setIncludeDiffs(e.currentTarget.checked)} label="Diffs" data-testid="byoa-toggle-diffs" />
@@ -164,7 +178,9 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
                   <Alert color="warning" variant="light" p="xs" icon={<TbKey size={16} />} style={{ flex: 1 }} data-testid="byoa-one-off-warning">
                     <Group justify="space-between" wrap="nowrap" gap="xs">
                       <Text size="xs">
-                        The copy now holds a short-lived key that acts as you ({oneOffKey.scopes.join(', ')}). Paste it only into your own agent. Closing the drawer forgets it.
+                        The copy now holds a short-lived key that acts as you ({oneOffKey.scopes.join(', ')}) until {oneOffKey.expiresAt ?? 'it is revoked'}. AI tools keep chat
+                        history: anyone who can read the chat can use the key until then. Paste it only into your own agent, and revoke it under BYOA keys when done. Closing the
+                        drawer forgets it.
                       </Text>
                       <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setOneOffKey(null)}>
                         Remove
@@ -187,6 +203,54 @@ export function ByoaDrawer({ opened, onClose }: { opened: boolean; onClose: () =
                     </Button>
                     <Text size="xs" c="dimmed">
                       Off by default: the text says to read the key from <Code fz={10}>{BYOA_KEY_ENV}</Code>.
+                    </Text>
+                  </>
+                )}
+              </Group>
+            )}
+
+            {gatewaySource && (
+              <Group gap="sm" wrap="wrap" align="center">
+                {gatewayCredential ? (
+                  <Alert color="warning" variant="light" p="xs" icon={<TbKey size={16} />} style={{ flex: 1 }} data-testid="byoa-gateway-credential-warning">
+                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                      <Text size="xs">
+                        The copy now holds a bearer credential that acts as you{gatewayCredential.scope ? ` (${gatewayCredential.scope})` : ''} until{' '}
+                        {gatewayCredential.expiresAt ?? 'an unknown time'}.
+                        {gatewayCredential.source === 'forwarded-token' ? ' It is your own sign-in token, not a narrower one: it can do anything you can.' : ''} AI tools keep
+                        chat history: anyone who can read the chat can replay it until it expires, and it cannot be revoked here. Paste it only into your own agent. Closing the
+                        drawer forgets it.
+                      </Text>
+                      <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setGatewayCredential(null)}>
+                        Remove
+                      </Button>
+                    </Group>
+                  </Alert>
+                ) : (
+                  <>
+                    {gatewaySource !== 'forwarded-token' && (
+                      <SegmentedControl
+                        size="xs"
+                        value={access}
+                        onChange={(v) => setAccess(v as OneOffAccess)}
+                        data={[
+                          { value: 'read', label: 'Read only' },
+                          { value: 'change', label: 'May change things' },
+                        ]}
+                      />
+                    )}
+                    <Button
+                      size="xs"
+                      variant="default"
+                      leftSection={<TbKey size={14} />}
+                      loading={createCredential.isPending}
+                      onClick={makeGatewayCredential}
+                      data-testid="byoa-gateway-credential"
+                    >
+                      Include a short-lived credential
+                    </Button>
+                    <Text size="xs" c="dimmed">
+                      Off by default: the text says to keep a token in <Code fz={10}>{BYOA_TOKEN_ENV}</Code>.
                     </Text>
                   </>
                 )}
@@ -284,5 +348,41 @@ function AuthLine({
         </>
       )}
     </Text>
+  )
+}
+
+const SETUP_LABELS: Record<string, string> = {
+  A: 'Set-up A (key pass-through): the gateway lets requests carrying X-Antiphon-Api-Key through, and Antiphon checks the key.',
+  B: 'Set-up B (device flow): the agent mints its own token from the identity provider with the device-flow command.',
+  C: 'Set-up C (exchange): Antiphon issues a short-lived token for one copy, on request below.',
+}
+
+/**
+ * GitHub #208: which gateway set-up applies here, whether the gateway forwards the browser's access token, and the Envoy
+ * route that turns on set-up A (the recommended one: scoped, revocable keys rather than the person's own token).
+ */
+function GatewayGuide({ auth }: { auth: ByoaAuthModeDto }) {
+  const setup = auth.gatewaySetup ?? null
+  return (
+    <Alert color="gray" variant="light" p="xs" data-testid="byoa-gateway-guide">
+      <Text size="xs" data-testid="byoa-gateway-setup">
+        {setup ? SETUP_LABELS[setup] : 'No gateway set-up is configured for agents yet: set-up A (below) is recommended.'}
+      </Text>
+      <Text size="xs" mt={4} c="dimmed" data-testid="byoa-gateway-forwarded">
+        {auth.forwardedAccessToken
+          ? `The gateway forwards your access token to Antiphon (forwardAccessToken)${auth.forwardedTokenExpiresAt ? `; it expires ${auth.forwardedTokenExpiresAt}` : ''}. Antiphon never shows or stores it unless you opt in below and the operator allows it.`
+          : 'The gateway does not forward an access token on this page.'}
+      </Text>
+      {auth.envoySnippet && setup !== 'A' && (
+        <Box component="details" mt={4}>
+          <Text component="summary" size="xs" style={{ cursor: 'pointer' }}>
+            Envoy Gateway route for set-up A (for your operator)
+          </Text>
+          <Code block fz={10.5} mt={4} data-testid="byoa-envoy-snippet">
+            {auth.envoySnippet}
+          </Code>
+        </Box>
+      )}
+    </Alert>
   )
 }

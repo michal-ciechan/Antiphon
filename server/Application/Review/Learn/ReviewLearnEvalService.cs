@@ -67,7 +67,8 @@ public sealed class ReviewLearnCaseStore(AppDbContext db, IOptions<ReviewSetting
             var updated = ReviewLearnCases.Update(entry.Case, input, out var problem);
             if (problem is not null)
                 problems.Add($"{name}: {problem}");
-            written[name] = (updated, entry.Header);
+            // GitHub #212: the header names the base and head the case is pinned at, which an earlier signal may have set.
+            written[name] = (updated, ReviewLearnCases.Header(input with { BaseSha = updated.BaseSha ?? input.BaseSha, HeadSha = updated.HeadSha ?? input.HeadSha }));
         }
 
         Directory.CreateDirectory(folder);
@@ -104,14 +105,21 @@ public sealed class ReviewLearnEvalService(
 
     private ReviewLearnEvalSettings Eval => settings.Value.Learn?.Eval ?? new ReviewLearnEvalSettings();
 
+    private ReviewLearnSettings Learn => settings.Value.Learn ?? new ReviewLearnSettings();
+
     /// <summary><c>POST /api/review-learn/proposals/{id}/eval</c>: starts the proposal's A/B, or scores and decides it once its runs are done.</summary>
     public async Task<ReviewLearnProposalDto> EvalAsync(Guid id, CancellationToken ct)
     {
         if (!reads.HasInstanceScope(viewer))
             throw new ForbiddenException("The A/B eval gate replays the golden set; it needs instance-wide review access.", "review_instance_scope_required");
-        if (!Eval.Enabled)
+        if (!Learn.EvalEnabledAnywhere(settings.Value.Layers))
             throw new BadRequestException("The A/B eval gate is off; set Review:Learn:Eval:Enabled.", "review_learn_eval_off");
+        if (ReviewLearnPrerequisites.EvalProblem(settings.Value) is { } missing)
+            throw new BadRequestException($"The A/B eval gate cannot run: {missing}.", "review_learn_eval_off");
         var proposal = await db.ReviewLearnProposals.SingleOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Review learn proposal", id);
+        // GitHub #204: the gate is switchable per layer and repo.
+        if (ReviewLearnMerges.Switches(settings.Value, proposal).EvalEnabled is { Value: false } off)
+            throw new BadRequestException($"The A/B eval gate is off for this proposal ({off.From}).", "review_learn_eval_off");
         if (!Testable(proposal))
             throw new ConflictException($"Learn proposal {id} is {proposal.Status}; only an awaiting-eval or evaluating proposal, or a proposed one "
                 + "not yet in a pull request (evaluated in place), is A/B tested.", "review_learn_eval_state");
@@ -123,13 +131,16 @@ public sealed class ReviewLearnEvalService(
     /// <summary>The scheduled pass: starts or advances the oldest awaiting-eval and evaluating proposals; returns how many changed state.</summary>
     public async Task<int> AdvanceAllAsync(CancellationToken ct)
     {
-        if (!Eval.Enabled)
+        // GitHub #204: on by default, per layer and repo too; without Review:EvalSuitesPath it is skipped (as if off).
+        if (!Learn.EvalEnabledAnywhere(settings.Value.Layers) || !ReviewLearnPrerequisites.EvalReady(settings.Value))
             return 0;
         // GitHub #204: a proposal not yet in a pull request (Review:Learn:Eval:BeforePullRequest, or OpenPullRequests off) is evaluated in place.
-        var ids = await db.ReviewLearnProposals.AsNoTracking()
+        var candidates = await db.ReviewLearnProposals.AsNoTracking()
             .Where(p => p.Status == ReviewLearnStatuses.AwaitingEval || p.Status == ReviewLearnStatuses.Evaluating
                 || (p.Status == ReviewLearnStatuses.Proposed && p.PullRequestNumber == null && p.FilePath != null && p.PatchText != null))
-            .OrderBy(p => p.CreatedAt).Select(p => p.Id).Take(MaxPerPass).ToListAsync(ct);
+            .OrderBy(p => p.CreatedAt).Select(p => new { p.Id, p.Repo, p.LayerKind, p.TargetLayer, p.Team }).Take(MaxPerPass * 5).ToListAsync(ct);
+        var ids = candidates.Where(p => Learn.For(p.Repo, p.TargetLayer ?? p.LayerKind, p.Team, settings.Value.Layers).EvalEnabled.Value)
+            .Select(p => p.Id).Take(MaxPerPass).ToList();
         var changed = 0;
         foreach (var id in ids)
         {
@@ -228,10 +239,11 @@ public sealed class ReviewLearnEvalService(
         }
 
         // The cost caps: the estimate (each case at its mean earlier run cost, two variants) against the proposal's and the day's cap.
+        // GitHub #214: each earlier run's cost over all its executions, the reviewer fan-out items included.
         var names = goldenCases.Concat(built).Distinct(StringComparer.Ordinal).ToList();
         var history = (await db.ReviewRuns.AsNoTracking()
                 .Where(r => r.EvalCase != null && names.Contains(r.EvalCase) && r.Status != ReviewRunStatus.Queued && r.Status != ReviewRunStatus.Running)
-                .Select(r => new { r.EvalCase, r.CostUsd }).ToListAsync(ct))
+                .Select(r => new { r.EvalCase, CostUsd = r.Nodes.Sum(n => n.CostUsd) }).ToListAsync(ct))
             .GroupBy(r => r.EvalCase!).ToDictionary(g => g.Key, g => g.Average(r => r.CostUsd), StringComparer.Ordinal);
         var estimate = ReviewLearnEvals.Estimate(names, history, eval.CaseRunUsd);
         proposal.EvalEstimateUsd = estimate;
@@ -323,26 +335,27 @@ public sealed class ReviewLearnEvalService(
     /// </summary>
     private async Task PassedAsync(ReviewLearnProposal proposal, string table, DateTime now, CancellationToken ct)
     {
-        var learn = settings.Value.Learn ?? new ReviewLearnSettings();
+        // GitHub #204: the switches are per layer and repo.
+        var switches = ReviewLearnMerges.Switches(settings.Value, proposal);
         if (proposal.PullRequestNumber is null)
         {
-            if (!learn.OpenPullRequests)
+            if (!switches.OpenPullRequests.Value)
                 return;
             var id8 = proposal.Id.ToString("N")[..8];
-            await ReviewLearnPullRequests.OpenAsync(router, learn, [proposal], $"antiphon/learn-p{id8}", $"learn proposal {id8}", null, now, ct);
+            await ReviewLearnPullRequests.OpenAsync(router, settings.Value, [proposal], $"antiphon/learn-p{id8}", $"learn proposal {id8}", null, now, ct);
             if (proposal.PullRequestNumber is null)
                 return;
             await PostAsync(proposal, table, ct);
         }
 
-        if (ReviewLearnMerges.AutoMergeRefusal(Eval, proposal) is { } why)
+        if (ReviewLearnMerges.AutoMergeRefusal(switches, proposal) is { } why)
         {
             proposal.GateId = await ReviewLearnMerges.OpenGateAsync(db, proposal,
                 [$"The A/B passed: {proposal.EvalResult}", $"Not merged without a person: {why} Approve this gate to merge the pull request."], now, ct);
             return;
         }
 
-        await ReviewLearnMerges.TryMergeAsync(db, router, Eval, proposal, now, byPerson: false, ct);
+        await ReviewLearnMerges.TryMergeAsync(db, router, settings.Value, proposal, now, null, ct);
     }
 
     /// <summary>Routes the proposal to a <c>LearnProposal</c> gate on its signals' run with <paramref name="reasons"/>.</summary>
@@ -416,21 +429,39 @@ public static class ReviewLearnMerges
     /// Merges the proposal's pull request when every proposal in it passed or was approved (and auto-merge is on, or a person decided);
     /// every proposal of the pull request is then <c>merged</c>. Returns why it was not merged, or null.
     /// </summary>
-    public static async Task<string?> TryMergeAsync(AppDbContext db, CodeHostRouter router, ReviewLearnEvalSettings eval, ReviewLearnProposal proposal,
-        DateTime now, bool byPerson, CancellationToken ct)
+    /// <remarks>
+    /// GitHub #204 (owner steer 2026-12-08): the merge commit carries the justification (<see cref="ReviewLearnJustification.MergeCommit"/>):
+    /// a summary line with the decision as its title, then the rule that merged it without a person (or who approved it and why a person was
+    /// needed) and every proposal's evidence, A/B table and patch; the decision is also kept in each proposal's provenance (<c>merge</c>).
+    /// <paramref name="decidedBy"/>: the person whose approval merges it; null for the A/B gate's auto-merge.
+    /// </remarks>
+    public static async Task<string?> TryMergeAsync(AppDbContext db, CodeHostRouter router, ReviewSettings settings, ReviewLearnProposal proposal,
+        DateTime now, string? decidedBy, CancellationToken ct)
     {
+        var eval = settings.Learn?.Eval ?? new ReviewLearnEvalSettings();
+        var switches = Switches(settings, proposal);
         if (proposal.PullRequestNumber is not { } number || proposal.LayerRepo is null)
             return "The proposal has no pull request.";
-        if (!byPerson && AutoMergeRefusal(eval, proposal) is { } refusal)
+        if (decidedBy is null && AutoMergeRefusal(switches, proposal) is { } refusal)
             return refusal;
         var others = await db.ReviewLearnProposals.Where(p => p.Id != proposal.Id && p.Host == proposal.Host && p.LayerRepo == proposal.LayerRepo
             && p.PullRequestNumber == number).ToListAsync(ct);
-        var all = others.Append(proposal).ToList();
+        var all = others.Append(proposal).OrderBy(p => p.CreatedAt).ToList();
         if (all.Any(p => p.Status is not (ReviewLearnStatuses.Passed or ReviewLearnStatuses.Approved)))
             return "The pull request waits for its other proposals.";
-        // GitHub #204: a pull request with any proposal that touches a guarded check is never merged without a person.
-        if (!byPerson && all.FirstOrDefault(p => p.Status != ReviewLearnStatuses.Approved && p.AutoMergeBlock is not null) is { } blocked)
-            return $"Learn proposal {blocked.Id.ToString("N")[..8]} in the pull request: {blocked.AutoMergeBlock}";
+        // GitHub #204: a pull request with any proposal that touches a guarded check (or whose auto-merge is off) is never merged without a person.
+        if (decidedBy is null && all.FirstOrDefault(p => p.Status != ReviewLearnStatuses.Approved && AutoMergeRefusal(Switches(settings, p), p) is not null) is { } blocked)
+            return $"Learn proposal {blocked.Id.ToString("N")[..8]} in the pull request: {AutoMergeRefusal(Switches(settings, blocked), blocked)}";
+        var decision = decidedBy is null
+            ? ReviewLearnJustification.AutoMergeDecision(switches, eval.MinConfidence)
+            : $"merged after {decidedBy} approved the `LearnProposal` gate of learn proposal {proposal.Id.ToString("N")[..8]} "
+              + $"(a person was needed: {ReviewLearnJustification.WhyPerson(proposal, switches)})";
+        string? Plan(ReviewLearnProposal p) => ReviewLearnJustification.MergePlan(p, Switches(settings, p), eval.MinConfidence,
+            p == proposal ? decidedBy : p.Status == ReviewLearnStatuses.Approved ? "a person" : null);
+        var shortDecision = decidedBy is null
+            ? $"auto-merged under rule `{ReviewLearnJustification.AutoMergeRule}`"
+            : $"merged after {decidedBy} approved its gate";
+        var commit = ReviewLearnJustification.MergeCommit(ReviewLearnPullRequests.WrittenLayer(proposal), proposal.Layer, all, decision, shortDecision, Plan, eval);
         string? problem;
         try
         {
@@ -441,9 +472,13 @@ public static class ReviewLearnMerges
             else
             {
                 var pr = await binding.Host.GetPullRequestAsync(target, ct);
-                await binding.Host.MergeAsync(target, pr.HeadSha, string.IsNullOrWhiteSpace(eval.MergeMethod) ? "squash" : eval.MergeMethod.Trim(), ct);
+                await binding.Host.MergeAsync(target, pr.HeadSha, string.IsNullOrWhiteSpace(eval.MergeMethod) ? "squash" : eval.MergeMethod.Trim(), commit, ct);
                 foreach (var p in all)
+                {
                     (p.Status, p.Problem, p.UpdatedAt) = (ReviewLearnStatuses.Merged, null, now);
+                    p.ProvenanceJson = WithProvenance(p.ProvenanceJson, "merge", decision.Length <= 2000 ? decision : decision[..2000]);
+                }
+
                 return null;
             }
         }
@@ -458,11 +493,24 @@ public static class ReviewLearnMerges
     }
 
     /// <summary>
-    /// GitHub #204: why a passing proposal is not merged without a person: <c>Review:Learn:Eval:AutoMerge</c> is off (the default), or it
-    /// touches a locked or <c>requiresHuman</c> check (<see cref="ReviewLearnProposal.AutoMergeBlock"/>); null when it may be.
+    /// GitHub #204: why a passing proposal is not merged without a person: auto-merge is off for it (<c>Review:Learn:Eval:AutoMerge</c>, on by
+    /// default since the owner steer of 2026-12-08, or its layer's or repo's override), or it touches a locked or <c>requiresHuman</c> check
+    /// (<see cref="ReviewLearnProposal.AutoMergeBlock"/>); null when it may be.
     /// </summary>
-    public static string? AutoMergeRefusal(ReviewLearnEvalSettings eval, ReviewLearnProposal proposal) =>
-        !eval.AutoMerge ? "Review:Learn:Eval:AutoMerge is off; a person merges the pull request." : proposal.AutoMergeBlock;
+    public static string? AutoMergeRefusal(ReviewLearnEffective switches, ReviewLearnProposal proposal) =>
+        !switches.AutoMerge.Value ? $"auto-merge is {switches.AutoMerge.Describe()}; a person merges the pull request." : proposal.AutoMergeBlock;
+
+    /// <summary>GitHub #204: the learn switches for <paramref name="proposal"/> (its repo, written layer and team).</summary>
+    public static ReviewLearnEffective Switches(ReviewSettings settings, ReviewLearnProposal proposal) =>
+        (settings.Learn ?? new ReviewLearnSettings()).For(proposal.Repo, ReviewLearnPullRequests.WrittenLayer(proposal), proposal.Team, settings.Layers);
+
+    /// <summary>The provenance JSON with <paramref name="key"/> set to <paramref name="value"/>.</summary>
+    public static string WithProvenance(string? provenanceJson, string key, string? value)
+    {
+        var node = (provenanceJson is null ? null : JsonNode.Parse(provenanceJson) as JsonObject) ?? new JsonObject();
+        node[key] = value;
+        return node.ToJsonString();
+    }
 
     /// <summary>A <c>LearnProposal</c> gate on the proposal's run (its newest iteration) with <paramref name="reasons"/>; null without a run.</summary>
     public static async Task<Guid?> OpenGateAsync(AppDbContext db, ReviewLearnProposal proposal, IReadOnlyList<string> reasons, DateTime now, CancellationToken ct)
@@ -486,10 +534,9 @@ public static class ReviewLearnMerges
     /// were approved); close rejects the proposal. A guard-refused proposal (#191) stays refused on approve: its change is made by hand.
     /// GitHub #204: a proposal evaluated in place has no pull request yet: approval opens it (with <c>Review:Learn:OpenPullRequests</c>), then merges it.
     /// </summary>
-    public static async Task DecideAsync(AppDbContext db, CodeHostRouter router, ReviewLearnSettings learn, ReviewGate gate, ReviewGateDecision decision,
+    public static async Task DecideAsync(AppDbContext db, CodeHostRouter router, ReviewSettings settings, ReviewGate gate, ReviewGateDecision decision,
         string decidedBy, DateTime now, CancellationToken ct)
     {
-        var eval = learn.Eval ?? new ReviewLearnEvalSettings();
         if (await db.ReviewLearnProposals.FirstOrDefaultAsync(p => p.GateId == gate.Id, ct) is not { } proposal)
             return;
         proposal.UpdatedAt = now;
@@ -508,18 +555,19 @@ public static class ReviewLearnMerges
         proposal.Status = ReviewLearnStatuses.Approved;
         if (proposal.PullRequestNumber is null && proposal.FilePath is not null && proposal.PatchText is not null)
         {
-            if (!learn.OpenPullRequests)
+            if (Switches(settings, proposal).OpenPullRequests is { Value: false } off)
             {
-                proposal.Problem = $"Approved by {decidedBy}; Review:Learn:OpenPullRequests is off, so no pull request is opened: make the change from its patch by hand.";
+                proposal.Problem = $"Approved by {decidedBy}; pull requests are {off.Describe()}, so no pull request is opened: make the change from its patch by hand.";
                 return;
             }
 
             var id8 = proposal.Id.ToString("N")[..8];
-            await ReviewLearnPullRequests.OpenAsync(router, learn, [proposal], $"antiphon/learn-p{id8}", $"learn proposal {id8}, approved by {decidedBy}", null, now, ct);
+            await ReviewLearnPullRequests.OpenAsync(router, settings, [proposal], $"antiphon/learn-p{id8}", $"learn proposal {id8}, approved by {decidedBy}", null,
+                now, ct, decidedBy);
             if (proposal.PullRequestNumber is null)
                 return;
         }
 
-        await TryMergeAsync(db, router, eval, proposal, now, byPerson: true, ct);
+        await TryMergeAsync(db, router, settings, proposal, now, decidedBy, ct);
     }
 }

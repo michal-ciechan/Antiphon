@@ -34,6 +34,8 @@ public static class ByoaRouteScopes
     [
         // Never: making or widening keys, sign-in and identity, secrets, settings, operator credentials, live hubs.
         new("*", "/api/byoa/keys/**", null, Denied: true, Note: OutOfReach),
+        // GitHub #208: a key never mints a gateway credential (it would outlive and outrank the key).
+        new("*", "/api/byoa/gateway-token", null, Denied: true, Note: OutOfReach),
         new("*", "/api/api-keys/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/delegation-capabilities/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/review-auth/**", null, Denied: true, Note: OutOfReach),
@@ -174,6 +176,20 @@ public static class ByoaRouteScopes
         new("GET", "/api/card-grill/**", ByoaScopes.CardsRead),
         new("GET", "/api/inbox", ByoaScopes.CardsRead),
         new("POST", "/api/inbox/{itemId}/read", ByoaScopes.CardsWrite),
+        // GitHub #183: the asks inbox sits with the inbox. Acting on a review gate's ask also needs reviews.approve (the handler asks).
+        new("GET", "/api/asks/**", ByoaScopes.CardsRead),
+        new("POST", "/api/asks", ByoaScopes.CardsWrite),
+        new("POST", "/api/asks/{id}/act", ByoaScopes.CardsWrite),
+        new("POST", "/api/asks/{id}/reply", ByoaScopes.CardsWrite),
+        // GitHub #183 phase 2: a key may list (GET /api/asks/** above), toggle and revoke chat links, but never make a link code:
+        // linking binds a chat account to the person, which takes the signed-in person.
+        new("POST", "/api/asks/links/code", null, Denied: true, Note: "Linking a chat account takes a signed-in person, not a BYOA key."),
+        new("PUT", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
+        new("DELETE", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
+        // GitHub #183 phase 3: the ask preferences (read under GET /api/asks/** above).
+        new("PUT", "/api/asks/preferences", ByoaScopes.CardsWrite),
+        // GitHub #183 grill Q8: the chat smoke test sends to the person's own linked accounts, so it takes the signed-in person.
+        new("POST", "/api/asks/smoke-test", null, Denied: true, Note: "The chat smoke test takes a signed-in person (or the operator token), not a BYOA key."),
 
         // Agents: agents, agent tasks and sessions.
         new("GET", "/api/agents/**", ByoaScopes.AgentsRead),

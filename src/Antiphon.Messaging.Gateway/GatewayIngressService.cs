@@ -57,8 +57,10 @@ public sealed class GatewayIngressService : BackgroundService
             _logger.LogInformation("[ingress] starting channel {Channel}", adapter.Channel);
             try
             {
-                await foreach (var message in adapter.ReceiveAsync(ct))
+                await foreach (var received in adapter.ReceiveAsync(ct))
                 {
+                    // Contract v1.1: the gateway id (and the signature, when a secret is set) on every message.
+                    var message = ChannelSignature.Stamp(received, _options.GatewayId, _options.SigningSecret);
                     try
                     {
                         var value = JsonSerializer.Serialize(message, MessagingJson.Options);

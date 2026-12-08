@@ -1,1 +1,16 @@
 #nullable enable
+Antiphon.Messaging.Slack.SlackChannelAdapter.AcceptHttpAsync(string? timestamp, string? signature, string! body, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<(int StatusCode, string? Body)>!
+Antiphon.Messaging.Slack.SlackRequestSignature
+Antiphon.Messaging.Slack.SlackSettings.IsHttpMode.get -> bool
+Antiphon.Messaging.Slack.SlackSettings.Mode.get -> string!
+Antiphon.Messaging.Slack.SlackSettings.Mode.set -> void
+Antiphon.Messaging.Slack.SlackSettings.RequestToleranceSeconds.get -> int
+Antiphon.Messaging.Slack.SlackSettings.RequestToleranceSeconds.set -> void
+Antiphon.Messaging.Slack.SlackSettings.SelfCheck() -> System.Collections.Generic.IReadOnlyList<string!>!
+Antiphon.Messaging.Slack.SlackSettings.SigningSecret.get -> string!
+Antiphon.Messaging.Slack.SlackSettings.SigningSecret.set -> void
+const Antiphon.Messaging.Slack.SlackRequestSignature.SignatureHeader = "X-Slack-Signature" -> string!
+const Antiphon.Messaging.Slack.SlackRequestSignature.TimestampHeader = "X-Slack-Request-Timestamp" -> string!
+const Antiphon.Messaging.Slack.SlackRequestSignature.Version = "v0" -> string!
+static Antiphon.Messaging.Slack.SlackRequestSignature.Compute(string! signingSecret, string! timestamp, string! body) -> string!
+static Antiphon.Messaging.Slack.SlackRequestSignature.Verify(string? signingSecret, string? timestamp, string? signature, string! body, System.DateTimeOffset now, int toleranceSeconds = 300) -> string?

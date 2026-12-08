@@ -992,7 +992,7 @@ public class ReviewVerifyUnitsTests
         var run = new ReviewRun { Status = ReviewRunStatus.AwaitingFixes };
         var recorded = ReviewEvalArtifactReplay.PackMode([new()
             { OutputJson = ReviewWalk.ToJson(output), Status = ReviewNodeStatus.Succeeded }]);
-        var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0, recorded);
+        var state = ReviewEvalArtifactReplay.Project(run, [], [], [], 0, 0m, recorded);
         ReviewEvals.Score(new ReviewEvalCase { Name = "pack-mode" }, state).PackMode.ShouldBe(mode.ToString());
     }
 

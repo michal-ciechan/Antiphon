@@ -765,7 +765,7 @@ public sealed class ReviewWorkflowExecutor(
             var verifyIds = walk.Workflow.Nodes.Where(n => n.Run == "VerifyFindings").Select(n => n.Id).ToHashSet();
             var state = ReviewEvalArtifactReplay.Project(run, findings, selected,
                 ReviewEvalArtifactReplay.Decisions(run.Nodes.Where(n => verifyIds.Contains(n.NodeId))),
-                run.Nodes.Sum(n => n.CacheSavedUsd));
+                run.Nodes.Sum(n => n.CacheSavedUsd), run.Nodes.Sum(n => n.CostUsd));
             state = ReviewEvalArtifactReplay.WithPackEvidence(state, run,
                 run.Nodes.Where(n => walk.Workflow.Node(n.NodeId)?.Run == ReviewWorkflowSteps.BuildPacks));
             // GitHub #207: the human gate, the bot approval, categorise's change kind and scores and select's candidates, for replays.

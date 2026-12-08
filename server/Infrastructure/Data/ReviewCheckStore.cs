@@ -1,5 +1,4 @@
 using Antiphon.Server.Application.Interfaces;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,15 +30,15 @@ public sealed class ReviewCheckStore(AppDbContext db) : IReviewCheckStore
             .ToListAsync(ct);
     }
 
-    public Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, IReadOnlyList<string> needles, DateTime since, int take,
+    // GitHub #213: OutputJson is jsonb, so a string Contains became "jsonb LIKE jsonb", which PostgreSQL rejects; match by containment.
+    public Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, string contained, DateTime since, int take,
         CancellationToken ct)
     {
         var runIds = RunIds(scope);
-        IQueryable<ReviewNodeExecution> query = db.ReviewNodeExecutions.AsNoTracking()
-            .Where(n => n.ItemKey == null && n.OutputJson != null && n.StartedAt >= since && runIds.Contains(n.RunId));
-        foreach (var needle in needles)
-            query = query.Where(n => n.OutputJson!.Contains(needle));
-        return query.OrderByDescending(n => n.StartedAt).Take(take)
+        return db.ReviewNodeExecutions.AsNoTracking()
+            .Where(n => n.ItemKey == null && n.OutputJson != null && n.StartedAt >= since && runIds.Contains(n.RunId)
+                && EF.Functions.JsonContains(n.OutputJson, contained))
+            .OrderByDescending(n => n.StartedAt).Take(take)
             .Select(n => new ReviewCheckOutputRow(n.RunId, n.Iteration, n.Sequence, n.StartedAt, n.OutputJson!))
             .ToListAsync(ct);
     }

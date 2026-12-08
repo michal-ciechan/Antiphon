@@ -3,7 +3,8 @@ import type { ByoaFieldValue, ByoaItem, ByoaLink, ByoaPageContext } from './byoa
 
 /**
  * GitHub #113: turns a {@link ByoaPageContext} into the text and the JSON the BYOA drawer previews and copies. Pure:
- * the drawer shows exactly what these return. The key is never in either unless a short-lived key was asked for.
+ * the drawer shows exactly what these return. The key is never in either unless a short-lived key was asked for, and no
+ * gateway credential unless one was asked for (GitHub #208).
  */
 
 export interface ByoaOneOffKey {
@@ -25,7 +26,37 @@ export interface ByoaPromptOptions {
   auth?: ByoaAuthModeDto | null
   /** a short-lived key asked for this one copy; absent by default */
   oneOffKey?: ByoaOneOffKey | null
+  /** GitHub #208: a short-lived gateway credential asked for this one copy (keys do not reach the app); absent by default */
+  gatewayCredential?: ByoaGatewayCredential | null
   serverVersion?: string | null
+}
+
+/** GitHub #208: a token the server issued for one copy behind a gateway (token command, exchange or the forwarded token). */
+export interface ByoaGatewayCredential {
+  token: string
+  header: string
+  scheme: string
+  source: string
+  scope: string | null
+  expiresAt: string | null
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  'token-command': "minted by the instance's token command",
+  'token-exchange': 'a narrower token exchanged from my sign-in (OAuth 2.0 token exchange)',
+  'forwarded-token': 'my own sign-in token, forwarded by the gateway',
+}
+
+/**
+ * GitHub #208: when the credential in the copy expires and how to get a fresh one. A stale credential fails with 401; the
+ * agent then stops and asks rather than retrying.
+ */
+export function byoaRefreshLine(expiresAt: string | null, deviceFlowCommand: string | null | undefined): string {
+  const when = expiresAt ? `It expires at ${expiresAt}.` : 'Its expiry is not known: expect it to stop working within the hour.'
+  const how = deviceFlowCommand
+    ? `ask the person to copy this page again from Antiphon (the BYOA drawer) for a fresh one, or run \`${deviceFlowCommand}\` to mint a token yourself`
+    : 'ask the person to copy this page again from Antiphon (the BYOA drawer) for a fresh one'
+  return `${when} After that requests answer 401: stop, do not retry with the old one, and ${how}.`
 }
 
 /** GitHub #133: what the agent puts in X-Antiphon-Agent; it fills in its own name. */
@@ -100,7 +131,19 @@ export function byoaInstructionBlock(options: ByoaPromptOptions, guide: string |
   ]
   const auth = options.auth
   const proxy = auth?.proxyAuthorizationScheme ?? null
-  if (auth && !auth.keysReachApp) {
+  if (auth && !auth.keysReachApp && options.gatewayCredential) {
+    // GitHub #208: the person opted in to a short-lived credential for this one copy.
+    const c = options.gatewayCredential
+    lines.push(
+      `This instance is behind an authenticating gateway (${auth.mode}) that does not pass BYOA keys through.`,
+      `A short-lived credential for this conversation only (${SOURCE_LABELS[c.source] ?? c.source}${c.scope ? `; scope: ${c.scope}` : ''}; expires ${c.expiresAt ?? 'unknown'}):`,
+      '',
+      `    export ${BYOA_TOKEN_ENV}='${c.token}'`,
+      '',
+      `Send \`${c.header}: ${c.scheme} $${BYOA_TOKEN_ENV}\` on every request. Keep it in that environment variable only: never write it to a file, a commit, a log or your output.`,
+      byoaRefreshLine(c.expiresAt, auth.deviceFlowCommand),
+    )
+  } else if (auth && !auth.keysReachApp) {
     const scheme = proxy ?? 'Bearer'
     lines.push(
       `This instance is behind an authenticating gateway (${auth.mode}) that does not pass BYOA keys through.`,
@@ -128,6 +171,7 @@ export function byoaInstructionBlock(options: ByoaPromptOptions, guide: string |
         `    export ${BYOA_KEY_ENV}='${options.oneOffKey.secret}'`,
         '',
         `Send \`${BYOA_KEY_HEADER}: $${BYOA_KEY_ENV}\` on every request. Keep the key in that environment variable only: never write it to a file, a commit, a log or your output.`,
+        byoaRefreshLine(options.oneOffKey.expiresAt, null),
       )
     } else {
       lines.push(
@@ -207,8 +251,11 @@ export function buildByoaJson(context: ByoaPageContext, options: ByoaPromptOptio
   const keysReachApp = auth ? auth.keysReachApp : true
   const proxy = auth?.proxyAuthorizationScheme ?? null
   // GitHub #133: the headers to send on every request, as templates over the environment variables (never a value).
+  const gateway = !keysReachApp ? (options.gatewayCredential ?? null) : null
   const headers: Record<string, string> = {}
-  if (!keysReachApp) {
+  if (gateway) {
+    headers[gateway.header] = `${gateway.scheme} $${BYOA_TOKEN_ENV}`
+  } else if (!keysReachApp) {
     headers[auth?.tokenHeader ?? 'Authorization'] = `${proxy ?? 'Bearer'} $${BYOA_TOKEN_ENV}`
   } else {
     if (proxy) headers.Authorization = `${proxy} $${BYOA_TOKEN_ENV}`
@@ -234,7 +281,24 @@ export function buildByoaJson(context: ByoaPageContext, options: ByoaPromptOptio
         tokenEnvironmentVariable: !keysReachApp || proxy ? BYOA_TOKEN_ENV : null,
         headers,
         ...(options.oneOffKey && keysReachApp
-          ? { oneOffKey: { value: options.oneOffKey.secret, scopes: options.oneOffKey.scopes, expiresAt: options.oneOffKey.expiresAt } }
+          ? {
+              oneOffKey: { value: options.oneOffKey.secret, scopes: options.oneOffKey.scopes, expiresAt: options.oneOffKey.expiresAt },
+              refresh: byoaRefreshLine(options.oneOffKey.expiresAt, null),
+            }
+          : {}),
+        // GitHub #208: the opt-in gateway credential, with its expiry and how to refresh it.
+        ...(gateway
+          ? {
+              gatewayCredential: {
+                value: gateway.token,
+                header: gateway.header,
+                scheme: gateway.scheme,
+                source: gateway.source,
+                scope: gateway.scope,
+                expiresAt: gateway.expiresAt,
+              },
+              refresh: byoaRefreshLine(gateway.expiresAt, auth?.deviceFlowCommand),
+            }
           : {}),
       },
       rules: [

@@ -124,4 +124,10 @@ public interface IReviewWalkStore
 
     /// <summary>The newest 50 findings on <paramref name="path"/> in earlier non-dry runs of the subject or its provider repository.</summary>
     Task<List<ReviewEarlierFindingRow>> EarlierFindingsAsync(ReviewWalkKey walk, ReviewSubject subject, string path, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #209: the newest run of <paramref name="run"/>'s pull request (this run's earlier rounds included) that approved <paramref name="headSha"/> (a live run's
+    /// bot approval, or a dry run's published approval), or null when none did.
+    /// </summary>
+    Task<Guid?> ApprovedAtHeadAsync(ReviewRun run, string headSha, CancellationToken ct) => Task.FromResult<Guid?>(null);
 }

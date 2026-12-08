@@ -459,6 +459,9 @@ public static partial class ReviewTraceMapper
         if (node.Kind == ReviewNodeKind.Agent)
         {
             var agent = node.ItemKey ?? node.NodeId;
+            // GitHub #210: a shadow reviewer (shadow checks only): its findings are recorded, never posted or counted.
+            if (node.ItemKey?.StartsWith(ReviewGroup.ShadowPrefix, StringComparison.Ordinal) == true)
+                attributes.Add(new("antiphon.review.shadow", true));
             attributes.Add(new("gen_ai.operation.name", "invoke_agent"));
             attributes.Add(new("gen_ai.agent.name", agent));
             attributes.Add(new("gen_ai.agent.id", node.Id.ToString()));

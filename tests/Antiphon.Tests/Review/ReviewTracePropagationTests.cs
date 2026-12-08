@@ -165,10 +165,19 @@ public sealed class ReviewTracePropagationTests
 
             var adapter = CliProfileAdapters.ClaudeCode;
             var baseline = adapter.Arguments(absent);
+            var affinity = absent.CustomHeaders.ShouldNotBeNull().ShouldHaveSingleItem();
+            affinity.Key.ShouldBe(ReviewReviewerSettings.DefaultCacheAffinityHeader, "Review:Reviewers:CacheAffinity defaults to pack");
             foreach (var off in new[] { absent, defaults, offButConfigured })
             {
                 off.LaunchEnvironment.ShouldBeNull();
-                ClaudeCliProcess.LaunchEnvironment(adapter, off).ShouldBeSameAs(adapter.Environment, "off launches with the profile's environment alone");
+                off.CustomHeaders.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(affinity, "the cache affinity header does not depend on trace propagation");
+                ClaudeCliProcess.LaunchEnvironment(adapter, off with { CustomHeaders = null })
+                    .ShouldBeSameAs(adapter.Environment, "off launches with the profile's environment alone");
+                // The default cache affinity header is the only addition: one ANTHROPIC_CUSTOM_HEADERS line.
+                var launched = ClaudeCliProcess.LaunchEnvironment(adapter, off, null, _ => null);
+                launched.Where(e => e.Key != ClaudeCliProcess.CustomHeadersVariable).ToList()
+                    .ShouldBe(adapter.Environment.ToList(), ignoreOrder: true);
+                launched[ClaudeCliProcess.CustomHeadersVariable].ShouldBe($"{affinity.Key}: {affinity.Value}");
                 adapter.Arguments(off).ShouldBe(baseline);
                 adapter.Stdin(off).ShouldBe(adapter.Stdin(absent));
             }

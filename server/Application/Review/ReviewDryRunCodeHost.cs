@@ -118,6 +118,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
         return (summary[..colon], state, rest[(open + 2)..^1]);
     }
 
+    public Task<CodeHostExistingApproval?> FindApprovalAsync(CodeHostTarget target, string headSha, CancellationToken ct) =>
+        inner.FindApprovalAsync(target, headSha, ct);
+
     public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct)
     {
         Record(new(now(), "approve", headSha, "approval review", body));
@@ -135,6 +138,9 @@ public sealed class ReviewDryRunCodeHost(ICodeHost inner, ReviewRun run, Func<Da
         Record(new(now(), "merge", expectedHeadSha, $"merge by {method}"));
         return Task.FromResult(new CodeHostMerge(false, null, "dry run: not merged"));
     }
+
+    public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct) =>
+        MergeAsync(target, expectedHeadSha, method, ct);
 
     public Task<CodeHostThreadReply> PostConversationCommentAsync(CodeHostTarget target, string body, CancellationToken ct)
     {

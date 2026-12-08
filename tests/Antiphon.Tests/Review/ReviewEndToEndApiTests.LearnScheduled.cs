@@ -21,7 +21,9 @@ public partial class ReviewEndToEndApiTests
     /// <c>ICurrentUser</c> factory throws), which is what failed every scheduled tick. The registered <see cref="ReviewLearnScheduler"/> runs
     /// one tick as the system actor: the learn pass completes over a wrong-direction signal and stamps its proposal <c>scheduler</c>, and the
     /// A/B gate's <see cref="ReviewLearnEvalService.AdvanceAllAsync"/> in the same tick starts the proposal's A/B in place; later ticks, still
-    /// outside a request, score and decide it.
+    /// outside a request, score and decide it. GitHub #204 (owner steer 2026-12-08): with the default learn settings (A/B on, before the pull
+    /// request, auto-merge on) the passing A/B opens the pull request and merges it without a person, and the pull request body and the merge
+    /// commit carry the justification (summary line, quoted reply, classifier answer, layer, cost, A/B table, the rule that merged it).
     /// </summary>
     [Test]
     public async Task The_scheduled_learn_pass_and_its_ab_gate_run_outside_a_request_as_the_scheduler()
@@ -48,12 +50,11 @@ public partial class ReviewEndToEndApiTests
         {
             factory.Host.Capabilities = capabilities with { CanReadFiles = true, CanOpenPullRequests = true };
             settings.Layers = new ReviewLayerSettings { RepoBundle = true };
-            // The A/B before the pull request: the proposal waits as proposed, and the gate evaluates it in place (GitHub #204).
-            settings.Learn = new ReviewLearnSettings
-            {
-                Chain = "completions-cheap",
-                Eval = new ReviewLearnEvalSettings { Enabled = true, BeforePullRequest = true },
-            };
+            // GitHub #204: the defaults: the A/B before the pull request (the proposal waits as proposed and the gate evaluates it in place),
+            // then the pull request, merged without a person when the A/B shows no regression.
+            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap" };
+            settings.Learn.Eval.ShouldSatisfyAllConditions(e => e.Enabled.ShouldBeTrue(), e => e.BeforePullRequest.ShouldBeTrue(), e => e.AutoMerge.ShouldBeTrue());
+            factory.Host.OpenedPullRequests.Clear();
 
             // The only learn input: dana's wrong-direction reply with a repo instruction on F1 of a live run.
             var run = Guid.Parse(await LiveRunAsync(client, learnPr));
@@ -102,7 +103,30 @@ public partial class ReviewEndToEndApiTests
                 (await scheduler.TickAsync(CancellationToken.None)).Learned.Proposals.ShouldBeEmpty();
             }
 
-            status.ShouldBe(ReviewLearnStatuses.Passed);
+            // 3. GitHub #204: the passing A/B opened the pull request and merged it without a person, justified in the body and the commit.
+            status.ShouldBe(ReviewLearnStatuses.Merged);
+            var (target, draft) = factory.Host.OpenedPullRequests.ShouldHaveSingleItem();
+            target.Repo.ShouldBe("acme/widgets");
+            var thread = $"https://github.com/acme/widgets/pull/{learnPr}#discussion_r20500";
+            draft.Body.ShouldStartWith("Review learn: context-note on `check:SEED-0001` (label X needs a documented reason) on the repo layer");
+            draft.Body.ShouldContain("A/B passed with no regression");
+            draft.Body.ShouldContain($"  - F1 by dana (wrong_direction) on {thread}:\n    > {LearnReply}");
+            draft.Body.ShouldContain("F1 by dana: wrong_direction, standing, scope repo (model jev-1 via decisions-default, p=0.90)");
+            draft.Body.ShouldContain("- **Layer:** the repo layer");
+            draft.Body.ShouldContain("- **Cost:** proposal $0.01 (learn-scripted)");
+            draft.Body.ShouldContain($"under rule `{ReviewLearnJustification.AutoMergeRule}`");
+            draft.Body.ShouldContain("| Variant | Eval | Cases passed |");
+            draft.Body.ShouldContain(LearnRule);
+            var opened = factory.Host.Opened((await ProposalAsync(proposal.Id)).PullRequestNumber!.Value);
+            var commit = opened.Read(p => p.MergeCommits.ShouldHaveSingleItem());
+            commit.Title.ShouldStartWith("Review learn: context-note on `check:SEED-0001`");
+            commit.Title.ShouldEndWith($"; A/B passed with no regression; auto-merged under rule `{ReviewLearnJustification.AutoMergeRule}`.");
+            commit.Message.ShouldStartWith($"Decision: merged without a person by `{ReviewLearnJustification.Actor}` under rule `{ReviewLearnJustification.AutoMergeRule}`");
+            commit.Message.ShouldContain("auto-merge is on (Review:Learn:Eval:AutoMerge)");
+            commit.Message.ShouldContain($"> {LearnReply}");
+            commit.Message.ShouldContain("| Variant | Eval | Cases passed |");
+            commit.Message.ShouldContain(LearnRule);
+            (await ProposalAsync(proposal.Id)).ProvenanceJson!.ShouldContain(ReviewLearnJustification.AutoMergeRule);
         }
         finally
         {
@@ -118,6 +142,12 @@ public partial class ReviewEndToEndApiTests
             await using var scope = factory.Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewLearnProposals.AsNoTracking()
                 .Where(p => p.Id == id).Select(p => p.Status).SingleAsync();
+        }
+
+        async Task<ReviewLearnProposal> ProposalAsync(Guid id)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewLearnProposals.AsNoTracking().SingleAsync(p => p.Id == id);
         }
     }
 }

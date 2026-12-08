@@ -23,12 +23,14 @@ public static class ReviewIntakeSteps
     /// <summary>An another-round or executor-started iteration's intake: re-reads the PR and pins its SHAs.</summary>
     public static async Task<NodeResult> IntakeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
-        var snapshot = await walk.Services.GetRequiredService<ReviewIntake>().ReadAsync(walk.Run.Subject, ct);
+        // GitHub #212: an eval run pinned to a range (its case's baseSha/headSha) re-reads that range, not the PR's current head.
+        var pin = ReviewIntake.PinnedRange(walk.Run.Nodes);
+        var snapshot = await walk.Services.GetRequiredService<ReviewIntake>().ReadAsync(walk.Run.Subject, ct, pin: pin);
         if (walk.Run.Subject.Host == ReviewHost.GitHub && snapshot.PullRequest.Title.Length > 0)
             walk.Run.Subject.Title = snapshot.PullRequest.Title;
         ReviewIntake.Apply(walk.Run.Subject, walk.Iteration, execution, snapshot, execution.StartedAt ?? walk.Now());
         walk.Run.BaseTipSha = snapshot.PullRequest.BaseSha;
-        if (ReviewIntake.EndedStatus(snapshot.PullRequest) is { } ended && walk.Run.Subject.PrNumber is not null)
+        if (ReviewIntake.EndedStatus(snapshot.PullRequest) is { } ended && walk.Run.Subject.PrNumber is not null && pin is null)
         {
             var outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
             return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");

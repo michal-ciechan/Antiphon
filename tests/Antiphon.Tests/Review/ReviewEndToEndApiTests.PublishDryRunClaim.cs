@@ -234,9 +234,9 @@ public partial class ReviewEndToEndApiTests
         return pr;
     }
 
-    private static async Task<string> StartDryRunAsync(HttpClient client, string repo, int number)
+    private static async Task<string> StartDryRunAsync(HttpClient client, string repo, int number, bool newRun = false)
     {
-        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number, dryRun = true });
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo, prNumber = number, dryRun = true, newRun });
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
     }

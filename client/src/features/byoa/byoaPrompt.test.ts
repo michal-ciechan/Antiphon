@@ -119,6 +119,48 @@ describe('byoa prompt', () => {
     expect(json.auth.deviceFlowCommand).toBe('antiphon-token --device')
   })
 
+  it('GitHub #208: a one-off key states its expiry and how to refresh', () => {
+    const secret = 'byoa_' + 'C'.repeat(43)
+    const text = buildByoaPrompt(context, options({ oneOffKey: { secret, scopes: ['reviews.read'], expiresAt: '2026-12-03T12:00:00Z' } }))
+    expect(text).toContain('It expires at 2026-12-03T12:00:00Z.')
+    expect(text).toContain('copy this page again from Antiphon')
+  })
+
+  it('GitHub #208: behind a gateway, an opt-in credential goes in ANTIPHON_TOKEN with its expiry and refresh, and nowhere without opt-in', () => {
+    const auth: ByoaAuthModeDto = {
+      mode: 'header-identity',
+      keyHeader: 'X-Antiphon-Api-Key',
+      keyEnvironmentVariable: 'ANTIPHON_API_KEY',
+      keysReachApp: false,
+      deviceFlowCommand: 'antiphon-token --device',
+      tokenHeader: 'Authorization',
+      tokenEnvironmentVariable: 'ANTIPHON_TOKEN',
+      baseUrl: null,
+      viewerLogin: 'alice',
+      keyAuthenticated: false,
+      gatewaySetup: 'C',
+      credentialSource: 'token-command',
+    }
+    const token = 'fake-gateway-test-token'
+    const gatewayCredential = { token, header: 'Authorization', scheme: 'Bearer', source: 'token-command', scope: 'antiphon.read', expiresAt: '2026-12-08T10:15:00Z' }
+    expect(buildByoaPrompt(context, options({ auth }))).not.toContain(token)
+
+    const text = buildByoaPrompt(context, options({ auth, gatewayCredential }))
+    expect(text).toContain(`export ANTIPHON_TOKEN='${token}'`)
+    expect(text).toContain('Authorization: Bearer $ANTIPHON_TOKEN')
+    expect(text).toContain("minted by the instance's token command; scope: antiphon.read; expires 2026-12-08T10:15:00Z")
+    expect(text).toContain('It expires at 2026-12-08T10:15:00Z. After that requests answer 401')
+    expect(text).toContain('or run `antiphon-token --device`')
+
+    const json = JSON.parse(buildByoaJson(context, options({ auth, gatewayCredential })))
+    expect(json.auth.gatewayCredential.value).toBe(token)
+    expect(json.auth.gatewayCredential.expiresAt).toBe('2026-12-08T10:15:00Z')
+    expect(json.auth.headers.Authorization).toBe('Bearer $ANTIPHON_TOKEN')
+    expect(json.auth.refresh).toContain('antiphon-token --device')
+    // Where keys reach the app, a gateway credential is never copied.
+    expect(buildByoaPrompt(context, options({ gatewayCredential }))).not.toContain(token)
+  })
+
   it('without a proxy, sends the key in X-Antiphon-Api-Key and names the agent in X-Antiphon-Agent', () => {
     const text = buildByoaPrompt(context, options())
     expect(text).toContain('X-Antiphon-Api-Key: $ANTIPHON_API_KEY')

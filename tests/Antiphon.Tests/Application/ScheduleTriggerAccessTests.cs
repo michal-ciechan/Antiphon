@@ -56,13 +56,13 @@ public sealed class ScheduleTriggerAccessTests
     }
 
     [Test]
-    public void An_ask_event_is_in_the_catalogue_and_matches_once_asks_raise_it()
+    public void An_ask_event_is_live_in_the_catalogue_and_matches_by_subject_and_kind()
     {
-        // GitHub #183 does not raise ask events yet: the kinds are catalogued (not live) and the matcher takes a synthetic one.
-        ScheduleTriggers.Catalogue.Single(t => t.Event == ScheduleTriggerEvent.AskAnswered).Live.ShouldBeFalse();
-        ScheduleTriggers.Catalogue.Single(t => t.Event == ScheduleTriggerEvent.AskExpired).Live.ShouldBeFalse();
+        // GitHub #183 raises ask events (ScheduleEventTriggerTests fires one from a real ask): both kinds are live.
+        ScheduleTriggers.Catalogue.Single(t => t.Event == ScheduleTriggerEvent.AskAnswered).Live.ShouldBeTrue();
+        ScheduleTriggers.Catalogue.Single(t => t.Event == ScheduleTriggerEvent.AskExpired).Live.ShouldBeTrue();
         ScheduleTriggers.Catalogue.Select(t => t.Event).ShouldBe(Enum.GetValues<ScheduleTriggerEvent>());
-        var answered = Event(ScheduleTriggerEvent.AskAnswered, "ask-7", ("ask.answer", "ship it"));
+        var answered = Event(ScheduleTriggerEvent.AskAnswered, "ask-7", ("ask.answer", "ship it"), ("ask.kind", "review-gate"));
         ScheduleTriggers.Matches(OnEvent(ScheduleTriggerEvent.AskAnswered, "ask-7"), answered).ShouldBeTrue();
         ScheduleTriggers.Matches(OnEvent(ScheduleTriggerEvent.AskExpired, "ask-7"), answered).ShouldBeFalse();
     }

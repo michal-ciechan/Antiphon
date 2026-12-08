@@ -78,6 +78,11 @@ public sealed class ReviewRun
     public bool? NeedsHumanApproval { get; set; }
 
     public ReviewWaitingOn? WaitingOn { get; set; }
+
+    /// <summary>
+    /// What the run's node executions cost, the reviewer fan-out items included (GitHub #214; runs recorded before it left the
+    /// reviewers out, so readers that must be right for old runs sum <see cref="ReviewNodeExecution.CostUsd"/> instead).
+    /// </summary>
     public decimal CostUsd { get; set; }
     public List<string> Categories { get; set; } = [];
 

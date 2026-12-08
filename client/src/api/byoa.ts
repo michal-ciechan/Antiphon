@@ -100,6 +100,33 @@ export interface ByoaAuthModeDto {
    * carried, such as a company proxy's; null without one. Never the credential.
    */
   proxyAuthorizationScheme?: string | null
+  /** GitHub #208: the browser's request carried a gateway-forwarded access token (header-identity mode only) */
+  forwardedAccessToken?: boolean
+  /** GitHub #208: behind a header-identity gateway, A (key pass-through), B (device flow) or C (server-issued token); null otherwise */
+  gatewaySetup?: ByoaGatewaySetup | null
+  /** GitHub #208: where the opt-in short-lived credential comes from; null when the drawer cannot offer one */
+  credentialSource?: ByoaCredentialSource | null
+  /** GitHub #208: the forwarded token's expiry (its JWT exp), when there is one */
+  forwardedTokenExpiresAt?: string | null
+  /** GitHub #208: the Envoy Gateway route for set-up A (header-identity mode only) */
+  envoySnippet?: string | null
+}
+
+export type ByoaGatewaySetup = 'A' | 'B' | 'C'
+export type ByoaCredentialSource = 'one-off-key' | 'token-command' | 'token-exchange' | 'forwarded-token'
+
+/** GitHub #208: `POST /api/byoa/gateway-token`. */
+export interface ByoaGatewayCredentialDto {
+  source: Exclude<ByoaCredentialSource, 'one-off-key'>
+  /** the credential, shown this once; never logged by the server */
+  token: string
+  header: string
+  scheme: string
+  environmentVariable: string
+  expiresAt: string | null
+  scope: string | null
+  access: 'read' | 'change'
+  issuedAt: string
 }
 
 export interface ByoaGuideSummaryDto {
@@ -142,6 +169,10 @@ export function listByoaScopes(): Promise<ByoaScopeDto[]> {
 
 export function getByoaAuthMode(): Promise<ByoaAuthModeDto> {
   return apiGet<ByoaAuthModeDto>('/byoa/auth')
+}
+
+export function createByoaGatewayCredential(access: 'read' | 'change'): Promise<ByoaGatewayCredentialDto> {
+  return apiPost<ByoaGatewayCredentialDto>('/byoa/gateway-token', { access })
 }
 
 export function listByoaRunActivity(runId: string, limit = 50): Promise<ByoaKeyRequestDto[]> {

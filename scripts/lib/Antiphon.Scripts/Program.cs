@@ -168,6 +168,7 @@ namespace Antiphon.Scripts
             [BoardCommands.RoutingPin] = BoardCommands.RunRoutingPin,
             [BoardCommands.Card] = BoardCommands.RunCard,
             [BoardCommands.Delegation] = BoardCommands.RunDelegate,
+            [BoardCommands.Asks] = BoardCommands.RunAsks,
             // The repository child journal recovery answers every input itself (unit 23): exit 0 no record retained, 3 busy,
             // retained, unconfirmed or refused, 2 usage.
             [RecoverRepositoryChildrenCommand.Name] = RecoverRepositoryChildrenCommand.Run,

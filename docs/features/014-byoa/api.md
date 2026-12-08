@@ -67,6 +67,7 @@ without a key it is ignored.
 | GET | `/api/byoa/scopes` | — | `ByoaScopeDto[]` |
 | GET | `/api/byoa/auth` | — | `ByoaAuthModeDto` |
 | GET | `/api/byoa/me` | — | `ByoaWhoAmIDto` |
+| POST | `/api/byoa/gateway-token` | `CreateByoaGatewayCredentialRequest` | `ByoaGatewayCredentialDto` (GitHub #208) |
 | GET | `/api/byoa/activity` | `?reviewRunId=` (required), `?limit=` (1-500, default 100) | `ByoaKeyRequestDto[]` |
 | GET | `/api/byoa/keys` | — | `ByoaKeyDto[]` |
 | POST | `/api/byoa/keys` | `CreateByoaKeyRequest` | 201 `ByoaKeyCreatedDto` |
@@ -88,6 +89,28 @@ without a key it is ignored.
   case (`{ area, guideTitle, action, request, scope, markdownUrl }`, `request` with the address filled).
   Without `?q=`, `query` and `hits` are null. For example `?q=decide gate` finds
   `POST .../api/review-gates/{id}/decision` (`reviews.approve`).
+
+- `POST /api/byoa/gateway-token` (GitHub #208) issues the drawer's opt-in short-lived credential behind a
+  header-identity gateway that does not pass keys through (set-up C,
+  [reference](reference.md#behind-an-authenticating-gateway)): from `Byoa:Gateway:TokenCommand`, else an
+  RFC 8693 exchange of the forwarded access token (`Byoa:Gateway:TokenExchange`), else, only with
+  `Byoa:Gateway:AllowForwardedToken`, the forwarded token itself. 409 `byoa_use_one_off_key` where keys
+  reach the app (use `POST /api/byoa/keys` with `oneOff`), 409 `byoa_no_credential_source` when no source
+  applies (none configured, or no forwarded token to exchange), 409 `byoa_credential_expired` for an
+  already expired token, 503 `byoa_token_command_failed` / `byoa_token_exchange_failed` when the source
+  fails (the message never carries a token). A key-authenticated caller is refused (403). The response is
+  `Cache-Control: no-store`; the server logs who, when, source, access, expiry and scope, never the value.
+
+### `CreateByoaGatewayCredentialRequest`
+
+`access`: `read` (the default) or `change`. It picks `TokenExchange:ReadScope` or `ChangeScope` and is
+passed to the token command as `ANTIPHON_BYOA_ACCESS`.
+
+### `ByoaGatewayCredentialDto`
+
+`source` (`token-command`, `token-exchange`, `forwarded-token`), `token` (shown this once), `header`
+(`Byoa:Gateway:TokenHeader`), `scheme` (`Bearer`), `environmentVariable` (`ANTIPHON_TOKEN`), `expiresAt`
+(null when unknown), `scope` (the issued or requested scope, or null), `access`, `issuedAt`.
 
 ### `CreateByoaKeyRequest`
 
@@ -133,6 +156,11 @@ carries the key or its hash.
 | `baseUrl` | `Review:PublicBaseUrl`, or null |
 | `viewerLogin`, `keyAuthenticated` | who is asking, and whether they used a key |
 | `proxyAuthorizationScheme` | GitHub #133: the scheme (first token: `Bearer`, `Negotiate`, `Basic`) of a non-key `Authorization` header on this request, such as a company proxy's; null when absent, when it carries a `byoa_` key, or when it is a lone token with no credential after it. Never the credential. |
+| `forwardedAccessToken` | GitHub #208: in `header-identity` mode, whether the request carried a gateway-forwarded access token (a non-key `Authorization: Bearer`). Never the token. |
+| `gatewaySetup` | GitHub #208: in `header-identity` mode, `A` (key pass-through), `C` (server-issued token), `B` (device flow), else null. |
+| `credentialSource` | GitHub #208: what the drawer's opt-in credential would be: `one-off-key` where keys reach the app, else `token-command`, `token-exchange` or `forwarded-token`, or null when none is available. |
+| `forwardedTokenExpiresAt` | GitHub #208: the forwarded token's JWT `exp`, when there is one. |
+| `envoySnippet` | GitHub #208: in `header-identity` mode, the Envoy Gateway HTTPRoute for set-up A with this host and viewer header. |
 
 ### `ByoaWhoAmIDto`
 

@@ -108,6 +108,38 @@ public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, strin
     /// request's head against the current pin on the golden set; null when none was started.
     /// </summary>
     public ReviewLayerMergeEvidenceDto? Evidence { get; init; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): the upstream commit the layer was written against (the merge's base).</summary>
+    public string? FromSha { get; init; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): the gate's effective confidence bar and changed-line limit, and which layer set each.</summary>
+    public ReviewLayerMergeGateDto? MergeGate { get; init; }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): the rule that approved the re-merge without a person (<c>lock-refresh</c> or <c>confident-merge</c>);
+    /// null when the gate is with a person.
+    /// </summary>
+    public string? ApprovalRule { get; init; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): the merge prompt's version (null: no model was called).</summary>
+    public string? PromptVersion { get; init; }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): the justification as Markdown (a summary line first, then the upstream commits and messages, the
+    /// items with their drift state and rationale, model, chain, prompt version, confidence and bar, changed lines and limit, guards checked
+    /// and touched, conflicts and the approval), enough to justify the change later without Antiphon. In the draft, the pull request body and
+    /// the merge commit message.
+    /// </summary>
+    public string? Justification { get; init; }
+}
+
+/// <summary>
+/// GitHub #68 (owner steer 2026-12-08): the effective re-merge gate of one layer: the confidence bar and the changed-line limit (0: no limit), each
+/// with the setting or <c>layer.yaml</c> that set it (the narrowest layer that sets it wins).
+/// </summary>
+public sealed record ReviewLayerMergeGateDto(double MinConfidence, string MinConfidenceFrom, int MaxDiffLines, string MaxDiffLinesFrom)
+{
+    public string LimitText => MaxDiffLines == 0 ? "no limit" : MaxDiffLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -365,11 +397,7 @@ public sealed class ReviewSourceWatcher(
             ToSha = status.UpstreamSha!,
             Action = ReviewSourcePins.Accepted,
             Actor = Layers.ReviewLayerReMerge.Actor,
-            Note = draft.MergeMethod == Layers.ReviewLayerReMerge.LockRefresh
-                ? "Every override is current or drifted-clean: the lock moved without a merge or a person."
-                : $"Agent re-merge approved without a person (confidence {draft.Confidence:0.00}, no conflicts, {draft.DiffLines} changed line(s), no guard touched)"
-                  + (draft.Evidence is { Decision: { } decision } evidence ? $", eval evidence on suite {evidence.Suite}: {decision}" : "")
-                  + (draft.PullRequestUrl is { } url ? $"; merged {url}." : "; the proposal is for the bundle repo."),
+            Note = Cap(AcceptNote(draft), 2000),
             ChangedPaths = status.ChangedPaths.ToList(),
             At = time.GetUtcNow().UtcDateTime,
             FlaggedOutputs = draft.Files?.Keys.ToList(),
@@ -378,6 +406,29 @@ public sealed class ReviewSourceWatcher(
         }.WithMerge(draft), ct);
         await CheckAsync(ct);
     }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): the audit note of a re-merge approved without a person: the rule, the confidence and its bar, the
+    /// changed lines and the limit (each with the layer that set it), the guards, the chain, model and prompt version, the upstream range,
+    /// the eval evidence and the pull request. The full justification is the event's draft.
+    /// </summary>
+    internal static string AcceptNote(ReviewSourceDraftDto draft)
+    {
+        var gate = draft.MergeGate;
+        var range = $"upstream {draft.FromSha ?? "?"} -> {draft.UpstreamSha}";
+        var note = draft.MergeMethod == Layers.ReviewLayerReMerge.LockRefresh
+            ? $"Every override is current or drifted-clean: the lock moved without a merge or a person (rule {Layers.ReviewLayerReMerge.RuleLockRefresh}; {range})."
+            : $"Agent re-merge approved without a person (rule {draft.ApprovalRule ?? Layers.ReviewLayerReMerge.RuleConfidentMerge}): "
+              + $"confidence {draft.Confidence:0.00} >= bar {gate?.MinConfidence:0.00} ({gate?.MinConfidenceFrom}), "
+              + $"{draft.DiffLines} changed line(s), limit {gate?.LimitText ?? "no limit"} ({gate?.MaxDiffLinesFrom}), no conflicts, "
+              + $"{draft.GuardHits?.Count ?? 0} guarded part(s) touched; chain {draft.Chain}, model {draft.Model ?? "unknown"}, "
+              + $"prompt {draft.PromptVersion ?? "unknown"}; {range}"
+              + (draft.Evidence is { Decision: { } decision } evidence ? $"; eval evidence on suite {evidence.Suite}: {decision}" : "")
+              + (draft.PullRequestUrl is { } url ? $"; merged {url}." : "; the proposal is for the bundle repo.");
+        return note;
+    }
+
+    private static string Cap(string text, int max) => text.Length <= max ? text : text[..max];
 
     /// <summary>
     /// GitHub #165 follow-up: for every re-merge pull request whose eval evidence is running and now scored, posts the comparison of the layer
@@ -457,7 +508,9 @@ public sealed class ReviewSourceWatcher(
                     return ToPerson(draft, $"the code host of {layer.LayerSource.Repo.Trim()} cannot merge pull requests; merge #{number} by hand");
                 var target = binding.Target with { PrNumber = number };
                 var head = (await binding.Host.GetPullRequestAsync(target, ct)).HeadSha;
-                var merge = await binding.Host.MergeAsync(target, head, "squash", ct);
+                // GitHub #68 (owner steer 2026-12-08): the merge commit carries the justification, the eval evidence and the approval.
+                var merge = await binding.Host.MergeAsync(target, head, "squash",
+                    Layers.ReviewLayerMergePullRequests.MergeCommit(layer, draft, Layers.ReviewLayerReMerge.Actor), ct);
                 if (!merge.Merged)
                     return ToPerson(draft, $"#{number} was not merged: {merge.Message}");
             }
@@ -590,7 +643,9 @@ public sealed class ReviewSourceWatcher(
             try
             {
                 var head = opened.HeadSha ?? (await binding.Host.GetPullRequestAsync(target, ct)).HeadSha;
-                var merge = await binding.Host.MergeAsync(target, head, "squash", ct);
+                // GitHub #68 (owner steer 2026-12-08): the merge commit carries the justification and the approval.
+                var merge = await binding.Host.MergeAsync(target, head, "squash",
+                    Layers.ReviewLayerMergePullRequests.MergeCommit(layer, draft, Layers.ReviewLayerReMerge.Actor), ct);
                 return merge.Merged ? draft : ToPerson(draft, $"#{opened.Number} was not merged: {merge.Message}");
             }
             catch (CodeHostException ex)

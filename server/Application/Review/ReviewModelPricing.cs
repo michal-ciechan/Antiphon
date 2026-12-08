@@ -28,6 +28,9 @@ public static class ReviewModelPricing
     /// <summary>The CLI reports no cost and no price row matched: the recorded cost is 0, not a real figure.</summary>
     public const string Unpriced = "unpriced";
 
+    /// <summary>GitHub #214: the call cost something but recorded no source (an eval's pricing block lists it so its rows sum to the cost).</summary>
+    public const string Unrecorded = ReviewEvalPricingRow.Unrecorded;
+
     /// <summary>The longest table label a node execution stores (<c>ReviewNodeExecutions.CostTable</c>).</summary>
     public const int MaxTableLength = 64;
 
@@ -104,11 +107,12 @@ public static class ReviewModelPricing
         (Mixed, "mixed"),
         (Cli, "CLI"),
         (Unpriced, "unpriced"),
+        (Unrecorded, "no recorded source"),
     ];
 
     /// <summary>
     /// GitHub #152 follow-up: <c>3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261), 1 unpriced</c>: how many calls each
-    /// source and table priced, sources in a fixed order (price table, mixed, CLI, unpriced, then any other), tables by name.
+    /// source and table priced, sources in a fixed order (price table, mixed, CLI, unpriced, no recorded source, then any other), tables by name.
     /// <paramref name="literal"/> renders a source or table name for the destination (markdown escaping for a PR comment).
     /// Null when there are none.
     /// </summary>

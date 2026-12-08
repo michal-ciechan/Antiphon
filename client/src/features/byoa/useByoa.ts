@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   byoaKeys,
+  createByoaGatewayCredential,
   createByoaKey,
   getByoaAuthMode,
   getByoaGuide,
@@ -45,6 +46,11 @@ export function useCreateByoaKey() {
     mutationFn: (request: CreateByoaKeyRequest) => createByoaKey(request),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: byoaKeys.keys }),
   })
+}
+
+/** GitHub #208: a short-lived credential behind a gateway that does not pass keys through. */
+export function useCreateByoaGatewayCredential() {
+  return useMutation({ mutationFn: (access: 'read' | 'change') => createByoaGatewayCredential(access) })
 }
 
 export function useRevokeByoaKey() {
