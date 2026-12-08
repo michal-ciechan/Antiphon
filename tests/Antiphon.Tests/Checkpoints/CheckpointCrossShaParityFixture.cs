@@ -19,8 +19,8 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
     private const string Legacy = "legacy.txt";
     private const string Candidate = "bin/checkpoint-head-v1/parity-app/release-net10-sdk";
     private const string Oracle = "App/bin-c2378-oracle";
-    private const string CommitA = "PIN_A";
-    private const string CommitB = "PIN_B";
+    private const string CommitA = "9f1476717ba02cae407b8d0f321caf5659fcc686";
+    private const string CommitB = "d3566a1e8c25d3395e7e333051ffce3f3b201142";
     private static readonly StringComparison NativePathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -92,8 +92,10 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
         Sample("before-seed");
         var seed = BuildAndProbe("a", a, candidateLayout, cancellationToken);
         Sample("after-a");
+        Outside().ShouldBe(outside, "A must preserve paths outside its graph");
 
         Commands.Checkout(_repo, b);
+        outside = Outside();
         Identity(candidate).SameAs(seed.RootIdentity).ShouldBeTrue("A root survived checkout B");
         var retained = Snapshot(candidate);
         retained.ShouldBe(seed.AfterHost, "A output survived checkout B");
@@ -295,7 +297,7 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
 
     private SortedDictionary<string, Image> Outside()
     {
-        var outside = Snapshot(_root, "bin", Oracle, ".git");
+        var outside = Snapshot(_root, Candidate, Oracle, ".git");
         foreach (var (key, info) in Snapshot(Path.Combine(_scratch, "neighbor")))
             outside.Add("../neighbor/" + key, info);
         return outside;
