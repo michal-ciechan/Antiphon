@@ -38,6 +38,8 @@ public static class BuildStep
         // global property no tracked definition sets or reads, so fresh output holds no direct `refs` child, which the
         // runner's Linux slot reset protects as Git metadata. An explicit row value keeps its own name. Build, replay and
         // the stamp share this list, so every producer binds the same value.
+        // The checkpoint tool supports only Antiphon projects in the tracked tree.
+        // See docs/testing-and-build.md#checkpoint-runner-tool-card-0723 for the CARD-2368 scope decision.
         if (!isWindows && OperatingSystem.IsLinux() && !copy.ContainsKey(ReferenceFolderProperty))
             copy[ReferenceFolderProperty] = LinuxReferenceFolder;
 

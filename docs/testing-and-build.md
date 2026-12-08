@@ -852,6 +852,18 @@ Scheduled retention and exemptions are in the [runner runbook](docker-stack.md#r
 
 ### Checkpoint runner tool (CARD-0723)
 
+Under the 2026-12-08 operator decision for CARD-2368, `tools/Antiphon.Checkpoints`
+is internal to Antiphon. It supports only the Antiphon repository. Running it
+against any other repository or against a project outside Antiphon's tracked tree
+is unsupported. By default, native Linux checkpoint builds pass
+`RefAssembliesFolderName=compilation-references` as a global MSBuild property,
+which overrides a project-declared value. The land-graph precheck makes this safe
+for Antiphon's tracked tree by refusing any tracked assignment of that property,
+as covered by `C2368_TrackedRefAssembliesFolderNameIsRefused`. Assignments in
+operator-owned, untracked local `*.csproj.user` or ignored props files inside
+Antiphon are an accepted residual under the
+[high-trust threat model](project-context.md#threat-model-operator-decision-2026-11-29).
+
 Run task checkpoints in your assigned worktree with `--expected-source-sha <full SHA>`
 set to committed HEAD. The default `head` source mode records HEAD and checks for
 tracked changes and hidden index entries from Git's worktree top level, even
