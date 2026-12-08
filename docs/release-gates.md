@@ -329,7 +329,7 @@ and the image-installed holder observer at `/usr/local/lib/antiphon-workspace-ho
 
 - One Antiphon.Tests checkpoint build: `/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot`,
   `/*/*/C2368CheckpointSlotLayoutTests/C2368_FallbackProjectPathReleasesAndReusesSlot`, one TRX each for
-  `C2368_CheckpointMarkerIsLinuxOwned`, `C2368_ReferenceFolderFollowsCheckpointMarker` and
+  `C2368_ReferenceFolderIsOnLinuxCommandLine`, `C2368_GlobalReferenceFolderReachesSdk` and
   `C2368_WarmProjectPathIsSafe`, and the guarded MVC smoke `/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2`
   on the same build (`--no-build`).
 - The leased fallback evaluation on the candidate Git project: `scripts/antiphon build-slot --label c2368-rc-layout --
