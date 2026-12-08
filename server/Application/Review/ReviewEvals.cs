@@ -312,6 +312,17 @@ public sealed record ReviewEvalRunState(
 
     /// <summary>GitHub #207: the checks select considered after the trigger prefilter, selected or not.</summary>
     public IReadOnlyList<string> Candidates { get; init; } = [];
+
+    /// <summary>GitHub #212: the head SHA the run reviewed; null when not known (an older bundle).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewedHeadSha { get; init; }
+
+    /// <summary>
+    /// GitHub #212: the pull request's own head when the run's intake read it, when that intake was pinned to the case's
+    /// <c>headSha</c>; null for an unpinned run (it reviewed the PR's head, <see cref="ReviewedHeadSha"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PullRequestHeadSha { get; init; }
 }
 
 /// <summary>GitHub #207: a run's blast-radius scores (1-5 each), null where categorise scored none.</summary>
@@ -492,6 +503,21 @@ public sealed record ReviewEvalCaseScore(
     /// could not be read.
     /// </summary>
     public bool? CaseChanged { get; init; }
+
+    /// <summary>GitHub #212: the head SHA the case's run reviewed; null when not known.</summary>
+    public string? ReviewedHeadSha { get; init; }
+
+    /// <summary>
+    /// GitHub #212: the pull request's head when the case's run started (the head it reviewed, unless the run was pinned to the case's
+    /// <c>headSha</c>); null when not known.
+    /// </summary>
+    public string? PullRequestHeadSha { get; init; }
+
+    /// <summary>
+    /// GitHub #212: a GitHub case that pins <c>headSha</c>: true when the pull request's head had moved from it when the run started (the
+    /// author pushed since the case was written), false when it had not; null for a case that pins no head or a run that recorded none.
+    /// </summary>
+    public bool? HeadMoved { get; init; }
 }
 
 /// <summary>
@@ -624,6 +650,9 @@ public sealed record ReviewEvalScore(
 
     /// <summary>GitHub #206: cases whose file changed (or was removed) since the eval ran.</summary>
     public int CasesChanged { get; init; }
+
+    /// <summary>GitHub #212: GitHub cases whose pull request's head had moved from the case's pinned <c>headSha</c> when their run started.</summary>
+    public int HeadsMoved { get; init; }
 }
 
 /// <summary>GitHub #94: loads suites and scores a run against its case. Pure apart from reading the suite folder.</summary>
@@ -639,6 +668,10 @@ public static partial class ReviewEvals
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex Slug();
+
+    /// <summary>GitHub #212: a commit SHA, full or abbreviated (SHA-1 or SHA-256).</summary>
+    [GeneratedRegex(@"^[0-9A-Fa-f]{7,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex CommitSha();
 
     private static readonly IDeserializer Yaml = new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
@@ -695,6 +728,19 @@ public static partial class ReviewEvals
     /// </summary>
     public static IEnumerable<ReviewEvalProblem> Problems(string suite, ReviewEvalCase c)
     {
+        // GitHub #212: a GitHub case's baseSha/headSha pin the range its runs review in place of the pull request's current one, so each
+        // is a commit SHA, and a pinned base needs a pinned head.
+        if (c.Host == ReviewHost.GitHub)
+        {
+            foreach (var (value, field) in new[] { (c.BaseSha, "baseSha"), (c.HeadSha, "headSha") })
+            {
+                if (!string.IsNullOrWhiteSpace(value) && !CommitSha().IsMatch(value.Trim()))
+                    yield return new($"{c.Name}.{field}", $"Case '{suite}/{c.Name}': {field} '{value.Trim()}' is not a commit SHA (7 to 64 hex digits).");
+            }
+            if (!string.IsNullOrWhiteSpace(c.BaseSha) && string.IsNullOrWhiteSpace(c.HeadSha))
+                yield return new($"{c.Name}.baseSha", $"Case '{suite}/{c.Name}': baseSha pins the base only with headSha beside it.");
+        }
+
         foreach (var problem in Problems(suite, c, c.Expect, "expect"))
             yield return problem;
         if (c.SoftExpect is { } soft)
@@ -1045,8 +1091,8 @@ public static partial class ReviewEvals
     public static ReviewEvalCase FromRun(ReviewHost host, string repo, int? prNumber, string? baseSha, string? headSha,
         IReadOnlyList<(string File, int? Line, ReviewSeverity Severity, ReviewFindingStatus Status, bool External)> findings)
     {
-        var c = new ReviewEvalCase { Host = host, Repo = repo, PrNumber = prNumber, BaseSha = prNumber is null ? baseSha : null,
-            HeadSha = prNumber is null ? headSha : null };
+        // GitHub #212: a PR case is pinned at the base and head the run reviewed too, so it keeps its meaning after the author pushes.
+        var c = new ReviewEvalCase { Host = host, Repo = repo, PrNumber = prNumber, BaseSha = Blank(baseSha), HeadSha = Blank(headSha) };
         foreach (var f in findings.Where(f => f.File.Length > 0))
         {
             List<int> Window(int width) => f.Line is { } line ? [Math.Max(1, line - width), line + width] : [];
@@ -1232,6 +1278,21 @@ public static partial class ReviewEvals
         if (@case.SoftExpect is { } softExpect)
             Expect(softExpect, allSoft: true);
 
+        // GitHub #212: a GitHub case that pins its head is scored only on a run that reviewed that head; a run that reviewed the pull
+        // request's moved head (one made before runs honoured the pin) fails the case, and the score shows both heads.
+        var pinnedHead = @case.PrNumber is not null && !string.IsNullOrWhiteSpace(@case.HeadSha) ? @case.HeadSha.Trim() : null;
+        var reviewed = run.ReviewedHeadSha is { Length: > 0 } r ? r : null;
+        var prHead = run.PullRequestHeadSha ?? reviewed;
+        if (pinnedHead is not null && reviewed is not null)
+        {
+            var onPin = SameSha(reviewed, pinnedHead);
+            checks.Add(new($"reviews the pinned head {ReviewIntake.Short(pinnedHead)}", onPin, onPin
+                ? prHead is not null && !SameSha(prHead, pinnedHead)
+                    ? $"reviewed {ReviewIntake.Short(reviewed)}; the pull request's head is now {ReviewIntake.Short(prHead)}"
+                    : $"reviewed {ReviewIntake.Short(reviewed)}, the pull request's head"
+                : $"head moved since the case was written: the run reviewed {ReviewIntake.Short(reviewed)}, the case pins {ReviewIntake.Short(pinnedHead)}"));
+        }
+
         var recall = counted == 0 ? (double?)null : (double)found / counted;
         var noise = posted.Count(f => !matched.Contains(f.Key));
         return new(@case.Name, run.RunId, "scored", checks, recall, noise, run.CostUsd)
@@ -1240,8 +1301,22 @@ public static partial class ReviewEvals
             Placement = placementExpected == 0 ? null : new(placementExpected, placementCorrect, placementByFacts),
             Flips = run.ScoreFlips.Count == 0 ? null : run.ScoreFlips,
             PostedBasis = basis,
+            ReviewedHeadSha = reviewed,
+            PullRequestHeadSha = prHead,
+            HeadMoved = pinnedHead is null || prHead is null ? null : !SameSha(prHead, pinnedHead),
         };
     }
+
+    /// <summary>GitHub #212: two commit SHAs name the same commit (case-insensitive; an abbreviated one matches as a prefix).</summary>
+    internal static bool SameSha(string a, string b)
+    {
+        var (x, y) = (a.Trim(), b.Trim());
+        return x.Length >= 7 && y.Length >= 7 && (x.Length <= y.Length
+            ? y.StartsWith(x, StringComparison.OrdinalIgnoreCase)
+            : x.StartsWith(y, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>GitHub #155: <c>F3 inline by facts (facts 0.86, reviewer 0.40)</c>; a finding placed before it was recorded says so.</summary>
     private static string PlacementDetail(ReviewEvalFinding hit)
@@ -1275,6 +1350,7 @@ public static partial class ReviewEvals
             Context = ReviewEvalContextUse.Sum(cases.Select(c => c.Context)),
             Pricing = SumPricing(cases.Select(c => c.Pricing)),
             CasesChanged = cases.Count(c => c.CaseChanged == true),
+            HeadsMoved = cases.Count(c => c.HeadMoved == true),
         };
     }
 

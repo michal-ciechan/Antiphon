@@ -67,7 +67,8 @@ public sealed class ReviewLearnCaseStore(AppDbContext db, IOptions<ReviewSetting
             var updated = ReviewLearnCases.Update(entry.Case, input, out var problem);
             if (problem is not null)
                 problems.Add($"{name}: {problem}");
-            written[name] = (updated, entry.Header);
+            // GitHub #212: the header names the base and head the case is pinned at, which an earlier signal may have set.
+            written[name] = (updated, ReviewLearnCases.Header(input with { BaseSha = updated.BaseSha ?? input.BaseSha, HeadSha = updated.HeadSha ?? input.HeadSha }));
         }
 
         Directory.CreateDirectory(folder);

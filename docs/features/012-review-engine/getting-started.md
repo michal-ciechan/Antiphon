@@ -3864,6 +3864,13 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
   not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
 - `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
+- A GitHub case can pin `baseSha` and `headSha` (GitHub #212), as a Local case does. Its runs review that range instead of the
+  pull request's current head, so the case keeps its meaning after the author pushes a fix (and after the PR merges); the intake
+  step says the range was pinned and names the PR's head when it has moved. Without `headSha` the run reviews the PR's head as
+  before. Each pin is a commit SHA (7 to 64 hex digits), and `baseSha` needs `headSha` (anything else refuses the suite). Imported
+  and learn cases are pinned at the head the run reviewed. The score shows each case's `reviewedHeadSha`, the PR's
+  `pullRequestHeadSha` when the run started and `headMoved`, and a `reviews the pinned head` check that fails with "head moved
+  since the case was written" when a run reviewed another head.
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the

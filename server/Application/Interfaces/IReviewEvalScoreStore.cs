@@ -116,7 +116,7 @@ public interface IReviewEvalScoreStore
     /// <summary>The warnings of the succeeded node executions of <paramref name="runIds"/> that have any.</summary>
     Task<List<ReviewEvalWarningRow>> SucceededWarningsAsync(Guid[] runIds, CancellationToken ct);
 
-    /// <summary>The runs among <paramref name="runIds"/>, by id.</summary>
+    /// <summary>The runs among <paramref name="runIds"/> with their subjects (GitHub #212: the head each reviewed), by id.</summary>
     Task<Dictionary<Guid, ReviewRun>> RunsAsync(List<Guid> runIds, CancellationToken ct);
 
     /// <summary>The findings of <paramref name="runIds"/>.</summary>

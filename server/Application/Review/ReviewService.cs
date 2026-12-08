@@ -255,8 +255,13 @@ public sealed class ReviewService(
                 throw new ValidationException("enableChecks", $"A run enables at most {MaxEnableChecks} checks.");
         }
 
+        // GitHub #212: an eval case on a GitHub pull request that pins headSha (and optionally baseSha) reviews that range, not the PR's
+        // current head, so the case keeps its meaning after the author pushes; the intake records the PR's own head beside it.
+        var pin = evalLabel is not null && request.Host == ReviewHost.GitHub && request.PrNumber is not null && !string.IsNullOrWhiteSpace(request.HeadSha)
+            ? new CodeHostRange(request.BaseSha?.Trim() ?? "", request.HeadSha.Trim())
+            : null;
         var snapshot = await ReadIntakeAsync(
-            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh));
+            () => intake.ReadAsync(request.Host, repo, request.PrNumber, request.BaseSha?.Trim(), request.HeadSha?.Trim(), grantedKey, ct, fresh, pin));
         var pr = snapshot.PullRequest;
 
         // One open run per pull request (GH-56 D-2): after the grant check and the intake read, an
@@ -426,7 +431,8 @@ public sealed class ReviewService(
         if (stamped?.SkippedLine() is { Length: > 0 } skippedLine)
             intakeNode.Summary = $"{intakeNode.Summary}\n{skippedLine}";
         run.BaseTipSha = pr.BaseSha;
-        if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null)
+        // GitHub #212: a pinned range is reviewed whether or not the PR has since merged or closed.
+        if (ReviewIntake.EndedStatus(pr) is { } ended && request.PrNumber is not null && pin is null)
         {
             intakeNode.Outcome = ended == ReviewRunStatus.Merged ? "merged" : "closed";
             intakeNode.Summary = $"PR is {intakeNode.Outcome}.";
@@ -616,7 +622,7 @@ public sealed class ReviewService(
         }
 
         var snapshot = updateOnly && fresh is not null
-            ? null : await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh));
+            ? null : await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh, ReviewIntake.PinnedRange(run.Nodes)));
         var pr = snapshot?.PullRequest ?? fresh!;
         var now = Now();
         if (run.Subject.Host == ReviewHost.GitHub && pr.Title.Length > 0)
@@ -898,7 +904,8 @@ public sealed class ReviewService(
 
         // Approved, awaiting merge or failed: a new iteration, as Refresh starts one for a recheck.
         var approved = run.Status is ReviewRunStatus.Approved or ReviewRunStatus.AwaitingMerge;
-        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh));
+        // GitHub #212: an eval run pinned to a range keeps it.
+        var snapshot = await ReadIntakeAsync(() => intake.ReadAsync(run.Subject, ct, fresh, ReviewIntake.PinnedRange(run.Nodes)));
         var pr = snapshot.PullRequest;
         if (pr.State is not CodeHostPullRequestState.Open)
             throw new ConflictException($"The PR is {pr.State} on the code host; Refresh finishes the run.", "review_run_finished");

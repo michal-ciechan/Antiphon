@@ -3317,18 +3317,18 @@
     },
     {
       "path": "server/Application/Interfaces/ICodeHost.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
+        "ReviewSourceConversionTests",
         "ReviewDryRunStatusParseTests",
         "ReviewGuardTests",
         "ReviewLiveGitHubTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewParsedDataProducerTests",
         "ReviewPromptPatchTests",
-        "CardGrillUpstreamWatchTests",
-        "ReviewCheckLayersTests"
+        "CardGrillUpstreamWatchTests"
       ],
       "owedClasses": [
         "CardGrillUpstreamWatchTests",
@@ -3347,6 +3347,7 @@
         "ReviewRunCloseApiTests",
         "ReviewRunIntakeApiTests",
         "ReviewSignInServiceUnitTests",
+        "ReviewSourceConversionTests",
         "ReviewSourceWatcherTests",
         "ReviewWorkflowScopedSaveApiTests"
       ]
@@ -11685,9 +11686,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 124,
+      "classes": 125,
       "reason": "cap",
-      "owed": 99,
+      "owed": 100,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11739,6 +11740,7 @@
         "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotSchemaTests",
         "ReviewEvalCaseSnapshotTests",
+        "ReviewEvalPinnedHeadTests",
         "ReviewEvalVariantSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewExecutionArtifactApiTests",
@@ -27890,6 +27892,7 @@
         "ReviewCodeOwnersResolveTests",
         "ReviewContextPlanTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalPinnedHeadTests",
         "ReviewExecutorApiTests",
         "ReviewFileConventionsTests",
         "ReviewFixVerifierTests",
@@ -27905,7 +27908,6 @@
         "ReviewShippedChangesTests",
         "ReviewSignInApiTests",
         "ReviewSizeTests",
-        "ReviewSourceConversionTests",
         "ReviewThreadRulesTests",
         "ReviewTriggerPolicyApiTests"
       ]
@@ -29524,6 +29526,7 @@
       "path": "server/Application/Review/Learn/ReviewLearnCases.cs",
       "classes": [
         "ReviewEndToEndApiTests",
+        "ReviewEvalPinnedHeadTests",
         "ReviewLearnEvalTests"
       ]
     },
@@ -29868,6 +29871,7 @@
         "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotTests",
         "ReviewEvalImportTests",
+        "ReviewEvalPinnedHeadTests",
         "ReviewEvalVariantTests",
         "ReviewEvalsTests",
         "ReviewLayerCandidateEvalTests",
@@ -30019,6 +30023,7 @@
       "classes": [
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
+        "ReviewEvalPinnedHeadTests",
         "ReviewExecutionSummaryApiTests",
         "ReviewSizeTests",
         "ReviewWorkflowExecutorUnitTests"

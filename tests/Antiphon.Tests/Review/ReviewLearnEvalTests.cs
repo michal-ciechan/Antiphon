@@ -38,7 +38,8 @@ public class ReviewLearnEvalTests
     {
         var c = ReviewLearnCases.Update(null, Input(ReviewReplyIntent.WrongDirection), out var problem);
         problem.ShouldBeNull();
-        (c.Repo, c.PrNumber, c.BaseSha).ShouldBe(("acme/widgets", (int?)19200, (string?)null), "a PR case replays the PR");
+        (c.Repo, c.PrNumber, c.BaseSha, c.HeadSha).ShouldBe(("acme/widgets", (int?)19200, new string('a', 40), new string('b', 40)),
+            "GitHub #212: a PR case is pinned at the base and head the finding was raised at");
         var find = c.Expect.MustFind.ShouldHaveSingleItem();
         (find.File, find.MinSeverity, find.Direction, find.Source).ShouldBe(("deploy/values.yaml", "major", Instruction, "run 1a2b3c4d F1"));
         find.Lines.ShouldBe([7, 17]);

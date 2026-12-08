@@ -127,6 +127,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
                 return Task.FromResult(scripted.Files);
+            if (range.SinceSha is null && pr.Heads.TryGetValue(range.HeadSha, out var atHead))
+                return Task.FromResult(atHead.Files);
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Files : pr.Files);
         }
     }
@@ -205,6 +207,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         {
             if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
                 return Task.FromResult(scripted.Diff);
+            if (range.SinceSha is null && pr.Heads.TryGetValue(range.HeadSha, out var atHead))
+                return Task.FromResult(atHead.Diff);
             return Task.FromResult(range.SinceSha is { } since && pr.Increments.TryGetValue(since, out var step) ? step.Diff : pr.Diff);
         }
     }
@@ -472,6 +476,12 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     /// <summary>GitHub #115: files and diff of <c>from...to</c> (a range with a since SHA), checked before <see cref="Increments"/>.</summary>
     public Dictionary<(string From, string To), (IReadOnlyList<CodeHostChangedFile> Files, string Diff)> Ranges { get; } = new();
+
+    /// <summary>
+    /// GitHub #212: files and diff of <c>base...head</c> (no since SHA) for a head the PR has moved from, as a pinned eval case reads it;
+    /// checked before the PR's current <see cref="Files"/> and <see cref="Diff"/>.
+    /// </summary>
+    public Dictionary<string, (IReadOnlyList<CodeHostChangedFile> Files, string Diff)> Heads { get; } = new(StringComparer.Ordinal);
 
     /// <summary><paramref name="sha"/> and every scripted ancestor of it.</summary>
     public HashSet<string> Ancestors(string sha)
