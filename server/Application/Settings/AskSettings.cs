@@ -1,3 +1,5 @@
+using Antiphon.Server.Domain.Enums;
+
 namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
@@ -23,6 +25,9 @@ public sealed class AskSettings
     /// <summary>GitHub #183 phase 2: asks over chat (Slack, Telegram) through the messaging bus.</summary>
     public AskChatSettings Chat { get; set; } = new();
 
+    /// <summary>GitHub #183 phase 3: posted review findings sent to the pull request's author.</summary>
+    public AskFindingSettings Findings { get; set; } = new();
+
     /// <summary>The kind's settings: configured, else the defaults (remind once, after a day; card questions after three).</summary>
     public AskKindSettings For(string kind) =>
         Kinds.TryGetValue(kind, out var configured) && configured is not null
@@ -41,7 +46,7 @@ public sealed class AskChatSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>The kinds delivered to chat (provisional decision: gates and agent questions; card questions stay in the inbox).</summary>
-    public List<string> Kinds { get; set; } = ["review-gate", "agent-question"];
+    public List<string> Kinds { get; set; } = ["review-gate", "agent-question", "review-finding"];
 
     /// <summary>
     /// The trusted gateways by id (<c>AntiphonGateway:GatewayId</c>), each with an optional HMAC secret: when a secret is set, an
@@ -57,6 +62,45 @@ public sealed class AskChatSettings
 
     /// <summary>How long a link code lives.</summary>
     public int LinkCodeMinutes { get; set; } = 10;
+}
+
+/// <summary>
+/// GitHub #183 phase 3 (<c>Asks:Findings</c>): posted findings at or above <see cref="MinSeverity"/> are sent to the pull request's
+/// author as <c>review-finding</c> asks. On by default for every repository (the owner's call: autonomy by default), with a per-repo
+/// override and a per-author opt-out (<c>PUT /api/asks/preferences</c>). Only an author with a linked chat account is asked: an author
+/// with no Antiphon login or no link gets nothing beyond the PR thread. At most <see cref="MaxPerPullRequestRound"/> asks per pull
+/// request and round; the last one carries a digest line for the rest.
+/// </summary>
+public sealed class AskFindingSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The lowest severity sent (<c>Nit</c>, <c>Minor</c>, <c>Major</c>, <c>Blocker</c>).</summary>
+    public ReviewSeverity MinSeverity { get; set; } = ReviewSeverity.Major;
+
+    /// <summary>Throttle: the most finding asks one pull request opens per review round.</summary>
+    public int MaxPerPullRequestRound { get; set; } = 3;
+
+    /// <summary>Only findings posted within this many hours are sent (so turning it on does not send old findings).</summary>
+    public int LookbackHours { get; set; } = 24;
+
+    /// <summary>Per repository (<c>owner/name</c>): turn it off, or change the lowest severity.</summary>
+    public Dictionary<string, AskFindingRepoSettings> Repos { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool EnabledFor(string repo) => Repos.TryGetValue(repo, out var r) && r?.Enabled is { } on ? on : Enabled;
+
+    public ReviewSeverity MinSeverityFor(string repo) => Repos.TryGetValue(repo, out var r) && r?.MinSeverity is { } min ? min : MinSeverity;
+
+    /// <summary>The lowest severity any repository sends.</summary>
+    public ReviewSeverity LowestMinSeverity() =>
+        Repos.Values.Where(r => r?.MinSeverity is not null).Select(r => r.MinSeverity!.Value).Append(MinSeverity).Min();
+}
+
+public sealed class AskFindingRepoSettings
+{
+    public bool? Enabled { get; set; }
+
+    public ReviewSeverity? MinSeverity { get; set; }
 }
 
 public sealed class AskChatGatewaySettings

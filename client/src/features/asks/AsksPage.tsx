@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import {
-  Alert, Anchor, Badge, Button, Card, Container, Group, Loader, SegmentedControl, Stack, Text, TextInput, Title,
+  Alert, Anchor, Badge, Button, Card, Checkbox, Container, Group, Loader, SegmentedControl, Stack, Text, TextInput, Title,
 } from '@mantine/core'
 import { getApiErrorMessage } from '../../api/client'
 import {
-  useActOnAsk, useAsk, useAsks, useChatLinks, useCreateChatLinkCode, useInbox, useRevokeChatLink, useSetChatLinkEnabled,
+  useActOnAsk, useAsk, useAskPreferences, useAsks, useChatLinks, useCreateChatLinkCode, useInbox, useRevokeChatLink, useSetAskPreferences,
+  useSetChatLinkEnabled,
   type AskActionDto, type AskDto, type AskListState,
 } from '../../api/asks'
 
@@ -80,6 +81,27 @@ function ChatAccounts() {
         <Alert color="blue" variant="light" title={`Link code: ${createCode.data.code}`}>{createCode.data.instructions}</Alert>
       )}
       {createCode.isError && <Alert color="red" variant="light">{getApiErrorMessage(createCode.error, 'Could not make a link code')}</Alert>}
+      <FindingAsksPreference />
+    </Stack>
+  )
+}
+
+// GitHub #183 phase 3: findings on the viewer's pull requests come to their linked chat as asks unless they opt out here.
+function FindingAsksPreference() {
+  const preferences = useAskPreferences()
+  const save = useSetAskPreferences()
+  if (!preferences.data) return null
+  const { findingAsks, findingMinSeverity, findingMaxPerRound } = preferences.data
+  return (
+    <Stack gap={4}>
+      <Checkbox
+        label={`Send me findings on my pull requests (${findingMinSeverity.toLowerCase()} and above, at most ${findingMaxPerRound} per round)`}
+        checked={findingAsks}
+        disabled={save.isPending}
+        onChange={(e) => save.mutate({ findingAsks: e.currentTarget.checked })}
+      />
+      <Text size="xs" c="dimmed">They reach your linked chat accounts, where you can answer /fixed, /wontfix or /dispute. The PR thread works as before.</Text>
+      {save.isError && <Alert color="red" variant="light">{getApiErrorMessage(save.error, 'Could not save the preference')}</Alert>}
     </Stack>
   )
 }

@@ -29,6 +29,26 @@ public sealed class AskActionsTests
     }
 
     [Test]
+    public void A_finding_offers_fixed_wontfix_and_dispute_with_a_reason_explain_and_help()
+    {
+        var actions = AskActions.ReviewFinding();
+        actions.Select(a => a.Command).ShouldBe(["/fixed", "/wontfix <reason>", "/dispute <reason>", "/explain", "/help"]);
+        actions.Where(a => a.Answers).Select(a => a.Id).ShouldBe(["fixed", "wontfix", "dispute"]);
+        AskActions.Parse("/fixed", null, null, actions).ShouldBeOfType<AskCommand.Act>().Action.Id.ShouldBe("fixed");
+        var wontfix = AskActions.Parse("/wontfix the lock is gone next release", null, null, actions).ShouldBeOfType<AskCommand.Act>();
+        (wontfix.Action.Id, wontfix.Reason).ShouldBe(("wontfix", "the lock is gone next release"));
+        AskActions.Parse("/dispute", null, null, actions).ShouldBeOfType<AskCommand.Unknown>().Message.ShouldContain("needs a reason");
+        AskActions.Parse("/explain", null, null, actions).ShouldBeOfType<AskCommand.Explain>();
+        AskActions.Parse("/defer 1h", null, null, actions).ShouldBeOfType<AskCommand.Defer>("defer is parsed for every kind");
+
+        var settings = new AskFindingSettings { Repos = { ["acme/quiet"] = new AskFindingRepoSettings { Enabled = false },
+            ["acme/strict"] = new AskFindingRepoSettings { MinSeverity = ReviewSeverity.Minor } } };
+        (settings.EnabledFor("acme/widgets"), settings.EnabledFor("ACME/quiet")).ShouldBe((true, false));
+        (settings.MinSeverityFor("acme/widgets"), settings.MinSeverityFor("acme/strict")).ShouldBe((ReviewSeverity.Major, ReviewSeverity.Minor));
+        settings.LowestMinSeverity().ShouldBe(ReviewSeverity.Minor);
+    }
+
+    [Test]
     public void Commands_parse_to_actions_prompts_help_explain_and_defer()
     {
         var actions = AskActions.ReviewGate(ReviewGateKind.ApprovalGate);

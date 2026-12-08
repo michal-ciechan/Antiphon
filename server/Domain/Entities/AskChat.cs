@@ -93,6 +93,20 @@ public sealed class AskDelivery
     public DateTime UpdatedAt { get; set; }
 }
 
+/// <summary>
+/// GitHub #183 phase 3: one person's ask preferences, keyed by login. No row means the defaults. <see cref="FindingAsks"/> false opts
+/// the person out of the findings sent to PR authors.
+/// </summary>
+public sealed class AskPreference
+{
+    public string Login { get; set; } = "";
+
+    /// <summary>Posted findings on their pull requests reach them as asks (the default), or not.</summary>
+    public bool FindingAsks { get; set; } = true;
+
+    public DateTime UpdatedAt { get; set; }
+}
+
 /// <summary>GitHub #183 phase 2: an inbound ask message already handled (de-duplication by provider message id), with its outcome.</summary>
 public sealed class AskInboundReceipt
 {

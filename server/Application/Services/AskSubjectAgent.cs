@@ -22,16 +22,25 @@ public sealed class AskSubjectAgent(IServiceProvider services, IOptions<AskSetti
         + "from the context given (the pull request, why a person is needed, the conversation so far). Say what you do not know "
         + "rather than guessing. Do not decide the gate for them.";
 
+    /// <summary>GitHub #183 phase 3: the helper's instructions for the PR author asking about a finding on their pull request.</summary>
+    public const string FindingHelperInstructions =
+        "You are Antiphon's review helper. The author of a pull request asked the question below about a review finding on it. Answer "
+        + "briefly and plainly from the context given (the finding, where it is, the conversation so far): what the finding means, why it "
+        + "matters and what a fix could look like. Say what you do not know rather than guessing.";
+
     public async Task<AskPromptOutcome> SubmitAsync(AskPrompt prompt, CancellationToken ct)
     {
         switch (prompt.Kind)
         {
             case AskKinds.ReviewGate:
+            case AskKinds.ReviewFinding:
             {
+                // Phase 3: a finding's prompt goes to the same run helper, told it is the PR author asking about a finding.
+                var finding = prompt.Kind == AskKinds.ReviewFinding;
                 var chain = settings.Value.ExplainChain;
-                var request = new CompletionRequest(HelperInstructions,
+                var request = new CompletionRequest(finding ? FindingHelperInstructions : HelperInstructions,
                 [
-                    new CompletionInput("ask", $"{prompt.Title}\n\n{prompt.Body}", "The gate"),
+                    new CompletionInput("ask", $"{prompt.Title}\n\n{prompt.Body}", finding ? "The finding" : "The gate"),
                     new CompletionInput("thread", prompt.Thread.Count == 0 ? "(nothing yet)" : string.Join("\n", prompt.Thread), "The conversation so far"),
                     new CompletionInput("question", Question(prompt), $"{prompt.Author} asks"),
                 ], "text") { CorrelationId = $"ask-{prompt.AskId:D}" };
@@ -68,7 +77,9 @@ public sealed class AskSubjectAgent(IServiceProvider services, IOptions<AskSetti
         prompt.Text.StartsWith("/explain", StringComparison.OrdinalIgnoreCase)
             ? prompt.Text.Length > "/explain".Length
                 ? prompt.Text["/explain".Length..].Trim()
-                : "Explain what is being decided, why a person is needed, and what each answer would do."
+                : prompt.Kind == AskKinds.ReviewFinding
+                    ? "Explain this finding: what it means, why it matters, and what a fix could look like."
+                    : "Explain what is being decided, why a person is needed, and what each answer would do."
             : prompt.Text;
 
     /// <summary>What an agent session is told: the ask, the question, and how to answer into the thread.</summary>

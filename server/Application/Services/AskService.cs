@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
@@ -255,6 +256,22 @@ public sealed class AskService(
             changes++;
         }
 
+        // Phase 3: posted findings to their PR authors, and the finding asks settled another way.
+        changes += await OpenFindingAsksAsync(ct);
+        foreach (var settled in await store.ListSettledFindingAsksAsync(50, ct))
+        {
+            var person = settled.LastActor is { } actor && !string.Equals(actor, System, StringComparison.OrdinalIgnoreCase)
+                         && !ReviewThreadSync.IsPostingIdentity(actor, null)
+                ? actor
+                : null;
+            if (settled.Status == ReviewFindingStatus.Open)
+                await CloseAsync(settled.AskId, null, null, $"The review was {settled.RunStatus.ToString().ToLowerInvariant()}; nothing to answer here.", ct);
+            else
+                await CloseAsync(settled.AskId, person, person is null ? null : FindingAction(settled.Status),
+                    $"Settled on the finding itself: {settled.Status}{(settled.LastActor is null ? "" : $" ({settled.LastActor})")}.", ct);
+            changes++;
+        }
+
         foreach (var id in await store.ListDueAsync(Now(), 50, ct))
             changes += await EscalateAsync(id, ct) ? 1 : 0;
         foreach (var id in await store.ListWithPendingPromptsAsync(20, ct))
@@ -341,6 +358,112 @@ public sealed class AskService(
         _ => null,
     };
 
+    // ---- review finding asks (phase 3) ----
+
+    /// <summary>
+    /// Opens a <c>review-finding</c> ask for each posted finding at or above its repository's severity, to the PR author, when the
+    /// author has a linked chat account and has not opted out. Per run and round at most <c>MaxPerPullRequestRound</c> asks (the most
+    /// severe first); the last one carries a digest line naming the rest, which are not sent.
+    /// </summary>
+    internal async Task<int> OpenFindingAsksAsync(CancellationToken ct)
+    {
+        var findings = settings.Value.Findings;
+        if (!findings.Enabled && !findings.Repos.Values.Any(r => r?.Enabled == true))
+            return 0;
+        var since = Now().AddHours(-Math.Max(1, findings.LookbackHours));
+        var candidates = (await store.ListFindingsWithoutAskAsync(findings.LowestMinSeverity(), since, 500, ct))
+            .Where(c => !c.RoundHasAsk && findings.EnabledFor(c.Repo) && c.Severity >= findings.MinSeverityFor(c.Repo)
+                        && !string.IsNullOrWhiteSpace(c.AuthorLogin))
+            .ToList();
+        if (candidates.Count == 0)
+            return 0;
+        var authors = candidates.Select(c => c.AuthorLogin).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var optedOut = (await store.ListFindingOptOutsAsync(authors, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // An author with no Antiphon login or no linked chat account gets nothing: the PR thread stays their channel.
+        var linked = services.GetService<IAskChatStore>() is { } chat
+            ? (await chat.ListActiveLinksAsync(authors, ct)).Select(l => l.Login).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : [];
+        var opened = 0;
+        var max = Math.Max(1, findings.MaxPerPullRequestRound);
+        foreach (var round in candidates.Where(c => !optedOut.Contains(c.AuthorLogin) && linked.Contains(c.AuthorLogin)).GroupBy(c => (c.RunId, c.Round)))
+        {
+            var ordered = round.OrderByDescending(c => c.Severity).ThenBy(c => c.CreatedAt).ThenBy(c => c.Key, StringComparer.Ordinal).ToList();
+            var send = ordered.Take(max).ToList();
+            var rest = ordered.Skip(max).ToList();
+            for (var i = 0; i < send.Count; i++)
+            {
+                await OpenAsync(FindingAsk(send[i], i == send.Count - 1 ? rest : []), ct);
+                opened++;
+            }
+        }
+
+        return opened;
+    }
+
+    internal OpenAskRequest FindingAsk(AskFindingCandidate finding, IReadOnlyList<AskFindingCandidate> rest)
+    {
+        var pr = finding.PrNumber is { } n ? $"{finding.Repo}#{n}" : finding.Repo;
+        var link = ReviewRunUrl.FindingLink(reviewSettings.Value.PublicBaseUrl, finding.RunId, finding.Key) ?? RunLink(finding.RunId);
+        var severity = finding.Severity.ToString().ToLowerInvariant();
+        var body = new StringBuilder();
+        body.Append("Antiphon's review of **").Append(finding.PrTitle).Append("** (").Append(pr).Append(") raised a ").Append(severity)
+            .Append(" finding on your pull request");
+        if (!string.IsNullOrWhiteSpace(finding.FilePath))
+            body.Append(" at `").Append(finding.FilePath).Append(finding.LineStart is { } line ? $":{line}" : "").Append('`');
+        body.Append(":\n\n**").Append(finding.Key).Append(": ").Append(finding.Title).Append("**\n\n").Append(Cap(finding.Body.Trim(), 1500)).Append("\n\n");
+        if (finding.ThreadUrl is { } thread)
+            body.Append("[The PR thread](").Append(thread).Append(") · ");
+        body.Append("[The finding in Antiphon](").Append(link).Append(')');
+        if (rest.Count > 0)
+        {
+            body.Append("\n\nAlso in round ").Append(finding.Round).Append(", not sent here: ").Append(rest.Count).Append(" more (")
+                .Append(string.Join("; ", rest.Take(5).Select(r => $"{r.Key} {r.Severity.ToString().ToLowerInvariant()}: {Cap(r.Title, 80)}")))
+                .Append(rest.Count > 5 ? "; ..." : "").Append("). See them on the PR.");
+        }
+
+        return new OpenAskRequest(
+            AskKinds.ReviewFinding, "review-finding", finding.FindingId.ToString("D"), link,
+            $"{pr} {finding.Key} ({severity}): {finding.Title}", body.ToString(), AskActions.ReviewFinding(),
+            [new AskRecipientDto(finding.AuthorLogin, "author of the pull request")],
+            $"review-finding:{finding.RunId:D}:{finding.Round}:{finding.FindingId:D}", System, AllowsPrompt: true,
+            new Dictionary<string, string?>
+            {
+                ["runId"] = finding.RunId.ToString("D"), ["findingId"] = finding.FindingId.ToString("D"), ["findingKey"] = finding.Key,
+                ["severity"] = finding.Severity.ToString(), ["checkId"] = finding.CheckId, ["repo"] = finding.Repo, ["pr"] = finding.PrNumber?.ToString(),
+                ["author"] = finding.AuthorLogin, ["round"] = finding.Round.ToString(CultureInfo.InvariantCulture),
+                ["digest"] = rest.Count == 0 ? null : string.Join(",", rest.Select(r => r.Key)),
+            });
+    }
+
+    private static string? FindingAction(ReviewFindingStatus status) => status switch
+    {
+        ReviewFindingStatus.Fixed or ReviewFindingStatus.WillFix or ReviewFindingStatus.Accepted => "fixed",
+        ReviewFindingStatus.Disputed => "dispute",
+        ReviewFindingStatus.Dismissed or ReviewFindingStatus.Deferred => "wontfix",
+        _ => null,
+    };
+
+    // ---- preferences (phase 3) ----
+
+    public async Task<AskPreferencesDto> GetPreferencesAsync(string login, CancellationToken ct)
+    {
+        var stored = await store.FindPreferenceAsync(login, ct);
+        return ToDto(stored);
+    }
+
+    public async Task<AskPreferencesDto> SetPreferencesAsync(string login, UpdateAskPreferencesRequest request, CancellationToken ct)
+    {
+        var stored = await store.FindPreferenceAsync(login, ct) ?? new AskPreference { Login = login };
+        if (request.FindingAsks is { } findingAsks)
+            stored.FindingAsks = findingAsks;
+        stored.UpdatedAt = Now();
+        await store.SavePreferenceAsync(stored, ct);
+        return ToDto(await store.FindPreferenceAsync(login, ct));
+    }
+
+    private AskPreferencesDto ToDto(AskPreference? stored) =>
+        new(stored?.FindingAsks ?? true, settings.Value.Findings.MinSeverity, settings.Value.Findings.MaxPerPullRequestRound);
+
     // ---- applying an answer to its subject ----
 
     private async Task<string> ApplyAsync(Ask ask, IReadOnlyDictionary<string, string?> data, AskActionDto action, string? reason, string viewer,
@@ -381,6 +504,32 @@ public sealed class AskService(
                     : new CardGrillAnswerRequest(question, Option: option, Note: reason);
                 await grills.AnswerAsync(Guid.Parse(data["cardId"]!), Guid.Parse(data["sessionId"]!), viewer, request, ct);
                 return option == "text" ? $"Recorded {viewer}'s answer to {question}." : $"Recorded {viewer}'s answer to {question}: {action.Label}.";
+            }
+            case AskKinds.ReviewFinding:
+            {
+                // Phase 3: the author's answer is a finding response (the API's checks, as the viewer), with its learn signal.
+                requireScope?.Invoke(ByoaScopes.ReviewsWrite);
+                var findingId = Guid.Parse(data["findingId"]!);
+                var key = data.GetValueOrDefault("findingKey") ?? "The finding";
+                var reviews = services.GetRequiredService<ReviewService>();
+                var askLink = $"{reviewSettings.Value.PublicBaseUrl?.TrimEnd('/')}/inbox?ask={ask.Id:D}";
+                switch (action.Id)
+                {
+                    case "fixed":
+                        await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Fixed, Text: reason),
+                            ReviewReplyIntent.FixedOrWillFix, askLink, ct);
+                        return $"{key} marked fixed by {viewer}; the next round verifies it.";
+                    case "wontfix":
+                        await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Dispute, Text: $"Won't fix: {reason}"),
+                            ReviewReplyIntent.ByDesign, askLink, ct);
+                        return $"{key}: won't fix, recorded for {viewer} ({reason}); a reviewer decides.";
+                    case "dispute":
+                        await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Dispute, Text: reason),
+                            ReviewReplyIntent.FalsePositive, askLink, ct);
+                        return $"{key} disputed by {viewer} ({reason}); a reviewer decides.";
+                    default:
+                        throw new BadRequestException($"A review finding ask has no action '{action.Id}'.", "ask_command_unknown");
+                }
             }
             case AskKinds.AgentQuestion:
             {

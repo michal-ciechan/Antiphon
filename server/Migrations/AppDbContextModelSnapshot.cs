@@ -3768,6 +3768,23 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("AskInboundReceipts", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.AskPreference", b =>
+                {
+                    b.Property<string>("Login")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("FindingAsks")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Login");
+
+                    b.ToTable("AskPreferences", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.AskRecipient", b =>
                 {
                     b.Property<Guid>("Id")

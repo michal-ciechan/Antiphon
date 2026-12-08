@@ -37,6 +37,8 @@ function ask(overrides: Partial<AskDto> = {}): AskDto {
   }
 }
 
+const preferences = { findingAsks: true, findingMinSeverity: 'Major', findingMaxPerRound: 3 }
+
 describe('AsksPage', () => {
   it('lists open asks with their actions, applies a button and shows the reply and the answered state', async () => {
     const acts: unknown[] = []
@@ -44,6 +46,7 @@ describe('AsksPage', () => {
       http.get('/api/asks', () => HttpResponse.json([ask()])),
       http.get('/api/inbox', () => HttpResponse.json([])),
       http.get('/api/asks/links', () => HttpResponse.json([])),
+      http.get('/api/asks/preferences', () => HttpResponse.json(preferences)),
       http.get('/api/asks/a1', () => HttpResponse.json(ask({ state: 'Answered', canAct: false, answeredBy: 'lee', answerActionId: 'accept' }))),
       http.post('/api/asks/a1/act', async ({ request }) => {
         acts.push(await request.json())
@@ -74,6 +77,7 @@ describe('AsksPage', () => {
       http.get('/api/asks', () => HttpResponse.json([ask()])),
       http.get('/api/inbox', () => HttpResponse.json([])),
       http.get('/api/asks/links', () => HttpResponse.json([])),
+      http.get('/api/asks/preferences', () => HttpResponse.json(preferences)),
       http.get('/api/asks/a1', () => HttpResponse.json(ask())),
       http.post('/api/asks/a1/act', async ({ request }) => {
         acts.push(await request.json())
@@ -113,6 +117,12 @@ describe('AsksPage', () => {
         deleted.push('l1')
         return new HttpResponse(null, { status: 204 })
       }),
+      http.get('/api/asks/preferences', () => HttpResponse.json(preferences)),
+      http.put('/api/asks/preferences', async ({ request }) => {
+        const body = await request.json() as { findingAsks: boolean }
+        puts.push(body)
+        return HttpResponse.json({ ...preferences, findingAsks: body.findingAsks })
+      }),
     )
 
     renderWithProviders(<AsksPage />)
@@ -125,5 +135,11 @@ describe('AsksPage', () => {
     await waitFor(() => expect(puts[0]).toMatchObject({ enabled: false }))
     await userEvent.click(screen.getByRole('button', { name: 'Unlink' }))
     await waitFor(() => expect(deleted).toEqual(['l1']))
+
+    // GitHub #183 phase 3: the author opts out of findings sent as asks.
+    const findingAsks = screen.getByLabelText('Send me findings on my pull requests (major and above, at most 3 per round)')
+    expect(findingAsks).toBeChecked()
+    await userEvent.click(findingAsks)
+    await waitFor(() => expect(puts[1]).toMatchObject({ findingAsks: false }))
   })
 })

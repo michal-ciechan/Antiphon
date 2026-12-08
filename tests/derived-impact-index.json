@@ -12336,9 +12336,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 878,
+      "classes": 879,
       "reason": "cap",
-      "owed": 853,
+      "owed": 854,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12461,6 +12461,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
@@ -13244,9 +13245,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 877,
+      "classes": 878,
       "reason": "cap",
-      "owed": 852,
+      "owed": 853,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13369,6 +13370,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
@@ -14531,9 +14533,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 877,
+      "classes": 878,
       "reason": "cap",
-      "owed": 852,
+      "owed": 853,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14656,6 +14658,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
@@ -15446,9 +15449,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 878,
+      "classes": 879,
       "reason": "cap",
-      "owed": 853,
+      "owed": 854,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15571,6 +15574,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
@@ -16317,9 +16321,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 877,
+      "classes": 878,
       "reason": "cap",
-      "owed": 852,
+      "owed": 853,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16442,6 +16446,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
@@ -22169,9 +22174,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 775,
+      "classes": 776,
       "reason": "cap",
-      "owed": 750,
+      "owed": 751,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22272,6 +22277,7 @@
         "ApiKeyStoreTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -30361,6 +30367,7 @@
         "ReviewContextPlanTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileTests",
+        "ReviewEndToEndApiTests",
         "ReviewFindingPlacementViewTests",
         "ReviewModelCacheManifestTests",
         "ReviewPackDispatchApiTests",
@@ -39262,7 +39269,9 @@
     {
       "path": "server/Domain/Entities/AskChat.cs",
       "classes": [
-        "AskChatSchemaTests"
+        "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -41783,6 +41792,7 @@
       "path": "server/Infrastructure/Data/AskStore.cs",
       "classes": [
         "AskChatSchemaTests",
+        "AskPreferencesSchemaTests",
         "AskSchemaTests",
         "ScheduleEventTriggerTests"
       ]
@@ -47094,7 +47104,8 @@
       "path": "src/Antiphon.Messaging/AskContract.cs",
       "classes": [
         "AskActionsAdapterTests",
-        "AskContractTests"
+        "AskContractTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {

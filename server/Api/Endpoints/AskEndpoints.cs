@@ -53,5 +53,14 @@ public static class AskEndpoints
             await chat.RevokeAsync(id, viewer.Login, ct);
             return Results.NoContent();
         });
+
+        // GitHub #183 phase 3: the viewer's ask preferences (the opt-out of findings sent to PR authors).
+        asks.MapGet("/preferences", async (HttpContext http, AskService service, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.GetPreferencesAsync(viewer.Login, ct));
+        });
+        asks.MapPut("/preferences", async (UpdateAskPreferencesRequest request, AskService service, ReviewViewer viewer, CancellationToken ct) =>
+            Results.Ok(await service.SetPreferencesAsync(viewer.Login, request, ct)));
     }
 }

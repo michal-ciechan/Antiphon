@@ -11,6 +11,9 @@ public static class AskKinds
     public const string ReviewGate = "review-gate";
     public const string CardQuestion = "card-question";
     public const string AgentQuestion = "agent-question";
+
+    /// <summary>GitHub #183 phase 3: a posted review finding sent to the pull request's author.</summary>
+    public const string ReviewFinding = "review-finding";
 }
 
 /// <summary>One question of a card-question ask: its id, title and options (key and text); no options means a text answer.</summary>
@@ -69,6 +72,19 @@ public static class AskActions
         new("reject", "Reject", "/reject <reason>", "danger", NeedsReason: true, Description: "Close the review, with the reason."),
         Explain,
         Defer,
+        Help,
+    ];
+
+    /// <summary>
+    /// GitHub #183 phase 3: a posted finding sent to the PR author. Each answer is a finding response (as on the PR thread): fixed
+    /// marks it fixed (a round verifies it), won't fix and dispute record a dispute with the reason, which a reviewer settles.
+    /// </summary>
+    public static IReadOnlyList<AskActionDto> ReviewFinding() =>
+    [
+        new("fixed", "Fixed", "/fixed", "primary", Description: "Mark the finding fixed; the next round verifies it."),
+        new("wontfix", "Won't fix", "/wontfix <reason>", NeedsReason: true, Description: "Say why it will not be fixed; a reviewer decides."),
+        new("dispute", "Dispute", "/dispute <reason>", "danger", NeedsReason: true, Description: "Say why the finding is wrong."),
+        Explain,
         Help,
     ];
 

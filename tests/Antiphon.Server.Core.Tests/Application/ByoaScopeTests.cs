@@ -116,6 +116,9 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/asks/links", "cards.read")]
     [Arguments("PUT", "/api/asks/links/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.write")]
     [Arguments("DELETE", "/api/asks/links/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.write")]
+    // GitHub #183 phase 3: ask preferences (reading is under GET /api/asks/**).
+    [Arguments("GET", "/api/asks/preferences", "cards.read")]
+    [Arguments("PUT", "/api/asks/preferences", "cards.write")]
     [Arguments("GET", "/api/sessions/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/transcript", "agents.read")]
     [Arguments("POST", "/api/agent-tasks", "agents.write")]
     public void Resolve_names_the_scope_each_route_needs(string method, string path, string scope)

@@ -134,6 +134,28 @@ export function useRevokeChatLink() {
   })
 }
 
+/** GitHub #183 phase 3: the viewer's ask preferences; `findingAsks` is whether findings on their pull requests reach them as asks. */
+export interface AskPreferencesDto {
+  findingAsks: boolean
+  findingMinSeverity: string
+  findingMaxPerRound: number
+}
+
+const preferenceKeys = ['asks', 'preferences'] as const
+
+export function useAskPreferences() {
+  return useQuery({ queryKey: preferenceKeys, queryFn: () => apiGet<AskPreferencesDto>('/asks/preferences'), staleTime: 10_000 })
+}
+
+export function useSetAskPreferences() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { findingAsks?: boolean }) => apiPut<AskPreferencesDto>('/asks/preferences', body),
+    onSuccess: (result) => queryClient.setQueryData(preferenceKeys, result),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: preferenceKeys }),
+  })
+}
+
 export function useInbox() {
   return useQuery({ queryKey: ['inbox'], queryFn: () => apiGet<InboxItemDto[]>('/inbox?limit=50'), staleTime: 10_000 })
 }

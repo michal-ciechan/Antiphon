@@ -118,5 +118,13 @@ internal static class AskModel
             e.Property(r => r.Outcome).HasMaxLength(64);
             e.HasIndex(r => new { r.Provider, r.ConversationId, r.ProviderMessageId }).IsUnique();
         });
+
+        // GitHub #183 phase 3: per-person ask preferences (the opt-out of findings sent to PR authors). Logins are stored lower-case.
+        model.Entity<AskPreference>(e =>
+        {
+            e.ToTable("AskPreferences");
+            e.HasKey(p => p.Login);
+            e.Property(p => p.Login).HasMaxLength(200);
+        });
     }
 }

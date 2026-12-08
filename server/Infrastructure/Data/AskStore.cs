@@ -10,6 +10,9 @@ namespace Antiphon.Server.Infrastructure.Data;
 public sealed class AskStore(AppDbContext db) : IAskStore
 {
     private const string GateSubject = "review-gate";
+    private const string FindingSubject = "review-finding";
+    // Findings imported from other reviewers' threads (ReviewThreadSync.ExternalCheckPrefix) are not Antiphon's to send.
+    private const string ExternalCheckPrefix = "external:";
 
     public Task<Ask?> FindAsync(Guid id, bool tracked, CancellationToken ct)
     {
@@ -133,4 +136,90 @@ public sealed class AskStore(AppDbContext db) : IAskStore
 
     public async Task<IReadOnlyList<Guid>> ListWithPendingPromptsAsync(int limit, CancellationToken ct) =>
         await db.Set<AskThreadEntry>().AsNoTracking().Where(t => t.Pending).Select(t => t.AskId).Distinct().Take(limit).ToListAsync(ct);
+
+    // ---- GitHub #183 phase 3: findings to PR authors ----
+
+    public async Task<IReadOnlyList<AskFindingCandidate>> ListFindingsWithoutAskAsync(ReviewSeverity minSeverity, DateTime since, int limit,
+        CancellationToken ct)
+    {
+        // Severity is stored as its name, so "at or above" is a list of the names.
+        var severities = Enum.GetValues<ReviewSeverity>().Where(s => s >= minSeverity).ToList();
+        var rows = await (
+                from finding in db.ReviewFindings.AsNoTracking()
+                join run in db.ReviewRuns.AsNoTracking() on finding.RunId equals run.Id
+                where finding.Posted && finding.Status == ReviewFindingStatus.Open && severities.Contains(finding.Severity)
+                      && finding.CreatedAt >= since && (finding.CheckId == null || !finding.CheckId.StartsWith(ExternalCheckPrefix))
+                      && !run.DryRun && run.Status != ReviewRunStatus.Closed && run.Status != ReviewRunStatus.Merged
+                      && !db.Set<Ask>().Any(a => a.SubjectKind == FindingSubject && a.SubjectId == finding.Id.ToString())
+                orderby finding.CreatedAt descending
+                select new
+                {
+                    finding.Id, finding.RunId, finding.RoundRaised, finding.Key, finding.CheckId, finding.Severity, finding.Title, finding.Body,
+                    finding.FilePath, finding.LineStart, finding.ExternalThreadUrl, run.Subject.Repo, run.Subject.PrNumber, PrTitle = run.Subject.Title,
+                    run.Subject.AuthorLogin, finding.CreatedAt,
+                })
+            .Take(limit).ToListAsync(ct);
+        if (rows.Count == 0)
+            return [];
+        // A round that already sent finding asks was throttled: its other findings stay in the digest line.
+        var prefixes = rows.Select(r => $"{FindingSubject}:{r.RunId:D}:{r.RoundRaised}:").Distinct().ToList();
+        var sent = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var prefix in prefixes)
+        {
+            if (await db.Set<Ask>().AsNoTracking().AnyAsync(a => a.DedupeKey.StartsWith(prefix), ct))
+                sent.Add(prefix);
+        }
+
+        return rows.Select(r => new AskFindingCandidate(r.Id, r.RunId, r.RoundRaised, r.Key, r.CheckId, r.Severity, r.Title, r.Body, r.FilePath,
+            r.LineStart, r.ExternalThreadUrl, r.Repo, r.PrNumber, r.PrTitle, r.AuthorLogin, r.CreatedAt,
+            sent.Contains($"{FindingSubject}:{r.RunId:D}:{r.RoundRaised}:"))).ToList();
+    }
+
+    public async Task<IReadOnlyList<AskFindingSettled>> ListSettledFindingAsksAsync(int limit, CancellationToken ct)
+    {
+        var rows = await (
+                from ask in db.Set<Ask>().AsNoTracking()
+                join finding in db.ReviewFindings.AsNoTracking() on ask.SubjectId equals finding.Id.ToString()
+                join run in db.ReviewRuns.AsNoTracking() on finding.RunId equals run.Id
+                where ask.State == AskState.Open && ask.SubjectKind == FindingSubject
+                      && (finding.Status != ReviewFindingStatus.Open || run.Status == ReviewRunStatus.Closed || run.Status == ReviewRunStatus.Merged)
+                select new
+                {
+                    ask.Id, finding.Status, RunStatus = run.Status,
+                    LastActor = db.ReviewFindingEvents.Where(e => e.FindingId == finding.Id).OrderByDescending(e => e.CreatedAt)
+                        .Select(e => e.ActorLogin).FirstOrDefault(),
+                })
+            .Take(limit).ToListAsync(ct);
+        return rows.Select(r => new AskFindingSettled(r.Id, r.Status, r.RunStatus, r.LastActor)).ToList();
+    }
+
+    public Task<AskPreference?> FindPreferenceAsync(string login, CancellationToken ct)
+    {
+        var key = login.Trim().ToLowerInvariant();
+        return db.Set<AskPreference>().AsNoTracking().FirstOrDefaultAsync(p => p.Login == key, ct);
+    }
+
+    public async Task SavePreferenceAsync(AskPreference preference, CancellationToken ct)
+    {
+        preference.Login = preference.Login.Trim().ToLowerInvariant();
+        try
+        {
+            var existing = await db.Set<AskPreference>().FirstOrDefaultAsync(p => p.Login == preference.Login, ct);
+            if (existing is null)
+                db.Set<AskPreference>().Add(preference);
+            else
+                db.Entry(existing).CurrentValues.SetValues(preference);
+            await db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> ListFindingOptOutsAsync(IReadOnlyCollection<string> logins, CancellationToken ct)
+    {
+        var keys = logins.Select(l => l.Trim().ToLowerInvariant()).Distinct().ToList();
+        return await db.Set<AskPreference>().AsNoTracking().Where(p => keys.Contains(p.Login) && !p.FindingAsks).Select(p => p.Login).ToListAsync(ct);
+    }
 }

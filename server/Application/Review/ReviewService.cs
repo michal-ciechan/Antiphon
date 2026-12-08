@@ -2269,6 +2269,50 @@ public sealed class ReviewService(
         return ToDto(finding);
     }
 
+    /// <summary>
+    /// GitHub #183 phase 3: the PR author's answer to a finding's ask (<c>/fixed</c>, <c>/wontfix</c>, <c>/dispute</c>). It is the same
+    /// response as <c>POST /api/review-findings/{id}/responses</c>, and, like a reply on the PR thread (#190), it is stamped with its
+    /// intent and gives a learn signal (classifier <see cref="AskClassifier"/>: the person said it, no model read it).
+    /// </summary>
+    public async Task<ReviewFindingDto> RespondFromAskAsync(Guid findingId, FindingResponseRequest request, ReviewReplyIntent intent, string? askLink,
+        CancellationToken ct)
+    {
+        var finding = await store.FindFindingAsync(Scope, findingId, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        var run = await store.FindRunAsync(Scope, finding.RunId, ReviewRunGraph.Run, tracked: true, ct)
+            ?? throw reads.NotFound("Review finding", findingId);
+        EnsureRespondable(run);
+        var evt = Apply(finding, request);
+        var classification = new ReviewReplyClassification(intent, false, null, null, null, null, AskClassifier);
+        ReviewReplyIntents.Stamp(evt, classification);
+        db.ReviewLearnSignals.Add(new ReviewLearnSignal
+        {
+            Id = Guid.NewGuid(),
+            Kind = ReviewReplyIntents.SignalKind,
+            RunId = run.Id,
+            FindingId = finding.Id,
+            FindingEventId = evt.Id,
+            FindingKey = finding.Key,
+            Repo = run.Subject?.Repo ?? "",
+            PrNumber = run.Subject?.PrNumber,
+            CheckId = finding.CheckId,
+            Outcome = intent,
+            SourceUrl = askLink ?? finding.ExternalThreadUrl,
+            ActorLogin = viewer.Login,
+            Classifier = AskClassifier,
+            CreatedAt = Now(),
+        });
+        run.BotOnlyRounds = 0;
+        run.UpdatedAt = Now();
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(run.Id, ct);
+        executor.Wake();
+        return ToDto(finding);
+    }
+
+    /// <summary>GitHub #183 phase 3: the learn signal classifier of an answer given through an ask.</summary>
+    public const string AskClassifier = "ask";
+
     /// <summary>One submitted review: every response applies, or none does.</summary>
     public async Task<ReviewItemsDto<ReviewFindingDto>> RespondBatchAsync(Guid runId, BatchFindingResponsesRequest request, CancellationToken ct)
     {
@@ -2298,7 +2342,7 @@ public sealed class ReviewService(
         return new ReviewItemsDto<ReviewFindingDto>(ids.Select(id => ToDto(findings[id])).ToList());
     }
 
-    private void Apply(ReviewFinding finding, FindingResponseRequest request)
+    private ReviewFindingEvent Apply(ReviewFinding finding, FindingResponseRequest request)
     {
         var blocking = finding.Severity == ReviewSeverity.Blocker && OpenStatuses.Contains(finding.Status);
         switch (request.Action)
@@ -2365,6 +2409,7 @@ public sealed class ReviewService(
         db.Add(evt);
         finding.SyncState = ReviewSyncState.Pending;
         finding.UpdatedAt = now;
+        return evt;
     }
 
     private static void EnsureRespondable(ReviewRun run)

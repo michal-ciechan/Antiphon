@@ -100,3 +100,13 @@ public sealed record ChatLinkDto(
 
 /// <summary><c>PUT /api/asks/links/{id}</c>: turn delivery to that account on or off.</summary>
 public sealed record UpdateChatLinkRequest(bool Enabled);
+
+/// <summary>
+/// GitHub #183 phase 3: <c>GET /api/asks/preferences</c>: the viewer's ask preferences. <see cref="FindingAsks"/>: posted findings on
+/// their pull requests (at or above <see cref="FindingMinSeverity"/>, at most <see cref="FindingMaxPerRound"/> per pull request and
+/// round) reach them as asks; on unless they opted out.
+/// </summary>
+public sealed record AskPreferencesDto(bool FindingAsks, ReviewSeverity FindingMinSeverity, int FindingMaxPerRound);
+
+/// <summary><c>PUT /api/asks/preferences</c>: change the fields given; null keeps the stored value.</summary>
+public sealed record UpdateAskPreferencesRequest(bool? FindingAsks = null);

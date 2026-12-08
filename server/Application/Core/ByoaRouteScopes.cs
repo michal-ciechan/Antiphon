@@ -186,6 +186,8 @@ public static class ByoaRouteScopes
         new("POST", "/api/asks/links/code", null, Denied: true, Note: "Linking a chat account takes a signed-in person, not a BYOA key."),
         new("PUT", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
         new("DELETE", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
+        // GitHub #183 phase 3: the ask preferences (read under GET /api/asks/** above).
+        new("PUT", "/api/asks/preferences", ByoaScopes.CardsWrite),
 
         // Agents: agents, agent tasks and sessions.
         new("GET", "/api/agents/**", ByoaScopes.AgentsRead),

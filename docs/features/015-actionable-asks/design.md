@@ -1,6 +1,6 @@
 # Asks: actionable updates out of Antiphon (design draft)
 
-Status: phases 1 and 2 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
+Status: phases 1, 2 and 3 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
 grilling this feature's card (CARD-2339) with grill-with-ui (#182); that session is also #182's end-to-end check.
 
 ## Goal
@@ -104,8 +104,8 @@ that supports buttons renders actions as buttons; one that does not shows the co
 Resolved per kind, each with a reason:
 
 - **Review gate:** the people the gate names (code owners, layer team), else the run's requester.
-- **Review finding:** the PR author, mapped from the code host login to an Antiphon user (#97). Opt in
-  per repo and per user, because sending findings to authors is new behaviour.
+- **Review finding:** the PR author, mapped from the code host login to an Antiphon user (#97). Phase 3 made it default on
+  for posted findings at or above major, with a per-repo override and a per-author opt-out (the owner's steer).
 - **Card question:** the people named on the questionnaire (#182).
 - **Task input:** the task's owner.
 
@@ -307,12 +307,50 @@ Not built in phase 2:
 - **Kafka ACLs per gateway principal:** these are broker configuration. Antiphon enforces the gateway id and the signature.
 - **Workspace SSO linking for Slack and Teams.**
 
-### Next: phase 3 (findings to PR authors)
+## Phase 3: what is built
 
-- A `review-finding` ask kind, opted in per repo and per author: `/fixed`, `/wontfix <reason>`, `/dispute <reason>`,
-  `/explain`. The recipient is the PR author, mapped from the code host login (#97).
-- Applying those actions through the finding response service (`POST /api/review-findings/{id}/responses`) as the author.
-- A producer in the review run (when findings are published) and throttling.
+Findings sent to PR authors. The decisions are provisional, pending the grill; the owner's steer was autonomy by default.
+
+- **Kind** `review-finding` (`AskActions.ReviewFinding`): `/fixed`, `/wontfix <reason>`, `/dispute <reason>`, `/explain`, `/help`. It is
+  a chat kind by default (`Asks:Chat:Kinds` now includes it).
+- **Default on:** `Asks:Findings` (`AskFindingSettings`).
+  - `Enabled` (true) and `MinSeverity` (`Major`): posted findings at or above the severity are sent, for every repository.
+  - `Repos:<owner/name>` turns a repository off or changes its severity.
+  - `LookbackHours` (24): only findings posted that recently are sent, so turning it on does not send old ones.
+- **Recipient:** the PR author (`run.Subject.AuthorLogin`). With #97 an Antiphon login is the code-host login, so no further mapping
+  is needed.
+  - An author with no active chat link gets nothing: no ask, not even in the inbox. The PR thread stays their channel, and a link is
+    the proof that the login is an Antiphon user.
+  - A link with delivery paused still gets the ask, in the inbox only.
+- **Per-author opt-out:** `AskPreferences` (migration `AddAskPreferences`). `GET`/`PUT /api/asks/preferences` `{ findingAsks }`, and a
+  checkbox under the chat accounts on the inbox page. With no row, the default is on.
+- **Throttle:** at most `MaxPerPullRequestRound` (3) asks per run and round, most severe first.
+  - The last ask's body has a digest line naming the rest ("not sent here: 2 more (F4 minor: ...)").
+  - The rest are never sent. Once a round has a finding ask (its dedupe key is `review-finding:<run>:<round>:<finding>`), the
+    producer leaves the round alone.
+- **Producer:** the ask sweep (`AskService.OpenFindingAsksAsync`) picks up the findings a publish posted.
+  - A finding qualifies when it is open, posted, raised by Antiphon (not an imported external thread), and on a real run that is not
+    closed or merged.
+  - The ask's body has the finding, its file and line, the PR thread link and the finding's page.
+- **Answers:** a finding response as the author (`ReviewService.RespondFromAskAsync`), with the same checks as
+  `POST /api/review-findings/{id}/responses`. A BYOA key also needs `reviews.write`.
+  - `/fixed` is `Fixed`; the next round's fix check verifies it.
+  - `/wontfix <reason>` and `/dispute <reason>` are `Dispute`, with the reason (as "won't fix" on the PR thread is), and a reviewer
+    settles them. A chat answer never dismisses the author's own finding.
+  - Each response is stamped with its intent (`FixedOrWillFix`, `ByDesign`, `FalsePositive`) and writes a `reply-intent` learn
+    signal with classifier `ask`, as a classified PR thread reply does (#190).
+- **Closing:** the sweep closes a finding's ask when the finding is settled another way: a PR thread reply, the fix check, a
+  dismissal, or a response on the review page.
+  - When the last response was a person's, the ask is answered as theirs (`fixed`, `dispute` or `wontfix`). Otherwise it is
+    cancelled with the status.
+  - The ask is cancelled when the review is closed or merged.
+  - The chat copies are edited as for any ask.
+- **Prompts:** `/explain` and free text go to the run helper (`Asks:ExplainChain`), told that the PR author is asking about a finding.
+- **Acceptance** (`ReviewEndToEndApiTests.AskFindings`, real review steps, a fake Slack conversation):
+  1. A posted major finding reaches the author's linked chat. An unlinked or opted-out author gets nothing.
+  2. With the throttle at one, the second finding is only in the digest line.
+  3. `/fixed` from the author's account records the response and the learn signal, answers the ask and edits the copy.
+  4. A dispute made on the review page closes the ask as answered by the author.
 
 ### Next: phase 4 (integrators, Teams, digests)
 
