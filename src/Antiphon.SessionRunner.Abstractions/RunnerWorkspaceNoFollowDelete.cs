@@ -232,15 +232,17 @@ internal static class RunnerWorkspaceNoFollowDelete
             && IsCheckpointOutput(Path.GetFileName(Path.GetDirectoryName(artifacts)));
     }
 
+    private static bool IsLooseObjectFanout(string? name) => name is { Length: 2 } && name.All(Uri.IsHexDigit);
+
     private static bool IsLooseObjectPath(string name, string path) =>
         name.Length is (38 or 62) && name.All(Uri.IsHexDigit)
-        && Path.GetFileName(Path.GetDirectoryName(path)) is { Length: 2 } fanout && fanout.All(Uri.IsHexDigit);
+        && IsLooseObjectFanout(Path.GetFileName(Path.GetDirectoryName(path)));
 
     private static void RequireNoLinuxGitEntry(string path, Metadata info, bool allowGitPointer = false,
         bool registration = false, bool trackedOutputAncestor = false)
     {
         var name = Path.GetFileName(path);
-        // Git can borrow an object store even when there is no repository marker.
+        // Git can borrow a markerless object store and resolve a fanout link into another selected path.
         if (name is "objects" or "packed-refs"
             || !registration && name is ("commondir" or "gitdir")
             || name == "refs" && !info.Directory
@@ -249,6 +251,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                 && !(info.Directory && (IsCheckpointProjectIntermediate(path)
                     || name.Length > 4 && trackedOutputAncestor))
             || name == "alternates" && Path.GetFileName(Path.GetDirectoryName(path)) == "info"
+            || info.Kind == 0xa000 && IsLooseObjectFanout(name)
             || IsLooseObjectPath(name, path)
             || Path.GetExtension(name) is ".pack" or ".idx" or ".rev" or ".bitmap")
             throw new Refusal("protected_repository", path);
@@ -663,10 +666,12 @@ internal static class RunnerWorkspaceNoFollowDelete
         var current = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
         var named = LinuxMetadata(parent, name);
         CheckMount(parent, name, named, device, mount, readMount);
-        if ((!info.Directory && current != info) || named != current
-            || referenceAssembly && LinuxMetadata(parent, name) != current) Changed(relative);
+        if ((!info.Directory && current != info) || named != current) Changed(relative);
         if (referenceAssembly)
+        {
             afterValidation?.Invoke(Path.Combine(root, relative));
+            if (LinuxMetadata(parent, name) != current) Changed(relative);
+        }
         // The unleased slot and holder scan limit who can race the refs sweep. A process in
         // the runner container can still rename a leaf after this check: unlinkat uses a name.
         UnlinkLinux(parent, name, info.Directory);

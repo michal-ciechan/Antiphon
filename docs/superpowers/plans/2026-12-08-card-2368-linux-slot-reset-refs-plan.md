@@ -76,11 +76,13 @@ The native rows use the existing fixture and the eight-minute provisional budget
 
 ### Round 3 verification
 
-Review `5e4f7f5e` found three blockers at `a23de796179f259fbe76a4877a8faa285c7fd384`. Run CP-3, CP-4 and CP-5 on the committed witness precursor, then CP-6 on the committed repair. Retain the historical CP-1, CP-2 and CP-7 receipts. CP-6 and the exact-SHA Linux workflow still run 23 cases.
+Review `5e4f7f5e` found three blockers at `a23de796179f259fbe76a4877a8faa285c7fd384`. Run CP-3, CP-4 and CP-5 on the committed witness precursor, then CP-6 and the matching CP-7 fixture guard on the committed repair. Retain the historical CP-1 and CP-2 receipts. CP-6 and the exact-SHA Linux workflow still run 23 cases.
 
 - **V-4, R-4.** Keep the regular loose-object case and add two two-hex fanout link layouts to the external-tag witness. One selects the entire output tree. The other tracks a file inside the alternate so Git selects the link and its payload separately. Preserve the symlink, payload and external tag and quarantine the original directory in each link layout.
 - **V-5, R-5.** Replace the assembly after the existing pathname and mount checks in both runs. The pre-fix witness loses the replacement. The repair checks the name again after the swap and retains the exact replacement bytes in the original, quarantined directory.
 - **V-6, R-6.** Use the pool's default Linux probe for the tracked-project cold-release witness. Verify a complete, empty scan before reset, then Free at the original directory, zero quarantines and a second task at its exact target SHA there. The hosted workflow installs the same read-only observer as the runner image so the non-root test can account for mixed-UID processes.
+
+The custody walk refuses a two-hex symlink without following it. The same entry check applies when Git selects the link as its own ignored candidate. Reset and scheduled removal keep the ordinary scan before disposition and use the unlink-aware scan with cleanup descriptors open.
 
 ### Checkpoints
 
@@ -92,4 +94,4 @@ Review `5e4f7f5e` found three blockers at `a23de796179f259fbe76a4877a8faa285c7fd
 | CP-4 | Round 3 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-replaced-red/ | native-linux-replaced-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ReleaseQuarantinesAndRetainsReplacedReferenceAssembly` | V-5, R-5 | 1 executed, post-mount-check replacement-survival assertion fails, 0 skipped | 1 | 8 | true |
 | CP-5 | Round 3 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-cold-red/ | native-linux-cold-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ColdReleaseClearsOutputUnderTrackedGitNamedProject` | V-6, R-6 | 1 executed, release assertion fails with runner-owned cleanup descriptors reported as lingering, 0 skipped | 1 | 8 | true |
 | CP-6 | Round 3 repairs | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round3-green/ | native-linux-reset-round3-green | `/*/*/C0824WorkspaceSlotResetTests/*` | V-1 through V-6, R-1 through R-6 | 23 executed and passed, 0 failed or skipped | 23 | 8 | true |
-| CP-7 | Round 2 repairs | tests/Antiphon.Tests.Invariants -> bin-c2368-round2-fixture/ | fixture-cleanup-impact | `/*/*/TestFixtureCleanupGuardTests/*` | Fixture cleanup impact | 1 executed and passed, 0 failed or skipped | 1 | 8 | true |
+| CP-7 | Round 3 repairs | tests/Antiphon.Tests.Invariants -> bin-c2368-round3-fixture/ | fixture-cleanup-impact | `/*/*/TestFixtureCleanupGuardTests/*` | Fixture cleanup impact | 1 executed and passed, 0 failed or skipped | 1 | 8 | true |

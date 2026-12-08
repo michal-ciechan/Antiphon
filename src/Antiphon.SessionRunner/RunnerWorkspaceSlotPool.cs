@@ -827,9 +827,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// CARD-0824 S3. A probe that can say its scan finished is lingering when it did not. A holders-only
     /// probe (the slot tests' fake) stays fail-open: an empty list is still "no holder".
     /// </summary>
-    private HolderScan ScanHolders(string path, CancellationToken ct) =>
+    private HolderScan ScanHolders(string path, CancellationToken ct, bool forUnlink = false) =>
         _processes is IWorkspaceHolderScan scan
-            ? scan.Scan(path, ct)
+            ? (forUnlink ? scan.ScanForUnlink(path, ct) : scan.Scan(path, ct))
             : new HolderScan(true, _processes.Holders(path));
 
     private static string HolderDetail(HolderScan scan)
@@ -923,9 +923,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 inventory.Add((candidate, leaf, entries));
             }
 
-            void RequireNoHolder()
+            void RequireNoHolder(bool forUnlink = false)
             {
-                var scan = ScanHolders(path, ct);
+                var scan = ScanHolders(path, ct, forUnlink);
                 if (!scan.Complete || scan.Holders.Count != 0)
                     throw new IOException("lingering: " + HolderDetail(scan));
             }
@@ -937,7 +937,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     || current.LeaseGeneration != slot.LeaseGeneration || current.State != slot.State
                     || current.State is not (WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.ColdResetting))
                     throw new RunnerWorkspaceNoFollowDelete.Refusal("slot_reservation_changed", path);
-                RequireNoHolder();
+                RequireNoHolder(forUnlink: true);
             }
 
             foreach (var candidate in inventory)
@@ -1664,9 +1664,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
             }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
-            void RequireNoHolder(CancellationToken token)
+            void RequireNoHolder(CancellationToken token, bool forUnlink = false)
             {
-                var scan = ScanHolders(owned.Path, token);
+                var scan = ScanHolders(owned.Path, token, forUnlink);
                 if (!scan.Complete || scan.Holders.Count > 0)
                     throw new RunnerWorkspaceNoFollowDelete.Refusal(
                         scan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
@@ -1674,7 +1674,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
-                trackedProjects: trackedProjects, beforeReferenceAssemblySweep: () => RequireNoHolder(ct),
+                trackedProjects: trackedProjects, beforeReferenceAssemblySweep: () => RequireNoHolder(ct, forUnlink: true),
                 beforeDisposition: async token =>
                 {
                     if (ProveOwnership(slot, requireLease).Owned != owned
