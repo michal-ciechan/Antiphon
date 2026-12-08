@@ -49,11 +49,14 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    public async Task C2126_Release_preserves_split_bare_repository(CancellationToken ct)
+    [Arguments("nested")]
+    [Arguments("tests/X/bin-row/artifacts/obj/Antiphon.Server.Git")]
+    public async Task C2126_Release_preserves_split_bare_repository(string relativePath, CancellationToken ct)
     {
         using var scratch = Create();
-        Plant(scratch.Origin, "nested/HEAD", "ref: refs/heads/main\n");
-        Git(scratch.Origin, "add", "-f", "nested/HEAD");
+        var trackedHead = relativePath + "/HEAD";
+        Plant(scratch.Origin, trackedHead, "ref: refs/heads/main\n");
+        Git(scratch.Origin, "add", "-f", trackedHead);
         Git(scratch.Origin, "commit", "-m", "track outer copy of bare HEAD");
         var published = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
         Git(scratch.Origin, "checkout", BranchA);
@@ -62,15 +65,18 @@ public sealed class C0824WorkspaceSlotResetTests
         Git(scratch.Origin, "checkout", "main");
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
-        var bare = Path.Combine(lease.Path, "nested");
+        var bare = Path.Combine(lease.Path, relativePath);
         Git(bare, "init", "--bare", "-q", "--initial-branch=main");
         var onlyCopy = Path.Combine(scratch.Root, "object-content");
         File.WriteAllText(onlyCopy, "unpublished Git object");
         var objectId = Git(bare, "hash-object", "-w", onlyCopy).Trim();
         File.Delete(onlyCopy);
         Git(lease.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
-        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching")
-            .ShouldContain("!! nested/objects/");
+        Git(lease.Path, "ls-files", "--error-unmatch", "--", trackedHead).Trim().ShouldBe(trackedHead);
+        var objects = relativePath + "/objects/";
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").Split('\0')
+            .ShouldContain(entry => entry.StartsWith("!! ", StringComparison.Ordinal) &&
+                entry.EndsWith('/') && objects.StartsWith(entry[3..], StringComparison.Ordinal));
 
         var outcome = await Release(pool, lease, TaskA);
 
@@ -79,6 +85,9 @@ public sealed class C0824WorkspaceSlotResetTests
         File.ReadAllText(Path.Combine(bare, "HEAD")).ShouldBe("ref: refs/heads/main\n");
         Git(bare, "cat-file", "-p", objectId).ShouldBe("unpublished Git object");
         outcome.Outcome.ShouldBe("quarantined");
+        var quarantine = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        quarantine.Path.ShouldBe(lease.Path);
+        quarantine.Error.ShouldContain("protected_repository");
     }
 
     [Test]
@@ -429,28 +438,48 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    public async Task C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents(CancellationToken ct)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C1961_WarmReleaseClearsNestedKeepNamesUnderRejectedIgnoredParents(
+        bool projectIntermediate, CancellationToken ct)
     {
         // W-B1. A warm release deletes an ignored parent whose only survivor was a nested keep-list name,
         // and leaves native obj/bin byte- and mtime-identical. The keep-list itself is unchanged.
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        Plant(a.Path, "tests/X/bin-row/artifacts/obj/f.dll", "nested dll", OldMtime);
+        const string output = "tests/X/bin-row";
+        const string intermediate = output + "/artifacts/obj";
+        Plant(a.Path, intermediate + "/f.dll", "nested dll", OldMtime);
+        if (projectIntermediate)
+        {
+            CopyReferenceAssembly(a.Path, intermediate + "/Antiphon.Server.Git/refs");
+        }
+        else
+        {
+            CopyReferenceAssembly(a.Path, output + "/refs");
+            CopyReferenceAssembly(a.Path, intermediate + "/refs");
+        }
         Plant(a.Path, ".antiphon/control-x/coordinator-y/bin/ssh", "ssh", OldMtime);
         var kept = new[] { "src/P/obj/project.assets.json", "src/P/bin/Debug/a.dll" };
         foreach (var path in kept)
             Plant(a.Path, path, "native " + path, OldMtime);
         var before = Tree(a.Path);
+        Git(a.Path, "status", "--porcelain", "-z").ShouldBeEmpty();
+        Git(a.Path, "status", "--porcelain", "-z", "--ignored=matching")
+            .ShouldContain("!! " + output + "/\0");
+
         var response = await Release(pool, a, TaskA);
         var ledger = pool.Ledger();
         var quarantine = ledger.QuarantinedDirectories.SingleOrDefault();
         response.Outcome.ShouldBe("released", quarantine is null
-            ? "slot=" + ledger.Slot("ws-01")?.Path
-            : quarantine.Class + "/" + quarantine.Reason + " " + quarantine.Error + " slot=" + ledger.Slot("ws-01")?.Path);
+            ? "slot=" + ledger.Slot(a.SlotId)?.Path
+            : quarantine.Class + "/" + quarantine.Reason + " " + quarantine.Error + " quarantines=1 path=" + quarantine.Path);
         ledger.QuarantinedDirectories.ShouldBeEmpty();
-        ledger.Slot("ws-01")!.Path.ShouldBe(a.Path);
-        Path.Exists(Path.Combine(a.Path, "tests/X/bin-row")).ShouldBeFalse("tests/X/bin-row absent");
+        var free = ledger.Slot(a.SlotId).ShouldNotBeNull();
+        free.State.ShouldBe(WorkspaceSlotStates.Free);
+        free.Path.ShouldBe(a.Path);
+        Path.Exists(Path.Combine(a.Path, output)).ShouldBeFalse(output + " absent");
         Path.Exists(Path.Combine(a.Path, ".antiphon/control-x")).ShouldBeFalse(".antiphon/control-x absent");
         var after = Tree(a.Path);
         foreach (var path in kept)
@@ -465,6 +494,19 @@ public sealed class C0824WorkspaceSlotResetTests
         }
 
         WorkspaceSlotResetPolicy.KeepList.ShouldBe(new[] { "**/obj/", "**/bin/", "**/node_modules/", "/client/dist/" });
+
+        var b = await pool.LeaseAsync(scratch.RequestB(), ct);
+        b.SlotId.ShouldBe(a.SlotId);
+        b.Path.ShouldBe(a.Path);
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+    }
+
+    private static void CopyReferenceAssembly(string root, string relativeDirectory)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(root, relativeDirectory));
+        var assembly = typeof(C0824WorkspaceSlotResetTests).Assembly.Location;
+        File.Copy(assembly, Path.Combine(directory.FullName, Path.GetFileName(assembly)));
     }
 
     [Test]
