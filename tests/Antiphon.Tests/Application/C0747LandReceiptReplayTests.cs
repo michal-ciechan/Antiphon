@@ -347,7 +347,7 @@ public sealed class C0747LandReceiptReplayTests
         await db.SaveChangesAsync(ct);
 
         await using var fresh = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var attention = await new AttentionService(fresh, h.Runner, Options.Create(new SupervisionSettings()),
+        var attention = await new AttentionService(fresh, new AttentionStore(fresh), h.Runner, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), TimeProvider.System, NullLogger<AttentionService>.Instance).GetAsync(ct);
 
         attention.Items.ShouldContain(i => i.LandNotificationId == open.Id && i.Kind == AttentionKind.LandOutcomeUnconfirmed);

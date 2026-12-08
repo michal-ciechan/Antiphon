@@ -328,6 +328,10 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             .Select(pack => pack.Content).SingleOrDefaultAsync(ct);
     }
 
+    public Task<string?> PinnedGraphJsonAsync(Guid id, CancellationToken ct) =>
+        db.ReviewWorkflowRevisions.AsNoTracking()
+            .Where(revision => revision.Id == id).Select(revision => revision.GraphJson).SingleOrDefaultAsync(ct);
+
     public Task<ReviewWorkflowRevision?> FindRevisionAsync(ReviewRunScope scope, Guid revisionId, CancellationToken ct)
     {
         var revisions = db.ReviewWorkflowRevisions.AsNoTracking().Where(revision => revision.Id == revisionId);

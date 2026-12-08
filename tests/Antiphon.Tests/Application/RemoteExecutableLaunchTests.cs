@@ -210,8 +210,10 @@ public class RemoteExecutableLaunchTests
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
@@ -243,6 +245,8 @@ public class RemoteExecutableLaunchTests
         services.AddScoped<BoardService>();
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<CardService>();
         services.TryAddScoped<ICardStore, CardStore>();
         services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();

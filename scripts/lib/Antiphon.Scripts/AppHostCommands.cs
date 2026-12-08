@@ -25,9 +25,12 @@ namespace Antiphon.Scripts
         internal const string WatchdogStateObserver = "apphost-watchdog-state-observer";
         internal const string AutostartAppHost = "autostart-apphost";
         internal const string VerifyDevStack = "verify-dev-stack";
+        internal const string RestartLock = "apphost-restart-lock";
+        internal const string RecoverAlwaysOn = "recover-always-on";
 
         internal const string Usage = AppHostRestartOptions.Usage + " | " + AppHostWatchdogOptions.Usage + " | " + AppHostMaintenanceOptions.Usage
-            + " | " + AppHostObserverOptions.Usage + " | " + AppHostAutostartOptions.Usage + " | " + DevStackVerifyOptions.Usage;
+            + " | " + AppHostObserverOptions.Usage + " | " + AppHostAutostartOptions.Usage + " | " + DevStackVerifyOptions.Usage
+            + " | " + AppHostRestartLockOptions.Usage + " | " + AlwaysOnRecoveryOptions.Usage;
 
         private static string Checkout => SourceCheckout.Root() ?? Environment.CurrentDirectory;
 
@@ -88,6 +91,25 @@ namespace Antiphon.Scripts
             var options = DevStackVerifyOptions.Parse(args.Skip(1).ToArray(), Checkout);
             var (host, platform) = Production(options.RepoRoot);
             return VerifyOn(options, host, platform);
+        }
+
+        // GitHub #188: exit 0 reported (or cleared), 3 --clear refused (the lock is not stale; nothing deleted); usage 2.
+        internal static int RunRestartLock(string[] args)
+        {
+            var options = AppHostRestartLockOptions.Parse(args.Skip(1).ToArray(), Checkout);
+            var (host, platform) = Production(options.RepoRoot);
+            return Guarded(RestartLock, () => AppHostRestartLock.Run(options, host, platform));
+        }
+
+        // GitHub #188: exit 0 the server answered (each seat's outcome printed), 1 the server is not healthy or the request failed,
+        // 3 a restart or launch is in flight (nothing done); usage 2. ANTIPHON_API names the server (default http://localhost:17202).
+        internal static int RunRecoverAlwaysOn(string[] args)
+        {
+            var options = AlwaysOnRecoveryOptions.Parse(args.Skip(1).ToArray(), Checkout, Environment.GetEnvironmentVariable("ANTIPHON_API"),
+                OperatorCommands.OperatorTokenFile());
+            var (host, platform) = Production(options.RepoRoot);
+            return Guarded(RecoverAlwaysOn, () => AlwaysOnRecovery.Run(options, host, platform, new FileSystem(),
+                NightlyReport.HttpTransport(timeout: AlwaysOnRecovery.Deadline)));
         }
 
         /// <summary>restart-apphost for an in-process caller (deploy-local), as the command answers: off Windows one stderr line and exit 1.</summary>

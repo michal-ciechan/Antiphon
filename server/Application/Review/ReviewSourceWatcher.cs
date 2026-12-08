@@ -65,7 +65,111 @@ public sealed record ReviewSourceOutputsDto(IReadOnlyList<string> Checks, IReadO
 /// </summary>
 public sealed record ReviewSourceDraftDto(string UpstreamSha, string Text, string Chain, string? Model, decimal CostUsd, DateTime At,
     string? Method = null, double? Confidence = null, IReadOnlyList<string>? Conflicts = null, string? Gate = null,
-    IReadOnlyDictionary<string, string>? Files = null);
+    IReadOnlyDictionary<string, string>? Files = null)
+{
+    /// <summary>GitHub #68: how the layer was merged: <c>agent</c>, or <c>lock-refresh</c> when every override is current or drifted-clean.</summary>
+    public string? MergeMethod { get; init; }
+
+    /// <summary>GitHub #68: every override of the layer with its drift state against the new upstream, the changed parts and the agent's rationale.</summary>
+    public IReadOnlyList<ReviewLayerMergeItemDto>? Items { get; init; }
+
+    /// <summary>GitHub #68: the guarded parts (locked anchors, checks, nodes; model tier and policy guards) the proposal touches.</summary>
+    public IReadOnlyList<string>? GuardHits { get; init; }
+
+    /// <summary>GitHub #68: the lines the proposal adds and removes over the layer's files (without <c>sources.lock</c>).</summary>
+    public int? DiffLines { get; init; }
+
+    /// <summary>GitHub #68: why the gate stays with a person (empty when it was approved without one).</summary>
+    public IReadOnlyList<string>? Reasons { get; init; }
+
+    /// <summary>GitHub #68: the upstream commit messages of the range the agent was given.</summary>
+    public IReadOnlyList<string>? Commits { get; init; }
+
+    /// <summary>GitHub #68: the hash of the layer's files before the merge and after it (with the new lock).</summary>
+    public string? OldHash { get; init; }
+
+    public string? NewHash { get; init; }
+
+    /// <summary>GitHub #68: the pull request the proposal was delivered as (<c>Review:Layers:MergeDelivery</c> <c>pull-request</c>).</summary>
+    public int? PullRequestNumber { get; init; }
+
+    public string? PullRequestUrl { get; init; }
+
+    public string? Branch { get; init; }
+
+    /// <summary>GitHub #68: Antiphon's review run of the pull request (with the merge check set), when one was started.</summary>
+    public Guid? ReviewRunId { get; init; }
+
+    /// <summary>GitHub #68: what happened delivering it (the pull request not opened, not merged, the review not started); null when all went well.</summary>
+    public string? Delivery { get; init; }
+
+    /// <summary>
+    /// GitHub #165 follow-up: the eval evidence of the re-merge pull request (<c>Review:Layers:MergeEvidence</c>): the layer at the pull
+    /// request's head against the current pin on the golden set; null when none was started.
+    /// </summary>
+    public ReviewLayerMergeEvidenceDto? Evidence { get; init; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): the upstream commit the layer was written against (the merge's base).</summary>
+    public string? FromSha { get; init; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): the gate's effective confidence bar and changed-line limit, and which layer set each.</summary>
+    public ReviewLayerMergeGateDto? MergeGate { get; init; }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): the rule that approved the re-merge without a person (<c>lock-refresh</c> or <c>confident-merge</c>);
+    /// null when the gate is with a person.
+    /// </summary>
+    public string? ApprovalRule { get; init; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): the merge prompt's version (null: no model was called).</summary>
+    public string? PromptVersion { get; init; }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): the justification as Markdown (a summary line first, then the upstream commits and messages, the
+    /// items with their drift state and rationale, model, chain, prompt version, confidence and bar, changed lines and limit, guards checked
+    /// and touched, conflicts and the approval), enough to justify the change later without Antiphon. In the draft, the pull request body and
+    /// the merge commit message.
+    /// </summary>
+    public string? Justification { get; init; }
+}
+
+/// <summary>
+/// GitHub #68 (owner steer 2026-12-08): the effective re-merge gate of one layer: the confidence bar and the changed-line limit (0: no limit), each
+/// with the setting or <c>layer.yaml</c> that set it (the narrowest layer that sets it wins).
+/// </summary>
+public sealed record ReviewLayerMergeGateDto(double MinConfidence, string MinConfidenceFrom, int MaxDiffLines, string MaxDiffLinesFrom)
+{
+    public string LimitText => MaxDiffLines == 0 ? "no limit" : MaxDiffLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// GitHub #165 follow-up: a re-merge pull request's eval evidence: <see cref="State"/> (<c>running</c> while either eval has a case run
+/// pending, <c>attached</c> once the comparison is decided and posted, <c>failed</c> when it could not start or be read), the suite, the
+/// variant pointing the layer at the pull request's head, the two evals, the decision (<c>no-regression</c>, <c>regressed</c>) with its
+/// reasons and summary, whether the table was posted on the pull request, and whether an approved re-merge waits for it to merge.
+/// </summary>
+public sealed record ReviewLayerMergeEvidenceDto(string State, string Suite, string? Variant, string? BaselineEvalId, string? CandidateEvalId)
+{
+    public const string Running = "running";
+    public const string Attached = "attached";
+    public const string Failed = "failed";
+
+    public string? Decision { get; init; }
+
+    public string? Summary { get; init; }
+
+    public IReadOnlyList<string>? Reasons { get; init; }
+
+    public bool Posted { get; init; }
+
+    public bool HoldsMerge { get; init; }
+
+    public string? Problem { get; init; }
+}
+
+/// <summary>GitHub #68: one override in a re-merge proposal: its file, kind, drift state, prompt, changed parts and the agent's rationale.</summary>
+public sealed record ReviewLayerMergeItemDto(string File, string Kind, string State, string? Target, IReadOnlyList<string> Parts, string? Rationale,
+    double? Confidence);
 
 /// <summary>
 /// GitHub #68, first slice: watches pinned sources (<c>Review:Sources</c> entries with both a <c>Sha</c> and a <c>Ref</c>)
@@ -119,6 +223,8 @@ public sealed class ReviewSourceWatcher(
                 await DraftMovedAsync(stoppingToken);
                 // GitHub #174: a moved layer upstream gets its agent re-merge once per upstream commit.
                 await ReMergeMovedAsync(stoppingToken);
+                // GitHub #165 follow-up: re-merge pull requests whose eval evidence is scored get it posted (and a held merge decided).
+                await AdvanceEvidenceAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -262,30 +368,306 @@ public sealed class ReviewSourceWatcher(
         // GitHub #177: the proposal's sources.lock records every override against the new parent over Antiphon's own defaults.
         var draft = await Layers.ReviewLayerReMerge.DraftAsync(router, agent, layer, status, settings.Value.Layers, time, ct,
             Layers.ReviewLayerSystem.From(scope.ServiceProvider));
+        // GitHub #68: delivered as one labelled pull request per bundle per upstream move; an approved re-merge merges it.
+        if (settings.Value.Layers.DeliversPullRequests)
+            draft = await DeliverAsync(scope.ServiceProvider, router, layer, draft, ct);
         KeepDraft(name, draft);
-        if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved && status.State == "moved"
-            && scope.ServiceProvider.GetService<Interfaces.IReviewSourcePinStore>() is { } pins)
-        {
-            await pins.AddAsync(new Domain.Entities.ReviewSourcePinEvent
-            {
-                Id = Guid.NewGuid(),
-                SourceName = name,
-                ConfigSha = layer.Source.Sha!.Trim(),
-                FromSha = status.PinnedSha ?? layer.Source.Sha.Trim(),
-                ToSha = status.UpstreamSha!,
-                Action = ReviewSourcePins.Accepted,
-                Actor = Layers.ReviewLayerReMerge.Actor,
-                Note = $"Agent re-merge approved without a person (confidence {draft.Confidence:0.00}, no conflicts); the proposal is for the bundle repo.",
-                ChangedPaths = status.ChangedPaths.ToList(),
-                At = time.GetUtcNow().UtcDateTime,
-                FlaggedOutputs = draft.Files?.Keys.ToList(),
-                Draft = draft.Text,
-                DraftOrigin = Layers.ReviewLayerReMerge.DraftOrigin,
-            }, ct);
-            await CheckAsync(ct);
-        }
+        // GitHub #165 follow-up: an approved re-merge whose eval evidence is still running is accepted once it is in (AdvanceEvidenceAsync).
+        if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved && status.State == "moved" && draft.Evidence is not { HoldsMerge: true })
+            await AcceptReMergeAsync(scope.ServiceProvider, name, layer, status, draft, ct);
 
         return draft;
+    }
+
+    /// <summary>
+    /// GitHub #174: records an approved re-merge as an accepted pin event by <see cref="Layers.ReviewLayerReMerge.Actor"/> carrying the
+    /// proposal, so the upstream reads as current again.
+    /// </summary>
+    private async Task AcceptReMergeAsync(IServiceProvider services, string name, Layers.ReviewLayerWatch.ParentSource layer, ReviewSourceStatusDto status,
+        ReviewSourceDraftDto draft, CancellationToken ct)
+    {
+        if (services.GetService<Interfaces.IReviewSourcePinStore>() is not { } pins)
+            return;
+        await pins.AddAsync(new Domain.Entities.ReviewSourcePinEvent
+        {
+            Id = Guid.NewGuid(),
+            SourceName = name,
+            ConfigSha = layer.Source.Sha!.Trim(),
+            FromSha = status.PinnedSha ?? layer.Source.Sha.Trim(),
+            ToSha = status.UpstreamSha!,
+            Action = ReviewSourcePins.Accepted,
+            Actor = Layers.ReviewLayerReMerge.Actor,
+            Note = Cap(AcceptNote(draft), 2000),
+            ChangedPaths = status.ChangedPaths.ToList(),
+            At = time.GetUtcNow().UtcDateTime,
+            FlaggedOutputs = draft.Files?.Keys.ToList(),
+            Draft = draft.Text,
+            DraftOrigin = Layers.ReviewLayerReMerge.DraftOrigin,
+        }.WithMerge(draft), ct);
+        await CheckAsync(ct);
+    }
+
+    /// <summary>
+    /// GitHub #68 (owner steer 2026-12-08): the audit note of a re-merge approved without a person: the rule, the confidence and its bar, the
+    /// changed lines and the limit (each with the layer that set it), the guards, the chain, model and prompt version, the upstream range,
+    /// the eval evidence and the pull request. The full justification is the event's draft.
+    /// </summary>
+    internal static string AcceptNote(ReviewSourceDraftDto draft)
+    {
+        var gate = draft.MergeGate;
+        var range = $"upstream {draft.FromSha ?? "?"} -> {draft.UpstreamSha}";
+        var note = draft.MergeMethod == Layers.ReviewLayerReMerge.LockRefresh
+            ? $"Every override is current or drifted-clean: the lock moved without a merge or a person (rule {Layers.ReviewLayerReMerge.RuleLockRefresh}; {range})."
+            : $"Agent re-merge approved without a person (rule {draft.ApprovalRule ?? Layers.ReviewLayerReMerge.RuleConfidentMerge}): "
+              + $"confidence {draft.Confidence:0.00} >= bar {gate?.MinConfidence:0.00} ({gate?.MinConfidenceFrom}), "
+              + $"{draft.DiffLines} changed line(s), limit {gate?.LimitText ?? "no limit"} ({gate?.MaxDiffLinesFrom}), no conflicts, "
+              + $"{draft.GuardHits?.Count ?? 0} guarded part(s) touched; chain {draft.Chain}, model {draft.Model ?? "unknown"}, "
+              + $"prompt {draft.PromptVersion ?? "unknown"}; {range}"
+              + (draft.Evidence is { Decision: { } decision } evidence ? $"; eval evidence on suite {evidence.Suite}: {decision}" : "")
+              + (draft.PullRequestUrl is { } url ? $"; merged {url}." : "; the proposal is for the bundle repo.");
+        return note;
+    }
+
+    private static string Cap(string text, int max) => text.Length <= max ? text : text[..max];
+
+    /// <summary>
+    /// GitHub #165 follow-up: for every re-merge pull request whose eval evidence is running and now scored, posts the comparison of the layer
+    /// at the pull request's head with the current pin on the pull request, and records it on the draft. An approved re-merge that waited for
+    /// it is then merged and accepted when nothing regressed, and goes to a person (the pull request stays open) when something did or the
+    /// evidence could not be read. Returns how many drafts changed.
+    /// </summary>
+    public async Task<int> AdvanceEvidenceAsync(CancellationToken ct)
+    {
+        var changed = 0;
+        foreach (var (key, draft) in _drafts.Where(d => d.Value.Evidence is { State: ReviewLayerMergeEvidenceDto.Running }).ToList())
+        {
+            var name = key[..key.LastIndexOf('|')];
+            if (_layerSources.FirstOrDefault(l => l.Source.Name == name) is not { } layer)
+                continue;
+            await using var scope = scopes.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<Interfaces.IReviewLayerEvidenceEvals>() is not { } evals)
+                continue;
+            var evidence = draft.Evidence!;
+            Interfaces.ReviewLayerEvidenceResult result;
+            try
+            {
+                result = await evals.ResultAsync(evidence.BaselineEvalId!, evidence.CandidateEvalId!,
+                    $"Eval evidence: {layer.LayerKind} {layer.LayerName} re-merged onto {layer.Parent} {Layers.ReviewBundle.Short(draft.UpstreamSha)} (GitHub #165)", ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("The eval evidence of re-merge {Source} could not be read: {Message}", name, ex.Message);
+                var failed = draft with { Evidence = evidence with { State = ReviewLayerMergeEvidenceDto.Failed, Problem = ex.Message, HoldsMerge = false } };
+                KeepDraft(name, evidence.HoldsMerge ? ToPerson(failed, $"the eval evidence could not be read: {ex.Message}") : failed);
+                changed++;
+                continue;
+            }
+
+            if (result.Pending > 0)
+                continue;
+            var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+            var posted = await PostEvidenceAsync(router, layer, draft.PullRequestNumber, result.Markdown, ct);
+            var updated = draft with
+            {
+                Evidence = evidence with
+                {
+                    State = ReviewLayerMergeEvidenceDto.Attached, Decision = result.Decision, Summary = result.Summary, Reasons = result.Reasons,
+                    Posted = posted, HoldsMerge = false,
+                },
+            };
+            if (evidence.HoldsMerge)
+            {
+                updated = result.Decision == Layers.ReviewLayerCandidateEvals.NoRegression
+                    ? await MergeHeldAsync(scope.ServiceProvider, router, name, layer, updated, ct)
+                    : ToPerson(updated, "the eval evidence regresses: " + (result.Reasons.FirstOrDefault() ?? result.Summary ?? "see the comparison"));
+            }
+
+            KeepDraft(name, updated);
+            changed++;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// GitHub #165 follow-up: merges an approved re-merge pull request that waited for its eval evidence and accepts the upstream commit; a
+    /// source a person already decided is left as it is, and a pull request the host does not merge goes to a person.
+    /// </summary>
+    private async Task<ReviewSourceDraftDto> MergeHeldAsync(IServiceProvider services, CodeHostRouter router, string name,
+        Layers.ReviewLayerWatch.ParentSource layer, ReviewSourceDraftDto draft, CancellationToken ct)
+    {
+        if (_status.GetValueOrDefault(name) is not { State: "moved" } status
+            || !string.Equals(status.UpstreamSha, draft.UpstreamSha, StringComparison.OrdinalIgnoreCase))
+            return draft;
+        if (draft.PullRequestNumber is { } number)
+        {
+            try
+            {
+                var binding = router.Resolve(layer.LayerSource.Host, layer.LayerSource.Repo.Trim(), number, null, null);
+                if (!binding.Host.Capabilities.CanMerge)
+                    return ToPerson(draft, $"the code host of {layer.LayerSource.Repo.Trim()} cannot merge pull requests; merge #{number} by hand");
+                var target = binding.Target with { PrNumber = number };
+                var head = (await binding.Host.GetPullRequestAsync(target, ct)).HeadSha;
+                // GitHub #68 (owner steer 2026-12-08): the merge commit carries the justification, the eval evidence and the approval.
+                var merge = await binding.Host.MergeAsync(target, head, "squash",
+                    Layers.ReviewLayerMergePullRequests.MergeCommit(layer, draft, Layers.ReviewLayerReMerge.Actor), ct);
+                if (!merge.Merged)
+                    return ToPerson(draft, $"#{number} was not merged: {merge.Message}");
+            }
+            catch (CodeHostException ex)
+            {
+                return ToPerson(draft, $"#{number} was not merged: {ex.Message}");
+            }
+        }
+
+        await AcceptReMergeAsync(services, name, layer, status, draft, ct);
+        return draft;
+    }
+
+    /// <summary>GitHub #165 follow-up: the comparison as a comment on the re-merge pull request (best effort); whether it was posted.</summary>
+    private async Task<bool> PostEvidenceAsync(CodeHostRouter router, Layers.ReviewLayerWatch.ParentSource layer, int? number, string? markdown,
+        CancellationToken ct)
+    {
+        if (number is not { } n || string.IsNullOrWhiteSpace(markdown))
+            return false;
+        try
+        {
+            var binding = router.Resolve(layer.LayerSource.Host, layer.LayerSource.Repo.Trim(), n, null, null);
+            if (!binding.Host.Capabilities.CanPostConversation)
+                return false;
+            await binding.Host.PostConversationCommentAsync(binding.Target with { PrNumber = n }, markdown, ct);
+            return true;
+        }
+        catch (CodeHostException ex)
+        {
+            logger.LogWarning("The eval evidence was not posted on {Repo}#{Number}: {Message}", layer.LayerSource.Repo, n, ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// GitHub #165 follow-up: starts the comparison of the layer at the re-merge pull request's head (its branch and commit) with the current pin
+    /// on <c>Review:Layers:EvidenceSuite</c>; a start that fails is recorded as failed evidence with the reason.
+    /// </summary>
+    private async Task<ReviewLayerMergeEvidenceDto> StartEvidenceAsync(IServiceProvider services, Layers.ReviewLayerWatch.ParentSource layer,
+        CodeHostOpenedPullRequest opened, ReviewSourceDraftDto draft, CancellationToken ct)
+    {
+        var suite = settings.Value.Layers.EffectiveEvidenceSuite;
+        if (services.GetService<Interfaces.IReviewLayerEvidenceEvals>() is not { } evals)
+            return new ReviewLayerMergeEvidenceDto(ReviewLayerMergeEvidenceDto.Failed, suite, null, null, null) { Problem = "no layer evidence evals are registered" };
+        try
+        {
+            var started = await evals.StartAsync(new Interfaces.ReviewLayerEvidenceRequest(layer.LayerKind,
+                layer.LayerKind == Layers.ReviewLayerKinds.Org ? null : layer.LayerName,
+                draft.Branch ?? Layers.ReviewLayerMergePullRequests.Branch(layer, draft.UpstreamSha), opened.HeadSha, suite,
+                $"Re-merge evidence (GitHub #68): {layer.LayerKind} {layer.LayerName} at pull request #{opened.Number} on {layer.LayerSource.Repo.Trim()}"), ct);
+            return new ReviewLayerMergeEvidenceDto(ReviewLayerMergeEvidenceDto.Running, started.Suite, started.Variant, started.BaselineEvalId, started.CandidateEvalId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("The eval evidence of re-merge pull request {Repo}#{Number} did not start: {Message}", layer.LayerSource.Repo, opened.Number, ex.Message);
+            return new ReviewLayerMergeEvidenceDto(ReviewLayerMergeEvidenceDto.Failed, suite, null, null, null) { Problem = ex.Message };
+        }
+    }
+
+    private static ReviewSourceDraftDto ToPerson(ReviewSourceDraftDto draft, string why) => draft with
+    {
+        Gate = Layers.ReviewLayerReMerge.HumanGate, Delivery = why, Reasons = [.. draft.Reasons ?? [], why],
+    };
+
+    /// <summary>
+    /// GitHub #68: opens (or finds, by its title among the open pull requests) the bundle repo's pull request for this upstream move, with the
+    /// proposed files under the bundle's folder and the merge labels. An auto-approved proposal then merges it; one left for a person is reviewed
+    /// by Antiphon with the merge check set (<c>Review:Layers:MergeReviewChecksFolder</c>, <c>MergeReviewCheckIds</c>). A pull request that cannot
+    /// be opened or merged leaves the gate with a person, saying why.
+    /// </summary>
+    private async Task<ReviewSourceDraftDto> DeliverAsync(IServiceProvider services, CodeHostRouter router, Layers.ReviewLayerWatch.ParentSource layer,
+        ReviewSourceDraftDto draft, CancellationToken ct)
+    {
+        var layers = settings.Value.Layers;
+        var repo = layer.LayerSource.Repo.Trim();
+        var title = Layers.ReviewLayerMergePullRequests.Title(layer, draft.UpstreamSha);
+        CodeHostBinding binding;
+        CodeHostOpenedPullRequest opened;
+        var reused = false;
+        try
+        {
+            binding = router.Resolve(layer.LayerSource.Host, repo, null, null, null);
+            if (!binding.Host.Capabilities.CanOpenPullRequests)
+                return ToPerson(draft, $"the code host of {repo} cannot open pull requests; take the proposed files from the draft");
+            var existing = binding.Host.Capabilities.CanListPullRequests
+                ? (await binding.Host.ListOpenPullRequestsAsync(binding.Target, ct)).FirstOrDefault(p => p.Title == title)
+                : null;
+            if (existing is not null)
+            {
+                reused = true;
+                opened = new CodeHostOpenedPullRequest(existing.Number, null, "", existing.BaseRef, existing.HeadSha);
+            }
+            else
+            {
+                opened = await binding.Host.OpenPullRequestAsync(binding.Target,
+                    Layers.ReviewLayerMergePullRequests.Draft(layer, draft, title, layers.EffectiveMergeLabels,
+                        layers.MergeEvidence ? layers.EffectiveEvidenceSuite : null), ct);
+            }
+        }
+        catch (CodeHostException ex)
+        {
+            logger.LogWarning("The re-merge pull request for {Source} was not opened on {Repo}: {Message}", layer.Source.Name, repo, ex.Message);
+            return ToPerson(draft, $"the pull request was not opened on {repo}: {ex.Message}");
+        }
+
+        draft = draft with
+        {
+            PullRequestNumber = opened.Number, PullRequestUrl = opened.Url, Branch = opened.Branch.Length == 0 ? null : opened.Branch,
+        };
+        var target = binding.Target with { PrNumber = opened.Number };
+        // An open pull request for this move holds an earlier proposal: Antiphon does not merge content it did not just gate.
+        if (reused)
+            return ToPerson(draft, $"pull request #{opened.Number} for this upstream move is already open with an earlier proposal; a person merges or closes it");
+        // GitHub #165 follow-up: the layer at the pull request's head against the current pin on the golden set, posted on it as evidence once
+        // scored (AdvanceEvidenceAsync). An approved re-merge waits for it; one that cannot start it goes to a person.
+        if (layers.MergeEvidence)
+        {
+            var evidence = await StartEvidenceAsync(services, layer, opened, draft, ct);
+            draft = draft with { Evidence = evidence };
+            if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved)
+                return evidence.State == ReviewLayerMergeEvidenceDto.Failed
+                    ? ToPerson(draft, $"the eval evidence did not start: {evidence.Problem}")
+                    : draft with { Evidence = evidence with { HoldsMerge = true } };
+        }
+
+        if (draft.Gate == Layers.ReviewLayerReMerge.AutoApproved)
+        {
+            if (!binding.Host.Capabilities.CanMerge)
+                return ToPerson(draft, $"the code host of {repo} cannot merge pull requests; merge #{opened.Number} by hand");
+            try
+            {
+                var head = opened.HeadSha ?? (await binding.Host.GetPullRequestAsync(target, ct)).HeadSha;
+                // GitHub #68 (owner steer 2026-12-08): the merge commit carries the justification and the approval.
+                var merge = await binding.Host.MergeAsync(target, head, "squash",
+                    Layers.ReviewLayerMergePullRequests.MergeCommit(layer, draft, Layers.ReviewLayerReMerge.Actor), ct);
+                return merge.Merged ? draft : ToPerson(draft, $"#{opened.Number} was not merged: {merge.Message}");
+            }
+            catch (CodeHostException ex)
+            {
+                return ToPerson(draft, $"#{opened.Number} was not merged: {ex.Message}");
+            }
+        }
+
+        if (!layers.ReviewsMergePullRequests || services.GetService<Interfaces.IReviewLayerMergeReviewer>() is not { } reviewer)
+            return draft;
+        try
+        {
+            var runId = await reviewer.ReviewAsync(new Interfaces.ReviewLayerMergeReviewRequest(layer.LayerSource.Host, repo, opened.Number,
+                string.IsNullOrWhiteSpace(layers.MergeReviewChecksFolder) ? null : layers.MergeReviewChecksFolder.Trim(),
+                layers.MergeReviewCheckIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).ToList() is { Count: > 0 } ids ? ids : null), ct);
+            return draft with { ReviewRunId = runId };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Antiphon's review of re-merge pull request {Repo}#{Number} did not start: {Message}", repo, opened.Number, ex.Message);
+            return draft with { Delivery = $"the review of #{opened.Number} did not start: {ex.Message}" };
+        }
     }
 
     /// <summary>GitHub #119: the conversion drafted for a source's upstream commit, if any.</summary>

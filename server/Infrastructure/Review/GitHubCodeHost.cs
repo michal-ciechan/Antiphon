@@ -259,7 +259,11 @@ public sealed class GitHubCodeHost(
             .ToList();
     }
 
-    /// <summary><c>GET compare/{from}...{to}</c>: <c>merge_base_commit</c>, <c>ahead_by</c>, <c>behind_by</c> and up to 300 files.</summary>
+    /// <summary>
+    /// <c>GET compare/{from}...{to}</c>: <c>merge_base_commit</c>, <c>ahead_by</c>, <c>behind_by</c> and up to 300 files. The head commit is
+    /// the last commit listed; with none ahead (<c>ref...ref</c>, or a head behind the base) the head is the merge base (GitHub #177 follow-up:
+    /// not the ref's name, which was stamped as a floating bundle's commit).
+    /// </summary>
     public async Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
     {
         var body = await GetAsync(target, $"{RepoPath(target)}/compare/{EscapeRef(fromRef)}...{EscapeRef(toRef)}", JsonMediaType, ct);
@@ -268,13 +272,15 @@ public sealed class GitHubCodeHost(
         var files = root.TryGetProperty("files", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Select(ParseFile).ToList()
             : [];
+        var mergeBase = CommitSha(root, "merge_base_commit");
+        var ahead = Int(root, "ahead_by");
         return new CodeHostComparison(
             CommitSha(root, "base_commit") ?? fromRef,
             root.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Array && commits.GetArrayLength() > 0
                 ? Text(commits[commits.GetArrayLength() - 1], "sha") ?? toRef
-                : toRef,
-            CommitSha(root, "merge_base_commit") ?? "",
-            Int(root, "ahead_by"),
+                : ahead == 0 && mergeBase is not null ? mergeBase : toRef,
+            mergeBase ?? "",
+            ahead,
             Int(root, "behind_by"),
             files);
     }
@@ -853,6 +859,18 @@ public sealed class GitHubCodeHost(
             new { title = draft.Title, head = draft.Branch, @base = baseRef, body = draft.Body }, ct), "pull request");
         var number = opened.RootElement.TryGetProperty("number", out var n) && n.TryGetInt32(out var value) ? value
             : throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub sent the new pull request without a number.");
+        // GitHub #68: the labels (POST issues/{n}/labels), best effort: the pull request is open either way.
+        if (draft.Labels is { Count: > 0 } labels)
+        {
+            try
+            {
+                await SendAsync(target, HttpMethod.Post, $"{repo}/issues/{number}/labels", new { labels }, ct);
+            }
+            catch (CodeHostException)
+            {
+            }
+        }
+
         return new CodeHostOpenedPullRequest(number, Text(opened.RootElement, "html_url"), draft.Branch, baseRef, headSha);
     }
 
@@ -866,15 +884,22 @@ public sealed class GitHubCodeHost(
     /// moved since the approval. Just after a rebase GitHub may still be computing mergeability and
     /// answer 405; that is retried a few times. A 405 merged nothing, so the retry is safe for a write.
     /// </summary>
-    public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct)
+    public Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CancellationToken ct) =>
+        MergeAsync(target, expectedHeadSha, method, null, ct);
+
+    /// <summary>GitHub #68: with <paramref name="commit"/>, the merge commit's <c>commit_title</c> and <c>commit_message</c>.</summary>
+    public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct)
     {
         RequireCapturedRepository(target);
         var path = $"{RepoPath(target)}/pulls/{RequirePr(target)}/merge";
+        object request = commit is null
+            ? new { sha = expectedHeadSha, merge_method = method }
+            : new { sha = expectedHeadSha, merge_method = method, commit_title = commit.Title, commit_message = commit.Message };
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                using var doc = Parse(await SendAsync(target, HttpMethod.Put, path, new { sha = expectedHeadSha, merge_method = method }, ct), "merge");
+                using var doc = Parse(await SendAsync(target, HttpMethod.Put, path, request, ct), "merge");
                 var merged = doc.RootElement.TryGetProperty("merged", out var flag) && flag.ValueKind == JsonValueKind.True;
                 return new CodeHostMerge(merged, Text(doc.RootElement, "sha"), Text(doc.RootElement, "message"));
             }

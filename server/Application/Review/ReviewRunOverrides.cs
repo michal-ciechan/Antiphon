@@ -49,6 +49,13 @@ public sealed record ReviewRunOverrides
     public string? ReviewerTransport { get; init; }
 
     /// <summary>
+    /// GitHub #173 follow-up: the <c>api</c> reviewers' tool-loop mode for this run (<c>off</c>: single shot, <c>plan</c>: the tool loop
+    /// when the context plan says the pack is insufficient, <c>on</c>: every call), over <c>Review:Agents:Api:ToolLoop</c>, so an eval can
+    /// repeat the CLI, API single-shot and API tool-loop A/B.
+    /// </summary>
+    public string? ReviewerToolLoop { get; init; }
+
+    /// <summary>
     /// GitHub #174: candidate layer bundles for this run: an org, team or facet layer read from another ref, commit, repo or folder,
     /// so an eval compares a layer change with the current layer before it is merged.
     /// </summary>
@@ -57,9 +64,17 @@ public sealed record ReviewRunOverrides
     /// <summary>GitHub #175: the team and facets this run's layers use, over what Antiphon picks (the run request's own win over these).</summary>
     public Layers.ReviewLayerSelection? LayerSelection { get; init; }
 
+    /// <summary>
+    /// GitHub #192: candidate files written into this run's layers as if merged (a learn proposal's patch, its A/B candidate), at intake and
+    /// whenever the run reads its bundles again.
+    /// </summary>
+    public IReadOnlyList<Layers.ReviewLayerFileOverride>? Files { get; init; }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(ChecksFolder) && CheckIds is not { Count: > 0 } && string.IsNullOrWhiteSpace(DecisionChain)
         && string.IsNullOrWhiteSpace(CompletionChain) && Reviewers is not { IsEmpty: false } && string.IsNullOrWhiteSpace(ContextPlanMode)
-        && string.IsNullOrWhiteSpace(ReviewerTransport) && Bundles is not { Count: > 0 } && LayerSelection is not { IsEmpty: false };
+        && string.IsNullOrWhiteSpace(ReviewerTransport) && string.IsNullOrWhiteSpace(ReviewerToolLoop) && Bundles is not { Count: > 0 }
+        && LayerSelection is not { IsEmpty: false }
+        && Files is not { Count: > 0 };
 
     public string ToJson() => JsonSerializer.Serialize(this, ReviewWalk.Json);
 
@@ -118,6 +133,9 @@ public sealed record ReviewRunOverrides
             ChainFallback = string.IsNullOrWhiteSpace(own.ChainFallback) ? instance.ChainFallback : own.ChainFallback.Trim(),
             PrefixWarmup = instance.PrefixWarmup,
             PrefixWarmupMaxWaitSeconds = instance.PrefixWarmupMaxWaitSeconds,
+            PrefixAsSystemPrompt = instance.PrefixAsSystemPrompt,
+            CacheAffinity = instance.CacheAffinity,
+            CacheAffinityHeader = instance.CacheAffinityHeader,
             Limits = instance.Limits,
         };
         foreach (var (key, route) in own.Categories)
@@ -128,5 +146,9 @@ public sealed record ReviewRunOverrides
     }
 }
 
-/// <summary>GitHub #165: the eval labels (and the variant's run overrides) a case run is created with.</summary>
-public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null);
+/// <summary>
+/// GitHub #165: the eval labels (and the variant's run overrides) a case run is created with. GitHub #206: and the case file's text and
+/// content hash as the eval started, which the eval is scored against.
+/// </summary>
+public sealed record ReviewRunEvalLabel(string EvalId, string Suite, string Case, string? Variant, int Repeat, ReviewRunOverrides? Overrides = null,
+    string? CaseSnapshot = null, string? CaseHash = null);

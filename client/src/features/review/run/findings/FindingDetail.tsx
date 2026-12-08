@@ -4,12 +4,14 @@ import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, 
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
+import { CheckLink } from '../../checks/CheckLink'
 import { DiffHunk } from '../../components/DiffHunk'
 import { PersonChip } from '../../components/PersonChip'
 import { FindingStatusBadge, FlagBadges, SeverityBadge, SyncBadge } from '../../components/ReviewBadges'
 import { ACTION_META, REASON_META, SCOPE_META } from '../../reviewMeta'
 import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
+import { ReplyIntentLine } from './ReplyIntentLine'
 import { ResponseComposer } from './ResponseComposer'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 
@@ -18,7 +20,7 @@ function lines(f: ReviewFindingDto): string {
   return f.lineEnd !== null && f.lineEnd !== f.lineStart ? `:${f.lineStart}-${f.lineEnd}` : `:${f.lineStart}`
 }
 
-function EventRow({ e, now }: { e: FindingEventDto; now: number }) {
+function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; finding: ReviewFindingDto }) {
   const m = ACTION_META[e.action]
   const detail = [
     e.reasonCategory ? REASON_META[e.reasonCategory].label.toLowerCase() : null,
@@ -49,26 +51,40 @@ function EventRow({ e, now }: { e: FindingEventDto; now: number }) {
           <RenderedMarkdown>{e.text}</RenderedMarkdown>
         </Box>
       )}
+      {e.intent && <ReplyIntentLine runId={finding.runId} findingId={finding.id} event={e} />}
     </Box>
   )
 }
 
 function WhyCheck({ f }: { f: ReviewFindingDto }) {
   const [open, setOpen] = useState(true)
-  if (!f.checkWhy) return null
+  // GitHub #202: the check id links to its page, with a hover card naming what it is and why it fired on this run.
+  if (!f.checkWhy)
+    return f.checkId ? (
+      <Text size="xs" c="dimmed">
+        Check{' '}
+        <Text span size="xs" ff="monospace">
+          <CheckLink checkId={f.checkId} runId={f.runId} />
+        </Text>
+      </Text>
+    ) : null
   return (
     <Paper p={6} radius="sm" bg="dark.6">
-      <UnstyledButton onClick={() => setOpen((o) => !o)} w="100%">
-        <Group gap={4}>
-          {open ? <TbChevronDown size={12} /> : <TbChevronRight size={12} />}
-          <Text size="xs" fw={600}>
-            Why this check exists
+      <Group gap={4} wrap="nowrap">
+        <UnstyledButton onClick={() => setOpen((o) => !o)}>
+          <Group gap={4}>
+            {open ? <TbChevronDown size={12} /> : <TbChevronRight size={12} />}
+            <Text size="xs" fw={600}>
+              Why this check exists
+            </Text>
+          </Group>
+        </UnstyledButton>
+        {f.checkId && (
+          <Text size="xs" ff="monospace">
+            <CheckLink checkId={f.checkId} runId={f.runId} />
           </Text>
-          <Text size="xs" c="dimmed" ff="monospace">
-            {f.checkId}
-          </Text>
-        </Group>
-      </UnstyledButton>
+        )}
+      </Group>
       <Collapse in={open}>
         <Text size="xs" mt={4} c="gray.4">
           {f.checkWhy}
@@ -195,7 +211,7 @@ export function FindingDetail({
       ) : (
         <Box data-testid="review-finding-thread">
           {f.events.map((e) => (
-            <EventRow key={e.id} e={e} now={now} />
+            <EventRow key={e.id} e={e} now={now} finding={f} />
           ))}
         </Box>
       )}

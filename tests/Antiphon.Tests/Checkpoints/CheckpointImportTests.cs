@@ -8,6 +8,10 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class CheckpointImportTests : CheckpointTestBase
 {
+    // Bounds a hang only: each wait it guards completes on a signal and asserts no elapsed time
+    // (round 5: short wall budgets on these signals could expire while the whole namespace runs).
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
+
     [Test]
     public void imports_the_card_0688_table()
     {
@@ -164,7 +168,7 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         }, CancellationToken.None);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await entered.Task.WaitAsync(HangGuard);
             driver.Count(_ => true).ShouldBe(1);
         }
         finally { release.TrySetResult(); }

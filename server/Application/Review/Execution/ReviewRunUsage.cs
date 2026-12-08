@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,11 +30,24 @@ internal sealed record ReviewCostDisplay(string Mode, string CurrencySymbol, str
     public bool ShowsSlots => Mode is Summary or Footer;
     public bool ShowsFooter => Mode == Footer;
 
+    /// <summary>
+    /// GitHub #201: <c>Review:Policy:CostTurnsWarnAt</c>: a reviewer call of this many turns or more is called out under the footer
+    /// (and in the <c>reviewers.callouts</c> slot); 0 calls out capped calls only.
+    /// </summary>
+    public int TurnsWarnAt { get; init; } = ReviewReviewerActivity.DefaultTurnsWarnAt;
+
     /// <summary>The display for <paramref name="policy"/>, already resolved for the repo. An unknown value is <c>off</c>.</summary>
     public static ReviewCostDisplay For(ReviewPolicySettings policy) => new(
         ParseMode(policy.ShowCost) ?? Off,
         CurrencySymbolProblem(policy.CostCurrencySymbol) is null ? policy.CostCurrencySymbol! : DefaultCurrencySymbol,
-        ParseLayout(policy.CostLayout) ?? Compact);
+        ParseLayout(policy.CostLayout) ?? Compact)
+    {
+        TurnsWarnAt = TurnsWarnAtOf(policy),
+    };
+
+    /// <summary>GitHub #201: the policy's <c>CostTurnsWarnAt</c>, else the default (20); a negative value (refused at startup) is the default.</summary>
+    public static int TurnsWarnAtOf(ReviewPolicySettings policy) =>
+        policy.CostTurnsWarnAt is >= 0 and var warnAt ? warnAt : ReviewReviewerActivity.DefaultTurnsWarnAt;
 
     public static string? ParseMode(string? value) => value?.Trim().ToLowerInvariant() switch
     {
@@ -69,6 +83,9 @@ internal sealed record ReviewReviewerUsage(string Group, string? UsedModel, Revi
 
 /// <summary>GitHub #162: input tokens read from the provider's prompt cache, written to it, and sent uncached.</summary>
 internal sealed record ReviewPromptCacheUsage(long Read, long Write, long Uncached);
+
+/// <summary>GitHub #162 follow-up: one reviewer call's first turn against the prompt cache (<see cref="ReviewPrefixCacheUse"/>).</summary>
+internal sealed record ReviewPrefixHit(string Group, int Iteration, ReviewPrefixCacheUse Use);
 
 /// <summary>One row of the by-stage or by-model view: actual (billed) and estimated (api-equivalent) cost apart.</summary>
 internal sealed record ReviewUsageRow(string Name, decimal Actual, decimal Estimated, long InputTokens, long OutputTokens, int Calls,
@@ -126,6 +143,12 @@ internal sealed record ReviewRunUsage(
     public IReadOnlyDictionary<string, int> CostSources { get; init; } = new Dictionary<string, int>(StringComparer.Ordinal);
 
     /// <summary>
+    /// GitHub #152 follow-up: the same calls by source and the table that priced them (a <c>Review:Providers</c> table's name, the
+    /// CLI and version whose built-in table did); executions that recorded no source are left out.
+    /// </summary>
+    public IReadOnlyList<ReviewPricedCalls> CostTables { get; init; } = [];
+
+    /// <summary>
     /// GitHub #162: the provider prompt cache's part in the run's calls (input tokens read from the cache, written to it, sent
     /// uncached), over the executions that recorded it; null when none did, so the footer is unchanged.
     /// </summary>
@@ -137,11 +160,41 @@ internal sealed record ReviewRunUsage(
     /// </summary>
     public IReadOnlyList<(string Group, ReviewCallCap? Cap)> Capped { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #194: the run's time split into the engine's work (with its model calls), the time it waited and on whom, from
+    /// the stored executions. <see cref="RunDuration"/> stays the wall clock since the run started.
+    /// </summary>
+    public ReviewRunTiming Timing { get; init; } = ReviewRunTiming.None;
+
+    /// <summary>
+    /// GitHub #201: the reviewer calls that counted their agent turns and tool calls, with their reads from the context ledger; empty
+    /// when none did, so the footer is unchanged.
+    /// </summary>
+    public ReviewReviewerActivity Activity { get; init; } = ReviewReviewerActivity.None;
+
+    /// <summary>GitHub #201: the run's public page (<c>Review:PublicBaseUrl</c>), for the transcript links of the called-out calls; null without it.</summary>
+    public string? RunUrl { get; init; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: each reviewer call's first turn against the provider's prompt cache and its prefix hit, in execution order;
+    /// empty when no call reported it, so the footer is unchanged.
+    /// </summary>
+    public IReadOnlyList<ReviewPrefixHit> PrefixHits { get; init; } = [];
+
+    /// <summary>GitHub #172 follow-up: each iteration's context metrics from its collate; empty when none recorded them.</summary>
+    public IReadOnlyList<ReviewContextMetrics> ContextMetrics { get; init; } = [];
+
+    /// <summary>
+    /// GitHub #201 follow-up: the executions with usage whose answer the model-call cache served (GitHub #118); they are not in
+    /// <see cref="ReviewUsageRow.Calls"/>. When every one was, the footer says so (<see cref="CallsText"/>).
+    /// </summary>
+    public int CachedCalls { get; init; }
+
     public const string EstimatedBasis = "api-equivalent";
     private const string CacheHit = "hit";
     private const string UnknownModel = "unknown model";
 
-    public static ReviewRunUsage From(ReviewRun run, ReviewIteration iteration, DateTime now)
+    public static ReviewRunUsage From(ReviewRun run, ReviewIteration iteration, DateTime now, WorkflowDefinition? workflow = null)
     {
         var used = run.Nodes.Where(HasUsage).OrderBy(n => n.Sequence).ToList();
         var roundIterations = run.Iterations.Where(i => i.Round == run.Round).Select(i => i.Iteration).ToHashSet();
@@ -161,11 +214,72 @@ internal sealed record ReviewRunUsage(
             Reviewers = ReviewersOf(run),
             CostSources = used.Where(n => n.CacheStatus != CacheHit && n.CostSource is not null)
                 .GroupBy(n => n.CostSource!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal),
+            CostTables = PricedCalls(used.Where(n => n.CacheStatus != CacheHit)),
             PromptCache = PromptCacheOf(used),
             Capped = run.Nodes.Where(n => n.Outcome == ReviewNodeExecution.CappedOutcome).OrderBy(n => n.Sequence)
                 .Select(n => (n.ItemKey ?? n.NodeId, ReviewService.CapOf(n))).ToList(),
+            Timing = ReviewRunTiming.From(run, workflow, now),
+            Activity = ReviewReviewerActivity.From(run),
+            PrefixHits = PrefixHitsOf(run),
+            ContextMetrics = ReviewContextMetrics.Of(run),
+            CachedCalls = used.Count(n => n.CacheStatus == CacheHit),
         };
     }
+
+    /// <summary>GitHub #162 follow-up: see <see cref="PrefixHits"/>; from the stored reviewer outputs only.</summary>
+    private static IReadOnlyList<ReviewPrefixHit> PrefixHitsOf(ReviewRun run)
+    {
+        var hits = new List<ReviewPrefixHit>();
+        foreach (var execution in run.Nodes.Where(n => n.ItemKey is not null && n.OutputJson is { } json
+                         && json.Contains("\"prefixCache\"", StringComparison.Ordinal))
+                     .OrderBy(n => n.Sequence))
+        {
+            ReviewPrefixCacheUse? use;
+            try
+            {
+                use = System.Text.Json.JsonSerializer.Deserialize<StoredPrefixCache>(execution.OutputJson!, ReviewWalk.Json)?.PrefixCache;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                use = null;
+            }
+
+            if (use is not null)
+                hits.Add(new ReviewPrefixHit(execution.ItemKey!, execution.Iteration, use));
+        }
+
+        return hits;
+    }
+
+    private sealed record StoredPrefixCache(ReviewPrefixCacheUse? PrefixCache);
+
+    /// <summary>
+    /// GitHub #162 follow-up: <c>security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (first turn
+    /// 19.0k read, 17.7k written)</c>: per reviewer call, the part of the shared prefix its first turn read from the provider's cache, and
+    /// that turn's cache read and write. Null when no call reported it. Group names are literal text.
+    /// </summary>
+    internal string? PrefixHitText()
+    {
+        if (PrefixHits.Count == 0)
+            return null;
+        return string.Join("; ", PrefixHits.Select(hit =>
+        {
+            var name = ReviewSummaryRenderer.Literal(hit.Group);
+            if (PrefixHits.Count(h => h.Group == hit.Group) > 1)
+                name += $" (iteration {hit.Iteration.ToString(CultureInfo.InvariantCulture)})";
+            var use = hit.Use;
+            return $"{name} {Kilo(use.PrefixHitTokens)} of {Kilo(use.PrefixTokens)} tokens (first turn {Kilo(use.FirstTurnCacheRead)} read, "
+                + $"{Kilo(use.FirstTurnCacheWrite)} written)";
+        }));
+    }
+
+    /// <summary><c>950</c>, <c>14.5k</c>, <c>1.2M</c>.</summary>
+    internal static string Kilo(long tokens) => tokens switch
+    {
+        < 1_000 => tokens.ToString(CultureInfo.InvariantCulture),
+        < 1_000_000 => (tokens / 1_000d).ToString("0.#", CultureInfo.InvariantCulture) + "k",
+        _ => (tokens / 1_000_000d).ToString("0.#", CultureInfo.InvariantCulture) + "M",
+    };
 
     /// <summary>GitHub #164: <c>1 capped call: security MaxTurns 100 reached (101 turns, 2,100,000 input tokens, $1.20, 8.8 min)</c>.</summary>
     internal string? CappedText() =>
@@ -189,26 +303,27 @@ internal sealed record ReviewRunUsage(
     internal static string PromptCacheText(ReviewPromptCacheUsage cache) =>
         $"{Count(cache.Read)} read, {Count(cache.Write)} written, {Count(cache.Uncached)} uncached";
 
-    private static readonly IReadOnlyList<(string Source, string Label)> CostSourceLabels =
-    [
-        (ReviewModelPricing.PriceTable, "price table"),
-        (ReviewModelPricing.Mixed, "mixed"),
-        (ReviewModelPricing.Cli, "CLI"),
-        (ReviewModelPricing.Unpriced, "unpriced"),
-    ];
+    /// <summary>
+    /// GitHub #152 follow-up: the executions that recorded a cost source, by source and the table that priced them, with their
+    /// count and cost (the ShowCost footer and eval reports).
+    /// </summary>
+    internal static IReadOnlyList<ReviewPricedCalls> PricedCalls(IEnumerable<ReviewNodeExecution> executions) =>
+        executions.Where(n => n.CostSource is not null)
+            .GroupBy(n => (Source: n.CostSource!, Table: n.CostTable))
+            .Select(g => new ReviewPricedCalls(g.Key.Source, g.Key.Table, g.Count(), g.Sum(n => n.CostUsd)))
+            .ToList();
 
     /// <summary>
-    /// GitHub #152: <c>2 price table, 1 CLI, 1 unpriced</c>, or null when every recorded source is the CLI's own figure (the
-    /// default, so a run with no price table keeps today's footer).
+    /// GitHub #152: <c>2 price table, 1 CLI, 1 unpriced</c>. GitHub #152 follow-up: with the table that priced each
+    /// (<c>2 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261), 1 unpriced</c>), whenever any call recorded its source, the
+    /// CLI's own figure included (its built-in table differs by CLI version). Null when no call recorded one.
     /// </summary>
     internal string? CostSourceText()
     {
-        if (CostSources.Keys.All(source => source == ReviewModelPricing.Cli))
-            return null;
-        var known = CostSourceLabels.Where(l => CostSources.ContainsKey(l.Source)).Select(l => $"{Count(CostSources[l.Source])} {l.Label}");
-        var other = CostSources.Keys.Where(k => CostSourceLabels.All(l => l.Source != k)).Order(StringComparer.Ordinal)
-            .Select(k => $"{Count(CostSources[k])} {ReviewSummaryRenderer.Literal(k)}");
-        return string.Join(", ", known.Concat(other));
+        var rows = CostTables.Count > 0
+            ? CostTables
+            : CostSources.Select(s => new ReviewPricedCalls(s.Key, null, s.Value, 0m)).ToList();
+        return ReviewModelPricing.Describe(rows, calls => Count(calls), ReviewSummaryRenderer.Literal);
     }
 
     /// <summary>GitHub #143: the latest stored <see cref="ReviewerModel"/> per reviewer group, with the model its usage recorded.</summary>
@@ -293,32 +408,49 @@ internal sealed record ReviewRunUsage(
         return extra;
     }
 
-    /// <summary>The usage of the walk's run at the walk's clock.</summary>
-    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now());
+    /// <summary>The usage of the walk's run at the walk's clock, with the run's public page when one is configured.</summary>
+    public static ReviewRunUsage From(ReviewWalk walk) => From(walk.Run, walk.Iteration, walk.Now(), walk.Workflow) with
+    {
+        RunUrl = walk.Services?.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl is { } baseUrl
+            ? ReviewRunUrl.Create(baseUrl, walk.Run.Id)
+            : null,
+    };
 
     /// <summary>True for the slots that show cost or usage; they render only when ShowCost is summary or footer.</summary>
     public static bool IsUsageSlot(string name) =>
         name.StartsWith("cost.", StringComparison.Ordinal) || name.StartsWith("tokens.", StringComparison.Ordinal)
+        || name.StartsWith("reviewers.", StringComparison.Ordinal)
         || name is "calls" or "models" or "decisions.escalations";
 
     /// <summary>
-    /// The one-line footer (ShowCost footer) for the walk's run, or null when the effective policy does not ask for it.
-    /// <paramref name="point"/> names where the figures stop: <c>publish</c> or <c>approval</c>.
+    /// The footer (ShowCost footer) for the walk's run, or null when the effective policy does not ask for it: one line, then (GitHub
+    /// #201) one list item per reviewer call to look at (<see cref="Callouts"/>), each on its own line joined by
+    /// <paramref name="newline"/>. <paramref name="point"/> names where the figures stop: <c>publish</c> or <c>approval</c>.
     /// </summary>
-    public static string? FooterFor(ReviewWalk walk, ReviewPolicySettings policy, string point)
+    public static string? FooterFor(ReviewWalk walk, ReviewPolicySettings policy, string point, string newline = "\n")
     {
         var display = ReviewCostDisplay.For(policy);
         if (!display.ShowsFooter)
             return null;
-        var url = walk.Services.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl is { } baseUrl
-            ? ReviewRunUrl.Create(baseUrl, walk.Run.Id)
-            : null;
-        return From(walk).Footer(display, point, walk.Run.Round, url);
+        var usage = From(walk);
+        var line = usage.Footer(display, point, walk.Run.Round, usage.RunUrl);
+        var callouts = usage.Callouts(display);
+        return callouts.Count == 0 ? line : line + newline + string.Join(newline, callouts.Select(c => "- " + c));
     }
 
     /// <summary>
+    /// GitHub #201: one line per reviewer call to look at: capped (GitHub #164), or at or over <see cref="ReviewCostDisplay.TurnsWarnAt"/>
+    /// turns, with its tool calls, its file reads and those of files not in the pack (when the context ledger knows them), and a
+    /// link to its transcript. Empty when none is.
+    /// </summary>
+    public IReadOnlyList<string> Callouts(ReviewCostDisplay display) => Activity.Callouts(display.TurnsWarnAt, RunUrl);
+
+    /// <summary>
     /// <c>Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers,
-    /// answered by c · round 2 · 3m12s · [run](link)</c>. The escalation part (GitHub #132) is left out when no answer escalated;
+    /// answered by c · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](link)</c>
+    /// (the time part is <see cref="TimeText"/>, GitHub #194). GitHub #201: once any reviewer call counted its turns, a
+    /// <c>reviewers: 3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)</c> part comes before the round
+    /// (the GitHub #143 models follow it after <c>; </c>). The escalation part (GitHub #132) is left out when no answer escalated;
     /// it reads <c>2 escalated decision answers (+$0.01), answered by c</c> when the executions stored their calls (GitHub #128).
     /// </summary>
     public string Footer(ReviewCostDisplay display, string point, int round, string? runUrl)
@@ -327,13 +459,17 @@ internal sealed record ReviewRunUsage(
             .Append("Cost up to ").Append(point).Append(": ")
             .Append(Money(Run.Actual, display)).Append(" actual · ")
             .Append(Money(Run.Estimated, display)).Append(" estimated · ")
-            .Append(CallCount(Run.Calls)).Append(" · models: ").Append(ModelList(Run.Models));
-        // GitHub #152: where the figures came from, once any call was priced from the price table or could not be priced.
+            .Append(CallsText()).Append(" · models: ").Append(ModelList(Run.Models));
+        // GitHub #152: where the figures came from and (follow-up) which table priced them, once any call recorded it.
         if (CostSourceText() is { } sources)
             text.Append(" · priced: ").Append(sources);
         // GitHub #162: the prompt cache's part in the input tokens, once any call recorded it, so a cache regression shows.
         if (PromptCache is { } promptCache)
             text.Append(" · prompt cache: ").Append(PromptCacheText(promptCache));
+        // GitHub #162 follow-up: per reviewer call, how much of the shared prefix its first turn read from the cache, so a deployment sees
+        // whether the reviewers after the first read it (and whether its gateway keeps them on one backend).
+        if (PrefixHitText() is { } prefixHits)
+            text.Append(" · prefix hit: ").Append(prefixHits);
         // GitHub #164: the reviewer calls a per-call cap stopped, with the cap and their totals.
         if (CappedText() is { } capped)
             text.Append(" · ").Append(capped);
@@ -345,17 +481,26 @@ internal sealed record ReviewRunUsage(
                 text.Append(" (+").Append(Money(extra, display)).Append(')');
             text.Append(", answered by ").Append(ModelList(EscalationModels()));
         }
+        // GitHub #201: the reviewer calls' agent turns and tool calls (total, the largest call, by tool), once any call counted them.
         // GitHub #143: which model each reviewer group used and why, once any group's model was chosen or fell back.
-        if (Reviewers.Any(r => r.Model.IsNotable))
-        {
-            text.Append(" · reviewers: ").Append(string.Join(", ", Reviewers.Select(ReviewerText)));
-        }
+        var activity = Activity.Text();
+        var notable = Reviewers.Any(r => r.Model.IsNotable) ? string.Join(", ", Reviewers.Select(ReviewerText)) : null;
+        if (activity is not null || notable is not null)
+            text.Append(" · reviewers: ").Append(string.Join("; ", new[] { activity, notable }.OfType<string>()));
         text.Append(" · round ").Append(round.ToString(CultureInfo.InvariantCulture))
-            .Append(" · ").Append(Duration(RunDuration));
+            .Append(" · ").Append(TimeText());
         if (runUrl is not null)
             text.Append(" · [run](<").Append(runUrl).Append(">)");
         return text.ToString();
     }
+
+    /// <summary>
+    /// The footer's call count: <c>14 model calls</c>. GitHub #201 follow-up: <c>served from the model cache (5 calls)</c> when every
+    /// execution with usage was a model-cache hit, rather than <c>0 model calls</c>; a run with some calls made keeps the count.
+    /// </summary>
+    internal string CallsText() => Run.Calls == 0 && CachedCalls > 0
+        ? $"served from the model cache ({(CachedCalls == 1 ? "1 call" : $"{Count(CachedCalls)} calls")})"
+        : CallCount(Run.Calls);
 
     /// <summary>A template slot's value; null for a name that is not a usage, duration or escalation slot.</summary>
     public string? Slot(string name, ReviewCostDisplay display) => name switch
@@ -371,10 +516,70 @@ internal sealed record ReviewRunUsage(
         "tokens.output" => Count(Run.OutputTokens),
         "calls" => Count(Run.Calls),
         "models" => ModelList(Run.Models),
-        "duration.run" => Duration(RunDuration),
+        // GitHub #194: duration.run is the alias of duration.sinceStart (the wall clock, waits included).
+        "duration.run" or "duration.sinceStart" => Duration(RunDuration),
         "duration.iteration" => Duration(IterationDuration),
+        "duration.work" => Duration(Timing.Work),
+        "duration.models" => Duration(Timing.Models),
+        "duration.waited" => Duration(Timing.WaitedTotal),
+        "duration.waited.author" => Duration(Timing.WaitedOn(ReviewRunTiming.Author)),
+        "duration.waited.human" => Duration(Timing.WaitedOn(ReviewRunTiming.Human)),
+        "duration.waited.ci" => Duration(Timing.WaitedOn(ReviewRunTiming.Ci)),
+        "duration.waited.base" => Duration(Timing.WaitedOn(ReviewRunTiming.Base)),
         "decisions.escalations" => EscalationSection(display),
+        // GitHub #201: the reviewer calls' turns and tool calls, and the calls to look at.
+        "reviewers.calls" => Count(Activity.Calls.Count),
+        "reviewers.turns" => Count(Activity.Turns),
+        "reviewers.toolCalls" => Count(Activity.ToolCalls),
+        "reviewers.activity" => Activity.Text() ?? "none",
+        "reviewers.callouts" => CalloutSection(display),
+        // GitHub #162 follow-up: each reviewer call's prefix hit and first-turn cache read and write.
+        "reviewers.prefixHits" => PrefixHitText() ?? "none",
+        // GitHub #172 follow-up: the latest iteration's context metrics (plan, packs, prompt cache, reads).
+        "reviewers.context" => ContextMetrics.LastOrDefault()?.Text() ?? "none",
         _ => null,
+    };
+
+    /// <summary>GitHub #201: the <c>reviewers.callouts</c> section: one entry per reviewer call to look at, or <b>None</b>.</summary>
+    private string CalloutSection(ReviewCostDisplay display)
+    {
+        const string title = "**Reviewer calls to look at, up to publish**";
+        var callouts = Callouts(display);
+        return callouts.Count == 0 ? title + " · None" : title + string.Concat(callouts.Select(c => "\n- " + c));
+    }
+
+    /// <summary>
+    /// GitHub #194: the footer's labelled time, work first: <c>work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since
+    /// start</c>. The models part shows once model calls took a second or more; the waited part only when the run waited a second
+    /// or more, with each party's share in brackets when it waited on more than one (<c>waited 1h29m (1h24m on author, 5m00s on a
+    /// person)</c>).
+    /// </summary>
+    internal string TimeText()
+    {
+        var text = new StringBuilder("work ").Append(Duration(Timing.Work));
+        if (Timing.Models >= OneSecond)
+            text.Append(" (models ").Append(Duration(Timing.Models)).Append(')');
+        if (Timing.WaitedTotal >= OneSecond)
+        {
+            var parties = ReviewRunTiming.Parties.Where(p => Timing.WaitedOn(p) >= OneSecond).ToList();
+            text.Append(" · waited ").Append(Duration(Timing.WaitedTotal));
+            if (parties.Count == 1)
+                text.Append(" on ").Append(PartyLabel(parties[0]));
+            else if (parties.Count > 1)
+                text.Append(" (").Append(string.Join(", ", parties.Select(p => $"{Duration(Timing.WaitedOn(p))} on {PartyLabel(p)}"))).Append(')');
+        }
+        return text.Append(" · ").Append(Duration(RunDuration)).Append(" since start").ToString();
+    }
+
+    private static readonly TimeSpan OneSecond = TimeSpan.FromSeconds(1);
+
+    private static string PartyLabel(string party) => party switch
+    {
+        ReviewRunTiming.Author => "author",
+        ReviewRunTiming.Human => "a person",
+        ReviewRunTiming.Ci => "CI",
+        ReviewRunTiming.Base => "the base",
+        _ => party,
     };
 
     /// <summary>2 decimal places, or 4 under 0.01 so a cheap call never shows as zero; the symbol is escaped literal text.</summary>

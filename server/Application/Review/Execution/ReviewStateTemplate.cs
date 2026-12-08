@@ -6,7 +6,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
@@ -129,10 +128,8 @@ internal static class ReviewStateTemplate
             var original = json;
             var candidate = ReviewWalk.ToJson(new ReviewTemplateSnapshot(templates,
                 settings?.StateTemplateTokenBudgets ?? new(), settings?.StateTemplateTruncationPriority ?? []));
-            var updated = await walk.Db.ReviewRuns.Where(row => row.Id == walk.Run.Id && row.TemplateSnapshotJson == original)
-                .ExecuteUpdateAsync(write => write.SetProperty(row => row.TemplateSnapshotJson, candidate), ct);
-            json = updated > 0 ? candidate : await walk.Db.ReviewRuns.AsNoTracking().Where(row => row.Id == walk.Run.Id)
-                .Select(row => row.TemplateSnapshotJson).SingleAsync(ct);
+            var updated = await walk.Store.PinTemplateSnapshotAsync(walk.Key, original, candidate, ct);
+            json = updated > 0 ? candidate : await walk.Store.TemplateSnapshotAsync(walk.Key, ct);
         }
         return walk.TemplateSnapshot = json is null ? null : JsonSerializer.Deserialize<ReviewTemplateSnapshot>(json, ReviewWalk.Json);
     }

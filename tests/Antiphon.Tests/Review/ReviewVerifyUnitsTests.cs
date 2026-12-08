@@ -1088,7 +1088,7 @@ public class ReviewVerifyUnitsTests
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };
-            return new ReviewWalk(_services, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
+            return new ReviewWalk(_services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
                 workflow, TimeProvider.System);
         }
 

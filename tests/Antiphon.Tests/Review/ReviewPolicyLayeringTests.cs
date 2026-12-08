@@ -279,7 +279,7 @@ public sealed class ReviewPolicyLayeringTests
     }
 
     private static ReviewWalk Walk(IServiceProvider services, string stamp) =>
-        new(services, null!, new ReviewRun { Subject = new ReviewSubject { Repo = Repo }, EffectivePolicy = stamp }, new ReviewIteration(),
+        new(services, null!, null!, new ReviewRun { Subject = new ReviewSubject { Repo = Repo }, EffectivePolicy = stamp }, new ReviewIteration(),
             ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
 
     private static CodeHostRouter Router() => new([], Options.Create(new ReviewCodeHostSettings()));

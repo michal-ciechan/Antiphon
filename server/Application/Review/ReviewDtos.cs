@@ -174,7 +174,46 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
 
     /// <summary>GitHub #178: SHA-256 of the effective policy stamped on the run (GitHub #160); null for a run from before it.</summary>
     public string? PolicyHash { get; init; }
+
+    /// <summary>
+    /// GitHub #201: the reviewer calls' agent turns and tool calls (the ShowCost footer's numbers, whatever ShowCost is): totals,
+    /// calls per tool and each call with its reads, cap and whether it is called out; null when no reviewer call counted them.
+    /// </summary>
+    public ReviewReviewerActivityDto? ReviewerActivity { get; init; }
+
+    /// <summary>
+    /// GitHub #172 follow-up: each iteration's context metrics from its collate (the context plan's mode and shared section over the
+    /// groups, the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan
+    /// avoided), for every run whoever started it; empty when no collate recorded them.
+    /// </summary>
+    public IReadOnlyList<Execution.ReviewContextMetrics> ContextMetrics { get; init; } = [];
 }
+
+/// <summary>
+/// GitHub #201: what a run's reviewer calls did. <see cref="TurnsWarnAt"/> is the effective <c>Review:Policy:CostTurnsWarnAt</c>; a
+/// call at or over it, or capped, is <see cref="ReviewReviewerCallDto.Flagged"/>. <see cref="Tools"/> is the calls per tool, most used first.
+/// </summary>
+public sealed record ReviewReviewerActivityDto(int Calls, int Turns, int ToolCalls, IReadOnlyDictionary<string, int> Tools, int TurnsWarnAt,
+    IReadOnlyList<ReviewReviewerCallDto> Reviewers)
+{
+    public static ReviewReviewerActivityDto? From(Execution.ReviewReviewerActivity activity, int turnsWarnAt, Guid runId) =>
+        activity.Calls.Count == 0
+            ? null
+            : new(activity.Calls.Count, activity.Turns, activity.ToolCalls,
+                activity.Tools.ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal), turnsWarnAt,
+                activity.Calls.Select(c => new ReviewReviewerCallDto(c.ExecutionId, c.Group, c.Iteration, c.Turns, c.ToolCalls,
+                    c.Tools.OrderByDescending(t => t.Value).ThenBy(t => t.Key, StringComparer.Ordinal)
+                        .ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal),
+                    c.FileReads, c.ReadsOutsidePack, c.FilesOutsidePack, c.Cap, c.IsFlagged(turnsWarnAt),
+                    ReviewTraceMapper.TranscriptPageUrl(runId, c.ExecutionId))).ToList());
+}
+
+/// <summary>
+/// GitHub #201: one reviewer call: its group, iteration, turns, tool calls (and per tool), its file reads and those of files its pack
+/// did not hold (null when the context ledger knows nothing), its cap (GitHub #164), whether it is called out, and its transcript page.
+/// </summary>
+public sealed record ReviewReviewerCallDto(Guid ExecutionId, string Group, int Iteration, int Turns, int ToolCalls, IReadOnlyDictionary<string, int> Tools,
+    int? FileReads, int? ReadsOutsidePack, int? FilesOutsidePack, Interfaces.ReviewCallCap? Cap, bool Flagged, string TranscriptUrl);
 
 public sealed record ReviewIterationDto(int Iteration, int Round, string Trigger, DateTime StartedAt, string? BaseSha, string? HeadSha);
 
@@ -221,6 +260,12 @@ public sealed record NodeExecutionDto(
     public string? CostSource { get; init; }
 
     /// <summary>
+    /// GitHub #152 follow-up: which table priced <see cref="CostUsd"/> (a <c>Review:Providers</c> table's name, the CLI and version
+    /// whose built-in table did, or both); null when not recorded.
+    /// </summary>
+    public string? CostTable { get; init; }
+
+    /// <summary>
     /// GitHub #162: the provider prompt cache's part in this execution's calls: input tokens read from the cache, written to it and
     /// sent uncached (each part of <see cref="InputTokens"/>); null when not recorded.
     /// </summary>
@@ -249,6 +294,12 @@ public sealed record NodeExecutionDto(
     /// decision, reason, tokens and the rule or model that chose it); null for any other execution.
     /// </summary>
     public ReviewContextPlanOutput? ContextPlan { get; init; }
+
+    /// <summary>
+    /// GitHub #201: a reviewer call's agent turns, tool calls and calls per tool, summed over its attempts; null for any other execution
+    /// and for a reviewer whose transport does not count them.
+    /// </summary>
+    public Execution.ReviewerActivity? Activity { get; init; }
 }
 
 /// <summary>GitHub #157: one credential profile, who may use it, its cap and what its calls cost (all time and in the cap window).</summary>
@@ -342,7 +393,45 @@ public sealed record FindingEventDto(
     string? Text,
     ReviewSyncState SyncState,
     DateTime CreatedAt,
-    bool ViaByoa = false);
+    bool ViaByoa = false)
+{
+    /// <summary>
+    /// GitHub #190: what an imported reply means, as classified, or as a person corrected it (then <see cref="ReplyIntentDto.Classified"/>
+    /// keeps the classifier's reading); null for a response made in Antiphon and for older rows.
+    /// </summary>
+    public ReplyIntentDto? Intent { get; init; }
+}
+
+/// <summary>
+/// GitHub #190: a reply's classification. <see cref="Classifier"/> is <c>model</c>, <c>regex</c>, <c>regex-fallback</c> or, for a
+/// correction, <c>user</c>; <see cref="Confidence"/> is the model's, null otherwise.
+/// </summary>
+public sealed record ReplyIntentDto(
+    ReviewReplyIntent Outcome,
+    bool StandingInstruction,
+    double? Confidence,
+    string? Instruction,
+    ReviewInstructionScope? Scope,
+    string? ScopePath,
+    string Classifier)
+{
+    /// <summary>The classifier's own reading when a person corrected it; null otherwise.</summary>
+    public ReplyIntentDto? Classified { get; init; }
+
+    public string? CorrectedBy { get; init; }
+    public DateTime? CorrectedAt { get; init; }
+}
+
+/// <summary>
+/// GitHub #190: a person's correction of a reply's classification (<c>POST /api/review-findings/{id}/events/{eventId}/intent</c>).
+/// <see cref="Instruction"/> and <see cref="Scope"/> are kept only for a standing instruction or a wrong direction.
+/// </summary>
+public sealed record ReplyIntentCorrectionRequest(
+    ReviewReplyIntent Outcome,
+    bool StandingInstruction = false,
+    string? Instruction = null,
+    ReviewInstructionScope? Scope = null,
+    string? ScopePath = null);
 
 public sealed record ReviewFindingDto(
     Guid Id,
@@ -501,6 +590,9 @@ public sealed record ReviewKpisDto(
 /// key over every other layer, for example <c>{ "post": [{ "round": 1, "minConfidence": 0.4 }] }</c>.</param>
 /// <param name="LayerSelection">GitHub #175: the run's layer choices over what Antiphon picks: <c>team</c> (<c>org/team</c>),
 /// <c>facets</c> to apply and <c>excludeFacets</c> to leave out. Choosing the team or excluding a facet needs policy admin rights.</param>
+/// <param name="WorkflowOverlay">GitHub #81 follow-up: the run layer's <c>workflow.yaml</c> overlay (YAML text, <c>extends: pr-review</c> plus
+/// operations), the last layer of the overlay stack, after the org, team, facet and repo bundles, under every layer's guards. Needs policy
+/// admin rights; not with <c>workflowRevisionId</c>; an overlay that does not apply is 422 naming its conflicts.</param>
 public sealed record CreateReviewRunRequest(
     ReviewHost Host,
     string Repo,
@@ -514,7 +606,8 @@ public sealed record CreateReviewRunRequest(
     string? ModelCache = null,
     string? CredentialProfile = null,
     System.Text.Json.Nodes.JsonObject? PolicyOverrides = null,
-    Layers.ReviewLayerSelection? LayerSelection = null);
+    Layers.ReviewLayerSelection? LayerSelection = null,
+    string? WorkflowOverlay = null);
 
 /// <summary>What was typed into the "New review" box (<c>POST /api/review-runs/resolve</c>).</summary>
 public sealed record ResolveReviewIntakeRequest(string? Text);

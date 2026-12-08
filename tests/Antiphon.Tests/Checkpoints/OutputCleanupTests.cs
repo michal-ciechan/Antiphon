@@ -1425,8 +1425,9 @@ public sealed class OutputCleanupTests : CheckpointTestBase
     }
 
     // CARD-1318 (c): FileShare.None across the first stat, released inside the retry bound, is adopted.
-    // A holder kept for the whole bound stays unrecorded and cleanup refuses. The release delay sits
-    // inside CheckpointNativeIo's sharing-violation bound.
+    // A holder kept for the whole bound stays unrecorded and cleanup refuses. The holder is released
+    // from the retry observer at a fixed attempt inside CheckpointNativeIo's sharing-violation bound,
+    // not by a sleeping thread that a loaded host can start late (round 5 flake).
     [Test]
     public void windows_sharing_violation_retries_then_adopts()
     {
@@ -1438,24 +1439,30 @@ public sealed class OutputCleanupTests : CheckpointTestBase
         var payload = Path.Combine(output, "app.dll");
         File.WriteAllText(payload, "COMPILER");
         var exited = CheckpointFixtures.AfterFileClock(payload);
-        var boundMs = (CheckpointNativeIo.CustodySharingViolationAttempts - 1)
-            * CheckpointNativeIo.CustodySharingViolationDelayMilliseconds;
-        const int releaseMs = 400;
-        (boundMs > releaseMs).ShouldBeTrue("release delay must sit inside the sharing retry");
+        const int releaseAttempt = 8;
+        (CheckpointNativeIo.CustodySharingViolationAttempts > releaseAttempt).ShouldBeTrue("release must sit inside the sharing retry");
         var hold = new FileStream(payload, FileMode.Open, FileAccess.Read, FileShare.None);
-        var releaser = Task.Run(() =>
+        var retries = 0;
+        CheckpointNativeIo.SharingViolationRetryObserver.Value = (path, attempt) =>
         {
-            Thread.Sleep(releaseMs);
-            hold.Dispose();
-        });
+            // AsyncLocal scopes the observer to this flow; the name picks the held payload.
+            if (!string.Equals(Path.GetFileName(path), "app.dll", StringComparison.OrdinalIgnoreCase))
+                return;
+            retries = attempt;
+            if (attempt == releaseAttempt)
+                hold.Dispose();
+        };
         try
         {
             SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
         }
         finally
         {
-            releaser.GetAwaiter().GetResult();
+            CheckpointNativeIo.SharingViolationRetryObserver.Value = null;
+            hold.Dispose();
         }
+
+        retries.ShouldBe(releaseAttempt, "the first stat met the holder and retried until it was released");
 
         SafeWrite.MatchesCreation(payload).ShouldBeTrue();
         var adopted = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1318"], 0, false, false, createdPaths: [output]);

@@ -23,10 +23,22 @@ public sealed record WorkflowOverlayResult(
     /// removed edge into or out of one); the overlay's other operations applied.
     /// </summary>
     public IReadOnlyList<WorkflowGuardRefusal> Refused { get; init; } = [];
+
+    /// <summary>GitHub #81 follow-up: the nodes this overlay's <c>skip</c> bypassed, each with the node its incoming edges now go to.</summary>
+    public IReadOnlyList<WorkflowSkippedNode> Skipped { get; init; } = [];
 }
 
 /// <summary>GitHub #179: one overlay operation a guard refused: the node, the operation and the guard.</summary>
 public sealed record WorkflowGuardRefusal(string Node, string Op, Layers.ReviewGuardRule Rule);
+
+/// <summary>
+/// GitHub #81 follow-up: a node an overlay's <c>skip</c> bypassed (a soft remove): its incoming edges go to <see cref="Next"/>, and the
+/// run records it as skipped by <see cref="Layer"/> (<c>instance</c>, a bundle label, or <c>run</c>).
+/// </summary>
+public sealed record WorkflowSkippedNode(string Node, string Next, string? Layer = null)
+{
+    public string Describe() => Layer is null ? $"{Node} (edges go to {Next})" : $"{Node} (by {Layer}; edges go to {Next})";
+}
 
 /// <summary>GitHub #174: one layer's overlay in a stack and what it gave.</summary>
 public sealed record WorkflowOverlayLayerResult(string Layer, WorkflowOverlayResult Result);
@@ -49,6 +61,13 @@ public sealed record WorkflowOverlayStackResult(WorkflowDefinition Effective, IR
             Antiphon.Server.Application.Review.Layers.ReviewGuardDecision.Refused,
             $"{l.Layer}: workflow.yaml {r.Op} {r.Node}: node '{r.Node}' is locked by {r.Rule.Layer} ({r.Rule.Describe()}); the guard refused "
             + "this operation and the node runs as the layers above set it."))).ToList();
+
+    /// <summary>GitHub #81 follow-up: the nodes the applied layers skipped, each with its layer, in layer order.</summary>
+    public IReadOnlyList<WorkflowSkippedNode> Skipped => Layers.Where(l => l.Result.Conflicts.Count == 0)
+        .SelectMany(l => l.Result.Skipped.Select(s => s with { Layer = l.Layer })).ToList();
+
+    /// <summary>GitHub #81 follow-up: the conflicts of the layer the stack stopped at; empty when every layer applied.</summary>
+    public IReadOnlyList<string> StopConflicts => StoppedAt is null ? [] : Layers[^1].Result.Conflicts;
 
     /// <summary>One line per layer: applied, or why it was left out.</summary>
     public IReadOnlyList<string> Notes => Layers.Select(l => l.Result.Conflicts.Count == 0
@@ -75,7 +94,9 @@ public sealed record WorkflowOverlayStackResult(WorkflowDefinition Effective, IR
 /// <code>
 /// set:                                   # one field of a node: a param, or description / run / kind
 ///   "verify.onFailure": stop
-/// skip: [ conventions ]                  # the node is bypassed: its incoming edges go to its one successor
+///   "review.params.maxReviewers": 4      # GitHub #81 follow-up: a dotted param path (params. is optional; dots go into mappings)
+///   "reviewer.params.runner.labels": [review, gpu]
+/// skip: [ conventions ]                  # the node is bypassed: its incoming edges go to its one successor; the run records it as skipped
 /// replace:                               # the node's whole definition, keeping its id and edges
 ///   verify: { kind: completion, run: VerifyFindings, chain: completions-deep }
 /// insert:                                # a sub-path on an existing edge: a -> n1 -> n2 -> b
@@ -140,7 +161,8 @@ public static class ReviewWorkflowOverlay
             var (layer, yaml) = overlays[i];
             var onto = current;
             Layers.ReviewLayerItemState? item = null;
-            if (locks is not null)
+            // GitHub #81 follow-up: a run's own overlay (the run layer) is not a bundle file, so no lock records it.
+            if (locks is not null && layer != Layers.ReviewGuardSet.RunLayer)
             {
                 var lockFile = locks.GetValueOrDefault(layer) ?? Layers.ReviewLayerLock.Empty;
                 item = Layers.ReviewLayerDrift.Workflow(layer, yaml, current, lockFile);
@@ -167,7 +189,7 @@ public static class ReviewWorkflowOverlay
                 if (item is not null)
                 {
                     items.Add(item with { Action = $"{Layers.ReviewDriftStates.LastGood} (the graph without this layer's workflow.yaml)" });
-                    foreach (var (later, laterYaml) in overlays.Skip(i + 1))
+                    foreach (var (later, laterYaml) in overlays.Skip(i + 1).Where(o => o.Layer != Layers.ReviewGuardSet.RunLayer))
                         items.Add(Layers.ReviewLayerDrift.Workflow(later, laterYaml, current, locks!.GetValueOrDefault(later) ?? Layers.ReviewLayerLock.Empty)
                             with { Action = "left out: an earlier layer's workflow.yaml did not apply" });
                 }
@@ -223,11 +245,12 @@ public static class ReviewWorkflowOverlay
             conflicts.Add($"The overlay has unknown operation(s) {string.Join(", ", unknown)}; use add, insert, remove, removeEdges, override, set, skip or replace.");
 
         WorkflowNode Mark(WorkflowNode node, string origin) => MarkNode(node, origin, layer);
+        var skipped = new List<WorkflowSkippedNode>();
         try
         {
             ApplyRemove(root, nodes, edges, sections, conflicts, guard);
             ApplyRemoveEdges(root, edges, conflicts, guard);
-            ApplySkip(root, nodes, edges, sections, conflicts, guard);
+            ApplySkip(root, nodes, edges, sections, conflicts, guard, skipped);
             ApplyAdd(root, nodes, edges, conflicts, Mark);
             ApplyInsert(root, nodes, edges, sections, conflicts, Mark);
             ApplyReplace(root, nodes, conflicts, Mark, guard);
@@ -246,7 +269,7 @@ public static class ReviewWorkflowOverlay
         }
 
         var effective = conflicts.Count == 0 ? new WorkflowDefinition(baseline.Name, baseline.Version, sections, nodes, edges) : null;
-        return new(effective, conflicts, baseHash, overlayHash, extendsHash) { Refused = guard.Refused };
+        return new(effective, conflicts, baseHash, overlayHash, extendsHash) { Refused = guard.Refused, Skipped = effective is null ? [] : skipped };
     }
 
     /// <summary>GitHub #179: refuses an operation on a node a guard locks, recording it.</summary>
@@ -301,10 +324,11 @@ public static class ReviewWorkflowOverlay
 
     /// <summary>
     /// GitHub #174: <c>skip: [id]</c> bypasses a node: it must have exactly one outgoing edge; every incoming edge then goes to that
-    /// edge's target (keeping its label and limits), and the node leaves the graph and its section.
+    /// edge's target (keeping its label and limits), and the node leaves the graph and its section. GitHub #81 follow-up: each skipped
+    /// node is added to <paramref name="skipped"/>, which the run records.
     /// </summary>
     private static void ApplySkip(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<WorkflowSection> sections, List<string> conflicts,
-        NodeGuard guard)
+        NodeGuard guard, List<WorkflowSkippedNode> skipped)
     {
         foreach (var id in Strings(root, "skip"))
         {
@@ -345,6 +369,7 @@ public static class ReviewWorkflowOverlay
             nodes.RemoveAll(n => n.Id == id);
             for (var i = 0; i < sections.Count; i++)
                 sections[i] = sections[i] with { NodeIds = sections[i].NodeIds.Where(n => n != id).ToList() };
+            skipped.Add(new WorkflowSkippedNode(id, next));
         }
     }
 
@@ -372,7 +397,10 @@ public static class ReviewWorkflowOverlay
 
     /// <summary>
     /// GitHub #174: <c>set: { "node.field": value }</c>: one field of an existing node: <c>description</c>, <c>run</c>, <c>kind</c>, or
-    /// any param (<c>onFailure</c>, <c>chain</c>, a gate's <c>decisions</c>).
+    /// any param (<c>onFailure</c>, <c>chain</c>, a gate's <c>decisions</c>). GitHub #81 follow-up: a param is also named by a dotted
+    /// path, <c>node.params.name</c> (<c>review.params.maxReviewers: 4</c>, <c>verify.params.model: deep</c>), and each further dot goes
+    /// into a mapping param (<c>reviewer.params.runner.labels</c>), so a layer changes one value without restating the node; the
+    /// <c>params.</c> part is optional. A path through a param that is not a mapping is a conflict.
     /// </summary>
     private static void ApplySet(YamlMappingNode root, List<WorkflowNode> nodes, List<string> conflicts, Func<WorkflowNode, string, WorkflowNode> mark,
         NodeGuard guard)
@@ -384,7 +412,7 @@ public static class ReviewWorkflowOverlay
             var path = NodeId(key, "set");
             var dot = path.IndexOf('.');
             if (dot <= 0 || dot == path.Length - 1)
-                throw new WorkflowYamlException($"set: '{path}' must be 'node.field'.");
+                throw new WorkflowYamlException($"set: '{path}' must be 'node.field' or 'node.params.name'.");
             var (id, field) = (path[..dot], path[(dot + 1)..]);
             var index = nodes.FindIndex(n => n.Id == id);
             if (index < 0)
@@ -411,15 +439,47 @@ public static class ReviewWorkflowOverlay
                     node = node with { Kind = kind };
                     break;
                 default:
-                    var parameters = new Dictionary<string, object?>(node.Params, StringComparer.Ordinal);
-                    foreach (var (name, parameter) in ReviewWorkflowYaml.ParseParams(new YamlMappingNode(new YamlScalarNode(field), value)))
-                        parameters[name] = parameter;
-                    node = node with { Params = parameters };
+                    var parameter = ReviewWorkflowYaml.ParseParams(new YamlMappingNode(new YamlScalarNode("value"), value))["value"];
+                    node = node with { Params = SetParam(node.Params, ParamPath(path, field), parameter, path, 0) };
                     break;
             }
 
             nodes[index] = node.Params.ContainsKey(OriginParam) ? mark(node, node.StringParam(OriginParam)!) : mark(node, "set");
         }
+    }
+
+    /// <summary>GitHub #81 follow-up: the param path of a <c>set</c> key's field: <c>params.</c> dropped, then one name per dot.</summary>
+    private static IReadOnlyList<string> ParamPath(string path, string field)
+    {
+        const string Prefix = "params.";
+        var segments = (field.StartsWith(Prefix, StringComparison.Ordinal) ? field[Prefix.Length..] : field).Split('.');
+        if (field == "params" || segments.Any(s => s.Trim().Length == 0))
+            throw new WorkflowYamlException($"set: '{path}' needs a param name after the node: 'node.params.name' or 'node.params.name.key'.");
+        if (segments[0] is "kind" or "run" or "description" or OriginParam or LayerParam)
+            throw new WorkflowYamlException($"set: '{path}' names '{segments[0]}', which is not a param; use 'node.{segments[0]}' for kind, run or description.");
+        return segments;
+    }
+
+    /// <summary><paramref name="parameters"/> with the value at <paramref name="segments"/> set; a missing mapping on the way is created.</summary>
+    private static Dictionary<string, object?> SetParam(IReadOnlyDictionary<string, object?> parameters, IReadOnlyList<string> segments, object? value,
+        string path, int depth)
+    {
+        var result = new Dictionary<string, object?>(parameters, StringComparer.Ordinal);
+        var name = segments[depth];
+        if (depth == segments.Count - 1)
+        {
+            result[name] = value;
+            return result;
+        }
+
+        var inner = result.GetValueOrDefault(name) switch
+        {
+            null => new Dictionary<string, object?>(StringComparer.Ordinal),
+            IReadOnlyDictionary<string, object?> mapping => mapping,
+            _ => throw new WorkflowYamlException($"set: '{path}' goes into '{string.Join('.', segments.Take(depth + 1))}', which is not a mapping."),
+        };
+        result[name] = SetParam(inner, segments, value, path, depth + 1);
+        return result;
     }
 
     private static void ApplyAdd(YamlMappingNode root, List<WorkflowNode> nodes, List<WorkflowEdge> edges, List<string> conflicts,

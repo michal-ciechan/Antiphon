@@ -132,6 +132,7 @@ public partial class CheckNoteDeliveryHandoffTests
                     {
                         services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
                         services.AddScoped<DelegateCheckProbe>();
+                        services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
                         services.AddScoped<AgentTaskCheckService>();
                         if (!withInterpreter)
                         {

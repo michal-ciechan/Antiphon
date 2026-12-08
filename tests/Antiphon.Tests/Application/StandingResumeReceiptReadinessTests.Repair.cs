@@ -251,7 +251,7 @@ public partial class StandingResumeReceiptReadinessTests
             .SingleOrDefault(i => i.Message.Contains(note.ToString("D")));
         incident.ShouldNotBeNull("an old incident cannot consume the current note's refusal");
         (await db.AgentIncidents.AnyAsync(i => i.Id == oldNote)).ShouldBeTrue("the old refusal is still present");
-        var attention = new AttentionService(db, h.Runner, Options.Create(new SupervisionSettings()),
+        var attention = new AttentionService(db, new AttentionStore(db), h.Runner, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), time, NullLogger<AttentionService>.Instance);
         var beforePrune = (await attention.GetAsync(default, includeProgressProbe: false)).Items;
         beforePrune.ShouldContain(i => i.MessageId == note && i.Evidence.Contains(note.ToString("D")));

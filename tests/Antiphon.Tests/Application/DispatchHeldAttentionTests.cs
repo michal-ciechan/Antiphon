@@ -267,7 +267,7 @@ public sealed class DispatchHeldAttentionTests
         await using var db = CreateContext(schema);
         var clock = new FakeTimeProvider(new DateTimeOffset(now, TimeSpan.Zero));
         var result = await new AttentionService(
-            db,
+            db, new AttentionStore(db),
             new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),

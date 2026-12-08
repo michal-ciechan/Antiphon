@@ -531,6 +531,7 @@ public class AgentTaskStandingAgentDispatchTests
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<ISessionRunnerClient, BridgeQueueHarness.EmptyRunnerClient>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<ISessionStateLoader, SessionStateLoader>();

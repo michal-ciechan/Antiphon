@@ -126,7 +126,7 @@ public sealed class RoutingExhaustedPlacementTests
         await using var read = s.Context();
         var detail = await s.Kit.Service(read).GetAsync(created.Id, CancellationToken.None);
         detail.Summary.Status.ShouldBe(AgentTaskStatus.Blocked);
-        var attention = await new AttentionService(read, s.Directory.Client,
+        var attention = await new AttentionService(read, new AttentionStore(read), s.Directory.Client,
             Options.Create(new SupervisionSettings()), Options.Create(s.Kit.Settings), TimeProvider.System,
             NullLogger<AttentionService>.Instance).GetAsync(CancellationToken.None);
         var row = attention.Items.Single(x => x.Kind == AttentionKind.RoutingExhausted && x.TaskId == created.Id);
@@ -135,7 +135,7 @@ public sealed class RoutingExhaustedPlacementTests
         row.BoardId.ShouldBe(s.BoardId, "routing-attention");
         row.Evidence.ShouldContain("CARD-1021");
         var options = Options.Create(s.Kit.Settings);
-        var pipeline = await new AgentTaskPipelineStatusService(read, options,
+        var pipeline = await new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(read), options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance), TimeProvider.System).GetAsync(CancellationToken.None);
         var blocked = pipeline.Stages.Single(x => x.Role == AgentTaskRole.Code).Blocked.Single(x => x.TaskId == created.Id);
         blocked.RoutingExhausted.ShouldBeTrue("pipeline-blocked");
@@ -635,6 +635,7 @@ public sealed class RoutingExhaustedPlacementTests
             services.AddSingleton<ISessionRunnerDirectory>(Directory);
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();

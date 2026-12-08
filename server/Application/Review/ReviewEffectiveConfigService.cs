@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -21,7 +19,7 @@ namespace Antiphon.Server.Application.Review;
 /// as intake would now, and records what a run would record, without creating anything.
 /// </summary>
 public sealed class ReviewEffectiveConfigService(
-    AppDbContext db,
+    IReviewEffectiveConfigStore store,
     IReviewStore runs,
     ReviewReadScope reads,
     ReviewViewer viewer,
@@ -54,12 +52,11 @@ public sealed class ReviewEffectiveConfigService(
         var baseSha = stamp?.Bundles.FirstOrDefault(b => b.Kind == ReviewLayerKinds.Repo)?.Sha
             ?? run.Iterations.OrderBy(i => i.Iteration).FirstOrDefault()?.BaseSha ?? run.Subject.BaseSha;
         var bundles = stamp is { Bundles.Count: > 0 } && layerResolver is not null
-            ? await layerResolver.LoadAsync(stamp, binding, baseSha, problems, ct)
+            ? await layerResolver.LoadAsync(stamp, binding, baseSha, problems, ct, ReviewRunOverrides.Read(run.RunOverrides)?.Files)
             : [];
 
         var revision = run.WorkflowRevisionId is { } revisionId
-            ? await db.ReviewWorkflowRevisions.AsNoTracking().Where(r => r.Id == revisionId)
-                .Select(r => new { r.Id, r.Name, r.Scope, r.GraphJson }).FirstOrDefaultAsync(ct)
+            ? await store.RunRevisionAsync(revisionId, ct)
             : null;
         var graph = revision is null ? workflows.Default : ReviewWorkflowService.FromStoredGraph(revision.GraphJson);
         var groups = Groups(run, graph);
@@ -67,7 +64,8 @@ public sealed class ReviewEffectiveConfigService(
         return await ComposeAsync(new Inputs(ReviewEffectiveConfig.RunMode, run.Id, run.Subject.Host, run.Subject.Repo, binding, baseSha ?? "", [],
             bundles, stamp, ReviewRunOverrides.Read(run.RunOverrides), graph, run.WorkflowHash ?? graph.Hash(), revision?.Id,
             SavedLayer(revision?.Scope, revision?.Name),
-            new ReviewEffectiveConfigPolicy(policy.Hash, policy.Source, policy.Stamped, policy.Policy, policy.Values, policy.Layers, policy.Warnings),
+            new ReviewEffectiveConfigPolicy(policy.Hash, policy.Source, policy.Stamped, policy.Policy, policy.Values, policy.Layers, policy.Warnings)
+                { RiskTier = policy.RiskTier },
             groups, problems, stamp?.Guards), ct, record: false);
     }
 
@@ -101,12 +99,11 @@ public sealed class ReviewEffectiveConfigService(
         if (request.ChangedPaths is { Count: > 5_000 })
             throw new BadRequestException("A preview takes at most 5,000 changed paths.");
 
-        var repositoryKey = request.RepositoryKey?.Trim() ?? granted ?? await db.ReviewSubjects.AsNoTracking()
-            .Where(s => s.Host == request.Host && s.Repo == repo && s.ProviderRepositoryKey != null)
-            .OrderByDescending(s => s.CreatedAt).Select(s => s.ProviderRepositoryKey).FirstOrDefaultAsync(ct);
+        var repositoryKey = request.RepositoryKey?.Trim() ?? granted ?? await store.LatestRepositoryKeyAsync(new ReviewEffectiveSubjectRequest(request.Host), repo, ct);
         var baseSha = request.BaseSha?.Trim() ?? "";
         var changed = (request.ChangedPaths ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList();
         var problems = new List<string>();
+        IReadOnlyList<string>? labels = null;
         // A pull request gives the base and the changed files a run of it would read, where the request does not.
         if (request.PrNumber is { } pr && (baseSha.Length == 0 || request.ChangedPaths is null))
         {
@@ -118,6 +115,8 @@ public sealed class ReviewEffectiveConfigService(
                 if (request.ChangedPaths is null)
                     changed = snapshot.Files.Select(f => f.Path).ToList();
                 repositoryKey ??= snapshot.PullRequest.Repository?.Key;
+                // GitHub #196: the PR's labels, for the instance's risk-tier label rules.
+                labels = snapshot.PullRequest.Labels;
             }
             catch (CodeHostException ex)
             {
@@ -151,7 +150,8 @@ public sealed class ReviewEffectiveConfigService(
 
         var resolved = await policyResolver.ResolveAsync(new ReviewPolicyResolver.Context(request.Host, repo, repositoryKey, null, null, null,
             baseSha.Length == 0 ? null : baseSha, changed, name, revisionId, request.PolicyOverrides, ReviewPolicyService.IsPolicyAdmin(reads, viewer),
-            Team: layers.Stamp?.Team, RepoFileContent: request.RepoPolicyYaml, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles), ct);
+            Team: layers.Stamp?.Team, RepoFileContent: request.RepoPolicyYaml, Bundles: layers.Bundles.Count == 0 ? null : layers.Bundles,
+            Labels: labels), ct);
         guardDecisions.AddRange(resolved.Guards ?? []);
         var overrides = request.Bundles is { Count: > 0 } ? new ReviewRunOverrides { Bundles = request.Bundles } : null;
         return await ComposeAsync(new Inputs(ReviewEffectiveConfig.PreviewMode, null, request.Host, repo, binding, baseSha, changed, layers.Bundles,
@@ -338,6 +338,13 @@ public sealed class ReviewEffectiveConfigService(
         if (inputs.BaseLayer == ReviewEffectiveConfig.SystemLayer && review.WorkflowOverlayPath is { Length: > 0 } overlayPath && File.Exists(overlayPath.Trim()))
             dropped.AddRange(ReviewWorkflowOverlay.Dropped(await File.ReadAllTextAsync(overlayPath.Trim(), ct))
                 .Select(d => (ReviewEffectiveConfig.InstanceLayer, d.Node, d.Change)));
+        // GitHub #81 follow-up: the nodes the run recorded as skipped at intake (its own run-layer overlay's too) that the overlays above
+        // do not already name.
+        foreach (var skipped in stamp?.SkippedNodes ?? [])
+        {
+            if (!dropped.Any(d => d.Node == skipped.Node))
+                dropped.Add((skipped.Layer ?? ReviewEffectiveConfig.RunLayer, skipped.Node, "skipped"));
+        }
         // As a revision stores it, so a run's stored graph and a preview's in-memory one compare param by param.
         var stored = ReviewWorkflowService.FromStoredGraph(System.Text.Json.JsonSerializer.Serialize(ReviewWorkflowService.ToDto(inputs.Graph, null),
             ReviewWorkflowService.GraphJsonOptions));
@@ -544,8 +551,7 @@ public sealed class ReviewEffectiveConfigService(
         var overlays = layers.WorkflowOverlays;
         if (named is { } id)
         {
-            var revision = await db.ReviewWorkflowRevisions.AsNoTracking().Where(r => r.Id == id)
-                .Select(r => new { r.Id, r.Name, r.Hash, r.Scope, r.RepositoryKey, r.GraphJson }).FirstOrDefaultAsync(ct)
+            var revision = await store.NamedRevisionAsync(id, ct)
                 ?? throw new BadRequestException($"Workflow revision {id} does not exist.");
             if (revision.Scope == ReviewWorkflowScope.Repository && revision.RepositoryKey != repositoryKey)
                 throw new BadRequestException($"Workflow revision {id} is saved for another repository.");
@@ -558,13 +564,7 @@ public sealed class ReviewEffectiveConfigService(
             return (ReviewWorkflowService.FromStoredGraph(revision.GraphJson), revision.Hash, revision.Id, revision.Name, SavedLayer(revision.Scope, revision.Name));
         }
 
-        var saved = await db.ReviewWorkflowRevisions.AsNoTracking()
-            .Where(w => w.Scope == ReviewWorkflowScope.Instance
-                || (w.Scope == ReviewWorkflowScope.Repository && repositoryKey != null && w.RepositoryKey == repositoryKey))
-            .OrderBy(w => w.Scope == ReviewWorkflowScope.Repository ? 0 : 1)
-            .ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
-            .Select(w => new { w.Id, w.Name, w.Hash, w.Scope, w.GraphJson })
-            .FirstOrDefaultAsync(ct);
+        var saved = await store.SavedRevisionAsync(repositoryKey, ct);
         if (saved is not null && saved.Scope == ReviewWorkflowScope.Repository && guards is not null
             && workflows.MissingLockedNodes(ReviewWorkflowService.FromStoredGraph(saved.GraphJson), guards, guards.RepoIndex) is { Count: > 0 } dropped)
         {
@@ -594,8 +594,7 @@ public sealed class ReviewEffectiveConfigService(
         {
             // The instance overlay does not apply: a run keeps the last good effective graph.
             var prefix = workflows.OverlayRevisionPrefix + " ";
-            var lastGood = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Name.StartsWith(prefix))
-                .OrderByDescending(w => w.CreatedAt).Select(w => new { w.Hash, w.GraphJson }).FirstOrDefaultAsync(ct);
+            var lastGood = await store.LastGoodOverlayAsync(prefix, ct);
             baseline = lastGood is null ? workflows.Default : ReviewWorkflowService.FromStoredGraph(lastGood.GraphJson);
             hash = lastGood?.Hash ?? workflows.DefaultHash;
             notes.Add("The instance workflow overlay does not apply; a run keeps the last good effective graph.");
@@ -613,8 +612,7 @@ public sealed class ReviewEffectiveConfigService(
                 (graph, hash) = (layered, layeredHash);
         }
 
-        var revisionId = await db.ReviewWorkflowRevisions.AsNoTracking().Where(w => w.Scope == null && w.Hash == hash)
-            .OrderByDescending(w => w.CreatedAt).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(ct);
+        var revisionId = await store.UnscopedRevisionIdAsync(hash, ct);
         return (graph, hash, revisionId, workflows.Default.Name, ReviewEffectiveConfig.SystemLayer);
     }
 }

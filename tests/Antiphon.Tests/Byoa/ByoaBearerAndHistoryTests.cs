@@ -126,6 +126,9 @@ public sealed class ByoaBearerAndHistoryTests
         trace.ShouldContain("GET https://antiphon.example/api/review-runs/{id}/trace?format=otlp&sessions=true&content=true");
         trace.ShouldContain("GET https://antiphon.example/api/review-runs/{id}/executions/{executionId}/trace?attempt=1&content=true");
         trace.ShouldContain("GET https://antiphon.example/api/review-evals/runs/{evalId}/trace-diff?baseline=<evalId>");
+        // GitHub #199: the full-width transcript page sits beside the transcript API, so an agent can hand a person the link.
+        ByoaGuides.Search("transcript full width", root).ShouldHaveSingleItem().Request
+            .ShouldBe("https://antiphon.example/reviews/{id}/executions/{executionId}/transcript?attempt=1&content=true");
 
         var transcripts = ByoaGuides.Search("transcript", root);
         transcripts.ShouldContain(h => h.Guide.Area == "reviews"

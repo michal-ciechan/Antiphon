@@ -143,6 +143,9 @@ public sealed partial class AttentionService
         status is SessionStatus.Stopped or SessionStatus.Failed;
 
     private readonly AppDbContext _db;
+    // CARD-1729 Phase 9: the partials' reads. DI supplies the scoped store (same context); a harness that predates it
+    // gets one over the context it passed.
+    private readonly IAttentionStore _store;
     private readonly ISessionRunnerClient _runnerClient;
     private readonly SupervisionSettings _supervision;
     private readonly DelegationSettings _delegation;
@@ -171,6 +174,7 @@ public sealed partial class AttentionService
 
     public AttentionService(
         AppDbContext db,
+        IAttentionStore store,
         ISessionRunnerClient runnerClient,
         IOptions<SupervisionSettings> supervision,
         // The deadlines are READ from delegation settings, never restated here (CARD-0020 S2/S3) —
@@ -202,6 +206,7 @@ public sealed partial class AttentionService
         _configuration = configuration;
         _providerWait = providerWait;
         _db = db;
+        _store = store;
         _runnerClient = runnerClient;
         _supervision = supervision.Value;
         _delegation = delegation.Value;
@@ -2225,7 +2230,7 @@ public sealed partial class AttentionService
             .Where(s => s.ContinuityHeldAt != null).ToListAsync(ct);
         return holds.Select(s => new AttentionItemDto(AttentionKind.StandingContinuityDecision, AlertSeverity.Error,
             null, s.ContinuitySessionId, s.AgentId, null, s.Agent?.Name ?? s.AgentId.ToString("D"),
-            $"Conversation recovery needs a decision: {s.ContinuityReason}", s.ContinuityEvidence ?? "Inspect the selected conversation.",
+            Antiphon.Server.Application.Core.StandingContinuityText.Headline(s.ContinuityReason), s.ContinuityEvidence ?? "Inspect the selected conversation.",
             s.ContinuityHeldAt!.Value, null, s.ContinuitySessionId is null ? [AttentionAction.OpenAgent]
                 : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer])).ToList();
     }

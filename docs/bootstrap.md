@@ -776,8 +776,11 @@ build SHA; the runner exposes `/diagnostics/startup`. These are observations,
 not health/readiness authority. `/api/version` remains the build identity endpoint.
 
 `Antiphon.Live` is the instance-owned ActivitySource. Set
-`Observability__ExportEnabled=true` on the server to include it in the existing
-OpenTelemetry console export. Other hosts emit structured logs and support an
+`Observability__ExportEnabled=true` on the server to include it in its OpenTelemetry
+tracing. The console span exporter is off by default since GitHub #203; set
+`Observability__ConsoleExporter__Enabled=true` to print spans to stdout. The server's meters are
+scraped at `GET /metrics` (Prometheus text; `Observability__Metrics__Prometheus__Enabled=false`
+turns it off). Other hosts emit structured logs and support an
 explicit ActivitySource listener; no new exporter is enabled automatically.
 Configuration and host-build records precede the configured provider and remain
 available in bootstrap stdout. Phase spans nest: their totals are not startup wall time.

@@ -283,7 +283,7 @@ public class AgentTaskWorktreeBaseSyncDebtTests
 
     private static Task<CardWorktreeBaseSelection> ResolveAsync(AppDbContext db, AgentTask request,
         ILandingGit? git = null) =>
-        new AgentTaskWorktreeBaseResolver(db, git ?? new LandingGit(),
+        new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), git ?? new LandingGit(),
             Options.Create(new GitSettings { DefaultBranch = "master" }))
             .ResolveAsync(request, CancellationToken.None);
 

@@ -139,7 +139,7 @@ public sealed class AgentTaskLandNotificationHostedService(IServiceScopeFactory 
             var days = (services.GetService<IOptions<SupervisionSettings>>()?.Value ?? new SupervisionSettings())
                 .DeliveryVerification.LandNoteReceiptExpiryDays;
             if (days <= 0) return;
-            var result = await new AgedQueueRowExpiry(services.GetRequiredService<AppDbContext>(),
+            var result = await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(services.GetRequiredService<AppDbContext>()),
                     services.GetRequiredService<SessionMessageQueueService>())
                 .ExpireAsync(now.AddDays(-days), apply: true, AgentTaskLandNotificationService.ScanQueueLockWait, ct);
             if (result.Outcomes.GetValueOrDefault(nameof(AgedQueueRowExpiry.Outcome.Busy)) > 0)

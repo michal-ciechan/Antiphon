@@ -43,7 +43,8 @@ public class ApiReviewAgentRunnerTests
         using var http = new HttpClient(handler);
         var artifacts = new MemoryArtifacts();
         var root = NewRoot();
-        await using var runner = Runner([new ReviewApiHttpModel(() => http)], Settings(), root, artifacts, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        await using var runner = Runner([new ReviewApiHttpModel(() => http)], Settings(), root, artifacts,
+            new ReviewReviewerSettings { PrefixWarmup = "off" }); // CacheAffinity at its default, pack
         try
         {
             var location = new ReviewArtifactLocation(RunId, Guid.NewGuid(), 2, DateTime.UtcNow);
@@ -58,18 +59,29 @@ public class ApiReviewAgentRunnerTests
             var bodies = handler.Sent.Select(s => JsonNode.Parse(s.Body)!.AsObject()).ToList();
             bodies[0]["model"]!.GetValue<string>().ShouldBe("claude-opus-5-5");
             bodies[0]["system"]![0]!["text"]!.GetValue<string>().ShouldBe(ApiReviewAgentRunner.SystemPrompt);
+            bodies[0]["system"]![0]!.AsObject().ContainsKey("cache_control").ShouldBeFalse();
             bodies[0].ContainsKey("tools").ShouldBeFalse("the tool loop is off by default");
+            // GitHub #162 follow-up: the shared prefix is its own cached system block; the group's part is the user message.
+            var systems = bodies.Select(b => b["system"]!.AsArray()).ToList();
+            systems[0].Count.ShouldBe(2);
+            systems[0][1]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the shared pack section");
             var blocks = bodies.Select(b => b["messages"]![0]!["content"]!.AsArray()).ToList();
-            blocks[0].Count.ShouldBe(3);
-            blocks[0][0]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the shared pack section");
-            blocks[0][1]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the group's checks");
-            blocks[0][2]!.AsObject().ContainsKey("cache_control").ShouldBeFalse();
-            var shared = blocks[0][0]!["text"]!.GetValue<string>();
+            blocks[0].Count.ShouldBe(2);
+            blocks[0][0]!["cache_control"]!["type"]!.GetValue<string>().ShouldBe("ephemeral", "breakpoint after the group's checks");
+            blocks[0][1]!.AsObject().ContainsKey("cache_control").ShouldBeFalse();
+            var shared = systems[0][1]!["text"]!.GetValue<string>();
             shared.ShouldEndWith(SharedPack);
-            shared.ShouldBe(blocks[1][0]!["text"]!.GetValue<string>(), "the shared prefix is byte-identical for every group of the iteration");
-            blocks[0][1]!["text"]!.GetValue<string>().ShouldBe("## Checks\n### SEED-0001\nLook for security problems.\n");
-            blocks[1][1]!["text"]!.GetValue<string>().ShouldContain("### SEED-0002");
-            blocks[0][2]!["text"]!.GetValue<string>().ShouldContain("You are reviewer group security");
+            shared.ShouldBe(systems[1][1]!["text"]!.GetValue<string>(), "the shared prefix is byte-identical for every group of the iteration");
+            blocks[0][0]!["text"]!.GetValue<string>().ShouldBe("## Checks\n### SEED-0001\nLook for security problems.\n");
+            blocks[1][0]!["text"]!.GetValue<string>().ShouldContain("### SEED-0002");
+            blocks[0][1]!["text"]!.GetValue<string>().ShouldContain("You are reviewer group security");
+            // GitHub #162 follow-up: by default, the same cache affinity key (a hash of the shared prefix) on every reviewer call of the iteration.
+            var affinity = handler.Sent.Select(s => s.Headers[ReviewReviewerSettings.DefaultCacheAffinityHeader]).ToList();
+            affinity[0].ShouldBe("pack-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(shared)))[..16]);
+            affinity[1].ShouldBe(affinity[0]);
+            security.PrefixCache.ShouldNotBeNull().PrefixHitTokens.ShouldBe(0, "the first turn wrote the whole prompt");
+            security.PrefixCache!.FirstTurnCacheWrite.ShouldBe(9_000);
+            security.PrefixCache.PrefixTokens.ShouldBe(ReviewPrefixCacheUse.Tokens(shared.Length));
 
             security.Transport.ShouldBe(ReviewTransport.Http);
             security.Provider.ShouldBe("review-api");
@@ -472,6 +484,157 @@ public class ApiReviewAgentRunnerTests
         cell.MissedMustFinds.Mean.ShouldBe(0.5);
         cell.Findings.Max.ShouldBe(2);
         cell.LatencySeconds.Min.ShouldBe(40);
+    }
+
+    [Test]
+    public async Task The_context_plan_turns_the_tool_loop_on_per_call_only_when_the_pack_is_insufficient()
+    {
+        var model = new ScriptedModel(_ => Respond(Findings));
+        var artifacts = new MemoryArtifacts();
+        var root = NewRoot();
+        var checkout = new FakeCheckout();
+        await using var runner = Runner([model], Settings(), root, artifacts, new ReviewReviewerSettings { PrefixWarmup = "off" }, checkout);
+        var lacking = new ReviewPackCoverage(false, "1 of 2 callers or consumers outside the pack (src/Caller.cs summary)") { Outside = ["src/Caller.cs"], OutsideCount = 1 };
+        var held = new ReviewPackCoverage(true, "the pack holds the 1 changed production file and the 2 callers or consumers the plan found");
+        try
+        {
+            var location = new ReviewArtifactLocation(RunId, Guid.NewGuid(), 2, DateTime.UtcNow);
+            var insufficient = await RunResultAsync(runner, Group("security", "SEED-0001") with { PackCoverage = lacking, ArtifactLocation = location });
+            var sufficient = await RunResultAsync(runner, Group("style", "SEED-0002") with { PackCoverage = held });
+            var noPlan = await RunResultAsync(runner, Group("perf", "SEED-0003"));
+            var forcedOff = await RunResultAsync(runner, Group("docs", "SEED-0004") with { PackCoverage = lacking, ToolLoop = "OFF" });
+            var forcedOn = await RunResultAsync(runner, Group("api", "SEED-0005") with { PackCoverage = held, ToolLoop = "on" });
+
+            model.Requests.Select(r => r.Tools.Count > 0).ShouldBe([true, false, false, false, true], "only the insufficient pack and the run's own 'on' get tools");
+            model.Requests[0].System.ShouldContain("Read and Grep");
+            model.Requests[1].System.ShouldNotContain("Read and Grep");
+            insufficient.ToolLoop.ShouldNotBeNull().On.ShouldBeTrue();
+            insufficient.ToolLoop!.Mode.ShouldBe("plan, Api:ToolLoop");
+            insufficient.ToolLoop.Reason.ShouldContain("src/Caller.cs summary");
+            sufficient.ToolLoop!.Describe().ShouldStartWith("single shot (plan, Api:ToolLoop): the context plan put the changed code and its callers and consumers in the pack");
+            noPlan.ToolLoop!.On.ShouldBeFalse();
+            noPlan.ToolLoop.Reason.ShouldContain("no context plan");
+            forcedOff.ToolLoop!.Mode.ShouldBe("off, run");
+            forcedOn.ToolLoop!.Mode.ShouldBe("on, run");
+            checkout.Calls.Count(c => c.StartsWith("add ", StringComparison.Ordinal)).ShouldBe(2, "a single-shot call needs no checkout");
+            artifacts.Parts[(1, "output")].ShouldContain("Tool loop: tool loop (plan, Api:ToolLoop): the context plan says the pack is insufficient");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Test]
+    public void The_tool_loop_mode_comes_from_the_run_then_tools_then_tool_loop_and_a_bad_mode_is_named()
+    {
+        var lacking = new ReviewPackCoverage(false, "caller outside");
+        var held = new ReviewPackCoverage(true, "all held");
+        var api = new ReviewAgentApiSettings { Model = "m" };
+
+        api.ToolLoop.ShouldBe(ReviewApiToolLoops.Plan, "single shot unless the plan says otherwise, by default");
+        api.ToolLoopFor(null, null).On.ShouldBeFalse("no plan: single shot, as before");
+        api.ToolLoopFor(null, held).On.ShouldBeFalse();
+        api.ToolLoopFor(null, lacking).On.ShouldBeTrue();
+        api.ToolLoopFor("off", lacking).On.ShouldBeFalse();
+        api.ToolLoopFor("bogus", lacking).ShouldBe(new ReviewToolLoopChoice("plan, Api:ToolLoop", true, "the context plan says the pack is insufficient: caller outside"),
+            "an unknown run value is ignored");
+        new ReviewAgentApiSettings { Tools = true }.ToolLoopFor(null, held).ShouldBe(new ReviewToolLoopChoice("on, Api:Tools", true, "the tool loop runs on every call"));
+        new ReviewAgentApiSettings { ToolLoop = "Off" }.ToolLoopFor(null, lacking).On.ShouldBeFalse();
+        new ReviewAgentApiSettings { ToolLoop = "always", Model = "m" }.Problems("Review:Agents:Api")
+            .ShouldBe(["Review:Agents:Api:ToolLoop 'always' is not 'off', 'plan' or 'on'."]);
+        api.Problems("Review:Agents:Api").ShouldBeEmpty();
+
+        var variant = new ReviewEvalVariantDefinition { ReviewerTransport = "api", ReviewerToolLoop = " ON " };
+        variant.RunOverrides()!.ReviewerToolLoop.ShouldBe("on");
+        variant.ToDefinition().ReviewerToolLoop.ShouldBe("on");
+        ReviewRunOverrides.Read(new ReviewEvalVariantDefinition { ReviewerToolLoop = "plan" }.RunOverrides()!.ToJson())!.ReviewerToolLoop.ShouldBe("plan");
+    }
+
+    [Test]
+    public void The_pack_is_sufficient_only_with_the_changed_code_and_every_caller_held_after_a_full_search()
+    {
+        ReviewContextPlanEntry Entry(string path, string role, ReviewContextPlanDecision decision, string by = "rule") =>
+            new(path, ReviewFileClass.Production, role, decision, "why", 10, by);
+        var ledger = new List<ReviewContextPlanEntry>
+        {
+            Entry("src/Lease.cs", ReviewContextPlanRoles.Changed, ReviewContextPlanDecision.Full),
+            Entry("src/Old.cs", ReviewContextPlanRoles.Changed, ReviewContextPlanDecision.Skip, ReviewContextPlanner.RuleDeleted),
+            Entry("src/Caller.cs", ReviewContextPlanRoles.Consumer, ReviewContextPlanDecision.Snippet),
+            Entry("src/Near.cs", ReviewContextPlanRoles.Related, ReviewContextPlanDecision.Skip),
+        };
+        var plan = new ReviewContextPlanOutput("rules", 20_000, 900, ledger) { Search = new(ReviewContextPlanSearch.Searched, "searched") };
+        var all = new HashSet<string>(StringComparer.Ordinal) { "src/Lease.cs", "src/Caller.cs" };
+
+        var full = ReviewContextPlanCoverage.Of(plan, all);
+        full.Sufficient.ShouldBeTrue("a deleted file and a related file need not be held");
+        full.Reason.ShouldBe("the pack holds the 1 changed production file and the 1 caller or consumer the plan found");
+
+        var summarised = ReviewContextPlanCoverage.Of(plan with
+        {
+            PlanLedger = [.. ledger.Take(2), Entry("src/Caller.cs", ReviewContextPlanRoles.Consumer, ReviewContextPlanDecision.Summary), ledger[3]],
+        }, all);
+        summarised.Sufficient.ShouldBeFalse();
+        summarised.Reason.ShouldBe("1 of 1 callers or consumers outside the pack (src/Caller.cs summary)");
+        summarised.Outside.ShouldBe(["src/Caller.cs"]);
+
+        var unreadable = ReviewContextPlanCoverage.Of(plan, new HashSet<string>(StringComparer.Ordinal) { "src/Caller.cs" });
+        unreadable.Reason.ShouldBe("1 of 1 changed production files outside the pack (src/Lease.cs unreadable)");
+
+        var capped = ReviewContextPlanCoverage.Of(plan with { Search = new(ReviewContextPlanSearch.Capped, "60 related files found, only the first 40 considered") }, all);
+        capped.Sufficient.ShouldBeFalse("callers the search never looked at may be outside the pack");
+        capped.Reason.ShouldBe("the caller search was cut short: 60 related files found, only the first 40 considered");
+        capped.Outside.ShouldBeEmpty();
+        ReviewContextPlanCoverage.Of(plan with { Search = null }, all).Sufficient.ShouldBeTrue("a plan stored before the search status is taken as searched");
+    }
+
+    [Test]
+    public void The_eval_comparison_repeats_the_ab_with_the_reviewer_calls_turns_tool_loop_and_usage_split()
+    {
+        var tokens = new ReviewEvalNodeTokensRow
+        {
+            ReviewerCalls = 2, ReviewerUncached = 300, ReviewerCacheWrite = 40_000, ReviewerCacheRead = 9_000, ReviewerOutput = 2_500, ReviewerCost = 0.8m,
+        };
+        var groups = new List<Antiphon.Server.Application.Review.Execution.ReviewGroupRecord>
+        {
+            new("security", 3, null, "tier deep", "api", "m", 0.5m, "Succeeded")
+            {
+                Activity = new(7, 6), ToolLoop = new("plan, Api:ToolLoop", true, "caller outside"),
+            },
+            new("style", 2, null, "tier deep", "api", "m", 0.3m, "Succeeded") { Activity = new(1, 0), ToolLoop = new("plan, Api:ToolLoop", false, "all held") },
+        };
+        var usage = ReviewEvalReviewerUsage.From(tokens, groups);
+        usage.ShouldBe(new ReviewEvalReviewerUsage(2, 8, 6, 1, 300, 40_000, 9_000, 2_500, 0.8m));
+
+        ReviewEvalScoredRun Run(string @case, int repeat, ReviewEvalReviewerUsage? reviewers) =>
+            new(@case, repeat, new ReviewEvalCaseScore(@case, Guid.NewGuid(), "scored", [], 1, 0, 1m) { Reviewers = reviewers });
+        var comparison = ReviewEvalComparisons.Build("suite", ["a", "b"],
+        [
+            new ReviewEvalComparisonInput("e-api", "api plan", false, null, [Run("a", 1, usage), Run("b", 1, usage), Run("a", 2, usage with { Turns = 2 })]),
+            new ReviewEvalComparisonInput("e-import", null, true, "old", [Run("a", 1, null)]),
+        ]);
+
+        var column = comparison.Columns[0].Reviewers.ShouldNotBeNull();
+        column.Calls.Mean.ShouldBe(3, "repeat 1 sums its two cases (4 calls); repeat 2 has one (2)");
+        column.Turns.Max.ShouldBe(16);
+        column.Turns.Min.ShouldBe(2);
+        column.ToolLoopCalls.Max.ShouldBe(2);
+        column.CacheWriteTokens.Max.ShouldBe(80_000);
+        column.UncachedInputTokens.Min.ShouldBe(300);
+        column.OutputTokens.Mean.ShouldBe(3_750);
+        column.CostUsd.Max.ShouldBe(1.6);
+        comparison.Columns[1].Reviewers.ShouldBeNull("an import measured no reviewer calls");
+        comparison.Cases[0].Cells[0].Reviewers!.Turns.Mean.ShouldBe(5);
+        comparison.Cases[0].Cells[0].Runs[0].Reviewers.ShouldBe(usage);
+    }
+
+    private static async Task<ReviewAgentResult> RunResultAsync(ApiReviewAgentRunner runner, ReviewAgentRequest request)
+    {
+        var started = await runner.RunAsync(request, CancellationToken.None);
+        await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
+        var done = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
+        done.Status.ShouldBe(ReviewAgentStatus.Completed);
+        return done;
     }
 
     private static ReviewAgentApiSettings Tiers() => new() { Models = { ["standard"] = "sonnet-api" } };

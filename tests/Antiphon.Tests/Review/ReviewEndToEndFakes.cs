@@ -62,9 +62,18 @@ public sealed class ScriptedCodeHost : ICodeHost
             throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host does not open pull requests.");
         OpenedPullRequests.Enqueue((target, draft));
         var number = 9000 + OpenedPullRequests.Count;
+        // GitHub #192: the opened pull request can be read, commented on and merged (it is not listed for polling).
+        _opened[number] = new ScriptedPr(number, draft.Title, "antiphon-bot", new string('8', 40), new string('9', 40), [], "");
+        // GitHub #68: with its labels.
+        _opened[number].Labels.AddRange(draft.Labels ?? []);
         return Task.FromResult(new CodeHostOpenedPullRequest(number, $"https://github.com/{target.Repo}/pull/{number}", draft.Branch,
             draft.BaseRef ?? "main", new string('9', 40)));
     }
+
+    private readonly ConcurrentDictionary<int, ScriptedPr> _opened = new();
+
+    /// <summary>GitHub #192: a pull request Antiphon opened (<see cref="OpenPullRequestAsync"/>): its comments and merges.</summary>
+    public ScriptedPr Opened(int number) => _opened[number];
 
     public Task<CodeHostRepositoryIdentity?> GetRepositoryIdentityAsync(CodeHostTarget target, CancellationToken ct) =>
         Task.FromResult(RepositoryIdentity?.Invoke(target));
@@ -82,7 +91,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     public List<DateTime> CommentListings { get; } = [];
 
     private ScriptedPr Of(CodeHostTarget target) =>
-        target.PrNumber is { } n && _prs.TryGetValue(n, out var pr) ? pr : throw new CodeHostException(CodeHostFailureKind.NotFound, $"No PR {target.PrNumber}.");
+        target.PrNumber is { } n && (_prs.TryGetValue(n, out var pr) || _opened.TryGetValue(n, out pr))
+            ? pr
+            : throw new CodeHostException(CodeHostFailureKind.NotFound, $"No PR {target.PrNumber}.");
 
     /// <summary>Runs before a pull request read, so a test can hold a review write in flight.</summary>
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeGetPullRequest { get; set; }
@@ -126,6 +137,9 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// </summary>
     public Task<IReadOnlyList<CodeHostCommit>?> ListCommitsAsync(CodeHostTarget target, string baseSha, string headSha, CancellationToken ct)
     {
+        // GitHub #68: a repo's commit range with no PR (an upstream move), when scripted.
+        if (target.PrNumber is null)
+            return Task.FromResult(RangeCommits.TryGetValue((target.Repo, baseSha, headSha), out var range) ? range : null);
         var pr = Of(target);
         lock (pr)
         {
@@ -154,6 +168,9 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     /// <summary>Diffs of a repo's commit range with no PR (GitHub #68), keyed by (repo, base, head).</summary>
     public ConcurrentDictionary<(string Repo, string Base, string Head), string> RangeDiffs { get; } = new();
+
+    /// <summary>GitHub #68: the commits of a repo's range with no PR, keyed by (repo, base, head); a missing one lists none.</summary>
+    public ConcurrentDictionary<(string Repo, string Base, string Head), IReadOnlyList<CodeHostCommit>?> RangeCommits { get; } = new();
 
     /// <summary>
     /// GitHub #95: source-repo comparisons by (repo, from, to), for a target with no PR; a missing one is not found. Every
@@ -345,6 +362,20 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
     }
 
+    /// <summary>GitHub #68: a merge with its commit title and message, recorded on the pull request.</summary>
+    public async Task<CodeHostMerge> MergeAsync(CodeHostTarget target, string expectedHeadSha, string method, CodeHostMergeCommit? commit, CancellationToken ct)
+    {
+        var merge = await MergeAsync(target, expectedHeadSha, method, ct);
+        if (commit is not null)
+        {
+            var pr = Of(target);
+            lock (pr)
+                pr.MergeCommits.Add(commit);
+        }
+
+        return merge;
+    }
+
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeListOpen { get; set; }
 
     public async Task<IReadOnlyList<CodeHostOpenPullRequest>> ListOpenPullRequestsAsync(CodeHostTarget target, CancellationToken ct)
@@ -475,6 +506,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
     public List<(string HeadSha, string Method)> Merges { get; } = [];
+
+    /// <summary>GitHub #68: the title and message of each merge commit Antiphon asked for.</summary>
+    public List<CodeHostMergeCommit> MergeCommits { get; } = [];
     public bool IsDraft { get; set; }
     public List<string> Labels { get; } = [];
     public List<string> ConversationReplies { get; } = [];
@@ -580,7 +614,8 @@ public sealed class ScriptedDecisions : IDecisionModel
 }
 
 /// <summary>A finding a scripted reviewer reports.</summary>
-public sealed record ScriptedFinding(string Check, string Severity, double Confidence, string File, string Anchor, string Title, string Body);
+public sealed record ScriptedFinding(string Check, string Severity, double Confidence, string File, string Anchor, string Title, string Body,
+    string? Suggestion = null);
 
 /// <summary>
 /// The reviewer agents: a scripted review-findings/1 document per PR, round and group (a group with no
@@ -597,6 +632,7 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
         _scripts.Clear();
         Requests.Clear();
         BeforeRun = null;
+        Answer = null;
     }
 
     public void Script(int pr, int round, string group, params ScriptedFinding[] findings) => _scripts[(pr, round, group)] = findings;
@@ -604,12 +640,15 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
     /// <summary>Runs before a reviewer answers, so a test can hold a reviewer in flight.</summary>
     public Func<ReviewAgentRequest, CancellationToken, Task>? BeforeRun { get; set; }
 
+    /// <summary>GitHub #192: answers a request from what it was sent (its pack) when it returns non-null; else the script for its PR, round and group.</summary>
+    public Func<ReviewAgentRequest, ScriptedFinding[]?>? Answer { get; set; }
+
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Requests.Enqueue(request);
         if (BeforeRun is { } before)
             await before(request, ct);
-        var findings = _scripts.GetValueOrDefault((request.PrNumber ?? 0, request.Round, request.GroupKey)) ?? [];
+        var findings = Answer?.Invoke(request) ?? _scripts.GetValueOrDefault((request.PrNumber ?? 0, request.Round, request.GroupKey)) ?? [];
         return ReviewAgentResult.Completed(Document(request.AssignedChecks, findings),
             new ReviewAgentUsage("scripted-reviewer", "claude-scripted", ReviewTransport.Seat, 2000, 300, 0.02m, "api-equivalent"));
     }
@@ -628,6 +667,8 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
                 .Append("anchor: ").Append(f.Anchor).Append('\n')
                 .Append("title: ").Append(f.Title).Append('\n')
                 .Append("body: ").Append(f.Body).Append('\n');
+            if (f.Suggestion is { } suggestion)
+                text.Append("suggestion: ").Append(suggestion).Append('\n');
         }
 
         text.Append("=== checks\n");

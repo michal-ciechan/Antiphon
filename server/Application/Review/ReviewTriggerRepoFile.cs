@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
+using Microsoft.Extensions.FileSystemGlobbing;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 using JsonObjectNode = System.Text.Json.Nodes.JsonObject;
@@ -11,10 +12,44 @@ using JsonObjectNode = System.Text.Json.Nodes.JsonObject;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>GitHub #160: the policy sections of <c>.antiphon/review/policy.yaml</c>; <see cref="Problem"/> when unreadable.</summary>
-public sealed record ReviewPolicyRepoFile(JsonObjectNode? Policy, IReadOnlyList<ReviewPolicyRepoPath> Paths, string? Problem);
+public sealed record ReviewPolicyRepoFile(JsonObjectNode? Policy, IReadOnlyList<ReviewPolicyRepoPath> Paths, string? Problem)
+{
+    /// <summary>GitHub #197: what was read past (an unknown key in a <c>policyPaths</c> entry), so a newer file still loads.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 
-/// <summary>GitHub #160: a <c>policyPaths</c> entry: its layer applies when a changed file matches one of <see cref="Match"/>.</summary>
-public sealed record ReviewPolicyRepoPath(IReadOnlyList<string> Match, JsonObjectNode Policy);
+    /// <summary>GitHub #196: the file's top-level <c>riskTiers</c> path declarations (<c>{ match, tier, name?, reason?, ref? }</c>).</summary>
+    public IReadOnlyList<Settings.ReviewRiskTierPath> RiskTiers { get; init; } = [];
+}
+
+/// <summary>
+/// GitHub #160: a <c>policyPaths</c> entry: its layer applies when a changed file matches one of <see cref="Match"/>. GitHub #197: its
+/// optional <c>name</c>, <c>reason</c> and <c>ref</c> are <see cref="Label"/>. GitHub #196: <see cref="AppliesWhen"/> <c>all</c> applies it
+/// only when every changed production file matches (see <see cref="ReviewRiskTiers.CountedFiles"/>); <c>any</c> (the default) as before.
+/// </summary>
+public sealed record ReviewPolicyRepoPath(IReadOnlyList<string> Match, JsonObjectNode Policy, ReviewLayerLabel? Label = null)
+{
+    public const string Any = "any";
+    public const string All = "all";
+
+    public string AppliesWhen { get; init; } = Any;
+
+    /// <summary>How the layer is named in its source, warnings and guard decisions: <c>{prefix} 'name' (globs)</c>.</summary>
+    public string Detail(string prefix) =>
+        $"{prefix}{(Label?.Name is { } name ? $" '{name}'" : "")} ({string.Join(", ", Match)}{(AppliesWhen == All ? "; all files" : "")})";
+
+    /// <summary>
+    /// Whether the entry applies: <c>any</c>, a changed file matches; <c>all</c>, every one of <paramref name="counted"/> (the changed
+    /// production files) matches.
+    /// </summary>
+    public bool Applies(IReadOnlyList<string> changed, IReadOnlyList<string> counted)
+    {
+        var matcher = new Matcher(StringComparison.Ordinal);
+        matcher.AddIncludePatterns(Match);
+        return AppliesWhen == All
+            ? counted.Count > 0 && counted.All(path => matcher.Match(path).HasMatches)
+            : changed.Count > 0 && matcher.Match(changed).HasMatches;
+    }
+}
 
 internal static class ReviewTriggerRepoFile
 {
@@ -93,6 +128,8 @@ internal static class ReviewTriggerRepoFile
     /// <c>Review:Policy</c> (camelCase keys, as the API takes them); <c>policyPaths:</c> lists
     /// <c>{ match: [globs], policy: {...} }</c> entries, each applied after <c>policy:</c> when a changed file matches one
     /// of its globs. A file that cannot be read as such gives <see cref="ReviewPolicyRepoFile.Problem"/> and no layer.
+    /// GitHub #197: an entry may also say what it is (<c>name</c>, <c>reason</c>, <c>ref</c>); any other key is read past with a
+    /// warning, so a file written for a newer build still loads.
     /// </summary>
     public static ReviewPolicyRepoFile ParsePolicy(string? content)
     {
@@ -109,23 +146,69 @@ internal static class ReviewTriggerRepoFile
             if (root.Children.TryGetValue(new YamlScalarNode("policy"), out var section))
                 policy = ReviewPolicyLayering.FromYaml(section) as JsonObjectNode ?? throw new FormatException("The policy section must be a YAML mapping.");
             var paths = new List<ReviewPolicyRepoPath>();
+            var warnings = new List<string>();
             if (root.Children.TryGetValue(new YamlScalarNode("policyPaths"), out var entries))
             {
                 if (entries is not YamlSequenceNode sequence)
                     throw new FormatException("policyPaths must be a list of { match, policy } entries.");
-                foreach (var entry in sequence.Children)
+                for (var i = 0; i < sequence.Children.Count; i++)
                 {
-                    if (entry is not YamlMappingNode mapping
+                    if (sequence.Children[i] is not YamlMappingNode mapping
                         || !mapping.Children.TryGetValue(new YamlScalarNode("match"), out var match)
-                        || !mapping.Children.TryGetValue(new YamlScalarNode("policy"), out var entryPolicy)
-                        || mapping.Children.Count != 2)
-                        throw new FormatException("Each policyPaths entry needs exactly match (globs) and policy (a mapping).");
+                        || !mapping.Children.TryGetValue(new YamlScalarNode("policy"), out var entryPolicy))
+                        throw new FormatException("Each policyPaths entry needs match (globs) and policy (a mapping).");
+                    foreach (var key in mapping.Children.Keys)
+                    {
+                        var field = key is YamlScalarNode { Value: { } text } ? text : key.ToString();
+                        if (field is not ("match" or "policy" or "appliesWhen") && !ReviewLayerLabel.Keys.Contains(field))
+                            warnings.Add($"policyPaths[{i}]: ignored the unknown key {JsonSerializer.Serialize(field)}.");
+                    }
+
+                    // GitHub #196: appliesWhen all applies the entry only when every changed production file matches; any (the default) as before.
+                    var appliesWhen = mapping.Children.TryGetValue(new YamlScalarNode("appliesWhen"), out var when)
+                        ? when is YamlScalarNode { Value: ReviewPolicyRepoPath.Any or ReviewPolicyRepoPath.All } scalar ? scalar.Value!
+                        : throw new FormatException($"policyPaths[{i}].appliesWhen must be any or all.")
+                        : ReviewPolicyRepoPath.Any;
                     string[] globs = match is YamlScalarNode single ? [Scalar(single)] : List(match);
                     paths.Add(new(globs, ReviewPolicyLayering.FromYaml(entryPolicy) as JsonObjectNode
-                        ?? throw new FormatException("A policyPaths policy must be a YAML mapping.")));
+                        ?? throw new FormatException("A policyPaths policy must be a YAML mapping."),
+                        ReviewLayerLabel.Read(mapping, $"policyPaths[{i}]")) { AppliesWhen = appliesWhen });
                 }
             }
-            return new(policy, paths, null);
+
+            // GitHub #196: riskTiers declares the risk tier of parts of the tree; each entry is { match, tier } with an optional label.
+            var riskTiers = new List<Settings.ReviewRiskTierPath>();
+            if (root.Children.TryGetValue(new YamlScalarNode("riskTiers"), out var tierEntries))
+            {
+                if (tierEntries is not YamlSequenceNode tierList)
+                    throw new FormatException("riskTiers must be a list of { match, tier } entries.");
+                for (var i = 0; i < tierList.Children.Count; i++)
+                {
+                    if (tierList.Children[i] is not YamlMappingNode mapping
+                        || !mapping.Children.TryGetValue(new YamlScalarNode("match"), out var match)
+                        || !mapping.Children.TryGetValue(new YamlScalarNode("tier"), out var tier)
+                        || tier is not YamlScalarNode { Value: { Length: > 0 } tierName })
+                        throw new FormatException("Each riskTiers entry needs match (globs) and tier (a tier name).");
+                    foreach (var key in mapping.Children.Keys)
+                    {
+                        var field = key is YamlScalarNode { Value: { } text } ? text : key.ToString();
+                        if (field is not ("match" or "tier") && !ReviewLayerLabel.Keys.Contains(field))
+                            warnings.Add($"riskTiers[{i}]: ignored the unknown key {JsonSerializer.Serialize(field)}.");
+                    }
+
+                    var label = ReviewLayerLabel.Read(mapping, $"riskTiers[{i}]");
+                    riskTiers.Add(new Settings.ReviewRiskTierPath
+                    {
+                        Match = (match is YamlScalarNode single ? [Scalar(single)] : List(match)).ToList(),
+                        Tier = tierName.Trim(),
+                        Name = label?.Name,
+                        Reason = label?.Reason,
+                        Ref = label?.Ref,
+                    });
+                }
+            }
+
+            return new(policy, paths, null) { Warnings = warnings, RiskTiers = riskTiers };
         }
         catch (Exception ex) when (ex is YamlException or FormatException)
         {

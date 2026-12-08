@@ -78,6 +78,14 @@ const ReviewTriggerCoveragePage = lazy(() =>
 const ReviewRunPage = lazy(() =>
   import('./features/review/ReviewRunPage').then((m) => ({ default: m.ReviewRunPage })),
 )
+// GitHub #199: one execution's transcript full width, at a shareable URL.
+const ExecutionTranscriptPage = lazy(() =>
+  import('./features/review/ExecutionTranscriptPage').then((m) => ({ default: m.ExecutionTranscriptPage })),
+)
+// GitHub #202: one check's page (definition, source, full text, recent runs, rates; a run's context), the target of check links.
+const ReviewCheckPage = lazy(() =>
+  import('./features/review/checks/ReviewCheckPage').then((m) => ({ default: m.ReviewCheckPage })),
+)
 const ReviewQueuePage = lazy(() =>
   import('./features/review/ReviewQueuePage').then((m) => ({ default: m.ReviewQueuePage })),
 )
@@ -352,6 +360,26 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review run error">
                       <SuspenseBoundary variant="page">
                         <ReviewRunPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/:runId/executions/:executionId/transcript"
+                  element={
+                    <ErrorBoundary fallbackTitle="Transcript error">
+                      <SuspenseBoundary variant="page">
+                        <ExecutionTranscriptPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="review-checks/:checkId"
+                  element={
+                    <ErrorBoundary fallbackTitle="Review check error">
+                      <SuspenseBoundary variant="page">
+                        <ReviewCheckPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

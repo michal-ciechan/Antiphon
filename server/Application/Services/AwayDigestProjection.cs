@@ -1,9 +1,8 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -11,18 +10,18 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>Read-only server projection of work that changed in an away window.</summary>
 public sealed class AwayDigestProjection
 {
-    private readonly AppDbContext _db;
+    private readonly IAwayDigestProjectionStore _store;
     private readonly AttentionService _attention;
     private readonly SubscriptionUsageReader _subscriptions;
     private readonly DelegationSettings _delegation;
 
     public AwayDigestProjection(
-        AppDbContext db,
+        IAwayDigestProjectionStore store,
         AttentionService attention,
         SubscriptionUsageReader subscriptions,
         IOptions<DelegationSettings> delegation)
     {
-        _db = db;
+        _store = store;
         _attention = attention;
         _subscriptions = subscriptions;
         _delegation = delegation.Value;
@@ -44,13 +43,9 @@ public sealed class AwayDigestProjection
             .Select(i => Decision(i, sinceUtc, untilUtc))
             .OrderByDescending(i => i.IsNew).ThenBy(i => i.At).ToList();
 
-        var roots = await _db.AgentTasks.AsNoTracking()
-            .Where(t => t.ParentTaskId == null)
-            .Where(AgentTaskRoles.NotSpecialist)
-            .ToListAsync(ct);
+        var roots = await _store.ListRootTasksAsync(ct);
         var rootIds = roots.Select(t => t.Id).ToList();
-        var family = rootIds.Count == 0 ? [] : await _db.AgentTasks.AsNoTracking()
-            .Where(t => rootIds.Contains(t.RootTaskId)).ToListAsync(ct);
+        var family = rootIds.Count == 0 ? [] : await _store.ListFamilyAsync(rootIds, ct);
         var costs = AgentTaskCostWalk.Calculate(roots, family);
         var settled = roots.Where(t => t.CompletedAt is not null && t.CompletedAt > sinceUtc && t.CompletedAt <= untilUtc).ToList();
         var failed = settled.Where(t => t.Status == AgentTaskStatus.Failed)
@@ -60,14 +55,10 @@ public sealed class AwayDigestProjection
             .OrderByDescending(t => t.CompletedAt)
             .Select(t => Task(t, FirstSentence(t.Result), costs.GetValueOrDefault(t.Id))).ToList();
 
-        var cards = await _db.Cards.AsNoTracking()
-            .Where(c => c.CompletedAt != null && c.CompletedAt > sinceUtc && c.CompletedAt <= untilUtc)
-            .Select(c => new AwayDigestCardDto(c.Identifier, c.Title, c.CompletedAt!.Value, null, false)).ToListAsync(ct);
+        var cards = await _store.ListCompletedCardsAsync(sinceUtc, untilUtc, ct);
         finished.AddRange(cards.Select(c => new AwayDigestTaskDto(Guid.Empty, c.Identifier, c.Title, "done", c.At, 0m)));
 
-        var reviewMoves = await _db.CardRevisions.AsNoTracking()
-            .Where(r => r.Kind == CardRevisionKind.Move && r.ToStatus == CardStatus.Review && r.CreatedAt > sinceUtc && r.CreatedAt <= untilUtc)
-            .Include(r => r.Card).ToListAsync(ct);
+        var reviewMoves = await _store.ListReviewMovesAsync(sinceUtc, untilUtc, ct);
         var review = reviewMoves.Where(r => r.Card.Status == CardStatus.Review)
             .Select(r => new AwayDigestCardDto(r.Card.Identifier, r.Card.Title, r.CreatedAt)).ToList();
 

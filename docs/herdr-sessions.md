@@ -893,6 +893,41 @@ the launch. It bypasses no rules, quota, provider or placement guard. An already
 idempotent and does not acknowledge the hold, even with the flag. Three new qualifying failures
 hold again; automatic callers never supply the flag.
 
+### Recovery after a server outage (GitHub #188)
+
+The server cannot see a seat die while it is down: an attempt that ended during an AppHost outage is
+recorded Failed by the first reconciliation (or replayed runner exit) after the server comes back.
+`ServerBootClock` (`server/Application/Core`) holds this process's start time and
+`Supervision:ServerOutageCatchUpMinutes` (default 10, 0 turns the rule off, at most 1440). An attempt
+that started before this server process and whose `EndedAt` (when the server recorded the end) falls
+inside that window **ended while the server was down**. For a Herdr seat that attempt:
+
+- is consumed as `LastHerdrFailureKind = ServerUnreachable`: it neither counts toward the Herdr hold
+  nor resets the streak, so the hold never trips on an outage;
+- is charged to the general ladder as `Infrastructure` (pacing only; never a failed resume, so it
+  does not feed `RepeatedResumeFailure` or the automatic-fresh exception);
+- gets the ordinary supervised restart: a non-fresh Start, which resumes the prior session id. Its
+  Crash incident says it ended while the server was down. No `resetHerdrFailureHold` is needed.
+
+A seat whose native history is missing (a resume refused with the Grok/Claude native-session-missing
+code, `RestartFailureKind.ContinuityUnavailable`) is held as `NativeSessionMissing` and never retried
+or started fresh; the hold's evidence and its Attention row (**Native conversation history missing:
+held, not retried**) say so in plain words.
+
+**Recover AlwaysOn seats on demand.** `POST /api/operator/always-on/recover` (operator token; no
+BYOA scope) with `{"dryRun":false,"resetHerdrFailureHold":true}` (both optional, those defaults)
+walks every AlwaysOn Herdr seat in creation order and returns one row per seat
+(`AlwaysOnSeatRecoveryPolicy`): `running` / `starting` / `suspended` (left alone),
+`held-native-session-missing` (held now when the current session proves it, never retried),
+`held-continuity` (another continuity hold: decide on the agent page), `no-prior-session` (never
+fresh-started), `resumed` (Start with `resumeSessionId` = the prior session; a Herdr hold is
+acknowledged unless `resetHerdrFailureHold:false`), `would-resume` (dry run), `refused` (the 409 code
+and message; never followed by a fresh start) or `failed`. It never kills a session. The CLI is
+`scripts/antiphon recover-always-on [--clear-stale-restart-lock] [--dry-run] [--keep-herdr-holds]`:
+it checks the restart lock first (below), then `/health`, then calls the route and prints each seat.
+`scripts/antiphon apphost-restart-lock [--clear]` reports the lock alone; see
+[apphost-runbook.md](apphost-runbook.md#stale-restart-lock-github-188).
+
 The migration adds nullable typed evidence and hold state plus a zero-default counter; historical
 rows retain null evidence. A current unsafe Windows Grok rules request is distinguished by
 `grok_rules_argv_unsafe` before any pane RPC or session row; a detect failure has a pane and typed

@@ -106,7 +106,8 @@ register while mounted and are compared by value. Put the mapping from the page'
 |---|---|---|
 | Review run (`/reviews/:runId`) | route, tab, ids (run, subject, SHAs, workflow revision, open gate), status, stage, round, open gate, blast radius, categories, models, counts, errors; the open gate as selected; findings as items; links and routes | node definitions and outputs unless a node is selected |
 | Findings tab | the selected finding (fields, body with suggestion and check rationale, diff hunk, deep link) and its response route | the verifier's probability (only dropped findings carry one) |
-| Workflow tab | the selected node and its latest execution (status, outcome, provider, model, transport, cost, tokens, summary, warnings) and the paged summary route | earlier executions of the node (counted, not listed) |
+| Workflow tab | the selected node and its latest execution (status, outcome, provider, model, transport, cost, tokens, summary, warnings), its full-width transcript page as the item's link (GitHub #199) and the paged summary route | earlier executions of the node (counted, not listed) |
+| Execution transcript (`/reviews/:runId/executions/:executionId/transcript`, GitHub #199) | ids (run, execution), the attempt and content state, the execution as an item, the trace route with the same attempt and content | span content (fetch the trace route with `content=true`) |
 | Review runs (`/reviews`) | view, filters (statuses, waiting on humans, deep rounds, models, repo, search, gate), show finished, counts; runs as items | KPIs |
 | Review queue (`/review-queue`) | the scope tab, gate-kind filter, per-tab counts; queue items with gate, SLA and whether you can decide | gate passes and owners |
 | Boards (`/boards`, `/boards/:id`) | board and project ids, cards per column, the archived toggle; the selected card | cards other than the selected one (counted per column) |
@@ -162,7 +163,12 @@ The drawer asks `GET /api/byoa/auth` how agents sign in here and shows the match
 ### Behind an authenticating gateway
 
 An Envoy (or similar) gateway doing OIDC in front of Antiphon will normally refuse an agent's request
-before it reaches the app. Pick one of two set-ups.
+before it reaches the app. Pick one of three set-ups. The drawer names the one that applies (GitHub #208):
+A when `PassesApiKeyHeader` is on, else C when a credential source is configured, else B when a
+device-flow command is set. With none of them it recommends A and shows the Envoy route below. It also
+says whether the gateway forwards the browser's access token (Envoy's forward-access-token option: an
+`Authorization: Bearer` that is not a `byoa_` key on the page's own request), with that token's expiry.
+The token itself is never shown or stored unless the person opts in below.
 
 **A. Let key requests through (recommended).** Configure the gateway so that a request carrying
 `X-Antiphon-Api-Key` skips the OIDC filter and reaches Antiphon, and **strips any client-sent viewer
@@ -174,7 +180,44 @@ runs the request as the key's owner; a viewer header on a key request is ignored
 ```
 
 With Envoy's `jwt_authn` or `oauth2` filter, that is a route or per-filter match that bypasses the filter
-when the `x-antiphon-api-key` header is present; keep the gateway's own rate limits in place.
+when the `x-antiphon-api-key` header is present; keep the gateway's own rate limits in place. With Envoy
+Gateway, add a second HTTPRoute for the same host that the OIDC/JWT `SecurityPolicy` does not target (the
+drawer shows this with your host and viewer header filled in; `ByoaGateway.EnvoyKeyPassThroughSnippet`):
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: antiphon-byoa-keys
+spec:
+  parentRefs:
+    - name: <your-gateway>
+  hostnames:
+    - antiphon.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+          headers:
+            - name: x-antiphon-api-key
+              type: RegularExpression
+              value: "^byoa_.+"
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            # Identity headers are set by the gateway only: strip what a client sent itself.
+            remove:
+              - X-Review-Viewer
+              - Authorization
+      backendRefs:
+        - name: <antiphon-service>
+          port: <antiphon-port>
+```
+
+The header match is more specific than the signed-in route, so key requests take this route and skip
+both filters; client-sent identity headers are still stripped. In set-up A the drawer's opt-in
+short-lived credential is the one-off `byoa_` key, as in direct mode.
 
 **B. Device flow.** Leave the gateway as it is and have agents mint a bearer token from the identity
 provider with the OAuth 2.0 device authorization grant, then send it as `Authorization: Bearer
@@ -194,6 +237,68 @@ in place of the key line:
 Any device-flow client works (for Keycloak, a public client with the device grant enabled). The command
 must not contain a secret. In this mode the drawer does not offer a short-lived key, because keys would not
 reach the app.
+
+**C. Server-issued short-lived token (GitHub #208).** Leave the gateway as it is and let Antiphon hand
+out a short-lived bearer for one copy, on request (off by default, per copy). `POST /api/byoa/gateway-token`
+picks the first configured source:
+
+1. `Byoa:Gateway:TokenCommand`: a token-exchange hook the server runs (`/bin/sh -c`, `cmd /c` on
+   Windows). It gets the forwarded access token, if any, on standard input, and `ANTIPHON_BYOA_LOGIN` and
+   `ANTIPHON_BYOA_ACCESS` (`read` or `change`) in its environment, and prints the token alone or a JSON
+   token response (`access_token`, `expires_in`, `scope`). Its standard error is discarded.
+2. `Byoa:Gateway:TokenExchange`: an OAuth 2.0 token exchange (RFC 8693) of the forwarded access token
+   for a narrower, shorter-lived token for the instance audience. The server posts `grant_type=
+   urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`, `subject_token_type` and
+   `requested_token_type` (access token), `audience` and `scope` (`ReadScope` or `ChangeScope`), with
+   `ClientId`/`ClientSecret` as Basic client authentication. Needs the gateway's forward-access-token
+   option.
+3. `Byoa:Gateway:AllowForwardedToken`: only when the operator allows it, the forwarded access token
+   itself, with its remaining lifetime (its JWT `exp`). An already expired token is refused.
+
+```json
+"Byoa": {
+  "Gateway": {
+    "Mode": "header-identity",
+    "TokenExchange": {
+      "Endpoint": "https://sso.example.com/realms/main/protocol/openid-connect/token",
+      "ClientId": "antiphon-exchange",
+      "Audience": "antiphon",
+      "ReadScope": "antiphon.read",
+      "ChangeScope": "antiphon.read antiphon.write"
+    }
+  }
+}
+```
+
+(Set `Byoa__Gateway__TokenExchange__ClientSecret` in the environment, never in a committed file.) The
+copied prompt puts the token in `ANTIPHON_TOKEN`, sends it as `Authorization: Bearer $ANTIPHON_TOKEN` (or
+`TokenHeader`), states when it expires, and says how to refresh: copy the page again, or run the
+device-flow command when one is set. The one-off key's prompt states its expiry the same way.
+
+**What is recorded.** The server logs one line per issued credential: who, when, the source, the access
+(`read` or `change`), the expiry and the scope. Never the value: not in logs, events or artifacts. The
+response carries `Cache-Control: no-store`, the drawer forgets the credential when it closes, and a BYOA
+key can never call the route.
+
+### Security note: a credential in a prompt
+
+Opting in puts a working bearer credential in the text you paste into an AI tool. AI tools keep chat
+history, sync it across devices and may show it to others with access to the conversation. **Anyone who
+sees the chat can replay the credential until it expires.** Keep the lifetime short and prefer, in order:
+
+- **A one-off `byoa_` key** (direct mode or set-up A). It is scoped (read only by default, never an
+  approve scope from the drawer), rate-limited, revocable under BYOA keys at once, recorded per request
+  in `ByoaKeyRequests`, and marks what it does "via BYOA". Leaking it exposes those scopes for at most
+  `OneOffLifetimeMinutes`.
+- **An exchanged token** (set-up C, command or RFC 8693). Narrower and shorter-lived than the sign-in
+  token if the identity provider is configured that way, but the gateway sees it as the person: Antiphon
+  cannot scope, rate-limit, revoke or label it.
+- **The forwarded token** (`AllowForwardedToken`). It is the person's whole sign-in for its remaining
+  lifetime (often an hour), usable against every app behind the same gateway audience. Off by default;
+  turn it on only where nothing better is possible.
+
+Without an opt-in the copy never holds a credential: the agent reads `ANTIPHON_API_KEY` or
+`ANTIPHON_TOKEN` from its own environment.
 
 ## Guides
 
@@ -227,6 +332,13 @@ not real. In development Vite proxies `/byoa/*.md` to the server.
 | `Byoa:Gateway:PassesApiKeyHeader` | false | the gateway lets key requests through (set-up A) |
 | `Byoa:Gateway:DeviceFlowCommand` | unset | the command shown for set-up B |
 | `Byoa:Gateway:TokenHeader` | `Authorization` | where the gateway reads the bearer token |
+| `Byoa:Gateway:TokenCommand` | unset | set-up C: the command the server runs to mint a short-lived token (GitHub #208) |
+| `Byoa:Gateway:TokenCommandTimeoutSeconds` | 30 | how long the token command may run (1-300) |
+| `Byoa:Gateway:TokenExchange:Endpoint` | unset | set-up C: the RFC 8693 token endpoint (absolute http(s)) |
+| `Byoa:Gateway:TokenExchange:ClientId`, `ClientSecret` | unset | the exchanging client (ClientId required with Endpoint) |
+| `Byoa:Gateway:TokenExchange:Audience` | unset | the `audience` asked for: the instance audience |
+| `Byoa:Gateway:TokenExchange:ReadScope`, `ChangeScope` | unset | the `scope` asked for a read-only or a "may change things" copy |
+| `Byoa:Gateway:AllowForwardedToken` | false | let an opt-in copy carry the forwarded access token itself |
 
 A bad value stops the server at startup with the key named.
 
@@ -238,5 +350,7 @@ A bad value stops the server at startup with the key named.
   plan. The guides stay compiled into `ByoaGuides.cs`; `GET /api/byoa?q=` searches their action tables.
 - An experiments page to wire: the experiments area has no page in the app yet, so its context comes
   from its guide only.
+- A stored history of issued gateway credentials (GitHub #208): each issue is a server log line (who,
+  when, source, access, expiry, scope), not a table row or a list in the UI.
 - Re-checking the key owner's repository access on each request (it is checked when the key is made; the
   30-day default and 90-day maximum lifetime bound how stale it can get).

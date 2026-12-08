@@ -651,7 +651,10 @@ public class ReviewLoopTests
         services.AddSingleton<SessionMessageQueueService>();
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
+        services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         services.AddScoped<IReviewReplyStore, ReviewReplyStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<ISetBasedWriter, EfSetBasedWriter>();

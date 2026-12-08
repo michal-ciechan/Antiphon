@@ -16,6 +16,16 @@ public sealed class ReviewPolicySettings
     /// <summary><c>rounds.post</c>: the posting bar per round; the last row applies to every later round.</summary>
     public List<ReviewRoundBarSettings>? Post { get; set; }
 
+    /// <summary>
+    /// GitHub #200: <c>Review:Policy:Rounds</c>, how a later round treats findings raised in an earlier one. Null (the default) is
+    /// <c>CarryForward: raisedRound</c>. Left out of the policy tree while unset, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRoundsSettings? Rounds { get; set; }
+
+    /// <summary>GitHub #200: the carry-forward rule in force: <see cref="ReviewRoundsSettings.CarryForward"/>, else <c>raisedRound</c>.</summary>
+    public string EffectiveCarryForward => ReviewCarryForward.Parse(Rounds?.CarryForward) ?? ReviewCarryForward.RaisedRound;
+
     /// <summary><c>rounds.bypassCategories</c> (D-35): posted in any round, in their own reviewer group.</summary>
     public List<string>? BypassCategories { get; set; }
 
@@ -74,6 +84,13 @@ public sealed class ReviewPolicySettings
     public double VerifyDropBelow { get; set; } = 0.5;
     public double? FactsDropBelow { get; set; }
     public double WorthSummaryBelow { get; set; } = 0.5;
+
+    /// <summary>
+    /// GitHub #193: when true, a finding whose line is in the diff and that the worth rule (<see cref="WorthSummaryBelow"/>) would
+    /// list in the summary only is posted inline instead, as advice: its comment opens with the verifier's worth score. Off (the
+    /// default) keeps the summary-only placement. Out-of-diff findings the worth rule demoted still stay in the summary.
+    /// </summary>
+    public bool WorthDemotedInline { get; set; }
 
     /// <summary>The group suffix budget: the selected checks' <c>@model</c> sections, in estimated tokens.</summary>
     public int GroupTokenBudget { get; set; } = 6000;
@@ -256,6 +273,12 @@ public sealed class ReviewPolicySettings
     public ReviewFixVerifySettings FixVerify { get; set; } = new();
 
     /// <summary>
+    /// GitHub #190: how a person's reply on Antiphon's own finding thread is classified (fixed, false positive, wrong direction,
+    /// standing instruction, ...). Instance-wide (<c>Review:Policy:ReplyIntent</c>).
+    /// </summary>
+    public ReviewReplyIntentSettings ReplyIntent { get; set; } = new();
+
+    /// <summary>
     /// GitHub #114: run cost, tokens, models and duration on the PR, from the usage stored on the node executions (no model
     /// call). <c>off</c> (the default) posts every body exactly as before and renders the usage slots empty; <c>summary</c>
     /// renders the <c>cost.*</c>, <c>tokens.*</c>, <c>calls</c> and <c>models</c> slots in a Publish summary template;
@@ -270,10 +293,29 @@ public sealed class ReviewPolicySettings
     public string CostLayout { get; set; } = "compact";
 
     /// <summary>
+    /// GitHub #201 (the issue's <c>ShowCost:TurnsWarnAt</c>): with <c>ShowCost</c> <c>footer</c>, a reviewer call of this many agent turns
+    /// or more gets its own line under the cost line (its turns, tool calls, file reads and reads of files not in the pack, with a
+    /// link to its transcript); a capped call always does. Null (the default) is 20; 0 calls out capped calls only. Overridable per
+    /// repo (<c>Repos</c>) and in a policy layer or run override (<c>costTurnsWarnAt</c>). Unset, it is left out of the policy tree,
+    /// so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? CostTurnsWarnAt { get; set; }
+
+    /// <summary>
     /// GitHub #157: the credential profile (<c>Review:Credentials:Profiles</c>) this instance's runs use when neither the run
     /// nor its trigger source names one; null is <c>Default</c> (each provider's own key). A repo entry can set its own.
     /// </summary>
     public string? CredentialProfile { get; set; }
+
+    /// <summary>
+    /// GitHub #196: declared risk tiers per path (<c>low</c>, <c>standard</c>, <c>high</c> or a tier named here). A tier applies to
+    /// the run only when every changed production file falls in it (a mixed change takes its highest-risk tier), and the tier's
+    /// policy block (approval bar, human-gate thresholds, posting rows) is then a layer after the repo file. Null (the default)
+    /// declares nothing and changes nothing: no policy hash moves, since an unset value is left out of the policy tree.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRiskTierSettings? RiskTiers { get; set; }
 
     /// <summary>
     /// Per-repo approval rules over this instance policy, keyed by <c>owner/name</c> (<c>*</c> and <c>?</c>
@@ -328,6 +370,7 @@ public sealed class ReviewPolicySettings
         policy.HumanRequiredWhenUnverifiedHighSeverity = entry.HumanRequiredWhenUnverifiedHighSeverity ?? HumanRequiredWhenUnverifiedHighSeverity;
         policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
         policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
+        policy.WorthDemotedInline = entry.WorthDemotedInline ?? WorthDemotedInline;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
         policy.ProxyAnchor = entry.ProxyAnchor ?? ProxyAnchor;
@@ -343,9 +386,13 @@ public sealed class ReviewPolicySettings
         policy.ShowCost = entry.ShowCost ?? ShowCost;
         policy.CostCurrencySymbol = entry.CostCurrencySymbol ?? CostCurrencySymbol;
         policy.CostLayout = entry.CostLayout ?? CostLayout;
+        policy.CostTurnsWarnAt = entry.CostTurnsWarnAt ?? CostTurnsWarnAt;
         policy.RoutedGrouping = entry.RoutedGrouping ?? RoutedGrouping;
         policy.BaseMovedScope = entry.BaseMovedScope ?? BaseMovedScope;
         policy.CredentialProfile = entry.CredentialProfile ?? CredentialProfile;
+        policy.RiskTiers = entry.RiskTiers ?? RiskTiers;
+        policy.Rounds = entry.Rounds ?? Rounds;
+        policy.FixVerify = (FixVerify ?? new()).With(entry.FixVerify);
         return new(policy, $"{SectionName}:Repos:{key}");
     }
 
@@ -420,6 +467,9 @@ public sealed class ReviewRepoPolicySettings
 
     public double? WorthSummaryBelow { get; set; }
 
+    /// <summary>GitHub #193: this repo's <see cref="ReviewPolicySettings.WorthDemotedInline"/>.</summary>
+    public bool? WorthDemotedInline { get; set; }
+
     public List<ReviewSimpleChangeRule>? SimpleChange { get; set; }
 
     public List<ReviewShippedSource>? ShippedSources { get; set; }
@@ -457,6 +507,9 @@ public sealed class ReviewRepoPolicySettings
     /// <summary>GitHub #114: <c>compact</c> or <c>table</c> for this repo.</summary>
     public string? CostLayout { get; set; }
 
+    /// <summary>GitHub #201: this repo's <see cref="ReviewPolicySettings.CostTurnsWarnAt"/>.</summary>
+    public int? CostTurnsWarnAt { get; set; }
+
     /// <summary>GitHub #153: <c>split</c>, <c>absorb</c> or <c>merge</c> for this repo (see the instance <c>RoutedGrouping</c>).</summary>
     public string? RoutedGrouping { get; set; }
 
@@ -465,6 +518,165 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #157: this repo's credential profile (see the instance <c>CredentialProfile</c>).</summary>
     public string? CredentialProfile { get; set; }
+
+    /// <summary>
+    /// GitHub #196: this repo's risk tiers at the instance layer (replaces the instance <c>RiskTiers</c>): an administrator's
+    /// path-scoped tier declarations, which no repo-layer guard caps.
+    /// </summary>
+    public ReviewRiskTierSettings? RiskTiers { get; set; }
+
+    /// <summary>GitHub #200: this repo's <c>Rounds</c> (replaces the instance <c>Rounds</c> whole).</summary>
+    public ReviewRoundsSettings? Rounds { get; set; }
+
+    /// <summary>GitHub #66: this repo's fix-check reply settings; each member set replaces the instance member.</summary>
+    public ReviewRepoFixVerifySettings? FixVerify { get; set; }
+}
+
+/// <summary>GitHub #200: <c>Review:Policy:Rounds</c> (and <c>rounds</c> in a policy layer).</summary>
+public sealed class ReviewRoundsSettings
+{
+    /// <summary>
+    /// Which bar an open finding raised in an earlier round is held to. <c>raisedRound</c> (the default): the bar of the round that
+    /// raised it, compared with the score it was placed on, until a person or the fix check changes its state (fixed, dismissed,
+    /// deferred, outdated); a finding placed below that bar stays out. <c>currentRound</c>: the current round's row, as before
+    /// GitHub #200, so a later, stricter row can drop it. Any other value stops startup.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CarryForward { get; set; }
+}
+
+/// <summary>GitHub #200: the values of <see cref="ReviewRoundsSettings.CarryForward"/>.</summary>
+public static class ReviewCarryForward
+{
+    public const string RaisedRound = "raisedRound";
+    public const string CurrentRound = "currentRound";
+
+    public static readonly IReadOnlyList<string> All = [RaisedRound, CurrentRound];
+
+    /// <summary>The canonical value, matched exactly; null for an unknown one.</summary>
+    public static string? Parse(string? value) => All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
+}
+
+/// <summary>
+/// GitHub #196: <c>Review:Policy:RiskTiers</c> (and <c>riskTiers</c> in a policy layer). <see cref="Tiers"/> defines named tiers over
+/// the built-in <c>low</c> (rank 10, Majors and below are advice), <c>standard</c> (rank 20, no change) and <c>high</c> (rank 30, no
+/// change until a policy is given); <see cref="Paths"/> declares the tier of parts of the tree; <see cref="LabelRules"/> and
+/// <see cref="FactRules"/> map PR labels and path facts to a tier, and only raise it unless <see cref="SourcesMayLower"/>.
+/// The last three are the instance's alone: a layer that sets them is left out.
+/// </summary>
+public sealed class ReviewRiskTierSettings
+{
+    /// <summary>Named tiers, merged by <c>name</c> over the built-in ones; a row's unset fields keep the built-in tier's.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierDefinition>? Tiers { get; set; }
+
+    /// <summary>The tier of a changed file no declaration matches; null is <c>standard</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultTier { get; set; }
+
+    /// <summary>Path declarations at this layer (the instance, a repo entry, an org or team layer); the repo file adds its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierPath>? Paths { get; set; }
+
+    /// <summary>Instance only: a PR label that puts the change in a tier (for example a risk-category label).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierLabelRule>? LabelRules { get; set; }
+
+    /// <summary>Instance only: a path fact (<c>Facts:PathPatterns</c>, or a static <c>Facts:Apps</c> fact) that puts a file in a tier.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRiskTierFactRule>? FactRules { get; set; }
+
+    /// <summary>Instance only: a label or fact rule may also lower the tier (by default they only raise it).</summary>
+    public bool SourcesMayLower { get; set; }
+}
+
+/// <summary>GitHub #196: one named risk tier: its rank (higher is riskier), why it exists and the policy block it applies.</summary>
+public sealed class ReviewRiskTierDefinition
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>Higher is riskier; a mixed change takes the tier of highest rank. Required for a tier that is not built in.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Rank { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ref { get; set; }
+
+    /// <summary>What the tier sets when it applies; null keeps the built-in tier's block (none for a new tier), <c>{}</c> sets nothing.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRiskTierPolicy? Policy { get; set; }
+}
+
+/// <summary>
+/// GitHub #196: a tier's policy block: the approval bar, the human-gate thresholds and the posting rows, in the shape (and with the
+/// meaning) of the same <c>Review:Policy</c> keys. Applied as one layer; guards cap it unless the instance alone chose the tier.
+/// </summary>
+public sealed class ReviewRiskTierPolicy
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewApprovalSettings? Approval { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReviewRoundBarSettings>? Post { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HumanRequiredCategories { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? LargeSizes { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanRequiredExternalContractAtLeast { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanRequiredReversalAtLeast { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanRequiredConcededDisputesAtLeast { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HumanRequiredWhenUnverifiedHighSeverity { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HumanGateAfterBotOnlyRounds { get; set; }
+}
+
+/// <summary>GitHub #196: a path declaration: changed files matching <see cref="Match"/> are in <see cref="Tier"/>.</summary>
+public sealed class ReviewRiskTierPath
+{
+    public List<string> Match { get; set; } = [];
+
+    public string Tier { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ref { get; set; }
+}
+
+/// <summary>GitHub #196: a PR carrying <see cref="Label"/> (matched ignoring case) is in <see cref="Tier"/>.</summary>
+public sealed class ReviewRiskTierLabelRule
+{
+    public string Label { get; set; } = "";
+
+    public string Tier { get; set; } = "";
+}
+
+/// <summary>GitHub #196: a changed file whose fact <see cref="Fact"/> (for example <c>env</c> or <c>app.riskCategory</c>) has <see cref="Value"/> is in <see cref="Tier"/>.</summary>
+public sealed class ReviewRiskTierFactRule
+{
+    public string Fact { get; set; } = "";
+
+    public string Value { get; set; } = "";
+
+    public string Tier { get; set; } = "";
 }
 
 /// <summary>
@@ -472,7 +684,8 @@ public sealed class ReviewRepoPolicySettings
 /// author changed since it was raised is asked "fixed, partly, not fixed or outdated?" through <see cref="Chain"/>, given the
 /// author's own commits (base commits left out), the hunks around the finding, where its anchor is now and the thread replies.
 /// An answer at or above <see cref="Threshold"/> is accepted; a lower one is asked again through <see cref="EscalationChain"/>,
-/// and a finding still below it stays open with an "unverified" note.
+/// and a finding still below it stays open, unverified: replied on its thread by the way it leaned when the answer is at or above
+/// <see cref="ReplyMinConfidence"/> (GitHub #66, <see cref="ReplyOnUnverified"/>), else noted on the finding only.
 /// </summary>
 public sealed class ReviewFixVerifySettings
 {
@@ -511,6 +724,63 @@ public sealed class ReviewFixVerifySettings
     /// independent of <see cref="Enabled"/>.
     /// </summary>
     public bool TrustAuthorFixed { get; set; }
+
+    /// <summary>
+    /// GitHub #66: a verdict below <see cref="Threshold"/> whose answer is at or above <see cref="ReplyMinConfidence"/> is replied on
+    /// the finding's thread, worded by the way it leaned ("Looks addressed, not confirmed (p=0.60)", "Probably not fixed (p=0.45)"),
+    /// without changing the finding's state; a finding with no thread gets the same line in the round summary. On by default; off
+    /// leaves only a note on the finding, as before.
+    /// </summary>
+    public bool ReplyOnUnverified { get; set; } = true;
+
+    /// <summary>
+    /// GitHub #66: the floor (0 to 1) an unverified answer needs for <see cref="ReplyOnUnverified"/> to reply; a lower one is a note on
+    /// the finding only. Settable per repo (<c>Review:Policy:Repos:&lt;repo&gt;:FixVerify</c>), team, repo file and run overrides.
+    /// </summary>
+    public double ReplyMinConfidence { get; set; } = 0.3;
+
+    /// <summary>GitHub #66: a copy with the members a <c>Review:Policy:Repos</c> entry sets.</summary>
+    public ReviewFixVerifySettings With(ReviewRepoFixVerifySettings? repo)
+    {
+        if (repo is null)
+            return this;
+        var copy = (ReviewFixVerifySettings)MemberwiseClone();
+        copy.ReplyOnUnverified = repo.ReplyOnUnverified ?? ReplyOnUnverified;
+        copy.ReplyMinConfidence = repo.ReplyMinConfidence ?? ReplyMinConfidence;
+        return copy;
+    }
+}
+
+/// <summary>GitHub #66: a <c>Review:Policy:Repos:&lt;repo&gt;:FixVerify</c> entry; a member left unset keeps the instance value.</summary>
+public sealed class ReviewRepoFixVerifySettings
+{
+    public bool? ReplyOnUnverified { get; set; }
+
+    public double? ReplyMinConfidence { get; set; }
+}
+
+/// <summary>
+/// GitHub #190: <c>Review:Policy:ReplyIntent</c>. A reply the regexes read as an unambiguous "fixed" or "by design" (one short
+/// sentence) keeps that reading with no model call; every other reply is asked, in one batched decision call per thread sync,
+/// what it means, whether it also gives a standing instruction, and where that applies. A refused answer, or a chain that is
+/// down, falls back to the regexes. Each classified reply is stored on its finding event and as a learn signal.
+/// </summary>
+public sealed class ReviewReplyIntentSettings
+{
+    /// <summary>On by default: three regexes stored corrections and standing instructions as plain replies (the bug). False: regexes only.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The cheap decision chain asked.</summary>
+    public string Chain { get; set; } = "decisions-default";
+
+    /// <summary>A reply is also a standing instruction at or above this p(yes) (0 to 1).</summary>
+    public double StandingThreshold { get; set; } = 0.5;
+
+    /// <summary>
+    /// A completion chain that rewrites the reply as the instruction text; null (the default) takes the reply itself, quoted
+    /// lines left out. A failed rewrite also takes the reply.
+    /// </summary>
+    public string? InstructionChain { get; set; }
 }
 
 /// <summary>
@@ -626,7 +896,10 @@ public sealed class ReviewFileConventionsSettings
     public const string TrailingWhitespaceRule = "trailing-whitespace";
     public const string IndentStyleRule = "indent-style";
 
-    public static readonly IReadOnlyList<string> Rules = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule];
+    /// <summary>GitHub #195: added space-indented lines indent by a multiple of the standard's width. Off unless <c>Rules:indent-size:Enabled</c> is true.</summary>
+    public const string IndentSizeRule = "indent-size";
+
+    public static readonly IReadOnlyList<string> RuleNames = [LineEndingsRule, FinalNewlineRule, TrailingWhitespaceRule, IndentStyleRule, IndentSizeRule];
 
     /// <summary>GitHub #186: .gitattributes, then .yamllint, then the files stored at the base, then EditorConfig (the default).</summary>
     public const string AutoLineEndings = "auto";
@@ -652,8 +925,34 @@ public sealed class ReviewFileConventionsSettings
     /// <summary>The severity of every finding: <c>nit</c>, <c>minor</c> (default), <c>major</c> or <c>blocker</c>.</summary>
     public string Severity { get; set; } = "minor";
 
-    /// <summary>A severity per rule (<c>line-endings</c>, <c>final-newline</c>, <c>trailing-whitespace</c>, <c>indent-style</c>), over <see cref="Severity"/>.</summary>
+    /// <summary>A severity per rule (<c>line-endings</c>, <c>final-newline</c>, <c>trailing-whitespace</c>, <c>indent-style</c>, <c>indent-size</c>), over <see cref="Severity"/>.</summary>
     public Dictionary<string, string> RuleSeverities { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #195: per rule (<c>Rules:indent-style:Enabled</c>, <c>Rules:indent-style:Exclude</c>), a switch and path globs
+    /// that turn one rule off (for those paths) while the others still run. Every rule is on by default except <c>indent-size</c>.
+    /// </summary>
+    public Dictionary<string, ReviewFileConventionRuleSettings> Rules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #195: changed files whose path matches one of these globs (EditorConfig syntax, e.g. <c>**/*.sln</c>; a glob with
+    /// no <c>/</c> matches the name at any depth) are not checked at all, and are counted in the summary.
+    /// </summary>
+    public List<string> Exclude { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #195: for an edited file, a style the file itself follows at the base (at least <see cref="FileStyleThreshold"/>
+    /// of at least <see cref="FileStyleMinLines"/> lines) wins over a config or inferred value it disagrees with, for indent style
+    /// and size, line endings (with <c>LineEndingsSource</c> <c>auto</c> or <c>blobs</c>), final newline and trailing
+    /// whitespace. New files, and files with no dominant style, keep the config's standard. On by default.
+    /// </summary>
+    public bool PreferExistingFileStyle { get; set; } = true;
+
+    /// <summary>GitHub #195: the share of a file's lines at the base that makes a style dominant, above 0.5 and at most 1 (default 0.8).</summary>
+    public double FileStyleThreshold { get; set; } = 0.8;
+
+    /// <summary>GitHub #195: the fewest lines at the base (indented, terminated or non-empty, per rule) that can show a dominant style (default 3).</summary>
+    public int FileStyleMinLines { get; set; } = 3;
 
     /// <summary>At most this many changed files are checked per run, in path order.</summary>
     public int MaxFiles { get; set; } = 300;
@@ -690,6 +989,14 @@ public sealed class ReviewFileConventionsSettings
         RuleSeverities.TryGetValue(rule, out var severity) && !string.IsNullOrWhiteSpace(severity) ? severity.Trim().ToLowerInvariant()
             : (Severity ?? "minor").Trim().ToLowerInvariant();
 
+    /// <summary>GitHub #195: whether <paramref name="rule"/> is on (its <see cref="Rules"/> row, else on except <c>indent-size</c>).</summary>
+    public bool RuleOn(string rule) =>
+        Rules.TryGetValue(rule, out var row) && row?.Enabled is { } enabled ? enabled : rule != IndentSizeRule;
+
+    /// <summary>GitHub #195: the <c>Exclude</c> globs of <paramref name="rule"/>'s <see cref="Rules"/> row (none without one).</summary>
+    public IReadOnlyList<string> RuleExclude(string rule) =>
+        Rules.TryGetValue(rule, out var row) && row?.Exclude is { } globs ? globs : [];
+
     /// <summary>Each unusable value, prefixed with <paramref name="prefix"/>; empty when the settings are valid.</summary>
     public IReadOnlyList<string> Problems(string prefix)
     {
@@ -698,11 +1005,26 @@ public sealed class ReviewFileConventionsSettings
             problems.Add($"{prefix}:Severity '{Severity}' is not nit, minor, major or blocker.");
         foreach (var (rule, severity) in RuleSeverities)
         {
-            if (!Rules.Contains(rule, StringComparer.OrdinalIgnoreCase))
-                problems.Add($"{prefix}:RuleSeverities:{rule} is not a rule; use one of {string.Join(", ", Rules)}.");
+            if (!RuleNames.Contains(rule, StringComparer.OrdinalIgnoreCase))
+                problems.Add($"{prefix}:RuleSeverities:{rule} is not a rule; use one of {string.Join(", ", RuleNames)}.");
             else if (!IsSeverity(severity))
                 problems.Add($"{prefix}:RuleSeverities:{rule} '{severity}' is not nit, minor, major or blocker.");
         }
+
+        foreach (var (rule, row) in Rules)
+        {
+            if (!RuleNames.Contains(rule, StringComparer.OrdinalIgnoreCase))
+                problems.Add($"{prefix}:Rules:{rule} is not a rule; use one of {string.Join(", ", RuleNames)}.");
+            else if (row?.Exclude?.Any(string.IsNullOrWhiteSpace) == true)
+                problems.Add($"{prefix}:Rules:{rule}:Exclude has an empty glob.");
+        }
+
+        if (Exclude?.Any(string.IsNullOrWhiteSpace) == true)
+            problems.Add($"{prefix}:Exclude has an empty glob.");
+        if (!(FileStyleThreshold > 0.5 && FileStyleThreshold <= 1))
+            problems.Add($"{prefix}:FileStyleThreshold must be above 0.5 and at most 1.");
+        if (FileStyleMinLines < 1)
+            problems.Add($"{prefix}:FileStyleMinLines must be 1 or more.");
 
         if (MaxFiles < 1)
             problems.Add($"{prefix}:MaxFiles must be 1 or more.");
@@ -718,6 +1040,16 @@ public sealed class ReviewFileConventionsSettings
 
         static bool IsSeverity(string? value) => value?.Trim().ToLowerInvariant() is "nit" or "minor" or "major" or "blocker";
     }
+}
+
+/// <summary>GitHub #195: one FileConventions rule's row under <c>Rules:&lt;rule&gt;</c>.</summary>
+public sealed class ReviewFileConventionRuleSettings
+{
+    /// <summary>False turns the rule off (the other rules still run); null keeps the default (on, except <c>indent-size</c>).</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>Paths this rule does not check (EditorConfig globs, e.g. <c>**/*.sln</c>); the other rules still check them.</summary>
+    public List<string> Exclude { get; set; } = [];
 }
 
 /// <summary>GitHub #80: a SARIF source for the AnalyseSarif step, and how its diagnostics become findings.</summary>
@@ -775,6 +1107,13 @@ public sealed class ReviewApprovalSettings
 
     /// <summary>The lowest confidence that blocks approval; null takes any.</summary>
     public double? BlockMinConfidence { get; set; }
+
+    /// <summary>
+    /// GitHub #198: how much of the structured rationale (change, checks, human-gate rules, path policy and risk tier, advice,
+    /// verify) a bot approval carries, folded in a details block: <c>minimal</c> (none: the pre-#198 body byte for byte),
+    /// <c>standard</c> (counts and the notable items) or <c>full</c> (every check, rule and fact). Null is <c>standard</c>.
+    /// </summary>
+    public string? RationaleDetail { get; set; }
 }
 
 /// <summary>The policy that applies to one repo and its source: <c>instance</c> or the <c>Repos</c> entry's key.</summary>
@@ -799,8 +1138,21 @@ public sealed class ReviewPolicyGuard
     public double? Max { get; set; }
 
     /// <summary>
-    /// A layer may only raise the value above the instance value: a larger number, false to true, or a list with items added
-    /// and none removed (for example <c>humanRequiredCategories</c>).
+    /// GitHub #196: a severity (<c>nit</c> &lt; <c>minor</c> &lt; <c>major</c> &lt; <c>blocker</c>) may not be set below this. In a
+    /// <c>layer.yaml</c> guard, <c>min: minor</c> reads as this.
+    /// </summary>
+    public string? MinSeverity { get; set; }
+
+    /// <summary>
+    /// GitHub #196: a severity may not be set above this, for example <c>approval.blockAtLeast</c> at most <c>major</c>: a layer (or a
+    /// repo-declared risk tier) may relax the approval bar to Minors-are-advice but not further. In a <c>layer.yaml</c> guard,
+    /// <c>max: major</c> reads as this.
+    /// </summary>
+    public string? MaxSeverity { get; set; }
+
+    /// <summary>
+    /// A layer may only raise the value above the instance value: a larger number, false to true, a higher severity (GitHub #196),
+    /// or a list with items added and none removed (for example <c>humanRequiredCategories</c>).
     /// </summary>
     public bool RaiseOnly { get; set; }
 
@@ -832,6 +1184,36 @@ public sealed class ReviewRoundBarSettings
     /// of the two) or <c>factsWhenVerified</c> (facts when the verifier scored the finding, else the reviewer's).
     /// </summary>
     public string PlacementScore { get; set; } = ReviewPlacementScore.Reviewer;
+
+    /// <summary>
+    /// GitHub #155 follow-up: whether a finding this row placed on the verifier's facts score may block. Facts answer "is it true",
+    /// not "should it block". Null or <c>placement</c> (the default, the behaviour before): it blocks like any finding that clears
+    /// the bar. <c>worthFloor</c>: it blocks only when the verifier's worth score is at least <see cref="FactsBlockWorthAtLeast"/>.
+    /// <c>minFactsWorth</c>: it blocks only when min(facts, worth) clears <see cref="MinConfidence"/> (and the approval bar's
+    /// <c>BlockMinConfidence</c>). A finding the rule holds back is still shown (inline or in the summary) as advice, and the
+    /// summaries say so. Blockers, bypass findings, findings placed on the reviewer's confidence and findings with no stored worth
+    /// score block as before. Any other value stops startup. Unset, it is left out of the policy tree, so no policy hash moves.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FactsBlock { get; set; }
+
+    /// <summary>GitHub #155 follow-up: the worth floor (0 to 1) of <c>FactsBlock: worthFloor</c>; required with it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? FactsBlockWorthAtLeast { get; set; }
+}
+
+/// <summary>GitHub #155 follow-up: the values of <see cref="ReviewRoundBarSettings.FactsBlock"/>.</summary>
+public static class ReviewFactsBlock
+{
+    public const string Placement = "placement";
+    public const string WorthFloor = "worthFloor";
+    public const string MinFactsWorth = "minFactsWorth";
+
+    public static readonly IReadOnlyList<string> All = [Placement, WorthFloor, MinFactsWorth];
+
+    /// <summary>The canonical value, matched exactly; null (unset) is <see cref="Placement"/>, and an unknown value is null.</summary>
+    public static string? Parse(string? value) =>
+        value is null ? Placement : All.FirstOrDefault(v => string.Equals(v, value, StringComparison.Ordinal));
 }
 
 /// <summary>GitHub #155: the values of <see cref="ReviewRoundBarSettings.PlacementScore"/> and the score names a finding records.</summary>

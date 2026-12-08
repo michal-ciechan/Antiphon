@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using LeaseBusySignal = Antiphon.Tests.Application.RunnerSettlementSyncTests.LeaseBusySignal;
 using SyncWorld = Antiphon.Tests.Application.RunnerSettlementSyncTests.SyncWorld;
 
@@ -197,6 +198,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
@@ -229,7 +231,10 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             sp.GetRequiredService<IOptions<DelegationSettings>>()));
         services.AddScoped<AgentTaskDispatcher>();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
+        services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
         if (_fenced)
         {
@@ -253,6 +258,7 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             sp.GetRequiredService<IRemoteSettlementSync>(),
             sp.GetRequiredService<TaskWorkspaceContextResolver>()));
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddSingleton<AgentTaskReplyService>();
         services.AddSingleton<AgentTaskLandQueue>();

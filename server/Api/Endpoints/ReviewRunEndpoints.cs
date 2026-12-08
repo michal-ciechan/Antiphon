@@ -105,7 +105,10 @@ public static class ReviewRunEndpoints
         sourcesGroup.MapPost("/check", async (ReviewSourceWatcher watcher, ReviewReadScope reads, ReviewViewer viewer, CancellationToken ct) =>
         {
             RequireInstance(reads, viewer);
-            return Results.Ok(await watcher.CheckAsync(ct));
+            await watcher.CheckAsync(ct);
+            // GitHub #165 follow-up: re-merge pull requests whose eval evidence is scored get it posted (and a held merge decided).
+            await watcher.AdvanceEvidenceAsync(ct);
+            return Results.Ok(watcher.Status);
         }).AllowRepositoryReview();
 
         // GitHub #177: the layer bundles, their pins, and each override's lock state and drift (hash comparison only), as the watcher's
@@ -127,6 +130,12 @@ public static class ReviewRunEndpoints
         // GitHub #94: regression evals: replay a suite of cases as dry runs and score them.
         var evals = review.MapGroup("/api/review-evals");
         evals.MapGet("/suites", (ReviewEvalService service) => Results.Ok(service.ListSuites())).AllowRepositoryReview();
+        // GitHub #207: every case of a suite read and checked (parse and field errors, ignored fields) without running it.
+        evals.MapGet("/suites/{suite}/validate", (string suite, HttpContext http, ReviewEvalService service) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(service.ValidateSuite(suite));
+        }).AllowRepositoryReview();
         evals.MapPost("/runs", async (ReviewEvalStartRequest request, ReviewEvalService service, CancellationToken ct) =>
             Results.Accepted(value: await service.StartAsync(request, ct))).AllowRepositoryReview();
         evals.MapPost("/suites/{suite}/import", async (string suite, ReviewEvalImportRequest request, ReviewEvalService service, CancellationToken ct) =>
@@ -137,8 +146,9 @@ public static class ReviewRunEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await service.ListAsync(suite, variant, limit, ct));
         }).AllowRepositoryReview();
-        evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, ReviewEvalService service, CancellationToken ct) =>
-            Results.Ok(await service.ScoreAsync(evalId, baseline, ct))).AllowRepositoryReview();
+        // GitHub #206: scored against each case as the eval started; expectations=current re-scores against the suite's files now.
+        evals.MapGet("/runs/{evalId}", async (string evalId, string? baseline, string? expectations, ReviewEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.ScoreAsync(evalId, baseline, expectations, ct))).AllowRepositoryReview();
         // GitHub #165: N evals of one suite, variants by case, and their traces aligned node by node.
         evals.MapGet("/compare", async (string? evals, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
         {
@@ -167,6 +177,15 @@ public static class ReviewRunEndpoints
         evals.MapPost("/imports", async (ReviewEvalImportBundleRequest request, ReviewEvalService service, CancellationToken ct) =>
                 Results.Ok(await service.ImportBundleAsync(request, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32 * 1024 * 1024)).AllowRepositoryReview();
+        // GitHub #165 follow-up: a layer bundle at a ref (org, a team or a facet at a branch or commit of its bundle repo) run against the
+        // current pin on the golden set, and the verdict of the two evals.
+        evals.MapPost("/layer-candidates", async (Antiphon.Server.Application.Review.Layers.ReviewLayerCandidateEvalRequest request, ReviewEvalService service,
+            CancellationToken ct) => Results.Accepted(value: await service.StartLayerCandidateAsync(request, ct))).AllowRepositoryReview();
+        evals.MapGet("/layer-candidates/{evalId}", async (string evalId, string? baseline, HttpContext http, ReviewEvalService service, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.LayerCandidateAsync(evalId, baseline, null, ct));
+        }).AllowRepositoryReview();
         // GitHub #130: each case's run against the baseline eval's run, node by node, from the runs' traces (#112).
         evals.MapGet("/runs/{evalId}/trace-diff", async (string evalId, string? baseline, HttpContext http, ReviewEvalService service,
             CancellationToken ct) =>
@@ -314,7 +333,7 @@ public static class ReviewRunEndpoints
         }).AllowRepositoryReview();
 
         runs.MapPost("/{id:guid}/template-preview", async (Guid id, TemplatePreviewRequest request, HttpContext http,
-            ReviewReadScope reads, ReviewViewer viewer, IReviewStore store, AppDbContext db,
+            ReviewReadScope reads, ReviewViewer viewer, IReviewStore store, IReviewWalkStore walkStore, IUnitOfWork work,
             ReviewWorkflowService workflows, TimeProvider time, CancellationToken ct) =>
         {
             RequireInstance(reads, viewer, "Review template previews");
@@ -328,8 +347,8 @@ public static class ReviewRunEndpoints
                 : run.Iterations.MaxBy(item => item.Iteration);
             if (iteration is null)
                 return Results.NotFound();
-            var workflow = await workflows.LoadPinnedAsync(db, run.WorkflowRevisionId, ct);
-            var walk = new ReviewWalk(http.RequestServices, db, run, iteration, workflow, time);
+            var workflow = await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
+            var walk = new ReviewWalk(http.RequestServices, walkStore, work, run, iteration, workflow, time);
             IReadOnlyDictionary<string, int>? sectionCharacters = null;
             IReadOnlyList<string>? truncated = null;
             try
@@ -516,6 +535,12 @@ public static class ReviewRunEndpoints
 
         review.MapPost("/api/review-findings/{id:guid}/responses", async (Guid id, FindingResponseRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
             ByoaRequest.OkWithApprovalHint(http, await service.RespondAsync(id, request, ct), IsApprovingResponse(request.Action)))
+            .AllowRepositoryReview();
+
+        // GitHub #190: a person corrects what a classified reply means; the correction is a learn signal of its own.
+        review.MapPost("/api/review-findings/{id:guid}/events/{eventId:guid}/intent",
+                async (Guid id, Guid eventId, ReplyIntentCorrectionRequest request, ReviewService service, CancellationToken ct) =>
+                    Results.Ok(await service.CorrectReplyIntentAsync(id, eventId, request, ct)))
             .AllowRepositoryReview();
 
         review.MapGet("/api/review-queue", async (string? scope, string? login, ReviewService service, CancellationToken ct) =>

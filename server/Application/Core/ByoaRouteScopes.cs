@@ -34,6 +34,8 @@ public static class ByoaRouteScopes
     [
         // Never: making or widening keys, sign-in and identity, secrets, settings, operator credentials, live hubs.
         new("*", "/api/byoa/keys/**", null, Denied: true, Note: OutOfReach),
+        // GitHub #208: a key never mints a gateway credential (it would outlive and outrank the key).
+        new("*", "/api/byoa/gateway-token", null, Denied: true, Note: OutOfReach),
         new("*", "/api/api-keys/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/delegation-capabilities/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/review-auth/**", null, Denied: true, Note: OutOfReach),
@@ -53,6 +55,8 @@ public static class ByoaRouteScopes
         new("GET", "/api/byoa/activity", ByoaScopes.ReviewsRead),
 
         // Experiments: the review-evals routes (before the review GETs).
+        // GitHub #207: checking a suite reads its case files only (no run, no model call).
+        new("GET", "/api/review-evals/suites/{suite}/validate", ByoaScopes.ExperimentsRead),
         new("GET", "/api/review-evals/**", ByoaScopes.ExperimentsRead),
         new("POST", "/api/review-evals/runs", ByoaScopes.ExperimentsRun),
         new("POST", "/api/review-evals/suites/{suite}/import", ByoaScopes.ExperimentsWrite),
@@ -61,6 +65,8 @@ public static class ByoaRouteScopes
         new("PUT", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
         new("DELETE", "/api/review-evals/variants/{name}", ByoaScopes.ExperimentsWrite),
         new("POST", "/api/review-evals/imports", ByoaScopes.ExperimentsWrite),
+        // GitHub #165 follow-up: a layer bundle at a ref against the current pin: stores its variant and starts both evals.
+        new("POST", "/api/review-evals/layer-candidates", ByoaScopes.ExperimentsRun),
         // GitHub #167: replay and compare-packs grade posted artifact bundles against the suite: no model call, no dry run,
         // nothing stored, so they are reads.
         new("POST", "/api/review-evals/replay", ByoaScopes.ExperimentsRead),
@@ -79,6 +85,8 @@ public static class ByoaRouteScopes
         // GitHub #178: a configuration preview and a diff only read (nothing runs, nothing is stored).
         new("POST", "/api/review-config/preview", ByoaScopes.ReviewsRead),
         new("POST", "/api/review-config/diff", ByoaScopes.ReviewsRead),
+        // GitHub #202: a check by id (definition, source layer, full text, recent runs, rates, and a run's context) only reads.
+        new("GET", "/api/review-checks/{id}", ByoaScopes.ReviewsRead),
         // GitHub #181: a final prompt preview and diff only read; a prompt change request runs the change agent and records a proposal, and
         // confirming it opens a pull request, so both are writes.
         new("POST", "/api/review-config/prompts", ByoaScopes.ReviewsRead),
@@ -86,6 +94,17 @@ public static class ByoaRouteScopes
         new("GET", "/api/review-prompt-changes/**", ByoaScopes.ReviewsRead),
         new("POST", "/api/review-prompt-changes", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-prompt-changes/{id}/confirm", ByoaScopes.ReviewsWrite),
+        // GitHub #191: a learn pass runs the learn agent, records proposals and opens pull requests, so it is a write; the list only reads.
+        new("POST", "/api/review-learn/runs", ByoaScopes.ReviewsWrite),
+        new("GET", "/api/review-learn/proposals", ByoaScopes.ReviewsRead),
+        // GitHub #204: one proposal with its A/B table only reads; the backfill classifies replies (a decision call) and records learn signals,
+        // so it is a write (and the handler needs a review policy administrator).
+        new("GET", "/api/review-learn/proposals/{id}", ByoaScopes.ReviewsRead),
+        new("POST", "/api/review-learn/backfill", ByoaScopes.ReviewsWrite,
+            Note: "Classifies replies without a learn signal and records signals; needs a review policy administrator."),
+        // GitHub #192: the A/B eval gate starts eval runs and may merge the proposal's pull request or open a gate, so it is a write.
+        new("POST", "/api/review-learn/proposals/{id}/eval", ByoaScopes.ReviewsWrite,
+            Note: "Starts two eval runs of the A/B suite and may merge the proposal's pull request; needs instance-wide review access."),
         // GitHub #144: publishing a dry run posts to the code host, so it is a write; approving is also a gate-like decision.
         new("POST", "/api/review-runs/{id}/publish-dry-run", ByoaScopes.ReviewsWrite, Note: "The handler also needs reviews.approve when approve=true."),
         new("POST", "/api/review-runs/{id}/refresh", ByoaScopes.ReviewsWrite),
@@ -96,6 +115,8 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/{id}/rounds", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/responses", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-findings/{id}/responses", ByoaScopes.ReviewsWrite),
+        // GitHub #190: correcting a reply's classification records a learn signal.
+        new("POST", "/api/review-findings/{id}/events/{eventId}/intent", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-workflows/revisions", ByoaScopes.ReviewsWrite),
         new("GET", "/api/review-runs/**", ByoaScopes.ReviewsRead),
         new("GET", "/api/review-queue", ByoaScopes.ReviewsRead),

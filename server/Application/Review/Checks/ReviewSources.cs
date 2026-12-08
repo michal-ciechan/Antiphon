@@ -53,8 +53,12 @@ public static class ReviewSources
                 return null;
             }
 
-            var resolved = await binding.Host.CompareAsync(binding.Target, source.Ref.Trim(), source.Ref.Trim(), ct);
-            return new ResolvedReviewSource(source, binding, resolved.ToSha, false);
+            var reference = source.Ref.Trim();
+            if (await CommitAtAsync(binding, reference, ct) is { } commit)
+                return new ResolvedReviewSource(source, binding, commit, false);
+            // GitHub #177 follow-up: never stamp a branch name as the commit without saying so; the files are still read at the ref.
+            problems.Add($"Source {source.Name}: the code host did not resolve Ref {reference} to a commit; it is read and stamped at the ref.");
+            return new ResolvedReviewSource(source, binding, reference, false);
         }
         catch (CodeHostException ex)
         {
@@ -62,6 +66,30 @@ public static class ReviewSources
             return null;
         }
     }
+
+    /// <summary>
+    /// GitHub #177 follow-up: the commit <paramref name="reference"/> is at now, from the code host's compare of the ref with itself (the
+    /// lookup a floating source already ran); null when the host named no commit. A ref that already is a commit id is that commit.
+    /// </summary>
+    public static async Task<string?> CommitAtAsync(CodeHostBinding binding, string reference, CancellationToken ct) =>
+        CommitOf(await binding.Host.CompareAsync(binding.Target, reference, reference, ct), reference);
+
+    /// <summary>
+    /// GitHub #177 follow-up: the commit a compare of <paramref name="reference"/> with itself names. For <c>ref...ref</c> the compared-to
+    /// commit, the merge base and the base commit are all the ref's tip, but a host may echo the ref back for one of them (GitHub's compare
+    /// lists no commits there, so its head was the branch name): the first that is not the ref itself is the commit. Null when every one
+    /// is the ref (or empty) and the ref does not look like a commit id.
+    /// </summary>
+    public static string? CommitOf(CodeHostComparison comparison, string reference)
+    {
+        var commit = new[] { comparison.ToSha, comparison.MergeBaseSha, comparison.FromSha }
+            .Select(s => s?.Trim()).FirstOrDefault(s => !string.IsNullOrEmpty(s) && !string.Equals(s, reference, StringComparison.Ordinal));
+        return commit ?? (IsCommitId(reference) ? reference : null);
+    }
+
+    /// <summary>A full or abbreviated hex commit id (7 to 64 characters).</summary>
+    public static bool IsCommitId(string? value) =>
+        value is { Length: >= 7 and <= 64 } && value.All(char.IsAsciiHexDigit);
 
     public static async Task<List<ReviewCheck>> LoadChecksAsync(CodeHostRouter router, IEnumerable<ReviewSourceSettings> sources, List<string> problems,
         Func<ReviewCheckParseResult, List<string>, ReviewCheck?> add, CancellationToken ct, IReadOnlyDictionary<string, string>? pins = null)

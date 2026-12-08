@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -14,7 +12,7 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class CardReviewService
 {
-    private readonly AppDbContext _db;
+    private readonly ICardReviewStore _store;
     private readonly IGitService _gitService;
     private readonly IGitHubService _gitHubService;
     private readonly AgentChannelService _agentChannelService;
@@ -23,7 +21,7 @@ public sealed class CardReviewService
     private readonly IRepositoryMutationLease? _repositoryLeases;
 
     public CardReviewService(
-        AppDbContext db,
+        ICardReviewStore store,
         IGitService gitService,
         IGitHubService gitHubService,
         AgentChannelService agentChannelService,
@@ -31,7 +29,7 @@ public sealed class CardReviewService
         ILogger<CardReviewService> logger,
         IRepositoryMutationLease? repositoryLeases = null)
     {
-        _db = db;
+        _store = store;
         _gitService = gitService;
         _gitHubService = gitHubService;
         _agentChannelService = agentChannelService;
@@ -234,13 +232,7 @@ public sealed class CardReviewService
 
     private async Task<Card> LoadCardAsync(Guid cardId, CancellationToken ct)
     {
-        return await _db.Cards
-            .AsNoTracking()
-            .Include(c => c.Board).ThenInclude(b => b.Project)
-            .Include(c => c.CurrentWorktree)
-            .Include(c => c.AgentSessions)
-            .Include(c => c.RunAttempts)
-            .FirstOrDefaultAsync(c => c.Id == cardId, ct)
+        return await _store.FindCardForReviewAsync(cardId, ct)
             ?? throw new NotFoundException(nameof(Card), cardId);
     }
 

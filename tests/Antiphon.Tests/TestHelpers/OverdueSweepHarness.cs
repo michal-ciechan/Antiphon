@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Application.Dtos;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -87,6 +88,7 @@ public static class OverdueSweepHarness
         services.AddOptions<AgentRegistrySettings>();
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
@@ -113,7 +115,10 @@ public static class OverdueSweepHarness
         // CARD-0153 S2's workspace arm, which CARD-0353 S2 reuses as the boot arm's second,
         // independent guard: files that moved mean the kill is off.
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<AgentFilesService>();
+        services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
         services.AddScoped<AgentTaskDispatcher>();
 
         var provider = services.BuildServiceProvider();

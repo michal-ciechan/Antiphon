@@ -9,6 +9,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.Agents;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -1061,6 +1062,8 @@ public class AgentTaskCheckSweepTests
             services.AddOptions<AgentRegistrySettings>();
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             // A RECORDING runner client, so "the check never wrote to the delegate" is a mechanical
             // assertion rather than a consequence of the fake doing nothing.
             services.AddSingleton<ISessionRunnerClient>(Runner);
@@ -1076,6 +1079,7 @@ public class AgentTaskCheckSweepTests
             services.AddSingleton<AgentTaskCheckQueue>();
             services.AddScoped<IDelegateCheckProbeStore, DelegateCheckProbeStore>();
             services.AddScoped<DelegateCheckProbe>();
+            services.AddScoped<IAgentTaskCheckStore, AgentTaskCheckStore>();
             services.AddScoped<AgentTaskCheckService>();
             services.AddSingleton<AgentTaskReplyService>();
             services.AddScoped<AgentTaskDispatcher>();
@@ -1130,7 +1134,7 @@ public class AgentTaskCheckSweepTests
         {
             var db = CreateContext();
             return new AgentTaskCheckService(
-                db,
+                new AgentTaskCheckStore(db), new EfUnitOfWork(db),
                 new DelegateCheckProbe(
                     new DelegateCheckProbeStore(db), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
                     TimeProvider.System, Options.Create(new SupervisionSettings())),
@@ -1241,8 +1245,9 @@ public class AgentTaskCheckSweepTests
         {
             var dead = CreateContext();
             dead.Dispose();
+            var checkDb = CreateContext();
             return new AgentTaskCheckService(
-                CreateContext(),
+                new AgentTaskCheckStore(checkDb), new EfUnitOfWork(checkDb),
                 new DelegateCheckProbe(
                     new DelegateCheckProbeStore(dead), new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance), TimeProvider.System,
                     Options.Create(new SupervisionSettings())),

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -105,12 +106,80 @@ public class ReviewSummaryDetailsTests
         rendered.Body.ShouldEndWith("_Some findings were omitted from this summary due to the size limit. View all findings in Antiphon._\n");
     }
 
+    /// <summary>
+    /// GitHub #193 (the issue's repro): a minor at an added line, facts 0.9 and worth 0.4 under WorthSummaryBelow 0.5, is in the
+    /// summary because of the worth rule, so its details say that and not "outside this PR's diff", in both summary modes.
+    /// </summary>
+    [Test]
+    public void An_in_diff_finding_the_worth_rule_demoted_names_the_worth_not_the_diff()
+    {
+        var minor = Major();
+        minor.Severity = ReviewSeverity.Minor;
+        minor.FilePath = "file.ts";
+        minor.LineStart = 15;
+        var verified = new Dictionary<string, ReviewVerification> { ["F1"] = new(0.9, 0.4, null, null) };
+        foreach (var template in new[] { null, "{{findings}}" })
+        {
+            var body = Render(Policy(details: true), template, [minor], verification: verified);
+            body.ShouldContain("  <details><summary>Not inline: the verifier rated it worth 0.40, below 0.50</summary>", Case.Sensitive, $"template {template}");
+            body.ShouldNotContain("outside this PR's diff", Case.Sensitive, $"template {template}");
+        }
+
+        // A major is never demoted by worth, so the same score leaves the diff as its reason.
+        Render(Policy(details: true), null, [Major()], verification: verified)
+            .ShouldContain("<details><summary>Not inline: `src/Lease.cs:5` is outside this PR's diff</summary>");
+    }
+
+    /// <summary>GitHub #193: one test per reason. Each summary-only reason the author reads is the rule the run page names.</summary>
+    [Test]
+    public void Each_summary_only_reason_matches_the_run_page()
+    {
+        var policy = Policy(details: true);
+        policy.Sarif = new ReviewSarifSettings { Placement = "summary" };
+
+        var worth = Summary(ReviewSeverity.Minor);
+        var worthVerification = new ReviewVerification(0.9, 0.4, null, null);
+        Reason(worth, worthVerification).ShouldBe("the verifier rated it worth 0.40, below 0.50");
+        Run(worth, worthVerification).ShouldContain("the verifier rated it worth 0.40, below 0.50");
+
+        var analyzer = Summary(ReviewSeverity.Major);
+        analyzer.Flags = [ReviewSarif.Group];
+        Reason(analyzer).ShouldBe("analyzer findings are listed in the summary");
+        Run(analyzer).ShouldContain("analyzer findings are set to the summary");
+        Render(policy, null, [analyzer]).ShouldContain("<details><summary>Not inline: analyzer findings are listed in the summary</summary>");
+
+        var outside = Summary(ReviewSeverity.Major);
+        Reason(outside).ShouldBe("`src/Lease.cs:5` is outside this PR's diff");
+        Run(outside).ShouldContain("its line is not in the diff and no proxy line took it");
+
+        // Round 1 lists nits in the summary (nitsInline: false); a nit gets no details block, but the reason is still the nit rule.
+        var nit = Summary(ReviewSeverity.Nit);
+        Reason(nit, worthVerification).ShouldBe("this round lists nits in the summary");
+        Run(nit, worthVerification).ShouldContain("the round lists nits in the summary");
+
+        // With Sarif:Placement inline, an analyzer finding in the summary is there because of the diff.
+        var inlinePolicy = Policy(details: true);
+        ReviewFindingPlacementView.NotInlineReason(analyzer, inlinePolicy, null, "`src/Lease.cs:5`").ShouldEndWith("is outside this PR's diff");
+
+        string Reason(ReviewFinding f, ReviewVerification? v = null) => ReviewFindingPlacementView.NotInlineReason(f, policy, v, "`src/Lease.cs:5`");
+        string Run(ReviewFinding f, ReviewVerification? v = null) => ReviewFindingPlacementView.Describe(f, policy, v).Reason;
+    }
+
+    private static ReviewFinding Summary(ReviewSeverity severity)
+    {
+        var finding = Major();
+        finding.Severity = severity;
+        finding.Placement = ReviewPlacementNames.Summary;
+        finding.Posted = true;
+        return finding;
+    }
+
     private static ReviewPolicySettings Policy(bool details) => new() { SummaryOnlyDetails = details };
 
     private static ReviewWalk Walk(ReviewPolicySettings policy, string repo)
     {
         var services = new ServiceCollection().AddSingleton(Options.Create(policy)).BuildServiceProvider();
-        return new ReviewWalk(services, null!, new ReviewRun { Round = 1, Subject = new ReviewSubject { Repo = repo } },
+        return new ReviewWalk(services, null!, null!, new ReviewRun { Round = 1, Subject = new ReviewSubject { Repo = repo } },
             new ReviewIteration { Iteration = 1 }, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
     }
 
@@ -120,9 +189,11 @@ public class ReviewSummaryDetailsTests
         return template is null ? node : node with { Params = new Dictionary<string, object?> { ["summaryTemplate"] = template } };
     }
 
-    private static string Render(ReviewPolicySettings policy, string? template, IReadOnlyList<ReviewFinding> summaryOnly, string repo = "acme/widgets")
+    private static string Render(ReviewPolicySettings policy, string? template, IReadOnlyList<ReviewFinding> summaryOnly, string repo = "acme/widgets",
+        IReadOnlyDictionary<string, ReviewVerification>? verification = null)
     {
         var walk = Walk(policy, repo);
-        return ReviewSummaryRenderer.Render(walk, Node(walk, template), null, null, [], summaryOnly, 0, null, false).Body.ReplaceLineEndings("\n");
+        return ReviewSummaryRenderer.Render(walk, Node(walk, template), null, null, [], summaryOnly, 0, null, false, verificationByFinding: verification)
+            .Body.ReplaceLineEndings("\n");
     }
 }

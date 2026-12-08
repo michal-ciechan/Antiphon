@@ -574,6 +574,7 @@ public sealed partial class PhoneHomeTaskDispatchProjectionTests
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
         if (spills is not null)
         {

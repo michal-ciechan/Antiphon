@@ -408,11 +408,11 @@ public class BlockedSeatEscalationNotifierTests
         private BlockedSeatEscalationNotifier BuildNotifier()
         {
             var attention = new AttentionService(
-                Db, new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
+                Db, new AttentionStore(Db), new RefusingSessionRunnerClient(), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), Clock, NullLogger<AttentionService>.Instance,
                 seats: Seats, attention: Options.Create(_attentionSettings));
             return new BlockedSeatEscalationNotifier(
-                Db, attention, _channels, Options.Create(_digest), Seats, Options.Create(_attentionSettings),
+                new BlockedTaskNotifierStore(Db), new EfUnitOfWork(Db), attention, _channels, Options.Create(_digest), Seats, Options.Create(_attentionSettings),
                 Clock, NullLogger<BlockedSeatEscalationNotifier>.Instance);
         }
 

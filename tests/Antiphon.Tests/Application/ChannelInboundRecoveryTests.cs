@@ -518,7 +518,7 @@ public sealed partial class ChannelInboundRecoveryTests
         }
         await using (var attentionDb = Db(schema.ConnectionString))
         {
-            var attention = new AttentionService(attentionDb, h.Runner,
+            var attention = new AttentionService(attentionDb, new AttentionStore(attentionDb), h.Runner,
                 h.Provider.GetRequiredService<IOptions<SupervisionSettings>>(),
                 h.Provider.GetRequiredService<IOptions<DelegationSettings>>(),
                 clock, NullLogger<AttentionService>.Instance);

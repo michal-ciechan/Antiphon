@@ -75,7 +75,7 @@ public sealed class ReviewExtensionTests
                 run: ext.catalog
             edges: []
             """);
-        var walk = new ReviewWalk(services, null!, new ReviewRun { GitHubRepositoryKey = "repo-1" },
+        var walk = new ReviewWalk(services, null!, null!, new ReviewRun { GitHubRepositoryKey = "repo-1" },
             new ReviewIteration { Iteration = 1 }, workflow, TimeProvider.System);
         ReviewExtensionSteps.TryBind("""ext.catalog({"value":42,"active":true})""", out var name, out var arguments).ShouldBeTrue();
         ReviewExtensionSteps.TryBind("""ext.catalog({"active":true,"value":42})""", out _, out var reordered).ShouldBeTrue();
@@ -97,7 +97,7 @@ public sealed class ReviewExtensionTests
         var workflow = new WorkflowDefinition("extensions", 1, [], [], []);
         var run = new ReviewRun { Subject = new ReviewSubject { Title = "ABC-123" } };
         using var services = new ServiceCollection().BuildServiceProvider();
-        var walk = new ReviewWalk(services, null!, run, new ReviewIteration(), workflow, TimeProvider.System);
+        var walk = new ReviewWalk(services, null!, null!, run, new ReviewIteration(), workflow, TimeProvider.System);
         var (state, _) = await ReviewStateTemplate.RenderAsync(
             """Ticket: {{ ext.catalog({"title":{"$ref":"pr.title"}}) }}.""",
             new Dictionary<string, Func<CancellationToken, Task<string>>>(), CancellationToken.None, expression =>
@@ -152,7 +152,7 @@ public sealed class ReviewExtensionTests
         var row = new ReviewNodeExecution { NodeId = "catalog", Kind = ReviewNodeKind.Extension, Iteration = 1, Sequence = 2 };
         var run = new ReviewRun { GitHubRepositoryKey = "repo-1", GitHubPrNumber = 42, Round = 2, Nodes = [source, row] };
         var iteration = new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" };
-        var walk = new ReviewWalk(services, null!, run, iteration, workflow, TimeProvider.System);
+        var walk = new ReviewWalk(services, null!, null!, run, iteration, workflow, TimeProvider.System);
         var node = workflow.Node("catalog")!;
         var result = await ReviewWorkflowSteps.Resolve(node)!.Run(walk, node, row, CancellationToken.None);
 
@@ -200,7 +200,7 @@ public sealed class ReviewExtensionTests
             .AddSingleton(Options.Create(new ReviewPolicySettings())).BuildServiceProvider();
         var row = new ReviewNodeExecution { NodeId = "catalog", Kind = ReviewNodeKind.Extension, Iteration = 1, Sequence = 1 };
         var run = new ReviewRun { GitHubRepositoryKey = "repo-1", Nodes = [row] };
-        var walk = new ReviewWalk(services, null!, run, new ReviewIteration { Iteration = 1 }, workflow, TimeProvider.System);
+        var walk = new ReviewWalk(services, null!, null!, run, new ReviewIteration { Iteration = 1 }, workflow, TimeProvider.System);
         var node = workflow.Node("catalog")!;
         var result = await ReviewWorkflowSteps.Resolve(node)!.Run(walk, node, row, CancellationToken.None);
 

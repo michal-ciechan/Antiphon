@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -37,11 +36,20 @@ internal static class ReviewSummaryRenderer
         var published = ReviewInputResolver.Read<PublishOutput>(execution);
         var keys = (published?.Inline ?? []).Concat(published?.SummaryOnly ?? []).Distinct().ToList();
         Dictionary<string, ReviewFinding> findings = keys.Count == 0 ? new(StringComparer.Ordinal) :
-            await walk.Db.ReviewFindings.AsNoTracking().Where(f => f.RunId == walk.Run.Id && keys.Contains(f.Key))
-                .ToDictionaryAsync(f => f.Key, StringComparer.Ordinal, ct);
+            await walk.Store.FindingsByKeyAsync(walk.Key, keys, ct);
+        var report = ReviewFixVerifySteps.Report(walk);
+        // GitHub #200: the carried findings, as publish lists them (none before round 2).
+        string? carried = null;
+        if (walk.Run.Round > 1 && walk.Services is not null && walk.Store is not null)
+        {
+            var earlier = await walk.Store.EarlierRoundFindingsAsync(walk.Key, ct);
+            carried = ReviewCarriedFindings.SummarySection(
+                ReviewCarriedFindings.Of(earlier, walk.Run.Round, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, report));
+        }
         return Render(walk, node, configuration, inputs, Select(published?.Inline), Select(published?.SummaryOnly),
             published?.BelowBar.Count ?? 0, verify, verifyRow?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued,
-            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(ReviewFixVerifySteps.Report(walk)), inspect).Body;
+            walk.PublicRunLink, (template, "preview"), ReviewFixVerifySteps.SummarySection(report), inspect,
+            published?.VerificationByFinding, carried).Body;
 
         List<ReviewFinding> Select(IReadOnlyList<string>? group) =>
             (group ?? []).Select(key => findings.GetValueOrDefault(key)).OfType<ReviewFinding>().ToList();
@@ -50,7 +58,8 @@ internal static class ReviewSummaryRenderer
     public static RenderedSummary Render(ReviewWalk walk, WorkflowNode node, ReviewPublishConfiguration? configuration, ReviewPublishInputs? inputs,
         IReadOnlyList<ReviewFinding> inline, IReadOnlyList<ReviewFinding> summaryOnly, int belowBar, VerifyOutput? verify, bool verifySkipped,
         string? runLink = null, (string? Text, string Source) templateOverride = default, string? fixCheck = null,
-        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null)
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null,
+        IReadOnlyDictionary<string, ReviewVerification>? verificationByFinding = null, string? carried = null)
     {
         var authored = node.Params.TryGetValue(ReviewPublishConfiguration.TemplateField, out var raw);
         if (templateOverride.Text is { } overrideText)
@@ -62,15 +71,22 @@ internal static class ReviewSummaryRenderer
         var newline = authored ? "\n" : Environment.NewLine;
         var heading = $"{Heading}{walk.Run.Round} (iteration {walk.Iteration.Iteration}){newline}{newline}";
         var standardHeader = runLink is null ? heading : $"{heading}{runLink}{newline}{newline}";
-        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck);
+        // GitHub #197: each named policyPaths entry that applied to the run says so, with its reason; none adds nothing.
         var policy = walk.Services is null ? null : walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        // GitHub #155 follow-up: findings shown on their facts score that the round row's FactsBlock rule keeps from blocking; with the
+        // rule off (the default) there are none and the body is unchanged.
+        var factsHeld = policy is null ? null : FactsHeld(ReviewRoundsPolicy.FactsHeld(inline.Concat(summaryOnly), walk.Run.Round, policy));
+        var footer = Footer(belowBar, verify, verifySkipped, newline, fixCheck, PolicyPaths(walk.Run.EffectivePolicy, newline), carried, factsHeld);
         // GitHub #92: summary-only findings in full, when the repo's policy asks for it.
         var details = policy?.SummaryOnlyDetails ?? false;
+        // GitHub #193: each entry's "Not inline" reason is the rule that placed it (as the run page names it), not always the diff.
+        Func<ReviewFinding, string, string> notInline = (finding, location) =>
+            ReviewFindingPlacementView.NotInlineReason(finding, policy, verificationByFinding?.GetValueOrDefault(finding.Key), location);
         // GitHub #114: usage figures from stored rows only. ShowCost off (the default) adds nothing, so the default body is the
         // legacy body byte for byte; footer adds one line after the default body's own footer, never to an authored template.
         var display = policy is null ? ReviewCostDisplay.Hidden : ReviewCostDisplay.For(policy);
         ReviewRunUsage? usage = null;
-        var costFooter = policy is not null && ReviewRunUsage.FooterFor(walk, policy, "publish") is { } costLine
+        var costFooter = policy is not null && ReviewRunUsage.FooterFor(walk, policy, "publish", newline) is { } costLine
             ? $"{newline}{costLine}{newline}"
             : "";
         var closing = footer + costFooter;
@@ -83,7 +99,7 @@ internal static class ReviewSummaryRenderer
         var overviewPlaced = false;
         if (!authored)
         {
-            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details).Body + closing;
+            var legacy = standardHeader + overviewBlock + Findings(inline, summaryOnly, literal: false, newline, details: details, notInline: notInline).Body + closing;
             if (legacy.Length <= MaxLegacyBodyCharacters)
                 return new(legacy, summaryOnly.Count);
             walk.Warnings.Add("Oversized Publish summary; used the bounded default summary.");
@@ -128,7 +144,7 @@ internal static class ReviewSummaryRenderer
             budget = MaxCustomBodyBytes - Encoding.UTF8.GetByteCount(standardHeader + overviewBlock + closing + notice);
         }
 
-        var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details);
+        var fallback = Findings(inline, summaryOnly, literal: true, newline, budget, details, notInline);
         return new(standardHeader + overviewBlock + fallback.Body + closing + (fallback.Truncated ? notice : ""), fallback.SummaryOnlyCount);
 
         string Section(string name) => name switch
@@ -138,14 +154,14 @@ internal static class ReviewSummaryRenderer
                 ? $"{walk.Run.Subject.Repo} #{number}" : walk.Run.Subject.Repo),
             "round" => walk.Run.Round.ToString(CultureInfo.InvariantCulture),
             "iteration" => walk.Iteration.Iteration.ToString(CultureInfo.InvariantCulture),
-            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details).Body + footer).TrimEnd(),
-            "findings" => Findings(inline, summaryOnly, literal: true, newline, details: details).Body.TrimEnd(),
+            "defaultBody" => (heading + Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body + footer).TrimEnd(),
+            "findings" => Findings(inline, summaryOnly, literal: true, newline, details: details, notInline: notInline).Body.TrimEnd(),
             "belowBar" => BelowBar(belowBar) ?? "",
             "verification" => Verification(verify, verifySkipped) ?? "",
             "categorisation" => Categorisation(inputs?.Categorisation),
             "blastRadius" => BlastRadius(walk.Run),
             "categories" => $"**Categories across all iterations** · {Categories(walk.Run.Categories)}",
-            "selectedChecks" => SelectedChecks(inputs?.Selection),
+            "selectedChecks" => SelectedChecks(inputs?.Selection, walk.CheckLinks()),
             "composedText" => Placed(),
             "runLink" => LinkPlaced(),
             // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
@@ -194,21 +210,51 @@ internal static class ReviewSummaryRenderer
         return $"{body.TrimEnd()}{newline}{newline}{runLink}{newline}";
     }
 
-    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null)
+    private static string Footer(int belowBar, VerifyOutput? verify, bool verifySkipped, string newline, string? fixCheck = null,
+        string? policyPaths = null, string? carried = null, string? factsHeld = null)
     {
         var text = new StringBuilder();
         if (BelowBar(belowBar) is { } below)
             text.Append(newline).Append(below).Append(newline);
+        // GitHub #155 follow-up: posted findings that do not block because of the round row's FactsBlock rule.
+        if (factsHeld is not null)
+            text.Append(newline).Append(factsHeld).Append(newline);
         if (Verification(verify, verifySkipped) is { } verification)
             text.Append(newline).Append(verification).Append(newline);
         // GitHub #115: the fix check's verdicts, including those of summary-only findings that have no thread to be told in.
         if (fixCheck is not null)
             text.Append(newline).Append(fixCheck).Append(newline);
+        // GitHub #200: every still-open finding from earlier rounds, with its fix verdict; none adds nothing.
+        if (carried is not null)
+            text.Append(newline).Append(carried).Append(newline);
+        if (policyPaths is not null)
+            text.Append(newline).Append(policyPaths).Append(newline);
         return text.ToString();
     }
 
+    /// <summary>
+    /// GitHub #197: one line per labelled policy layer (a named <c>policyPaths</c> entry) the run's stamp applied, such as
+    /// <c>Path policy 'example-simulator' applied: Majors and Minors are advice</c>; the name and reason are literal text and an
+    /// http(s) ref is a link. Null when none applied, so a run without one keeps its body byte for byte.
+    /// </summary>
+    internal static string? PolicyPaths(string? stampJson, string newline)
+    {
+        Func<string, string> link = r => ReviewLayerLabel.HttpLink(r) is { } url ? $"[ref]({url})" : Literal(r);
+        var lines = ReviewPolicyLayering.LabelledLayersOf(stampJson).Select(l => l.AppliedSentence(Literal, link)!).ToList();
+        // GitHub #196: a noteworthy risk tier comes first: its name, reason, what its policy did and the files that put the change in it.
+        if (ReviewPolicyLayering.RiskTierOf(stampJson) is { Noteworthy: true } tier)
+            lines.Insert(0, tier.Sentence(Literal, link));
+        return lines.Count switch
+        {
+            0 => null,
+            1 => lines[0],
+            _ => string.Join(newline, lines.Select(l => $"- {l}")),
+        };
+    }
+
     private static (string Body, int SummaryOnlyCount, bool Truncated) Findings(IReadOnlyList<ReviewFinding> inline,
-        IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null, bool details = false)
+        IReadOnlyList<ReviewFinding> summaryOnly, bool literal, string newline, int? budget = null, bool details = false,
+        Func<ReviewFinding, string, string>? notInline = null)
     {
         var text = new StringBuilder();
         var inlineCount = AppendGroup(inline, $"Findings:{newline}", includeLine: false);
@@ -245,12 +291,14 @@ internal static class ReviewSummaryRenderer
 
         // GitHub #92: a summary-only finding at minor or above is posted in full, not as its title alone: the reason it is not
         // inline, its body and its suggested change, folded so the summary stays short. First-round nits keep one line.
+        // GitHub #193: the reason is the rule that placed it (worth, analyzer placement, or the diff), server-written text.
         string Details(ReviewFinding finding, string location)
         {
             if (finding.Severity < ReviewSeverity.Minor)
                 return "";
+            var reason = notInline?.Invoke(finding, location) ?? $"{location} is outside this PR's diff";
             var block = new StringBuilder()
-                .Append("  <details><summary>Not inline: ").Append(location).Append(" is outside this PR's diff</summary>")
+                .Append("  <details><summary>Not inline: ").Append(reason).Append("</summary>")
                 .Append(newline).Append(newline);
             foreach (var line in (finding.Body ?? "").Trim().ReplaceLineEndings("\n").Split('\n'))
                 block.Append("  ").Append(Display(line)).Append(newline);
@@ -284,6 +332,13 @@ internal static class ReviewSummaryRenderer
     }
 
     private static string? BelowBar(int count) => count > 0 ? $"{count} more below this round's bar are kept in Antiphon." : null;
+
+    /// <summary>
+    /// GitHub #155 follow-up: <c>**Shown, not blocking** · F2 minor: placed on facts 0.90, but worth 0.50 is below the blocking floor
+    /// 0.60 (FactsBlock worthFloor)</c>; null when the FactsBlock rule held none back. Server-written keys, severities and numbers only.
+    /// </summary>
+    private static string? FactsHeld(IReadOnlyList<string> held) =>
+        held.Count == 0 ? null : $"**Shown, not blocking** · {string.Join("; ", held)}";
 
     private static string? Verification(VerifyOutput? verify, bool skipped) => (skipped, verify) switch
     {
@@ -321,13 +376,15 @@ internal static class ReviewSummaryRenderer
         ? "Unavailable"
         : string.Join(", ", categories.Select(Literal));
 
-    private static string SelectedChecks(SelectOutput? selection)
+    /// <summary>The selected checks, one a line; GitHub #202: with <paramref name="links"/> each id links to the check's detail page.</summary>
+    private static string SelectedChecks(SelectOutput? selection, ReviewCheckLinks? links = null)
     {
         const string heading = "**Selected checks**";
         if (selection is null)
             return heading + " · Unavailable";
+        var mentions = links?.Body();
         var checks = selection.Candidates.Where(c => c.Selected).OrderBy(c => c.Id, StringComparer.Ordinal)
-            .Select(c => $"- {Literal(c.Id)} · {Literal(c.Title)}").ToList();
+            .Select(c => $"- {mentions?.Link(c.Id) ?? Literal(c.Id)} · {Literal(c.Title)}").ToList();
         return checks.Count == 0 ? heading + " · None" : heading + "\n" + string.Join("\n", checks);
     }
 

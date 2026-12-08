@@ -1,9 +1,6 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,20 +20,23 @@ public sealed class AppHostWatchdogStateAttentionService
 {
     public const string EpisodeReasonPrefix = "episode=";
 
-    private readonly AppDbContext _db;
+    private readonly IAppHostWatchdogStateAttentionStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IAgentIncidentRecorder _incidents;
     private readonly AppHostWatchdogStateSettings _settings;
     private readonly IHostEnvironment _environment;
     private readonly ILogger<AppHostWatchdogStateAttentionService> _logger;
 
     public AppHostWatchdogStateAttentionService(
-        AppDbContext db,
+        IAppHostWatchdogStateAttentionStore store,
+        IUnitOfWork work,
         IAgentIncidentRecorder incidents,
         IOptions<SupervisionSettings> settings,
         IHostEnvironment environment,
         ILogger<AppHostWatchdogStateAttentionService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _incidents = incidents;
         _settings = settings.Value.AppHostWatchdogState;
         _environment = environment;
@@ -75,20 +75,11 @@ public sealed class AppHostWatchdogStateAttentionService
             return 0;
 
         var episodeKey = EpisodeReasonPrefix + document.EpisodeId.Value.ToString("D");
-        var eligible = await _db.Agents.AsNoTracking()
-            .Where(a => a.AlwaysOn)
-            .Where(a => _db.ChatChannels.Any(c => c.AgentId == a.Id && c.Enabled))
-            .Select(a => new { a.Id, a.Name })
-            .ToListAsync(ct);
+        var eligible = await _store.ListEligibleAgentsAsync(ct);
         if (eligible.Count == 0)
             return 0;
 
-        var already = await _db.AgentIncidents.AsNoTracking()
-            .Where(i => i.Kind == AgentIncidentKind.AppHostWatchdogDisabled
-                && i.FailureReason != null
-                && i.FailureReason.StartsWith(episodeKey))
-            .Select(i => i.AgentId)
-            .ToListAsync(ct);
+        var already = await _store.ListEpisodeIncidentAgentIdsAsync(episodeKey, ct);
         var known = already.Where(id => id is not null).Select(id => id!.Value).ToHashSet();
 
         var raised = 0;
@@ -116,7 +107,7 @@ public sealed class AppHostWatchdogStateAttentionService
         }
 
         if (raised > 0)
-            await _db.SaveChangesAsync(ct);
+            await _work.SaveAsync(ct);
         return raised;
     }
 }

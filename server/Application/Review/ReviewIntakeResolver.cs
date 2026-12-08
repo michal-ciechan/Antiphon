@@ -8,11 +8,6 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
 
-/// <summary>A past run as the model is shown it: enough to match a title, a branch, an author or a number.</summary>
-public sealed record ReviewIntakeKnownRun(ReviewHost Host, string Repo, int? PrNumber, string Title, string HeadRef, string AuthorLogin);
-
-/// <summary>A change to look an existing run up by: a GitHub PR by number, a local change by its head commit.</summary>
-public sealed record ReviewIntakeChange(ReviewHost Host, string Repo, int? PrNumber, string? HeadSha);
 
 /// <summary>
 /// What the database knows, handed to <see cref="ReviewIntakeResolver"/> so it needs no database: the

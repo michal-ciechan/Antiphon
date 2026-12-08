@@ -19,7 +19,8 @@ namespace Antiphon.Tests.Scripts;
 internal static class DerivedImpactIndexBuilder
 {
     internal const int Cap = 25;
-    internal const int ByteLimit = 2_000_000;
+    // Grows with the test tree (2.0 MB was reached at CARD-1729 Phase 9 batch z16); the cap guards runaway growth.
+    internal const int ByteLimit = 2_500_000;
     internal const int OwedFirstNames = 8;
 
     // A direct type use outranks a path or dotted script literal, which outranks a one-hop project reference.

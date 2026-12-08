@@ -117,7 +117,7 @@ public partial class StandingSessionSelectionTests
             var agent = (await db.Agents.FindAsync(f.Agent.Id))!;
             agent.TuiProfileId = current.Id; agent.ModelId = "c466-current-model"; agent.SessionBackend = SessionBackend.Herdr;
             agent.SystemPromptAppend = "Synthetic current standing instructions"; agent.UpdatedAt = DateTime.UtcNow;
-            await AgentBundleAttachments.SetAsync(db, agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, default);
+            await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), agent, [InstructionBundles.Orchestrator], DateTime.UtcNow, default);
             await db.SaveChangesAsync();
         }
         await f.StartAsync(new(ResumeSessionId: a)); await f.IdleAsync();

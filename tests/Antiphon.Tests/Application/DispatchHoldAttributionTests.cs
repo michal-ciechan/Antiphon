@@ -127,7 +127,7 @@ public sealed class DispatchHoldAttributionTests
     {
         var options = Options.Create(new DelegationSettings());
         return new AgentTaskPipelineStatusService(
-            db,
+            new AgentTaskPipelineStatusStore(db),
             options,
             new AreaMapLoader(options, NullLogger<AreaMapLoader>.Instance),
             TimeProvider.System);

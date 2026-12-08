@@ -122,7 +122,7 @@ public sealed class AgentService
         // otherwise N queries. Explicit rather than an Include for the same reason the launch paths
         // are: a missing include reads as "no attachments" and would clear every badge on the page.
         var attachments = await AgentBundleAttachments.LoadAsync(
-            _db, [.. agents.Select(a => a.Id)], _logger, ct);
+            new AgentBundleAttachmentStore(_db), [.. agents.Select(a => a.Id)], _logger, ct);
         var runningSessionIds = liveSessions.Values
             .Where(session => session.Dto.Status == SessionStatus.Running)
             .Select(session => session.Dto.Id)
@@ -195,7 +195,7 @@ public sealed class AgentService
         var liveSessions = await LoadLiveSessionsAsync([agent.PersistentSessionId], ct);
         var supervision = (await LoadSupervisionAsync([agent.Id], ct)).GetValueOrDefault(agent.Id);
         var live = ResolveLiveSession(liveSessions, agent.PersistentSessionId);
-        var attachedKeys = await AgentBundleAttachments.LoadAsync(_db, agent.Id, _logger, ct);
+        var attachedKeys = await AgentBundleAttachments.LoadAsync(new AgentBundleAttachmentStore(_db), agent.Id, _logger, ct);
         var lastRefreshed = await LoadLastRefreshedAtAsync([agent.Id], ct);
         return ToDetailDto(
             agent, live?.Dto, supervision, await IsSessionWorkingAsync(live?.Dto, ct), live, attachedKeys,
@@ -611,7 +611,7 @@ public sealed class AgentService
             RefuseRunnerClaudeRemoteControl(agent.RunnerId, agent.Kind, agent.RemoteControlEnabled);
             _db.Agents.Add(agent);
             if (applied.BundleKeys is { } createBundles)
-                await AgentBundleAttachments.SetAsync(_db, agent, createBundles, now, ct);
+                await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(_db), agent, createBundles, now, ct);
 
             try
             {
@@ -748,7 +748,7 @@ public sealed class AgentService
         // rows change here and nothing else does: the agent's RUNNING session keeps the bundles it
         // launched with, which is what the drift badge on the detail DTO is for.
         if (request.BundleKeys is { } bundleKeys)
-            await AgentBundleAttachments.SetAsync(_db, agent, bundleKeys, UtcNow(), ct);
+            await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(_db), agent, bundleKeys, UtcNow(), ct);
         if (request.TuiProfileId is { } profileId)
         {
             await ApplyTuiSelectionAsync(

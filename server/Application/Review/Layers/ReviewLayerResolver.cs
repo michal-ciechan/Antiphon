@@ -64,6 +64,69 @@ public sealed record ReviewBundleOverride
     }
 }
 
+/// <summary>
+/// GitHub #192: one candidate file for a run's layer: written into that layer's bundle (added, or in place of the file at
+/// <see cref="Path"/>) as if a change were merged, so an eval variant runs a learn proposal's patch before its pull request merges.
+/// A repo-layer file adds a repo bundle when the repo has none.
+/// </summary>
+public sealed record ReviewLayerFileOverride
+{
+    /// <summary><c>repo</c>, <c>team</c> or <c>org</c>.</summary>
+    public string? Layer { get; init; }
+
+    /// <summary>The file inside the bundle (<c>prompts/learn-1a2b3c4d.patch.md</c>, <c>checks.patch.yaml</c>, <c>checks/learn/x.md</c>).</summary>
+    public string? Path { get; init; }
+
+    public string? Text { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Kind => (Layer ?? "").Trim().ToLowerInvariant();
+
+    /// <summary>Why the file cannot apply, or null.</summary>
+    public string? Problem()
+    {
+        if (Kind is not (ReviewLayerKinds.Repo or ReviewLayerKinds.Team or ReviewLayerKinds.Org))
+            return $"file layer '{Layer}' is not one of repo, team, org.";
+        if (string.IsNullOrWhiteSpace(Path) || Path.Contains("..", StringComparison.Ordinal) || Path.StartsWith('/') || !ReviewBundleLayout.InLayout(Path.Trim()))
+            return $"file '{Path}' is not a bundle file (checks/*.md, prompts/*.md, checks.patch.yaml, ...).";
+        return Text is null || Text.Length > ReviewBundleReader.MaxFileChars ? $"file '{Path}' needs text of at most {ReviewBundleReader.MaxFileChars} characters." : null;
+    }
+
+    /// <summary>
+    /// <paramref name="bundles"/> with each usable file written into the last bundle of its layer (marked a candidate); a repo-layer file with
+    /// no repo bundle goes into <paramref name="newRepo"/>'s bundle when given. The list itself when no file applies.
+    /// </summary>
+    public static IReadOnlyList<ReviewBundle> Apply(IReadOnlyList<ReviewBundle> bundles, IReadOnlyList<ReviewLayerFileOverride>? files,
+        Func<ReviewBundle>? newRepo = null)
+    {
+        var usable = (files ?? []).Where(f => f.Problem() is null).ToList();
+        if (usable.Count == 0)
+            return bundles;
+        var list = bundles.ToList();
+        foreach (var file in usable)
+        {
+            var index = list.FindLastIndex(b => b.Kind == file.Kind);
+            if (index < 0 && file.Kind == ReviewLayerKinds.Repo && newRepo is not null)
+            {
+                list.Add(newRepo());
+                index = list.Count - 1;
+            }
+
+            if (index < 0)
+                continue;
+            // A new record, not `with`: the bundle caches its hash.
+            var b = list[index];
+            var written = new SortedDictionary<string, string>(b.Files.ToDictionary(), StringComparer.Ordinal) { [file.Path!.Trim()] = file.Text! };
+            list[index] = new ReviewBundle(b.Kind, b.Name, b.Host, b.Repo, b.Root, b.Sha, b.Pinned, b.Ref, written, b.FacetNames)
+            {
+                Candidate = true, Selected = b.Selected, FacetLayers = b.FacetLayers, ScopeRepo = b.ScopeRepo, ScopeTeam = b.ScopeTeam,
+            };
+        }
+
+        return list;
+    }
+}
+
 /// <summary>GitHub #174: the bundles a run reads, in layer order (org, team, facets, repo), and the stamp recorded on it.</summary>
 public sealed record ReviewResolvedLayers(IReadOnlyList<ReviewBundle> Bundles, ReviewConfigBundleStamp? Stamp)
 {
@@ -105,7 +168,7 @@ public sealed class ReviewLayerResolver(
     /// </summary>
     public sealed record Context(ReviewHost Host, string Repo, string? RepositoryKey, int? PrNumber, string? BaseRef, string? HeadRef, string? BaseSha,
         IReadOnlyList<string> ChangedPaths, string? Team = null, IReadOnlyList<ReviewBundleOverride>? Overrides = null,
-        ReviewLayerSelection? Selection = null, ReviewLayerSelection? VariantSelection = null);
+        ReviewLayerSelection? Selection = null, ReviewLayerSelection? VariantSelection = null, IReadOnlyList<ReviewLayerFileOverride>? Files = null);
 
     /// <summary>At most this many facets are read from the facets source's folder.</summary>
     public const int MaxFacets = 50;
@@ -114,7 +177,7 @@ public sealed class ReviewLayerResolver(
     {
         var layers = settings.Value.Layers ?? new ReviewLayerSettings();
         var overrides = (context.Overrides ?? []).Where(o => !o.IsEmpty && o.Problem() is null).ToList();
-        if (!layers.IsConfigured && overrides.Count == 0)
+        if (!layers.IsConfigured && overrides.Count == 0 && context.Files is not { Count: > 0 })
             return ReviewResolvedLayers.None;
 
         var problems = new List<string>();
@@ -233,9 +296,24 @@ public sealed class ReviewLayerResolver(
             }
         }
 
+        // GitHub #192: an eval variant's candidate files (a learn proposal's patch), written into their layers as if merged.
+        if (context.Files is { Count: > 0 } candidateFiles)
+        {
+            var written = ReviewLayerFileOverride.Apply(bundles, candidateFiles, context.BaseSha is { Length: > 0 } repoBase
+                ? () => new ReviewBundle(ReviewLayerKinds.Repo, context.Repo, context.Host, context.Repo, ReviewBundleLayout.RepoRoot, repoBase, true, null,
+                    new Dictionary<string, string>(StringComparer.Ordinal), []) { Selected = "the repo's .antiphon/review at the base SHA" }
+                : null);
+            foreach (var file in candidateFiles.Where(f => f.Problem() is { } || !written.Any(b => b.Kind == f.Kind)))
+                problems.Add($"candidate file {file.Layer}:{file.Path} was not applied ({file.Problem() ?? $"the run reads no {file.Kind} layer"}).");
+            bundles.Clear();
+            bundles.AddRange(written);
+        }
+
         if (problems.Count > 0)
             logger?.LogInformation("Review layers for {Repo}: {Problems}", context.Repo, string.Join("; ", problems));
-        return new ReviewResolvedLayers(bundles, ReviewConfigBundleStamp.Of(bundles, team, decisions, problems, teamReason));
+        // GitHub #204: read for this repo and team, so a scoped file of a shared bundle (a learn proposal's) applies only to its scope.
+        return new ReviewResolvedLayers(bundles.Select(b => b.For(context.Repo, team)).ToList(),
+            ReviewConfigBundleStamp.Of(bundles, team, decisions, problems, teamReason));
 
         void Hold(FacetHolder holder)
         {
@@ -371,9 +449,11 @@ public sealed class ReviewLayerResolver(
     /// <paramref name="baseSha"/> (the iteration's base, as the repo's checks are read). A bundle that cannot be read is reported.
     /// </summary>
     public async Task<IReadOnlyList<ReviewBundle>> LoadAsync(ReviewConfigBundleStamp stamp, CodeHostBinding run, string baseSha, List<string> problems,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyList<ReviewLayerFileOverride>? files = null)
     {
         var bundles = new List<ReviewBundle>();
+        // GitHub #192: the run's candidate files (an eval variant's learn proposal patch) are written again into their layers.
+        IReadOnlyList<ReviewLayerFileOverride> Candidates(string kind) => (files ?? []).Where(f => f.Kind == kind).ToList();
         foreach (var entry in stamp.Bundles)
         {
             try
@@ -382,17 +462,17 @@ public sealed class ReviewLayerResolver(
                 {
                     if (!run.Host.Capabilities.CanReadFiles || baseSha.Length == 0)
                         continue;
-                    var files = await ReviewBundleReader.ReadRepoAsync(run.Host, run.Target, baseSha, ct);
-                    bundles.Add(new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, baseSha, true, null, files, [])
-                        { Selected = entry.Selected });
+                    var repoFiles = await ReviewBundleReader.ReadRepoAsync(run.Host, run.Target, baseSha, ct);
+                    bundles.AddRange(ReviewLayerFileOverride.Apply([new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, baseSha, true,
+                        null, repoFiles, []) { Selected = entry.Selected }], Candidates(entry.Kind)));
                     continue;
                 }
 
                 var binding = router.Resolve(entry.Host, entry.Repo, null, null, null);
                 var (read, facets) = await ReviewBundleReader.ReadAsync(binding.Host, binding.Target, entry.Sha, entry.Path, $"{entry.Kind} {entry.Name}",
                     problems, ct);
-                var bundle = new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, entry.Sha, entry.Pinned, entry.Ref, read, facets)
-                    { Candidate = entry.Candidate == true, Selected = entry.Selected };
+                var bundle = ReviewLayerFileOverride.Apply([new ReviewBundle(entry.Kind, entry.Name, entry.Host, entry.Repo, entry.Path, entry.Sha, entry.Pinned,
+                    entry.Ref, read, facets) { Candidate = entry.Candidate == true, Selected = entry.Selected }], Candidates(entry.Kind))[0];
                 if (bundle.Hash != entry.Hash)
                     problems.Add($"{bundle.Label} reads differently from intake (hash {ReviewBundle.Short(entry.Hash)}, now {ReviewBundle.Short(bundle.Hash)}).");
                 bundles.Add(bundle);
@@ -403,7 +483,8 @@ public sealed class ReviewLayerResolver(
             }
         }
 
-        return bundles;
+        // GitHub #204: read for the run's repo and team (a scoped file of a shared bundle applies only to its scope).
+        return bundles.Select(b => b.For(run.Target.Repo, stamp.Team)).ToList();
     }
 
     /// <summary>The team's own <c>Review:Layers:Teams</c> entry (by <c>org/team</c> or slug), else the <c>default</c> template entry.</summary>

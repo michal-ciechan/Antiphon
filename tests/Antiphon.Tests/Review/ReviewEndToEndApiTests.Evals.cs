@@ -59,6 +59,20 @@ public partial class ReviewEndToEndApiTests
             only.GetProperty("passed").GetBoolean().ShouldBeTrue(only.ToString());
             score.GetProperty("recall").GetDouble().ShouldBe(1.0);
             score.GetProperty("passed").GetInt32().ShouldBe(1);
+            // GitHub #206: a dry run posts nothing, so "posted" is scored from publish's placement; the case is scored as the eval started.
+            only.GetProperty("postedBasis").GetString().ShouldBe("placement");
+            (only.GetProperty("expectations").GetString(), only.GetProperty("caseChanged").GetBoolean()).ShouldBe(("snapshot", false));
+
+            // Editing the case after the eval ran leaves its score alone (and says so); expectations=current re-scores against the edit.
+            await File.WriteAllTextAsync(Path.Combine(root, "core", "lease-release.yaml"), (await File.ReadAllTextAsync(Path.Combine(root, "core", "lease-release.yaml")))
+                .Replace("released before the save", "never said this", StringComparison.Ordinal));
+            var asRan = await client.GetFromJsonAsync<JsonElement>($"/api/review-evals/runs/{evalId}");
+            (asRan.GetProperty("passed").GetInt32(), asRan.GetProperty("casesChanged").GetInt32()).ShouldBe((1, 1));
+            asRan.GetProperty("cases").EnumerateArray().Single().GetProperty("caseChanged").GetBoolean().ShouldBeTrue();
+            var current = await client.GetFromJsonAsync<JsonElement>($"/api/review-evals/runs/{evalId}?expectations=current");
+            (current.GetProperty("failed").GetInt32(), current.GetProperty("expectations").GetString()).ShouldBe((1, "current"));
+            using var bad = await client.GetAsync($"/api/review-evals/runs/{evalId}?expectations=latest");
+            bad.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
         finally
         {

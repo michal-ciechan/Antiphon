@@ -47,6 +47,7 @@ internal static class CapacityRecoveryTestSupport
                 o.AddInterceptors(interceptor);
         });
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         var provider = services.BuildServiceProvider();
         return (provider.GetRequiredService<CapacityRecoveryService>(), time, provider);
     }

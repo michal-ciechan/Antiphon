@@ -1,5 +1,6 @@
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Learn;
 
 namespace Antiphon.Server.Api.Endpoints;
 
@@ -46,6 +47,15 @@ public static class ReviewPolicyEndpoints
                 Results.Ok(await service.GetRunAsync(id, ct)))
             .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
 
+        // GitHub #202: one check by id (its definition, source layer, full text, recent runs and rates), and with runId why that run selected
+        // it and its result there. A repo-layer check is read only through a run the viewer can read.
+        app.MapGet("/api/review-checks/{id}", async (string id, Guid? runId, HttpContext http, ReviewCheckDetailService service, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(await service.GetAsync(id, runId, ct));
+            })
+            .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
         var config = app.MapGroup("/api/review-config").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
 
         config.MapPost("/preview", async (ReviewConfigPreviewRequest request, ReviewEffectiveConfigService service, CancellationToken ct) =>
@@ -80,5 +90,27 @@ public static class ReviewPolicyEndpoints
 
         changes.MapPost("/{id:guid}/confirm", async (Guid id, ReviewPromptChangeConfirmRequest? request, ReviewPromptChangeService service,
             CancellationToken ct) => Results.Ok(await service.ConfirmAsync(id, request ?? new ReviewPromptChangeConfirmRequest(), ct)));
+
+        // GitHub #191: the learn workflow on request (a finding's, a repo's or every repo's new learn signals become check and prompt change
+        // proposals on the narrowest layer, opened as one pull request per layer), and the proposals it made.
+        var learn = app.MapGroup("/api/review-learn").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
+        learn.MapPost("/runs", async (ReviewLearnRunRequest? request, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.RunAsync(request ?? new ReviewLearnRunRequest(), ct)));
+
+        learn.MapGet("/proposals", async (string? repo, string? status, Guid? learnRunId, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.ListAsync(repo, status, learnRunId, ct)));
+
+        // GitHub #204: one proposal with its A/B table (a proposal evaluated in place has no pull request to carry it).
+        learn.MapGet("/proposals/{id:guid}", async (Guid id, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.GetAsync(id, ct)));
+
+        // GitHub #192: the A/B eval gate on one proposal: start its A/B, or score and decide it (merge or gate) once its runs are done.
+        learn.MapPost("/proposals/{id:guid}/eval", async (Guid id, ReviewLearnEvalService service, CancellationToken ct) =>
+            Results.Ok(await service.EvalAsync(id, ct)));
+
+        // GitHub #204: classify the replies on Antiphon's findings that have no learn signal yet (recorded before #190); idempotent, admin only.
+        learn.MapPost("/backfill", async (ReviewLearnBackfillRequest? request, ReviewLearnBackfillService service, CancellationToken ct) =>
+            Results.Ok(await service.BackfillAsync(request ?? new ReviewLearnBackfillRequest(), ct)));
     }
 }

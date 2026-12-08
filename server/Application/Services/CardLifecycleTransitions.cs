@@ -3,8 +3,6 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -65,9 +63,9 @@ internal static class CardLifecycleTransitions
     /// isn't assigned to an agent.
     /// </summary>
     public static Task<AgentQueueRemoval?> DequeueFinishedCardAsync(
-        AppDbContext db, Card card, DateTime utcNow, CancellationToken ct) =>
+        ICardLifecycleTransitionsStore store, Card card, DateTime utcNow, CancellationToken ct) =>
         DequeueFinishedCardAsync(
-            (agentId, cardId, token) => OrchestratorStore.ReadOtherQueuedCardsAsync(db, agentId, cardId, token),
+            store.ReadOtherQueuedCardsAsync,
             card, utcNow, ct);
 
     internal static async Task<AgentQueueRemoval?> DequeueFinishedCardAsync(

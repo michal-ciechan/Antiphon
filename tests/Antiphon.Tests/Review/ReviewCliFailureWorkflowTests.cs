@@ -51,10 +51,15 @@ public sealed class ReviewCliFailureWorkflowTests
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.AddProvider(logs));
         services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)));
+        services.AddScoped<IReviewStore, ReviewStore>();
+        services.AddScoped<IReviewWalkStore, ReviewWalkStore>();
+        services.AddScoped<IReviewWorkflowExecutorStore, ReviewWorkflowExecutorStore>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddSingleton<ICodeHost>(host);
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<CodeHostRouter>();
+        services.AddScoped<IReviewFindingSyncStore, ReviewFindingSyncStore>();
         services.AddScoped<ReviewFindingSync>();
         services.AddSingleton<ReviewWorkflowExecutor>();
         // The walk loads the pinned graph through the workflow service, and each pass reconciles

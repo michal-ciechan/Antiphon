@@ -37,8 +37,14 @@ public static class ReviewThreadSync
     /// reports outdated is confirmed with a bot <c>Fixed</c> event, which finding sync posts and resolves the thread with. On:
     /// finding sync has already resolved it.
     /// </param>
+    /// <param name="classified">
+    /// GitHub #190: the replies <see cref="ReviewReplyIntents.ClassifyAsync"/> classified, by comment id. A reply not in it takes the
+    /// regexes' reading (<see cref="ReviewReplyIntents.FastPath"/>, else the fallback).
+    /// </param>
+    /// <param name="addSignal">GitHub #190: receives the learn signal of each classified reply.</param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
-        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false)
+        Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false,
+        IReadOnlyDictionary<string, ReviewReplyClassification>? classified = null, Action<ReviewLearnSignal>? addSignal = null)
     {
         int imported = 0, replies = 0, resolved = 0;
         DateTime? latestChange = null;
@@ -51,25 +57,25 @@ public static class ReviewThreadSync
             else if (latestChange is null || at > latestChange)
                 latestChange = at;
         }
-        // CARD-2219: a duplicate comment id (two findings mapped to one thread) must not make every later sync throw.
-        var byComment = findings.Where(f => f.ExternalCommentId is not null).GroupBy(f => f.ExternalCommentId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.OrderBy(f => f.CreatedAt).First(), StringComparer.Ordinal);
+        var byComment = ByComment(findings);
         var next = findings.Count == 0 ? 1 : findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).Max() + 1;
         foreach (var thread in threads.Where(t => t.Comments.Count > 0))
         {
             var first = thread.Comments[0];
             if (byComment.TryGetValue(first.CommentId, out var finding))
             {
-                var external = finding.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase);
-                foreach (var comment in thread.Comments.Skip(1).Where(c => external || !string.Equals(c.AuthorLogin, first.AuthorLogin, StringComparison.OrdinalIgnoreCase)))
+                var external = IsExternal(finding);
+                foreach (var comment in NewReplies(finding, thread, external))
                 {
                     var marker = Marker(comment.CommentId);
-                    if (finding.Events.Any(e => e.Text?.EndsWith(marker, StringComparison.Ordinal) == true))
-                        continue;
                     // GitHub #64: what the reply says on Antiphon's own thread. A claim never closes a finding: "fixed" is
-                    // WillFix (still open until a round verifies it), "by design" is Disputed.
-                    var action = external ? ReviewFindingAction.Reply : Classify(comment.Body);
-                    addEvent(new ReviewFindingEvent
+                    // WillFix (still open until a round verifies it), "by design" is Disputed. GitHub #190: the reading is the
+                    // decision model's classification when there is one, else the regexes'.
+                    var classification = external ? null
+                        : classified?.GetValueOrDefault(comment.CommentId)
+                          ?? ReviewReplyIntents.FastPath(comment.Body) ?? ReviewReplyIntents.FromRegex(comment.Body, ReviewReplyIntents.FallbackClassifier);
+                    var action = classification?.Action ?? ReviewFindingAction.Reply;
+                    var evt = new ReviewFindingEvent
                     {
                         Id = Guid.NewGuid(),
                         FindingId = finding.Id,
@@ -79,7 +85,12 @@ public static class ReviewThreadSync
                         Text = $"{comment.Body.Trim()}\n\n{marker}",
                         SyncState = ReviewSyncState.NotApplicable,
                         CreatedAt = comment.CreatedAt == DateTime.MinValue ? now : comment.CreatedAt,
-                    });
+                    };
+                    if (classification is not null)
+                        ReviewReplyIntents.Stamp(evt, classification);
+                    addEvent(evt);
+                    if (classification is not null)
+                        addSignal?.Invoke(ReviewReplyIntents.Signal(run, finding, evt, comment, classification, now));
                     if (action == ReviewFindingAction.Fixed && finding.Status == ReviewFindingStatus.Open)
                         (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
                     else if (action == ReviewFindingAction.Dispute && finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix)
@@ -145,11 +156,60 @@ public static class ReviewThreadSync
         return new ReviewThreadSyncResult(threads.Count, imported, replies, resolved) { LatestChangeAt = latestChange, HasUntimedChange = untimed };
     }
 
+    /// <summary>
+    /// GitHub #190: the replies <see cref="Apply"/> would record on Antiphon's own findings (not on other reviewers' threads), so they
+    /// can be classified before it runs.
+    /// </summary>
+    public static IReadOnlyList<ReviewPendingReply> PendingReplies(List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads)
+    {
+        var byComment = ByComment(findings);
+        var pending = new List<ReviewPendingReply>();
+        foreach (var thread in threads.Where(t => t.Comments.Count > 0))
+        {
+            if (byComment.TryGetValue(thread.Comments[0].CommentId, out var finding) && !IsExternal(finding))
+                pending.AddRange(NewReplies(finding, thread, external: false).Select(c => new ReviewPendingReply(finding, c)));
+        }
+
+        return pending;
+    }
+
+    // CARD-2219: a duplicate comment id (two findings mapped to one thread) must not make every later sync throw.
+    private static Dictionary<string, ReviewFinding> ByComment(List<ReviewFinding> findings) =>
+        findings.Where(f => f.ExternalCommentId is not null).GroupBy(f => f.ExternalCommentId!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderBy(f => f.CreatedAt).First(), StringComparer.Ordinal);
+
+    private static bool IsExternal(ReviewFinding finding) => finding.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase);
+
+    // Later comments by someone other than the thread's opener (every comment on another reviewer's thread), not yet recorded.
+    private static IEnumerable<CodeHostThreadComment> NewReplies(ReviewFinding finding, CodeHostReviewThread thread, bool external)
+    {
+        var first = thread.Comments[0];
+        return thread.Comments.Skip(1)
+            .Where(c => external || !string.Equals(c.AuthorLogin, first.AuthorLogin, StringComparison.OrdinalIgnoreCase))
+            .Where(c => !finding.Events.Any(e => e.Text?.EndsWith(Marker(c.CommentId), StringComparison.Ordinal) == true));
+    }
+
     /// <summary>How many of the run's findings came from other reviewers (the "found by others" count).</summary>
     public static int FoundByOthers(IEnumerable<ReviewFinding> findings) =>
         findings.Count(f => f.Flags.Contains(ExternalFlag, StringComparer.OrdinalIgnoreCase));
 
     public static string Marker(string commentId) => $"(code host comment {commentId})";
+
+    private const string MarkerPrefix = "(code host comment ";
+
+    /// <summary>GitHub #204: the code-host comment id in an imported reply's <see cref="Marker"/> (the event text's end); null for any other event.</summary>
+    public static string? CommentIdOf(string? text)
+    {
+        var at = text?.LastIndexOf(MarkerPrefix, StringComparison.Ordinal) ?? -1;
+        return at < 0 || !text!.EndsWith(')') || text.Length - 1 <= at + MarkerPrefix.Length ? null : text[(at + MarkerPrefix.Length)..^1];
+    }
+
+    /// <summary>GitHub #204: an imported reply's body: its event text without the trailing <see cref="Marker"/>.</summary>
+    public static string ReplyBody(string text, string commentId)
+    {
+        var marker = Marker(commentId);
+        return (text.EndsWith(marker, StringComparison.Ordinal) ? text[..^marker.Length] : text).Trim();
+    }
 
     /// <summary>
     /// CARD-2219: whether <paramref name="login"/> is Antiphon's posting identity (<paramref name="postingLogin"/>, else
@@ -166,7 +226,7 @@ public static class ReviewThreadSync
     }
 
     /// <summary>
-    /// GitHub #64: a reply's intent from its wording. "Fixed in abc1234", "done", "addressed": Fixed. "By design", "intended",
+    /// GitHub #64: a reply's intent from its wording (GitHub #190: the fast path and the fallback of the decision model). "Fixed in abc1234", "done", "addressed": Fixed. "By design", "intended",
     /// "won't fix", "not a bug", "false positive": Dispute. Anything else: Reply. A negated "not fixed" stays a reply.
     /// </summary>
     public static ReviewFindingAction Classify(string body)

@@ -46,10 +46,10 @@ public partial class CapacityAdmissionLifecycleTests
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var result = mode == "admitted"
             ? await service.RedeemOnAsync(
-                db, wait.Id, wait.ActionKey, wait.ExecutionKind, CapacityRedemptionPath.Start, ct,
+                new CapacityRecoveryStore(db), wait.Id, wait.ActionKey, wait.ExecutionKind, CapacityRedemptionPath.Start, ct,
                 consume: true, receipt: CapacityConsumeReceipt.Admitted)
             : await service.RedeemOnAsync(
-                db, wait.Id, wait.ActionKey, wait.ExecutionKind, CapacityRedemptionPath.Start, ct,
+                new CapacityRecoveryStore(db), wait.Id, wait.ActionKey, wait.ExecutionKind, CapacityRedemptionPath.Start, ct,
                 consume: true, launchSessionId: sessionId);
         result.Reason.ShouldNotBe("not-action-pending");
         result.Ok.ShouldBeTrue(result.Reason);

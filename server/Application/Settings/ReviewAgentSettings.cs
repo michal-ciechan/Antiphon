@@ -367,8 +367,39 @@ public sealed class ReviewAgentApiSettings
 
     public decimal? CacheWritePricePerMillionUsd { get; set; }
 
-    /// <summary>The Antiphon-run tool loop (<c>Read</c>, <c>Grep</c> over the reviewed checkout). Off by default.</summary>
+    /// <summary>
+    /// The Antiphon-run tool loop (<c>Read</c>, <c>Grep</c> over the reviewed checkout) on every call, whatever <see cref="ToolLoop"/> says.
+    /// Off by default. Kept from the first cut of GitHub #173: <c>true</c> is <see cref="ToolLoop"/> <c>on</c>.
+    /// </summary>
     public bool Tools { get; set; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: when a reviewer call runs the tool loop. <c>plan</c> (the default): single shot, unless the run's context
+    /// plan (GitHub #172, <c>Review:ContextPlan</c>) says the pack is insufficient (a changed production file, or a caller or consumer of
+    /// the changed code, is outside it, or the caller search was cut short); with no plan (the plan off, per-check packs) single shot as
+    /// before. <c>on</c>: every call; <c>off</c>: never. An eval variant's <c>reviewerToolLoop</c> wins over it for its runs.
+    /// </summary>
+    public string ToolLoop { get; set; } = ReviewApiToolLoops.Plan;
+
+    /// <summary>
+    /// GitHub #173 follow-up: whether a call with <paramref name="coverage"/> (null: no context plan) runs the tool loop, under the run's
+    /// own mode <paramref name="runMode"/> (an eval variant's), else <see cref="Tools"/> (on), else <see cref="ToolLoop"/>.
+    /// </summary>
+    public ReviewToolLoopChoice ToolLoopFor(string? runMode, ReviewPackCoverage? coverage)
+    {
+        var (mode, source) = ReviewApiToolLoops.Normalize(runMode) is { } run ? (run, "run")
+            : Tools ? (ReviewApiToolLoops.On, "Api:Tools")
+            : (ReviewApiToolLoops.Normalize(ToolLoop) ?? ReviewApiToolLoops.Plan, "Api:ToolLoop");
+        var label = $"{mode}, {source}";
+        return mode switch
+        {
+            ReviewApiToolLoops.On => new(label, true, "the tool loop runs on every call"),
+            ReviewApiToolLoops.Off => new(label, false, "the tool loop is off"),
+            _ when coverage is null => new(label, false, "no context plan for this run (Review:ContextPlan off or per-check packs), so the pack is taken as it is"),
+            _ when coverage.Sufficient => new(label, false, $"the context plan put the changed code and its callers and consumers in the pack ({coverage.Reason})"),
+            _ => new(label, true, $"the context plan says the pack is insufficient: {coverage.Reason}"),
+        };
+    }
 
     /// <summary>The most characters one tool result returns; the rest is cut with a note.</summary>
     public int MaxToolOutputChars { get; set; } = 20_000;
@@ -407,8 +438,31 @@ public sealed class ReviewAgentApiSettings
             problems.Add($"{section}:Provider must not be blank.");
         if (MaxOutputTokens < 0 || MaxToolOutputChars < 1 || MaxParallel < 1)
             problems.Add($"{section}: MaxOutputTokens must not be negative, and MaxToolOutputChars and MaxParallel must be 1 or more.");
+        if (ReviewApiToolLoops.Normalize(ToolLoop) is null)
+            problems.Add($"{section}:ToolLoop '{ToolLoop}' is not '{ReviewApiToolLoops.Off}', '{ReviewApiToolLoops.Plan}' or '{ReviewApiToolLoops.On}'.");
         return problems;
     }
+}
+
+/// <summary>GitHub #173 follow-up: the <c>api</c> transport's tool-loop modes (<see cref="ReviewAgentApiSettings.ToolLoop"/>).</summary>
+public static class ReviewApiToolLoops
+{
+    /// <summary>Never: every call is single shot.</summary>
+    public const string Off = "off";
+
+    /// <summary>The default: single shot unless the context plan says the pack is insufficient.</summary>
+    public const string Plan = "plan";
+
+    /// <summary>Every call.</summary>
+    public const string On = "on";
+
+    /// <summary>The canonical name of a known mode (case-insensitive); null for no value or an unknown one.</summary>
+    public static string? Normalize(string? mode) =>
+        string.IsNullOrWhiteSpace(mode) ? null
+        : mode.Trim().Equals(Off, StringComparison.OrdinalIgnoreCase) ? Off
+        : mode.Trim().Equals(Plan, StringComparison.OrdinalIgnoreCase) ? Plan
+        : mode.Trim().Equals(On, StringComparison.OrdinalIgnoreCase) ? On
+        : null;
 }
 
 /// <summary>

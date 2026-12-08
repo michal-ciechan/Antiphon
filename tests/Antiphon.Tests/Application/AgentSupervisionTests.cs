@@ -643,12 +643,14 @@ public class AgentSupervisionTests
         services.AddScoped<ExternalTrackerSyncService>();
         services.AddSingleton<OrchestratorControlState>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         // As production composition: HerdrSupervisionStateService takes the launch queue as ILaunchOwnership.
         services.AddSingleton<ILaunchOwnership>(sp => sp.GetRequiredService<AgentSessionLaunchQueue>());
         // OrchestratorService depends on AgentSessionLaunchComposer since 1b1b667 (2026-08-26);
         // this harness's copy of that registration was missed at the time.
         services.AddSingleton<IOptions<DelegationSettings>>(Options.Create(new DelegationSettings()));
         services.AddScoped<AgentSessionLaunchComposer>();
+        services.TryAddScoped<IAgentSessionLaunchComposerStore, AgentSessionLaunchComposerStore>();
         services.TryAddScoped<IOrchestratorStore, OrchestratorStore>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<OrchestratorService>();
@@ -658,6 +660,7 @@ public class AgentSupervisionTests
         services.AddScoped<HerdrLaunchContextResolver>();
         services.AddScoped<AgentControlService>();
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         if (supervisorTimeProvider is null)
             services.AddScoped<AgentSupervisorService>();
         else
@@ -686,6 +689,8 @@ public class AgentSupervisionTests
         // register it and its GitWorkspaceService dep alongside, as ReviewLoopTests does.
         services.AddGitWorkspaceService();
         services.AddScoped<AgentReviewCheckpointService>();
+        services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<CardService>();
         services.TryAddScoped<ICardStore, CardStore>();
         services.TryAddScoped<ICardContextUsageReader, CardContextUsageReader>();

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -80,6 +81,8 @@ internal static class Card1619ConsumerFixture
             services.AddOptions<AgentRegistrySettings>();
             services.AddSingleton<AgentRegistry>();
             services.AddSingleton<AgentSessionLaunchQueue>();
+            services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);
@@ -348,7 +351,7 @@ internal static class Card1619ConsumerFixture
         {
             await using var db = CreateContext();
             var service = new AttentionService(
-                db, new FakeRunnerClient(_schema.ConnectionString), Options.Create(new SupervisionSettings()),
+                db, new AttentionStore(db), new FakeRunnerClient(_schema.ConnectionString), Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()), TimeProvider.System,
                 NullLogger<AttentionService>.Instance);
             var result = await service.GetAsync(CancellationToken.None);

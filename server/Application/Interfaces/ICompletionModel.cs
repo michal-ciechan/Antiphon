@@ -40,6 +40,15 @@ public sealed record CompletionOptions(string ProviderId, string? Model = null, 
 public sealed record CompletionResult(string Text, DecisionUsage Usage, decimal CostUsd, string CostBasis, DecisionServedBy ServedBy)
 {
     public double? TokenConfidence { get; init; }
+
+    /// <summary>
+    /// GitHub #152 follow-up: where <see cref="CostUsd"/> came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>)
+    /// and which table priced it (<see cref="ReviewPricedCost"/>); null when the dialect does not say (HTTP dialects).
+    /// </summary>
+    public string? CostSource { get; init; }
+
+    /// <inheritdoc cref="CostSource"/>
+    public string? CostTable { get; init; }
 }
 
 /// <summary>What went wrong with one completion provider; the kind decides fallback as for decisions (design 7.4).</summary>

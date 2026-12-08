@@ -228,7 +228,7 @@ public sealed class TaskInputReadFailureTests
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(f.ConnectionString);
         if (commands is not null) options.AddInterceptors(commands);
         await using var db = new AppDbContext(options.Options);
-        var service = new AttentionService(db, runner ?? new BridgeQueueHarness.EmptyRunnerClient(),
+        var service = new AttentionService(db, new AttentionStore(db), runner ?? new BridgeQueueHarness.EmptyRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             clock ?? TimeProvider.System, NullLogger<AttentionService>.Instance);
         return (await service.GetAsync(CancellationToken.None, includeProgressProbe: false)).Items;

@@ -367,6 +367,9 @@ public static class ReviewLayerDrift
     /// <summary>The hash of the fields a patch sets, as the upstream has them: what the patch overrides.</summary>
     public static string FieldsHash(ReviewCheck check, IReadOnlyList<string> fields) => Sha(string.Join("\n", fields.Select(f => $"{f}={Field(check, f)}")));
 
+    /// <summary>GitHub #68: the fields a patch sets as the upstream has them, one <c>field: value</c> line each (a re-merge input).</summary>
+    public static string FieldsText(ReviewCheck check, IReadOnlyList<string> fields) => string.Join("\n", fields.Select(f => $"{f}: {Field(check, f)}"));
+
     /// <summary>A checks patch's state against <paramref name="upstream"/>, the catalogue of the layers below it (by id, case-insensitive).</summary>
     public static ReviewLayerItemState Checks(string layer, ReviewChecksPatch patch, IReadOnlyDictionary<string, ReviewCheck> upstream, ReviewLayerLock locks)
     {

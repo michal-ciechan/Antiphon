@@ -151,7 +151,7 @@ public sealed class ChannelIngressIncidentTests
         {
             await using var db = CreateContext();
             var sut = new AttentionService(
-                db,
+                db, new AttentionStore(db),
                 new RefusingSessionRunnerClient(),
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()),

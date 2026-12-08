@@ -130,7 +130,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         await db.Entry(row).ReloadAsync(); hold = row.HoldUntil;
         (await h.Queue.TryApplyDistillationAsync(new DistillRequest(note.TaskId, row.Id, DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(1), OutputDistillerMode.Apply), digest!, "replacement summary", CancellationToken.None)).ShouldBe("identity");
-        (await AgentTaskCheckService.HasCompletionNoteAsync(db, h.SessionId, note.TaskId, CancellationToken.None)).ShouldBeFalse();
+        (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(db), h.SessionId, note.TaskId, CancellationToken.None)).ShouldBeFalse();
         var tasks = new AgentTaskService(db, new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance), Options.Create(new DelegationSettings()),
             new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance);
         await tasks.GetAsync(note.TaskId, CancellationToken.None, h.SessionId); await tasks.MarkReadAsync(note.TaskId, CancellationToken.None);
@@ -148,7 +148,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == note.TaskId && e.Type == AgentTaskEventType.NoteShrunk)).ShouldBeFalse();
         await h.Queue.EnqueueAsync(h.SessionId, "ordinary report", MessageSendMode.WhenIdle, CancellationToken.None,
             QueuedMessageOrigin.Delegation, $"task:{note.TaskId:N}", note.TaskId, DelegationNoteDigest.Compute("ordinary report"), deliverIfIdle: false);
-        (await AgentTaskCheckService.HasCompletionNoteAsync(db, h.SessionId, note.TaskId, CancellationToken.None)).ShouldBeTrue();
+        (await AgentTaskCheckService.HasCompletionNoteAsync(new AgentTaskCheckStore(db), h.SessionId, note.TaskId, CancellationToken.None)).ShouldBeTrue();
         (await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == note.TaskId)).ShouldBe(2);
     }
     [Test]

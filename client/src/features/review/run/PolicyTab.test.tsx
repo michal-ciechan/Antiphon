@@ -57,6 +57,77 @@ describe('Policy tab', () => {
     expect(screen.getByTestId('policy-value-humanRequiredCategories')).toBeInTheDocument()
   })
 
+  it('shows a named policyPaths entry with its reason and ref on its layer and next to each value it set (GitHub #197)', async () => {
+    const label = { name: 'example-simulator (dev/non-prod only)', reason: 'Majors and Minors are advice', ref: 'https://wiki.example/sim' }
+    const detail = "repo policyPaths[0] 'example-simulator (dev/non-prod only)' (Example.Simulator/**)"
+    server.use(
+      http.get(`/api/review-runs/${RUN}/policy`, () =>
+        HttpResponse.json(
+          runPolicy({
+            values: [{ path: 'approval.blockAtLeast', value: 'blocker', source: 'repo', detail, label }],
+            layers: [{ layer: 'repo', key: 'acme/payments:policyPaths[0]', applied: true, detail, label }],
+            warnings: [],
+          }),
+        ),
+      ),
+    )
+    renderWithProviders(<PolicyTab runId={RUN} />)
+
+    const value = await screen.findByTestId('policy-value-label-approval.blockAtLeast')
+    expect(within(value).getByText('example-simulator (dev/non-prod only)')).toBeInTheDocument()
+    expect(value).toHaveTextContent('Majors and Minors are advice')
+    expect(within(value).getByRole('link', { name: 'https://wiki.example/sim' })).toHaveAttribute('href', 'https://wiki.example/sim')
+    const layers = screen.getByTestId('policy-layer-labels')
+    expect(within(layers).getByText('applied')).toBeInTheDocument()
+    expect(layers).toHaveTextContent('Majors and Minors are advice')
+  })
+
+  it('heads the tab with the risk tier, its reason, effect, files and a mixed change (GitHub #196)', async () => {
+    const label = { name: 'low', reason: 'dev-only simulator, never deployed to production' }
+    server.use(
+      http.get(`/api/review-runs/${RUN}/policy`, () =>
+        HttpResponse.json(
+          runPolicy({
+            values: [{ path: 'approval.blockAtLeast', value: 'blocker', source: 'tier', detail: "risk tier 'low'", label }],
+            layers: [{ layer: 'tier', key: 'riskTier:low', applied: true, detail: "risk tier 'low'", label }],
+            warnings: [],
+            riskTier: {
+              tier: 'low',
+              rank: 10,
+              label,
+              decidedBy: 'paths',
+              isDefault: false,
+              defaultTier: 'standard',
+              files: ['Simulator/Sim.cs', 'Simulator.Tests/SimTests.cs'],
+              fileCount: 2,
+              countedFiles: 2,
+              mix: [],
+              declarations: [{ match: ['Simulator/**'], tier: 'low', source: 'repo', detail: 'repo riskTiers[0] (Simulator/**)', rank: 10 }],
+              guarded: true,
+              applied: true,
+              effect: 'Majors and below are advice',
+            },
+          }),
+        ),
+      ),
+    )
+    renderWithProviders(<PolicyTab runId={RUN} />)
+
+    const tier = await screen.findByTestId('policy-risk-tier')
+    expect(within(tier).getByText('risk tier low (applied)')).toBeInTheDocument()
+    expect(within(tier).getByTestId('policy-risk-tier-reason')).toHaveTextContent('dev-only simulator, never deployed to production')
+    expect(within(tier).getByText('Majors and below are advice')).toBeInTheDocument()
+    expect(within(within(tier).getByTestId('policy-risk-tier-files')).getByText('Simulator.Tests/SimTests.cs')).toBeInTheDocument()
+    expect(within(screen.getByTestId('policy-value-approval.blockAtLeast')).getByText('tier')).toBeInTheDocument()
+  })
+
+  it('shows no risk tier when none was declared', async () => {
+    server.use(http.get(`/api/review-runs/${RUN}/policy`, () => HttpResponse.json(runPolicy())))
+    renderWithProviders(<PolicyTab runId={RUN} />)
+    await screen.findByTestId('run-policy')
+    expect(screen.queryByTestId('policy-risk-tier')).not.toBeInTheDocument()
+  })
+
   it('marks a run from before the stamp', async () => {
     server.use(http.get(`/api/review-runs/${RUN}/policy`, () => HttpResponse.json(runPolicy({ stamped: false, warnings: [] }))))
     renderWithProviders(<PolicyTab runId={RUN} />)

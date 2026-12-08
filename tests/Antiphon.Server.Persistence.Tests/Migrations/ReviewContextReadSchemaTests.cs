@@ -77,4 +77,48 @@ public sealed class ReviewContextReadSchemaTests
         await db.SaveChangesAsync();
         (await db.ReviewContextReads.CountAsync(r => r.RunId == first.Id)).ShouldBe(0, "a run's reads go with it");
     }
+
+    /// <summary>
+    /// GitHub #172 follow-up: the context plan's budget reads the reviewer outputs that recorded a prompt-cache prefix hit in the
+    /// repo's earlier runs and this run's earlier iterations; other repos, later iterations, outputs without one and non-reviewer
+    /// executions are left out.
+    /// </summary>
+    [Test]
+    public async Task The_store_returns_earlier_reviewer_outputs_that_recorded_a_prefix_hit()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        var now = DateTime.UtcNow;
+        ReviewRun Run(string repo, int minutes) => new()
+        {
+            Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = repo, CreatedAt = now },
+            StartedAt = now.AddMinutes(minutes), UpdatedAt = now,
+        };
+        var earlier = Run("acme/widgets", -10);
+        var current = Run("acme/widgets", 0);
+        var other = Run("other/repo", -5);
+        db.ReviewRuns.AddRange(earlier, current, other);
+        var sequence = 0;
+        ReviewNodeExecution Node(ReviewRun run, int iteration, string? group, string json) => new()
+        {
+            Id = Guid.NewGuid(), RunId = run.Id, NodeId = "reviewer", ItemKey = group, Iteration = iteration, Sequence = ++sequence,
+            Kind = Antiphon.Server.Domain.Enums.ReviewNodeKind.Agent, Status = Antiphon.Server.Domain.Enums.ReviewNodeStatus.Succeeded, OutputJson = json,
+        };
+        const string hit = """{"findings":[],"prefixCache":{"prefixTokens":100,"prefixHitTokens":100}}""";
+        db.ReviewNodeExecutions.AddRange(
+            Node(earlier, 1, "security", hit), Node(earlier, 1, "deep", hit), Node(earlier, 1, "style", """{"findings":[]}"""),
+            Node(earlier, 1, null, hit), Node(current, 1, "security", hit), Node(current, 2, "security", hit), Node(other, 1, "security", hit));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewContextReadStore(db);
+
+        var rows = await store.PrefixCacheOutputsAsync("acme/widgets", current.Id, 2, 20, CancellationToken.None);
+
+        rows.Count.ShouldBe(3);
+        rows.Count(r => r.RunId == earlier.Id).ShouldBe(2);
+        rows.Single(r => r.RunId == current.Id).Iteration.ShouldBe(1, "the run's own current iteration is not history");
+        rows.ShouldAllBe(r => r.OutputJson.Contains("prefixCache"));
+        (await store.PrefixCacheOutputsAsync("acme/widgets", current.Id, 2, 0, CancellationToken.None)).Count.ShouldBe(1,
+            "no earlier runs asked: this run's earlier iterations only");
+    }
 }

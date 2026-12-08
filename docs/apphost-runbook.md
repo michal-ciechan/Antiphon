@@ -240,6 +240,21 @@ both locks, launcher output, owned processes/listeners and health; prefer the
 guarded dead-launch admission below or ordinary lock expiry. Do not delete a
 fresh lock merely because its holder exited. CARD-1533 tracks rewording the hints.
 
+### Stale restart lock (GitHub #188)
+
+`scripts/antiphon apphost-restart-lock` reads `logs/apphost.restart.lock` and prints what it is with
+the evidence (holder PID and state, stamp and age, launch lock, server port 17202, launcher
+activity): `absent`; `expired` (15 minutes or older: restart-apphost already ignores it); `held`;
+or `stale`: a readable lock whose holder process no longer exists (Dead, never Unknown), with no
+launch lock, 17202 refusing connections and no launch present (launcher activity not Present).
+Only `--clear` deletes it, and only a stale or expired lock: it inspects again, requires the same
+line, opens the file exclusively (a live holder's stream refuses) and deletes it. It kills nothing;
+exit 0 reported or cleared, 3 `--clear` refused. `recover-always-on --clear-stale-restart-lock`
+runs the same check and clear before recovering the AlwaysOn Herdr seats
+([herdr-sessions.md](herdr-sessions.md#recovery-after-a-server-outage-github-188)). Unlike the
+two-fire dead-launch proof, this is an explicit operator decision; an Unknown launcher activity is
+reported, not a refusal.
+
 ```powershell
 Get-Content logs\apphost.restart.lock, logs\apphost.launch.lock -ErrorAction SilentlyContinue
 Get-Content logs\apphost.log -Tail 40

@@ -70,6 +70,20 @@ public partial class ReviewEndToEndApiTests
             second.GetProperty("cacheSavedUsd").GetDecimal().ShouldBeGreaterThan(0m);
             (await FindingsAsync(client, second.GetProperty("id").GetString()!)).Values.ShouldHaveSingleItem();
 
+            // GitHub #181 follow-up: the final prompts view lists every hit (categorise included) as a cache hit with the run that made
+            // its answer; the scripted models keep no call record, so the reviewer's prompt is rebuilt from its own pack.
+            var prompts = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{second.GetProperty("id").GetString()}/prompts");
+            var listed = prompts.GetProperty("prompts").EnumerateArray().GroupBy(p => p.GetProperty("key").GetString()!).ToDictionary(g => g.Key, g => g.Last());
+            foreach (var key in new[] { "categorise", "reviewer/correctness", "verify" })
+            {
+                listed.ShouldContainKey(key, prompts.ToString());
+                listed[key].GetProperty("source").GetString().ShouldBe("cache-hit");
+                listed[key].GetProperty("cacheOrigin").GetProperty("runId").GetString().ShouldBe(first.GetProperty("id").GetString());
+            }
+
+            listed["reviewer/correctness"].GetProperty("cacheOrigin").GetProperty("promptFrom").GetString().ShouldBe("reconstructed");
+            listed["categorise"].GetProperty("problems")[0].GetString()!.ShouldContain($"prompt from run {first.GetProperty("id").GetString()}");
+
             var bypassed = await DryRunAsync(client, number, "bypass");
             bypassed.GetProperty("modelCache").GetString().ShouldBe("bypass");
             Node(bypassed, 1, "categorise").GetProperty("cacheStatus").GetString().ShouldBe("bypassed");

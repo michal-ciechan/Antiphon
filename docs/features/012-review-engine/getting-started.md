@@ -258,7 +258,8 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `Transport` (`delegation`) | `cli`, `api` or `delegation`. Any other value stops the server at startup. |
 | `GroupTransports:<group>`, `Repos:<n>:Transport`, `TierTransports:<tier>` | GitHub #173: the transport per reviewer group, repo or tier, over `Transport`. Precedence: the run's own (an eval variant's `reviewerTransport`), group, repo, tier, instance. |
 | `Api:Dialect` (`anthropic-messages`), `Api:BaseUrl`, `Api:Model`, `Api:Models:<tier>`, `Api:ApiKeyConfigKey`, `Api:Provider` (`review-api`), `Api:MaxOutputTokens` (16000), `Api:Effort`, `Api:*PricePerMillionUsd`, `Api:MaxParallel` (4) | GitHub #173: the `api` transport: each reviewer group is a direct model API call (`anthropic-messages` or `openai-chat`, through the LLM proxy) with the same brief and pack. `anthropic-messages` puts `cache_control` breakpoints after the pack's shared section and after the group's checks, and `PrefixWarmup` lets the first group write the cache before the rest start. The key is read per call from a credential profile's `Providers:<Provider>` entry, else `ApiKeyConfigKey`. Usage keeps the split (uncached, cache write, cache read, output, thinking), the cost is the proxy's `x-litellm-response-cost` header, else the price table, and each call has its own record. |
-| `Api:Tools` (false), `Api:MaxToolOutputChars` (20000) | GitHub #173: the Antiphon-run tool loop: the model may call `Read(path, start_line, end_line)` and `Grep(pattern, glob)`, run read-only in a checkout of the head (as `cli` reviewers get it; `..`, absolute paths, `.git` and links refused, output capped), under `Review:Reviewers:Limits`. |
+| `Api:Tools` (false), `Api:MaxToolOutputChars` (20000) | GitHub #173: the Antiphon-run tool loop: the model may call `Read(path, start_line, end_line)` and `Grep(pattern, glob)`, run read-only in a checkout of the head (as `cli` reviewers get it; `..`, absolute paths, `.git` and links refused, output capped), under `Review:Reviewers:Limits`. `Tools: true` runs it on every call (the same as `ToolLoop: on`). |
+| `Api:ToolLoop` (`plan`) | GitHub #173 follow-up: when an `api` reviewer call runs the tool loop. `plan`: single shot, unless the run's context plan (`Review:ContextPlan`, #172) says the pack is insufficient: a changed production file or a caller or consumer of the changed code is summarised, skipped or unreadable, or the caller search was cut short (`MaxRelatedFiles`, or no file listing at the head). With no plan (the plan off, per-check packs) the call is single shot, as before. `on`: every call; `off`: never. An eval variant's `reviewerToolLoop` wins for its runs. The packs node summary says `Pack coverage: sufficient` or `insufficient` with why; each reviewer's output keeps `toolLoop` (`on`, the mode and the reason), its output artifact has a `Tool loop:` line, and the fan-out's group records carry it with the reviewer's turns and tool calls. |
 | `Repos:<n>:Repo`, `LocalPath`, `Project`, `ProjectId` | Where reviewers get a checkout: a clone for `cli`, or an Antiphon project for `delegation` |
 | `MirrorRoot` (none) | `cli` only: a folder for the server's own clones. A GitHub repo with no `LocalPath` gets a bare mirror at `<MirrorRoot>/<owner>/<name>.git`, made on its first review. Without it, such a reviewer gets no checkout, only the diff. |
 | `Cli:Command` (`claude`), `Cli:Models:deep` (`opus`), `Cli:Models:standard` (`sonnet`), `Cli:Models:cheap` (`haiku`), `Cli:MaxParallel` (2) | The `cli` transport |
@@ -277,6 +278,8 @@ finding" and "Models in use" are over all runs, finished ones included, which th
 | `ChainFallback` | GitHub #153: that tier for every chain route that names none. Unset (default): the reviewer fails. |
 | `PrefixWarmup` | GitHub #162: `auto` (default) or `off`. With `auto`, the `cli` (and GitHub #173 `api`, until the first answer) reviewers of one iteration that share a CLI profile and model start one at a time at first: the first starts alone, the others once it has produced its first output event (its prompt prefix is then in the provider's prompt cache), or after `PrefixWarmupMaxWaitSeconds`, or when it ends. `off` starts them all at once. |
 | `PrefixWarmupMaxWaitSeconds` | GitHub #162: the longest the other reviewers wait on the first one (20). |
+| `PrefixAsSystemPrompt` | GitHub #162 follow-up: `auto` (default) or `off`. With `auto` the shared prefix is its own cached block: appended system text for the `claude-code` CLI profile (`--append-system-prompt-file`, only the group's part on stdin), a second system block with a breakpoint for the `api` transport's `anthropic-messages` dialect. `off`: the whole brief is one user block, as before. |
+| `CacheAffinity`, `CacheAffinityHeader` | GitHub #162 follow-up: the routing key every reviewer call carries so a load-balancing gateway keeps the reviewers that share a prefix on one backend (each backend has its own prompt cache): `pack` (default, a hash of the shared prefix), `run` (the run id) or `off` (no header), in the header `x-session-affinity` (a request header on the `api` transport, an `ANTHROPIC_CUSTOM_HEADERS` line for the `claude-code` CLI profile). The gateway must be set up to route on it; a gateway that ignores the header is unaffected. |
 | `Limits:MaxTurns`, `Limits:MaxInputTokens`, `Limits:MaxCostUsd`, `Limits:MaxMinutes` | GitHub #164: per-call caps on one reviewer call. Defaults: 100 turns and 30 minutes, no token or cost cap (about 3x the p95 of normal calls, which take 8 to 32 turns and a few minutes, so they never touch one). 0 turns a cap off. Overrides, most specific first: `Limits:Groups:<group>` (the key, or its name before `@`), `Limits:Chains:<chain>`, `Limits:Models:<model>`, `Limits:Tiers:<tier>`. Claude Code gets `--max-turns` and `--max-budget-usd`; other caps stop the call on the stream's running totals (input tokens; cost when a `Review:Providers` price row prices the model; Codex tool calls as turns) or the clock, killing the process tree as the timeout does. A capped call is not a failure: the findings its partial output holds are kept, the reviewer node is `capped` with the reason and the call's totals (node panel, `ShowCost` footer, eval report), and the fan-out warns. A chain-routed group gets `MaxMinutes` only (a chain entry is one completion with no tools) and goes to its fallback tier when capped. Delegated reviewers are not capped. |
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
@@ -660,6 +663,28 @@ picks checks.
   (`Review:Reviewers:PrefixWarmup` orders the starts so the first one's prefix is cached before the others send theirs). Each
   reviewer node records its prompt-cache read, write and uncached input tokens; the node panel shows them under the tokens, and
   the `ShowCost` footer adds `prompt cache: N read, N written, N uncached` once any call recorded them.
+  GitHub #162 follow-up: the provider's prompt cache matches at cache breakpoints (the ends of content blocks), not at an arbitrary
+  character prefix, and `claude -p` sends its whole stdin prompt as one user block with its breakpoint at the end. So with
+  `Review:Reviewers:PrefixAsSystemPrompt` = `auto` (the default) the `claude-code` profile gets the shared prefix (the brief and
+  the pack up to the group's own part) as appended system text, `--append-system-prompt-file <file>` (a file under the work root,
+  outside the checkout, removed after the call), and only the group's part on stdin; the system prompt then ends with the shared
+  prefix and its own breakpoint, which the next reviewer's lookup can match. The `api` transport (#173, `anthropic-messages`)
+  sends the shared prefix as a second system block with a `cache_control` breakpoint. `off` keeps the whole brief in one user
+  block, as before. Codex and `openai-chat` (prefix-cached providers) are unchanged.
+  **Gateway backend affinity.** Behind a load-balancing gateway (LiteLLM and similar) that spreads calls over several backend
+  deployments, each deployment has its own prompt cache, so a reviewer routed to another deployment writes the prefix again even
+  with the layout above (a probe of one gateway: 8 reads in 18 identical calls). Cross-reviewer cache reads need the gateway to
+  route the calls that share a prefix to one deployment. `Review:Reviewers:CacheAffinity` is `pack` by default (`pack-` and a hash of
+  the shared prefix, so reviewers and later runs with the same prefix share a key); `run` sends `run-` and the run id instead.
+  Configure the gateway's sticky routing / session affinity on the header `Review:Reviewers:CacheAffinityHeader`
+  (`x-session-affinity`). Every reviewer call carries it: the `api` transport as a request header, the `claude-code` profile as a
+  `Name: Value` line in `ANTHROPIC_CUSTOM_HEADERS` (after any value the server or the credential profile already sets). A gateway
+  that does not route on the header ignores it and is unaffected; set `off` to send no header.
+  Each reviewer output records its first turn against the cache and the prefix hit (the part of the shared prefix that turn read,
+  estimated at four characters a token), and the `ShowCost` footer adds `prefix hit: security 0 of 14.5k tokens (first turn 0
+  read, 36.8k written); data-loss 14.5k of 14.5k tokens (first turn 19k read, 17.7k written)` (also the inline slot
+  `{{reviewers.prefixHits}}`). The first reviewer of an iteration always shows 0; a later one at 0 means its gateway or layout
+  missed the cache.
 - **`delegation`** runs each reviewer as a read-only Antiphon agent task on a session runner, with
   Claude Code, Codex or Grok. It needs two things:
   - an Antiphon project whose `GitRepositoryUrl` ends in `owner/name`, or a `Repos` row naming the
@@ -972,6 +997,17 @@ question is asked once, at today's cost. Set it per question under
   confidence gating; its answer is used. The spread is the levels between the highest and lowest
   sample on the 1-5 scale (yes/no questions read as `1 + round(4p)`), or for change kind the distinct
   answers less one. Unset: no escalation.
+- `VarianceRoute` (follow-up): where a high-variance answer goes. `next-entry` (default) is the
+  behaviour above; when the answer already came from the chain's last entry (the fallback), there is
+  nowhere to escalate to, the aggregate stands and the summary says so. `human` gives the
+  human-approval question a "needs a person" reason naming the disagreement; `chain:<name>` asks a
+  named decision chain, whose answer is used.
+- `SampleFirstEntry` (follow-up): take every sample from the entry that answered first (normally the
+  cheap first entry) without its confidence escalation. The chain's first call keeps that entry's
+  answer for the question whatever its confidence, and the extra samples ask that one provider, so
+  sampling costs the cheap entry only; a disagreement (`VarianceThreshold`) or an answer near the
+  cut-off (`CutoffMargin`) is what sends the question on. Default off: samples go through the whole
+  chain, confidence escalation included.
 
 The gate-driving questions are `reversal_after_months` and `external_contract` (the
 `HumanRequired...AtLeast` rules), `change_kind` and `persistent_data` (they add the categories that
@@ -991,6 +1027,45 @@ flip on the answer's trace (`decisionAnswers[].sampling`), and its summary names
 escalation. The run page shows the samples under the answer. Eval scores list each case's flips
 (below).
 
+**Answers near the gate's cut-off (GitHub #156 follow-up).** Measured flips sit at the gate's
+cut-off: external contract answered p 0.60 or 0.65 around the p 0.625 that reads as 4, and reversal
+split between 3 and 4. Aggregation then only picks a side, at three times the cost. Instead, a
+question can treat an answer within a margin of its cut-off as uncertain and route it explicitly:
+
+- `CutoffMargin`: an answer whose probability is within this of the gate's cut-off is uncertain (0 to
+  0.5; for example `0.05`). The cut-off is the human-approval rule the question drives:
+  `external_contract` fires `HumanRequiredExternalContractAtLeast L` at `p >= (L - 1.5) / 4` (0.625
+  for 4); a yes/no question whose category is in `HumanRequiredCategories` fires at p 0.5;
+  `reversal_after_months` compares the probability mass at or above `HumanRequiredReversalAtLeast`
+  with the tail probability (`ScoreReading: tail`) or 0.5; `change_kind` compares the mass of the
+  human-required kinds with 0.5. With two cut-offs the nearer counts; an answer without
+  probabilities has no margin.
+- `UncertainRoute`: `human` (default) adds a "needs a person" reason to the human-approval question,
+  for example `uncertain categorise answer: external_contract p 0.6 vs cut-off 0.625
+  (HumanRequiredExternalContractAtLeast 4) is within 0.05 of the cut-off (CutoffMargin)`.
+  `chain:<name>` asks a stronger decision chain and uses its answer; if that answer is still within
+  the margin, or nothing answers, a person decides. `next-entry` does the same with the node chain's
+  later entries.
+
+Every gate-driving answer's distance from its cut-off is recorded on its trace
+(`decisionAnswers[].margin`: gate, probability, cut-off, distance, margin, uncertain, and where an
+uncertain answer went), with or without a `CutoffMargin`, and shown under the answer on the run
+page. With no margin and no `human` route configured nothing is routed and the approval question is
+unchanged. For example, cheap samples and a person for the boundary cases:
+
+```json
+"Questions": {
+  "external_contract": { "CutoffMargin": 0.05 },
+  "reversal_after_months": { "Samples": 3, "SampleFirstEntry": true, "Aggregate": "majority",
+    "VarianceThreshold": 0, "VarianceRoute": "chain:decisions-strong", "CutoffMargin": 0.1,
+    "UncertainRoute": "human" }
+}
+```
+
+A `chain:<name>` route must name a chain under `Review:Decisions:Chains`; the server refuses to start
+otherwise. In a repo's `categorise.json` an unknown chain is not refused, but nothing answers it, so
+an uncertain answer goes to a person and a high-variance one keeps its aggregate.
+
 **`claude-cli`** (decisions or completions) uses a `Model` (`haiku`, `sonnet`, or a full model id)
 and the server machine's Claude Code sign-in. It ignores `BaseUrl` and `ApiKeyConfigKey`. For
 proxy-backed decisions, use a Jev dialect such as `litellm-systemone` with `Transport: Http`.
@@ -1009,26 +1084,43 @@ provider under `Review:Decisions:Providers` and `Review:Completions:Providers`, 
 `Review:Agents:Cli` for the reviewers. Each step's calls show their basis in the node panel. Rows
 recorded before this change keep the basis they were stored with.
 
-**A price table for one-shot reviewers (GitHub #152).** The CLI's own figure can be wrong: Claude Code
-prices a model it does not know (a gateway id passed with `--model`) at its default rate, and Codex
-reports no cost at all. A price row under `Review:Providers:<provider>:Prices:<model>` prices a
-reviewer from its recorded tokens instead, in USD per million tokens. `<provider>` is the usage's
-provider (`claude-cli` for Claude Code, `codex-cli` for Codex). The model is matched as the call
-recorded it, then as it was requested (main model only), then a `*` row. A cache rate left unset is
-priced at `Input`. `PriceMultiplier` does not scale the table. A negative rate refuses to start.
+**A price table for one-shot CLI calls (GitHub #152).** The CLI's own figure can be wrong: Claude Code
+prices a model it does not know (a gateway id passed with `--model`) at its default rate, it prices a
+Claude model it does know from its own built-in table, which differs between CLI versions and from
+the gateway's (Claude Code 2.1.261 priced Opus at $5 / $0.50 / $6.25 / $25 per million input, cache
+read, cache write and output, about 1.5x the gateway's $4 / $0.20 / $5 / $20), and Codex reports no
+cost at all. A price row under `Review:Providers:<provider>:Prices:<model>` prices a call from its
+recorded tokens instead, in USD per million tokens: each model of the CLI's `modelUsage` (uncached
+input, cache read, cache write, output), Claude models included. This covers the one-shot reviewers
+and the `claude-cli` decision and completion dialects. `<provider>` is the usage's provider
+(`claude-cli` for Claude Code, `codex-cli` for Codex). The model is matched as the call recorded it,
+then by its base id (without a `[1m]` variant, an `@` version or a `-YYYYMMDD` date, so
+`claude-haiku-4-5` prices `claude-haiku-4-5-20251001`), then as it was requested (main model only),
+then a `*` row. A model with no row keeps the CLI's figure. A cache rate left unset is priced at
+`Input`. `PriceMultiplier` does not scale the table. A negative rate refuses to start.
 
 ```json
-"Review": { "Providers": { "claude-cli": { "Prices": {
+"Review": { "Providers": { "claude-cli": { "Name": "gateway 2026-12", "Prices": {
+  "claude-opus-4-6": { "Input": 4, "Output": 20, "CacheRead": 0.2, "CacheWrite": 5 },
   "gateway-strong": { "Input": 3, "Output": 15, "CacheRead": 0.3, "CacheWrite": 3.75 } } },
   "codex-cli": { "Prices": { "*": { "Input": 1.25, "Output": 10, "CacheRead": 0.125 } } } } }
 ```
 
-Each reviewer execution records where its cost came from: `cli` (the CLI's figure), `price-table`,
-`mixed` (some models each way) or `unpriced` (Codex with no row: the recorded $0 is not a real
-figure). The node panel shows it under the cost. Once any call is not `cli`, the ShowCost footer adds
-`priced: 2 price table, 1 unpriced`. With no row configured, costs are recorded exactly as before.
-The price table covers the one-shot reviewers only; the `claude-cli` decision and completion
-dialects still use the CLI's figure and `PriceMultiplier`.
+`Name` labels the table wherever it priced a call (default: the provider id). An instance without a
+gateway table, whose CLI is billed at the list price its built-in table knows, either configures no
+row or sets `Review:Providers:<provider>:TrustCliCost: true`, which keeps the CLI's own
+`total_cost_usd` (scaled by `PriceMultiplier`) even where a row matches. A CLI that reports no cost
+(Codex) is still priced from the rows.
+
+Each execution records where its cost came from: `cli` (the CLI's figure), `price-table`, `mixed`
+(some models each way) or `unpriced` (Codex with no row: the recorded $0 is not a real figure), and
+which table priced it: the table's `Name`, or the CLI and version whose built-in table did
+(`claude-code 2.1.261`), or both for a mixed call (`ReviewNodeExecutions.CostTable`, `costTable` on
+the execution). The node panel shows both under the cost, each model call's record (`call-{id}`)
+carries `costSource` and `costTable`, and once any call recorded its source the ShowCost footer adds
+`priced: 3 price table (gateway 2026-12), 1 CLI (claude-code 2.1.261), 1 unpriced`. The eval score
+carries the same per case (`pricing`, `pricedBy`) and summed over the eval, and the eval page shows
+it. With no row configured, costs are recorded exactly as before.
 
 ### Credential profiles (GitHub #157)
 
@@ -1366,13 +1458,24 @@ For those keys it wins over `review.env`.
 tells the server it has no session runner and no channel broker. The server does not start the
 services that poll a runner: the watchdog, host stats, supervision and capacity recovery, session
 health and reconciliation, the orchestrator tick, the runner event pump, phone-home recovery, runner
-alarms and seat occupancy. It never probes the desktop runner. Messaging is off by default in this
+alarms, seat occupancy, host-load history (the pump that reads `{runner}/host-stats/history`, and
+the worker that folds it), the orchestrator instructions snapshot, the subscription usage monitor, the
+away digest and the agent task dispatcher. It never probes the desktop runner, and the runner
+directory hands no poller a desktop client. A startup test composes this host and fails on any
+hosted service left that reads the session runner or the runner directory without a session or task
+in hand. Messaging is off by default in this
 mode: `AntiphonMessaging__Enabled=false` builds no Kafka producer or consumer, and the channel
 delivery and bridge services do not start. The log has one line at startup for each switch, naming
 what was not started. Reviews, `/health`, `/api/version`, the run list and dry runs are unaffected.
-`Watchdog__Enabled`, `HostStats__Enabled` and `Supervision__Enabled` are also set to `false`, so an
+`Watchdog__Enabled`, `HostStats__Enabled`, `Supervision__Enabled` and `HostLoadHistory__Enabled` are also set to `false`, so an
 older image without review-only mode stays quiet too. `AntiphonMessaging__Enabled` works on any
 deployment; it defaults to `true`.
+
+**Metrics and logs.** Prometheus can scrape `GET /metrics` (the server's meters in Prometheus text;
+`Observability__Metrics__Prometheus__Enabled=false` turns it off). The OpenTelemetry console span
+exporter is off (`Observability__ConsoleExporter__Enabled`, default `false`), so stdout carries no
+span dumps. A request to an unknown server route is one information line with its method and path
+(GitHub #203).
 
 **The image on its own.** `docker build -t antiphon-server .` builds the server without the CLI; add
 `--build-arg INSTALL_CLAUDE_CODE=true` to include it. `docker-compose.yml` is the full Antiphon stack
@@ -1607,7 +1710,8 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | Key | Default | Meaning |
 |---|---|---|
 | `HumanGateAfterBotOnlyRounds` | 3 | Bot-only rounds before `human-review` opens |
-| `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`, `PlacementScore`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. `PlacementScore` `reviewer` in every row. | What each round posts. `PlacementScore` (GitHub #155) is the score `MinConfidence` is compared with: `reviewer` (the reviewer's own confidence), `facts` (the verifier's facts score; a finding it did not score is below the bar), `max` (the higher of the two) or `factsWhenVerified` (facts when the verifier scored the finding, else the reviewer's). The same score decides whether an open finding blocks the round and the `Approval` bar's `BlockMinConfidence`. Each finding records its facts score, which score decided (`placedBy`) and where it went (`placement`: inline, summary or below-bar); the run page shows both scores and marks the deciding one. Any other value stops startup naming the key. |
+| `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`, `PlacementScore`, `FactsBlock`, `FactsBlockWorthAtLeast`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. `PlacementScore` `reviewer` in every row. | What each round posts. `PlacementScore` (GitHub #155) is the score `MinConfidence` is compared with: `reviewer` (the reviewer's own confidence), `facts` (the verifier's facts score; a finding it did not score is below the bar), `max` (the higher of the two) or `factsWhenVerified` (facts when the verifier scored the finding, else the reviewer's). The same score decides whether an open finding blocks the round and the `Approval` bar's `BlockMinConfidence`. Each finding records its facts score, which score decided (`placedBy`) and where it went (`placement`: inline, summary or below-bar); the run page shows both scores and marks the deciding one. Any other value stops startup naming the key. GitHub #200: rows (the instance's, or a risk tier's over them) that use different `PlacementScore` values log a startup warning, since a finding placed on one score could otherwise be compared with another in a later round. `FactsBlock` (GitHub #155 follow-up; unset is `placement`) decides whether a finding the row placed on the verifier's facts score may block, since facts answer "is it true", not "should it block": `placement` (the default, as before): it blocks like any finding that clears the bar; `worthFloor`: it blocks only when the verifier's worth score is at least `FactsBlockWorthAtLeast` (0 to 1, required with it); `minFactsWorth`: it blocks only when min(facts, worth) clears `MinConfidence` (and the `Approval` bar's `BlockMinConfidence`). A finding the rule holds back is still shown (inline or in the summary) as advice: the publish node summary, the review summary ("**Shown, not blocking** · F2 minor: placed on facts 0.90, but worth 0.50 is below the blocking floor 0.60 (FactsBlock worthFloor)"), route's summary, the carried list, the run page's placement reason and the bot approval's advice list and rationale all say why. Blockers, bypass findings, findings placed on the reviewer's confidence and findings with no stored worth score (stored before the worth score was kept) block as before. Example run override: `post: [{round: 1, minConfidence: 0.5, placementScore: factsWhenVerified, factsBlock: worthFloor, factsBlockWorthAtLeast: 0.6}]`. An unknown value, `worthFloor` without a floor, or a floor outside 0 to 1 stops startup (or refuses the layer) naming the key. |
+| `Rounds:CarryForward` | `raisedRound` | GitHub #200. Which bar a still-open finding from an earlier round is held to. `raisedRound`: the `Post` row of the round that raised it, compared with the score that row placed it on (`placedBy`), until a person or the fix check changes its state (fixed, dismissed, deferred, outdated); a finding that publish placed below its round's bar (the nit cap) stays out. So a round-1 nit or major left open keeps blocking in round 2 and later, and a finding's blocking state no longer flips because the round number rose. `currentRound`: the current round's row and score, as before (a round-1 nit left open is below round 2's bar). Route, the antiphon/review status, the gate summary and bot approval all count by this rule, and each round's summaries list every carried finding with its fix verdict. A repo entry (`Repos:<repo>:Rounds`) or a policy layer (`rounds.carryForward`) can set it. Any other value stops startup naming the key. |
 | `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and are posted every round |
 | `HumanRequiredCategories` | migration, auth, security, public-api, infra, session-runtime | A change in one of these needs a person to approve |
 | `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person |
@@ -1618,22 +1722,26 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `SelectThreshold` | 0.5 | The probability needed to select a check |
 | `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except in a bypass category |
 | `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
+| `WorthDemotedInline` | false | GitHub #193. When true, a finding whose line is in the diff and that `WorthSummaryBelow` would list in the summary only is posted inline instead, as advice: its comment opens with "_Advice: the verifier rated it worth 0.40, below 0.50._" and the publish node summary counts these. Findings outside the diff that the worth rule demoted stay in the summary (no proxy thread). Blocking is unchanged: placement does not decide whether a finding blocks. A repo can set its own value under `Repos`. |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a production file that does not fit is shown as its hunk headers (GitHub #161). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
 | `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head. The publish step's summary lists each proxied thread. A repo can set its own value under `Repos`. Nits stay in the summary. |
-| `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline (`path:line` is outside this PR's diff), its body and its suggested change, fenced so the suggestion is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
+| `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline, its body and its suggested change. The reason is the rule that placed it, the same one the run page names (GitHub #193): "the verifier rated it worth 0.40, below 0.50" (`WorthSummaryBelow`), "analyzer findings are listed in the summary" (`Sarif:Placement` summary), else "`path:line` is outside this PR's diff". The suggestion is fenced so it is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. |
 | `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block. The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
+| `Approval:RationaleDetail` | standard | GitHub #198. How much structured rationale a bot approval carries, folded in a details block after the first line and any configured rationale: `minimal` (none, the body as before #198), `standard` (counts and the notable items) or `full` (every check, gate rule and fact). See [Structured approval rationale](#structured-approval-rationale-github-198). Repo files and layers set it as `approval.rationaleDetail` |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding, combines the flags, and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `DryRun` | false | GitHub #88. Every new run is a dry run: it reads the PR and sends nothing to the code host. Set it per repo under `Repos` to shadow a repo before going live. See [Dry runs (review without posting)](#dry-runs-review-without-posting). |
 | `ReplyToOthersThreads`, `ResolveOthersThreads`, `ThreadVerdictChain` | true, false, `decisions-default` | GitHub #66. Reconcile gives each open thread another reviewer opened a verdict from this chain. An addressed thread is resolved only with `ResolveOthersThreads`. A not-addressed thread gets a "still open" reply while `ReplyToOthersThreads` is on. |
-| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · 3m12s · [run](link)`. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
+| `ReplyIntent` (`Enabled`, `Chain`, `StandingThreshold`, `InstructionChain`) | true, `decisions-default`, 0.5, (none) | GitHub #190. What a person's reply on Antiphon's own finding thread means: fixed or will fix, accepted, false positive, by design or accepted risk, wrong direction (the problem is real, the suggestion is wrong), standing instruction, question or other, plus whether it also gives a standing instruction (p(yes) at or above `StandingThreshold`) and where that applies (this PR, a path glob, the repo, the team). One batched call to `Chain` per thread sync. An unambiguous one-sentence "fixed" or "by design" keeps the regex reading with no call; a refused answer or a chain that is down falls back to the regexes, as does `Enabled: false`. The instruction text is the reply without quoted lines, or a rewrite by the completion chain `InstructionChain` when set. Each classification is stored on the finding event and as a learn signal (`review.learn.signal_recorded`); the run page shows it on the reply and takes a correction. Instance-wide. |
+| `ShowCost` | off | GitHub #114. Run cost, tokens, models and duration on the PR, from the usage stored on the node executions, with no model call. `off` posts every body exactly as before, and the template usage slots render empty. `summary` renders the usage slots in a Publish summary template ("Configuring the PR review summary"). `footer` also adds one line to the default summary (not to an authored template) and to the bot approval body. Because a clean run posts no summary, the approval is where its cost shows. The line looks like `Cost up to publish: $0.42 actual · $0.10 estimated · 14 model calls · models: a, b · 2 escalated decision answers, answered by c · round 2 · work 2m12s (models 1m04s) · waited 1h24m on author · 1h27m since start · [run](link)`. When the model-call cache (GitHub #118) served every call, the count reads `served from the model cache (5 calls)` instead of `0 model calls`. Its time is labelled and comes work first (GitHub #194): `work` is the engine's own step time and `models` the model calls inside it (shown once they took a second); `waited` is the time in wait nodes and gates, shown only when the run waited, with each party's share in brackets when it waited on more than one (`waited 1h29m (1h24m on author, 5m00s on a person)`); `since start` is the wall clock since the run started, waits included. The `duration.*` summary slots give each part. The escalation part (GitHub #132) counts the decision answers that a later chain entry gave (the GitHub #104 answer traces) and names the models that gave them; it is left out when none escalated. When those executions stored their chain calls (GitHub #128), it also gives the extra cost of the calls that re-asked escalated questions, as in `2 escalated decision answers (+$0.01), answered by c`. Executions recorded before GitHub #128, or with more calls than the stored cap, keep the line without that figure. Either way the cost is already inside the actual and estimated totals. The approval line says `Cost up to approval`, because it is written after route and decide. Any other value stops startup. A repo can set its own value under `Repos`. Editing the summary in place when the run finishes (`ShowCost:UpdateOnComplete`) is not built: the code host interface has no operation to edit a posted review body. |
+| `CostTurnsWarnAt` | 20 | GitHub #201 (the issue's `ShowCost:TurnsWarnAt`). With `ShowCost` `footer`, the cost line's `reviewers:` part sums the one-shot (`cli`) and `api` reviewer calls' agent turns and tool calls (`reviewers: 3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`), and every call of this many turns or more, and every capped call (GitHub #164), gets its own line under it: `- correctness took 27 turns and 38 tool calls, 22 file reads (14 of files not in the pack); capped: ... · [transcript](link)`. The reads, and those of files the pack did not hold, come from the context ledger (GitHub #172), so they show only when transcripts are retained; the link is the call's transcript page (GitHub #199) when `PublicBaseUrl` is set. 0 calls out capped calls only; a negative value stops startup. A repo can set its own under `Repos`, and a policy layer or run override as `costTurnsWarnAt`. Delegated and chain-routed reviewers count no turns. The run page header (Reviewers), the node panel, `GET /api/review-runs/{id}` (`reviewerActivity`, node `activity`) and the node events (`activity`, `reviewerReads`) carry the same numbers. |
 | `CostCurrencySymbol`, `CostLayout` | `$`, compact | GitHub #114. The symbol in front of every amount (at most 8 characters, shown as literal text). `CostLayout` is `compact` (a list) or `table` (a Markdown table) for `{{cost.byStage}}` and `{{cost.byModel}}`. An empty or too-long symbol, or another layout, stops startup. A repo can set its own values under `Repos`. |
 | `ShadowUntil` | (none) | GitHub #145. A date (midnight UTC) or a date and time (with an offset, or UTC without one). Every run started before it is a dry run, as with `DryRun`; runs started from then on are live, with no change to the configuration. Set it per repo under `Repos` so a newly polled repo starts silent and goes live on its own. `DryRun` true keeps every run dry whatever the date; `dryRun: true` on a request still makes that run dry after the date. See [Publishing dry runs](#publishing-dry-runs-github-145). |
 | `FinishModelCheck`, `FinishComment` | false, false | GitHub #65. When a run ends on merge or close after an unreviewed push, findings the anchor rule kept open are asked `still_present` on the change, and a confident no fixes them. `FinishComment` posts the finish report as a PR comment. |
-| `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. |
+| `FixVerify` | `Enabled` true, `Threshold` 0.8, `Chain` `decisions-default`, `EscalationChain` `decisions-strong`, `MaxCommits` 30, `EvidenceChars` 6000, `TrustAuthorFixed` false, `ReplyOnUnverified` true, `ReplyMinConfidence` 0.3 | GitHub #115. The `fix-verify` node checks every still-open finding (Open, WillFix, Disputed), and every finding a person marked Fixed that nothing has confirmed yet (GitHub #146, "A person's Fixed" below), on every re-review, whatever delta's range, against the author's own commits since it was raised: commits a merge of the base brought in are left out, a merge keeps only what the base side did not change, and after a rebase commits are matched by patch id. One batched call through `Chain` asks per finding fixed, partly, not fixed or outdated, and which line shows it. At or above `Threshold`, fixed closes the finding with a bot Fixed event (commit and `file:line`) that resolves its thread, partly and not fixed reply and stay open, outdated sets `Outdated`. Below it, the finding is asked again through `EscalationChain` (configure it under `Review:Decisions:Chains`; unconfigured, the finding stays open with an "unverified" note). Packs and the round's PR summary carry the verdicts; reviewers may answer with an `outstanding` record. Reconcile and the finish check run it first, with the anchor rule as backup. On by default because the issue is a bug: fixed findings kept runs blocked. `Enabled: false` restores delta's `still_present` recheck. `TrustAuthorFixed` (instance-wide) resolves the thread as soon as a person marks a finding Fixed, with no recheck. GitHub #66: an answer still below `Threshold` but at or above `ReplyMinConfidence` is replied on the thread by the way it leaned ("Looks addressed, not confirmed (p=0.60, below the 0.80 bar): changed in `abc1234` at `src/A.cs:187`; the finding stays open, and a person may resolve this thread", "Probably not fixed (p=0.45, ...)"), and the finding keeps its state; a lower one is a note on the finding only, as is every unverified answer with `ReplyOnUnverified` false. When the flagged line moved or was rewritten (the thread shows as outdated), each reply adds "This thread's line has changed since it was posted; the code is now at" and a link to the new location at the head. A summary-only finding (no thread) gets the same verdict in the round summary's carried line (``F3 minor, not fixed (p=0.87): still present at `abc1234` at `src/A.cs:42` ``), and the round's summary is posted for it even with no new finding. `ReplyOnUnverified` and `ReplyMinConfidence` are set per repo under `Repos:<repo>:FixVerify`, and in a team layer, the repo's `policy.yaml` (`fixVerify.replyMinConfidence`) and a run's `policyOverrides`; the run's Policy tab shows the effective value and the layer that set it. |
 | `Sarif` | (none) | GitHub #80. Static analysis from SARIF that CI or a build already produced. `PathTemplate` is a local file per head (`{sha}`, and `{repo}` as owner_name). `RepoPath` is a SARIF file in the repo, read at the head. `CodeScanning` (false): when no file has SARIF, read the code host's code scanning analysis for the head (GitHub #80). `MaxFindings` (default 20, errors first) is the cap. `Placement` (`inline`) set to `summary` lists analyzer findings in the review summary only. `LevelSeverities` maps SARIF levels to severities (default error: major, warning: minor, note: nit). The `AnalyseSarif` step keeps only diagnostics on changed lines. Each one becomes a finding whose check is the rule id, and the packs list them so reviewers do not repeat them. A model finding on the same line folds into the analyzer's finding. Without a SARIF file the step notes "Not run". Rules reported only at `note` level are listed in the step's summary as configuration gaps, with the setting that raises them (for .NET, `dotnet_diagnostic.<rule>.severity = warning` in `.editorconfig`). It is not in the default graph: add it with an overlay (section 10). A repo can set its own value under `Repos`. |
-| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5, `LineEndingsSource` `auto`, `RepositorySamples` 20 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`) overrides `Severity` for one rule. `LineEndingsSource` (GitHub #186) picks where the line-endings standard comes from: `auto`, `gitattributes`, `blobs`, `editorconfig` or `off` (see [Line endings: stored files over EditorConfig](#line-endings-stored-files-over-editorconfig-github-186)). An unknown severity, rule name or line-endings source stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
+| `FileConventions` | `Enabled` true, `Severity` `minor`, `RuleSeverities` (none), `Rules` (none), `Exclude` (none), `MaxFiles` 300, `MaxFileChars` 1000000, `InferenceSamples` 5, `LineEndingsSource` `auto`, `RepositorySamples` 20, `PreferExistingFileStyle` true, `FileStyleThreshold` 0.8, `FileStyleMinLines` 3 | GitHub #142. The deterministic `conventions` node: line endings, final newline, trailing whitespace and indentation of each changed file against the repo's `.gitattributes`, `.editorconfig` and `.yamllint`, and against its own base. See [File conventions](#file-conventions-github-142). `RuleSeverities:<rule>` (`line-endings`, `final-newline`, `trailing-whitespace`, `indent-style`, `indent-size`) overrides `Severity` for one rule. `Rules:<rule>:Enabled` (GitHub #195) turns one rule off (`indent-size` is off unless set to true) and `Rules:<rule>:Exclude` lists globs that rule skips; `Exclude` lists globs (such as `**/*.sln`) the whole node skips. `PreferExistingFileStyle`, `FileStyleThreshold` and `FileStyleMinLines` (GitHub #195) let an edited file's own style win over the config (see [An edited file's own style](#an-edited-files-own-style-over-the-config-github-195)). `LineEndingsSource` (GitHub #186) picks where the line-endings standard comes from: `auto`, `gitattributes`, `blobs`, `editorconfig` or `off` (see [Line endings: stored files over EditorConfig](#line-endings-stored-files-over-editorconfig-github-186)). An unknown severity, rule name or line-endings source, an empty glob, a `FileStyleThreshold` outside (0.5, 1] or a `FileStyleMinLines` under 1 stops startup. A repo can set its own value under `Repos`, which replaces the instance value whole. |
 | `BaseDriftAffectedThreshold` | 0.35 | The probability above which a base move counts as affecting the PR |
 | `KeepUpToDate` | true | Keep approved branches up to date with the base |
 | `ContractGlobs` | proto, openapi, graphql, Migrations, sql files | Paths that count as an external contract |
@@ -1773,7 +1881,11 @@ then the workflow revision id), the **repo file** `.antiphon/review/policy.yaml`
 run's own `policyOverrides` (`POST /api/review-runs`, dry runs and eval starts). Org, team and graph
 layers live in the database with revisions (`/api/review-policy/layers`); each write is the next
 revision with who, when and why, and the next run uses it without a restart. Instance settings stay
-restart-bound.
+restart-bound. The org and team bundles' `policy.yaml` (GitHub #174) sit after the stored org and
+team layers, and language/framework **facet** bundles (GitHub #175, chosen from the diff) between
+the team and the graph layers. With `Review:Layers:PolicyEdits` `pull-request` the org and team
+layers are the bundles' `policy.yaml` and a write opens a pull request on the bundle (see "Org and
+team policy in the bundle repo" under the layered configuration bundles).
 
 Every layer has the shape of `Review:Policy` in camelCase JSON (YAML in the repo file):
 
@@ -1789,7 +1901,27 @@ policyPaths:
   - match: ["services/payments/**"]
     policy:
       humanRequiredCategories: { $merge: [payments] }
+  - match: ["Example.Simulator/**", "Example.Simulator.Tests/**"]
+    name: example-simulator (dev/non-prod only)   # optional (GitHub #197)
+    reason: Majors and Minors are advice           # optional: why the entry exists
+    ref: https://wiki.example.com/simulator        # optional: a doc or ticket
+    policy:
+      approval:
+        blockAtLeast: blocker
 ```
+
+- **Named path entries (GitHub #197).** A `policyPaths` entry, in the repo file or a bundle's
+  `policy.yaml`, may carry `name`, `reason` and `ref` (a link to a doc or ticket). They change no
+  value and no policy hash; they travel with the layer. The Policy tab and the effective config view
+  show them on the layer and next to each value it set; when the entry applied, the run summary and
+  the approval comment say so (`Path policy 'example-simulator (dev/non-prod only)' applied: Majors and
+  Minors are advice`), the eval score lists it on the case (`pathPolicies`) and the exported trace's
+  root span carries it (`antiphon.policy.paths`). Any other key in an entry is read past with a
+  warning on the run's policy, so a file written for a newer build still loads.
+- **`appliesWhen` (GitHub #196).** A `policyPaths` entry applies, by default (`appliesWhen: any`),
+  when any changed file matches one of its globs, so it is safe only for raising a bar.
+  `appliesWhen: all` applies it only when every changed production file matches (see "production
+  files" below), which makes it usable for lowering one.
 
 - **Merge by key.** Objects merge per property. `post` rows merge by `round`, `simpleChange` rules by
   `id`, `shippedSources` by `sourceRepo` (and any list whose rows all carry `id`); other lists
@@ -1805,7 +1937,9 @@ policyPaths:
   layer can make a run a dry run (`dryRun`, `shadowUntil`) but never a dry run live.
 - **Guard rails.** `Review:Policy:Guards` bounds every layer above the instance. Each entry has a
   `Path` (`post[*].minConfidence`, `approval`, `humanRequiredCategories`) and `Locked`, `Min`, `Max`,
-  `RaiseOnly` (a larger number, false to true, or only items added) or `LowerOnly`. An API write or
+  `MinSeverity`, `MaxSeverity` (GitHub #196: a severity such as `approval.blockAtLeast`, nit < minor <
+  major < blocker), `RaiseOnly` (a larger number or severity, false to true, or only items added) or
+  `LowerOnly`. An API write or
   run override outside a guard is a 400 naming the path and guard; a stored layer or repo file that
   breaks one is left out of the run with a warning on its policy. Lowering an approval or human gate
   (fewer human-required categories or size buckets, a higher threshold, an approval bar, simple-change
@@ -1823,6 +1957,54 @@ policyPaths:
   }
 }
 ```
+
+#### Risk tiers per path (GitHub #196)
+
+A repo (or the instance, a repo entry, an org or team layer) can declare the risk tier of parts of
+its tree. The tier feeds the approval bar, the human gates and posting:
+
+```yaml
+# .antiphon/review/policy.yaml at the base commit (a bundle's policy.yaml takes the same key)
+riskTiers:
+  - match: ["Simulator/**", "Simulator.Tests/**"]
+    tier: low                     # low, standard, high, or a tier the instance names
+    name: simulator               # optional, as on a policyPaths entry
+    reason: dev-only simulator, never deployed to production
+    ref: https://wiki.example.com/simulator
+```
+
+- **"All files" semantics.** Each changed production file takes the riskiest tier of the
+  declarations that match it (a file none matches is in the default tier, `standard`), and the
+  change takes the riskiest tier of its files. A PR that only touches the simulator is `low`; a PR
+  that also touches a production service is `standard` and keeps the normal bar. A repo cannot lower
+  a file the instance or a team declared riskier. **Production files** are the changed files whose
+  `Review:Files` class is not `Generated` or `Snapshot` (machine-made files follow their source);
+  tests, docs and config count, so declare `Simulator.Tests/**` with `Simulator/**`. When every changed
+  file is generated or a snapshot, all of them count.
+- **Tier policy.** Each tier carries a policy block, applied as one layer after the repo file and
+  before the run's overrides: `approval`, `post` rows, `humanRequiredCategories`, `largeSizes`, the
+  `humanRequired*` thresholds and `humanGateAfterBotOnlyRounds`. Built in: `low` (rank 10,
+  `approval.blockAtLeast: blocker`, so Majors and below are posted as advice), `standard` (rank 20,
+  no change) and `high` (rank 30, no change until given a block). `Review:Policy:RiskTiers:Tiers`
+  (or `riskTiers.tiers` in a layer, merged by `name`) changes them or adds one with its own `Rank`;
+  `DefaultTier` names the tier of an undeclared file.
+- **Guards cap a declared tier.** The instance guards bind the tier's layer like any layer above the
+  instance, unless the instance alone chose the tier (its definition and the declarations that put
+  the change in it, in `Review:Policy:RiskTiers` or `Review:Policy:Repos:<repo>:RiskTiers`). A guard can
+  bound a severity: `{ "Path": "approval.blockAtLeast", "MaxSeverity": "major" }` lets a repo-declared
+  tier make Minors advice but not Majors (`max: major` in a `layer.yaml` guard).
+- **Fact sources.** `Review:Policy:RiskTiers:LabelRules` (`{ Label, Tier }`, a PR label such as a
+  risk-category label) and `FactRules` (`{ Fact, Value, Tier }`, a path fact from
+  `Facts:PathPatterns` or a static `Facts:Apps` fact such as `app.riskCategory`) map to a tier. They
+  only raise the tier unless `SourcesMayLower` is true. All three are the instance's: a layer that
+  sets them is left out.
+- **Visibility.** The run's Policy tab and the effective config view show the tier, its reason, the
+  files that put the change in it, each tier of a mixed change and what its policy did; the values it
+  set show the source `tier`. The run summary and the approval comment name it (`Risk tier 'low'
+  applied: dev-only simulator, never deployed to production; Majors and below are advice. Files:
+  ...`), the eval score and the trace carry it (`antiphon.policy.risk_tier`). The tier is stamped at
+  intake: a later push that adds a file of a riskier tier sends the approval to a person.
+- With no tier declared (no declaration, label or fact rule), a run is resolved exactly as before.
 
 ### Publishing dry runs (GitHub #145)
 
@@ -1985,7 +2167,7 @@ reviewer sees. The `conventions` node checks them in code, with no model call. I
 | Source | Read at | Used for |
 |---|---|---|
 | `.gitattributes` (the root file) | Base | `text`, `text=auto` or `eol=...` means git stores the file with LF, so the file at the head must use LF whatever the checkout's `eol`. `-text` leaves line endings to the next sources. `binary` skips the file. The last matching line wins, per attribute. |
-| `.editorconfig` in the file's folder and every folder above it | Base | `end_of_line`, `insert_final_newline`, `trim_trailing_whitespace`, `indent_style`. A nearer file and a later section win; `root = true` ignores the files above it. Section globs support `*`, `**`, `?`, `[...]`, `{a,b}` and `{1..9}`. |
+| `.editorconfig` in the file's folder and every folder above it | Base | `end_of_line`, `insert_final_newline`, `trim_trailing_whitespace`, `indent_style`, `indent_size` (a number; GitHub #195). A nearer file and a later section win; `root = true` ignores the files above it. Section globs support `*`, `**`, `?`, `[...]`, `{a,b}` and `{1..9}`. |
 | `.yamllint`, `.yamllint.yaml` or `.yamllint.yml` (the root file) | Base | For the YAML files it lints (`yaml-files`, less `ignore`): `new-lines` (`type: unix` is LF, `dos` is CRLF), `trailing-spaces`, `new-line-at-end-of-file`, after `extends: default` or `relaxed`. These win over `.editorconfig` for those files. |
 
 The config files are read at the base, so a PR cannot relax its own standard. When no config
@@ -2001,6 +2183,7 @@ two of them share. The finding names the source, for example `inferred from 4 of
 | `final-newline` | The standard asks for a final newline (or for none) and the file differs; with no standard, when the base ended with a newline and the head does not. |
 | `trailing-whitespace` | The standard trims trailing whitespace and a line this PR added or changed ends with a space or tab. Lines the PR did not touch are not reported. |
 | `indent-style` | The standard is `space` and an added or changed line indents with a tab, or it is `tab` and one indents with spaces. |
+| `indent-size` | Off unless `Rules:indent-size:Enabled` is true (GitHub #195). The standard (EditorConfig `indent_size`, a number) is set, the indentation is not tabs, and an added or changed line indents with a number of spaces that is not a multiple of it. |
 
 A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
 and counted in the summary.
@@ -2036,6 +2219,53 @@ finding per file), for example `Repository note: EditorConfig says CRLF (.editor
 | `off` | No `line-endings` finding at all, not even a flip; the other rules still run. |
 
 A file's own base version still counts: an ending already present at the base is never reported.
+
+#### An edited file's own style over the config (GitHub #195)
+
+`.editorconfig` (and `.gitattributes`) describe the style a project wants, but an existing file can
+follow another one: Visual Studio writes `.sln` files with tabs whatever `[*] indent_style = space`
+says. With `PreferExistingFileStyle` true (the default), for a modified, renamed or copied file the
+node reads the file's own style at the base, per rule, and when it is dominant (at least
+`FileStyleThreshold`, default 0.8, of at least `FileStyleMinLines`, default 3, lines) and disagrees
+with the config or inferred value, the file's style is the standard for that file:
+
+| Rule | The file's own style |
+|---|---|
+| `indent-style` | Tabs or spaces, over the indented lines at the base (a tab first, or two or more spaces and no tab). |
+| `indent-size` | The widest step (8, 4, 3 or 2) that the space-indented lines at the base are multiples of, when the config's `indent_size` does not divide it. |
+| `line-endings` | LF, CRLF or CR, over the terminated lines at the base. Only with `LineEndingsSource` `auto` or `blobs`: the file's own blob is the most specific stored file, above `.gitattributes`, `.yamllint`, the folder and repository samples, and EditorConfig. `gitattributes` and `editorconfig` keep their one source. |
+| `final-newline` | Whether the base ends with a newline. |
+| `trailing-whitespace` | Not trimmed, when the non-empty lines at the base end with spaces or tabs, over a `trim_trailing_whitespace = true`. |
+
+The finding and the node summary record the source, for example
+`the file indents with tabs (file's own style, 337 of 337 indented lines at base; overrides .editorconfig [*] indent_style = space)`
+in the finding, and
+`File's own style over the config (PreferExistingFileStyle): app.sln indent-style: tabs (file's own style, ...)`
+on the node (at most 10 files listed). A file style that agrees with the config leaves the config as the cited source.
+
+It does not apply to new files, to files with no dominant style, or to a rule no config or inference
+sets (it never adds a rule). It also does not apply when the head follows the config's value on
+every line: a PR that converts a whole file to the `.editorconfig` style is not held to the old one.
+`PreferExistingFileStyle` false restores the behaviour before #195.
+
+**Per-rule switches and excludes.** One false-positive family does not have to turn the node off:
+
+```json
+"FileConventions": {
+  "Exclude": [ "vendor/**" ],
+  "Rules": {
+    "indent-style": { "Exclude": [ "**/*.sln" ] },
+    "trailing-whitespace": { "Enabled": false },
+    "indent-size": { "Enabled": true }
+  }
+}
+```
+
+`Exclude` globs (EditorConfig syntax against the repository path; a glob with no `/` matches the
+name at any depth) skip a file before it is read, and the summary counts it
+(`1 excluded by Exclude (**/*.sln)`). `Rules:<rule>:Enabled` false turns one rule off and
+`Rules:<rule>:Exclude` turns one rule off for the paths it matches; the other rules still run. The
+summary lists the rules turned off (`Rules off: trailing-whitespace`).
 
 **How the findings flow.** The node's findings join collate as one more group (like the SARIF
 step), keep their exact line, are kept by verify without a verifier question (they are facts about
@@ -2121,8 +2351,9 @@ step), `policy.ref` (the rule's `PolicyRef`, else `NoHuman:PolicyRef`), `rule.id
 with no value renders visibly as `{{name?}}`, and rendering never fails.
 - The rationale is stored on the `needs-human-approval` and `bot-approve` executions (the run's
   `nodes[].approval`), shown in the decide section, and added after the first line of the approval
-  review body. Without a rationale the body stays `Approved by Antiphon: round N is clean and no rule
-  needs a human.`
+  review body. Without a rationale the first line `Approved by Antiphon: round N is clean and no rule
+  needs a human.` is followed directly by the structured rationale (GitHub #198, below), or stands
+  alone with `Approval:RationaleDetail` set to `minimal`.
 - `{{approval.rationale}}` places the rationale in an authored bot approval body: the bot-approve
   node's `summaryTemplate` (GitHub #135, "Gate round summary and approval body"). The Kafka event
   field (GitHub #106) isn't built.
@@ -2131,6 +2362,30 @@ with no value renders visibly as `{{name?}}`, and rendering never fails.
   regular expression, or a `RequireFacts` entry with no allowed value stops startup with its
   configuration key.
 - `Facts` and `NoHuman` can be set at the instance level too; a repo entry replaces each whole.
+
+### Structured approval rationale (GitHub #198)
+
+Every bot approval also says why it was safe to approve, from data the run already has, in a folded
+`<details>` block placed after the first line and any configured rationale (#117). Its summary line
+reads like `Why Antiphon approved: bugfix · 8 of 8 checks passed · no human-gate rule fired`; inside:
+
+- **Change:** the change kind, categories and blast-radius scores (reach, contract, data, rollback,
+  reversal, exposure), or the simple-change rules that explained the change.
+- **Checks:** how many selected checks ran, passed, were not applicable, raised findings that do not
+  block or were unverified, plus the notable ones (major and blocker checks, at most five).
+- **Human-gate rules:** the policy that applied and each rule the approval question evaluated and why
+  it did not fire, for example `contract 2 < 4; no human-required category; size M not in LargeSizes`.
+  The rules are stored on the `needs-human-approval` execution (`evaluated`).
+- **Path policy:** the risk tier (#196) and each named `policyPaths` entry (#197) that applied, with
+  name and reason.
+- **Advice:** the open findings below the approval bar it approved over (listed in the body since #91).
+- **Verify:** what the verifier checked, kept and dropped, nothing to verify, or why it did not run.
+
+`Review:Policy:Approval:RationaleDetail` (repo files and layers: `approval.rationaleDetail`) picks
+`standard` (the default), `full` (every check with its status, every rule, what was not checked and
+the facts) or `minimal`, which leaves the approval body exactly as it was before #198. An unknown
+value stops startup with its key, and a layer that sets one is refused. The cost footer is unchanged,
+and the bot-approve node's `{{defaultBody}}` carries the block too.
 
 ### Shipped changes (GitHub #95)
 
@@ -2378,14 +2633,29 @@ reads, so the code host must be able to read files.
     "Org":    { "repo": "acme/review-config", "path": "company", "sha": "<pinned commit>" },
     "Teams": {
       "default":  { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" },
-      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>" }
+      "payments": { "repo": "acme/payments-review", "path": ".", "sha": "<pinned commit>", "mergeChain": "completions-deep",
+                    "mergeMinConfidence": 0.9, "mergeMaxDiffLines": 200 }
     },
     "Facets": { "repo": "acme/review-config", "path": "facets/{facet}", "ref": "main" },
     "MergeChain": "completions-deep",
-    "MergeMinConfidence": 0.8
+    "MergeMinConfidence": 0.8,
+    "MergeMaxDiffLines": 0,
+    "MergeDelivery": "draft",
+    "MergeLabels": [ "antiphon:layer-merge" ],
+    "MergeReviewChecksFolder": null,
+    "MergeReviewCheckIds": [],
+    "EvidenceSuite": "golden",
+    "MergeEvidence": false
   }
 }
 ```
+
+The `Merge*` keys drive the agent re-merge of a layer whose upstream moved (below): the chain (a bundle's own `mergeChain`
+wins for that layer), the gate's confidence bar and largest diff (0, the default: no limit; a bundle's own
+`mergeMinConfidence` / `mergeMaxDiffLines`, or its `layer.yaml` `merge:`, wins for that layer), how the proposal is delivered (`draft`, the
+default, or `pull-request`), the pull request's labels, and the check set Antiphon reviews a re-merge pull request with.
+`EvidenceSuite` (default `golden`, the golden set) is the suite a layer candidate is compared on against the current pin,
+and `MergeEvidence: true` attaches that comparison to every re-merge pull request (GitHub #165 follow-up, below).
 
 `RepoBundle: true` reads the repo's own bundle files (`workflow.yaml`, `models.yaml`, `checks.patch.yaml`, `layer.yaml`
 under `.antiphon/review/`) when no other bundle is configured; with any bundle configured they are read anyway. The
@@ -2450,6 +2720,34 @@ reaches that team's repos only, after the instance's layers.
 - **Policy**: each bundle's `policy.yaml` is a policy layer (GitHub #160): the org bundle after the stored org layer, the
   team bundle after the stored team layer, facets after the team, before the graph layers and the repo file. A layer
   that breaks an instance guard or the schema is left out with a warning, like a stored layer.
+  With `PolicyEdits: pull-request` (below) the bundle's `policy.yaml` is the org or team layer and the stored layer is not read.
+
+**Org and team policy in the bundle repo (GitHub #160 follow-up).** `Review:Layers:PolicyEdits` says where the org and team
+policy layers live. `database` (the default, today's behaviour): stored layers (`/api/review-policy/layers`), each applied
+before its bundle's `policy.yaml`. `pull-request`: the org bundle's and each team bundle's `policy.yaml` is that layer, read
+at the bundle's pinned commit (or the commit its ref resolves to at intake), so its history and ownership are the bundle
+repo's (`teams/<team>/` of a shared repo, or a team's own repo). The database is then the policy editor:
+`PUT /api/review-policy/layers/{org|team}/{key}` for a layer whose bundle is configured is checked exactly as before (schema,
+instance guards, the org bundle's policy and guards for a team, who may lower a gate), then opens a pull request on the
+bundle repo that sets the `policy:` section of its `policy.yaml` (read at the tip of the bundle's `Ref`, else at its `Sha`;
+`policyPaths`, `riskTiers`, `triggers` and comments are kept) on a branch from the bundle's `Ref`. The pull request lists
+each changed value; the stored revision keeps who, when and why with the pull request's link, and runs do not read it. A
+pinned bundle reads the change once its `Sha` moves to the merged commit. A team with no bundle keeps its stored layer as
+before, and graph layers stay in the database. `GET /api/review-policy/layers` names the bundle file of each such layer.
+
+```json
+"Review": {
+  "Layers": {
+    "Org":   { "repo": "acme/review-config", "path": "company", "ref": "main" },
+    "Teams": { "default": { "repo": "acme/review-config", "path": "teams/{team}", "ref": "main" } },
+    "PolicyEdits": "pull-request"
+  }
+}
+```
+
+Guards follow the same files: an org or team bundle's `layer.yaml` `guards:` (GitHub #179, below) holds the layers below it
+(facets, graph, the repo file, run overrides) to its policy bounds and to its locked checks, workflow nodes, minimum model
+tiers and prompt anchors; a lower layer can only add guards, never drop or loosen a parent's.
 - **Checks**: seeds, pinned sources and instance checks, then each bundle in layer order (its `checks/` add or replace by
   id, then its `checks.patch.yaml` patches everything below it), then the repo's checks and the repo bundle's patch. A
   patched check records the layer (`changed by team acme/payments@<sha12>`); a disabled one has status `disabled` and is
@@ -2475,7 +2773,14 @@ reaches that team's repos only, after the instance's layers.
   upstream graph with the instance overlay). Besides the instance overlay's operations it takes `set`, `skip`, `replace`
   and a sub-path `insert` (see "An instance overlay" in section 10). A layer whose overlay conflicts is left out with the
   layers after it; the run uses the graph of the layers before it and says so. A saved revision, or a run started on a
-  named revision, still wins: the overlays are then not applied, and the stamp says so.
+  named revision, still wins: the overlays are then not applied, and the stamp says so. The last layer of the stack is
+  the run's own (GitHub #81 follow-up): `POST /api/review-runs` with `workflowOverlay` (the overlay's YAML text) applies
+  it after the repo layer, under every layer's guards, as layer `run`. It needs policy admin rights, cannot be combined
+  with `workflowRevisionId`, and an overlay that does not apply is a 422 naming its conflicts. Every node an applied
+  overlay skipped (the instance overlay's, a bundle's or the run's) is recorded on the run in
+  `configBundles.skippedNodes` (`node`, `layer`, `next`: where its incoming edges now go), listed on the intake step
+  (`Skipped nodes: conventions (by team acme/payments@b1b1b1b1b1b1; edges go to simple-change).`) and shown as skipped,
+  with its layer, in the run's effective configuration.
 
 **On the run.** `GET /api/review-runs/{id}` returns `configBundles`: each bundle read (kind, name, repo, folder, commit,
 pinned or the floating ref, content hash, file count, why it applies, whether it is an eval candidate), the team and
@@ -2615,18 +2920,102 @@ chain so). The proposal is the source's draft (as #119 conversion drafts are): t
 `sources.lock` with the new parent pin and the merge recorded, its confidence and conflicts. With no conflict and at
 least `MergeMinConfidence` it is approved without a person: an accepted decision by `antiphon:agent-remerge` keeps the
 proposal in the source's history (`GET /api/review-sources/{name}/history`). Otherwise the gate stays open: accept or
-reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask again with `POST .../draft`. Antiphon does
-not open the PR against the bundle repo yet: take the proposed files from the draft.
+reject it with `POST /api/review-sources/{name}/accept` or `reject`, or ask again with `POST .../draft`.
+
+**Drift-triggered re-merge of overrides (GitHub #68).** The re-merge works per item, against the bundle's lock:
+
+- **Trigger.** Every override is classed against the lock (an override the lock does not record is classed against the
+  parent at the commit the layer was written on). Only `drifted-touched` and `conflict` items go to the agent;
+  `drifted-clean` and `current` items need no merge. When none needs one, only `sources.lock` moves to the new upstream
+  commit (merge method `lock-refresh`, no model call) and the gate passes. Besides prompt patches, workflow overlays and
+  checks patches, a whole copy of a parent file (`checks/*.md`, `prompts/*.md` or `.tpl` at the parent's path) is touched
+  when that file changed upstream, and `policy.yaml` or `models.yaml` when a key the layer sets changed upstream.
+- **Input.** Per item, three versions of each touched part (the upstream text at the locked hash, from the lock's
+  `texts` when it kept one; the new upstream text; the override), the anchor map (each part's locked and new hash), the
+  guards the layer is under (the built-in locked anchors, the instance's and the parent bundle's `guards`) and the
+  upstream commit messages of the range, plus the three file sets as before.
+- **Model.** `Review:Layers:MergeChain` (by default `completions-deep`, the top tier), or the bundle's own `mergeChain`
+  (`Review:Layers:Teams:<team>:MergeChain`, `Review:Layers:Org:MergeChain`).
+- **Output.** The changed override files (patches where possible: a proposed file that is a resolved copy of a parent
+  file it did not copy before is a conflict), the new `sources.lock` (`merges` records the method, model, confidence and
+  `approvedBy`), a rationale per item and a confidence.
+- **Gate.** Approved without a person when every item is current or drifted-clean (rule `lock-refresh`), or when there is
+  no conflict, the confidence is at least `MergeMinConfidence`, the diff is at most `MergeMaxDiffLines` changed lines and no
+  guarded part is touched (rule `confident-merge`; a guarded part is a locked anchor, a locked or raise-only check, a locked
+  node, or `models.yaml` / `policy.yaml` while a minimum model tier or policy guard holds). The draft lists the reasons
+  otherwise. The re-merge is self-learning by default (owner steer, 2026-12-08): `MergeMaxDiffLines` defaults to 0, no
+  limit, so a confident, guard-clean merge of any size goes through without a person; set a limit to hold bigger ones.
+- **Per-layer gate.** `MergeMinConfidence` and `MergeMaxDiffLines` can be set per layer; for a layer's re-merge the
+  narrowest layer that sets a value wins: `Review:Layers:*`, then (for a team under the org) `Review:Layers:Org:*` and the
+  org's `layer.yaml` `merge:` at the new upstream commit, then the layer's own bundle entry
+  (`Review:Layers:Teams:<team>:MergeMinConfidence` / `MergeMaxDiffLines`, or `Review:Layers:Org:*` for the org) and its own
+  `layer.yaml`:
+
+  ```yaml
+  # layer.yaml
+  merge:
+    minConfidence: 0.9   # 0..1
+    maxDiffLines: 50     # 0: no limit
+  ```
+
+  Bundle settings out of range are refused at startup; a `layer.yaml` value out of range is reported when the file is read
+  and left out (in a re-merge it is a conflict, so that re-merge goes to a person). The draft's `mergeGate` gives the
+  effective bar and limit and the key or `layer.yaml` that set each.
+- **Justification.** The draft (and so the pull request body and the audit row's draft), the pull request's commits and the
+  merge commit in the bundle repo carry the re-merge's justification, readable without Antiphon: a summary line first
+  (`Auto-approved (rule confident-merge): ...` or `Held for a person (...)`), then the upstream repo, ref and full from/to
+  commits, the layer and its commit, the approval and its rule, the method, chain, model and merge prompt version
+  (`layer-merge@<hash>`), the confidence and the bar, the changed lines and the limit (each with the layer that set it), the
+  guards checked and whether any was touched, the conflicts, the layer's old and new hash, each item's drift state and
+  rationale, and the upstream commit messages of the range. The merge commit adds the eval evidence (when gathered) and who
+  approved it (`antiphon:agent-remerge` and the rule, or the person who accepted it). The audit row's note repeats the rule,
+  bar, limit, model, prompt version and upstream range.
+- **Delivery.** With `MergeDelivery: pull-request`, the proposal is one pull request per bundle per upstream move on the
+  bundle's repo (the team repo, or the shared repo with the files under the bundle's folder), labelled `MergeLabels`
+  (default `antiphon:layer-merge`), with the proposal as its body. A second proposal for the same move (`POST .../draft`, a
+  restart) finds the open one by its title and leaves it to a person instead of opening another. An
+  approved re-merge merges it (squash); one left for a person is reviewed by Antiphon with the check set
+  `MergeReviewChecksFolder` and/or `MergeReviewCheckIds` (as an eval variant's check set; neither set: no review run), and
+  is approved by merging it, or by `POST /api/review-sources/{name}/accept`, which merges it. A pull request that cannot be
+  opened or merged leaves the gate with a person and says why (`delivery`). With the default `draft`, take the proposed
+  files from the draft as before.
+- **Evidence (GitHub #165 follow-up).** With `MergeEvidence: true` (and `MergeDelivery: pull-request`), opening the
+  pull request starts its evidence: a variant pointing the layer at the pull request's head (its branch and commit,
+  `"bundles": [ { "layer": "team", "name": "acme/payments", "ref": "<branch>", "sha": "<head>" } ]`) and the suite
+  `EvidenceSuite` (default `golden`) replayed twice, at the current pin and with that variant (as
+  `POST /api/review-evals/layer-candidates` does). Each watcher pass (and `POST /api/review-sources/check`) reads the two
+  evals; once both are scored the comparison (a row per side, a row per case with what regressed or improved) is posted
+  on the pull request as a comment and kept on the draft as `evidence` (`state`, `suite`, `variant`, both eval ids,
+  `decision`, `reasons`, `summary`, `posted`). An approved re-merge waits for it (`evidence.holdsMerge`): it is merged and
+  accepted when no must-find or must-not-post that held at the current pin fails with the candidate, and goes to a person
+  with the regression as the reason otherwise (also when the evidence cannot start or be read). A re-merge left for a
+  person gets the comparison as evidence only. Without `MergeEvidence` (the default) no eval is started and the body
+  names the variant to run by hand, as before. The evidence is kept with the draft in memory: a restart while it runs
+  leaves the pull request to a person.
+- **Audit.** Every merge is in the lock's `merges`, and every decision row (`GET /api/review-sources/{name}/history`)
+  carries `mergeMethod`, `mergeModel`, `mergeConfidence`, `oldHash` and `newHash` (the layer's files before and after, with
+  the new lock) and `pullRequestUrl`, with the approver as `actor`. A pull request merged on the code host by hand records
+  no decision row (the upstream reads as current once the bundle is read at the merged commit); accept it in Antiphon
+  instead to record who approved.
 
 **Evals of a layer change.** An eval variant (GitHub #165) can point a layer at a candidate:
 `"bundles": [ { "layer": "team", "ref": "feature/stricter-money" } ]` (also `sha`, `repo`, `path`; `name` limits a team
 candidate to that team and names a facet). Run the suite with that variant and with one without it, and compare the two
-as any variants. The case runs' stamps mark the candidate bundle. A variant's `layerSelection` (`team`, `facets`,
+as any variants. The case runs' stamps mark the candidate bundle. To compare a bundle pull request with the current pin
+on the golden set before it merges, in one call: `POST /api/review-evals/layer-candidates`
+`{ "layer": "team", "name": "acme/payments", "ref": "feature/stricter-money" }` (also `sha`, `repo`, `path`; `suite`
+defaults to `Review:Layers:EvidenceSuite`, `golden`) stores the variant (`layer-team-acme-payments-feature-stricter-money`
+unless `variant` names one) and starts the suite at the current pin and with the candidate (`modelCache` `use` by
+default, so unchanged inputs are served from the cache). `GET /api/review-evals/layer-candidates/{candidateEvalId}?baseline=`
+gives the verdict once both are scored: `decision` `regressed` (a must-find or must-not-post that held at the pin fails
+with the candidate, or a case was not scored) or `no-regression`, the reasons, a row per side and per case, and the
+table as `markdown`; `GET /api/review-evals/compare` has the full N-way table. A variant's `layerSelection` (`team`, `facets`,
 `excludeFacets`, GitHub #175) runs the cases as another team or with facets forced or left out.
 
-**Not built yet:** tiers and reviewer counts in `models.yaml`, the PR against the bundle repo, a lock for the repo layer
-written by Antiphon (repos are not watched), and per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or
-`.tpl` copies.
+**Not built yet:** tiers and reviewer counts in `models.yaml`, a lock for the repo layer written by Antiphon (repos are
+not watched), per-item locks for `models.yaml`, `policy.yaml` and whole `checks/` or `.tpl` copies (the re-merge classes
+them against the parent at the layer's commit instead), and keeping a re-merge pull request's running evidence across a
+restart.
 
 #### Effective configuration: what set each value (GitHub #178)
 
@@ -2673,6 +3062,17 @@ send now (the run's groups with `runId`), with the text a run generates as one p
 /api/review-config/prompts/diff` compares two of either (a run against the repo now, or the current layers against a candidate
 bundle), section by section and line by line.
 
+An execution answered from the model cache (#118) made no call of its own. The view shows the prompt of the call that first made
+the answer: the cache entry names its origin run, execution and (for a decision or completion) call, and that call's stored request
+is read and labelled as usual (`source: cache-hit`, with `cacheOrigin`). When it cannot be read (the entry was pruned, the origin
+run is out of your scope, or it kept no call record), the execution is still listed as a cache hit with what is known, and a
+reviewer's prompt is rebuilt from its own stored pack. A decision call is labelled by its parts too: a System One body (the
+litellm and Jev dialects) is decoded field by field (`state`, then each question's `question` instructions and `criteria`, with no
+JSON escapes), and the one-shot CLI and chat transports' typed-question prompt is cut into its header, state, question blocks and
+answer format. The state is labelled with the state template the step rendered (its layer and `.tpl` file), and each question
+with its source: a check's selector (the select step) with the check's layer, or a categorise question from the built-in set,
+`Review:Decisions:Categorise` or the repo's `.antiphon/review/categorise.json`.
+
 **Request a change.** Click a section and describe the change in words ("tell the security reviewer to ignore test-only secrets in
 fixtures"). `POST /api/review-prompt-changes` asks the change agent (`Review:Layers:PromptChangeChain`, by default
 `completions-deep`, the top tier) to pick the layer the change belongs in among those you may write (the repo's `.antiphon/review`
@@ -2684,6 +3084,130 @@ it against the repo that owns the layer through the code host, with the request,
 diff in its body, and for a team or org change optionally an eval variant (#165) reading that layer from the pull request's branch,
 started on a suite. Requests, proposals and pull requests are recorded and listed on the prompts view. Change requests write layer
 patches, which a run reads only with `Review:Layers` configured (`RepoBundle: true` is enough for the repo layer).
+
+#### Learn proposals (GitHub #191)
+
+What people say on Antiphon's findings (the learn signals of #190) becomes proposed check and prompt changes. A learn pass runs
+on request (`POST /api/review-learn/runs` with a `findingId`, a `repo`, or neither as a review policy administrator) and on a
+schedule every `Review:Learn:IntervalMinutes` (60 by default since GitHub #204; 0 turns the schedule off). It groups the new signals by check, path and repo (a standing instruction on
+its own, or `Review:Learn:MinDismissals` false positives), asks the learn agent (`Review:Learn:Chain`, by default
+`completions-deep`) for the smallest change, and writes it on the narrowest layer: `prompts/learn-<id>.patch.md` in the repo's
+`.antiphon/review` (or the team bundle for a team-scoped instruction) appending a do-not-flag line, an example or a context note to
+the check, a `checks.patch.yaml` severity, or a new `shadow` check. Each file carries its provenance (threads, classifier answers,
+model, prompt version). A change that would weaken a locked or `requiresHuman` check is refused and queued as a **Learn proposal**
+gate on the run. The same change in two repos of a team (two teams) is proposed again on the team (org) layer. New proposals are
+opened as one pull request per layer and wait there for the eval gate (#192, `awaiting-eval`, below); `GET /api/review-learn/proposals`
+lists them. Like change requests, learn proposals need `Review:Layers` configured.
+
+| Setting (`Review:Learn:`) | Default | Meaning |
+|---|---|---|
+| `IntervalMinutes` | `60` | How often the scheduled pass runs; 0 only on request (GitHub #204: was 0) |
+| `Chain` | `completions-deep` | The completion chain the learn agent uses |
+| `LookbackDays` | `90` | Signals older than this are not read |
+| `MinDismissals` | `2` | Dismissals on one check, path and repo before a change is proposed |
+| `PromoteRepos` / `PromoteTeams` | `2` / `2` | Repos of a team (teams) with the same change before it is proposed one layer up |
+| `MaxGroups` | `20` | Signal groups sent to the model per pass |
+| `OpenPullRequests` | `true` | Open one pull request per layer for the new proposals |
+| `TargetLayer` | `narrowest` | GitHub #204: `team` or `org` writes every proposal into that layer's bundle (a config repo), its scope in the file |
+| `TargetBundle` | none | GitHub #204: `{ Layer, Repo, Path, Branch }`: the named bundle proposals go to (the one runs read for `Layer`) and the branch their pull requests target |
+| `RepoTargets` | `[]` | GitHub #204: `{ Repos, TargetLayer, TargetBundle, EvalEnabled, AutoMerge, BeforePullRequest, OpenPullRequests }` per repo (`owner/name`, `owner/*`, `*`; most specific wins); an entry with only switches leaves the target alone |
+| `Eval:Enabled` | `true` | GitHub #192: the A/B eval gate (below); off, proposals stay `awaiting-eval`. GitHub #204: on by default; skipped (as if off) without `Review:EvalSuitesPath` |
+| `Eval:CaseSuite` / `Eval:GoldenSuite` | `learn` / `golden` | Suite folders under `Review:EvalSuitesPath`: the learn cases, and the golden set every A/B replays |
+| `Eval:MaxProposalUsd` / `Eval:MaxDailyUsd` | `5` / `25` | Cost caps; an A/B estimated above either is refused and the proposal gated |
+| `Eval:CaseRunUsd` | `0.5` | The estimate for a case run with no earlier cost |
+| `Eval:MinConfidence` | `0.7` | A signal read below this (or by a regex) gates the proposal whatever the A/B says |
+| `Eval:AutoMerge` / `Eval:MergeMethod` | `true` / `squash` | Merge a passing proposal's pull request without a person (GitHub #204, owner steer 2026-12-08: on by default; never for a proposal that touches a locked or `requiresHuman` check) |
+| `Eval:BeforePullRequest` | `true` | GitHub #204: A/B test proposals in place first; open the pull request only after a passing A/B or a person's approval |
+
+#### The A/B eval gate (GitHub #192)
+
+With `Review:Learn:Eval:Enabled` and `Review:EvalSuitesPath` set, each learn pass writes an eval case per PR from the signals it reads
+(a wrong direction: a must-find naming the expected `direction` plus a `mustNotSuggest` on the rejected suggestion), and each proposal
+in an open pull request is A/B tested (`POST /api/review-learn/proposals/{id}/eval`, or the scheduled pass): the golden set plus its
+cases, without and with the patch (a named variant `learn-<id8>` whose runs read the patch in its layer). The table is posted on the
+pull request; when nothing regresses and the new case passes, the pull request is merged without a person, otherwise the proposal
+waits at a **Learn proposal** gate that a review policy administrator approves (merge) or closes (reject).
+
+#### Defaults and how to turn it off (GitHub #204)
+
+The learn loop is self-learning by default (owner steer 2026-12-08: "I want the system to be self learning by default, without human
+intervention, just want the PR / commit reasoning to have enough info in it to justify in future"). With nothing set:
+
+- **Scheduled pass** every 60 minutes (`Review:Learn:IntervalMinutes`; `0` turns it off).
+- **A/B gate on, before the pull request** (`Review:Learn:Eval:Enabled`, `Eval:BeforePullRequest`): a new proposal is A/B tested in
+  place; its pull request opens only after a passing A/B (or a person's approval at its gate), carrying the A/B table.
+- **Auto-merge when the A/B shows no regression** (`Review:Learn:Eval:AutoMerge`): no existing must-find, must-not-post,
+  must-not-suggest or direction regressed, the proposal's new cases pass, and every signal was read at `Eval:MinConfidence` or more.
+  The merge is rule `learn-ab-pass`, made by `antiphon:learn-ab`.
+- **Still a person** for a proposal that touches a locked or `requiresHuman` check, directly or indirectly (`autoMergeBlock`); a
+  regression or a low classifier confidence (a **Learn proposal** gate with the diff); an A/B over `Eval:MaxProposalUsd` or the day's
+  `Eval:MaxDailyUsd` (refused and gated); and a proposal whose auto-merge is switched off.
+
+**Missing prerequisites skip, never fail.** The scheduled pass runs only when what it needs is there: `Review:Layers` configured; with the
+A/B gate on, `Review:EvalSuitesPath` and its golden suite folder (`<path>/<Eval:GoldenSuite>`); with pull requests on, a configured
+code host that can open them. Otherwise the server logs once, at startup, which prerequisite is missing (again only when that changes)
+and skips the pass. On request a pass still runs: without `Review:EvalSuitesPath` the A/B gate is skipped as if off (pull requests open
+at once and wait for a person), and a missing golden folder replays only the proposal's own cases.
+
+**Every switch is overridable per instance, layer and repo.** The narrowest setting wins, and the setting key that decided each switch
+is named in the pull request and merge commit:
+
+| Where | Keys |
+|---|---|
+| Instance | `Review:Learn:Eval:Enabled`, `Eval:AutoMerge`, `Eval:BeforePullRequest`, `Review:Learn:OpenPullRequests`, `IntervalMinutes` |
+| Layer (the layer a proposal is written on: the org's entry, then the team's for a team or repo layer) | `Review:Layers:Org` / `Teams:<team>`: `LearnEval`, `LearnAutoMerge`, `LearnBeforePullRequest`, `LearnOpenPullRequests` |
+| Repo (the proposal's signals' repo; broadest entry first, most specific last) | `Review:Learn:RepoTargets:<n>`: `Repos` plus `EvalEnabled`, `AutoMerge`, `BeforePullRequest`, `OpenPullRequests` |
+
+```jsonc
+"Review": {
+  "Learn": {
+    "IntervalMinutes": 0,                                     // no scheduled pass
+    "Eval": { "AutoMerge": false },                           // a person merges every passing proposal
+    "RepoTargets": [ { "Repos": [ "acme/payments" ], "EvalEnabled": false, "OpenPullRequests": false } ]
+  },
+  "Layers": { "Teams": { "platform": { "Repo": "acme/review-config", "Path": "teams/platform", "Ref": "main", "LearnAutoMerge": false } } }
+}
+```
+
+**Justification in the pull request and the merge commit.** Both start with a summary line (the change, the layer, the signals and
+repos, the A/B result and, in the commit title, the decision), then per proposal: the kind and rationale, the layer and scope it is
+written to, how it is merged (rule `learn-ab-pass` and the switch that allowed it, or why a person decides), the evidence threads with
+the quoted replies, the classifier's answers (outcome, confidence, model, chain), the proposing model and prompt version, the cost (the
+proposal, the A/B estimate and spend, and the caps), the patch, and the A/B table (baseline against candidate per variant, and per case
+what regressed or improved). The merge commit (GitHub `commit_title` / `commit_message`, through `ICodeHost.MergeAsync` with a
+`CodeHostMergeCommit`, as the layer re-merge of GitHub #68) adds the decision: the auto-merge rule, or the person who approved the gate
+and why a person was needed. The decision is also kept in the proposal's provenance (`merge`).
+
+**Setting it up on a shared instance** (without pull requests in product repositories):
+
+1. **Layers.** Configure the bundle the proposals go to: a dedicated config repository read as the org or team layer, for example
+   `Review:Layers:Org = { Repo: acme/review-config, Path: org, Ref: main }` (or `Teams:default` with `Path: teams/{team}`).
+2. **Target.** `Review:Learn:TargetLayer: org` (or `team`), or `Review:Learn:TargetBundle = { Layer: org, Repo: acme/review-config,
+   Path: org, Branch: main }` to also name the branch pull requests target. The bundle must be the one runs read for that layer, or the
+   proposal fails naming both. A proposal from one repo's replies is written there with `scope: { repos: [acme/widgets], paths: [...] }`
+   in its front matter, so only runs of that repo read it; a severity change (one `checks.patch.yaml` per layer) cannot be scoped and
+   fails, naming why. `RepoTargets` keeps some repos on their own `.antiphon/review` (`TargetLayer: narrowest`).
+3. **Merging without a person.** On by default (`Review:Learn:Eval:AutoMerge`, owner steer 2026-12-08, which reverses this issue's
+   first "off by default"). Set it to `false` (or `LearnAutoMerge: false` on a layer, `AutoMerge: false` on a repo entry) to have a
+   passing proposal wait at a **Learn proposal** gate, where only an approval merges it. Even with it on, a proposal that touches a
+   locked or `requiresHuman` check, directly or indirectly (a reviewer-brief change while such a check exists, or a merge that changes
+   how one reads), is never merged without a person (`autoMergeBlock`).
+4. **A/B before any pull request.** On by default (`Review:Learn:Eval:Enabled` with `Review:Learn:Eval:BeforePullRequest`): new
+   proposals stay `proposed`, the A/B evaluates the candidate layer in place (an eval variant with the proposal's file), the table is
+   kept on the proposal (`GET /api/review-learn/proposals/{id}`, `evalTable`), and the pull request is opened on the config repository
+   only after a passing A/B or a person's approval. `Review:Learn:OpenPullRequests: false` never opens one: the A/B still runs in place
+   and the result stays in Antiphon.
+5. **Eval suites.** `Review:EvalSuitesPath` points at a folder the server can write: the learn cases go to
+   `<path>/<Eval:CaseSuite>` (default `learn`), one per PR, and every A/B replays the golden set in `<path>/<Eval:GoldenSuite>` (default
+   `golden`). The golden set is yours: import finished runs as cases (`POST /api/review-evals/imports`, GitHub #94) or write them by
+   hand. The scheduled pass waits for the golden folder (without it an A/B cannot show that nothing regressed); on request a missing
+   golden folder replays only the proposal's own cases. Keep `Eval:MaxProposalUsd` and `Eval:MaxDailyUsd` low while trying it.
+6. **Credentials.** The code-host token (the GitHub App installation or PAT the host uses for the config repository) needs write access
+   to the target bundle's repository (contents and pull requests) to open proposal pull requests, and merge rights there (auto-merge is
+   on by default). It needs no write access to product repositories: with a target bundle nothing is written to them.
+7. **Old replies.** `POST /api/review-learn/backfill { repo?, since? }` (a review policy administrator) classifies replies recorded
+   before GitHub #190 that have no learn signal yet, at most 200 per call (call again while `remaining` is above 0); it is idempotent.
+   Then run a pass (`POST /api/review-learn/runs`) or wait for the scheduled one.
 
 #### Guards for every kind and layer (GitHub #179)
 
@@ -3266,14 +3790,61 @@ expect:
   maxCostUsd: 0.50
 ```
 
+GitHub #207 adds fields for labels that are worded many ways, anchor in more than one place, or are about the gate and the
+outcome rather than a finding:
+
+```yaml
+expect:
+  mustFind:
+    - locations:             # any of these places (file suffix, optional line window)
+        - { file: src/Sync.cs, lines: [38, 45] }
+        - { file: src/Retry.cs, lines: [10, 20] }
+      phrases: [loop]        # all of these (as before)
+      anyPhrases: [aborts, stops, bails]  # at least minPhrases (default 1) of these
+      minPhrases: 1
+      pattern: "abort(s|ed)?|bail"        # a case-insensitive .NET regular expression on the title or body
+    - file: src/Cache.cs
+      phrases: [eviction]
+      soft: true             # a stretch goal: scored and reported, not counted
+  categoriesExclude: [security]
+  changeKindIn: [refactor, test]
+  externalContractAtMost: 3  # bounds on categorise's 1-5 scores: reach, externalContract, data,
+  reachAtLeast: 2            # rollbackAtRelease, reversalAfterMonths, exposure (AtLeast / AtMost)
+  candidatesInclude: [SEED-0003]  # select considered it, picked or not
+  needsHuman: false          # the human-approval question's answer
+  humanReasonsInclude: [LargeSizes]   # substrings (or /pattern/) of its reasons, such as a rule name
+  humanReasonsExclude: [HumanRequiredExternalContractAtLeast]
+  botApproves: true
+  statusIn: [approved]       # the run's final status (approved, atGate, awaitingFixes, ...)
+softExpect:                  # any expectation, all soft (for fields with no item to mark)
+  needsHuman: true
+```
+
 - `GET /api/review-evals/suites` lists the suites and their cases.
+- `GET /api/review-evals/suites/{suite}/validate` (GitHub #207) checks a suite before you spend on a run: every case file's
+  parse error and field errors (what a start would refuse), and as warnings the fields a run would ignore (a misspelt
+  `anyPhrase`) and cases with no expectations.
 - `POST /api/review-evals/runs { suite, modelCache? }` starts one dry run (#88) per case (`modelCache`: see the model-call cache below) and returns the eval id and the run ids. Nothing
   is sent to the code host. A dry run is never the PR's open run, so it neither blocks nor replaces a live review. To post what a dry run recorded, `POST /api/review-runs/{id}/publish-dry-run` (GitHub #88); it refuses once the PR head has moved.
+  `cases: [names]` (GitHub #207) runs only those cases, and `caseRepeats: { name: n }` repeats one case more than the others.
+- A soft expectation (GitHub #207: `soft: true` on a `mustFind`, `mustNotPost`, `mustNotSuggest` or `verify` item, or any
+  field under `softExpect`) is scored and listed with its check labelled `soft: `, but it does not fail the case and does
+  not count in recall, placement accuracy or the learn and layer-candidate A/B gates; each case counts `softFailed`.
 - `POST /api/review-evals/suites/{suite}/import { runId, case }` writes a case from a past run: findings the author fixed or accepted, and other reviewers' findings, become `mustFind`; dismissed ones become `mustNotPost`. Review the file before relying on it. A case may also set `workflowRevisionId` to run on a saved workflow revision, and `cliProfile` (`claude-code` or `codex`) to run its reviewers on that CLI profile (GitHub #120, [CLI profiles](#cli-profiles)).
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
   baseline, fail now) and those that improved.
+- Every eval run is a dry run, and a Local commit pair's host takes no reviews, so nothing is actually posted. "Posted"
+  (GitHub #206) is scored from publish's placement decision instead: inline or summary would post, below the bar would not.
+  That holds for `mustFind` with the default `posted: true`, `mustNotPost`, `mustNotSuggest`, `maxPosted` and noise, so a Local
+  case can calibrate posting. Each case's `postedBasis` says which was used (`placement`, or `posted` for a run whose findings
+  recorded no placement).
+- Each case run keeps its case file's text and hash as the eval started (GitHub #206), and the eval is scored against that
+  snapshot, so correcting a case later never changes a past eval or a baseline comparison. A case whose file changed (or was
+  removed) since shows `caseChanged`, and the eval counts them in `casesChanged`; `?expectations=current` re-scores against the
+  files now (the web page's "Re-score against the current files" switch). Evals started before GitHub #206 kept no snapshot
+  and score the current files as before.
 - A `mustFind` with `placement` (GitHub #155) matches the finding whether or not it was posted, and adds a
   `place <expectation> <placement>` check on publish's placement decision. The check's detail names the score that decided it
   and both scores (`F1 below-bar by reviewer (facts 0.86, reviewer 0.40)`). Each case's `placement` and the eval's `placement`
@@ -3359,7 +3930,8 @@ and records why. It is off by default, so packs (and their prompt cache) stay as
 Review:
   ContextPlan:
     Mode: off                  # off (default) | rules | model
-    SharedTokenBudget: 40000   # the full files and snippets in the shared section, filled in priority order
+    SharedTokenBudget: 40000   # the most the shared section's full files and snippets take, filled in priority order
+    RunTokenBudget: 80000      # the most the shared section may add to a run across its reviewer groups; 0: SharedTokenBudget alone
     FullFileMaxChars: 60000    # a changed file larger than this holds its changed units instead
     SnippetMaxUnits: 4
     MaxRelatedFiles: 24        # tests, callers and consumers from the related-file discovery verify uses
@@ -3377,8 +3949,23 @@ Review:
   opened in earlier runs holds its units naming a changed symbol, else it is `full` when small; a file related only by folder
   or import is skipped. `model` mode then asks one decision call (file list, signatures and the rule's reason, never whole
   files) to choose `full`, `snippet`, `summary` or `skip` for every file no hard rule settled.
-- **Budget.** The full files and snippets fill `SharedTokenBudget` in priority order: changed production files, tests,
+- **Budget.** The full files and snippets fill the shared budget in priority order: changed production files, tests,
   callers and consumers, declared files, earlier reads, the rest. What does not fit is summarised and its reason says so.
+- **Budget per group (GitHub #172 follow-up).** The shared section is the same bytes for every reviewer group, but each group
+  whose first request does not read it from the provider's prompt cache pays a full cache write for it (and every later turn
+  reads it again). A golden-set run with 4 groups and a 40k section roughly doubled the reviewers' cost. So the budget is
+  `RunTokenBudget` divided by the groups expected to write the section, at most `SharedTokenBudget`: 80k over 4 groups is 20k,
+  over 2 groups 40k. The plan counts the groups the group node will form for the selected checks (the same routes and grouping;
+  a guard's minimum tier is not applied, and the packs node reports the actual groups). It assumes every group writes the
+  section unless at least 3 reviewer calls after an iteration's first, in the repo's 20 newest earlier runs or this run's earlier
+  iterations, recorded their shared-prefix hit (GitHub #162 follow-up). Then it expects one write plus the other groups' observed
+  miss share. `RunTokenBudget: 0` sizes by `SharedTokenBudget` alone.
+  The node summary shows how the budget was sized and the expected extra tokens per run, for both cases, for example
+  `Expected extra per run: +19.8k tokens x 4 groups = 79.2k written to the prompt cache if the shared prefix misses across groups;
+  19.8k written and 59.4k read if it hits`. The packs node adds the actual figure (`9900 tokens shared x 4 groups = 39600 extra
+  prompt tokens per run`). Both are on the execution (`contextPlan.budget`: `groups`, `runTokenBudget`, `expectedWrites`,
+  `prefixHitRate`, `prefixHitSamples`, `tokens`) and in the trace (`antiphon.context_plan.groups`, `.expected_cache_writes`,
+  `.extra_tokens`, `.prefix_hit_rate`).
 - **Output.** One `## Context plan` section in the shared pack prefix (class, then path), the same bytes for every group;
   a file only one group's checks declared goes in that group's tail. The plan ledger (file, decision, reason, tokens, rule or
   model) is on the node (side panel table, `contextPlan` on the execution), in the run trace
@@ -3386,11 +3973,35 @@ Review:
 - **Reads.** After the reviewers finish, collate reads each group's retained transcripts and stores every file it opened or
   searched (`ReviewContextReads`: run, iteration, group, path, reads, greps, whether the pack held it, the plan's decision).
   Without retained transcripts (`Review:Artifacts`) nothing is recorded.
+- **Context metrics on every run (GitHub #172 follow-up).** Collate records the iteration's metrics on every run, whoever started
+  it (the API, a webhook or an eval), with the plan on or off. So the trade-off can be measured on live dry runs by comparing a
+  plan-off run with a plan-on run of the same change. The metrics are the plan's mode, the reviewer groups, the plan's shared
+  section and that section times the groups (`extraPlanTokens`), the packs' tokens (each reviewer's first request), the reviewer
+  calls' prompt-cache reads and writes over every attempt, and their shared-prefix hit. When transcripts were retained they also
+  hold the reviewers' reads (of files the pack held and of files it did not), the files they opened that the plan marked `skip`,
+  and `readsAvoided`. That is, per group, the files the plan held for it that it did not open: at most the reads the plan saved.
+  They are on the collate output (`contextMetrics`) and its summary (`Context: plan rules: shared 9.9k x 4 groups = 39.6k extra;
+  packs 120.0k tokens; prompt cache 80.0k read, 160.0k written; reads 6 (1 of files the pack held, 5 outside it), 9 avoided`), on
+  `GET /api/review-runs/{id}` (`contextMetrics`, one per iteration), in the trace (`antiphon.context_metrics.*` on the collate
+  span) and in the `{{reviewers.context}}` summary slot.
 - **Eval.** An eval variant turns it on per run with `"contextPlanMode": "rules"` (or `model`). Each case and the score carry
   `context`: reviewer reads, reads of files the pack held and of files it did not, files opened that the plan marked `skip`
   (`planSkipShare`), the packs' tokens (each reviewer's first request), prompt-cache reads and writes and total tokens. The
   N-way comparison adds them per column with `readsAvoided` (the first column's mean reads minus the column's), beside
   recall, noise and cost.
+- **Pack coverage and the api tool loop (GitHub #173 follow-up).** The packs node checks the plan against what the packs hold:
+  the pack is sufficient when every changed production file and every caller or consumer of the changed code is held in full or as a
+  snippet (and readable at the head), and the caller search saw every related file (`search` on the plan: `searched`, `no-source`,
+  `capped` past `MaxRelatedFiles`, `off`, `unlisted`). Its summary says `Pack coverage: sufficient` or `insufficient` with the files
+  outside (`coverage` on the packs output). With `Review:Agents:Api:ToolLoop` `plan` (the default) an `api` reviewer call runs single
+  shot on a sufficient pack (the cheap first pass) and the capped `Read`/`Grep` tool loop on an insufficient one; with no plan it is
+  single shot. On the golden set, single shot cost about 42% of the CLI reviewers but missed the defects that needed a file outside
+  the pack; the tool loop found them at 89% of the CLI cost.
+- **Repeating the CLI-vs-API A/B.** Three variants that differ only in `reviewerTransport` and `reviewerToolLoop`: `cli`; `api` with
+  `off` (single shot); `api` with `on` (or `plan`, with `contextPlanMode` `rules`). Each case score carries `reviewers`: the reviewer
+  calls, their model turns and tool calls, how many ran the tool loop, and their tokens split into uncached input, cache write, cache
+  read and output, and cost. The N-way comparison has them per column and per cell (`reviewers`, mean and range), beside cost,
+  findings, missed must-finds, noise and latency. Each model call's own record (GitHub #171) keeps the same split per call.
 
 ### Model-call cache for replays and A/B evals (GitHub #118)
 
@@ -3531,6 +4142,7 @@ Params that work today:
 | `optional` | gate | Lets `Review:Policy:GatesOff` switch the gate off |
 | `title` | gate | A custom gate's readable name in run lists and the run header; without it the gate shows as `Gate <node-id>` (CARD-2214) |
 | `on` | wait | The events that end the wait |
+| `waitsOn` | wait | Who the wait is for in the `ShowCost` footer's waited time and the `duration.waited.*` slots (GitHub #194): `author` (the default), `human`, `ci` or `base`. A gate always waits on a person |
 | `node`, `from` | fan-out, join | The reviewer node, and the fan-out to gather |
 
 The YAML also accepts these params, but nothing acts on them yet:
@@ -3629,7 +4241,9 @@ override:                          # the keys given replace the node's; the rest
   ```yaml
   set:                              # one field of a node: a param, or description / run / kind
     "verify.onFailure": stop
-  skip: [ conventions ]             # bypassed: its incoming edges go to its one successor
+    "review.params.maxReviewers": 4             # a dotted param path ("params." is optional)
+    "reviewer.params.runner.labels": [review, gpu]   # each further dot goes into a mapping param
+  skip: [ conventions ]             # bypassed: its incoming edges go to its one successor; the run records it as skipped
   replace:                          # the node's whole definition, keeping its id and edges
     verify: { kind: completion, run: VerifyFindings, chain: completions-deep }
   insert:                           # a sub-path on one edge: packs -> lint-a -> lint-b -> review
@@ -3641,6 +4255,10 @@ override:                          # the keys given replace the node's; the rest
 
   Only a node with exactly one outgoing edge can be skipped. In a layer stack, changed nodes also carry
   `overlayLayer: <layer>`, the layer that changed them last, and an unknown operation is a conflict.
+  A `set` key is `node.field` (`description`, `run`, `kind`, or a param) or, GitHub #81 follow-up, a dotted param path
+  `node.params.name[.key...]`: each dot after the param goes into a mapping (missing ones are created), so a layer changes
+  a model, a reviewer count or a budget without restating the node. A path through a param that is not a mapping is a
+  conflict. A skipped node is recorded on the run with the layer that skipped it (`configBundles.skippedNodes`).
 - A node still runs a registered step. A custom command node is not built yet (GitHub #80, #81). Static analysis is one such step: insert `{ kind: code, run: AnalyseSarif, onFailure: continue }` on `"group -> packs"` (GitHub #80, see `Sarif` in section 8).
 
   Keep `onFailure: continue` on the `AnalyseSarif` node. The step does not tolerate malformed SARIF: bad JSON, a non-numeric `region.startLine` or a non-string `ruleId` throws while the file is parsed, and the node fails at once (it does not hang). With `onFailure: continue` the node ends `FailedContinued`, the packs carry no static-analysis section, and the model review goes on and posts as usual. Without it, one broken SARIF file from CI fails the whole run. A missing file, an empty code scanning listing, or a code scanning answer of 404 or 403 is not a failure: the step notes "Not run".
@@ -3697,15 +4315,23 @@ for this iteration.
 | `{{cost.round}}`, `{{cost.iteration}}` | Cost of this round's iterations, and of this iteration. Needs `ShowCost` |
 | `{{cost.byStage}}`, `{{cost.byModel}}` | Section slots: actual and estimated cost and calls per workflow node (with its models), or per model (with input and output tokens). `CostLayout` picks a list or a table. Needs `ShowCost` |
 | `{{tokens.input}}`, `{{tokens.output}}`, `{{calls}}`, `{{models}}` | Token totals, the number of model calls (a model-call cache hit is not a call), and the models used. Needs `ShowCost` |
-| `{{duration.run}}`, `{{duration.iteration}}` | Time since the run, and this iteration, started (`45s`, `3m12s`, `1h02m`) |
+| `{{duration.sinceStart}}`, `{{duration.iteration}}` | Wall-clock time since the run, and this iteration, started (`45s`, `3m12s`, `1h02m`). It includes the time the run waited for the author or a person, so it is not how long the review took. `{{duration.run}}` is an alias of `{{duration.sinceStart}}` |
+| `{{duration.work}}` | GitHub #194. The time the engine's own steps ran, from the stored node executions: steps that overlap (parallel reviewers) count once; wait nodes (`await-fixes`, `await-merge`), gates (`merge-gate` too) and the gaps between steps, where the run sat queued, are left out. A step still running counts up to now |
+| `{{duration.models}}` | GitHub #194. The part of the work spent in model calls: decision and completion chain calls from their stored start and latency, and each other step that made a call (a reviewer) from its own start and end. A model-call cache hit is not a call |
+| `{{duration.waited}}` | GitHub #194. The time spent in wait nodes and gates, all parties together. An open wait or gate counts up to now |
+| `{{duration.waited.author}}`, `{{duration.waited.human}}`, `{{duration.waited.ci}}`, `{{duration.waited.base}}` | GitHub #194. The waited time by who was waited on: a gate waits on a person (`human`); a wait node on its `waitsOn` param, else on the author (`await-fixes` and `await-merge`). Nothing in the default workflow waits on CI or the base, so those are `0s` unless a wait node says `waitsOn: ci` or `waitsOn: base` |
 | `{{runLink}}` | The run link (`Review:PublicBaseUrl`); a template that places it gets no second link appended. Empty without a public URL |
+| `{{reviewers.calls}}`, `{{reviewers.turns}}`, `{{reviewers.toolCalls}}`, `{{reviewers.activity}}` | GitHub #201. The reviewer calls that counted their agent turns and tool calls (one-shot `cli` and `api` reviewers), their turns and tool calls, and the footer's one-line summary (`3 calls, 41 turns (max 27: correctness), 38 tool calls (Read 22, Grep 14, Glob 2)`, or `none`). Needs `ShowCost` |
+| `{{reviewers.prefixHits}}` | GitHub #162 follow-up. Per reviewer call, the part of the shared prompt prefix its first turn read from the provider's cache and that turn's cache read and write (`security 0 of 14.5k tokens (first turn 0 read, 36.8k written); data-loss 14.5k of 14.5k tokens (...)`, or `none`). Needs `ShowCost` |
+| `{{reviewers.context}}` | GitHub #172 follow-up. The latest iteration's context metrics from its collate: the context plan's mode and shared section over the groups, the packs' tokens, the reviewers' prompt-cache read and write and prefix hit, and their reads with the reads the plan avoided (`plan rules: shared 9.9k x 4 groups = 39.6k extra; packs 120.0k tokens; prompt cache 80.0k read, 160.0k written; reads 6 (1 of files the pack held, 5 outside it), 9 avoided`, or `none`). Needs `ShowCost` |
+| `{{reviewers.callouts}}` | GitHub #201. Section slot: one entry per reviewer call at or over `CostTurnsWarnAt` turns or capped, with its tool calls, file reads, reads of files not in the pack and a transcript link, or **None**. Needs `ShowCost` |
 | `{{decisions.escalations}}` | GitHub #132. Section slot: each decision answer a later chain entry gave (GitHub #104 traces), with its stage, question, the providers it was handed off from and the model that answered, or **None**. `CostLayout` picks a list or a table. It shows no per-escalation cost; the `ShowCost` footer gives the escalated calls' extra cost when they were stored (GitHub #128). Needs `ShowCost` |
 
 The usage slots (GitHub #114) are filled by the server from the usage already stored on the run's
-node executions. Rendering them never calls a model. Publish runs before route and decide, so the
+node executions. The `duration.*` slots are not cost figures: they render whatever `ShowCost` is. Rendering them never calls a model. Publish runs before route and decide, so the
 figures are the cost **up to publish**, and the breakdown headings say so. Amounts have 2 decimal
 places, or 4 under 0.01, behind `Review:Policy:CostCurrencySymbol` (amounts are USD). The
-`cost.*`, `tokens.*`, `calls`, `models` and `decisions.escalations` slots render only when `Review:Policy:ShowCost` is
+`cost.*`, `tokens.*`, `reviewers.*`, `calls`, `models` and `decisions.escalations` slots render only when `Review:Policy:ShowCost` is
 `summary` or `footer` for the repo. While it is `off` they render empty, and the execution records
 a warning. All the new slots pass template validation either way.
 
@@ -3739,6 +4365,15 @@ A human approval is still required because:
 
 Waiting on @acme/payments. [Open the gate in Antiphon](<https://antiphon.example/reviews/...>)
 ```
+
+GitHub #200: the outcome lists every still-open finding raised in an earlier round, with this
+iteration's fix verdict, for example `2 open findings above the bar (F1, F5); F4 fixed; carried
+from round 1: F1 major, fix not verified (p=0.60); F5 minor, not fixed (p=0.87)`. A carried
+finding that does not block says why (`, below round 2's bar (Rounds:CarryForward currentRound)`
+or `, advice, below the approval bar`), and with one listed the outcome reads "no open findings
+above the bar" rather than "no open findings". Route's summary and its output (`carried`,
+`carryForward`) and the publish summary's "Still open from earlier rounds" line list the same
+findings by the same rule, so the text and what blocks agree.
 
 The same gate sets `antiphon/approval` to pending with the short reasons, for example
 `Human approval: XL size; persistent-data check`, cut on a whole character with an ellipsis at
@@ -3778,7 +4413,8 @@ grammar, with exactly one standalone `{{defaultBody}}` or `{{gate.reasons}}`:
 
 When no person is needed, the bot approval carries the GitHub #117 rationale. The bot-approve
 node's `summaryTemplate` replaces the approval body, with exactly one standalone `{{defaultBody}}`
-(the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.` and any
+(the fixed first line `Approved by Antiphon: round N is clean and no rule needs a human.`, the
+GitHub #198 structured rationale block unless `Approval:RationaleDetail` is `minimal`, and any
 advice list) and the section slot `{{approval.rationale}}` (empty when no rationale is configured),
 plus `{{run.title}}`, `{{run.subject}}`, `{{round}}`, `{{iteration}}` and `{{runLink}}`. An authored
 approval body gets no `ShowCost` footer. Workflow validation rejects an invalid gate or approval
@@ -3921,8 +4557,9 @@ These are in [design.md](design.md) but not in the code:
 - Expanding `@org/team` owners through the GitHub teams API; gate queues by team.
 - Repo-level `policy.yaml`, prompts, groups and workflow (`.antiphon/review/`); only `checks/` is read.
 - Saving workflow edits from the UI.
-- For the workflow overlay: a custom command node, a gate where a person approves a conflicted
-  re-merge, and an audit of who approved it.
+- For the workflow overlay: a custom command node (GitHub #80, #81), and a re-merge gate for the
+  instance overlay file (`Review:WorkflowOverlayPath`). A layer bundle's `workflow.yaml` already
+  re-merges through the agent, with a gate, a pull request and an audit (GitHub #68, #177).
 - Learn proposals and escalated disputes as gates.
 - Seat decision providers.
 - AI conflict resolution when updating a branch.

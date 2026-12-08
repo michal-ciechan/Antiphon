@@ -231,7 +231,7 @@ public sealed class RemoteWorkspaceReadinessTests
     {
         await using var db = rig.NewDb();
         var settings = Options.Create(new DelegationSettings { MaxConcurrentTasks = 512 });
-        var pipeline = await new AgentTaskPipelineStatusService(db, settings,
+        var pipeline = await new AgentTaskPipelineStatusService(new AgentTaskPipelineStatusStore(db), settings,
             new AreaMapLoader(settings, NullLogger<AreaMapLoader>.Instance), TimeProvider.System)
             .GetAsync(CancellationToken.None);
         var queued = pipeline.Stages.Single(s => s.Role == AgentTaskRole.Custom).Queued.Single(t => t.TaskId == id);
@@ -248,7 +248,7 @@ public sealed class RemoteWorkspaceReadinessTests
     private static async Task<IReadOnlyList<AttentionItemDto>> AttentionAsync(Rig rig)
     {
         await using var db = rig.NewDb();
-        return (await new AttentionService(db, new AttentionServiceTests.FakeRunnerClient(),
+        return (await new AttentionService(db, new AttentionStore(db), new AttentionServiceTests.FakeRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             new FakeTimeProvider(DateTimeOffset.UtcNow.AddSeconds(302)), NullLogger<AttentionService>.Instance)
             .GetAsync(default, includeProgressProbe: false)).Items;

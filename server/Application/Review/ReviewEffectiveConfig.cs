@@ -156,8 +156,11 @@ public sealed record ReviewEffectiveModels(IReadOnlyList<ReviewEffectiveModelRow
 public sealed record ReviewEffectiveConfigPolicy(string Hash, string Source, bool Stamped, JsonObject Policy, IReadOnlyList<ReviewPolicyValue> Values,
     IReadOnlyList<ReviewPolicyAppliedLayer> Layers, IReadOnlyList<string> Warnings)
 {
+    /// <summary>GitHub #196: the risk tier the change is in (its reason, the files that put it there, what its policy did); null when none is declared.</summary>
+    public ReviewRiskTierOutcome? RiskTier { get; init; }
+
     public static ReviewEffectiveConfigPolicy Of(ReviewResolvedPolicy resolved, bool stamped) =>
-        new(resolved.Hash, resolved.Source, stamped, resolved.Policy, resolved.Values, resolved.Layers, resolved.Warnings);
+        new(resolved.Hash, resolved.Source, stamped, resolved.Policy, resolved.Values, resolved.Layers, resolved.Warnings) { RiskTier = resolved.RiskTier };
 }
 
 /// <summary>GitHub #178: one hash per kind over the resolved values (checks, prompts, workflow, models, policy) and one over them all.</summary>

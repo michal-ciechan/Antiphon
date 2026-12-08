@@ -191,11 +191,12 @@ public class ReviewFixVerifierTests
         var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
         (f1.Status, verdicts["F1"].Escalated, verdicts["F1"].Model).ShouldBe((ReviewFindingStatus.Fixed, true, "strong-model"));
         verdicts["F1"].Confidence.ShouldBe(0.92);
-        (f2.Status, verdicts["F2"].Verdict).ShouldBe((ReviewFindingStatus.Open, "unverified"));
+        (f2.Status, verdicts["F2"].Verdict, verdicts["F2"].Leaning).ShouldBe((ReviewFindingStatus.Open, "unverified", "not-fixed"));
         verdicts["F2"].Note!.ShouldContain("below 0.80");
-        var note = events.Single(e => e.FindingId == f2.Id);
-        (note.Action, note.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.NotApplicable), "an unverified note is not posted");
-        note.Text!.ShouldStartWith("Fix not verified");
+        // GitHub #66: above the reply floor (0.3), the unverified answer is replied on the thread by its leaning; the finding stays open.
+        var reply = events.Single(e => e.FindingId == f2.Id);
+        (reply.Action, reply.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending), "ReplyOnUnverified is on by default");
+        reply.Text!.ShouldStartWith("Probably not fixed (p=0.55, below the 0.80 bar): still present at `2222222`");
         model.Requests.Select(r => r.Provider).ShouldBe(["cheap", "strong"]);
         model.Requests[1].Request.Questions.Select(q => q.Name).Where(n => n.StartsWith("fix_f", StringComparison.Ordinal)).ShouldBe(["fix_f1", "fix_f2"]);
     }
@@ -381,6 +382,116 @@ public class ReviewFixVerifierTests
         model.Requests.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// GitHub #66 (the self-hosted re-review): F1's flagged line was rewritten and the check leaned fixed at p=0.60, below 0.80, after
+    /// escalation; F2 is a summary-only finding judged not fixed, its line moved; F3 leaned not fixed below the reply floor.
+    /// </summary>
+    [Test]
+    public async Task Unverified_answers_above_the_reply_floor_are_replied_by_their_leaning_with_the_new_location_and_a_summary_only_verdict_reaches_the_round_summary()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions()
+            .Answer("cheap", "fix_f1", "fixed", 0.5).Answer("strong", "fix_f1", "fixed", 0.6).Answer("strong", "fix_cite_f1", "src/Lease.cs:20", 0.9)
+            .Answer("cheap", "fix_f2", "not-fixed", 0.87)
+            .Answer("cheap", "fix_f3", "not-fixed", 0.2).Answer("strong", "fix_f3", "not-fixed", 0.25);
+        var f1 = Finding("F1", "src/Lease.cs", "_released = true;", 20, "c1");
+        var f2 = Finding("F2", "src/Lease.cs", "finally { _lock.Release(); }", 9, null);
+        var f3 = Finding("F3", "src/Lease.cs", "try { await _db.SaveChangesAsync(ct); await _flush; }", 12, "c3");
+        var events = new List<ReviewFindingEvent>();
+        const string root = "https://github.com/acme/widgets";
+
+        var result = await Verifier(model, blobRoot: root).VerifyAsync(host, Target, Scope(), [f1, f2, f3], p => Task.FromResult(LeaseAtHead[p]),
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        var verdicts = result.Report.Verdicts.ToDictionary(v => v.Key);
+        (verdicts["F1"].Verdict, verdicts["F1"].Leaning, verdicts["F1"].Evidence!.Anchor.State).ShouldBe(("unverified", "fixed", "gone"));
+        f1.Status.ShouldBe(ReviewFindingStatus.Open, "a reply below the bar changes nothing on the finding");
+        var reply = events.Single(e => e.FindingId == f1.Id);
+        (reply.Action, reply.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending), "posted on the thread");
+        var link = $"[`src/Lease.cs:20`]({root}/blob/{F}/src/Lease.cs#L20)";
+        reply.Text.ShouldBe("Looks addressed, not confirmed (p=0.60, below the 0.80 bar): changed in `2222222` at `src/Lease.cs:20`; the finding stays "
+            + "open, and a person may resolve this thread (Antiphon's fix check, strong-model). This thread's line has changed since it was posted; "
+            + $"the code is now at {link}.");
+        verdicts["F1"].Detail.ShouldBe($"looks addressed, changed in `2222222` at {link}");
+
+        // The summary-only F2 has no thread: its event is a note, and its verdict line is carried into the round summary.
+        (verdicts["F2"].Verdict, verdicts["F2"].Evidence!.Anchor).ShouldBe(("not-fixed", new FixAnchorLocation("moved", 13)));
+        events.Single(e => e.FindingId == f2.Id).SyncState.ShouldBe(ReviewSyncState.NotApplicable);
+        var moved = $"[`src/Lease.cs:13`]({root}/blob/{F}/src/Lease.cs#L13)";
+        verdicts["F2"].Detail.ShouldBe($"still present at `2222222` at {moved}");
+        var carried = ReviewCarriedFindings.Of([f1, f2, f3], 2, new ReviewPolicySettings(), result.Report);
+        carried.Single(c => c.Key == "F1").Detail.ShouldBeNull("F1 has a thread: the reply went there");
+        ReviewCarriedFindings.Line(carried.Single(c => c.Key == "F2")).ShouldBe($"F2 major, not fixed (p=0.87): still present at `2222222` at {moved}");
+        ReviewCarriedFindings.SummarySection(carried)!.ShouldContain("F1 major, fix not verified (p=0.60); F2 major, not fixed (p=0.87): still present");
+        Antiphon.Server.Application.Review.Execution.ReviewFixVerifySteps.SummarySection(result.Report)!
+            .ShouldContain("F1 not verified (leans fixed, p=0.60), still open");
+
+        // Below ReplyMinConfidence: a note on the finding only, as before.
+        (verdicts["F3"].Leaning, verdicts["F3"].Detail).ShouldBe(("not-fixed", null));
+        var note = events.Single(e => e.FindingId == f3.Id);
+        (note.SyncState, note.Text!.StartsWith("Fix not verified", StringComparison.Ordinal)).ShouldBe((ReviewSyncState.NotApplicable, true));
+    }
+
+    [Test]
+    [Arguments(false, 0.3)]
+    [Arguments(true, 0.7)]
+    public async Task ReplyOnUnverified_off_or_a_higher_floor_keeps_the_unverified_note_off_the_thread(bool replyOnUnverified, double floor)
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], LeaseFix);
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", "fixed", 0.5).Answer("strong", "fix_f1", "fixed", 0.6);
+        var f1 = Finding("F1", "src/Lease.cs", "finally { _lock.Release(); }", 13, "c1");
+        var events = new List<ReviewFindingEvent>();
+
+        var result = await Verifier(model, replyOnUnverified: replyOnUnverified, replyMinConfidence: floor).VerifyAsync(host, Target, Scope(), [f1], NoFiles,
+            (_, e) => events.Add(e), null, CancellationToken.None);
+
+        result.Report.Verdicts.ShouldHaveSingleItem().Detail.ShouldBeNull();
+        var note = events.ShouldHaveSingleItem();
+        (note.SyncState, note.Text!.StartsWith("Fix not verified", StringComparison.Ordinal)).ShouldBe((ReviewSyncState.NotApplicable, true));
+    }
+
+    [Test]
+    public void The_reply_settings_default_on_and_layer_at_every_policy_layer_with_their_source()
+    {
+        var defaults = new ReviewFixVerifySettings();
+        (defaults.ReplyOnUnverified, defaults.ReplyMinConfidence).ShouldBe((true, 0.3));
+        ReviewPolicySettingsValidator.Problems(new ReviewPolicySettings
+        {
+            FixVerify = new() { ReplyMinConfidence = 1.5 },
+            Repos = { ["acme/*"] = new() { FixVerify = new() { ReplyMinConfidence = -0.1 } } },
+        }).ShouldBe(["Review:Policy:FixVerify:ReplyMinConfidence must be between 0 and 1.", "Review:Policy:Repos:acme/*:FixVerify:ReplyMinConfidence must be between 0 and 1."]);
+
+        // Review:Policy:Repos:<repo>:FixVerify sets only what it names; the instance block is not changed.
+        var instance = new ReviewPolicySettings { FixVerify = new() { Threshold = 0.85 }, Repos = { ["acme/widgets"] = new() { FixVerify = new() { ReplyMinConfidence = 0.5 } } } };
+        var repo = instance.ForRepo("acme/widgets").Policy.FixVerify;
+        (repo.ReplyMinConfidence, repo.ReplyOnUnverified, repo.Threshold).ShouldBe((0.5, true, 0.85));
+        instance.FixVerify.ReplyMinConfidence.ShouldBe(0.3);
+        var fromEntry = ReviewPolicyLayering.Resolve(instance, "acme/widgets", []);
+        fromEntry.Values.Single(v => v.Path == "fixVerify.replyMinConfidence").ShouldSatisfyAllConditions(
+            v => v.Source.ShouldBe("instance"), v => v.Detail.ShouldBe("Review:Policy:Repos:acme/widgets"));
+
+        // The team layer, the repo's policy.yaml and a run's policyOverrides, each shown with the layer that set it.
+        var yaml = new YamlDotNet.RepresentationModel.YamlStream();
+        yaml.Load(new StringReader("fixVerify:\n  replyMinConfidence: 0.45\n"));
+        var resolved = ReviewPolicyLayering.Resolve(new ReviewPolicySettings(), "acme/widgets",
+        [
+            new("team", "core", System.Text.Json.Nodes.JsonNode.Parse("""{ "fixVerify": { "replyMinConfidence": 0.4, "replyOnUnverified": false } }""")!.AsObject()),
+            new("repo", "acme/widgets", ReviewPolicyLayering.FromYaml(yaml.Documents[0].RootNode)!.AsObject()),
+            new("run", "overrides", System.Text.Json.Nodes.JsonNode.Parse("""{ "fixVerify": { "replyOnUnverified": true } }""")!.AsObject(), Strict: true),
+        ]);
+        var effective = ReviewPolicyLayering.ToSettings(resolved.Policy).FixVerify;
+        (effective.ReplyMinConfidence, effective.ReplyOnUnverified).ShouldBe((0.45, true));
+        resolved.Values.Single(v => v.Path == "fixVerify.replyMinConfidence").Source.ShouldBe("repo");
+        resolved.Values.Single(v => v.Path == "fixVerify.replyOnUnverified").Source.ShouldBe("run");
+        Should.Throw<Antiphon.Server.Application.Exceptions.BadRequestException>(() => ReviewPolicyLayering.Resolve(new ReviewPolicySettings(), "acme/widgets",
+                [new("run", "overrides", System.Text.Json.Nodes.JsonNode.Parse("""{ "fixVerify": { "replyMinConfidence": 2 } }""")!.AsObject(), Strict: true)]))
+            .Message.ShouldContain("FixVerify:ReplyMinConfidence must be between 0 and 1.");
+    }
+
     private static Task<string?> NoFiles(string path) => throw new CodeHostException(CodeHostFailureKind.Unsupported, "no file reads");
 
     private static (ScriptedCodeHost Host, ScriptedPr Pr) Host()
@@ -398,7 +509,7 @@ public class ReviewFixVerifierTests
 
     private static ReviewFixVerifier Verifier(ProviderDecisions model, string escalation = "decisions-strong",
         Func<ReviewFinding, FixEvidence, CancellationToken, Task<Antiphon.Server.Application.Review.Execution.ReviewExtensionOutput>>? extension = null,
-        bool trustAuthor = false)
+        bool trustAuthor = false, bool replyOnUnverified = true, double replyMinConfidence = 0.3, string? blobRoot = null)
     {
         var settings = new ReviewDecisionSettings();
         settings.Providers["cheap"] = new ReviewDecisionProvider { Dialect = "test", Model = "cheap-model" };
@@ -406,9 +517,13 @@ public class ReviewFixVerifierTests
         settings.Chains["decisions-default"] = [new ReviewDecisionChainEntry { Provider = "cheap" }];
         settings.Chains["decisions-strong"] = [new ReviewDecisionChainEntry { Provider = "strong" }];
         var chain = new DecisionChain([model], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
-        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings { EscalationChain = escalation, TrustAuthorFixed = trustAuthor }, () => Now)
+        return new ReviewFixVerifier(chain, new ReviewFixVerifySettings
+        {
+            EscalationChain = escalation, TrustAuthorFixed = trustAuthor, ReplyOnUnverified = replyOnUnverified, ReplyMinConfidence = replyMinConfidence,
+        }, () => Now)
         {
             CallExtension = extension,
+            BlobRoot = blobRoot,
         };
     }
 

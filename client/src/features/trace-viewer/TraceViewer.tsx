@@ -111,9 +111,24 @@ function LoadedTrace({
   document: OpenTelemetryDocument
   content: boolean
   treeHeight: number
-  spanExtras?: (span: TranscriptSpan) => ReactNode
+  spanExtras?: SpanExtras
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
+  // GitHub #199: each span's parent, so a caller's extras can read the attributes of the spans above the selected one.
+  const parents = useMemo(() => {
+    const map = new Map<string, TranscriptSpan>()
+    for (const span of trace.spans) for (const child of span.children) map.set(child.id, span)
+    return map
+  }, [trace])
+  const ancestors = (span: TranscriptSpan): TranscriptSpan[] => {
+    const chain: TranscriptSpan[] = []
+    const seen = new Set<string>([span.id])
+    for (let parent = parents.get(span.id); parent && !seen.has(parent.id); parent = parents.get(parent.id)) {
+      seen.add(parent.id)
+      chain.push(parent)
+    }
+    return chain
+  }
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -194,12 +209,20 @@ function LoadedTrace({
           )}
         </Box>
         <Box style={{ flex: '2 1 320px', minWidth: 0 }}>
-          {selected ? <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} extras={spanExtras?.(selected)} /> : null}
+          {selected ? (
+            <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} extras={spanExtras?.(selected, ancestors(selected))} />
+          ) : null}
         </Box>
       </Group>
     </Stack>
   )
 }
+
+/**
+ * A caller's own content for the selected span's In/Out tab; `ancestors` are the spans above it, nearest first
+ * (GitHub #199: the execution a transcript span belongs to). Null for spans it has nothing for.
+ */
+export type SpanExtras = (span: TranscriptSpan, ancestors: readonly TranscriptSpan[]) => ReactNode
 
 /**
  * One OTLP trace as a span tree with a details pane. `content` is the caller's flag: it is off by default, and turning
@@ -228,7 +251,7 @@ export function TraceViewer({
   toolbar?: ReactNode
   treeHeight?: number
   emptyText?: string
-  spanExtras?: (span: TranscriptSpan) => ReactNode
+  spanExtras?: SpanExtras
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>

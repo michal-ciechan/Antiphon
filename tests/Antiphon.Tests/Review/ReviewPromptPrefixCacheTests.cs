@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Review;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -13,10 +14,13 @@ using TUnit.Core;
 namespace Antiphon.Tests.Review;
 
 /// <summary>
-/// GitHub #162: the one-shot CLI reviewers of one iteration share a byte-identical prompt prefix (the CLI's system prompt with
-/// its working directory, the brief, the pack's shared prefix), so a provider prompt cache keyed by the exact prefix bytes serves
-/// the second reviewer from the first one's entry; the prefix warm-up starts the others after the first one's first output, and
-/// each call records its cache read, write and uncached input. The CLI is a fake that simulates such a cache: no process starts.
+/// GitHub #162: the one-shot CLI reviewers of one iteration share a byte-identical prompt prefix (the CLI's system prompt with its
+/// working directory, the brief, the pack's shared prefix); the prefix warm-up starts the others after the first one's first output,
+/// and each call records its cache read, write and uncached input. GitHub #162 follow-up: the provider's prompt cache matches at
+/// cache breakpoints (block ends) only, and the CLI sends its stdin prompt as one user block, so Claude Code gets the shared prefix as
+/// appended system text (its own cached block) and only the group's part on stdin; every call carries the cache affinity key, and its
+/// usage records the first turn's cache read and write and the prefix hit. The CLI is a fake whose provider caches by block: no
+/// process starts and no model is called.
 /// </summary>
 [Category("Unit")]
 public class ReviewPromptPrefixCacheTests
@@ -33,6 +37,7 @@ public class ReviewPromptPrefixCacheTests
     {
         var root = NewRoot();
         var cli = new PromptCachingCli();
+        // CacheAffinity is left at its default (pack since 2026-12-08).
         using var runner = Runner(cli, root, new ReviewReviewerSettings { PrefixWarmup = "off" });
         try
         {
@@ -41,17 +46,64 @@ public class ReviewPromptPrefixCacheTests
 
             var (first, second) = (cli.Calls[0], cli.Calls[1]);
             second.Request.WorkingDirectory.ShouldBe(first.Request.WorkingDirectory, "one working folder per run iteration");
-            first.Request.Prompt.ShouldNotBe(second.Request.Prompt, "each group still gets its own checks");
-            var prefix = SharedPrefixBytes(second.Request);
-            prefix.ShouldBeGreaterThan(SharedPack.Length, "the system prompt and the brief come first, then the pack's shared prefix");
+            // The shared prefix is appended system text, byte-identical for both; stdin holds only the group's part.
+            first.Request.AppendSystemPromptFile.ShouldNotBeNull();
+            second.Appended.ShouldBe(first.Appended);
+            second.Appended.ShouldEndWith(SharedPack);
+            second.Request.Prompt.ShouldStartWith("## Checks\n### SEED-0002");
+            second.Request.Prompt.ShouldNotContain("shared diff line");
+            File.Exists(first.Request.AppendSystemPromptFile!).ShouldBeFalse("the system prompt file is removed after the call");
+            // The cache affinity key, sent by default: the same for both (a hash of the shared prefix).
+            var packKey = "pack-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(first.Appended!)))[..16];
+            first.Request.CustomHeaders.ShouldNotBeNull()[ReviewReviewerSettings.DefaultCacheAffinityHeader].ShouldBe(packKey);
+            second.Request.CustomHeaders![ReviewReviewerSettings.DefaultCacheAffinityHeader]
+                .ShouldBe(first.Request.CustomHeaders[ReviewReviewerSettings.DefaultCacheAffinityHeader]);
+            // ... and Claude Code receives it as an ANTHROPIC_CUSTOM_HEADERS line.
+            ClaudeCliProcess.LaunchEnvironment(CliProfileAdapters.ClaudeCode, first.Request, null, _ => null)[ClaudeCliProcess.CustomHeadersVariable]
+                .ShouldBe($"x-session-affinity: {packKey}");
+            ClaudeCliProcess.CustomHeadersVariable.ShouldBe("ANTHROPIC_CUSTOM_HEADERS");
 
             security.CacheReadTokens.ShouldBe(0, "nothing was cached before the first call");
-            security.CacheWriteTokens.ShouldBe(first.Bytes.Length);
-            style.CacheReadTokens.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(prefix,
-                "the second reviewer reads the system prompt, the brief and the shared pack prefix from the cache");
-            style.CacheWriteTokens.ShouldBe(second.Bytes.Length - style.CacheReadTokens!.Value);
+            security.CacheWriteTokens.ShouldBe(first.SystemTokens + first.UserTokens);
+            style.CacheReadTokens.ShouldBe(second.SystemTokens,
+                "the second reviewer reads the CLI's system prompt, the brief and the shared pack prefix from the cache");
+            style.CacheReadTokens!.Value.ShouldBeGreaterThan(ReviewPrefixCacheUse.Tokens(SharedPack.Length));
+            style.CacheWriteTokens.ShouldBe(second.UserTokens);
             style.UncachedInputTokens.ShouldBe(0);
-            style.InputTokens.ShouldBe(second.Bytes.Length);
+
+            // The first turn's prefix hit: none on the first reviewer, the whole shared prefix on the second.
+            security.PrefixCache.ShouldNotBeNull().PrefixHitTokens.ShouldBe(0);
+            var hit = style.PrefixCache.ShouldNotBeNull();
+            hit.PrefixTokens.ShouldBe(ReviewPrefixCacheUse.Tokens(second.Appended!.Length));
+            hit.PrefixHitTokens.ShouldBe(hit.PrefixTokens);
+            (hit.FirstTurnCacheRead, hit.FirstTurnCacheWrite).ShouldBe((second.SystemTokens, second.UserTokens));
+        }
+        finally
+        {
+            await runner.DisposeAsync();
+            Delete(root);
+        }
+    }
+
+    [Test]
+    public async Task With_the_whole_brief_in_one_user_block_the_second_reviewer_reads_only_the_cli_header_and_the_prefix_hit_is_zero()
+    {
+        // The layout the issue found: the shared prefix inside the user block is never matched, only the CLI's own system prompt.
+        var root = NewRoot();
+        var cli = new PromptCachingCli();
+        using var runner = Runner(cli, root, new ReviewReviewerSettings { PrefixWarmup = "off", PrefixAsSystemPrompt = "OFF", CacheAffinity = "off" });
+        try
+        {
+            await RunToEndAsync(runner, Group("security", "SEED-0001"));
+            var style = await RunToEndAsync(runner, Group("style", "SEED-0002"));
+
+            var second = cli.Calls[1];
+            second.Request.AppendSystemPromptFile.ShouldBeNull();
+            second.Request.Prompt.ShouldContain(SharedPack.TrimEnd());
+            second.Request.CustomHeaders.ShouldBeNull("CacheAffinity off sends no header");
+            style.CacheReadTokens.ShouldBe(second.SystemTokens, "only the CLI's system prompt and tools");
+            style.PrefixCache.ShouldNotBeNull().PrefixHitTokens.ShouldBeLessThanOrEqualTo(1, "none of it, up to a token of rounding");
+            style.PrefixCache.PrefixTokens.ShouldBeGreaterThan(ReviewPrefixCacheUse.Tokens(SharedPack.Length));
         }
         finally
         {
@@ -73,7 +125,8 @@ public class ReviewPromptPrefixCacheTests
             var usage = await Task.WhenAll(started.Select((s, i) => UsageAsync(runner, i == 0 ? Group("security", "SEED-0001") : Group("style", "SEED-0002"), s.Handle!)));
 
             cli.Events.ShouldBe(["start security", "output security", "start style", "output style"], "the second starts after the first's output");
-            usage[1].CacheReadTokens.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(SharedPrefixBytes(cli.Calls[1].Request));
+            usage[1].CacheReadTokens.ShouldBe(cli.Calls[1].SystemTokens);
+            usage[1].PrefixCache.ShouldNotBeNull().PrefixHitTokens.ShouldBe(usage[1].PrefixCache!.PrefixTokens);
             await runner.DisposeAsync();
         }
 
@@ -87,6 +140,7 @@ public class ReviewPromptPrefixCacheTests
 
             parallel.Events.Take(2).Order().ShouldBe(["start security", "start style"]);
             usage.Select(u => u.CacheReadTokens).ShouldBe(new long?[] { 0, 0 }, "concurrent calls all write");
+            usage.Select(u => u.PrefixCache!.PrefixHitTokens).ShouldBe([0L, 0L]);
             await runner.DisposeAsync();
         }
 
@@ -120,6 +174,68 @@ public class ReviewPromptPrefixCacheTests
     }
 
     [Test]
+    public void The_affinity_key_is_a_hash_of_the_shared_prefix_the_run_id_or_none()
+    {
+        var request = Group("security", "SEED-0001");
+        var packed = new ReviewReviewerSettings { CacheAffinity = "pack" };
+        var pack = ReviewPromptPrefix.AffinityKey(packed, request, "shared prefix");
+        pack.ShouldNotBeNull().ShouldMatch("^pack-[0-9a-f]{16}$");
+        ReviewPromptPrefix.AffinityKey(packed, request, "shared prefix").ShouldBe(pack, "the same prefix, the same key");
+        ReviewPromptPrefix.AffinityKey(packed, request, "another prefix").ShouldNotBe(pack);
+        ReviewPromptPrefix.AffinityKey(new ReviewReviewerSettings { CacheAffinity = "Run" }, request, "x").ShouldBe($"run-{RunId:N}");
+        // pack is the default (2026-12-08): no settings, default settings and a blank value all send the prefix hash.
+        foreach (var settings in new[] { null, new ReviewReviewerSettings() })
+        {
+            var byDefault = ReviewPromptPrefix.AffinityHeader(settings, request, "shared prefix");
+            byDefault.ShouldNotBeNull("pack is the default: the prefix hash is sent");
+            byDefault.Value.Key.ShouldBe("x-session-affinity");
+            byDefault.Value.Value.ShouldBe(pack);
+        }
+        ReviewPromptPrefix.AffinityKey(new ReviewReviewerSettings { CacheAffinity = " " }, request, "shared prefix").ShouldBe(pack);
+        ReviewPromptPrefix.AffinityHeader(new ReviewReviewerSettings { CacheAffinity = "Off" }, request, "x").ShouldBeNull("off sends no header");
+        var header = ReviewPromptPrefix.AffinityHeader(new ReviewReviewerSettings { CacheAffinity = "pack", CacheAffinityHeader = "x-sticky" }, request, "x");
+        header.ShouldNotBeNull().Key.ShouldBe("x-sticky");
+    }
+
+    [Test]
+    public void Claude_code_gets_the_system_prompt_file_flag_and_the_affinity_header_in_ANTHROPIC_CUSTOM_HEADERS()
+    {
+        var plain = new ClaudeCliRequest("p", "opus", ["Read"], "C:/w", TimeSpan.FromMinutes(1));
+        ClaudeCliProcess.Arguments(plain).ShouldNotContain("--append-system-prompt-file");
+        var split = plain with
+        {
+            AppendSystemPromptFile = "C:/root/system-prompts/a.md",
+            CustomHeaders = new Dictionary<string, string> { ["x-session-affinity"] = "pack-0123456789abcdef" },
+        };
+        var arguments = ClaudeCliProcess.Arguments(split);
+        arguments[arguments.ToList().IndexOf("--append-system-prompt-file") + 1].ShouldBe("C:/root/system-prompts/a.md");
+
+        // Added after a value the server already has (the child inherits it), never replacing it.
+        var env = ClaudeCliProcess.LaunchEnvironment(CliProfileAdapters.ClaudeCode, split, null, _ => "x-gateway-team: review");
+        env[ClaudeCliProcess.CustomHeadersVariable].ShouldBe("x-gateway-team: review\nx-session-affinity: pack-0123456789abcdef");
+        env["CLAUDECODE"].ShouldBeNull("the nesting markers are still removed");
+        // A credential profile's own value is the base; a header it already names is kept as it is.
+        var credential = new Dictionary<string, string> { [ClaudeCliProcess.CustomHeadersVariable] = "X-Session-Affinity: mine" };
+        ClaudeCliProcess.LaunchEnvironment(CliProfileAdapters.ClaudeCode, split, credential, _ => null)[ClaudeCliProcess.CustomHeadersVariable]
+            .ShouldBe("X-Session-Affinity: mine");
+        ClaudeCliProcess.LaunchEnvironment(CliProfileAdapters.ClaudeCode, split, null, _ => null)[ClaudeCliProcess.CustomHeadersVariable]
+            .ShouldBe("x-session-affinity: pack-0123456789abcdef");
+        // Codex reads no such variable: its launch is unchanged.
+        ClaudeCliProcess.LaunchEnvironment(CliProfileAdapters.Codex, split, null, _ => null).ShouldBeSameAs(CliProfileAdapters.Codex.Environment);
+    }
+
+    [Test]
+    public void The_prefix_hit_is_the_shared_prefix_less_what_the_first_turn_sent_again()
+    {
+        // 58,000 shared characters (14,500 tokens), 20,000 of the group's own (5,000 tokens).
+        var miss = ReviewPrefixCacheUse.Measure(read: 4_459, write: 32_213, uncached: 4, prefixChars: 58_000, restChars: 20_000);
+        (miss.PrefixTokens, miss.PrefixHitTokens).ShouldBe((14_500L, 0L), "the CLI header was read; the whole prefix was written again");
+        var hit = ReviewPrefixCacheUse.Measure(read: 18_959, write: 5_000, uncached: 4, prefixChars: 58_000, restChars: 20_000);
+        hit.PrefixHitTokens.ShouldBe(14_500 - 4);
+        ReviewPrefixCacheUse.Measure(0, 0, 0, 58_000, 20_000).PrefixHitTokens.ShouldBe(0, "never more than the turn read");
+    }
+
+    [Test]
     public void The_footer_shows_the_prompt_cache_once_a_call_recorded_it()
     {
         var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
@@ -139,33 +255,70 @@ public class ReviewPromptPrefixCacheTests
         var footer = ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null);
 
         footer.ShouldContain(" · prompt cache: 84,000 read, 94,000 written, 2,000 uncached · ");
+        footer.ShouldNotContain("prefix hit", Case.Sensitive, "no reviewer output recorded its first turn");
         run.Nodes.RemoveAll(n => n.ItemKey != "older");
         ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldNotContain("prompt cache",
             Case.Sensitive, "no recorded prompt cache use keeps the footer as it was");
     }
 
     [Test]
-    public void An_unknown_prefix_warmup_or_a_negative_wait_stops_startup()
+    public void The_footer_reports_each_reviewers_prefix_hit_and_first_turn_cache_read_and_write()
+    {
+        var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+        var iteration = new ReviewIteration { Iteration = 1, Round = 1, StartedAt = now.AddSeconds(-30) };
+        var sequence = 0;
+        ReviewNodeExecution Reviewer(string group, ReviewPrefixCacheUse? use) => new()
+        {
+            Id = Guid.NewGuid(), NodeId = "reviewer", ItemKey = group, Iteration = 1, Sequence = ++sequence, Status = ReviewNodeStatus.Succeeded,
+            Model = "claude-opus-5-5", InputTokens = 40_000, OutputTokens = 2_000, CostUsd = 0.3m, CostBasis = "actual",
+            OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, []) { PrefixCache = use }),
+        };
+        var run = new ReviewRun { Id = Guid.NewGuid(), Round = 1, StartedAt = now.AddSeconds(-60), Iterations = [iteration] };
+        run.Nodes.Add(Reviewer("security", new ReviewPrefixCacheUse(0, 36_763, 4, 14_500, 0)));
+        run.Nodes.Add(Reviewer("data-loss", new ReviewPrefixCacheUse(4_459, 32_213, 4, 14_500, 0)));
+        run.Nodes.Add(Reviewer("style", new ReviewPrefixCacheUse(18_959, 17_713, 4, 14_500, 14_500)));
+        run.Nodes.Add(Reviewer("delegated", null));
+        var display = ReviewCostDisplay.For(new ReviewPolicySettings { ShowCost = "footer" });
+
+        var usage = ReviewRunUsage.From(run, iteration, now);
+        var footer = usage.Footer(display, "publish", 1, null);
+
+        footer.ShouldContain(" · prefix hit: security 0 of 14.5k tokens (first turn 0 read, 36.8k written); "
+            + $"{ReviewSummaryRenderer.Literal("data-loss")} 0 of 14.5k tokens (first turn 4.5k read, 32.2k written); "
+            + "style 14.5k of 14.5k tokens (first turn 19k read, 17.7k written) · ");
+        usage.Slot("reviewers.prefixHits", display).ShouldBe(usage.PrefixHitText());
+        run.Nodes.RemoveAll(n => n.ItemKey != "delegated");
+        ReviewRunUsage.From(run, iteration, now).Footer(display, "publish", 1, null).ShouldNotContain("prefix hit");
+    }
+
+    [Test]
+    public void Unknown_prefix_settings_or_a_negative_wait_stop_startup()
     {
         ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings(), new ReviewAgentSettings()).ShouldBeEmpty();
         new ReviewReviewerSettings().WarmsPrefix.ShouldBeTrue("auto is the default");
         new ReviewReviewerSettings { PrefixWarmup = " Off " }.WarmsPrefix.ShouldBeFalse();
+        new ReviewReviewerSettings().SharedPrefixAsSystem.ShouldBeTrue("auto is the default");
+        new ReviewReviewerSettings { PrefixAsSystemPrompt = "off" }.SharedPrefixAsSystem.ShouldBeFalse();
 
-        var problems = ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { PrefixWarmup = "eager", PrefixWarmupMaxWaitSeconds = -1 },
-            new ReviewAgentSettings());
+        var problems = ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings
+        {
+            PrefixWarmup = "eager", PrefixWarmupMaxWaitSeconds = -1, PrefixAsSystemPrompt = "always", CacheAffinity = "group",
+        }, new ReviewAgentSettings());
 
         problems.ShouldBe([
             "Review:Reviewers:PrefixWarmup 'eager' is not known; use 'auto' (the default) or 'off'.",
             "Review:Reviewers:PrefixWarmupMaxWaitSeconds must not be negative.",
+            "Review:Reviewers:PrefixAsSystemPrompt 'always' is not known; use 'auto' (the default) or 'off'.",
+            "Review:Reviewers:CacheAffinity 'group' is not known; use 'pack' (the default), 'off' or 'run'.",
         ]);
-    }
-
-    /// <summary>The bytes ahead of the end of the pack's shared prefix: the CLI's system prompt, the brief, and the shared pack.</summary>
-    private static int SharedPrefixBytes(ClaudeCliRequest request)
-    {
-        var end = request.Prompt.IndexOf(SharedPack.TrimEnd(), StringComparison.Ordinal);
-        end.ShouldBeGreaterThan(0, "the pack is inline");
-        return Encoding.UTF8.GetByteCount(PromptCachingCli.SystemPrompt(request) + request.Prompt[..(end + SharedPack.TrimEnd().Length)]);
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { CacheAffinity = "pack", CacheAffinityHeader = "x affinity" },
+                new ReviewAgentSettings())
+            .ShouldBe(["Review:Reviewers:CacheAffinityHeader 'x affinity' is not a valid header name (for example 'x-session-affinity')."]);
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { CacheAffinityHeader = "" }, new ReviewAgentSettings())
+            .ShouldBe(["Review:Reviewers:CacheAffinityHeader '' is not a valid header name (for example 'x-session-affinity')."],
+                "pack is the default, so the header name is checked");
+        ReviewReviewerSettingsValidator.Problems(new ReviewReviewerSettings { CacheAffinity = "off", CacheAffinityHeader = "" }, new ReviewAgentSettings())
+            .ShouldBeEmpty("no header is sent with the key off");
     }
 
     private static CliReviewAgentRunner Runner(IClaudeCli cli, string root, ReviewReviewerSettings reviewers) =>
@@ -186,10 +339,13 @@ public class ReviewPromptPrefixCacheTests
         return done.Usage.ShouldNotBeNull();
     }
 
-    /// <summary>One reviewer group of iteration 2: the shared pack prefix, then the group's own checks.</summary>
-    private static ReviewAgentRequest Group(string group, string check) => new(
-        RunId, 2, 1, group, SharedPack + $"## Checks\n### {check}\nLook for {group} problems in the diff.\n", $"{group}-pack-hash-0123", [check],
-        "acme/widgets", 7, new string('b', 40), 1, Tier: "deep");
+    /// <summary>One reviewer group of iteration 2: the shared pack prefix, then the group's own checks (the pack spans say where they start).</summary>
+    private static ReviewAgentRequest Group(string group, string check)
+    {
+        var checks = $"## Checks\n### {check}\nLook for {group} problems in the diff.\n";
+        return new ReviewAgentRequest(RunId, 2, 1, group, SharedPack + checks, $"{group}-pack-hash-0123", [check], "acme/widgets", 7, new string('b', 40), 1,
+            Tier: "deep", PackSpans: [new("diff", 0, SharedPack.Length), new("checks", SharedPack.Length, checks.Length)]);
+    }
 
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "antiphon-review-cli-tests", Guid.NewGuid().ToString("N"));
 
@@ -200,16 +356,17 @@ public class ReviewPromptPrefixCacheTests
     }
 
     /// <summary>
-    /// A CLI whose provider keeps a prompt cache keyed by the exact prefix bytes of each request (the CLI's system prompt, which
-    /// names the working directory and model, then the prompt): a call reads the longest prefix it shares with a request the
-    /// provider has already processed, and writes the rest. A request is processed when its first output event is emitted.
+    /// A CLI whose provider keeps a prompt cache that matches at cache breakpoints only, as Anthropic's does: the request is two blocks,
+    /// the system block (the CLI's system prompt, which names the working directory and model, then any appended system text) and the
+    /// user block (stdin), each ending in a breakpoint. A call reads the longest of its breakpoint prefixes that a processed request
+    /// wrote, and writes the rest. Tokens are four bytes each, per block. A request is processed when its first output event is emitted.
     /// </summary>
     private sealed class PromptCachingCli : IClaudeCli
     {
-        private readonly List<byte[]> _processed = [];
+        private readonly HashSet<string> _cached = new(StringComparer.Ordinal);
         private readonly TaskCompletionSource _allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public List<(ClaudeCliRequest Request, byte[] Bytes)> Calls { get; } = [];
+        public List<Call> Calls { get; } = [];
         public List<string> Events { get; } = [];
 
         /// <summary>When set, each call waits (up to 10 s) until this many calls have reached the provider before it is processed.</summary>
@@ -220,26 +377,34 @@ public class ReviewPromptPrefixCacheTests
 
         public bool Silent { get; init; }
 
-        public static string SystemPrompt(ClaudeCliRequest request) =>
+        public sealed record Call(ClaudeCliRequest Request, string? Appended, long SystemTokens, long UserTokens);
+
+        private static string SystemPrompt(ClaudeCliRequest request) =>
             $"You are a coding agent.\n<env>\nWorking directory: {request.WorkingDirectory}\nModel: {request.Model}\n" +
             $"Tools: {string.Join(",", request.Tools)}\n</env>\n";
 
+        private static long Tokens(string text) => (Encoding.UTF8.GetByteCount(text) + 3) / 4;
+
         public async Task<ClaudeCliResult> RunAsync(ClaudeCliRequest request, CancellationToken ct)
         {
-            var bytes = Encoding.UTF8.GetBytes(SystemPrompt(request) + request.Prompt);
+            var appended = request.AppendSystemPromptFile is { } file ? await File.ReadAllTextAsync(file, ct) : null;
+            var system = SystemPrompt(request) + (appended ?? "");
+            var whole = system + "\u0000" + request.Prompt;
             var group = request.Prompt.Contains("reviewer group security", StringComparison.Ordinal) ? "security" : "style";
+            var (systemTokens, userTokens) = (Tokens(system), Tokens(request.Prompt));
             long read;
             int index;
             lock (Events)
             {
-                read = _processed.Select(entry => (long)CommonPrefix(entry, bytes)).DefaultIfEmpty(0).Max();
+                read = _cached.Contains(whole) ? systemTokens + userTokens : _cached.Contains(system) ? systemTokens : 0;
                 index = Calls.Count;
-                Calls.Add((request, bytes));
+                Calls.Add(new Call(request, appended, systemTokens, userTokens));
                 Events.Add($"start {group}");
                 if (Arrivals > 0 && Calls.Count >= Arrivals)
                     _allArrived.TrySetResult();
             }
 
+            var write = systemTokens + userTokens - read;
             await request.CaptureEventLineAsync!("""{"type":"system","subtype":"init"}""");
             if (Arrivals > 0)
                 await _allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
@@ -249,26 +414,20 @@ public class ReviewPromptPrefixCacheTests
             {
                 lock (Events)
                 {
-                    _processed.Add(bytes);
+                    _cached.Add(system);
+                    _cached.Add(whole);
                     Events.Add($"output {group}");
                 }
 
-                await request.CaptureEventLineAsync("""{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":1}}}""");
+                await request.CaptureEventLineAsync(
+                    """{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_read_input_tokens":"""
+                    + read + ""","cache_creation_input_tokens":""" + write + ""","output_tokens":1}}}""");
             }
 
-            return new ClaudeCliResult(Findings, "claude-opus-5-5", bytes.Length, 10, 0.1m)
+            return new ClaudeCliResult(Findings, "claude-opus-5-5", systemTokens + userTokens, 10, 0.1m)
             {
-                Models = [new ClaudeCliModelUsage("claude-opus-5-5", 0, 10, read, bytes.Length - read)],
+                Models = [new ClaudeCliModelUsage("claude-opus-5-5", 0, 10, read, write)],
             };
-        }
-
-        private static int CommonPrefix(byte[] a, byte[] b)
-        {
-            var length = Math.Min(a.Length, b.Length);
-            var i = 0;
-            while (i < length && a[i] == b[i])
-                i++;
-            return i;
         }
     }
 

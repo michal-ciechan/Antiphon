@@ -160,7 +160,8 @@ public class Card1619ExitConsumerTests
             session.ExitCode = 0; // compatibility/policy hint is not an observation of death
             await db.SaveChangesAsync();
         }
-        var attention = new AttentionService(s.CreateContext(), new Card1619ConsumerFixture.FakeRunnerClient(s.ConnectionString),
+        var attentionDb = s.CreateContext();
+        var attention = new AttentionService(attentionDb, new Antiphon.Server.Infrastructure.Data.AttentionStore(attentionDb), new Card1619ConsumerFixture.FakeRunnerClient(s.ConnectionString),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()), TimeProvider.System,
             NullLogger<AttentionService>.Instance);
         var item = (await attention.GetAsync(default)).Items.Single(x => x.Kind == AttentionKind.SessionStopStuck && x.SessionId == task.SessionId);
@@ -305,7 +306,7 @@ public class Card1619ExitConsumerTests
         var body = CardReviewService.BuildPullRequestBody(card, new RunAttempt { ExitCode = 0, ExitSignal = 9 });
 
         var runner = new Card1619ConsumerFixture.FakeRunnerClient(s.ConnectionString);
-        var attention = new AttentionService(db, runner, Options.Create(new SupervisionSettings()),
+        var attention = new AttentionService(db, new Antiphon.Server.Infrastructure.Data.AttentionStore(db), runner, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()), TimeProvider.System, NullLogger<AttentionService>.Instance);
         var service = new DiagnosticsBundleService(new Antiphon.Server.Infrastructure.Data.DiagnosticsBundleStore(db), null!, attention, runner, TimeProvider.System, NullLogger<DiagnosticsBundleService>.Instance);
         await using var stream = await service.BuildAsync(new BugReportRequest(Route: "/agents", SessionId: task.SessionId), null, default);

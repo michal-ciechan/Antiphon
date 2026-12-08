@@ -344,7 +344,7 @@ public class WallRerouteDispatchTests
         dispatcherDb.Database.CurrentTransaction.ShouldBeNull();
 
         await using var concurrent = CreateContext(schema);
-        (await service.SupersedeTaskWaitsOnAsync(concurrent, task.Id, "concurrent-supersede",
+        (await service.SupersedeTaskWaitsOnAsync(new CapacityRecoveryStore(concurrent), task.Id, "concurrent-supersede",
             CancellationToken.None)).ShouldBe(1);
         var ended = await concurrent.CapacityRecoveryWaits.AsNoTracking().SingleAsync(w => w.Id == wait.Id);
         ended.State.ShouldBe(CapacityRecoveryWaitState.Superseded);

@@ -2,10 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -44,9 +41,6 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class BootReplyWatchdogService
 {
-    private static readonly SessionStatus[] LiveSessionStatuses =
-        [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
-
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DelegationSettings _delegation;
     private readonly ContextWindowSettings _contextWindow;
@@ -77,11 +71,12 @@ public sealed class BootReplyWatchdogService
     }
 
     /// <summary>
-    /// CARD-1156 test seam: the context the standing receipt writer opens per write. Production
-    /// leaves it null and builds a fresh context over the sweep scope's own options, so every
-    /// interceptor registered on them sees the telemetry statements too.
+    /// CARD-1156 test seam: the store the standing receipt writer opens per write, given the boot
+    /// prompt read. Production leaves it null and the sweep store opens one over a fresh context on
+    /// the sweep scope's own options, so every interceptor registered on them sees the telemetry
+    /// statements too.
     /// </summary>
-    internal Func<AppDbContext>? WriterContextFactory { get; set; }
+    internal Func<BootPromptReader, IStandingBootWarningStore>? WarningStoreFactory { get; set; }
 
     /// <summary>Returns how many sessions this pass judged overdue and recorded a receipt for.</summary>
     public async Task<int> SweepAsync(CancellationToken ct)
@@ -91,12 +86,11 @@ public sealed class BootReplyWatchdogService
             return 0;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<IBootReplyWatchdogStore>();
+        var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var now = _time.GetUtcNow().UtcDateTime;
 
-        var live = await db.AgentSessions
-            .Where(s => LiveSessionStatuses.Contains(s.Status))
-            .ToListAsync(ct);
+        var live = await store.ListLiveAsync(ct);
         if (live.Count == 0)
             return 0;
 
@@ -109,7 +103,7 @@ public sealed class BootReplyWatchdogService
         {
             try
             {
-                answered = await BootReplyWatch.HasModelReplySinceBatchAsync(new BootReplyStore(db), unarmed, ct);
+                answered = await BootReplyWatch.HasModelReplySinceBatchAsync(store.Replies, unarmed, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -125,7 +119,7 @@ public sealed class BootReplyWatchdogService
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (await EvaluateAsync(db, session, now, deadline, answered, ct))
+                if (await EvaluateAsync(store, work, session, now, deadline, answered, ct))
                     acted++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -140,7 +134,8 @@ public sealed class BootReplyWatchdogService
     }
 
     private async Task<bool> EvaluateAsync(
-        AppDbContext db,
+        IBootReplyWatchdogStore store,
+        IUnitOfWork work,
         AgentSession session,
         DateTime now,
         int deadlineMinutes,
@@ -158,18 +153,18 @@ public sealed class BootReplyWatchdogService
         if (session.BootPromptSequence is null || session.BootReplyDueAt is null)
         {
             if (answered?.Contains(session.Id) ?? await BootReplyWatch.HasModelReplySinceAsync(
-                    new BootReplyStore(db), session.Id, BootReplyWatch.LaunchClock(session), ct))
+                    store.Replies, session.Id, BootReplyWatch.LaunchClock(session), ct))
                 return false;
-            if (await BootReplyWatch.TryArmAsync(new BootReplyStore(db), session.Id, deadlineMinutes, ct, replyChecked: true) is null)
+            if (await BootReplyWatch.TryArmAsync(store.Replies, session.Id, deadlineMinutes, ct, replyChecked: true) is null)
                 return false;
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
         }
 
-        var (status, rows) = await EvaluateWatchAsync(db, session, now, ct);
+        var (status, rows) = await EvaluateWatchAsync(store, session, now, ct);
         if (status == BootReplyWatch.Status.Answered)
         {
-            await BootReplyWatch.DisarmAsync(new BootReplyStore(db), session.Id, ct);
-            await db.SaveChangesAsync(ct);
+            await BootReplyWatch.DisarmAsync(store.Replies, session.Id, ct);
+            await work.SaveAsync(ct);
             return false;
         }
 
@@ -180,7 +175,7 @@ public sealed class BootReplyWatchdogService
         // no owner or prompt reads — until its next stage falls due. Skipped while a newer prompt
         // row sits past the watched one: that may be a refinement, which is a new episode.
         if (!rows.Any(r => BootReplyWatch.IsPromptRow(r.Kind))
-            && await StandingStageRecordedAsync(db, session, deadlineMinutes, now, ct))
+            && await StandingStageRecordedAsync(store, session, deadlineMinutes, now, ct))
             return false;
 
         // PULL BEFORE YOU JUDGE. Everything below records an observation about "the transcript
@@ -198,13 +193,13 @@ public sealed class BootReplyWatchdogService
                     session.Id);
             }
 
-            (status, _) = await EvaluateWatchAsync(db, session, now, ct);
+            (status, _) = await EvaluateWatchAsync(store, session, now, ct);
             if (status != BootReplyWatch.Status.Overdue)
             {
                 if (status == BootReplyWatch.Status.Answered)
                 {
-                    await BootReplyWatch.DisarmAsync(new BootReplyStore(db), session.Id, ct);
-                    await db.SaveChangesAsync(ct);
+                    await BootReplyWatch.DisarmAsync(store.Replies, session.Id, ct);
+                    await work.SaveAsync(ct);
                 }
 
                 _logger.LogInformation(
@@ -221,8 +216,8 @@ public sealed class BootReplyWatchdogService
         // and derives the Overdue attention row; it never fails, stops, retries or releases the
         // session, and holds no alias. Raising here as well would be a second row for the same
         // silence. The watch stays armed so the sweep's own re-read is the one that judges it.
-        var owners = await StandingBootWarningStore.ReadOwnersAsync(db, session.Id, ct);
-        var taskOwner = await StandingBootWarningStore.ReadTaskOwnerAsync(db, session.Id, ct);
+        var owners = await store.ReadOwnersAsync(session.Id, ct);
+        var taskOwner = await store.ReadTaskOwnerAsync(session.Id, ct);
         if (taskOwner is StandingBootTaskOwner.Dispatched or StandingBootTaskOwner.Working)
         {
             _logger.LogDebug(
@@ -234,9 +229,9 @@ public sealed class BootReplyWatchdogService
 
         // No always-on agent points at this session: the existing generic diagnostic, detection only.
         if (!owners.Any(o => o.AlwaysOn))
-            return await RaiseDiagnosticAsync(db, session, now, ct);
+            return await RaiseDiagnosticAsync(store, work, session, now, ct);
 
-        return await ObserveStandingAsync(db, session, owners, taskOwner, now, deadlineMinutes, ct);
+        return await ObserveStandingAsync(store, work, session, owners, taskOwner, now, deadlineMinutes, ct);
     }
 
     /// <summary>
@@ -245,7 +240,8 @@ public sealed class BootReplyWatchdogService
     /// context. Nothing here, on any outcome or fault, stops, restarts, latches or types.
     /// </summary>
     private async Task<bool> ObserveStandingAsync(
-        AppDbContext db,
+        IBootReplyWatchdogStore store,
+        IUnitOfWork work,
         AgentSession session,
         IReadOnlyList<StandingBootOwner> owners,
         StandingBootTaskOwner taskOwner,
@@ -255,7 +251,7 @@ public sealed class BootReplyWatchdogService
     {
         var modelWait = _delegation.ModelWaitDeadlineMinutes;
         var observation = await StandingBootWatchObservation.ReadAsync(
-            new BootReplyStore(db), session, owners, taskOwner, session.BootPromptSequence, deadlineMinutes, modelWait, now, ct);
+            store.Replies, session, owners, taskOwner, session.BootPromptSequence, deadlineMinutes, modelWait, now, ct);
         var decision = StandingBootWatchPolicy.Decide(observation);
         if (decision.Stage == StandingBootWatchPolicy.Stage.None || decision.Facts is not { } facts
             || observation.OwnerAgentId is not Guid agentId)
@@ -265,8 +261,8 @@ public sealed class BootReplyWatchdogService
                 // The armed watch no longer names the latest real prompt on this launch (a refinement,
                 // a resume, or a reply below the watched sequence): re-derive it from the same predicate
                 // so the next tick judges the current episode. Watch columns only; nothing else moves.
-                await BootReplyWatch.TryArmAsync(new BootReplyStore(db), session.Id, deadlineMinutes, ct);
-                await db.SaveChangesAsync(ct);
+                await BootReplyWatch.TryArmAsync(store.Replies, session.Id, deadlineMinutes, ct);
+                await work.SaveAsync(ct);
             }
 
             _logger.LogDebug(
@@ -277,14 +273,7 @@ public sealed class BootReplyWatchdogService
 
         // The watch stays armed: a later operator stage can follow, and a model reply disarms it.
         var writer = new StandingBootWarningWriter(
-            () => new StandingBootWarningStore(
-                WriterContextFactory?.Invoke() ?? new AppDbContext(
-                    (DbContextOptions<AppDbContext>)db.GetService<IDbContextOptions>()),
-                async (writerDb, lockedSession, launchClock, token) =>
-                {
-                    var turn = await BootReplyWatch.LoadBootTurnAsync(new BootReplyStore(writerDb), lockedSession, launchClock, token);
-                    return turn is null ? null : (turn.PromptSequence, turn.PromptAt);
-                }),
+            () => WarningStoreFactory?.Invoke(ReadBootPromptAsync) ?? store.OpenWarningStore(ReadBootPromptAsync),
             _events,
             _logger);
         var outcome = await writer.RecordAsync(
@@ -294,13 +283,21 @@ public sealed class BootReplyWatchdogService
         return outcome == StandingBootWarningWriter.Outcome.Recorded;
     }
 
+    /// <summary>The standing writer's boot-prompt read on its locked row, over the writer's own context.</summary>
+    private static async Task<(long PromptSequence, DateTime PromptAt)?> ReadBootPromptAsync(
+        IBootReplyStore replies, AgentSession lockedSession, DateTime launchClock, CancellationToken token)
+    {
+        var turn = await BootReplyWatch.LoadBootTurnAsync(replies, lockedSession, launchClock, token);
+        return turn is null ? null : (turn.PromptSequence, turn.PromptAt);
+    }
+
     /// <summary>
     /// The cheap pre-check from the armed columns: the prompt time is <c>BootReplyDueAt</c> minus
     /// the boot wait, the identity is the row's generation, launch clock and watched sequence. One
     /// read. A miss only costs the pull the sweep would make anyway; the writer is the dedup.
     /// </summary>
     private async Task<bool> StandingStageRecordedAsync(
-        AppDbContext db, AgentSession session, int deadlineMinutes, DateTime now, CancellationToken ct)
+        IBootReplyWatchdogStore store, AgentSession session, int deadlineMinutes, DateTime now, CancellationToken ct)
     {
         if (session.BootPromptSequence is not long sequence || session.BootReplyDueAt is not DateTime due)
             return false;
@@ -313,13 +310,7 @@ public sealed class BootReplyWatchdogService
             return false;
 
         var prefix = StandingBootWatchPolicy.EpisodePrefix(facts);
-        var recorded = await db.AgentIncidents.AsNoTracking()
-            .Where(i => i.SessionId == session.Id
-                && i.Kind == AgentIncidentKind.LivenessProbeFailed
-                && i.FailureReason != null
-                && i.FailureReason.StartsWith(prefix))
-            .Select(i => i.FailureReason)
-            .ToListAsync(ct);
+        var recorded = await store.ReadIncidentKeysAsync(session, prefix, ct);
         return StandingBootWatchPolicy.IsRecorded(recorded, prefix, stage);
     }
 
@@ -328,16 +319,12 @@ public sealed class BootReplyWatchdogService
     /// same one query, so the sweep can see a newer prompt past the watched one.
     /// </summary>
     private static async Task<(BootReplyWatch.Status Status, IReadOnlyList<BootReplyWatch.Row> Rows)> EvaluateWatchAsync(
-        AppDbContext db, AgentSession session, DateTime now, CancellationToken ct)
+        IBootReplyWatchdogStore store, AgentSession session, DateTime now, CancellationToken ct)
     {
         if (session.BootPromptSequence is not long sequence || session.BootReplyDueAt is null)
             return (BootReplyWatch.Status.Disarmed, []);
 
-        var rows = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == session.Id && t.Sequence > sequence)
-            .OrderBy(t => t.Sequence)
-            .Select(t => new BootReplyWatch.Row(t.Sequence, t.Kind))
-            .ToListAsync(ct);
+        var rows = (await store.ReadRowsAfterAsync(session, sequence, ct)).Select(r => new BootReplyWatch.Row(r.Sequence, r.Kind)).ToList();
         return (BootReplyWatch.Evaluate(session.BootPromptSequence, session.BootReplyDueAt, now, rows), rows);
     }
 
@@ -351,7 +338,11 @@ public sealed class BootReplyWatchdogService
     /// CARD-1156 no branch of this sweep stops a session or touches supervision state.
     /// </summary>
     private async Task<bool> RaiseDiagnosticAsync(
-        AppDbContext db, AgentSession session, DateTime now, CancellationToken ct)
+        IBootReplyWatchdogStore store,
+        IUnitOfWork work,
+        AgentSession session,
+        DateTime now,
+        CancellationToken ct)
     {
         var sequence = session.BootPromptSequence!.Value;
         var due = session.BootReplyDueAt!.Value;
@@ -359,32 +350,21 @@ public sealed class BootReplyWatchdogService
 
         // One incident per (session, boot prompt) episode. A re-arm on a later prompt is a new
         // episode and gets its own row; the same silence does not raise twice a tick.
-        var already = await db.AgentIncidents.AsNoTracking().AnyAsync(
-            i => i.SessionId == session.Id
-                && i.Kind == AgentIncidentKind.LivenessProbeFailed
-                && i.FailureReason == key, ct);
+        var already = await store.IncidentExistsAsync(session, key, ct);
         if (already)
             return false;
 
-        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(new SessionOwnerLookupStore(db), session.Id, ct);
+        var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, session.Id, ct);
 
-        var prompt = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == session.Id && t.Sequence == sequence)
-            .Select(t => new { At = (DateTime?)(t.Timestamp ?? t.CreatedAt), t.Kind })
-            .FirstOrDefaultAsync(ct);
+        var prompt = await store.ReadPromptAsync(session, sequence, ct);
         var promptAt = prompt?.At;
         var waited = promptAt is DateTime at ? now - at : now - due;
         if (waited < TimeSpan.Zero)
             waited = TimeSpan.Zero;
 
-        var fullness = await LoadFullnessAsync(db, session, ct);
+        var fullness = await LoadFullnessAsync(store, session, ct);
         var composer = ComposerHead(session.Id);
-        var kinds = await db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == session.Id && t.Sequence > sequence)
-            .OrderBy(t => t.Sequence)
-            .Take(8)
-            .Select(t => t.Kind + "@" + t.Sequence)
-            .ToListAsync(ct);
+        var kinds = await store.ReadKindsAfterAsync(session, sequence, ct);
 
         // The session watch arms on the latest real prompt, which may be only queued.
         var opening = prompt?.Kind == TranscriptKinds.UserPrompt
@@ -400,7 +380,7 @@ public sealed class BootReplyWatchdogService
             + (session.LaunchResumedAt is DateTime resumed ? $"; launch resumed {resumed:u}" : string.Empty)
             + ". Detection only for this session: nothing was stopped, restarted or latched.";
 
-        db.AgentIncidents.Add(new AgentIncident
+        store.AddIncident(new AgentIncident
         {
             Id = Guid.NewGuid(),
             AgentId = owner,
@@ -415,7 +395,7 @@ public sealed class BootReplyWatchdogService
         // The generic watch has done its job for this episode: one diagnostic, then disarmed.
         session.BootPromptSequence = null;
         session.BootReplyDueAt = null;
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
 
         _logger.LogWarning(
             "Boot reply never came on session {SessionId} (Warning): {Message}",
@@ -426,12 +406,12 @@ public sealed class BootReplyWatchdogService
     /// <summary>The generic diagnostic's episode key. Old receipts keep this format.</summary>
     internal static string EpisodeKey(long bootPromptSequence) => $"bootSeq={bootPromptSequence}";
 
-    private async Task<double?> LoadFullnessAsync(AppDbContext db, AgentSession session, CancellationToken ct)
+    private async Task<double?> LoadFullnessAsync(IBootReplyWatchdogStore store, AgentSession session, CancellationToken ct)
     {
         try
         {
             var usage = await SessionContextUsage.LoadFullnessAsync(
-                new SessionContextUsageStore(db),
+                store.ContextUsage,
                 [(session.Id, session.EffectiveModelId, session.AgentKind)],
                 _contextWindow,
                 _logger,

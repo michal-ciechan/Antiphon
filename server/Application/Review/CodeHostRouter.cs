@@ -41,6 +41,20 @@ public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<Review
     }
 
     /// <summary>
+    /// GitHub #204 (owner steer 2026-12-08): why no configured code host (<c>Review:CodeHosts:Hosts</c>) can open a pull request (no adapter
+    /// that serves its kind has <see cref="CodeHostCapabilities.CanOpenPullRequests"/>); null when one can.
+    /// </summary>
+    public string? PullRequestProblem()
+    {
+        var kinds = settings.Value.Hosts.Values.Select(h => h.Kind).Distinct().ToList();
+        if (kinds.Count == 0)
+            return "no code host is configured (Review:CodeHosts:Hosts)";
+        return kinds.Any(kind => _hosts.Any(h => h.Serves(kind) && h.Capabilities.CanOpenPullRequests))
+            ? null
+            : $"no configured code host ({string.Join(", ", kinds)}) can open pull requests";
+    }
+
+    /// <summary>
     /// A stored subject. A local subject keeps the refs it was asked for (a branch can move); a
     /// GitHub subject is found by its PR number.
     /// </summary>

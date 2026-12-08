@@ -333,14 +333,15 @@ public sealed class CheckpointHeadSourceInProcessTests
         {
             Directory.CreateDirectory(Root);
             Git("init", "-q");
-            Git("config", "user.name", "Checkpoint Test");
-            Git("config", "user.email", "checkpoint@example.invalid");
-            Git("config", "core.autocrlf", "false");
+            // The three settings `git config` would write, appended as the same INI text (round 5: three fewer git
+            // children per repository; a later `git config core.autocrlf` edits this one key).
+            File.AppendAllText(Path.Combine(Root, ".git", "config"),
+                "[user]\n\tname = Checkpoint Test\n\temail = checkpoint@example.invalid\n[core]\n\tautocrlf = false\n");
             Write(".gitignore", "bin/\nobj/\nbin-*/\n");
             Write("seed.txt", "seed\n");
             Write("bin-x/tracked.txt", "tracked\n");
-            Git("add", ".gitignore", "seed.txt");
-            Git("add", "-f", "bin-x/tracked.txt");
+            // One add: -f matters only for the ignored bin-x/tracked.txt, so this is the two adds' index.
+            Git("add", "-f", ".gitignore", "seed.txt", "bin-x/tracked.txt");
             Git("commit", "-qm", "seed");
         }
 

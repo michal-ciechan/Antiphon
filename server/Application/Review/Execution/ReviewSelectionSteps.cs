@@ -6,7 +6,6 @@ using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
@@ -55,6 +54,18 @@ public sealed record PacksOutput(string PrefixHash, IReadOnlyList<PackRef> Packs
 
     /// <summary>GitHub #176: the prompt patch conflicts the step met (the run used the last good prompt for each); null for none.</summary>
     public IReadOnlyList<string>? PromptConflicts { get; init; }
+
+    /// <summary>
+    /// GitHub #172 follow-up: the context plan's shared section in the shared prefix (tokens, four characters a token), which every
+    /// group's pack carries; null when no plan ran.
+    /// </summary>
+    public int? ContextPlanTokens { get; init; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: whether the packs hold the changed production files and the callers and consumers of the changed code, as
+    /// the context plan placed them; the <c>api</c> reviewers' tool loop turns on per call from it. Null when no plan ran.
+    /// </summary>
+    public ReviewPackCoverage? Coverage { get; init; }
 }
 
 /// <summary>Check selection, grouping and context packs (design 4.4 to 4.6).</summary>
@@ -203,10 +214,7 @@ public static class ReviewSelectionSteps
                 return NodeResult.Fail("Reviewer model configuration error: " + string.Join("; ", problems));
         }
 
-        // GitHub #153: how routed checks are grouped (split, the default; absorb; merge) is a per-repo policy option.
-        var routedGrouping = ReviewRoutedGrouping.Parse(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.RoutedGrouping) ?? ReviewRoutedGrouping.Split;
-        var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks,
-            routes, routedGrouping, agents.EffectiveTiers);
+        var (groups, routedGrouping) = Grouped(walk, selected, routes, agents);
         var packSettings = walk.Services.GetService<IOptions<ReviewContextSelectionSettings>>()?.Value.Packs ?? new();
         if (packSettings.Mode == ReviewPackContextMode.UnitsPerCheck)
             groups = ReviewGrouping.PerCheck(groups, selected, routes);
@@ -222,6 +230,41 @@ public static class ReviewSelectionSteps
             PackMode = packSettings.Mode,
             PackBudgetTokens = packSettings.Mode == ReviewPackContextMode.UnitsPerCheck ? packSettings.BudgetTokens : null,
         });
+    }
+
+    /// <summary>The groups of <paramref name="selected"/> under <paramref name="routes"/>, and the repo's routed grouping.</summary>
+    private static (IReadOnlyList<ReviewGroup> Groups, string RoutedGrouping) Grouped(ReviewWalk walk, IReadOnlyList<ReviewCheck> selected,
+        IReadOnlyDictionary<string, ReviewModelRoute> routes, ReviewAgentSettings agents)
+    {
+        // GitHub #153: how routed checks are grouped (split, the default; absorb; merge) is a per-repo policy option.
+        var routedGrouping = ReviewRoutedGrouping.Parse(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.RoutedGrouping) ?? ReviewRoutedGrouping.Split;
+        var groups = ReviewGrouping.Group(selected, walk.Policy.EffectiveBypassCategories, walk.Policy.GroupTokenBudget, walk.Policy.OwnGroupChecks,
+            routes, routedGrouping, agents.EffectiveTiers);
+        return (groups, routedGrouping);
+    }
+
+    /// <summary>
+    /// GitHub #172 follow-up: how many reviewer groups the group node is expected to form for <paramref name="selected"/> (the same
+    /// routes and grouping), for the context plan's run budget, which runs before it. A guard's minimum tier (recorded by the group
+    /// node only) is not applied, so a guard that moves a check to another tier can change the count by the group it splits or joins;
+    /// the packs node reports the actual groups. Warnings the routes note are left to the group node.
+    /// </summary>
+    internal static async Task<int> ExpectedGroupCountAsync(ReviewWalk walk, IReadOnlyList<ReviewCheck> selected, CancellationToken ct)
+    {
+        if (selected.Count == 0)
+            return 0;
+        var warnings = walk.Warnings.Count;
+        try
+        {
+            var routes = ReviewModelRouting.ResolveAll(selected, await walk.ReviewerSettingsAsync(ct));
+            var agents = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
+            return Grouped(walk, selected, routes, agents).Groups.Count;
+        }
+        finally
+        {
+            if (walk.Warnings.Count > warnings)
+                walk.Warnings.RemoveRange(warnings, walk.Warnings.Count - warnings);
+        }
     }
 
     /// <summary>
@@ -283,7 +326,7 @@ public static class ReviewSelectionSteps
         var sourceProblems = new List<string>();
         var sourceLayers = reviewSettings.Sources is { Count: > 0 } configuredSources
             ? await Checks.ReviewSources.LoadInstructionsAsync(walk.Services.GetRequiredService<CodeHostRouter>(), configuredSources, sourceProblems, ct,
-                await ReviewSourcePins.EffectiveAsync(new Infrastructure.Data.ReviewSourcePinStore(walk.Db), configuredSources, ct))
+                await ReviewSourcePins.EffectiveAsync(walk.Store.SourcePins, configuredSources, ct))
             : [];
         // GitHub #119: the instance's per-repo instructions sit between the instance-wide file and the repo's own.
         // GitHub #154: the repo's configured trust context (none by default) is a layer too, not part of the brief.
@@ -301,12 +344,14 @@ public static class ReviewSelectionSteps
             bundles.FirstOrDefault(b => b.Kind == Layers.ReviewLayerKinds.Repo)?.Label);
         var (briefPatches, promptConflicts) = RecordPromptPatches(walk, patchSet, instructions);
 
-        var db = walk.Db;
+        var store = walk.Store;
         var iteration = walk.Iteration.Iteration;
-        await db.ReviewPackLedgerEntries.Where(l => l.RunId == walk.Run.Id && l.Iteration == iteration).ExecuteDeleteAsync(ct);
+        await store.DeletePackLedgerAsync(walk.Key, iteration, ct);
         foreach (var row in ledger)
-            db.ReviewPackLedgerEntries.Add(row);
-        var existing = await db.ReviewContextPacks.Where(p => p.RunId == walk.Run.Id && p.Iteration == iteration).ToListAsync(ct);
+        {
+            store.AddPackLedgerEntry(row);
+        }
+        var existing = await store.TrackedContextPacksAsync(walk.Key, iteration, ct);
 
         var refs = new List<PackRef>();
         foreach (var group in groups)
@@ -317,7 +362,7 @@ public static class ReviewSelectionSteps
             if (pack is null)
             {
                 pack = new ReviewContextPack { Id = Guid.NewGuid(), RunId = walk.Run.Id, Iteration = iteration, GroupKey = group.Key };
-                db.ReviewContextPacks.Add(pack);
+                store.AddContextPack(pack);
             }
 
             pack.Content = content;
@@ -329,7 +374,7 @@ public static class ReviewSelectionSteps
         }
 
         foreach (var stale in existing.Where(p => groups.All(g => g.Key != p.GroupKey)))
-            db.ReviewContextPacks.Remove(stale);
+            store.RemoveContextPack(stale);
 
         var included = ledger.Count(l => l.Included);
         execution.InputsHash = prefixHash;
@@ -339,11 +384,18 @@ public static class ReviewSelectionSteps
         // GitHub #161: which file classes the shared diff holds, for example "3 of 3 production files, 0 of 218 snapshot/fixture files (summarised)".
         if (packDiff is { Classes.Count: > 0 })
             summary += $"\nDiff: {packDiff.DescribeByClass()}";
-        // GitHub #172: what the context plan added to the shared prefix.
+        // GitHub #172: what the context plan added to the shared prefix. GitHub #172 follow-up: and what it adds per run, since each
+        // group whose first request misses the shared prefix in the prompt cache writes it again.
         if (planPack is { } held)
             summary += $"\nContext plan: {held.Plan.Count(ReviewContextPlanDecision.Full)} full, {held.Plan.Count(ReviewContextPlanDecision.Snippet)} snippet, "
                 + $"{held.Plan.Count(ReviewContextPlanDecision.Summary)} summary, {held.Plan.Count(ReviewContextPlanDecision.Skip)} skip "
-                + $"({planPack.Shared.Length / 4} tokens shared)";
+                + $"({planPack.Shared.Length / 4} tokens shared x {refs.Count} {(refs.Count == 1 ? "group" : "groups")} = "
+                + $"{(long)planPack.Shared.Length / 4 * refs.Count} extra prompt tokens per run"
+                + (held.Plan.Budget is { } sized && sized.Groups != refs.Count ? $"; the plan sized its budget for {sized.Groups} groups" : "") + ")";
+        // GitHub #173 follow-up: whether the packs hold the changed code's callers and consumers (api reviewers run their tool loop if not).
+        var coverage = planPack is null ? null : ReviewContextPlanCoverage.Of(planPack.Plan, planPack.Held);
+        if (coverage is not null)
+            summary += $"\nPack coverage: {(coverage.Sufficient ? "sufficient" : "insufficient")}: {coverage.Reason}";
         summary += $"\nPack mode: {mode}";
         summary += ReviewShippedChanges.Notes(shipped);
         if (instructions.Hash is { } instructionsHash)
@@ -365,6 +417,8 @@ public static class ReviewSelectionSteps
             DiffClasses = packDiff?.Classes ?? [],
             BriefPatches = briefPatches,
             PromptConflicts = promptConflicts,
+            ContextPlanTokens = planPack is null ? null : planPack.Shared.Length / 4,
+            Coverage = coverage,
         });
     }
 

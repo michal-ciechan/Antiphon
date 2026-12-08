@@ -144,15 +144,27 @@ public static class ReviewIntakeSteps
         var chain = walk.ChainName(node);
         var chains = walk.Services.GetRequiredService<DecisionChain>();
         var request = new DecisionRequest(state, ReviewCategorisation.BuildQuestions(settings));
-        var first = await chains.DecideAsync(chain, request, ct);
+        // GitHub #156 follow-up: a question sampled on the first entry alone keeps that entry's answer (no confidence escalation).
+        var firstEntry = ReviewCategoriseSampling.FirstEntryQuestions(settings);
+        var first = firstEntry.Count > 0
+            ? await chains.DecideAsync(chain, request, firstEntry, ct)
+            : await chains.DecideAsync(chain, request, ct);
+        var gatePolicy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #156: questions configured for several samples are asked again and aggregated conservatively; none by default.
         var sampled = await ReviewCategoriseSampling.SampleAsync(chains, chain, request, first, settings,
-            walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.EffectiveHumanRequiredCategories, ct);
-        var decided = sampled.Result;
+            gatePolicy.EffectiveHumanRequiredCategories, ct);
+        // GitHub #156 follow-up: each gate-driving answer's distance from its gate's cut-off is recorded; one within the
+        // question's CutoffMargin is uncertain and routed (a stronger chain, or a person). No margin by default.
+        var gated = await ReviewCategoriseCutoff.ApplyAsync(chains, chain, request, sampled.Result, settings, gatePolicy, ct);
+        var decided = gated.Result;
         var usage = NodeUsage.From(decided);
         var outcome = ReviewCategorisation.Read(decided.Answers, out var unanswered, settings);
         if (outcome is null)
             return NodeResult.Fail($"Chain '{chain}' gave no answer for {string.Join(", ", unanswered)} (refused by every entry).", usage);
+
+        List<string> needsPerson = [.. sampled.NeedsPerson, .. gated.NeedsPerson];
+        if (needsPerson.Count > 0 || ReviewCategoriseCutoff.Checks(settings))
+            outcome = outcome with { NeedsPerson = needsPerson };
 
         var run = walk.Run;
         run.BlastReach = Raise(run.BlastReach, outcome.Reach);
@@ -164,7 +176,7 @@ public static class ReviewIntakeSteps
         run.Categories = run.Categories.Union(outcome.Categories, StringComparer.Ordinal).ToList();
         var others = first.Calls.Where(c => c.Outcome == "ok" && c.Provider != usage.Provider).Select(c => c.Provider).Distinct().ToList();
         var summary = ReviewCategorisation.Describe(outcome) + (others.Count > 0 ? $"; escalated to {string.Join(", ", others)}" : "")
-            + string.Concat(sampled.Notes.Select(note => $"\n{note}"))
+            + string.Concat(sampled.Notes.Concat(gated.Notes).Select(note => $"\n{note}"))
             + (window is { Complete: false } ? $"\nSaw {window.DescribeByClass()}" : "");
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"Categorised: {outcome.ChangeKind}", ct);
         return NodeResult.Ok(outcome.ChangeKind, summary, outcome, usage);
@@ -254,7 +266,7 @@ public static class ReviewIntakeSteps
             SyncState = ReviewSyncState.Pending,
             CreatedAt = walk.Now(),
         };
-        walk.Db.ReviewFindingEvents.Add(evt);
+        walk.Store.AddFindingEvent(evt);
         finding.SyncState = ReviewSyncState.Pending;
     }
 
@@ -262,8 +274,7 @@ public static class ReviewIntakeSteps
     public static async Task<List<ReviewFinding>> OpenFindingsAsync(ReviewWalk walk, CancellationToken ct)
     {
         var open = ReviewRoundsPolicy.OpenStatuses.ToList();
-        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
-            walk.Db.ReviewFindings.Where(f => f.RunId == walk.Run.Id && open.Contains(f.Status)).OrderBy(f => f.CreatedAt), ct);
+        return await walk.Store.TrackedOpenFindingsAsync(walk.Key, open, ct);
     }
 
     private static int? PreviousIteration(ReviewWalk walk) =>

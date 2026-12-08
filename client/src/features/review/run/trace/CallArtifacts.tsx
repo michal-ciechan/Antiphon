@@ -1,6 +1,7 @@
 import { Box, Button, Group, Paper, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
 import { reviewEngineKeys, type ExecutionArtifactPart } from '../../../../api/reviewEngine'
+import { OpenTranscriptLink } from '../../components/OpenTranscriptLink'
 import { reviewApi } from '../../reviewApi'
 import { ServerPagedText } from '../workflow/ServerPagedText'
 import type { CallArtifactLink } from './traceModel'
@@ -25,9 +26,9 @@ function linkedParts(link: CallArtifactLink): { part: ExecutionArtifactPart; lab
  * GitHub #169: a model-call span's retained request and response (or the provider's error body), read from the execution
  * artifact attempt the span links to, a page at a time; the server redacted both when it stored them. Each part loads
  * only when opened. GitHub #171: a call with its own record opens its exact request and raw response ("Open full request /
- * response") and names its call id.
+ * response") and names its call id. GitHub #199: "Open transcript" opens the call's attempt full width in a new tab.
  */
-export function CallArtifacts({ runId, link }: { runId: string; link: CallArtifactLink }) {
+export function CallArtifacts({ runId, link, content = false }: { runId: string; link: CallArtifactLink; content?: boolean }) {
   const [open, setOpen] = useState<ExecutionArtifactPart | null>(null)
   const parts = linkedParts(link)
   const label = parts.find((p) => p.part === open)?.label
@@ -56,6 +57,7 @@ export function CallArtifacts({ runId, link }: { runId: string; link: CallArtifa
             {text}
           </Button>
         ))}
+        <OpenTranscriptLink runId={runId} executionId={link.executionId} attempt={link.attempt} content={content} label="Open transcript" />
       </Group>
       {open && (
         <Paper role="region" aria-label={`${label}, attempt ${link.attempt}`} withBorder p="xs">

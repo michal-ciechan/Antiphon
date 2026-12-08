@@ -240,7 +240,7 @@ public class ReviewPublishSummaryTests
     private static readonly ReviewPublishConfiguration Binding = new("collate", "verify", "categorise", "select");
 
     private static ReviewWalk Walk(params ReviewNodeExecution[] rows) =>
-        new(null!, null!, new ReviewRun { Round = 1, Subject = new ReviewSubject(), Nodes = [.. rows] },
+        new(null!, null!, null!, new ReviewRun { Round = 1, Subject = new ReviewSubject(), Nodes = [.. rows] },
             new ReviewIteration { Iteration = 2 }, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
 
     private static ReviewNodeExecution Output(string nodeId, int sequence, object output) =>

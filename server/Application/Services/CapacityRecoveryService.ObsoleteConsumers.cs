@@ -1,11 +1,9 @@
 using System.Diagnostics;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -32,8 +30,8 @@ public sealed partial class CapacityRecoveryService
         List<QueueCleanupCandidate> candidates;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            candidates = await DiscoverObsoleteQueueSelectionsAsync(db, batch, cap, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ICapacityRecoveryStore>();
+            candidates = await DiscoverObsoleteQueueSelectionsAsync(store, batch, cap, ct);
         }
 
         var detached = 0;
@@ -89,18 +87,17 @@ public sealed partial class CapacityRecoveryService
         QueueCleanupCandidate candidate, int cap, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ICapacityRecoveryStore>();
+        await using var tx = await store.Work.BeginAsync(ct, joinExisting: false);
         try
         {
-            if (!await TryLockMessageNoWaitAsync(db, candidate.MessageId, ct))
+            if (!await store.TryLockMessageNoWaitAsync(candidate.MessageId, ct))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Busy;
             }
 
-            var message = await db.SessionQueuedMessages.AsNoTracking()
-                .FirstOrDefaultAsync(m => m.Id == candidate.MessageId, ct);
+            var message = await store.FindMessageUntrackedAsync(candidate.MessageId, ct);
             if (!MessageIsObsolete(message, candidate.WaitId, candidate.ActionKey, candidate.SessionId, cap))
             {
                 await tx.RollbackAsync(ct);
@@ -110,42 +107,30 @@ public sealed partial class CapacityRecoveryService
             var reason = message!.Status == QueuedMessageStatus.Canceled
                 ? "selected-message-canceled"
                 : "selected-message-parked";
-            var cleared = await db.SessionQueuedMessages
-                .Where(m => m.Id == message.Id
-                    && m.CapacityWaitId == candidate.WaitId
-                    && m.CapacityRecoveryActionKey == candidate.ActionKey
-                    && m.AgentSessionId == candidate.SessionId
-                    && (m.Origin == QueuedMessageOrigin.Channel || m.Origin == QueuedMessageOrigin.Scheduled)
-                    && (m.Status == QueuedMessageStatus.Canceled
-                        || (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= cap)))
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(m => m.CapacityWaitId, (Guid?)null)
-                    .SetProperty(m => m.CapacityWaitVersion, (int?)null)
-                    .SetProperty(m => m.CapacityRecoveryActionKey, (string?)null), ct);
+            var cleared = await store.ClearObsoleteMessageSelectionAsync(
+                message.Id, candidate.WaitId, candidate.ActionKey, candidate.SessionId, cap, ct);
             if (cleared != 1)
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            if (!await TryTakeProviderLockAsync(db, candidate.Kind, ct))
+            if (!await store.TryTakeProviderLockAsync(candidate.Kind, ct))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Busy;
             }
 
-            var wait = await db.Set<CapacityRecoveryWait>().AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == candidate.WaitId, ct);
+            var wait = await store.FindWaitUntrackedAsync(candidate.WaitId, ct);
             if (wait is null || IsFinished(wait) || wait.Version != candidate.Version
                 || wait.ActionKey != candidate.ActionKey || wait.SelectedMessageId != candidate.MessageId
-                || HasIndependentConsumer(wait) || await HasRedeemableTaskAsync(db, wait, ct))
+                || HasIndependentConsumer(wait) || await HasRedeemableTaskAsync(store, wait, ct))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            wait = await db.Set<CapacityRecoveryWait>().AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == candidate.WaitId, ct);
+            wait = await store.FindWaitUntrackedAsync(candidate.WaitId, ct);
             if (wait is null || IsFinished(wait) || wait.Version != candidate.Version
                 || wait.ActionKey != candidate.ActionKey || wait.SelectedMessageId != candidate.MessageId
                 || HasIndependentConsumer(wait))
@@ -173,40 +158,25 @@ public sealed partial class CapacityRecoveryService
             var due = moveToReady
                 ? wait.DueAt is { } oldDue && oldDue > eligible ? oldDue : eligible
                 : wait.DueAt;
-            var updated = await db.Set<CapacityRecoveryWait>()
-                .Where(w => w.Id == wait.Id
-                    && w.Version == candidate.Version
-                    && w.ActionKey == candidate.ActionKey
-                    && w.SelectedMessageId == candidate.MessageId
-                    && w.State == wait.State)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(w => w.SelectedMessageId, (Guid?)null)
-                    .SetProperty(w => w.NeedsRevalidationGrant, false)
-                    .SetProperty(w => w.ActionOrdinal, nextOrdinal)
-                    .SetProperty(w => w.ActionKey, nextKey)
-                    .SetProperty(w => w.Version, wait.Version + 1)
-                    .SetProperty(w => w.UpdatedAt, now)
-                    .SetProperty(w => w.State, nextState)
-                    .SetProperty(w => w.Outcome, nextState.ToString())
-                    .SetProperty(w => w.OutcomeReason, reason)
-                    .SetProperty(w => w.DueAt, due), ct);
+            var updated = await store.FinishObsoleteSelectionAsync(
+                wait, candidate.Version, candidate.ActionKey, candidate.MessageId, nextOrdinal, nextKey, now, nextState,
+                reason, due, ct);
             if (updated != 1)
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            var provider = await db.Set<CapacityRecoveryProviderState>()
-                .FirstOrDefaultAsync(s => s.Kind == candidate.Kind, ct);
+            var provider = await store.FindProviderStateAsync(candidate.Kind, ct);
             if (provider is { GrantedWaitId: { } granted, GrantedActionKey: { } grantedKey }
                 && granted == wait.Id && grantedKey == candidate.ActionKey)
                 ClearGrant(provider, now);
-            await db.SaveChangesAsync(ct);
+            await store.Work.SaveAsync(ct);
             try
             {
                 await tx.CommitAsync(ct);
             }
-            catch (Exception ex) when (!IsLockNotAvailable(ex) && ex is not OperationCanceledException)
+            catch (Exception ex) when (!store.IsLockNotAvailable(ex) && ex is not OperationCanceledException)
             {
                 // The detach and the wait reset are one transaction. A commit fault must
                 // leave the selection, the message key, and the grant for the next pass.
@@ -223,7 +193,7 @@ public sealed partial class CapacityRecoveryService
                 wait.Id, candidate.MessageId, candidate.ActionKey, reason);
             return CleanupOutcome.Detached;
         }
-        catch (Exception ex) when (IsLockNotAvailable(ex))
+        catch (Exception ex) when (store.IsLockNotAvailable(ex))
         {
             await tx.RollbackAsync(ct);
             return CleanupOutcome.Busy;
@@ -237,8 +207,8 @@ public sealed partial class CapacityRecoveryService
         List<StandingCleanupCandidate> candidates;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            candidates = await DiscoverReplacedStandingConsumersAsync(db, batch, ct);
+            var store = scope.ServiceProvider.GetRequiredService<ICapacityRecoveryStore>();
+            candidates = await DiscoverReplacedStandingConsumersAsync(store, batch, ct);
         }
 
         var superseded = 0;
@@ -268,25 +238,24 @@ public sealed partial class CapacityRecoveryService
         StandingCleanupCandidate candidate, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var store = scope.ServiceProvider.GetRequiredService<ICapacityRecoveryStore>();
+        await using var tx = await store.Work.BeginAsync(ct, joinExisting: false);
         try
         {
-            if (!await TryLockRowNoWaitAsync(db, "AgentSessions", candidate.SessionId, ct))
+            if (!await store.TryLockRowNoWaitAsync("AgentSessions", candidate.SessionId, ct))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Busy;
             }
 
-            if (!await TryLockRowNoWaitAsync(db, "Agents", candidate.AgentId, ct))
+            if (!await store.TryLockRowNoWaitAsync("Agents", candidate.AgentId, ct))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Busy;
             }
 
-            var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == candidate.AgentId, ct);
-            var session = await db.AgentSessions.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Id == candidate.SessionId, ct);
+            var agent = await store.FindAgentUntrackedAsync(candidate.AgentId, ct);
+            var session = await store.FindSessionUntrackedAsync(candidate.SessionId, ct);
             if (agent is null || session is null || agent.IsPoolDelegate
                 || !string.Equals(agent.PersistentSessionId, session.Id.ToString("D"), StringComparison.Ordinal))
             {
@@ -294,37 +263,34 @@ public sealed partial class CapacityRecoveryService
                 return CleanupOutcome.Deferred;
             }
 
-            var ownership = await new StandingSessionOwnership(new StandingSessionOwnershipStore(db)).ResolveAsync(session, ct);
+            var ownership = await new StandingSessionOwnership(store.StandingOwnership).ResolveAsync(session, ct);
             if (ownership.Owner != agent.Id)
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            var wait = await db.Set<CapacityRecoveryWait>().AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == candidate.WaitId, ct);
+            var wait = await store.FindWaitUntrackedAsync(candidate.WaitId, ct);
             if (!StandingReplacementHolds(wait, candidate, session))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            if (!await TryTakeProviderLockAsync(db, candidate.Kind, ct))
+            if (!await store.TryTakeProviderLockAsync(candidate.Kind, ct))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Busy;
             }
 
-            wait = await db.Set<CapacityRecoveryWait>().AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == candidate.WaitId, ct);
+            wait = await store.FindWaitUntrackedAsync(candidate.WaitId, ct);
             if (wait is null || !StandingReplacementHolds(wait, candidate, session))
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            wait = await db.Set<CapacityRecoveryWait>().AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Id == candidate.WaitId, ct);
+            wait = await store.FindWaitUntrackedAsync(candidate.WaitId, ct);
             if (wait is null || !StandingReplacementHolds(wait, candidate, session))
             {
                 await tx.RollbackAsync(ct);
@@ -338,35 +304,25 @@ public sealed partial class CapacityRecoveryService
                     "capacity-obsolete-before-finish", wait.Id, Guid.Empty, ct);
 
             var now = UtcNow();
-            var updated = await db.Set<CapacityRecoveryWait>()
-                .Where(w => w.Id == wait.Id && w.Version == candidate.Version && w.ActionKey == candidate.ActionKey
-                    && w.State == wait.State)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(w => w.State, CapacityRecoveryWaitState.Superseded)
-                    .SetProperty(w => w.Outcome, nameof(CapacityRecoveryWaitState.Superseded))
-                    .SetProperty(w => w.OutcomeReason, "standing-consumer-replaced")
-                    .SetProperty(w => w.NeedsRevalidationGrant, false)
-                    .SetProperty(w => w.Version, wait.Version + 1)
-                    .SetProperty(w => w.UpdatedAt, now), ct);
+            var updated = await store.SupersedeStandingWaitAsync(wait, candidate.Version, candidate.ActionKey, now, ct);
             if (updated != 1)
             {
                 await tx.RollbackAsync(ct);
                 return CleanupOutcome.Deferred;
             }
 
-            var provider = await db.Set<CapacityRecoveryProviderState>()
-                .FirstOrDefaultAsync(s => s.Kind == candidate.Kind, ct);
+            var provider = await store.FindProviderStateAsync(candidate.Kind, ct);
             if (provider is { GrantedWaitId: { } granted, GrantedActionKey: { } grantedKey }
                 && granted == wait.Id && grantedKey == candidate.ActionKey)
                 ClearGrant(provider, now);
-            await db.SaveChangesAsync(ct);
+            await store.Work.SaveAsync(ct);
             await tx.CommitAsync(ct);
             _logger.LogInformation(
                 "Capacity obsolete standing superseded wait {WaitId} agent {AgentId} session {SessionId}",
                 wait.Id, candidate.AgentId, candidate.SessionId);
             return CleanupOutcome.Detached;
         }
-        catch (Exception ex) when (IsLockNotAvailable(ex))
+        catch (Exception ex) when (store.IsLockNotAvailable(ex))
         {
             await tx.RollbackAsync(ct);
             return CleanupOutcome.Busy;
@@ -374,43 +330,9 @@ public sealed partial class CapacityRecoveryService
     }
 
     private static async Task<List<QueueCleanupCandidate>> DiscoverObsoleteQueueSelectionsAsync(
-        AppDbContext db, int batch, int cap, CancellationToken ct)
+        ICapacityRecoveryStore store, int batch, int cap, CancellationToken ct)
     {
-        var rows = await (
-            from w in Unfinished(db.CapacityRecoveryWaits)
-            where (w.ConsumerKind == CapacityWaitConsumerKind.LiveSession
-                    || w.ConsumerKind == CapacityWaitConsumerKind.PendingQueue)
-                && w.SelectedMessageId != null
-                && w.LaunchSessionId == null
-                && w.LaunchReceipt == null
-                && w.DispatchAttemptId == null
-                && w.ConfirmedPromptSequence == null
-                && w.State != CapacityRecoveryWaitState.PromptConfirmed
-                && (w.TaskId == null || !db.AgentTasks.Any(t => t.Id == w.TaskId
-                    && (t.Status == AgentTaskStatus.Queued
-                        || (t.Status == AgentTaskStatus.Working && t.CapacityWaitRetained))))
-            join m in db.SessionQueuedMessages on w.SelectedMessageId equals m.Id
-            where (m.Origin == QueuedMessageOrigin.Channel || m.Origin == QueuedMessageOrigin.Scheduled)
-                && m.CapacityWaitId == w.Id
-                && m.CapacityRecoveryActionKey == w.ActionKey
-                && (w.SessionId == null || m.AgentSessionId == w.SessionId)
-                && (m.Status == QueuedMessageStatus.Canceled
-                    || (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= cap))
-            orderby w.BlockedAt, w.Id
-            select new
-            {
-                w.Id,
-                w.Version,
-                w.ActionKey,
-                w.ExecutionKind,
-                MessageId = m.Id,
-                MessageSessionId = m.AgentSessionId,
-                WaitSessionId = w.SessionId,
-                w.BlockedAt,
-                w.ConsumerKey,
-            })
-            .Take(batch)
-            .ToListAsync(ct);
+        var rows = await store.ListObsoleteQueueSelectionsAsync(batch, cap, ct);
 
         var matched = new List<QueueCleanupCandidate>(rows.Count);
         foreach (var row in rows)
@@ -426,28 +348,9 @@ public sealed partial class CapacityRecoveryService
     }
 
     private static async Task<List<StandingCleanupCandidate>> DiscoverReplacedStandingConsumersAsync(
-        AppDbContext db, int batch, CancellationToken ct)
+        ICapacityRecoveryStore store, int batch, CancellationToken ct)
     {
-        var waits = await Unfinished(db.CapacityRecoveryWaits)
-            .Where(w => w.ConsumerKind == CapacityWaitConsumerKind.StandingStart
-                && w.LaunchSessionId == null
-                && w.LaunchReceipt == null
-                && w.DispatchAttemptId == null
-                && w.SelectedMessageId == null
-                && w.ConfirmedPromptSequence == null)
-            .Select(w => new
-            {
-                w.Id,
-                w.Version,
-                w.ActionKey,
-                w.ExecutionKind,
-                w.AgentId,
-                w.ConsumerKey,
-                w.BlockedAt,
-                w.SessionId,
-                w.SessionStartedAt,
-            })
-            .ToListAsync(ct);
+        var waits = await store.ListStandingStartWaitsAsync(ct);
         if (waits.Count == 0)
             return [];
 
@@ -460,10 +363,7 @@ public sealed partial class CapacityRecoveryService
                 agentIds.Add(parsed);
         }
 
-        var agents = await db.Agents.AsNoTracking()
-            .Where(a => agentIds.Contains(a.Id) && !a.IsPoolDelegate && a.PersistentSessionId != null)
-            .Select(a => new { a.Id, a.PersistentSessionId })
-            .ToListAsync(ct);
+        var agents = await store.ListStandingAgentPointersAsync(agentIds, ct);
         var pointers = new Dictionary<Guid, Guid>();
         foreach (var agent in agents)
         {
@@ -471,10 +371,7 @@ public sealed partial class CapacityRecoveryService
                 pointers[agent.Id] = sessionId;
         }
 
-        var sessions = await db.AgentSessions.AsNoTracking()
-            .Where(s => pointers.Values.Contains(s.Id))
-            .Select(s => new { s.Id, s.StartedAt, s.CapacityRecoveryActionKey })
-            .ToDictionaryAsync(s => s.Id, ct);
+        var sessions = await store.ListStandingSessionsAsync(pointers, ct);
 
         var found = new List<StandingCleanupCandidate>();
         foreach (var wait in waits.OrderBy(w => w.BlockedAt).ThenBy(w => w.Id))
@@ -498,104 +395,39 @@ public sealed partial class CapacityRecoveryService
         return found;
     }
 
-    private IQueryable<CapacityRecoveryWait> WhereQueueDemandAllowsGrant(
-        IQueryable<CapacityRecoveryWait> waits, AppDbContext db, DateTime now)
-    {
-        var cap = DeliveryAttemptCap;
-        return waits.Where(w =>
-            (w.ConsumerKind != CapacityWaitConsumerKind.LiveSession
-                && w.ConsumerKind != CapacityWaitConsumerKind.PendingQueue)
-            || w.SessionId == null
-            || w.LaunchSessionId != null
-            || w.LaunchReceipt != null
-            || w.DispatchAttemptId != null
-            || w.ConfirmedPromptSequence != null
-            || w.State == CapacityRecoveryWaitState.PromptConfirmed
-            || (w.TaskId != null && db.AgentTasks.Any(t => t.Id == w.TaskId
-                && (t.Status == AgentTaskStatus.Queued
-                    || (t.Status == AgentTaskStatus.Working && t.CapacityWaitRetained))))
-            || (!(w.SelectedMessageId != null && db.SessionQueuedMessages.Any(m =>
-                    m.Id == w.SelectedMessageId
-                    && m.AgentSessionId == w.SessionId
-                    && (m.Origin == QueuedMessageOrigin.Channel || m.Origin == QueuedMessageOrigin.Scheduled)
-                    && m.CapacityWaitId == w.Id
-                    && m.CapacityRecoveryActionKey == w.ActionKey
-                    && (m.Status == QueuedMessageStatus.Canceled
-                        || (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= cap))))
-                && (db.SessionQueuedMessages.Any(m =>
-                        m.AgentSessionId == w.SessionId
-                        && m.Status == QueuedMessageStatus.Pending
-                        && (m.Origin == QueuedMessageOrigin.Channel || m.Origin == QueuedMessageOrigin.Scheduled)
-                        && m.DeliveryAttempts < cap
-                        && (m.HoldUntil == null || m.HoldUntil <= now)
-                        && m.MaintenanceKind != RemoteControlMaintenanceKind.LegacyUnclassified
-                        && (m.CapacityRecoveryActionKey == null
-                            || m.CapacityRecoveryActionKey == w.ActionKey
-                            || m.CapacityWaitId == w.Id)
-                        && (m.DeferredFromRunAttemptId == null
-                            || m.MaintenanceAcceptedStartedAt == null
-                            || db.AgentSessions.Any(s => s.Id == w.SessionId
-                                && s.StartedAt == m.MaintenanceAcceptedStartedAt)))
-                    || (w.SelectedMessageId != null
-                        && (!db.SessionQueuedMessages.Any(m => m.Id == w.SelectedMessageId)
-                            || db.SessionQueuedMessages.Any(m => m.Id == w.SelectedMessageId
-                                && (m.Status == QueuedMessageStatus.Sent
-                                    || (m.Origin != QueuedMessageOrigin.Channel
-                                        && m.Origin != QueuedMessageOrigin.Scheduled))))))));
-    }
-
     private async Task<bool> ObsoleteSelectionAttachedAsync(
-        AppDbContext db, CapacityRecoveryWait wait, CancellationToken ct)
+        ICapacityRecoveryStore store, CapacityRecoveryWait wait, CancellationToken ct)
     {
         if (!IsQueueConsumer(wait) || wait.SelectedMessageId is not { } selected || HasIndependentConsumer(wait))
             return false;
-        if (await HasRedeemableTaskAsync(db, wait, ct))
+        if (await HasRedeemableTaskAsync(store, wait, ct))
             return false;
         var sessionId = ResolveQueueSessionId(wait);
         if (sessionId is null)
             return false;
         var cap = DeliveryAttemptCap;
-        return await db.SessionQueuedMessages.AsNoTracking().AnyAsync(m =>
-            m.Id == selected
-            && m.AgentSessionId == sessionId
-            && (m.Origin == QueuedMessageOrigin.Channel || m.Origin == QueuedMessageOrigin.Scheduled)
-            && m.CapacityWaitId == wait.Id
-            && m.CapacityRecoveryActionKey == wait.ActionKey
-            && (m.Status == QueuedMessageStatus.Canceled
-                || (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= cap)), ct);
+        return await store.SelectedMessageIsObsoleteAsync(selected, sessionId, wait, cap, ct);
     }
 
     private async Task<bool> DemandIsProvenAbsentAsync(
-        AppDbContext db, CapacityRecoveryWait wait, DateTime now, CancellationToken ct)
+        ICapacityRecoveryStore store, CapacityRecoveryWait wait, DateTime now, CancellationToken ct)
     {
         if (!CapacityRecoveryPolicy.IsGrantCandidate(wait) || !IsQueueConsumer(wait) || HasIndependentConsumer(wait))
             return false;
-        if (await HasRedeemableTaskAsync(db, wait, ct))
+        if (await HasRedeemableTaskAsync(store, wait, ct))
             return false;
         var sessionId = ResolveQueueSessionId(wait);
         if (sessionId is null)
             return false;
-        if (await SelectionIsConservativeAsync(db, wait, ct))
+        if (await SelectionIsConservativeAsync(store, wait, ct))
             return false;
-        return !await HasDeliverableDemandAsync(db, wait, sessionId.Value, now, ct);
+        return !await HasDeliverableDemandAsync(store, wait, sessionId.Value, now, ct);
     }
 
     private async Task<bool> ApplyDemandLossAsync(
-        AppDbContext db, CapacityRecoveryWait wait, DateTime now, CancellationToken ct)
+        ICapacityRecoveryStore store, CapacityRecoveryWait wait, DateTime now, CancellationToken ct)
     {
-        var updated = await db.Set<CapacityRecoveryWait>()
-            .Where(w => w.Id == wait.Id
-                && w.Version == wait.Version
-                && w.ActionKey == wait.ActionKey
-                && (w.State == CapacityRecoveryWaitState.Ready
-                    || w.State == CapacityRecoveryWaitState.ActionPending
-                    || (w.State == CapacityRecoveryWaitState.Admitted && w.NeedsRevalidationGrant)))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(w => w.State, CapacityRecoveryWaitState.Ready)
-                .SetProperty(w => w.Outcome, nameof(CapacityRecoveryWaitState.Ready))
-                .SetProperty(w => w.OutcomeReason, "queue-demand-lost")
-                .SetProperty(w => w.Version, wait.Version + 1)
-                .SetProperty(w => w.UpdatedAt, now), ct);
+        var updated = await store.MarkQueueDemandLostAsync(wait, now, ct);
         if (updated != 1)
             return false;
         _logger.LogInformation(
@@ -605,39 +437,22 @@ public sealed partial class CapacityRecoveryService
     }
 
     private async Task<bool> HasDeliverableDemandAsync(
-        AppDbContext db, CapacityRecoveryWait wait, Guid sessionId, DateTime now, CancellationToken ct)
+        ICapacityRecoveryStore store, CapacityRecoveryWait wait, Guid sessionId, DateTime now, CancellationToken ct)
     {
         var cap = DeliveryAttemptCap;
-        var sessionStarted = await db.AgentSessions.AsNoTracking()
-            .Where(s => s.Id == sessionId)
-            .Select(s => s.StartedAt)
-            .FirstOrDefaultAsync(ct);
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId
-                && m.Status == QueuedMessageStatus.Pending
-                && (m.Origin == QueuedMessageOrigin.Channel || m.Origin == QueuedMessageOrigin.Scheduled)
-                && m.DeliveryAttempts < cap
-                && (m.HoldUntil == null || m.HoldUntil <= now)
-                && m.MaintenanceKind != RemoteControlMaintenanceKind.LegacyUnclassified
-                && (m.CapacityRecoveryActionKey == null
-                    || m.CapacityRecoveryActionKey == wait.ActionKey
-                    || m.CapacityWaitId == wait.Id))
-            .Select(m => new { m.DeferredFromRunAttemptId, m.MaintenanceAcceptedStartedAt })
-            .ToListAsync(ct);
+        var sessionStarted = await store.GetSessionStartedAtAsync(sessionId, ct);
+        var rows = await store.ListDeliverableDemandAsync(sessionId, wait, now, cap, ct);
         return rows.Any(m => m.DeferredFromRunAttemptId == null
             || m.MaintenanceAcceptedStartedAt is null
             || SessionGeneration.Equal(m.MaintenanceAcceptedStartedAt, sessionStarted));
     }
 
     private static async Task<bool> SelectionIsConservativeAsync(
-        AppDbContext db, CapacityRecoveryWait wait, CancellationToken ct)
+        ICapacityRecoveryStore store, CapacityRecoveryWait wait, CancellationToken ct)
     {
         if (wait.SelectedMessageId is not { } selected)
             return false;
-        var row = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.Id == selected)
-            .Select(m => new { m.Status, m.Origin })
-            .FirstOrDefaultAsync(ct);
+        var row = await store.FindSelectedMessageAsync(selected, ct);
         if (row is null)
             return true;
         return row.Status == QueuedMessageStatus.Sent
@@ -645,13 +460,11 @@ public sealed partial class CapacityRecoveryService
     }
 
     private static async Task<bool> HasRedeemableTaskAsync(
-        AppDbContext db, CapacityRecoveryWait wait, CancellationToken ct)
+        ICapacityRecoveryStore store, CapacityRecoveryWait wait, CancellationToken ct)
     {
         if (wait.TaskId is not { } taskId)
             return false;
-        return await db.AgentTasks.AsNoTracking().AnyAsync(t => t.Id == taskId
-            && (t.Status == AgentTaskStatus.Queued
-                || (t.Status == AgentTaskStatus.Working && t.CapacityWaitRetained)), ct);
+        return await store.HasRedeemableTaskAsync(taskId, ct);
     }
 
     private static bool MessageIsObsolete(
@@ -726,58 +539,6 @@ public sealed partial class CapacityRecoveryService
         const string prefix = "session:";
         return consumerKey.StartsWith(prefix, StringComparison.Ordinal)
             && Guid.TryParse(consumerKey[prefix.Length..], out sessionId);
-    }
-
-    private static async Task<bool> TryTakeProviderLockAsync(AppDbContext db, AgentKind kind, CancellationToken ct)
-    {
-        // Stay on the EF transaction so a busy provider rolls back with the detach, and so
-        // command interceptors observe the same try-lock the admission path uses.
-        var key = $"antiphon.capacity.kind.{kind}";
-        var acquired = await db.Database
-            .SqlQueryRaw<bool>("""SELECT pg_try_advisory_xact_lock(hashtext({0})) AS "Value" """, key)
-            .ToListAsync(ct);
-        return acquired.Count == 1 && acquired[0];
-    }
-
-    private static Task<bool> TryLockMessageNoWaitAsync(AppDbContext db, Guid messageId, CancellationToken ct) =>
-        TryLockLiteralNoWaitAsync(
-            db,
-            $"""SELECT "Id" FROM "SessionQueuedMessages" WHERE "Id" = {messageId} FOR UPDATE NOWAIT""",
-            ct);
-
-    private static async Task<bool> TryLockRowNoWaitAsync(
-        AppDbContext db, string table, Guid id, CancellationToken ct) => table switch
-    {
-        "AgentSessions" => await TryLockLiteralNoWaitAsync(
-            db, $"""SELECT "Id" FROM "AgentSessions" WHERE "Id" = {id} FOR UPDATE NOWAIT""", ct),
-        "Agents" => await TryLockLiteralNoWaitAsync(
-            db, $"""SELECT "Id" FROM "Agents" WHERE "Id" = {id} FOR UPDATE NOWAIT""", ct),
-        _ => throw new InvalidOperationException($"Refusing to lock table {table}."),
-    };
-
-    private static async Task<bool> TryLockLiteralNoWaitAsync(
-        AppDbContext db, FormattableString sql, CancellationToken ct)
-    {
-        try
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync(sql, ct);
-            return true;
-        }
-        catch (Exception ex) when (IsLockNotAvailable(ex))
-        {
-            return false;
-        }
-    }
-
-    private static bool IsLockNotAvailable(Exception ex)
-    {
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException pg && pg.SqlState == "55P03")
-                return true;
-        }
-
-        return false;
     }
 
     private void LogQueueCleanup(int scanned, int detached, int deferred, int busy, long elapsedMs, long gateHoldMs) =>

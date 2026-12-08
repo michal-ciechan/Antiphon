@@ -189,6 +189,9 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
 
     public IRunnerHostPollClient? TryResolveForPolling(string? runnerId)
     {
+        // GitHub #184 follow-up: with no session runner, a poller (host-load history, host stats) gets no desktop client.
+        if (_desktopRunnerOff && (string.IsNullOrWhiteSpace(runnerId) || RunnerRequestIntent.IsDesktopAlias(runnerId)))
+            return null;
         var runner = ResolveAvailable(runnerId, out _);
         return ReferenceEquals(runner, _local) && _desktopHostPoll is not null ? _desktopHostPoll : runner;
     }

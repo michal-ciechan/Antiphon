@@ -41,7 +41,11 @@ public partial class ReviewEndToEndApiTests
                 new ReviewSourceSettings { Name = "prompts-b", Repo = "acme/prompts-b", Path = "review/checks", Sha = SourcePin, Ref = "main" },
             ];
             var before = await client.PostAsync("/api/review-sources/check", null);
-            (await before.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ShouldAllBe(s => s.GetProperty("state").GetString() == "moved");
+            // GitHub #182: the built-in grill-with-ui upstream is always watched as well; this test is about the two above.
+            var configured = (await before.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()
+                .Where(s => s.GetProperty("name").GetString() is "prompts-a" or "prompts-b").ToList();
+            configured.Count.ShouldBe(2);
+            configured.ShouldAllBe(s => s.GetProperty("state").GetString() == "moved");
 
             using var wrong = await client.PostAsJsonAsync("/api/review-sources/prompts-a/accept", new { toSha = "3333" });
             wrong.StatusCode.ShouldBe(HttpStatusCode.Conflict, "only the upstream commit the watcher saw can be accepted");

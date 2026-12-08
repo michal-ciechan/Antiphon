@@ -32,7 +32,11 @@ public class ReviewApprovalBarTests
         ReviewRoundsPolicy.IsBlocking(Finding(ReviewSeverity.Blocker, 0.1), 1, policy).ShouldBeTrue("an open blocker always blocks (D-21)");
         ReviewRoundsPolicy.IsBlocking(Finding(ReviewSeverity.Nit, 0.2, bypass: true), 1, policy).ShouldBeTrue("a bypass always blocks");
         ReviewRoundsPolicy.IsAdvice(Finding(ReviewSeverity.Minor, 0.9, ReviewFindingStatus.Fixed), 1, policy).ShouldBeFalse();
-        ReviewRoundsPolicy.IsAdvice(Finding(ReviewSeverity.Nit, 0.9), 2, policy).ShouldBeFalse("below round 2's posting bar: not posted");
+        var roundTwoNit = Finding(ReviewSeverity.Nit, 0.9);
+        roundTwoNit.RoundRaised = 2;
+        ReviewRoundsPolicy.IsAdvice(roundTwoNit, 2, policy).ShouldBeFalse("below round 2's posting bar: not posted");
+        ReviewRoundsPolicy.IsAdvice(Finding(ReviewSeverity.Nit, 0.9), 2, policy)
+            .ShouldBeTrue("GitHub #200: a round-1 nit keeps round 1's posting bar, and is below the approval bar");
     }
 
     [Test]

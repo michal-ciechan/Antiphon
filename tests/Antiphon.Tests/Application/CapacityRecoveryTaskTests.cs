@@ -7,6 +7,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -196,7 +197,7 @@ public class CapacityRecoveryTaskTests
         }
 
         await db.SaveChangesAsync();
-        (await service.TryClaimCountedSlotAsync(db, 6, retainedReturn: false, CancellationToken.None))
+        (await service.TryClaimCountedSlotAsync(new CapacityRecoveryStore(db), 6, retainedReturn: false, CancellationToken.None))
             .ShouldBeTrue();
     }
 
@@ -226,7 +227,7 @@ public class CapacityRecoveryTaskTests
         }
 
         await db.SaveChangesAsync();
-        (await service.TryClaimCountedSlotAsync(db, 6, retainedReturn: false, CancellationToken.None))
+        (await service.TryClaimCountedSlotAsync(new CapacityRecoveryStore(db), 6, retainedReturn: false, CancellationToken.None))
             .ShouldBeFalse();
     }
 
@@ -309,6 +310,7 @@ public class CapacityRecoveryTaskTests
         });
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
         services.AddSingleton<AgentSessionRuntime>();
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<CompletionNoteFlushQueue>();
@@ -320,6 +322,7 @@ public class CapacityRecoveryTaskTests
             WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c412-task-wt"),
         });
         services.AddSingleton<CapacityRecoveryService>();
+        services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
         services.AddScoped<AgentTaskService>();
         services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
         services.AddScoped<IRoutingPinStore, RoutingPinStore>();

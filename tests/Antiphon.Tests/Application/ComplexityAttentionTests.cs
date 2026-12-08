@@ -186,6 +186,7 @@ public class ComplexityAttentionTests
     private static AttentionService Service(AppDbContext db) =>
         new(
             db,
+            new AttentionStore(db),
             new RefusingSessionRunnerClient(),
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),

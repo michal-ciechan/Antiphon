@@ -7,8 +7,6 @@ using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review;
@@ -77,7 +75,8 @@ public sealed record ReviewPromptChangeConfirmRequest(string? EvalSuite = null, 
 /// administrator for the org layer.
 /// </summary>
 public sealed class ReviewPromptChangeService(
-    AppDbContext db,
+    IReviewPromptChangeStore store,
+    IUnitOfWork work,
     IReviewStore runs,
     ReviewReadScope reads,
     ReviewViewer viewer,
@@ -108,7 +107,7 @@ public sealed class ReviewPromptChangeService(
 
     public async Task<ReviewPromptChangeDto> GetAsync(Guid id, CancellationToken ct)
     {
-        var request = await db.ReviewPromptChangeRequests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct)
+        var request = await store.FindAsync(id, ct)
             ?? throw new NotFoundException("Review prompt change", id);
         await RequireRepoReadAsync(request.Host, request.Repo, ct);
         return ReviewPromptChangeDto.From(request);
@@ -193,8 +192,8 @@ public sealed class ReviewPromptChangeService(
             changes = await ProposeAsync(record, proposal, chosen.Layer, chosen.Bundle, preview, groups, before, prompt.Text, request.PromptKey, ct);
         }
 
-        db.ReviewPromptChangeRequests.Add(record);
-        await db.SaveChangesAsync(ct);
+        store.Add(record);
+        await work.SaveAsync(ct);
         return ReviewPromptChangeDto.From(record) with { Changes = changes };
     }
 
@@ -283,7 +282,7 @@ public sealed class ReviewPromptChangeService(
     /// <summary><c>POST /api/review-prompt-changes/{id}/confirm</c>: opens the pull request against the repo that owns the layer.</summary>
     public async Task<ReviewPromptChangeDto> ConfirmAsync(Guid id, ReviewPromptChangeConfirmRequest request, CancellationToken ct)
     {
-        var record = await db.ReviewPromptChangeRequests.FirstOrDefaultAsync(r => r.Id == id, ct) ?? throw new NotFoundException("Review prompt change", id);
+        var record = await store.FindTrackedAsync(id, ct) ?? throw new NotFoundException("Review prompt change", id);
         await RequireRepoReadAsync(record.Host, record.Repo, ct);
         if (record.Status != Proposed || record.LayerKind is null || record.LayerRepo is null || record.FilePath is null || record.PatchText is null)
             throw new ConflictException($"Prompt change {id} is {record.Status}; only a proposed change can be confirmed.", "review_prompt_change_not_proposed");
@@ -293,19 +292,7 @@ public sealed class ReviewPromptChangeService(
         if (!allowed.Allowed)
             throw new ForbiddenException($"Opening this change needs {allowed.Why}.", "review_prompt_change_forbidden");
 
-        CodeHostBinding binding;
-        try
-        {
-            binding = router.Resolve(record.Host, record.LayerRepo, null, null, null);
-        }
-        catch (CodeHostException ex)
-        {
-            throw new BadRequestException($"No code host serves {record.LayerRepo}: {ex.Message}", "review_prompt_change_no_host");
-        }
-
-        if (!binding.Host.Capabilities.CanOpenPullRequests)
-            throw new BadRequestException($"The code host of {record.LayerRepo} cannot open pull requests.", "review_prompt_change_no_host");
-
+        var binding = PullRequestHost(router, record.Host, record.LayerRepo);
         var suite = string.IsNullOrWhiteSpace(request.EvalSuite) ? null : request.EvalSuite.Trim();
         var branch = $"antiphon/prompt-change-{record.Id.ToString("N")[..12]}";
         var variant = suite is not null && record.LayerKind is ReviewLayerKinds.Team or ReviewLayerKinds.Org ? $"prompt-change-{record.Id.ToString("N")[..8]}" : null;
@@ -322,7 +309,7 @@ public sealed class ReviewPromptChangeService(
         {
             record.Problem = Cap($"Opening the pull request failed: {ex.Message}", 2000);
             record.UpdatedAt = time.GetUtcNow().UtcDateTime;
-            await db.SaveChangesAsync(ct);
+            await work.SaveAsync(ct);
             throw new BadRequestException(record.Problem, "review_prompt_change_pr_failed");
         }
 
@@ -356,8 +343,29 @@ public sealed class ReviewPromptChangeService(
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        await work.SaveAsync(ct);
         return ReviewPromptChangeDto.From(record);
+    }
+
+    /// <summary>
+    /// The code host that opens a pull request on <paramref name="repo"/> (the repo that owns a layer): 400 <c>review_prompt_change_no_host</c>
+    /// when none serves it or it cannot open pull requests. GitHub #191: the learn workflow opens its per-layer pull requests the same way.
+    /// </summary>
+    internal static CodeHostBinding PullRequestHost(CodeHostRouter router, ReviewHost host, string repo)
+    {
+        CodeHostBinding binding;
+        try
+        {
+            binding = router.Resolve(host, repo, null, null, null);
+        }
+        catch (CodeHostException ex)
+        {
+            throw new BadRequestException($"No code host serves {repo}: {ex.Message}", "review_prompt_change_no_host");
+        }
+
+        if (!binding.Host.Capabilities.CanOpenPullRequests)
+            throw new BadRequestException($"The code host of {repo} cannot open pull requests.", "review_prompt_change_no_host");
+        return binding;
     }
 
     /// <summary>The preview the change is made against: a run's repo, PR, base, team and groups, else the request's preview.</summary>

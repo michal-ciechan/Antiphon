@@ -125,9 +125,55 @@ public static class ReviewRoundsPolicy
         PlacementScore(bar, finding.Confidence, finding.VerifierFacts).Score;
 
     /// <summary>
+    /// GitHub #200: whether <paramref name="finding"/>, raised in an earlier round than <paramref name="round"/>, is held to the bar of
+    /// the round that raised it (<c>Rounds:CarryForward raisedRound</c>, the default). Findings imported from other reviewers were
+    /// never placed by a round's bar and keep the current round's.
+    /// </summary>
+    public static bool CarriesRaisedBar(ReviewFinding finding, int round, ReviewPolicySettings policy) =>
+        finding.RoundRaised < round && policy.EffectiveCarryForward == ReviewCarryForward.RaisedRound
+        && !finding.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #200: the bar an open finding is held to in <paramref name="round"/> and the score compared with it. A carried finding
+    /// (<see cref="CarriesRaisedBar"/>) keeps its raised round's row and the score that row placed it on (<see cref="ReviewFinding.PlacedBy"/>,
+    /// else the row's placement score); any other finding gets the current round's row and score (GitHub #155).
+    /// </summary>
+    public static (ReviewRoundBarSettings Bar, double Score, bool Carried) HeldTo(ReviewFinding finding, int round, ReviewPolicySettings policy)
+    {
+        var held = Held(finding, round, policy);
+        return (held.Bar, held.Score, held.Carried);
+    }
+
+    /// <summary><see cref="HeldTo"/> and which score it is (<c>reviewer</c> or <c>facts</c>), for the FactsBlock rule.</summary>
+    private static HeldBar Held(ReviewFinding finding, int round, ReviewPolicySettings policy)
+    {
+        if (!CarriesRaisedBar(finding, round, policy))
+        {
+            var current = BarFor(policy, round);
+            var (score, by) = PlacementScore(current, finding.Confidence, finding.VerifierFacts);
+            return new(current, score, by, false);
+        }
+
+        var raised = BarFor(policy, finding.RoundRaised);
+        var (held, heldBy) = finding.PlacedBy switch
+        {
+            ReviewPlacementScore.Facts => (finding.VerifierFacts ?? 0, ReviewPlacementScore.Facts),
+            ReviewPlacementScore.Reviewer => (finding.Confidence, ReviewPlacementScore.Reviewer),
+            _ => PlacementScore(raised, finding.Confidence, finding.VerifierFacts),
+        };
+        return new(raised, held, heldBy, true);
+    }
+
+    private sealed record HeldBar(ReviewRoundBarSettings Bar, double Score, string By, bool Carried);
+
+    /// <summary>
     /// Whether an open finding keeps the round from being clean: an open blocker always does (D-21),
-    /// a bypass finding always does, and any other open finding does when it clears this round's bar.
-    /// A round-1 nit left open is below the bar from round 2 on. The bar compares the round row's placement score (GitHub #155).
+    /// a bypass finding always does, and any other open finding does when it clears its bar (<see cref="HeldTo"/>): this round's,
+    /// or (GitHub #200, <c>Rounds:CarryForward raisedRound</c>) the bar of the earlier round that raised it, so a finding's blocking
+    /// state does not flip because the round number rose. A carried finding publish placed below its round's bar (the nit cap) stays
+    /// out. With <c>currentRound</c>, a round-1 nit left open is below the bar from round 2 on. The bar compares the row's placement
+    /// score (GitHub #155); a finding placed on its facts score that the row's <c>FactsBlock</c> rule holds back
+    /// (<see cref="FactsBlockHold"/>) does not block.
     /// </summary>
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
@@ -135,20 +181,75 @@ public static class ReviewRoundsPolicy
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;
-        var bar = BarFor(policy, round);
-        var score = PlacementScore(bar, finding);
-        return AboveBar(finding.Severity, score, bypass: false, bar) && AboveApprovalBar(finding, score, policy);
+        var held = Held(finding, round, policy);
+        if (held.Carried && finding.Placement == ReviewPlacementNames.BelowBar)
+            return false;
+        return AboveBar(finding.Severity, held.Score, bypass: false, held.Bar) && AboveApprovalBar(finding, held.Score, policy)
+            && FactsHold(finding, held, policy) is null;
     }
 
     /// <summary>
+    /// GitHub #155 follow-up: why the row's <see cref="ReviewRoundBarSettings.FactsBlock"/> rule keeps an open finding placed on the
+    /// verifier's facts score from blocking although it clears its bar and the approval bar, for example <c>placed on facts 0.90, but
+    /// worth 0.50 is below the blocking floor 0.60 (FactsBlock worthFloor)</c>. Facts answer "is it true", not "should it block". Null
+    /// when the finding blocks or does not block for another reason, and when the rule does not apply: the row says <c>placement</c>
+    /// (the default), the finding is a blocker or bypasses the bar, it was placed on the reviewer's confidence, or it has no stored worth
+    /// score. Such a finding is still shown (inline or in the summary), as advice.
+    /// </summary>
+    public static string? FactsBlockHold(ReviewFinding finding, int round, ReviewPolicySettings policy)
+    {
+        if (!OpenStatuses.Contains(finding.Status) || finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
+            return null;
+        var held = Held(finding, round, policy);
+        if (held.Carried && finding.Placement == ReviewPlacementNames.BelowBar)
+            return null;
+        return AboveBar(finding.Severity, held.Score, bypass: false, held.Bar) && AboveApprovalBar(finding, held.Score, policy)
+            ? FactsHold(finding, held, policy)
+            : null;
+    }
+
+    /// <summary>
+    /// GitHub #155 follow-up: the open findings <see cref="FactsBlockHold"/> keeps from blocking, each as
+    /// <c>F2 minor: placed on facts 0.90, but worth 0.50 is below the blocking floor 0.60 (FactsBlock worthFloor)</c>; empty when none.
+    /// </summary>
+    public static IReadOnlyList<string> FactsHeld(IEnumerable<ReviewFinding> findings, int round, ReviewPolicySettings policy) =>
+        findings.Select(f => (Finding: f, Why: FactsBlockHold(f, round, policy)))
+            .Where(h => h.Why is not null)
+            .Select(h => $"{h.Finding.Key} {h.Finding.Severity.ToString().ToLowerInvariant()}: {h.Why}")
+            .ToList();
+
+    private static string? FactsHold(ReviewFinding finding, HeldBar held, ReviewPolicySettings policy)
+    {
+        if (held.By != ReviewPlacementScore.Facts || finding.VerifierWorth is not { } worth)
+            return null;
+        var bar = held.Bar;
+        switch (ReviewFactsBlock.Parse(bar.FactsBlock))
+        {
+            case ReviewFactsBlock.WorthFloor when bar.FactsBlockWorthAtLeast is { } floor && worth < floor:
+                return $"placed on facts {Number(held.Score)}, but worth {Number(worth)} is below the blocking floor {Number(floor)} (FactsBlock worthFloor)";
+            case ReviewFactsBlock.MinFactsWorth:
+                var least = Math.Min(held.Score, worth);
+                var needed = Math.Max(bar.MinConfidence, policy.Approval?.BlockMinConfidence ?? 0);
+                return least < needed
+                    ? $"placed on facts {Number(held.Score)}, but min(facts, worth {Number(worth)}) {Number(least)} is below {Number(needed)} (FactsBlock minFactsWorth)"
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    private static string Number(double value) => value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// GitHub #91: an open finding posted this round that does not block approval because it is below
-    /// <c>Review:Policy:Approval</c>: advice the bot approves over.
+    /// <c>Review:Policy:Approval</c>: advice the bot approves over. GitHub #200: a carried finding is measured against its own bar.
     /// </summary>
     public static bool IsAdvice(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
-        var bar = BarFor(policy, round);
+        var (bar, score, carried) = HeldTo(finding, round, policy);
         return OpenStatuses.Contains(finding.Status)
-            && AboveBar(finding.Severity, PlacementScore(bar, finding), finding.BypassesRoundBar, bar)
+            && !(carried && finding.Placement == ReviewPlacementNames.BelowBar && !finding.BypassesRoundBar)
+            && AboveBar(finding.Severity, score, finding.BypassesRoundBar, bar)
             && !IsBlocking(finding, round, policy);
     }
 

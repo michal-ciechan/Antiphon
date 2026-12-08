@@ -52,6 +52,13 @@ public record ReviewEvalVariantDefinition
     public string? ReviewerTransport { get; init; }
 
     /// <summary>
+    /// GitHub #173 follow-up: the <c>api</c> reviewers' tool loop for the case runs: <c>off</c> (single shot), <c>plan</c> (the tool loop
+    /// when the context plan says the pack is insufficient) or <c>on</c> (every call), over <c>Review:Agents:Api:ToolLoop</c>; with
+    /// <see cref="ReviewerTransport"/> the CLI, API single-shot and API tool-loop arms of the A/B.
+    /// </summary>
+    public string? ReviewerToolLoop { get; init; }
+
+    /// <summary>
     /// GitHub #174 (point 8): candidate layer bundles: an org, team or facet layer read from another ref, sha, repo or folder for each
     /// case run, so a suite runs with the candidate layer against a variant (or none) with the current one.
     /// </summary>
@@ -63,6 +70,12 @@ public record ReviewEvalVariantDefinition
     /// </summary>
     public Layers.ReviewLayerSelection? LayerSelection { get; init; }
 
+    /// <summary>
+    /// GitHub #192: candidate files written into the case runs' layers as if merged (repo, team or org; a path inside the bundle and its
+    /// text): a learn proposal's A/B candidate runs its patch before the pull request merges.
+    /// </summary>
+    public List<Layers.ReviewLayerFileOverride>? Files { get; init; }
+
     /// <summary>The definition's own fields (no name or bookkeeping), for storage.</summary>
     public ReviewEvalVariantDefinition ToDefinition() => new()
     {
@@ -72,9 +85,10 @@ public record ReviewEvalVariantDefinition
         Reviewers = Reviewers is { IsEmpty: false } ? Reviewers : null,
         WorkflowRevisionId = WorkflowRevisionId is { } revision && revision != Guid.Empty ? revision : null,
         CliProfile = Blank(CliProfile), CredentialProfile = Blank(CredentialProfile), ModelCache = Blank(ModelCache),
-        ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
+        ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport), ReviewerToolLoop = ToolLoop(ReviewerToolLoop),
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
+        Files = Files is { Count: > 0 } files ? files.ToList() : null,
     };
 
     /// <summary>The run overrides (check set, chains, reviewer routing) this variant gives each case run; null when it gives none.</summary>
@@ -82,9 +96,10 @@ public record ReviewEvalVariantDefinition
     {
         ChecksFolder = Blank(ChecksFolder), CheckIds = CheckIds is { Count: > 0 } ids ? ids : null,
         DecisionChain = Blank(DecisionChain), CompletionChain = Blank(CompletionChain), Reviewers = Reviewers,
-        ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport),
+        ContextPlanMode = Blank(ContextPlanMode), ReviewerTransport = Transport(ReviewerTransport), ReviewerToolLoop = ToolLoop(ReviewerToolLoop),
         Bundles = Bundles is { Count: > 0 } bundles ? bundles.Where(b => !b.IsEmpty).ToList() : null,
         LayerSelection = LayerSelection?.Normalized(),
+        Files = Files is { Count: > 0 } files ? files : null,
     } is { IsEmpty: false } overrides ? overrides : null;
 
     public static ReviewEvalVariantDefinition Read(string json) =>
@@ -96,6 +111,9 @@ public record ReviewEvalVariantDefinition
 
     /// <summary>GitHub #173: a known transport in its canonical spelling; an unknown one is kept as written, so validation names it.</summary>
     private static string? Transport(string? value) => ReviewAgentTransports.Normalize(value) ?? Blank(value);
+
+    /// <summary>GitHub #173 follow-up: a known tool-loop mode in its canonical spelling; an unknown one is kept as written, so validation names it.</summary>
+    private static string? ToolLoop(string? value) => ReviewApiToolLoops.Normalize(value) ?? Blank(value);
 }
 
 /// <summary>GitHub #165: <c>POST /api/review-evals/variants</c> (create or replace by name) and <c>PUT .../variants/{name}</c>.</summary>
@@ -136,7 +154,7 @@ public sealed record ReviewEvalVariantDto : ReviewEvalVariantDefinition
             ChecksFolder = d.ChecksFolder, CheckIds = d.CheckIds, PolicyOverrides = d.PolicyOverrides, DecisionChain = d.DecisionChain,
             CompletionChain = d.CompletionChain, Reviewers = d.Reviewers, WorkflowRevisionId = d.WorkflowRevisionId, CliProfile = d.CliProfile,
             CredentialProfile = d.CredentialProfile, ModelCache = d.ModelCache, ContextPlanMode = d.ContextPlanMode,
-            ReviewerTransport = d.ReviewerTransport, Bundles = d.Bundles, LayerSelection = d.LayerSelection,
+            ReviewerTransport = d.ReviewerTransport, ReviewerToolLoop = d.ReviewerToolLoop, Bundles = d.Bundles, LayerSelection = d.LayerSelection, Files = d.Files,
         };
     }
 }
@@ -161,7 +179,14 @@ public sealed record ReviewEvalSummaryDto(
     int? Passed,
     int? Failed,
     double? Recall,
-    int? Noise);
+    int? Noise)
+{
+    /// <summary>
+    /// GitHub #206: cases whose file changed (or was removed) since the eval ran; the headline is scored against the cases as it started.
+    /// Null when the eval could not be scored.
+    /// </summary>
+    public int? CasesChanged { get; init; }
+}
 
 /// <summary>
 /// GitHub #165: <c>POST /api/review-evals/imports</c>: a run made elsewhere, as the eval artifact bundle its engine exported

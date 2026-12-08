@@ -3,20 +3,15 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
 
 public sealed class AgentChannelService
 {
-    private static readonly SessionStatus[] SourceStatuses = [SessionStatus.Starting, SessionStatus.Running];
-    private static readonly SessionStatus[] TargetStatuses = [SessionStatus.Running];
-
     private readonly SessionMessageQueueService? _queue;
-    private readonly AppDbContext _db;
+    private readonly IAgentChannelStore _store;
     private readonly AgentSessionRuntime _runtime;
     private readonly CardService _cardService;
     private readonly IEventBus _eventBus;
@@ -24,7 +19,7 @@ public sealed class AgentChannelService
     private readonly MentionRouteDiagnostics? _diagnostics;
 
     public AgentChannelService(
-        AppDbContext db,
+        IAgentChannelStore store,
         AgentSessionRuntime runtime,
         CardService cardService,
         IEventBus eventBus,
@@ -33,7 +28,7 @@ public sealed class AgentChannelService
         SessionMessageQueueService? queue = null)
     {
         _queue = queue;
-        _db = db;
+        _store = store;
         _runtime = runtime;
         _cardService = cardService;
         _eventBus = eventBus;
@@ -80,10 +75,7 @@ public sealed class AgentChannelService
         AgentSession? source;
         if (observed is { WasLive: true } live)
         {
-            source = await _db.AgentSessions
-                .AsNoTracking()
-                .Include(s => s.Card)
-                .FirstOrDefaultAsync(s => s.Id == sourceSessionId, ct);
+            source = await _store.FindObservedSourceAsync(sourceSessionId, ct);
             if (source is null)
             {
                 Record(sourceSessionId, MentionRouteDiagnostics.SourceQueryReturned, "found=false");
@@ -102,10 +94,7 @@ public sealed class AgentChannelService
         }
         else
         {
-            source = await _db.AgentSessions
-                .AsNoTracking()
-                .Include(s => s.Card)
-                .FirstOrDefaultAsync(s => s.Id == sourceSessionId && SourceStatuses.Contains(s.Status), ct);
+            source = await _store.FindMentionSourceAsync(sourceSessionId, ct);
             if (source is null)
             {
                 Record(sourceSessionId, MentionRouteDiagnostics.SourceQueryReturned, "found=false");
@@ -211,10 +200,7 @@ public sealed class AgentChannelService
 
     private async Task<AgentSession> LoadLiveTargetSessionAsync(Guid sessionId, CancellationToken ct)
     {
-        var session = await _db.AgentSessions
-            .AsNoTracking()
-            .Include(s => s.Card)
-            .FirstOrDefaultAsync(s => s.Id == sessionId && TargetStatuses.Contains(s.Status), ct)
+        var session = await _store.FindTargetAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
         if (!_runtime.IsLiveOrUnknown(session))
             throw new NotFoundException(nameof(AgentSession), sessionId);
@@ -223,10 +209,7 @@ public sealed class AgentChannelService
 
     private async Task<AgentSession> LoadSourceSessionAsync(Guid sessionId, CancellationToken ct)
     {
-        return await _db.AgentSessions
-            .AsNoTracking()
-            .Include(s => s.Card)
-            .FirstOrDefaultAsync(s => s.Id == sessionId && SourceStatuses.Contains(s.Status), ct)
+        return await _store.FindSourceAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
     }
 
@@ -245,14 +228,7 @@ public sealed class AgentChannelService
         var liveSessionIds = _runtime.ListLiveOrUnknownSessions().ToHashSet();
         var localSessionIds = _runtime.ListLocalLiveSessions();
         var pendingRunnerIds = _runtime.PendingRunnerIds();
-        var sessions = await _db.AgentSessions
-            .AsNoTracking()
-            .Include(s => s.Card)
-            .Where(s => s.Id != source.Id
-                && (liveSessionIds.Contains(s.Id) || pendingRunnerIds.Contains(s.RunnerId!))
-                && TargetStatuses.Contains(s.Status)
-                && s.Card.BoardId == source.Card.BoardId)
-            .ToListAsync(ct);
+        var sessions = await _store.ListMentionTargetsAsync(source, liveSessionIds, pendingRunnerIds, ct);
 
         sessions = sessions.Where(s => _runtime.IsAcceptedRunnerBinding(s.RunnerId)
             && (string.IsNullOrWhiteSpace(s.RunnerId) || s.RunnerId == Antiphon.SessionRunner.Contracts.PhoneHomeProtocol.LocalRunnerId

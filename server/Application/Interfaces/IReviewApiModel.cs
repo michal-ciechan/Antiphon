@@ -56,7 +56,14 @@ public static class ReviewTokenPricing
 /// <c>anthropic-messages</c> dialect puts a <c>cache_control</c> breakpoint on it; <c>openai-chat</c> providers cache by prefix,
 /// so the parts are joined as they are.
 /// </summary>
-public sealed record ReviewApiSegment(string Text, bool CacheBreakpoint = false);
+public sealed record ReviewApiSegment(string Text, bool CacheBreakpoint = false)
+{
+    /// <summary>
+    /// GitHub #162 follow-up: the part goes in the system text (<c>anthropic-messages</c>: a system block after the system prompt, with
+    /// its breakpoint), so the shared prefix is its own cached block; <c>openai-chat</c> joins the parts into the user message as before.
+    /// </summary>
+    public bool System { get; init; }
+}
 
 /// <summary>GitHub #173: a tool the model may call; <see cref="InputSchemaJson"/> is its JSON schema.</summary>
 public sealed record ReviewApiTool(string Name, string Description, string InputSchemaJson);
@@ -75,7 +82,14 @@ public sealed record ReviewApiTurn(string AssistantMessageJson, IReadOnlyList<Re
 
 /// <summary>GitHub #173: one request: the system text, the first user message's parts, the tools (none: no tool loop) and the turns so far.</summary>
 public sealed record ReviewApiRequest(ReviewApiEndpoint Endpoint, string System, IReadOnlyList<ReviewApiSegment> User,
-    IReadOnlyList<ReviewApiTool> Tools, IReadOnlyList<ReviewApiTurn> Turns);
+    IReadOnlyList<ReviewApiTool> Tools, IReadOnlyList<ReviewApiTurn> Turns)
+{
+    /// <summary>
+    /// GitHub #162 follow-up: extra request headers, such as the cache affinity key (<c>Review:Reviewers:CacheAffinity</c>) a
+    /// load-balancing gateway routes on; a header the credential already sets is kept. Null or empty: none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+}
 
 /// <summary>
 /// GitHub #173: one answer: its text, the tool calls it asks for (empty: a final answer), the stop reason, the usage split, the

@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -14,10 +12,10 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>CARD-0488 D-3/D-4, CARD-0688 D-2: observe the remote source against the branch ref and create the
 /// schema-3 operation. Nothing here reads, fast-forwards or otherwise touches the task worktree.</summary>
 public sealed class AgentTaskLandSourceResolver(
-    AppDbContext db, ILandingGit git, IRepositoryMutationLease leases, TimeProvider clock,
+    IAgentTaskLandSourceStore store, IAgentTaskLandRequestStore requestStore, IUnitOfWork work, IRowLocks locks,
+    ILandingGit git, IRepositoryMutationLease leases, TimeProvider clock,
     IOptions<GitSettings>? gitSettings = null, ILandWorkspace? landWorkspace = null,
-    LandDeliveryBoundary? boundary = null, IAgentTaskLandRequestStore? requestStore = null,
-    IUnitOfWork? work = null, IRowLocks? locks = null)
+    LandDeliveryBoundary? boundary = null)
 {
     public sealed record Result(AgentTaskLanding? Operation, string? Reason, bool CreatedOperation,
         bool StaleRequest = false, LandInspectionDiagnostic? Diagnostic = null, string? Detail = null)
@@ -27,16 +25,14 @@ public sealed class AgentTaskLandSourceResolver(
             => new(null, reason, false, Diagnostic: diagnostic, Detail: detail);
     }
 
-    // Manual callers and DI both use the resolver's scoped context for the checkpoint.
-    private readonly AgentTaskLandRequestWriter _writer = new(
-        requestStore ?? new AgentTaskLandRequestStore(db), work ?? new EfUnitOfWork(db),
-        locks ?? new EfRowLocks(db), clock);
+    // Manual callers and DI both pass ports over the resolver's scoped context for the checkpoint.
+    private readonly AgentTaskLandRequestWriter _writer = new(requestStore, work, locks, clock);
     private readonly LandDeliveryBoundary _boundary = boundary ?? new LandDeliveryBoundary();
 
     public async Task<Result> ResolveAsync(AgentTask task, AgentTaskLandRequest request, RepositoryLease lease,
         CancellationToken ct)
     {
-        await db.Entry(request).ReloadAsync(ct);
+        await store.ReloadAsync(request, ct);
         if (!request.IsPending || task.CurrentLandRequestId != request.Id)
             return Result.Stale();
         var baseline = LandSourceCheckpointBaseline.From(request, task);
@@ -48,7 +44,7 @@ public sealed class AgentTaskLandSourceResolver(
         if (task.RepoPath is null || task.WorktreePath is null || task.WorktreeBranch is null)
             return await RefuseAsync(task, request, baseline, "source_coordinates_missing", null, null, null, ct);
         TaskWorkspaceContext context;
-        try { context = await new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), new EfUnitOfWork(db), new EfRowLocks(db)).ResolveAsync(task, ct); }
+        try { context = await new TaskWorkspaceContextResolver(store.WorkspaceContexts, work, locks).ResolveAsync(task, ct); }
         catch (Antiphon.Server.Application.Exceptions.ConflictException ex)
         { return await RefuseAsync(task, request, baseline, ex.Code!, null, null, null, ct); }
         var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath, task.WorktreePath,
@@ -116,7 +112,7 @@ public sealed class AgentTaskLandSourceResolver(
             && request.ResolvedSourceSha == expected)
         {
             var existing = task.ActiveLandingId is Guid id
-                ? await db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == id && o.TaskId == task.Id, ct)
+                ? await store.FindResolvedLandingAsync(id, task, ct)
                 : null;
             if (existing is not null && !new AgentTaskLandingState().IsTargetRaceRefusal(existing))
                 return new(existing, null, false);
@@ -142,7 +138,7 @@ public sealed class AgentTaskLandSourceResolver(
                 local, observed.Sha, null, ct);
 
         var predecessorOp = task.ActiveLandingId is Guid activeId
-            ? await db.AgentTaskLandings.SingleOrDefaultAsync(o => o.Id == activeId && o.TaskId == task.Id, ct)
+            ? await store.FindPredecessorLandingAsync(activeId, task, ct)
             : null;
         // D-7: read-only acceptance of a branch a schema-2 rebase moved; schema 3 never creates this state.
         var derivation = LandOperationFactory.IsLegacyDerivation(predecessorOp, local, expected);
@@ -216,7 +212,7 @@ public sealed class AgentTaskLandSourceResolver(
         AgentTaskLanding? previous = null;
         if (task.ActiveLandingId is Guid existingId)
         {
-            previous = await db.AgentTaskLandings.SingleAsync(o => o.Id == existingId, ct);
+            previous = await store.GetPreviousLandingAsync(existingId, ct);
             if (previous.Active && previous.Phase != LandPhase.Refused
                 && !new AgentTaskLandingState().HasPublication(previous))
                 return new(previous, null, false);
@@ -242,7 +238,7 @@ public sealed class AgentTaskLandSourceResolver(
         var expected = request.ExpectedSourceSha!;
         var repository = coordinates.RepositoryPath;
         var source = request.RecoverySourceTaskId is Guid sourceId
-            ? await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == sourceId, ct) : null;
+            ? await store.FindRecoverySourceAsync(sourceId, ct) : null;
         if (source is null || source.Role != AgentTaskRole.Code || source.Workspace != WorkspaceMode.Worktree
             || source.RepairSourceTaskId is not null || source.SourceLandingOperationId is not null
             || source.WorktreeBranch is null || FullRef(source.WorktreeBranch) != request.RecoverySourceFullRef
@@ -252,12 +248,11 @@ public sealed class AgentTaskLandSourceResolver(
             || (request.RecoveryMode == LandRecoveryMode.OwnerReviewedSource && source.Id != task.Id)
             || request.ReviewEvidenceId is null)
             return await RefuseAsync(task, request, baseline, "recovery_source_invalid", null, null, expected, ct);
-        if (source.Id != task.Id && await db.AgentTaskLandRequests.AsNoTracking()
-            .AnyAsync(r => r.TaskId == source.Id && r.IsPending, ct))
+        if (source.Id != task.Id && await store.SourceHasPendingRequestAsync(source, ct))
             return await RefuseAsync(task, request, baseline, "adopt_source_landing", null, null, expected, ct);
         try
         {
-            await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), request.ReviewEvidenceId.Value, expected, source, ct,
+            await LandApproval.LoadRecoveryEvidenceAsync(store.Approvals, request.ReviewEvidenceId.Value, expected, source, ct,
                 request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
                     ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);
         }
@@ -300,7 +295,7 @@ public sealed class AgentTaskLandSourceResolver(
             request.SourceAdvanceChildProcessId = pid;
             request.SourceAdvanceChildStartTicks = ticks;
             LandRequestWriteProvenance.Stamp(request, "source-child-start", clock);
-            await db.SaveChangesAsync(startedCt);
+            await work.SaveAsync(startedCt);
         }
         var inspected = await git.InspectAsync(coordinates, LandInspectionScope.IdentityAndStatus, ct);
         if (!inspected.Accepted && inspected.Reason == "source_dirty")
@@ -315,7 +310,7 @@ public sealed class AgentTaskLandSourceResolver(
                 && GitObjectId.IsFull(request.RecoveryLocalBeforeSha);
             if (!sameRequest)
             {
-                var witness = await LandRecoveryWitnessFinder.FindAsync(new LandRecoveryWitnessStore(db), git, request, coordinates,
+                var witness = await LandRecoveryWitnessFinder.FindAsync(store.Witnesses, git, request, coordinates,
                     await git.CommonDirectoryAsync(repository, ct), expected, sourceObserved.Fingerprint!, ct);
                 if (witness is null)
                     return await RefuseAsync(task, request, baseline, "source_dirty",
@@ -396,7 +391,7 @@ public sealed class AgentTaskLandSourceResolver(
                 candidates.Add(request.RecoveryLocalBeforeSha!);
             if (request.SupersedesRequestId is Guid oldId)
             {
-                var old = await db.AgentTaskLandRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == oldId, ct);
+                var old = await store.FindSupersededRequestAsync(oldId, ct);
                 if (old is not null && GitObjectId.IsFull(old.ExpectedSourceSha))
                     candidates.Add(old.ExpectedSourceSha!);
             }
@@ -583,9 +578,8 @@ public sealed class AgentTaskLandSourceResolver(
     private async Task<(string Code, string? Detail)?> RecheckRecoveryAuthorityAsync(AgentTaskLandRequest request, AgentTask source,
         LandingSourceObservation observed, CancellationToken ct)
     {
-        var committed = await db.AgentTaskLandRequests.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == request.Id, ct);
-        var owner = await db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == request.TaskId, ct);
+        var committed = await store.FindCommittedRequestAsync(request, ct);
+        var owner = await store.FindRequestOwnerAsync(request, ct);
         if (committed is null || owner is null || !committed.IsPending
             || owner.CurrentLandRequestId != request.Id
             || !LandApproval.RecoveryStatusEligible(owner.Status)
@@ -609,7 +603,7 @@ public sealed class AgentTaskLandSourceResolver(
         }
         try
         {
-            await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), request.ReviewEvidenceId!.Value,
+            await LandApproval.LoadRecoveryEvidenceAsync(store.Approvals, request.ReviewEvidenceId!.Value,
                 request.ExpectedSourceSha!, source, ct,
                 request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
                     ? LandApproval.EvidenceIdentity.AdoptionSource : LandApproval.EvidenceIdentity.RecoveryOwner);

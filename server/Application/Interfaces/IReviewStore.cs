@@ -149,7 +149,7 @@ public sealed record ReviewKpiTotals(
 /// workflow revisions) that <c>ReviewReadScope</c> used to hand out as <see cref="IQueryable{T}"/>s. Every
 /// read takes the <see cref="ReviewRunScope"/> the caller resolved for its viewer, so the grant filter lives
 /// in one place. Tracked reads return entities that the caller's unit of work saves; the EF store is built
-/// over the caller's <c>AppDbContext</c>, so a tracked read and a later <c>SaveChanges</c> share it.
+/// over the caller's database context, so a tracked read and a later save share it.
 /// </summary>
 public interface IReviewStore
 {
@@ -250,4 +250,10 @@ public interface IReviewStore
     /// instance scope, or saved on one of the scope's repositories.
     /// </summary>
     Task<ReviewWorkflowRevision?> FindRevisionAsync(ReviewRunScope scope, Guid revisionId, CancellationToken ct);
+
+    /// <summary>
+    /// The graph of the workflow revision a run pinned, untracked and unscoped (the executor and the run services load the
+    /// revision of a run they already hold), or null when there is no such revision.
+    /// </summary>
+    Task<string?> PinnedGraphJsonAsync(Guid id, CancellationToken ct);
 }

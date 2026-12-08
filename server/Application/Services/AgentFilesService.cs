@@ -5,9 +5,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -23,22 +21,24 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
 {
     private const long MaxContentBytes = 2 * 1024 * 1024;
     private const int MaxTreePaths = 20_000;
-    private static readonly string[] FileToolNames = ["Write", "Edit", "NotebookEdit"];
     private static readonly string[] TreeWalkExcludedDirs =
         [".git", "node_modules", "bin", "obj", "dist", ".vite", ".next", "coverage", "__pycache__"];
 
-    private readonly AppDbContext _db;
+    private readonly IAgentFilesStore _store;
+    private readonly IUnitOfWork _work;
     private readonly IGitWorkspace _git;
     private readonly AgentReviewCheckpointService _checkpoints;
     private readonly ILogger<AgentFilesService> _logger;
 
     public AgentFilesService(
-        AppDbContext db,
+        IAgentFilesStore store,
+        IUnitOfWork work,
         IGitWorkspace git,
         AgentReviewCheckpointService checkpoints,
         ILogger<AgentFilesService> logger)
     {
-        _db = db;
+        _store = store;
+        _work = work;
         _git = git;
         _checkpoints = checkpoints;
         _logger = logger;
@@ -164,7 +164,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
 
     public async Task<AgentFilesDto?> GetFilesAsync(Guid agentId, string? since, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
@@ -177,9 +177,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
                 ? await _git.GetChangesAsync(root, ct)
                 : await _git.GetChangesSinceAsync(root, baseline.CommitSha, ct);
         var activity = await GetAgentActivityAsync(agent, root, baseline.ActivitySince, ct);
-        var reviews = await _db.FileReviewStates.AsNoTracking()
-            .Where(r => r.AgentId == agentId)
-            .ToDictionaryAsync(r => r.Path, ct);
+        var reviews = await _store.FileMarksAsync(agentId, ct);
 
         // Union: everything git says changed + everything the agent touched. A git change with a
         // ROOTED path is a repo change outside a subdirectory workspace — listed as external.
@@ -250,7 +248,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     /// <summary>Recent workspace commits for the baseline picker, checkpoint commit flagged.</summary>
     public async Task<WorkspaceCommitsDto?> GetCommitsAsync(Guid agentId, int limit, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
@@ -272,7 +270,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     /// </summary>
     public async Task<WorkspaceTreeDto?> GetTreeAsync(Guid agentId, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
@@ -354,7 +352,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
 
     private async Task<string?> ResolveWorkspacePathAsync(Guid agentId, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         return agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory)
             ? null
             : Path.GetFullPath(agent.WorkingDirectory);
@@ -381,7 +379,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<AgentFileContentDto?> GetContentAsync(
         Guid agentId, string path, string rev, string? since, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory))
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
@@ -429,7 +427,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
 
     public async Task<string?> GetDiffAsync(Guid agentId, string path, string? since, CancellationToken ct)
     {
-        var agent = await _db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        var agent = await _store.FindAgentAsync(agentId, ct);
         if (agent is null || string.IsNullOrWhiteSpace(agent.WorkingDirectory) || Path.IsPathRooted(path))
             return null;
         var root = Path.GetFullPath(agent.WorkingDirectory);
@@ -460,9 +458,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         if (targets.Count == 0)
             return 0;
 
-        var existing = await _db.FileReviewStates
-            .Where(r => r.AgentId == agentId)
-            .ToDictionaryAsync(r => r.Path, ct);
+        var existing = await _store.TrackedFileMarksAsync(agentId, ct);
 
         var now = DateTime.UtcNow;
         foreach (var target in targets)
@@ -471,19 +467,19 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
             if (level is null)
             {
                 if (row is not null)
-                    _db.FileReviewStates.Remove(row);
+                    _store.RemoveFileMark(row);
                 continue;
             }
             if (row is null)
             {
                 row = new FileReviewState { Id = Guid.NewGuid(), AgentId = agentId, Path = target.Path };
-                _db.FileReviewStates.Add(row);
+                _store.AddFileMark(row);
             }
             row.ContentHash = target.ContentHash ?? "";
             row.Level = level.Value;
             row.UpdatedAt = now;
         }
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         return targets.Count;
     }
 
@@ -491,15 +487,11 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<IReadOnlyList<SectionReviewDto>?> GetSectionReviewsAsync(
         Guid agentId, string path, CancellationToken ct)
     {
-        if (!await _db.Agents.AnyAsync(a => a.Id == agentId, ct))
+        if (!await _store.AgentExistsAsync(agentId, ct))
             return null;
 
         var normalized = path.Replace('\\', '/');
-        return await _db.FileSectionReviews.AsNoTracking()
-            .Where(s => s.AgentId == agentId && s.Path == normalized)
-            .OrderBy(s => s.SectionKey)
-            .Select(s => new SectionReviewDto(s.SectionKey, s.ContentHash, s.UpdatedAt))
-            .ToListAsync(ct);
+        return await _store.SectionMarksAsync(agentId, normalized, ct);
     }
 
     /// <summary>
@@ -510,13 +502,11 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<int> MarkSectionsAsync(
         Guid agentId, MarkSectionReviewsRequest request, CancellationToken ct)
     {
-        if (request.Sections.Count == 0 || !await _db.Agents.AnyAsync(a => a.Id == agentId, ct))
+        if (request.Sections.Count == 0 || !await _store.AgentExistsAsync(agentId, ct))
             return 0;
 
         var normalized = request.Path.Replace('\\', '/');
-        var existing = await _db.FileSectionReviews
-            .Where(s => s.AgentId == agentId && s.Path == normalized)
-            .ToDictionaryAsync(s => s.SectionKey, StringComparer.Ordinal, ct);
+        var existing = await _store.TrackedSectionMarksAsync(agentId, normalized, ct);
 
         var now = DateTime.UtcNow;
         var touched = 0;
@@ -529,7 +519,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
             {
                 if (row is not null)
                 {
-                    _db.FileSectionReviews.Remove(row);
+                    _store.RemoveSectionMark(row);
                     touched++;
                 }
                 continue;
@@ -543,13 +533,13 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
                     Path = normalized,
                     SectionKey = section.Key,
                 };
-                _db.FileSectionReviews.Add(row);
+                _store.AddSectionMark(row);
             }
             row.ContentHash = section.ContentHash;
             row.UpdatedAt = now;
             touched++;
         }
-        await _db.SaveChangesAsync(ct);
+        await _work.SaveAsync(ct);
         return touched;
     }
 
@@ -567,15 +557,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
     public async Task<IReadOnlyList<string>> GetEditedPathsAsync(
         Guid sessionId, string root, DateTime? since, CancellationToken ct)
     {
-        var query = _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.ToolCall
-                && t.ToolName != null && FileToolNames.Contains(t.ToolName)
-                && t.ToolInput != null);
-        if (since is not null)
-            query = query.Where(t => t.CreatedAt > since.Value);
-
-        var calls = await query.Select(t => t.ToolInput).ToListAsync(ct);
+        var calls = await _store.FileToolInputsAsync(sessionId, since, ct);
         var paths = new HashSet<string>(StringComparer.Ordinal);
         var normalizedRoot = Normalize(root).TrimEnd('/') + "/";
         foreach (var input in calls)
@@ -613,17 +595,7 @@ public sealed class AgentFilesService : IWorkspaceProgressProbe
         if (!Guid.TryParse(agent.PersistentSessionId, out var sessionId))
             return result;
 
-        var query = _db.TranscriptEntries.AsNoTracking()
-            .Where(t => t.AgentSessionId == sessionId
-                && t.Kind == TranscriptKinds.ToolCall
-                && t.ToolName != null && FileToolNames.Contains(t.ToolName)
-                && t.ToolInput != null);
-        if (since is not null)
-            query = query.Where(t => t.CreatedAt > since.Value);
-
-        var calls = await query
-            .Select(t => new { t.ToolInput, t.CreatedAt })
-            .ToListAsync(ct);
+        var calls = await _store.FileToolCallsAsync(sessionId, since, ct);
 
         foreach (var call in calls)
         {

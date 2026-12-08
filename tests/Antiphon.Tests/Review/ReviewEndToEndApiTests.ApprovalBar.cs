@@ -35,8 +35,14 @@ public partial class ReviewEndToEndApiTests
             Node(run, 1, "route").GetProperty("outcome").GetString().ShouldBe("clean");
             Node(run, 1, "bot-approve").GetProperty("summary").GetString()!.ShouldContain("approved over advice: F1 minor");
             pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha]);
-            pr.Read(p => p.ApprovalBodies.ShouldHaveSingleItem()).ShouldEndWith(
+            var body = pr.Read(p => p.ApprovalBodies.ShouldHaveSingleItem());
+            body.ShouldEndWith(
                 "Approved over these open findings, below the approval bar (advice, not blocking):\n- F1 minor · `src/Lease.cs:14`: " + AdviceTitle);
+            // GitHub #198: the default structured rationale names the reviewed change, its checks, the gate rules and the advice.
+            body.ShouldStartWith("Approved by Antiphon: round 1 is clean and no rule needs a human.\n\n<details>\n<summary>Why Antiphon approved: ");
+            body.ShouldContain("checks passed · no human-gate rule fired</summary>");
+            body.ShouldContain("): none fired: no earlier round needed a person; no human&#45;required category; contract ");
+            body.ShouldContain("- **Advice:** approved over 1 open finding below the approval bar (F1 minor), listed above\n");
             var status = pr.Status("antiphon/review", HeadSha).ShouldNotBeNull();
             (status.State, status.Description).ShouldBe((CodeHostStatusState.Success, "No findings above the bar"));
             (await FindingsAsync(client, id))["F1"].GetProperty("status").GetString().ShouldBe("Open");

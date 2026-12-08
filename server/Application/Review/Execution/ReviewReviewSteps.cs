@@ -7,7 +7,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -40,6 +39,43 @@ public sealed record ReviewerOutput(
     /// output held. Null for a reviewer that finished (and in outputs stored before GitHub #164).
     /// </summary>
     public ReviewCallCap? Cap { get; init; }
+
+    /// <summary>
+    /// GitHub #201: the reviewer call's agent turns and tool calls (by tool), summed over its attempts; null when the reviewer's
+    /// transport does not count them (delegated, chain-routed, a cache hit) and in outputs stored before GitHub #201.
+    /// </summary>
+    public ReviewerActivity? Activity { get; init; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: the reviewer call's first turn against the provider's prompt cache (read, written) and the part of the shared
+    /// prefix it read (the latest attempt that reported it); null when its transport does not report it and in older outputs.
+    /// </summary>
+    public ReviewPrefixCacheUse? PrefixCache { get; init; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: an <c>api</c> reviewer's tool loop or single shot and why (the context plan's coverage of the pack, the
+    /// mode); null for other transports, cache hits and older outputs.
+    /// </summary>
+    public ReviewToolLoopChoice? ToolLoop { get; init; }
+}
+
+/// <summary>
+/// GitHub #201: what one reviewer call did: its agent turns (model responses), its tool calls and how many of each tool. Kept on the
+/// reviewer's output, so the cost footer, the run page, the run API and the node events read the same numbers.
+/// </summary>
+public sealed record ReviewerActivity(int Turns, int ToolCalls, IReadOnlyDictionary<string, int>? Tools = null)
+{
+    /// <summary><paramref name="total"/> plus one attempt's counts; <paramref name="total"/> unchanged when the attempt counted none.</summary>
+    public static ReviewerActivity? Add(ReviewerActivity? total, ReviewAgentUsage? usage)
+    {
+        if (usage is null || usage.Turns is null && usage.ToolCalls is null)
+            return total;
+        var tools = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (name, count) in (total?.Tools ?? new Dictionary<string, int>()).Concat(usage.Tools ?? new Dictionary<string, int>()))
+            tools[name] = tools.GetValueOrDefault(name) + count;
+        return new ReviewerActivity((total?.Turns ?? 0) + (usage.Turns ?? 0), (total?.ToolCalls ?? 0) + (usage.ToolCalls ?? 0),
+            tools.Count == 0 ? null : tools);
+    }
 }
 
 /// <summary>
@@ -54,6 +90,15 @@ public sealed record ReviewGroupRecord(string Key, int Checks, IReadOnlyList<str
 
     /// <summary>GitHub #164: the cap that stopped the group's reviewer, with its totals (<see cref="ReviewCallCap.Describe"/>); else null.</summary>
     public string? Capped { get; init; }
+
+    /// <summary>
+    /// GitHub #173 follow-up: the reviewer's turns and tool calls (its output's <see cref="ReviewerOutput.Activity"/>) and an <c>api</c>
+    /// reviewer's tool loop or single shot, so an eval's A/B reads them from the fan-out; null when not recorded.
+    /// </summary>
+    public ReviewerActivity? Activity { get; init; }
+
+    /// <inheritdoc cref="ReviewerOutput.ToolLoop"/>
+    public ReviewToolLoopChoice? ToolLoop { get; init; }
 }
 
 /// <summary>GitHub #153: the fan-out's output: one record per reviewer group, in group order.</summary>
@@ -168,6 +213,19 @@ public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, I
 {
     /// <summary>GitHub #115: what the reviewers' outstanding rows did to earlier findings; null when there were none.</summary>
     public IReadOnlyList<string>? Outstanding { get; init; }
+
+    /// <summary>
+    /// GitHub #201: each reviewer group's file reads in this iteration, and those of files its pack did not hold, from the context
+    /// ledger (GitHub #172); null when no transcript was retained (the ledger knows nothing) and in outputs stored before it.
+    /// </summary>
+    public IReadOnlyList<ReviewGroupReads>? ReviewerReads { get; init; }
+
+    /// <summary>
+    /// GitHub #172 follow-up: the iteration's context metrics (the plan's shared section over the groups, the packs' tokens, the
+    /// reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan avoided), recorded on every run;
+    /// null when the iteration had no reviewer group and in outputs stored before it.
+    /// </summary>
+    public ReviewContextMetrics? ContextMetrics { get; init; }
 }
 
 public sealed record VerifyOutput(IReadOnlyList<string> Kept, IReadOnlyList<DroppedFinding> Dropped, bool Verified)
@@ -221,9 +279,7 @@ public static class ReviewReviewSteps
         var packRefs = packsOutput?.Packs ?? [];
         // GitHub #176: the layers' anchored patches of the reviewer brief, checked at the packs step; every group gets the same brief.
         var briefPatches = packsOutput?.BriefPatches;
-        var packs = await walk.Db.ReviewContextPacks.AsNoTracking()
-            .Where(p => p.RunId == walk.Run.Id && p.Iteration == walk.Iteration.Iteration)
-            .ToDictionaryAsync(p => p.GroupKey, ct);
+        var packs = await walk.Store.ContextPacksAsync(walk.Key, ct);
         // GitHub #118: the reviewer session behind the model-call cache (a pass-through when the cache is off).
         var agentSettings = walk.Services.GetService<IOptions<ReviewAgentSettings>>()?.Value ?? new ReviewAgentSettings();
         // GitHub #143: a group whose checks chose a completion chain is answered by that chain (which has its own cache).
@@ -236,6 +292,9 @@ public static class ReviewReviewSteps
         var localPath = subject.Host == ReviewHost.Local ? walk.Binding.Target.LocalPath : null;
         // GitHub #173: an eval variant's reviewer transport (cli or api) for this run's groups.
         var runTransport = walk.Overrides?.ReviewerTransport;
+        // GitHub #173 follow-up: the context plan's coverage of the packs and the run's own tool-loop mode, for the api reviewers.
+        var coverage = packsOutput?.Coverage;
+        var runToolLoop = walk.Overrides?.ReviewerToolLoop;
         foreach (var group in groups)
         {
             var child = walk.Latest(childNodeId, group.Key) ?? walk.NewExecution(childNodeId, childKind, group.Key);
@@ -263,6 +322,11 @@ public static class ReviewReviewSteps
                 ChainFallbackReason = previous?.Model?.ChainFallbackReason,
             };
             var answers = previous?.DecisionAnswers;
+            // GitHub #201: the reviewer's turns and tool calls, summed over its attempts and kept on every output it stores.
+            var activity = previous?.Activity;
+            // GitHub #162 follow-up: the first turn against the prompt cache and the prefix hit, from the latest attempt that reported it.
+            var prefixCache = previous?.PrefixCache;
+            var toolLoop = previous?.ToolLoop;
             try
             {
                 while (true)
@@ -272,7 +336,7 @@ public static class ReviewReviewSteps
                         previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                         ReviewArtifactLocation.For(walk.Run, child),
                         packRefs.FirstOrDefault(reference => reference.Group == group.Key && reference.Hash == pack.Hash)?.Spans,
-                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches),
+                        group.Chain, group.Profile, group.ChainFallback, runTransport, briefPatches, coverage, runToolLoop),
                         resumeFallback: model.ChainFallback is not null, ct);
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
@@ -287,6 +351,9 @@ public static class ReviewReviewSteps
                             answers = trace.Answers;
                     }
                     Usage(child, result.Usage);
+                    activity = ReviewerActivity.Add(activity, result.Usage);
+                    prefixCache = result.Usage?.PrefixCache ?? prefixCache;
+                    toolLoop = result.ToolLoop ?? toolLoop;
                     CacheOutcome(child, result.Cache);
                     cacheLookup = result.CacheLookup ?? cacheLookup;
                     if (result.Status == ReviewAgentStatus.Retry)
@@ -295,7 +362,10 @@ public static class ReviewReviewSteps
                         unchanged = child.Summary == retrySummary;
                         child.Status = ReviewNodeStatus.Waiting;
                         child.Summary = retrySummary;
-                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt) { Model = model, DecisionAnswers = answers });
+                        child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], null, attempt)
+                        {
+                            Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
+                        });
                         break;
                     }
                     if (result.Status == ReviewAgentStatus.Pending)
@@ -308,6 +378,9 @@ public static class ReviewReviewSteps
                         {
                             Model = model,
                             DecisionAnswers = answers,
+                            Activity = activity,
+                            PrefixCache = prefixCache,
+                            ToolLoop = toolLoop,
                         });
                         break;
                     }
@@ -333,6 +406,9 @@ public static class ReviewReviewSteps
                                 Model = model,
                                 DecisionAnswers = answers,
                                 Cap = cap,
+                                Activity = activity,
+                                PrefixCache = prefixCache,
+                                ToolLoop = toolLoop,
                             });
                         break;
                     }
@@ -369,6 +445,9 @@ public static class ReviewReviewSteps
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
                             Model = model,
                             DecisionAnswers = answers,
+                            Activity = activity,
+                            PrefixCache = prefixCache,
+                            ToolLoop = toolLoop,
                         });
                     break;
                 }
@@ -380,7 +459,7 @@ public static class ReviewReviewSteps
 
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
             if (cacheLookup is not null && child.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed)
-                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Db, subject, child, [cacheLookup], walk.Now(), logger, ct);
+                await Cache.ReviewModelCacheExplainer.AttachAsync(walk.Store.CacheReads, subject, child, [cacheLookup], walk.Now(), logger, ct);
 
             if (!await walk.SaveReviewerIfCurrentAsync(ct))
                 return NodeResult.Poll("The reviewer iteration ended.");
@@ -423,6 +502,8 @@ public static class ReviewReviewSteps
         {
             ChainFallback = model.ChainFallback,
             Capped = child.Outcome == ReviewNodeExecution.CappedOutcome ? output?.Cap?.Describe() ?? "capped" : null,
+            Activity = output?.Activity,
+            ToolLoop = output?.ToolLoop,
         };
     }
 
@@ -436,7 +517,14 @@ public static class ReviewReviewSteps
         var from = CollatedFanOutId(node);
         var childNodeId = walk.Workflow.Node(from)?.StringParam("node") ?? "reviewer";
         // GitHub #172: the files each reviewer opened, from its retained transcripts, for the context plan's history and the eval.
-        await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
+        // GitHub #201: each group's read counts (and those of files its pack left out) ride on the collate output.
+        var captured = await ReviewContextReadRecorder.RecordAsync(walk, childNodeId, ct);
+        var groupReads = ReviewContextReadRecorder.Summarise(captured.Rows);
+        // GitHub #172 follow-up: the iteration's context metrics (plan, packs, prompt cache, reads), on every run, not only eval runs.
+        var contextMetrics = ReviewContextMetrics.From(walk.Iteration.Iteration, ReviewContextPlanSteps.PlanOf(walk),
+            ReviewWalk.Output<GroupOutput>(walk.LatestOf(ReviewWorkflowSteps.GroupChecks))?.Groups ?? [],
+            ReviewWalk.Output<PacksOutput>(walk.LatestOf(ReviewWorkflowSteps.BuildPacks)),
+            walk.Run.Nodes.Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null).ToList(), captured);
         var outputs = walk.Run.Nodes
             .Where(n => n.NodeId == childNodeId && n.Iteration == walk.Iteration.Iteration && n.ItemKey != null && n.Status == ReviewNodeStatus.Succeeded)
             .Select(n => (Group: n.ItemKey!, Output: ReviewWalk.Output<ReviewerOutput>(n)))
@@ -615,10 +703,13 @@ public static class ReviewReviewSteps
         var outstanding = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
-            + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "");
+            + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
+            + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
         {
             Outstanding = outstanding.Count > 0 ? outstanding : null,
+            ReviewerReads = groupReads,
+            ContextMetrics = contextMetrics.Groups > 0 ? contextMetrics : null,
         });
     }
 
@@ -888,7 +979,7 @@ public static class ReviewReviewSteps
         var run = walk.Run;
         var bar = ReviewRoundsPolicy.BarFor(policy, run.Round);
         var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         var next = findings.Select(f => int.TryParse(f.Key.AsSpan(1), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
@@ -933,7 +1024,7 @@ public static class ReviewReviewSteps
                 CreatedAt = walk.Now(),
                 UpdatedAt = walk.Now(),
             };
-            walk.Db.ReviewFindings.Add(finding);
+            walk.Store.AddFinding(finding);
             findings.Add(finding);
             created.Add((finding, candidate));
         }
@@ -947,7 +1038,11 @@ public static class ReviewReviewSteps
             verificationByFinding[finding.Key] = assessment;
             // GitHub #155: the facts score is kept on the finding, so a later round's bar and the blocking rule can compare it.
             if (!finding.Posted && assessment.Facts is { } facts)
+            {
                 finding.VerifierFacts = facts;
+                // GitHub #155 follow-up: so is the worth score, for the round row's FactsBlock rule.
+                finding.VerifierWorth = assessment.Worth;
+            }
             if (VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy) == "summary-only")
                 verifierSummaryOnly.Add(finding.Key);
         }
@@ -956,6 +1051,8 @@ public static class ReviewReviewSteps
         var inline = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
         var summaryOnly = new List<ReviewFinding>();
         var belowBar = new List<ReviewFinding>();
+        // GitHub #193: in-diff findings the worth rule demoted, posted inline as advice under WorthDemotedInline, and their note.
+        var advice = new Dictionary<ReviewFinding, string>();
         foreach (var (finding, candidate) in created.Where(c => !c.Finding.Posted))
         {
             // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
@@ -967,10 +1064,15 @@ public static class ReviewReviewSteps
             switch (ReviewRoundsPolicy.Place(finding.Severity, score, finding.BypassesRoundBar, placeInline, bar, ref nits))
             {
                 case ReviewPlacement.Inline:
-                    if (verifierSummaryOnly.Contains(finding.Key))
-                        summaryOnly.Add(finding);
-                    else
+                    if (!verifierSummaryOnly.Contains(finding.Key))
                         inline.Add((finding, candidate));
+                    else if (ReviewFindingPlacementView.AdviceNote(finding, policy, verificationByFinding.GetValueOrDefault(finding.Key)) is { } note)
+                    {
+                        advice[finding] = note;
+                        inline.Add((finding, candidate));
+                    }
+                    else
+                        summaryOnly.Add(finding);
                     break;
                 case ReviewPlacement.SummaryOnly:
                     summaryOnly.Add(finding);
@@ -1029,7 +1131,12 @@ public static class ReviewReviewSteps
         // so a summary-only finding with no thread still gets its verdict on the PR.
         var fixReport = ReviewFixVerifySteps.Report(walk);
         var fixCheck = ReviewFixVerifySteps.SummarySection(fixReport);
-        var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive) == true;
+        // GitHub #66: so does a round whose fix check said something (not fixed, partly, or an unverified answer above the reply floor)
+        // about a summary-only finding: with no thread to reply on, the summary's carried line is where the author sees it.
+        var fixDecided = fixReport?.Verdicts.Any(v => v.Decisive
+            || findings.Any(f => f.Key == v.Key && ReviewCarriedFindings.SummaryDetail(f, v) is not null)) == true;
+        // GitHub #200: the round's summary lists every still-open finding from earlier rounds with its fix verdict.
+        var carried = ReviewCarriedFindings.SummarySection(ReviewCarriedFindings.Of(findings, run.Round, policy, fixReport));
         var emptySkipped = false;
         if (canPost && (inline.Count > 0 || summaryOnly.Count > 0 || fixDecided))
         {
@@ -1051,15 +1158,19 @@ public static class ReviewReviewSteps
 
             var rendered = ReviewSummaryRenderer.Render(walk, node, configuration, inputs, inline.Select(i => i.Finding).ToList(),
                 summaryOnly, belowBar.Count, verification, verify?.Status is ReviewNodeStatus.Skipped or ReviewNodeStatus.FailedContinued, runLink, summaryTemplate,
-                fixCheck);
+                fixCheck, verificationByFinding: verificationByFinding, carried: carried);
             var body = rendered.Body;
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);
             var headSha = walk.Iteration.HeadSha ?? walk.HeadSha;
+            // GitHub #202: with a public base URL the finding's check is a link to its detail page, with its title.
+            var checkLinks = walk.CheckLinks();
             var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
                 ? new CodeHostReviewComment(host.Path, host.Line,
-                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))
-                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line, CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))).ToList();
+                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha)
+                    + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), checkLinks: checkLinks))
+                : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line,
+                    CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), advice.GetValueOrDefault(i.Finding), checkLinks))).ToList();
             // GitHub #135: never an empty-bodied review. An authored template can render nothing on a round whose only news is
             // the fix check (no new finding, the fix check outside the template): with inline comments the review keeps a heading,
             // and with none there is nothing to post.
@@ -1116,6 +1227,12 @@ public static class ReviewReviewSteps
         var byFacts = inline.Select(i => i.Finding).Concat(summaryOnly).Concat(belowBar).Count(f => f.PlacedBy == ReviewPlacementScore.Facts);
         if (byFacts > 0)
             summary += $"; {byFacts} placed by the verifier's facts score ({bar.PlacementScore})";
+        if (advice.Count > 0)
+            summary += $"; {advice.Count} below the worth threshold posted inline as advice (WorthDemotedInline)";
+        // GitHub #155 follow-up: a finding placed on its facts score that the row's FactsBlock rule keeps from blocking is shown as advice.
+        var factsHeld = ReviewRoundsPolicy.FactsHeld(inline.Select(i => i.Finding).Concat(summaryOnly), run.Round, policy);
+        if (factsHeld.Count > 0)
+            summary += $"; {factsHeld.Count} shown but not blocking ({string.Join("; ", factsHeld)})";
         var proxied = proxyHosts.Select(p => $"{p.Key.Key} about {p.Key.FilePath}:{p.Key.LineStart} on {p.Value.Path}:{p.Value.Line} ({p.Value.Rule})").ToList();
         if (proxied.Count > 0)
             summary += "\nThreads on a proxy line (GitHub #93): " + string.Join("; ", proxied);
@@ -1225,6 +1342,8 @@ public static class ReviewReviewSteps
         child.CostBasis = usage.CostBasis;
         // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
+        // GitHub #152 follow-up: and which table priced it (both, when the attempts were priced by different tables).
+        child.CostTable = ReviewModelPricing.CombineTable(child.CostTable, usage.CostTable);
         if (usage.CliName is not null)
             (child.CliName, child.CliVersion) = (usage.CliName, usage.CliVersion);
     }
@@ -1239,17 +1358,20 @@ public static class ReviewReviewSteps
         child.CacheSavedUsd += cache.SavedUsd;
     }
 
-    private static string CommentBody(ReviewFinding finding, string? findingLink)
+    internal static string CommentBody(ReviewFinding finding, string? findingLink, string? adviceNote = null, ReviewCheckLinks? checkLinks = null)
     {
         var text = new StringBuilder()
             .Append("**").Append(finding.Key).Append(" · ").Append(finding.Severity.ToString().ToLowerInvariant()).Append("** ")
             .AppendLine(finding.Title)
-            .AppendLine()
-            .AppendLine(finding.Body.Trim());
+            .AppendLine();
+        // GitHub #193: an in-diff finding the worth rule demoted, posted inline as advice (WorthDemotedInline), says so first.
+        if (adviceNote is not null)
+            text.Append('_').Append(adviceNote).AppendLine("_").AppendLine();
+        text.AppendLine(finding.Body.Trim());
         if (!string.IsNullOrWhiteSpace(finding.Suggestion))
             text.AppendLine().AppendLine("```suggestion").AppendLine(finding.Suggestion.TrimEnd()).AppendLine("```");
         if (finding.CheckId is { } check)
-            text.AppendLine().Append("_Check ").Append(check).AppendLine("_");
+            text.AppendLine().Append("_Check ").Append(checkLinks?.Body().Mention(check) ?? check).AppendLine("_");
         if (findingLink is not null)
             text.AppendLine().AppendLine(findingLink);
         return text.ToString();

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -45,6 +46,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private readonly CapacityRecoveryService? _capacityRecovery;
     private readonly LandDeliveryBoundary? _landBoundary;
     private readonly DelegationSettings _delegation;
+    private readonly ServerBootClock? _boot;
 
     public AgentSupervisorService(
         AppDbContext db,
@@ -60,8 +62,10 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         CapacityRecoveryService? capacityRecovery = null,
         IOptions<DelegationSettings>? delegation = null,
         IServiceScopeFactory? scopeFactory = null,
-        LandDeliveryBoundary? landBoundary = null)
+        LandDeliveryBoundary? landBoundary = null,
+        ServerBootClock? boot = null)
     {
+        _boot = boot;
         _landBoundary = landBoundary;
         _scopeFactory = scopeFactory;
         _db = db;
@@ -229,7 +233,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                     StandingContinuityReason.NativeSessionMissing, ct);
                 return await CompleteAsync(false);
             }
-            if (current is not null) new RestartFailurePolicy().Observe(state, current);
+            if (current is not null) new RestartFailurePolicy().Observe(state, current, EndedWhileServerDown(current));
             if (await TryHoldRepeatedResumeFailureAsync(agent, state, current?.Id,
                 current?.Status, current?.RestartFailureKind, ct))
                 return await CompleteAsync(false);
@@ -304,15 +308,17 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                     StandingContinuityReason.NativeSessionMissing, ct);
                 return await CompleteAsync(false);
             }
+            var outage = dead is not null && EndedWhileServerDown(dead);
             if (dead is not null)
-                new RestartFailurePolicy().Observe(state, dead);
+                new RestartFailurePolicy().Observe(state, dead, outage);
 
             if (dead is not null && dead.Status == SessionStatus.Failed)
             {
                 await RecordIncidentWithExitAsync(
                     agent.Id, dead.Id, AgentIncidentKind.Crash, AlertSeverity.Warning,
                     $"Session died ({SessionExitPolicy.Describe(dead.ExitCode, dead.ExitSignal, dead.TerminationSource,
-                        SessionExitEvidence.ReadIntent(dead.ExitStopIntentJson))}: {dead.FailureReason ?? "no reason recorded"}).",
+                        SessionExitEvidence.ReadIntent(dead.ExitStopIntentJson))}: {dead.FailureReason ?? "no reason recorded"})."
+                    + (outage ? " It ended while the server was down (GitHub #188): not counted as a Herdr failure; resuming the prior session." : ""),
                     dead.ExitCode, dead.FailureReason, ct: ct, exitSignal: dead.ExitSignal);
             }
 
@@ -433,7 +439,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         {
             if (_capacityRecovery is not null)
             {
-                await _capacityRecovery.EnsureWaitOnAsync(_db, new CapacityWaitRegistration
+                await _capacityRecovery.EnsureWaitOnAsync(new CapacityRecoveryStore(_db), new CapacityWaitRegistration
                 {
                     ConsumerKey = $"agent:{agent.Id:N}",
                     ConsumerKind = CapacityWaitConsumerKind.StandingStart,
@@ -1014,6 +1020,14 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
 
         return removed;
     }
+
+    /// <summary>
+    /// GitHub #188: a Herdr seat's attempt that ended while the server was down (see <see cref="ServerBootClock"/>). Other
+    /// backends keep today's accounting.
+    /// </summary>
+    private bool EndedWhileServerDown(AgentSession session) =>
+        session.SessionBackend == SessionBackend.Herdr
+        && _boot?.EndedWhileServerDown(session.StartedAt, session.EndedAt) == true;
 
     private async Task<AgentSession?> FindPersistentSessionAsync(
         Agent agent, SessionStatus[]? statuses, CancellationToken ct)

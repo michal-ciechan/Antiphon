@@ -287,6 +287,11 @@ export interface NodeExecutionDto {
    */
   costSource?: string | null
   /**
+   * GitHub #152 follow-up: which table priced costUsd: a Review:Providers table's name (else its provider id), the CLI and version
+   * whose built-in table did ('claude-code 2.1.261'), or both joined by ' + '. Absent or null when not recorded.
+   */
+  costTable?: string | null
+  /**
    * GitHub #162: the provider prompt cache's part in the execution's calls: input tokens read from the cache, written to it and
    * sent uncached (each part of inputTokens). Absent or null when not recorded.
    */
@@ -331,6 +336,11 @@ export interface NodeExecutionDto {
    * with its decision, reason, tokens and the rule or model that chose it). Absent or null for other executions.
    */
   contextPlan?: ContextPlanDto | null
+  /**
+   * GitHub #201: a reviewer call's agent turns, tool calls and calls per tool (one-shot cli and api reviewers). Absent or null for
+   * other executions and reviewers whose transport does not count them.
+   */
+  activity?: ReviewerActivityDto | null
 }
 
 /** GitHub #172: what the shared reviewer pack holds of one file besides the diff. */
@@ -361,6 +371,23 @@ export interface ContextPlanDto {
   modelAdjusted?: number
   historyCandidates?: number
   overBudget?: number
+  /** GitHub #172 follow-up: how `budgetTokens` was sized; absent in plans stored before it. */
+  budget?: ContextPlanBudgetDto | null
+}
+
+/**
+ * GitHub #172 follow-up: the shared budget sized by the reviewer groups: `tokens` is RunTokenBudget over `expectedWrites` (the groups
+ * expected to write the shared section to the prompt cache), at most SharedTokenBudget. `prefixHitRate` is earlier runs' cross-group
+ * prefix hit, used only over `prefixHitSamples` of 3 or more.
+ */
+export interface ContextPlanBudgetDto {
+  sharedTokenBudget: number
+  runTokenBudget: number
+  groups: number
+  prefixHitRate?: number | null
+  prefixHitSamples: number
+  expectedWrites: number
+  tokens: number
 }
 
 /** One page of a stored execution text: `nextOffset` (Unicode scalars) is null at the end. No total is sent. */
@@ -510,6 +537,23 @@ export interface DecisionAnswerTrace {
   }[]
   /** GitHub #156: every sample of a multi-sample question and how they were aggregated; absent for a single answer. */
   sampling?: DecisionSamplingDto | null
+  /** GitHub #156 follow-up: the answer's distance from its gate's cut-off; absent for a question that drives no gate. */
+  margin?: DecisionGateMarginDto | null
+}
+
+/**
+ * GitHub #156 follow-up: how far an answer is from the cut-off of the human-approval rule it drives (`gate`), whether that is
+ * within the configured `CutoffMargin` (uncertain) and, for an uncertain answer, where it went.
+ */
+export interface DecisionGateMarginDto {
+  gate: string
+  probability: number
+  cutoff: number
+  distance: number
+  margin?: number | null
+  uncertain: boolean
+  route?: string | null
+  outcome?: string | null
 }
 
 /** GitHub #156: one sample (0 is the chain's own answer) and the 1-5 score it reads as (absent for a choice). */
@@ -533,6 +577,12 @@ export interface DecisionSamplingDto {
   spread: number
   varianceThreshold?: number | null
   highVariance: boolean
+  /** GitHub #156 follow-up: the samples came from the first answering entry, without its confidence escalation. */
+  firstEntry?: boolean | null
+  /** GitHub #156 follow-up: where a high-variance answer went (`next-entry`, `human`, `chain:<name>`). */
+  route?: string | null
+  /** GitHub #156 follow-up: what that route did, or why the aggregate stands. */
+  routeOutcome?: string | null
 }
 
 /** One completion-chain call a Prompt execution made: which entry, its outcome code and its spend. */
@@ -640,6 +690,75 @@ export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   workflowHash?: string | null
   /** GitHub #178: SHA-256 of the effective policy stamped on the run */
   policyHash?: string | null
+  /**
+   * GitHub #201: the reviewer calls' agent turns and tool calls (the ShowCost footer's numbers): totals, calls per tool and each
+   * call with its reads, cap and whether it is called out. Absent or null when no reviewer call counted them.
+   */
+  reviewerActivity?: ReviewReviewerActivityDto | null
+  /**
+   * GitHub #172 follow-up: each iteration's context metrics from its collate (the context plan's shared section over the groups,
+   * the packs' tokens, the reviewers' prompt-cache reads and writes and prefix hit, their reads and the reads the plan avoided),
+   * for every run whoever started it. Empty or absent when no collate recorded them.
+   */
+  contextMetrics?: ReviewContextMetricsDto[]
+}
+
+/** GitHub #172 follow-up: one iteration's context metrics; token counts at four characters a token. */
+export interface ReviewContextMetricsDto {
+  iteration: number
+  /** `rules`, `model`, or `off` when no plan ran. */
+  planMode: string
+  groups: number
+  packTokens: number
+  sharedPlanTokens: number
+  extraPlanTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  prefixTokens?: number | null
+  prefixHitTokens?: number | null
+  readsRecorded: boolean
+  reads: number
+  heldReads: number
+  missedReads: number
+  openedSkipped: number
+  /** Per group, the files the plan held that it did not open (at most the reads it saved). */
+  readsAvoided: number
+}
+
+/** GitHub #201: a run's reviewer calls; `turnsWarnAt` is the effective Review:Policy:CostTurnsWarnAt. */
+export interface ReviewReviewerActivityDto {
+  calls: number
+  turns: number
+  toolCalls: number
+  /** calls per tool, most used first */
+  tools: Record<string, number>
+  turnsWarnAt: number
+  reviewers: ReviewReviewerCallDto[]
+}
+
+/** GitHub #201: one reviewer call. fileReads / readsOutsidePack are null when the context ledger knows nothing. */
+export interface ReviewReviewerCallDto {
+  executionId: string
+  group: string
+  iteration: number
+  turns: number
+  toolCalls: number
+  tools: Record<string, number>
+  fileReads?: number | null
+  readsOutsidePack?: number | null
+  filesOutsidePack?: number | null
+  cap?: ReviewCallCapDto | null
+  /** capped, or at or over turnsWarnAt turns */
+  flagged: boolean
+  /** the call's transcript page (GitHub #199) */
+  transcriptUrl: string
+}
+
+/** GitHub #201: a reviewer call's agent turns, tool calls and calls per tool, summed over its attempts. */
+export interface ReviewerActivityDto {
+  turns: number
+  toolCalls: number
+  tools?: Record<string, number> | null
 }
 
 /** GitHub #174-#177: the run's layer stamp, as far as the run page reads it. */
@@ -662,6 +781,48 @@ export interface FindingEventDto {
   createdAt: string
   /** GitHub #133: the actor responded through a BYOA key ("via BYOA") */
   viaByoa?: boolean
+  /** GitHub #190: an imported reply's classification, or a person's correction of it */
+  intent?: ReplyIntentDto | null
+}
+
+/** GitHub #190: what a reply on a finding's thread means. */
+export type ReplyIntentOutcome =
+  | 'FixedOrWillFix'
+  | 'Accepted'
+  | 'FalsePositive'
+  | 'ByDesign'
+  | 'WrongDirection'
+  | 'StandingInstruction'
+  | 'Question'
+  | 'Other'
+
+/** GitHub #190: where an instruction taken from a reply applies. */
+export type InstructionScope = 'PullRequest' | 'Path' | 'Repo' | 'Team'
+
+/** GitHub #190: a reply's classification; `classifier` is `model`, `regex`, `regex-fallback` or `user` (a correction). */
+export interface ReplyIntentDto {
+  outcome: ReplyIntentOutcome
+  standingInstruction: boolean
+  /** the model's confidence; null for the regexes and a correction */
+  confidence: number | null
+  instruction: string | null
+  scope: InstructionScope | null
+  /** the glob of a `Path` scope */
+  scopePath: string | null
+  classifier: string
+  /** the classifier's own reading, when a person corrected it */
+  classified?: ReplyIntentDto | null
+  correctedBy?: string | null
+  correctedAt?: string | null
+}
+
+/** GitHub #190: `POST /api/review-findings/{id}/events/{eventId}/intent`. */
+export interface ReplyIntentCorrectionRequest {
+  outcome: ReplyIntentOutcome
+  standingInstruction?: boolean
+  instruction?: string | null
+  scope?: InstructionScope | null
+  scopePath?: string | null
 }
 
 export interface ReviewVerification {
@@ -1220,6 +1381,8 @@ export interface ReviewApi {
   /** Runs one polling pass now (even with the timer off) and returns the same DTO. */
   pollNow(): Promise<ReviewPollingDto>
   respondToFinding(findingId: string, request: FindingResponseRequest): Promise<ReviewFindingDto>
+  /** GitHub #190: corrects a classified reply; the correction is recorded as a learn signal. */
+  correctReplyIntent(findingId: string, eventId: string, request: ReplyIntentCorrectionRequest): Promise<ReviewFindingDto>
   respondToRun(runId: string, responses: RunFindingResponse[]): Promise<{ items: ReviewFindingDto[] }>
   getQueue(scope: QueueScope, login?: string): Promise<ListResult<QueueItemDto>>
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
@@ -1314,6 +1477,8 @@ export const httpReviewApi: ReviewApi = {
   getPolling: () => apiGet('/review-polling'),
   pollNow: () => apiPost('/review-polling/poll', {}),
   respondToFinding: (findingId, request) => apiPost(`/review-findings/${enc(findingId)}/responses`, request),
+  correctReplyIntent: (findingId, eventId, request) =>
+    apiPost(`/review-findings/${enc(findingId)}/events/${enc(eventId)}/intent`, request),
   respondToRun: (runId, responses) => apiPost(`/review-runs/${enc(runId)}/responses`, { responses }),
   getQueue: (scope, login) => apiGet(`/review-queue${query({ scope, login })}`),
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),

@@ -4,8 +4,10 @@ import { TbDownload } from 'react-icons/tb'
 import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
 import { reviewRunTraceUrl } from '../../../../api/reviewTrace'
 import { TraceViewer } from '../../../trace-viewer/TraceViewer'
+import { OpenTranscriptLink } from '../../components/OpenTranscriptLink'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { currentReviewApiMode } from '../../reviewApi'
+import { spanTranscriptTarget } from '../../transcriptLink'
 import { useReviewMe, useReviewRunOtlpTrace, useReviewRunTrace } from '../../useReview'
 import { CallArtifacts } from './CallArtifacts'
 import { callArtifactLink } from './traceModel'
@@ -85,10 +87,16 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
           onContentChange={setContent}
           toolbar={sessionsToggle}
           treeHeight={560}
-          spanExtras={(span) => {
+          spanExtras={(span, ancestors) => {
             // GitHub #169: a model call's retained request and response (or error body), from the attempt its span links to.
+            // It carries its own "Open transcript" (GitHub #199).
             const link = callArtifactLink(span.metadata.attributes)
-            return link ? <CallArtifacts runId={run.id} link={link} /> : null
+            if (link) return <CallArtifacts runId={run.id} link={link} content={content} />
+            // GitHub #199: any span inside an execution opens that execution's transcript (its attempt when known) in a new tab.
+            const target = spanTranscriptTarget([span, ...ancestors].map((s) => s.metadata.attributes))
+            return target ? (
+              <OpenTranscriptLink runId={run.id} executionId={target.executionId} attempt={target.attempt} content={content} label="Open transcript in a new tab" />
+            ) : null
           }}
         />
       ) : (

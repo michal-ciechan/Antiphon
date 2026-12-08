@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -365,7 +366,8 @@ public sealed partial class C0824RefOnlyLandingTests
         PreparedLandingVerification ticket;
         await using (var lease = (await leases.TryAcquireAsync(h.Fixture.Repository, CancellationToken.None)).ShouldNotBeNull())
         {
-            var resolution = await new AgentTaskLandSourceResolver(db, h.Fixture.Git, leases, h.Clock, landWorkspace: protocol.LandWorkspace)
+            var resolution = await new AgentTaskLandSourceResolver(new AgentTaskLandSourceStore(db), new AgentTaskLandRequestStore(db),
+                new EfUnitOfWork(db), new EfRowLocks(db), h.Fixture.Git, leases, h.Clock, landWorkspace: protocol.LandWorkspace)
                 .ResolveAsync(task, request, lease, CancellationToken.None);
             resolution.Reason.ShouldBeNull();
             var prepared = await protocol.PrepareAsync(task, lease, request, CancellationToken.None);

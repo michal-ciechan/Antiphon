@@ -17,6 +17,12 @@ public sealed class ReviewModelCallCapture
     public ReviewArtifactLocation? ArtifactLocation { get; init; }
     public Func<Task<int?>>? ArtifactAttemptAsync { get; init; }
     public string? Input { get; set; }
+
+    /// <summary>
+    /// GitHub #162 follow-up: the text a one-shot CLI call appended to its system prompt (the reviewers' shared prefix), ahead of
+    /// <see cref="Input"/> on stdin; null when the whole prompt went on stdin.
+    /// </summary>
+    public string? AppendSystemPrompt { get; set; }
     public string? HttpBody { get; set; }
     public int? HttpStatus { get; set; }
     public ClaudeCliRawOutput? CliOutput { get; set; }

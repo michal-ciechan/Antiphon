@@ -69,6 +69,8 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/config", "reviews.read")]
     [Arguments("POST", "/api/review-config/preview", "reviews.read")]
     [Arguments("POST", "/api/review-config/diff", "reviews.read")]
+    // GitHub #202: resolving a check id only reads.
+    [Arguments("GET", "/api/review-checks/DATA_CHECK", "reviews.read")]
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/prompts", "reviews.read")]
     [Arguments("POST", "/api/review-config/prompts", "reviews.read")]
     [Arguments("POST", "/api/review-config/prompts/diff", "reviews.read")]
@@ -78,6 +80,8 @@ public sealed class ByoaScopeTests
     [Arguments("POST", "/api/review-prompt-changes/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/confirm", "reviews.write")]
     [Arguments("POST", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/promote-dry-run", "reviews.write")]
     [Arguments("GET", "/api/review-evals/suites", "experiments.read")]
+    // GitHub #207: checking a suite reads its case files only.
+    [Arguments("GET", "/api/review-evals/suites/golden/validate", "experiments.read")]
     [Arguments("POST", "/api/review-evals/runs", "experiments.run")]
     // GitHub #167: grading posted bundles calls no model and stores nothing; the run-analysis reads are review reads.
     [Arguments("POST", "/api/review-evals/replay", "experiments.read")]

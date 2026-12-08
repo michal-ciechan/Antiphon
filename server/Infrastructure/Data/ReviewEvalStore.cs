@@ -62,7 +62,7 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
     private static IQueryable<ReviewEvalRunRow> Rows(IQueryable<ReviewRun> runs) =>
         runs.OrderBy(r => r.EvalCase).ThenBy(r => r.EvalRepeat).ThenBy(r => r.StartedAt)
             .Select(r => new ReviewEvalRunRow(r.EvalId!, r.EvalSuite ?? "", r.EvalCase ?? "", r.EvalVariant, r.EvalRepeat ?? 1, r.Id,
-                r.Status, r.CostUsd, r.StartedAt, r.UpdatedAt));
+                r.Status, r.CostUsd, r.StartedAt, r.UpdatedAt, r.EvalCaseSnapshot, r.EvalCaseHash));
 
     public async Task AddImportAsync(ReviewEvalImport import, CancellationToken ct)
     {

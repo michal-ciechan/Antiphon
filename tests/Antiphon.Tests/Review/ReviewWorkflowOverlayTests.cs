@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -261,6 +262,101 @@ public class ReviewWorkflowOverlayTests
         {
             File.Delete(path);
         }
+    }
+
+    /// <summary>GitHub #81 follow-up: <c>set</c> takes dotted param paths, so a layer changes one value without restating the node.</summary>
+    [Test]
+    public void Set_takes_dotted_param_paths_into_nested_params_without_restating_the_node()
+    {
+        var result = ReviewWorkflowOverlay.Apply(Default, """
+            extends: pr-review
+            set:
+              "review.params.maxReviewers": 4
+              "verify.params.model": deep
+              "verify.onFailure": stop
+              "reviewer.params.runner.labels": [review, gpu]
+              "reviewer.params.runner.pool.size": 2
+            """, "team acme/payments");
+
+        result.Conflicts.ShouldBeEmpty();
+        var graph = result.Effective!;
+        graph.Node("review")!.Params["maxReviewers"].ShouldBe(4L);
+        graph.Node("review")!.StringParam("over").ShouldBe("groups", "the node's other params are kept");
+        var verify = graph.Node("verify")!;
+        verify.StringParam("model").ShouldBe("deep");
+        verify.StringParam("onFailure").ShouldBe("stop", "a plain node.field still sets that param");
+        verify.StringParam("chain").ShouldBe("completions-cheap");
+        verify.StringParam(ReviewWorkflowOverlay.OriginParam).ShouldBe("set");
+        var runner = graph.Node("reviewer")!.Params["runner"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!;
+        runner["labels"].ShouldBeAssignableTo<IEnumerable<object?>>()!.ShouldBe(["review", "gpu"]);
+        runner["pool"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!["size"].ShouldBe(2L, "a missing mapping on the path is created");
+        var defaultRunner = Default.Node("reviewer")!.Params["runner"].ShouldBeAssignableTo<IReadOnlyDictionary<string, object?>>()!;
+        defaultRunner["labels"].ShouldBeAssignableTo<IEnumerable<object?>>()!.ShouldBe(["review"], "the default is never changed");
+        defaultRunner.ContainsKey("pool").ShouldBeFalse();
+        var validation = ReviewWorkflowValidator.Validate(graph);
+        validation.Valid.ShouldBeTrue(string.Join("; ", validation.Diagnostics.Select(d => d.Message)));
+
+        ReviewWorkflowOverlay.Apply(Default, "extends: pr-review\nset:\n  \"verify.chain.tier\": deep\n").Conflicts
+            .ShouldHaveSingleItem().ShouldContain("'chain', which is not a mapping");
+        ReviewWorkflowOverlay.Apply(Default, "extends: pr-review\nset:\n  \"verify.params\": 1\n").Conflicts
+            .ShouldHaveSingleItem().ShouldContain("needs a param name");
+        ReviewWorkflowOverlay.Apply(Default, "extends: pr-review\nset:\n  \"verify.params.kind\": code\n").Conflicts
+            .ShouldHaveSingleItem().ShouldContain("not a param");
+    }
+
+    /// <summary>
+    /// GitHub #81 follow-up: a run's own overlay is the last layer (<c>run</c>) of the stack, under every layer's guards and with no lock item;
+    /// each node an applied layer skipped is named with its layer, and a run overlay that conflicts stops the stack at <c>run</c>.
+    /// </summary>
+    [Test]
+    public void The_run_layer_goes_last_under_the_guards_and_every_skipped_node_is_named_with_its_layer()
+    {
+        var guards = ReviewGuardSet.From(new ReviewLayerSettings { Guards = new ReviewLayerGuardSettings { LockNodes = ["verify"] } }, []);
+        var locks = new Dictionary<string, ReviewLayerLock>(StringComparer.Ordinal);
+        const string Team = "team acme/payments@b1b1";
+
+        var layered = Service(null).ResolveLayered(Default,
+        [
+            (Team, "extends: pr-review\nskip: [conventions]\n"),
+            (ReviewGuardSet.RunLayer, "extends: pr-review\nskip: [context-plan]\nset:\n  \"verify.params.chain\": completions-deep\n  \"publish.description\": Run publish.\n"),
+        ], locks, guards);
+
+        layered.StoppedAt.ShouldBeNull(string.Join("; ", layered.StopConflicts));
+        layered.Skipped.Select(s => (s.Node, s.Layer, s.Next)).ShouldBe(
+            [("conventions", Team, "simple-change"), ("context-plan", ReviewGuardSet.RunLayer, "group")]);
+        layered.Workflow.Node("conventions").ShouldBeNull();
+        layered.Workflow.Node("context-plan").ShouldBeNull();
+        layered.Workflow.Edges.ShouldContain(e => e.From == "select" && e.To == "group");
+        layered.Workflow.Node("publish")!.Description.ShouldBe("Run publish.");
+        layered.Workflow.Node("publish")!.StringParam(ReviewWorkflowOverlay.LayerParam).ShouldBe(ReviewGuardSet.RunLayer);
+        layered.Workflow.Node("verify")!.StringParam("chain").ShouldBe("completions-cheap", "the instance guard locks verify for the run layer");
+        layered.Guards.ShouldHaveSingleItem().Layer.ShouldBe(ReviewGuardSet.RunLayer);
+        layered.Items.Select(i => i.Layer).ShouldBe([Team], "the run layer is not a bundle file, so no lock records it");
+
+        var conflicted = Service(null).ResolveLayered(Default,
+            [(Team, "extends: pr-review\nskip: [conventions]\n"), (ReviewGuardSet.RunLayer, "extends: pr-review\nremove: [renamed-upstream]\n")], locks, guards);
+
+        conflicted.StoppedAt.ShouldBe(ReviewGuardSet.RunLayer);
+        conflicted.StopConflicts.ShouldHaveSingleItem().ShouldContain("renamed-upstream");
+        conflicted.Workflow.Node("conventions").ShouldBeNull("the graph of the layers below the run layer");
+        conflicted.Skipped.Select(s => s.Node).ShouldBe(["conventions"], "only applied layers' skips are recorded");
+    }
+
+    /// <summary>GitHub #81 follow-up: the run's stamp keeps the skipped nodes across storage and names them in one intake line.</summary>
+    [Test]
+    public void The_run_stamp_records_the_skipped_nodes_and_names_them_in_one_line()
+    {
+        var stamp = ReviewConfigBundleStamp.ForGuards() with
+        {
+            SkippedNodes = [new WorkflowSkippedNode("conventions", "simple-change", "team acme/payments@b1b1"), new WorkflowSkippedNode("context-plan", "group", "run")],
+        };
+
+        var read = ReviewConfigBundleStamp.Read(stamp.ToJson()).ShouldNotBeNull();
+
+        read.SkippedNodes.ShouldNotBeNull().ShouldBe(stamp.SkippedNodes!);
+        read.SkippedLine().ShouldBe("Skipped nodes: conventions (by team acme/payments@b1b1; edges go to simple-change); context-plan (by run; edges go to group).");
+        ReviewConfigBundleStamp.ForGuards().SkippedLine().ShouldBeEmpty();
+        ReviewConfigBundleStamp.Read(ReviewConfigBundleStamp.ForGuards().ToJson())!.SkippedNodes.ShouldBeNull();
     }
 
     [Test]

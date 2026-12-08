@@ -193,7 +193,7 @@ public class ReviewBaseMovedScopeTests
                 Iterations = [first, second],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = MovedBase, HeadSha = Head },
             };
-            return new ReviewWalk(_services, null!, run, second, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
+            return new ReviewWalk(_services, null!, null!, run, second, ReviewWorkflowYaml.LoadDefault(), TimeProvider.System);
         }
 
         public void Dispose() => _services.Dispose();

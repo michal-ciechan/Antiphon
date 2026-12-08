@@ -5,8 +5,6 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,7 +14,7 @@ namespace Antiphon.Server.Application.Services;
 /// Selection is advisory at create and is repeated immediately before worktree creation.
 /// </summary>
 public sealed class AgentTaskWorktreeBaseResolver(
-    AppDbContext db, ILandingGit git, IOptions<GitSettings> settings,
+    IAgentTaskWorktreeBaseResolverStore store, ILandingGit git, IOptions<GitSettings> settings,
     TimeProvider? clock = null, GitProcessGate? processGate = null)
 {
     private readonly GitSettings _settings = settings.Value;
@@ -60,15 +58,14 @@ public sealed class AgentTaskWorktreeBaseResolver(
             if (string.IsNullOrWhiteSpace(task.MergeTargetRef))
             {
                 var projectDefault = task.ProjectId is Guid projectId
-                    ? await inspection.ReadAsync(token => db.Projects.AsNoTracking().Where(p => p.Id == projectId)
-                        .Select(p => p.BaseBranch).FirstOrDefaultAsync(token)) : null;
+                    ? await inspection.ReadAsync(token => store.FindProjectBaseBranchAsync(projectId, token)) : null;
                 fallback = WorktreeBaseResolver.ChooseConfiguredDefault(projectDefault, _settings.DefaultBranch);
             }
             if (task.Workspace != WorkspaceMode.Worktree || task.CardId is null || task.RepoPath is null
                 || task.RepairSourceTaskId is not null || task.SourceLandingOperationId is not null
                 || task.WorktreeBaseRequestedRef is not null)
                 return Target();
-            var inventory = await new CardSiblingInventory(new CardSiblingInventoryStore(db)).ReadAsync(task, false, inspection, ct);
+            var inventory = await new CardSiblingInventory(store.Siblings).ReadAsync(task, false, inspection, ct);
             pendingKnown = true;
             landed = inventory.Landed.ToHashSet();
             pendingLand = inventory.PendingLands.Where(p => SameDestination(p.Task.MergeTargetRef, task.MergeTargetRef)
@@ -288,11 +285,7 @@ public sealed class AgentTaskWorktreeBaseResolver(
                 }
                 // A Blocked source owns its checkout but is quiescent. Another task using
                 // that checkout, including a Shared follow-up, is still an open writer.
-                if (row.WorktreePath is not null && await inspection.ReadAsync(token => db.AgentTasks.AsNoTracking()
-                    .AnyAsync(w => w.Id != task.Id && w.Id != row.Id
-                        && (w.Status == AgentTaskStatus.Queued || w.Status == AgentTaskStatus.Dispatched
-                            || w.Status == AgentTaskStatus.Working || w.Status == AgentTaskStatus.Blocked)
-                        && (w.WorktreePath == row.WorktreePath || w.WorkingDirectory == row.WorktreePath), token)))
+                if (row.WorktreePath is not null && await inspection.ReadAsync(token => store.HasOpenWriterAsync(task, row, token)))
                 {
                     warnings.Add($"Task {Short(row.Id)} branch {branch} has an open writer.");
                     continue;

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
@@ -253,6 +254,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         services.AddSingleton(Options.Create(new DelegationSettings { DeadSessionFailGraceMinutes = 3 }));
         services.AddOptions<AgentRegistrySettings>(); services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>(); services.AddSingleton<AgentSessionRuntime>();
+        services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
         // The sweep shares the harness queue (system clock, live caller adapter). A queue built on the
         // sweep's fake clock would attempt the caller note's delivery when the sweep fails the task
         // and then wait on a transcript-confirm deadline that never arrives.

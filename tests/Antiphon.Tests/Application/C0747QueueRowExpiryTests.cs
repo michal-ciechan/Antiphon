@@ -187,7 +187,7 @@ public sealed class C0747QueueRowExpiryTests
         };
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
-        await new AgedQueueRowExpiry(db, h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
+        await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
 
         await using var observed = h.CreateObserverContext();
         if (arm == "retried-source")
@@ -300,7 +300,7 @@ public sealed class C0747QueueRowExpiryTests
         var aged = await SeedRowAsync(h, h.SessionId, QueuedMessageOrigin.Delegation, AgentTaskStatus.Succeeded, TimeSpan.FromDays(8), ct);
 
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)))
-            await new AgedQueueRowExpiry(db, h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
+            await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
 
         (await RowAsync(h, aged.Id, ct)).Status.ShouldBe(QueuedMessageStatus.Canceled);
         (await RowAsync(h, kept.Id, ct)).Status.ShouldBe(QueuedMessageStatus.Pending);
@@ -343,7 +343,7 @@ public sealed class C0747QueueRowExpiryTests
         h.Queue.BeforeAgedExpiryRecheck = (_, token) => h.Queue.FlushPendingUnderHeldLockAsync(h.SessionId, token);
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
-        var result = await new AgedQueueRowExpiry(db, h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
+        var result = await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
 
         result.Scanned.ShouldBe(1, "the scan selected the row before delivery claimed it");
         result.Outcomes.ShouldBe(new Dictionary<string, int> { ["Changed"] = 1 }, ignoreOrder: true);
@@ -434,7 +434,7 @@ public sealed class C0747QueueRowExpiryTests
 
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)))
             await Should.ThrowAsync<OperationCanceledException>(() =>
-                new AgedQueueRowExpiry(db, h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, stop.Token));
+                new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, stop.Token));
 
         batches.ShouldBe(1, "the pass stops after the first committed batch");
         var first = await CanceledStampsAsync(h, caller, ct);
@@ -447,7 +447,7 @@ public sealed class C0747QueueRowExpiryTests
 
         AgedQueueRowExpiryDto resumed;
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)))
-            resumed = await new AgedQueueRowExpiry(db, h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
+            resumed = await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
 
         resumed.Scanned.ShouldBe(1, "a canceled row is no longer a candidate");
         resumed.Outcomes.ShouldBe(new Dictionary<string, int> { ["Canceled"] = 1 }, ignoreOrder: true);
@@ -464,7 +464,7 @@ public sealed class C0747QueueRowExpiryTests
 
         AgedQueueRowExpiryDto again;
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString)))
-            again = await new AgedQueueRowExpiry(db, h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
+            again = await new AgedQueueRowExpiry(new AgedQueueRowExpiryStore(db), h.Queue).ExpireAsync(DateTime.UtcNow.AddDays(-7), apply: true, lockWait: null, ct);
         again.Scanned.ShouldBe(0);
         again.Outcomes.ShouldBeEmpty();
         (await CanceledStampsAsync(h, caller, ct)).ShouldBe(second);

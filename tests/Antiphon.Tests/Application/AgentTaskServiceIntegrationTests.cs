@@ -466,8 +466,9 @@ public class AgentTaskServiceIntegrationTests
                 .ShouldBe(1);
             eventBus.PublishedEvents.ShouldContain(e => e.EventName == "AgentTaskChanged");
 
+            var attentionDb = CreateContext();
             var attention = new AttentionService(
-                CreateContext(), new RefusingSessionRunnerClient(),
+                attentionDb, new AttentionStore(attentionDb), new RefusingSessionRunnerClient(),
                 Options.Create(new SupervisionSettings()),
                 Options.Create(new DelegationSettings()),
                 TimeProvider.System,

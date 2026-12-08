@@ -71,6 +71,7 @@ internal sealed class RemoteControlRecoveryHarness : IAsyncDisposable
                 services.AddSingleton<RemoteControlRecoveryService>();
                 services.AddScoped<IRemoteControlModalWatchStore, RemoteControlModalWatchStore>();
                 services.AddScoped<RemoteControlModalWatchService>();
+                services.AddScoped<IAttentionStore, AttentionStore>();
                 services.AddScoped<AttentionService>();
                 services.AddScoped<IAgentIncidentRecorder>(sp =>
                     sp.GetRequiredService<AgentSupervisorService>());

@@ -12,6 +12,7 @@ import type {
   FindingAction,
   FindingEventDto,
   FindingResponseRequest,
+  ReplyIntentCorrectionRequest,
   FindingStatus,
   GateDecisionRequest,
   GateKind,
@@ -992,6 +993,31 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         const run = requireRun(f.runId)
         touch(run)
         emit(run.id)
+        return f
+      }),
+
+    // GitHub #190: as the server, a correction overlays the event's classification and keeps the classifier's reading.
+    correctReplyIntent: (findingId, eventId, request: ReplyIntentCorrectionRequest) =>
+      respond(() => {
+        const f = requireFinding(findingId)
+        const event = f.events.find((e) => e.id === eventId)
+        if (!event) throw problem(404, `Review finding event ${eventId} was not found.`)
+        if (!event.intent) throw problem(409, `Event ${eventId} is not a classified reply.`)
+        const keeps = !!request.standingInstruction || request.outcome === 'StandingInstruction' || request.outcome === 'WrongDirection'
+        const scope = keeps ? (request.scope ?? event.intent.scope ?? 'Repo') : null
+        event.intent = {
+          outcome: request.outcome,
+          standingInstruction: !!request.standingInstruction || request.outcome === 'StandingInstruction',
+          confidence: null,
+          instruction: keeps ? request.instruction?.trim() || event.intent.instruction : null,
+          scope,
+          scopePath: scope === 'Path' ? request.scopePath?.trim() || event.intent.scopePath : null,
+          classifier: 'user',
+          classified: event.intent.classified ?? event.intent,
+          correctedBy: actor(),
+          correctedAt: isoNow(),
+        }
+        emit(f.runId)
         return f
       }),
 

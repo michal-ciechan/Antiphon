@@ -4,13 +4,22 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
-public sealed record RouteOutput(int Blocking, IReadOnlyList<string> BlockingKeys, int BotOnlyRounds, int Limit);
+public sealed record RouteOutput(int Blocking, IReadOnlyList<string> BlockingKeys, int BotOnlyRounds, int Limit)
+{
+    /// <summary>
+    /// GitHub #200: the still-open findings from earlier rounds, with whether each blocks and its fix verdict (those that block are in
+    /// <see cref="BlockingKeys"/> too); null in outputs stored before it existed.
+    /// </summary>
+    public IReadOnlyList<ReviewCarriedFinding>? Carried { get; init; }
+
+    /// <summary>GitHub #200: the <c>Rounds:CarryForward</c> rule the route counted by; null in outputs stored before it existed.</summary>
+    public string? CarryForward { get; init; }
+}
 
 /// <summary>The approval question's answer; <see cref="PolicySource"/> is <c>instance</c> or the <c>Review:Policy:Repos</c> entry that applied.</summary>
 public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reasons, IReadOnlyList<string> NotChecked, string PolicySource = "instance")
@@ -20,6 +29,12 @@ public sealed record ApprovalVerdict(bool Required, IReadOnlyList<string> Reason
 
     /// <summary>GitHub #117: the facts the rationale and <c>RequireFacts</c> read; null when the change has none.</summary>
     public ReviewFactSet? Facts { get; init; }
+
+    /// <summary>
+    /// GitHub #198: each human-gate rule that was evaluated and did not fire, with why (<c>contract 2 &lt; 4</c>, <c>size M not in
+    /// LargeSizes</c>); null in outputs stored before it existed.
+    /// </summary>
+    public IReadOnlyList<string>? Evaluated { get; init; }
 }
 
 /// <summary>An approval: the SHA it covers and the base it was reviewed against (design 4.10).</summary>
@@ -51,8 +66,10 @@ public static class ReviewDecideSteps
 
     /// <summary>
     /// Route (design 3.3, 5): counts this round as bot-only (a human response or decision resets the
-    /// counter), then <c>findings</c> when an open finding still clears this round's bar, or
-    /// <c>bot-round-limit</c> once the bot-only limit is reached; otherwise <c>clean</c>.
+    /// counter), then <c>findings</c> when an open finding still clears its bar, or
+    /// <c>bot-round-limit</c> once the bot-only limit is reached; otherwise <c>clean</c>. GitHub #200: a finding from an earlier
+    /// round keeps that round's bar (<c>Rounds:CarryForward raisedRound</c>, the default), and the summary lists every carried
+    /// finding with its fix verdict, by the same rule the gate summary and bot approval use.
     /// </summary>
     public static async Task<NodeResult> RouteAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -63,14 +80,24 @@ public static class ReviewDecideSteps
         if (!counted && RoundTriggers.Contains(walk.Iteration.Trigger))
             run.BotOnlyRounds += 1;
 
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
+        var carried = ReviewCarriedFindings.Of(findings, run.Round, policy, ReviewFixVerifySteps.Report(walk));
         var outcome = ReviewRoundsPolicy.Route(blocking.Count, run.BotOnlyRounds, policy);
+        // GitHub #155 follow-up: this round's findings shown on their facts score that the row's FactsBlock rule keeps from blocking
+        // (carried ones say so in the carried list).
+        var factsHeld = ReviewRoundsPolicy.FactsHeld(findings.Where(f => f.RoundRaised >= run.Round).OrderBy(f => f.CreatedAt), run.Round, policy);
         var summary = $"Round {run.Round}: {blocking.Count} open findings above the bar"
             + (blocking.Count > 0 ? $" ({string.Join(", ", blocking.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))})" : "")
+            + (factsHeld.Count > 0 ? $"; shown but not blocking: {string.Join("; ", factsHeld)}" : "")
+            + (ReviewCarriedFindings.Describe(carried) is { } text ? $"; {text}" : "")
             + $"; bot-only rounds {run.BotOnlyRounds}/{policy.HumanGateAfterBotOnlyRounds}";
         return NodeResult.Ok(outcome, summary,
-            new RouteOutput(blocking.Count, blocking.Select(f => f.Key).ToList(), run.BotOnlyRounds, policy.HumanGateAfterBotOnlyRounds));
+            new RouteOutput(blocking.Count, blocking.Select(f => f.Key).ToList(), run.BotOnlyRounds, policy.HumanGateAfterBotOnlyRounds)
+            {
+                Carried = carried.Count > 0 ? carried : null,
+                CarryForward = policy.EffectiveCarryForward,
+            });
     }
 
     /// <summary>
@@ -97,18 +124,48 @@ public static class ReviewDecideSteps
         var run = walk.Run;
         var (policy, source) = walk.Policy.ForRepo(run.Subject.Repo);
         var reasons = new List<string>();
+        // GitHub #198: each rule that was evaluated and did not fire says why, for the approval's structured rationale.
+        var evaluated = new List<string>();
+        void Passed(int before, string why)
+        {
+            if (reasons.Count == before)
+                evaluated.Add(why);
+        }
+
         var extensions = await ApprovalExtensionsAsync(walk, policy.ApprovalExtensionCalls, ct);
         if (extensions.Blocked)
             return NodeResult.Fail(string.Join("; ", extensions.Reasons));
         reasons.AddRange(extensions.Reasons);
+        if (policy.ApprovalExtensionCalls.Count > 0)
+            Passed(0, $"{policy.ApprovalExtensionCalls.Count} approval extension calls asked for no person");
+        var mark = reasons.Count;
         if (run.NeedsHumanApproval == true)
             reasons.Add("an earlier round needed a human approval (sticky)");
+        Passed(mark, "no earlier round needed a person");
+        mark = reasons.Count;
         foreach (var category in run.Categories.Where(c => policy.EffectiveHumanRequiredCategories.Contains(c, StringComparer.OrdinalIgnoreCase)))
             reasons.Add($"risk category {category} (HumanRequiredCategories)");
+        Passed(mark, "no human-required category");
+        mark = reasons.Count;
         if (run.BlastExternalContract is { } contract && contract >= policy.HumanRequiredExternalContractAtLeast)
             reasons.Add($"blast radius: external contract {contract} >= {policy.HumanRequiredExternalContractAtLeast} (HumanRequiredExternalContractAtLeast)");
+        Passed(mark, run.BlastExternalContract is { } scoredContract
+            ? $"contract {scoredContract} < {policy.HumanRequiredExternalContractAtLeast}" : "contract not scored");
+        mark = reasons.Count;
         if (run.BlastReversalAfterMonths is { } reversal && reversal >= policy.HumanRequiredReversalAtLeast)
             reasons.Add($"blast radius: reversal after months {reversal} >= {policy.HumanRequiredReversalAtLeast} (HumanRequiredReversalAtLeast)");
+        Passed(mark, run.BlastReversalAfterMonths is { } scoredReversal
+            ? $"reversal {scoredReversal} < {policy.HumanRequiredReversalAtLeast}" : "reversal not scored");
+
+        // GitHub #156 follow-up: a gate-driving categorise answer too near its gate's cut-off (CutoffMargin), or whose samples
+        // disagreed with VarianceRoute: human, needs a person; the reason names the uncertainty. Checked only when configured.
+        if (ReviewWalk.Output<CategorisationOutcome>(walk.LatestAnywhereOf("Categorise", n => n.Status == ReviewNodeStatus.Succeeded)) is
+            { NeedsPerson: { } uncertain })
+        {
+            mark = reasons.Count;
+            reasons.AddRange(uncertain);
+            Passed(mark, "no gate-driving categorise answer was uncertain (CutoffMargin, VarianceRoute)");
+        }
 
         // GitHub #99: a simple-change rule with OnPatternMismatch: human decides this by itself, whatever the model scored.
         var simple = ReviewWalk.Output<SimpleChangeOutput>(walk.LatestOf("SimpleChange"));
@@ -116,33 +173,55 @@ public static class ReviewDecideSteps
             reasons.Add($"{mismatch.Reason} (OnPatternMismatch: human)");
 
         var selected = await ReviewSelectionSteps.SelectedChecksAsync(walk, ct);
+        mark = reasons.Count;
         foreach (var check in selected.Where(c => c.RequiresHuman))
             reasons.Add($"check {check.Id} requires a human");
+        if (selected.Count > 0)
+            Passed(mark, "no selected check requires a person");
 
         var files = await walk.Host.ListChangedFilesAsync(walk.Binding.Target, walk.WholeRange, ct);
-        if (LargeSizeReason(files, policy, walk.Services.GetService<ReviewFileClassifier>()) is { } large)
+        var classifier = walk.Services.GetService<ReviewFileClassifier>();
+        mark = reasons.Count;
+        if (LargeSizeReason(files, policy, classifier) is { } large)
             reasons.Add(large);
+        Passed(mark, policy.EffectiveLargeSizes.Count == 0 ? "size gate off (LargeSizes: none)"
+            : $"size {ReviewSize.Measure(files, policy, classifier).Bucket} not in LargeSizes");
+        // GitHub #196: the policy (and its risk tier) is stamped at intake; a push since then that adds a file of a riskier tier means the
+        // tier's policy no longer fits the change, so a person decides.
+        if (ReviewPolicyLayering.RiskTierOf(run.EffectivePolicy) is { } tier)
+        {
+            mark = reasons.Count;
+            if (ReviewRiskTiers.Lapsed(tier, files.Select(f => f.Path), classifier ?? ReviewFileClassifier.Default) is { } lapsed)
+                reasons.Add(lapsed);
+            Passed(mark, $"risk tier '{tier.Tier}' still covers every changed file");
+        }
 
-        var conceded = await walk.Db.ReviewFindings.CountAsync(f => f.RunId == run.Id && f.Status == ReviewFindingStatus.Dismissed
-            && f.Events.Any(e => e.Action == ReviewFindingAction.Dispute), ct);
+        var conceded = await walk.Store.ConcededDisputesAsync(run, ct);
+        mark = reasons.Count;
         if (conceded >= policy.HumanRequiredConcededDisputesAtLeast)
             reasons.Add($"{conceded} disputes conceded (HumanRequiredConcededDisputesAtLeast)");
+        Passed(mark, $"conceded disputes {conceded} < {policy.HumanRequiredConcededDisputesAtLeast}");
 
         if (policy.HumanRequiredWhenUnverifiedHighSeverity)
         {
+            mark = reasons.Count;
             var unverified = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"))?.UnverifiedChecks ?? [];
             foreach (var check in selected.Where(c => c.Severity >= ReviewSeverity.Major && unverified.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
                 reasons.Add($"high-severity check {check.Id} was marked unverified (HumanRequiredWhenUnverifiedHighSeverity)");
+            Passed(mark, "no high-severity check left unverified");
         }
 
         // GitHub #117: facts explain a no-human verdict and can gate it. A required fact that is missing or has another value
         // needs a person, and a facts source that fails leaves its facts missing, so the gate fails closed.
         var facts = await walk.FactsAsync(ct);
+        mark = reasons.Count;
+        var requiredFacts = policy.NoHuman?.RequireFacts?.Count ?? 0;
         if (simple is { Simple: true })
         {
             foreach (var ruleId in simple.RuleIds)
             {
                 var rule = (policy.SimpleChange ?? []).FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.Ordinal));
+                requiredFacts += rule?.RequireFacts?.Count ?? 0;
                 if (rule is null)
                     reasons.Add($"simple-change {ruleId}: the rule is no longer in the policy, so its RequireFacts could not be read");
                 else
@@ -151,6 +230,8 @@ public static class ReviewDecideSteps
         }
 
         reasons.AddRange(ReviewApprovalRationale.Gate(policy.NoHuman?.RequireFacts, facts, "NoHuman"));
+        if (requiredFacts > 0)
+            Passed(mark, $"{requiredFacts} required facts allowed (RequireFacts)");
 
         var required = reasons.Count > 0;
         run.NeedsHumanApproval = required || run.NeedsHumanApproval == true;
@@ -160,6 +241,7 @@ public static class ReviewDecideSteps
         {
             Rationale = rationale,
             Facts = facts.Facts.Count > 0 || facts.Notes.Count > 0 ? facts : null,
+            Evaluated = evaluated,
         };
         var factsLine = facts.Facts.Count > 0 ? "\nFacts: " + string.Join("; ", facts.Facts.Select(f => $"{f.Key}={f.Text} ({f.Source})")) : "";
         var notesLine = facts.Notes.Count > 0 ? "\n" + string.Join("\n", facts.Notes) : "";
@@ -181,7 +263,7 @@ public static class ReviewDecideSteps
         var extensions = await ApprovalExtensionsAsync(walk, policy.ApprovalExtensionCalls, ct);
         if (extensions.Blocked || extensions.Reasons.Count > 0)
             return NodeResult.Fail($"Bot approval refused: {string.Join("; ", extensions.Reasons)}.");
-        var findings = await walk.Db.ReviewFindings.Where(f => f.RunId == run.Id).ToListAsync(ct);
+        var findings = await walk.Store.TrackedFindingsAsync(run, ct);
         if (findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
         if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
@@ -193,21 +275,30 @@ public static class ReviewDecideSteps
 
         // GitHub #91: open findings below the approval bar are advice; the approval names them.
         var advice = findings.Where(f => ReviewRoundsPolicy.IsAdvice(f, run.Round, policy)).OrderBy(f => f.CreatedAt).ToList();
+        // GitHub #155 follow-up: advice shown on its facts score that the round row's FactsBlock rule keeps from blocking, and why.
+        var adviceWhy = advice.Select(f => (f.Key, Why: ReviewRoundsPolicy.FactsBlockHold(f, run.Round, policy)))
+            .Where(a => a.Why is not null).ToDictionary(a => a.Key, a => a.Why!, StringComparer.Ordinal);
         var notChecked = new List<string> { "ci-green", "no-open-human-threads" };
         // GitHub #117: the rationale the approval question recorded for this iteration, when it said no person is needed.
-        var rationale = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } verdict ? verdict.Rationale : null;
+        var verdict = ReviewWalk.Output<ApprovalVerdict>(walk.LatestOf("NeedsHumanApproval")) is { Required: false } noHuman ? noHuman : null;
+        var rationale = verdict?.Rationale;
         var approved = false;
         if (walk.Host.Capabilities.CanApprove && run.Subject.PrNumber is not null)
         {
             // GitHub #114: with ShowCost footer the approval carries the cost line; a clean run posts no summary, so this is where it shows.
             // GitHub #135: the node's summaryTemplate places the #117 rationale ({{approval.rationale}}); an authored body gets no footer.
-            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"));
+            // GitHub #197: each named policyPaths entry that applied says so, in the default body and the template's {{defaultBody}}.
+            // GitHub #198: the structured rationale follows the #117 one, folded; RationaleDetail minimal leaves the body as it was.
+            var policyPaths = ReviewSummaryRenderer.PolicyPaths(run.EffectivePolicy, "\n");
+            var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice, adviceWhy),
+                ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail), walk.CheckLinks());
+            var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail, adviceWhy);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {
                 var subject = run.Subject.PrNumber is { } number ? $"{run.Subject.Repo} #{number}" : run.Subject.Repo;
                 var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, run.Id);
                 body = ReviewGateSummary.RenderApproval(template, run.Round, walk.Iteration.Iteration, run.Subject.Title, subject, url,
-                    ApprovalBody(run.Round, advice), rationale, walk.Warnings) ?? body;
+                    ApprovalBody(run.Round, advice, policyPaths: policyPaths, detail: detail, adviceWhy: adviceWhy), rationale, walk.Warnings) ?? body;
             }
 
             await walk.Host.ApproveAsync(walk.Binding.Target, walk.HeadSha, body, ct);
@@ -218,7 +309,8 @@ public static class ReviewDecideSteps
         run.Status = ReviewRunStatus.Approved;
         return NodeResult.Ok(null,
             $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}; not checked: {string.Join(", ", notChecked)}"
-            + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"))}" : ""),
+            + (advice.Count > 0 ? $"; approved over advice: {string.Join(", ", advice.Select(f => $"{f.Key} {f.Severity.ToString().ToLowerInvariant()}"
+                + (adviceWhy.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")))}" : ""),
             new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, ReviewWalk.BotLogin, notChecked) { Rationale = rationale });
     }
 
@@ -275,16 +367,28 @@ public static class ReviewDecideSteps
     /// <summary>
     /// The approval review body; GitHub #91: it names the open advice findings the bot approved over. GitHub #117: a configured
     /// rationale follows the fixed first line; with none the body is unchanged. GitHub #114: a ShowCost footer line ends the
-    /// body; with none (ShowCost off or summary) the body is unchanged.
+    /// body; with none (ShowCost off or summary) the body is unchanged. GitHub #197: <paramref name="policyPaths"/> (the named
+    /// policyPaths entries that applied) follows the rationale; with none the body is unchanged. GitHub #198: <paramref name="detail"/>
+    /// (the folded structured rationale, <see cref="ReviewApprovalDetail"/>) follows the configured rationale; with none (RationaleDetail
+    /// minimal) the body is unchanged.
     /// </summary>
-    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null)
+    public static string ApprovalBody(int round, IReadOnlyList<ReviewFinding> advice, string? rationale = null, string? costFooter = null,
+        string? policyPaths = null, string? detail = null, IReadOnlyDictionary<string, string>? adviceWhy = null)
     {
         var body = $"Approved by Antiphon: round {round} is clean and no rule needs a human.";
         if (!string.IsNullOrWhiteSpace(rationale))
             body += $"\n\n{rationale.Trim()}";
+        if (!string.IsNullOrWhiteSpace(detail))
+            body += $"\n\n{detail.Trim()}";
+        if (!string.IsNullOrWhiteSpace(policyPaths))
+            body += $"\n\n{policyPaths.Trim()}";
+        // GitHub #155 follow-up: advice the round row's FactsBlock rule held back (shown on its facts score, not blocking) says why.
+        var held = adviceWhy is { Count: > 0 } && advice.Any(f => adviceWhy.ContainsKey(f.Key));
         if (advice.Count > 0)
-            body += "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n"
-                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"));
+            body += (held ? "\n\nApproved over these open findings, which do not block (advice):\n"
+                    : "\n\nApproved over these open findings, below the approval bar (advice, not blocking):\n")
+                + string.Join("\n", advice.Select(f => $"- {f.Key} {f.Severity.ToString().ToLowerInvariant()} · `{f.FilePath}:{f.LineStart}`: {f.Title}"
+                    + (adviceWhy?.GetValueOrDefault(f.Key) is { } why ? $" ({why})" : "")));
         return costFooter is null ? body : $"{body}\n\n{costFooter}";
     }
 
@@ -316,8 +420,7 @@ public static class ReviewDecideSteps
                 new GateOutput(Guid.Empty, reasons) { SummaryPosted = recorded });
         }
 
-        var gate = await walk.Db.ReviewGates.FirstOrDefaultAsync(g => g.RunId == walk.Run.Id && g.NodeId == node.Id
-            && g.Iteration == walk.Iteration.Iteration && g.Status != ReviewQueueItemStatus.Done, ct);
+        var gate = await walk.Store.TrackedOpenGateAsync(walk.Key, new ReviewWalkNodeKey(node.Id), ct);
         var opened = gate is null;
         if (gate is null)
         {
@@ -333,7 +436,7 @@ public static class ReviewDecideSteps
                 OpenedAt = walk.Now(),
                 Reasons = reasons.ToList(),
             };
-            walk.Db.ReviewGates.Add(gate);
+            walk.Store.AddGate(gate);
         }
 
         var team = gate.TeamKey is { } t ? $" ({t})" : "";
@@ -427,9 +530,7 @@ public static class ReviewDecideSteps
     {
         if (ReviewWalk.Output<ApprovalRecord>(execution) is { ApprovedSha.Length: > 0 })
             return;
-        var gate = await walk.Db.ReviewGates.AsNoTracking()
-            .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve)
-            .OrderByDescending(g => g.DecidedAt).FirstOrDefaultAsync(ct);
+        var gate = await walk.Store.ApprovingGateAsync(walk.Key, execution, ct);
         var by = gate?.DecidedBy ?? "a human";
         // GitHub #133: an approval made through a BYOA key says so on the code host too.
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success,

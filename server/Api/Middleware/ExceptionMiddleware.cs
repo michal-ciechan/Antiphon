@@ -45,8 +45,14 @@ public class ExceptionMiddleware
         var retryAfterSeconds = (exception as ServiceUnavailableException)?.RetryAfterSeconds
             ?? (exception as TooManyRequestsException)?.RetryAfterSeconds;
 
-        // Log at appropriate level
-        if (statusCode >= 500 && retryAfterSeconds is null)
+        // Log at appropriate level. GitHub #203: an unknown route is a client's mistake (or a scraper's), not a fault: one
+        // information line with the method and path, no stack trace. The 404 body is unchanged (#180).
+        if (exception is RouteNotFoundException { StatusCode: StatusCodes.Status404NotFound } notFound)
+        {
+            _logger.LogInformation("No route {Method} {Path}: 404 route_not_found. TraceId: {TraceId}",
+                notFound.Method, notFound.Path, traceId);
+        }
+        else if (statusCode >= 500 && retryAfterSeconds is null)
         {
             _logger.LogError(exception, "Unhandled exception. TraceId: {TraceId}", traceId);
         }

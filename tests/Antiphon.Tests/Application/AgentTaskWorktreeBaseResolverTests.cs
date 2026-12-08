@@ -197,7 +197,7 @@ public class AgentTaskWorktreeBaseResolverTests
         pending.CurrentLandRequestId = request.Id;
         await SourceAsync(db, repo, card.Id, "other", "master");
         await db.SaveChangesAsync();
-        var selected = await new AgentTaskWorktreeBaseResolver(db, new LandingGit(),
+        var selected = await new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), new LandingGit(),
             Options.Create(new GitSettings { DefaultBranch = "master", WorktreeBaseMaxCandidates = 1 }))
             .ResolveAsync(NewRequest(repo, card.Id), CancellationToken.None);
         selected.Decision.ShouldBe(CardWorktreeBaseDecision.WaitForLand);
@@ -852,7 +852,7 @@ public class AgentTaskWorktreeBaseResolverTests
             request.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Task;
             request.RequestedWorktreeBaseTaskId = newest!.Id;
         }
-        var resolver = new AgentTaskWorktreeBaseResolver(db, git, Options.Create(settings), clock, gate);
+        var resolver = new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), git, Options.Create(settings), clock, gate);
         if (scenario == "caller_canceled")
         {
             using var canceled = new CancellationTokenSource();
@@ -983,7 +983,7 @@ public class AgentTaskWorktreeBaseResolverTests
 
     private static Task<CardWorktreeBaseSelection> ResolveAsync(AppDbContext db, AgentTask request,
         ILandingGit? git = null) =>
-        new AgentTaskWorktreeBaseResolver(db, git ?? new LandingGit(),
+        new AgentTaskWorktreeBaseResolver(new AgentTaskWorktreeBaseResolverStore(db), git ?? new LandingGit(),
             Options.Create(new GitSettings { DefaultBranch = "master" }))
             .ResolveAsync(request, CancellationToken.None);
 

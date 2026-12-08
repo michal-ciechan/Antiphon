@@ -58,11 +58,83 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public bool RepoBundle { get; set; }
 
-    /// <summary>The completion chain of the agent re-merge when an upstream bundle moves; null: <see cref="DefaultMergeChain"/>.</summary>
+    /// <summary>
+    /// The completion chain of the agent re-merge when an upstream bundle moves; null: <see cref="DefaultMergeChain"/>. GitHub #68: a
+    /// bundle's own <see cref="ReviewBundleSourceSettings.MergeChain"/> (<c>Review:Layers:Teams:&lt;team&gt;:MergeChain</c>) wins for that layer.
+    /// </summary>
     public string? MergeChain { get; set; }
 
-    /// <summary>A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person.</summary>
+    /// <summary>
+    /// A re-merge with no conflict and at least this confidence (0 to 1) is approved without a person. GitHub #68 (owner steer 2026-12-08):
+    /// overridable per layer: a bundle's <see cref="ReviewBundleSourceSettings.MergeMinConfidence"/> or its <c>layer.yaml</c>
+    /// <c>merge: { minConfidence }</c>; the narrowest layer that sets it wins for that layer's re-merge.
+    /// </summary>
     public double MergeMinConfidence { get; set; } = 0.8;
+
+    /// <summary>
+    /// GitHub #68 (layer overrides): the most changed lines (added plus removed, over the layer's files, without <c>sources.lock</c>) a re-merge
+    /// may have and still be approved without a person; 0 (the default since the owner steer of 2026-12-08: self-learning by default): no limit.
+    /// A re-merge that only moves the lock (every override current or drifted-clean) changes no file. Overridable per layer as
+    /// <see cref="MergeMinConfidence"/> is (<see cref="ReviewBundleSourceSettings.MergeMaxDiffLines"/>, <c>layer.yaml</c> <c>merge: { maxDiffLines }</c>).
+    /// </summary>
+    public int MergeMaxDiffLines { get; set; }
+
+    /// <summary>How a re-merge proposal is delivered: kept as the watched source's draft for its gate (today's behaviour).</summary>
+    public const string DeliverDraft = "draft";
+
+    /// <summary>How a re-merge proposal is delivered: one labelled pull request per bundle per upstream move, to the bundle's repo.</summary>
+    public const string DeliverPullRequest = "pull-request";
+
+    /// <summary>
+    /// GitHub #68: <see cref="DeliverDraft"/> (the default: the proposal waits at the source's gate) or <see cref="DeliverPullRequest"/>
+    /// (one pull request per bundle per upstream move to the bundle's repo, labelled <see cref="MergeLabels"/>; an approved re-merge merges it).
+    /// </summary>
+    public string MergeDelivery { get; set; } = DeliverDraft;
+
+    /// <summary>GitHub #68: the labels of a re-merge pull request; null or empty: <c>antiphon:layer-merge</c>.</summary>
+    public List<string>? MergeLabels { get; set; }
+
+    public const string DefaultMergeLabel = "antiphon:layer-merge";
+
+    public IReadOnlyList<string> EffectiveMergeLabels =>
+        MergeLabels?.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } labels
+            ? labels : [DefaultMergeLabel];
+
+    /// <summary>
+    /// GitHub #68: the check set Antiphon reviews a re-merge pull request with (prompt and policy changes): an instance checks folder in place of
+    /// <c>Review:InstanceChecksPath</c> and/or only these check ids, as an eval variant's check set. Neither set: the pull request is not reviewed.
+    /// </summary>
+    public string? MergeReviewChecksFolder { get; set; }
+
+    public List<string> MergeReviewCheckIds { get; set; } = [];
+
+    public bool ReviewsMergePullRequests => !string.IsNullOrWhiteSpace(MergeReviewChecksFolder) || MergeReviewCheckIds.Any(id => !string.IsNullOrWhiteSpace(id));
+
+    /// <summary>The default <see cref="EvidenceSuite"/>: the golden set's folder under <c>Review:EvalSuitesPath</c>.</summary>
+    public const string DefaultEvidenceSuite = "golden";
+
+    /// <summary>
+    /// GitHub #165 follow-up: the eval suite a layer bundle at a ref is compared on against the current pin (the golden set):
+    /// <c>POST /api/review-evals/layer-candidates</c> without a suite, and the re-merge evidence (<see cref="MergeEvidence"/>). Null or blank:
+    /// <see cref="DefaultEvidenceSuite"/>.
+    /// </summary>
+    public string? EvidenceSuite { get; set; }
+
+    public string EffectiveEvidenceSuite => string.IsNullOrWhiteSpace(EvidenceSuite) ? DefaultEvidenceSuite : EvidenceSuite.Trim();
+
+    /// <summary>
+    /// GitHub #165 follow-up (evidence for GitHub #68): a re-merge pull request (<see cref="DeliverPullRequest"/>) gets the comparison of the
+    /// layer at its branch with the current pin on <see cref="EvidenceSuite"/>, posted on it as a comment once both evals are scored. A
+    /// re-merge approved without a person then waits for it, and is merged only when no must-find or must-not-post regresses; otherwise it
+    /// goes to a person. False (the default): no evals are started, as before.
+    /// </summary>
+    public bool MergeEvidence { get; set; }
+
+    public bool DeliversPullRequests => string.Equals(MergeDelivery?.Trim(), DeliverPullRequest, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GitHub #68: the merge chain of one bundle: its own, else <see cref="MergeChain"/>, else <see cref="DefaultMergeChain"/>.</summary>
+    public string MergeChainFor(ReviewBundleSourceSettings? bundle) =>
+        string.IsNullOrWhiteSpace(bundle?.MergeChain) ? EffectiveMergeChain : bundle.MergeChain.Trim();
 
     /// <summary>
     /// GitHub #181: the completion chain of the agent that turns a prompt change request (in plain words) into an anchored patch in the
@@ -87,6 +159,65 @@ public sealed class ReviewLayerSettings
     /// </summary>
     public ReviewLayerGuardSettings Guards { get; set; } = new();
 
+    /// <summary>GitHub #160 follow-up: stored org and team policy layers are layers of their own in the database (today's behaviour).</summary>
+    public const string PolicyEditsDatabase = "database";
+
+    /// <summary>
+    /// GitHub #160 follow-up: the org and team bundles' <c>policy.yaml</c> are the org and team policy layers. A stored org or team layer
+    /// whose bundle is configured is the policy editor's copy (runs do not read it), and a write opens a pull request on the bundle.
+    /// </summary>
+    public const string PolicyEditsPullRequest = "pull-request";
+
+    /// <summary>
+    /// GitHub #160 follow-up: where the org and team policy layers live. <see cref="PolicyEditsDatabase"/> (the default): in the database
+    /// (<c>/api/review-policy/layers</c>), each a layer before its bundle's <c>policy.yaml</c>. <see cref="PolicyEditsPullRequest"/>: in the
+    /// bundle repo, reviewed and owned there and read at the bundle's pinned commit; <c>PUT /api/review-policy/layers/{org|team}/{key}</c>
+    /// for a scope whose bundle is configured (<see cref="Org"/>, a <see cref="Teams"/> entry) opens a pull request writing the bundle's
+    /// <c>policy.yaml</c> <c>policy:</c> section and keeps the revision (who, when, why, the pull request) as the editor's copy. A team
+    /// with no bundle keeps its stored layer.
+    /// </summary>
+    public string PolicyEdits { get; set; } = PolicyEditsDatabase;
+
+    public bool PolicyEditsOpenPullRequests => string.Equals(PolicyEdits?.Trim(), PolicyEditsPullRequest, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #160 follow-up: the bundle that owns the stored <paramref name="scope"/> layer <paramref name="key"/> with
+    /// <see cref="PolicyEditsPullRequest"/>: the org bundle for <c>org</c>, the team's bundle for <c>team</c>; null in database mode or
+    /// when that scope has no bundle (the stored layer is then a layer of its own, as before).
+    /// </summary>
+    public ReviewBundleSourceSettings? PolicyBundle(string scope, string key)
+    {
+        if (!PolicyEditsOpenPullRequests)
+            return null;
+        if (scope == "org")
+            return Org;
+        if (scope != "team" || string.IsNullOrWhiteSpace(key))
+            return null;
+        var slug = key.Contains('/') ? key[(key.IndexOf('/') + 1)..] : key;
+        return Teams.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase)).Value
+            ?? Teams.FirstOrDefault(t => string.Equals(t.Key, slug, StringComparison.OrdinalIgnoreCase)).Value
+            ?? Teams.FirstOrDefault(t => string.Equals(t.Key, DefaultTeam, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
+    /// <summary>
+    /// GitHub #204 (owner steer 2026-12-08): a team's bundle entry and its key: the entry named by the team (<c>org/team</c>), by its slug, or
+    /// <see cref="DefaultTeam"/>; null when none.
+    /// </summary>
+    public (string Key, ReviewBundleSourceSettings Source)? TeamEntry(string? team)
+    {
+        if (string.IsNullOrWhiteSpace(team))
+            return null;
+        var slug = team.Contains('/') ? team[(team.IndexOf('/') + 1)..] : team;
+        foreach (var name in new[] { team, slug, DefaultTeam })
+        {
+            var entry = Teams.FirstOrDefault(t => string.Equals(t.Key, name, StringComparison.OrdinalIgnoreCase));
+            if (entry.Value is not null)
+                return (entry.Key, entry.Value);
+        }
+
+        return null;
+    }
+
     public bool IsConfigured => Org is not null || Teams.Count > 0 || Facets is not null || RepoBundle;
 
     public string EffectiveMergeChain => string.IsNullOrWhiteSpace(MergeChain) ? DefaultMergeChain : MergeChain.Trim();
@@ -103,6 +234,14 @@ public sealed class ReviewLayerSettings
             Check($"{SectionName}:Facets", facets, "{facet}");
         if (MergeMinConfidence is < 0 or > 1)
             problems.Add($"{SectionName}:MergeMinConfidence is {MergeMinConfidence}; use a value from 0 to 1.");
+        if (MergeMaxDiffLines < 0)
+            problems.Add($"{SectionName}:MergeMaxDiffLines is {MergeMaxDiffLines}; use 0 (no limit) or more.");
+        if (!string.Equals(MergeDelivery?.Trim(), DeliverDraft, StringComparison.OrdinalIgnoreCase) && !DeliversPullRequests)
+            problems.Add($"{SectionName}:MergeDelivery is '{MergeDelivery}'; use {DeliverDraft} or {DeliverPullRequest}.");
+        if (!IsFacetName(EffectiveEvidenceSuite) || !char.IsAsciiLetterOrDigit(EffectiveEvidenceSuite[0]))
+            problems.Add($"{SectionName}:EvidenceSuite ('{EvidenceSuite}') is not a suite folder name (letters, digits, '-', '_' or '.').");
+        if (!string.Equals(PolicyEdits?.Trim(), PolicyEditsDatabase, StringComparison.OrdinalIgnoreCase) && !PolicyEditsOpenPullRequests)
+            problems.Add($"{SectionName}:PolicyEdits is '{PolicyEdits}'; use {PolicyEditsDatabase} or {PolicyEditsPullRequest}.");
         for (var i = 0; i < FacetOrder.Count; i++)
         {
             if (!IsFacetName(FacetOrder[i]))
@@ -147,6 +286,10 @@ public sealed class ReviewLayerSettings
                 problems.Add($"{key} needs a Sha (a pin) or a Ref (floating).");
             if (template is not null && (source.Path ?? "").IndexOf(template, StringComparison.Ordinal) < 0)
                 problems.Add($"{key}:Path '{source.Path}' needs '{template}' to name each bundle's folder.");
+            if (source.MergeMinConfidence is < 0 or > 1)
+                problems.Add($"{key}:MergeMinConfidence is {source.MergeMinConfidence}; use a value from 0 to 1.");
+            if (source.MergeMaxDiffLines < 0)
+                problems.Add($"{key}:MergeMaxDiffLines is {source.MergeMaxDiffLines}; use 0 (no limit) or more.");
         }
     }
 
@@ -276,5 +419,34 @@ public sealed class ReviewBundleSourceSettings
     /// <summary>A branch or tag, used without <see cref="Sha"/>: resolved to a commit at intake and stamped on the run.</summary>
     public string? Ref { get; set; }
 
-    public ReviewBundleSourceSettings Clone() => new() { Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref };
+    /// <summary>GitHub #68: the completion chain of this layer's agent re-merge, over <c>Review:Layers:MergeChain</c>; null: that one.</summary>
+    public string? MergeChain { get; set; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): this layer's re-merge confidence bar (0 to 1), over <c>Review:Layers:MergeMinConfidence</c>; null: that one.</summary>
+    public double? MergeMinConfidence { get; set; }
+
+    /// <summary>GitHub #68 (owner steer 2026-12-08): this layer's re-merge changed-line limit (0: no limit), over <c>Review:Layers:MergeMaxDiffLines</c>; null: that one.</summary>
+    public int? MergeMaxDiffLines { get; set; }
+
+    /// <summary>
+    /// GitHub #204 (owner steer 2026-12-08): the learn A/B gate (<c>Review:Learn:Eval:Enabled</c>) for proposals written on this layer; null:
+    /// the wider layer's or the instance's value.
+    /// </summary>
+    public bool? LearnEval { get; set; }
+
+    /// <summary>GitHub #204 (owner steer 2026-12-08): <c>Review:Learn:Eval:AutoMerge</c> for proposals written on this layer; null: the wider value.</summary>
+    public bool? LearnAutoMerge { get; set; }
+
+    /// <summary>GitHub #204 (owner steer 2026-12-08): <c>Review:Learn:Eval:BeforePullRequest</c> for proposals written on this layer; null: the wider value.</summary>
+    public bool? LearnBeforePullRequest { get; set; }
+
+    /// <summary>GitHub #204 (owner steer 2026-12-08): <c>Review:Learn:OpenPullRequests</c> for proposals written on this layer; null: the wider value.</summary>
+    public bool? LearnOpenPullRequests { get; set; }
+
+    public ReviewBundleSourceSettings Clone() => new()
+    {
+        Host = Host, Repo = Repo, Path = Path, Sha = Sha, Ref = Ref, MergeChain = MergeChain, MergeMinConfidence = MergeMinConfidence,
+        MergeMaxDiffLines = MergeMaxDiffLines, LearnEval = LearnEval, LearnAutoMerge = LearnAutoMerge, LearnBeforePullRequest = LearnBeforePullRequest,
+        LearnOpenPullRequests = LearnOpenPullRequests,
+    };
 }

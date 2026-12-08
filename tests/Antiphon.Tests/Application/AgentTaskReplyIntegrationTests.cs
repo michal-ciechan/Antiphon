@@ -24,6 +24,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Antiphon.Tests.Application;
 
@@ -6182,6 +6183,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton<ApiErrorRecoveryService>();
             // Production (Program.cs) registers CapacityRecoveryService unconditionally.
             services.AddSingleton<CapacityRecoveryService>();
+            services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
             // The settle path's collaborators: merge-back, the Merge-task spawner, ephemeral cleanup.
             services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper>(Stopper);
@@ -6193,7 +6195,10 @@ public partial class AgentTaskReplyIntegrationTests
                 services.AddScoped<RoutingPinService>();
             }
             services.AddScoped<AgentReviewCheckpointService>();
+            services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
+            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
             services.AddScoped<AgentFilesService>();
+            services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
             services.AddDelegationWorktreeGraph(new GitSettings
             {

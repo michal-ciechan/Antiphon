@@ -37,7 +37,7 @@ public partial class ReviewEndToEndApiTests
             var summary = Body(writes, "review");
             var approval = Body(writes, "approve");
             var link = Regex.Escape($" · [run](<https://antiphon.test/reviews/{id}>)");
-            var line = @"Cost up to {0}: &#36;\d+\.\d{{2,4}} actual · &#36;(?<estimated>\d+\.\d{{2,4}}) estimated · \d+ model calls · models: [^\n]*claude&#45;scripted[^\n]* · round 1 · \d+(s|m\d\ds)" + link;
+            var line = @"Cost up to {0}: &#36;\d+\.\d{{2,4}} actual · &#36;(?<estimated>\d+\.\d{{2,4}}) estimated · \d+ model calls · models: [^\n]*claude&#45;scripted[^\n]* · round 1 · work \d+(s|m\d\ds)( \(models \d+(s|m\d\ds)\))? · \d+(s|m\d\ds) since start" + link;
 
             var published = Regex.Match(summary, string.Format(line, "publish") + @"\r?\n$");
             published.Success.ShouldBeTrue(summary);

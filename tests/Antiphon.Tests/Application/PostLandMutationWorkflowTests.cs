@@ -214,7 +214,7 @@ public sealed class PostLandMutationWorkflowTests
         (await world.ReadCardAsync(original.Id)).Status.ShouldBe(CardStatus.Done);
 
         await using var db = world.CreateContext();
-        var attention = new AttentionService(db, new FakeSessionRunnerClient(),
+        var attention = new AttentionService(db, new AttentionStore(db), new FakeSessionRunnerClient(),
             Options.Create(new SupervisionSettings()), Options.Create(new DelegationSettings()),
             TimeProvider.System, NullLogger<AttentionService>.Instance);
         var item = (await attention.GetAsync(default)).Items.Single(i => i.CardId == verification.Id);

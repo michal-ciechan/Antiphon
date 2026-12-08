@@ -89,7 +89,7 @@ public class AgentReplyStyleEndpointTests(AntiphonWebAppFactory factory)
             row.AutoCompactContextPercent = 71;
             row.SystemPromptAppend = "Keep CRLF\r\nand trailing spaces.  ";
             row.ModelLevel = AgentModelLevel.Medium;
-            await AgentBundleAttachments.SetAsync(db, row, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
+            await AgentBundleAttachments.SetAsync(new AgentBundleAttachmentStore(db), row, [InstructionBundles.BoardApi], DateTime.UtcNow, default);
             await db.SaveChangesAsync();
         }
         created = (await client.GetFromJsonAsync<JsonObject>($"/api/agents/{Id(created)}"))!;

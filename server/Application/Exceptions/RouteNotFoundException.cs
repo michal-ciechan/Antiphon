@@ -17,7 +17,14 @@ public sealed class RouteNotFoundException : HttpException
         : base(statusCode, Describe(method, path), RouteNotFoundCode,
             new Dictionary<string, object?> { ["agentGuide"] = AgentGuidePath })
     {
+        Method = method.ToUpperInvariant();
+        Path = path;
     }
+
+    /// <summary>The request's method, upper case. GitHub #203: the 404 is logged as one line naming it and the path.</summary>
+    public string Method { get; }
+
+    public string Path { get; }
 
     public static string Describe(string method, string path) =>
         $"No API route {method.ToUpperInvariant()} {path}. Agents: GET {AgentGuidePath} lists the guides and the routes a key may call.";

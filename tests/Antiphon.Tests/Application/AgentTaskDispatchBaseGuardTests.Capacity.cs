@@ -50,6 +50,7 @@ public partial class AgentTaskDispatchBaseGuardTests
                     },
                 }));
                 services.AddSingleton<CapacityRecoveryService>();
+                services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
             });
         var recovery = provider.GetRequiredService<CapacityRecoveryService>();
         var wait = await recovery.EnsureWaitAsync(CapacityRecoveryTestSupport.Registration(

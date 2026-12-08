@@ -57,14 +57,15 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
                     Interlocked.Increment(ref polls) == 1 ? poll.Task.WaitAsync(token) : HoldDelay(TimeSpan.Zero, token)));
             try
             {
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await entered.Task.WaitAsync(HangGuard);
                 handler.TaskStatus = terminal;
                 poll.TrySetResult();
-                var observed = await Task.WhenAny(canceled.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-                observed.ShouldBe(canceled.Task, $"terminal owner status {terminal} did not cancel both active drivers");
+                // Signals, not wall budgets: HangGuard only bounds a hang (round 5; a 5 s budget on
+                // the executor's completion timed out while all 44 tests of this class ran at once).
+                await canceled.Task.WaitAsync(HangGuard);
                 execute.IsCompleted.ShouldBeFalse();
                 release.TrySetResult();
-                (await execute.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(ExitCodes.OwnerEnded);
+                (await execute.WaitAsync(HangGuard)).ShouldBe(ExitCodes.OwnerEnded);
                 driver.Count(_ => true).ShouldBe(2);
                 slots.Acquires.ShouldBe(2);
                 slots.Releases.ShouldBe(2);
@@ -82,11 +83,11 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             {
                 poll.TrySetResult();
                 release.TrySetResult();
-                try { await execute.WaitAsync(TimeSpan.FromSeconds(5)); }
+                try { await execute.WaitAsync(HangGuard); }
                 catch (TimeoutException)
                 {
                     abort.Cancel();
-                    await execute.WaitAsync(TimeSpan.FromSeconds(5));
+                    await execute.WaitAsync(HangGuard);
                 }
             }
         }
@@ -117,6 +118,9 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         string ICheckpointCleanupIo.ImageDirectory =>
             RunDirectory is null ? ImageDirectory : Path.Combine(RunDirectory, "tool") + Path.DirectorySeparatorChar;
     }
+
+    // Bounds a hang only. Every wait it guards completes on a signal; none asserts elapsed time.
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
 
     private static Task HoldDelay(TimeSpan _, CancellationToken token) => Task.Delay(Timeout.InfiniteTimeSpan, token);
 
@@ -536,14 +540,14 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         try
         {
             factory.Handles.Count.ShouldBe(2);
-            (await timed.WaitAsync(TimeSpan.FromSeconds(5))).TimedOut.ShouldBeTrue();
+            (await timed.WaitAsync(HangGuard)).TimedOut.ShouldBeTrue();
             factory.Handles[0].Kills.ShouldBe(1);
             factory.Handles[1].Kills.ShouldBe(0);
         }
         finally
         {
             keepRunning.Cancel();
-            await Should.ThrowAsync<OperationCanceledException>(() => sibling.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Should.ThrowAsync<OperationCanceledException>(() => sibling.WaitAsync(HangGuard));
         }
     }
 
@@ -585,14 +589,22 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     [Test]
     public async Task canceled_process_does_not_wait_forever_for_inherited_output_pipes()
     {
+        // The 10 s drain bound runs on a controlled clock: once the post-kill wait is entered,
+        // the clock is advanced past the bound instead of waiting it out.
         var factory = new StuckAfterKillFactory();
-        var driver = new ProcessDriver(factory);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var driver = new ProcessDriver(factory) { KillDrainClock = clock };
         using var cancel = new CancellationTokenSource();
         var root = TempDir();
         var log = Path.Combine(root, "console.log");
         var run = driver.RunAsync(new DriverRequest("fake", [], root, log), cancel.Token);
         cancel.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(15)));
+        await factory.Handle.PostKillWaitEntered.Task.WaitAsync(HangGuard);
+        run.IsCompleted.ShouldBeFalse("the drain waits for its bound while the pipes stay open");
+        clock.Advance(TimeSpan.FromSeconds(10) - TimeSpan.FromTicks(1));
+        run.IsCompleted.ShouldBeFalse("the drain bound is 10 s");
+        clock.Advance(TimeSpan.FromTicks(1));
+        await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(HangGuard));
         factory.Handle.Kills.ShouldBe(1);
         factory.Handle.PostKillWaits.ShouldBe(1);
         File.ReadAllText(log).ShouldContain("process kill drain timed out after 10s");
@@ -779,7 +791,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             }, now: timedClock.Now, uncertaintyBudget: TimeSpan.FromSeconds(6));
         var observation = timed.EnsureLiveAsync(CancellationToken.None);
         foreach (var gate in deadlines)
-            (await gate.Task.WaitAsync(TimeSpan.FromSeconds(5))).Cancel();
+            (await gate.Task.WaitAsync(HangGuard)).Cancel();
         (await observation).ShouldBeFalse();
         held.HeldCanceled.Count.ShouldBe(3);
         held.HeldCanceled.All(receipt => receipt.Task.IsCompleted).ShouldBeTrue();
@@ -1407,6 +1419,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     {
         public int Kills { get; private set; }
         public int PostKillWaits { get; private set; }
+        public TaskCompletionSource PostKillWaitEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Start() => true;
         public void BeginRead(Action<string?> stdout, Action<string?> stderr) { }
         public Task WaitForExitAsync(CancellationToken cancellationToken)
@@ -1414,7 +1427,9 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             if (Kills == 0)
                 return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             PostKillWaits++;
-            return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            var wait = Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            PostKillWaitEntered.TrySetResult();
+            return wait;
         }
         public bool HasExited => false;
         public int ExitCode => 137;

@@ -230,6 +230,12 @@ public static partial class ReviewTraceMapper
     public const int StatusError = 2;
     public const int SummaryLimit = 1024;
 
+    /// <summary>GitHub #197: the root span's named policyPaths entries that applied (<c>Path policy 'name' applied: reason (ref)</c>).</summary>
+    public const string PolicyPathsKey = "antiphon.policy.paths";
+
+    /// <summary>GitHub #196: the root span's risk tier name (<c>low</c>, <c>standard</c>, ...), when the run has one.</summary>
+    public const string RiskTierKey = "antiphon.policy.risk_tier";
+
     private static readonly DiagnosticsRedactor Redactor = new(includePaths: true);
 
     /// <param name="providers">GitHub #131: resolves provider aliases to <c>gen_ai.provider.name</c>; null uses only the built-in names.</param>
@@ -359,6 +365,12 @@ public static partial class ReviewTraceMapper
         attributes.AddRange(Optional("antiphon.workflow.hash", run.WorkflowHash));
         attributes.AddRange(Optional("antiphon.run.cli_profile", run.CliProfile));
         attributes.AddRange(Optional("antiphon.run.model_cache", run.ModelCache));
+        // GitHub #197: each named policyPaths entry that applied to the run (name, reason and ref), so a backend can filter by it.
+        if (ReviewPolicyLayering.LabelledSentencesOf(run.EffectivePolicy) is { Count: > 0 } pathPolicies)
+            attributes.Add(new(PolicyPathsKey, pathPolicies.Select(p => Bounded(p)).ToArray()));
+        // GitHub #196: the run's risk tier by name, so a backend can group runs by tier.
+        if (ReviewPolicyLayering.RiskTierOf(run.EffectivePolicy) is { } riskTier)
+            attributes.Add(new(RiskTierKey, riskTier.Tier));
         // GitHub #165: an eval case run's labels, so a trace backend can group and filter evals by suite, case, variant and repeat.
         if (run.EvalId is { } evalId)
         {
@@ -506,6 +518,33 @@ public static partial class ReviewTraceMapper
                 attributes.Add(new("antiphon.context_plan.ledger_omitted", (long)(plan.PlanLedger.Count - MaxPlanLedgerRows)));
             if (plan.ModelNote is { } note)
                 attributes.Add(new("antiphon.context_plan.model_note", Bounded(note)));
+            // GitHub #172 follow-up: how the budget was sized and the extra tokens it implies per run.
+            if (plan.Budget is { } budget)
+            {
+                attributes.Add(new("antiphon.context_plan.groups", (long)budget.Groups));
+                attributes.Add(new("antiphon.context_plan.run_budget_tokens", (long)budget.RunTokenBudget));
+                attributes.Add(new("antiphon.context_plan.expected_cache_writes", budget.ExpectedWrites));
+                attributes.Add(new("antiphon.context_plan.extra_tokens", (long)plan.SharedTokens * budget.Groups));
+                if (budget.PrefixHitRate is { } rate)
+                    attributes.Add(new("antiphon.context_plan.prefix_hit_rate", rate));
+            }
+        }
+        // GitHub #172 follow-up: the iteration's context metrics on its collate (every run, not only evals).
+        if (ContextMetrics(node) is { } metrics)
+        {
+            attributes.Add(new("antiphon.context_metrics.plan_mode", metrics.PlanMode));
+            attributes.Add(new("antiphon.context_metrics.groups", (long)metrics.Groups));
+            attributes.Add(new("antiphon.context_metrics.pack_tokens", metrics.PackTokens));
+            attributes.Add(new("antiphon.context_metrics.shared_plan_tokens", metrics.SharedPlanTokens));
+            attributes.Add(new("antiphon.context_metrics.cache_read_tokens", metrics.CacheReadTokens));
+            attributes.Add(new("antiphon.context_metrics.cache_write_tokens", metrics.CacheWriteTokens));
+            if (metrics.ReadsRecorded)
+            {
+                attributes.Add(new("antiphon.context_metrics.reads", (long)metrics.Reads));
+                attributes.Add(new("antiphon.context_metrics.held_reads", (long)metrics.HeldReads));
+                attributes.Add(new("antiphon.context_metrics.missed_reads", (long)metrics.MissedReads));
+                attributes.Add(new("antiphon.context_metrics.reads_avoided", (long)metrics.ReadsAvoided));
+            }
         }
 
         var events = new List<ReviewTraceEvent>();
@@ -747,6 +786,23 @@ public static partial class ReviewTraceMapper
             return null;
         }
     }
+
+    /// <summary>GitHub #172 follow-up: a collate execution's context metrics; null for any other node.</summary>
+    internal static ReviewContextMetrics? ContextMetrics(ReviewNodeExecution node)
+    {
+        if (node.OutputJson is not { Length: > 0 } json || !json.Contains("\"contextMetrics\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<StoredContextMetrics>(json, ReviewWalk.Json)?.ContextMetrics;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record StoredContextMetrics(ReviewContextMetrics? ContextMetrics);
 
     private static bool IsModelCall(ReviewNodeExecution node) =>
         node.Kind is ReviewNodeKind.Decision or ReviewNodeKind.Completion or ReviewNodeKind.Prompt

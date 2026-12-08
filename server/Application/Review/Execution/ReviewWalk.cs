@@ -8,8 +8,6 @@ using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.Options;
@@ -93,6 +91,15 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
     /// </summary>
     public IReadOnlyList<DecisionCall> Calls { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #152 follow-up: where the calls' cost came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>), from
+    /// the calls that said (a <c>claude-cli</c> dialect's); null when none did.
+    /// </summary>
+    public string? CostSource => Calls.Aggregate((string?)null, (source, c) => ReviewModelPricing.Combine(source, c.CostSource));
+
+    /// <summary>GitHub #152 follow-up: which tables priced the calls (<see cref="ReviewModelPricing.CombineTable"/>); null when none said.</summary>
+    public string? CostTable => Calls.Aggregate((string?)null, (table, c) => ReviewModelPricing.CombineTable(table, c.CostTable));
+
     public static NodeUsage From(DecisionChainResult result) => From(result.Calls, result.CostUsd) with
     {
         AnswerTraces = result.AnswerTraces,
@@ -135,7 +142,7 @@ public sealed record DeltaInterdiff(string PreviousBase, string PreviousHead, in
 /// One run's walk: its tracked rows, the iteration being walked, and per-walk caches (the delta
 /// scope, the diffs, the check catalogue). Node steps read and write through it.
 /// </summary>
-public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, ReviewRun run, ReviewIteration iteration, WorkflowDefinition workflow,
+public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store, IUnitOfWork work, ReviewRun run, ReviewIteration iteration, WorkflowDefinition workflow,
     TimeProvider time)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -166,23 +173,24 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     private AuthorChange? _templateInterdiff;
 
     public IServiceProvider Services { get; } = services;
-    public AppDbContext Db { get; } = db;
+    public IReviewWalkStore Store { get; } = store;
+
+    /// <summary>The walk's unit of work: its transactions and its save, over the context its <see cref="Store"/> reads.</summary>
+    public IUnitOfWork Work { get; } = work;
     public ReviewRun Run { get; } = run;
     public ReviewIteration Iteration { get; private set; } = iteration;
 
-    internal static Task LockIterationWriteAsync(AppDbContext db, Guid runId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"ReviewRuns\" WHERE \"Id\" = {runId} FOR NO KEY UPDATE", ct);
+    /// <summary>The run and iteration the walk is on, for the store's reads.</summary>
+    public ReviewWalkKey Key => new(Run, Iteration);
 
     internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
     {
-        await using var transaction = await Db.Database.BeginTransactionAsync(ct);
-        await LockIterationWriteAsync(Db, Run.Id, ct);
-        var current = await Db.ReviewRuns.AsNoTracking().AnyAsync(row => row.Id == Run.Id
-            && row.Status != ReviewRunStatus.Closed && row.Status != ReviewRunStatus.Merged
-            && row.Iterations.Max(iteration => (int?)iteration.Iteration) == Iteration.Iteration, ct);
+        await using var transaction = await Work.BeginAsync(ct, joinExisting: false);
+        await Store.LockRunWriteAsync(Run.Id, ct);
+        var current = await Store.ReviewerIterationCurrentAsync(Run, Iteration, ct);
         if (!current)
             return false;
-        await Db.SaveChangesAsync(ct);
+        await Work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
     }
@@ -194,18 +202,17 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     /// </summary>
     internal async Task<bool> SaveIfOpenAsync(CancellationToken ct)
     {
-        await using var transaction = Db.Database.CurrentTransaction is null ? await Db.Database.BeginTransactionAsync(ct) : null;
-        await LockIterationWriteAsync(Db, Run.Id, ct);
-        var status = await Db.ReviewRuns.AsNoTracking().Where(row => row.Id == Run.Id).Select(row => row.Status).SingleAsync(ct);
+        await using var transaction = await Work.BeginAsync(ct);
+        await Store.LockRunWriteAsync(Run.Id, ct);
+        var status = await Store.RunStatusAsync(Run, ct);
         if (status is ReviewRunStatus.Closed or ReviewRunStatus.Merged)
         {
-            Db.ChangeTracker.Clear();
+            Work.Discard();
             return false;
         }
 
-        await Db.SaveChangesAsync(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await Work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
     public WorkflowDefinition Workflow { get; } = workflow;
@@ -317,6 +324,19 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
     public string? PublicFindingLink(string findingKey) =>
         ReviewRunUrl.FindingLink(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id, findingKey);
 
+    /// <summary>
+    /// GitHub #202: links check ids in this run's PR comments to their detail pages, titled from the run's latest check selection; null
+    /// without a valid public base URL (the comments keep plain ids).
+    /// </summary>
+    public ReviewCheckLinks? CheckLinks()
+    {
+        var baseUrl = Services?.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl;
+        if (ReviewRunUrl.Root(baseUrl) is null)
+            return null;
+        var selection = Output<SelectOutput>(LatestAnywhereOf(ReviewWorkflowSteps.SelectChecks, n => n.OutputJson is not null));
+        return ReviewCheckLinks.For(baseUrl, Run.Id, selection?.Candidates.Select(c => (c.Id, c.Title)));
+    }
+
     /// <summary>The head the run accepts now: the pinned head, moved forward by a base-only branch update.</summary>
     public string HeadSha => Run.Subject.HeadSha.Length > 0 ? Run.Subject.HeadSha : Iteration.HeadSha ?? "";
 
@@ -386,7 +406,7 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             ItemKey = itemKey,
             Status = ReviewNodeStatus.Pending,
         };
-        Db.ReviewNodeExecutions.Add(execution);
+        Store.AddNodeExecution(execution);
         if (!Run.Nodes.Contains(execution))
             Run.Nodes.Add(execution);
         return execution;
@@ -473,7 +493,8 @@ public sealed class ReviewWalk(IServiceProvider services, AppDbContext db, Revie
             return _bundles = [];
         // GitHub #177: the items intake flagged (a workflow overlay kept at its last merged nodes or left out) ask for their re-merge.
         RequestReMerges(stamp.Items ?? []);
-        return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct);
+        // GitHub #192: with the run's candidate files (an eval variant's learn proposal patch) written into their layers again.
+        return _bundles = await resolver.LoadAsync(stamp, Binding, Iteration.BaseSha ?? Run.Subject.BaseSha, BundleProblems, ct, Overrides?.Files);
     }
 
     /// <summary>

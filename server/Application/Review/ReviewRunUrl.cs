@@ -2,7 +2,11 @@ namespace Antiphon.Server.Application.Review;
 
 internal static class ReviewRunUrl
 {
-    public static string? Create(string? publicBaseUrl, Guid runId)
+    /// <summary>
+    /// The instance's public root (<c>Review:PublicBaseUrl</c> without a trailing slash), or null when it is absent or not a public
+    /// http(s) URL (loopback, localhost, credentials, a query or a fragment), so no link is made from it.
+    /// </summary>
+    public static string? Root(string? publicBaseUrl)
     {
         if (!Uri.TryCreate(publicBaseUrl?.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme is not ("https" or "http")
@@ -18,8 +22,20 @@ internal static class ReviewRunUrl
             return null;
 
         var root = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
-        return $"{root.TrimEnd('/')}/reviews/{runId:D}";
+        return root.TrimEnd('/');
     }
+
+    public static string? Create(string? publicBaseUrl, Guid runId) =>
+        Root(publicBaseUrl) is { } root ? $"{root}/reviews/{runId:D}" : null;
+
+    /// <summary>
+    /// GitHub #202: a check's detail page on the instance (<c>/review-checks/{id}</c>), with <c>?run=</c> for the run whose context
+    /// (why it was selected, its result) the page shows; null when <paramref name="publicBaseUrl"/> is absent or invalid.
+    /// </summary>
+    public static string? CheckUrl(string? publicBaseUrl, string checkId, Guid? runId = null) =>
+        Root(publicBaseUrl) is { } root && !string.IsNullOrWhiteSpace(checkId)
+            ? $"{root}/review-checks/{Uri.EscapeDataString(checkId.Trim())}" + (runId is { } id ? $"?run={id:D}" : "")
+            : null;
 
     /// <summary>
     /// The recipient backlink for the run (summary, inline comments and thread replies), or null when
