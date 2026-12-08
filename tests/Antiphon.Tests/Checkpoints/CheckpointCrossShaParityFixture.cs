@@ -40,6 +40,7 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
     private readonly string _root;
     private readonly string _state;
     private readonly string _probeDirectory;
+    private readonly string _evidenceDirectory;
     private readonly string _dotnet;
     private readonly Repository _repo;
     private readonly Dictionary<string, DiskSample> _disk = new(StringComparer.Ordinal);
@@ -52,7 +53,8 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
         _root = Path.Combine(scratch, "repo");
         _state = Path.Combine(scratch, "sdk-state");
         _probeDirectory = Path.Combine(scratch, "probe");
-        foreach (var path in new[] { _root, _probeDirectory, State("home"), State("packages"), State("tmp"), State("http") })
+        _evidenceDirectory = Path.Combine(scratch, "evidence");
+        foreach (var path in new[] { _root, _probeDirectory, _evidenceDirectory, State("home"), State("packages"), State("tmp"), State("http") })
             Directory.CreateDirectory(path);
         _dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host
             ? Path.GetFullPath(host) : "dotnet";
@@ -110,18 +112,19 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
         Directory.Exists(oracle.Owned).ShouldBeFalse("fresh oracle root existed before its build");
         File.Exists(oracle.Owned).ShouldBeFalse("fresh oracle output path was already occupied");
         var fresh = BuildAndProbe("fresh-b", b, oracle, cancellationToken);
+        Directory.GetFileSystemEntries(Path.GetDirectoryName(candidate)!).ShouldBe([candidate], "one candidate recipe root");
         Sample("after-fresh-b");
         Snapshot(candidate).ShouldBe(warm.AfterHost, "oracle must leave the warm graph untouched");
         Outside().ShouldBe(outside, "builds and probes must preserve native and neighboring paths");
 
-        var binding = CheckpointBuildBinding.Expected(_root, Project, Path.Combine(_root, "bin", "stamp-control"),
+        var binding = CheckpointBuildBinding.Expected(_root, Project, _evidenceDirectory,
             Recipe, warm.BuildEnd);
         Directory.CreateDirectory(binding.OutputPath);
         File.WriteAllText(binding.PathName, JsonSerializer.Serialize(binding, CheckpointApp.Json));
         var bindingResult = binding.Check();
         bindingResult.ShouldBe("verified", "stale-binding control requires matching B metadata");
 
-        return new Experiment(_attempt, sdkVersion, seed, warm, fresh, bindingResult, _disk, _clock.ElapsedMilliseconds);
+        return new Experiment(_attempt, sdkVersion, sdk.Milliseconds, seed, warm, fresh, bindingResult, _disk, _clock.ElapsedMilliseconds);
     }
 
     private Leg BuildAndProbe(string name, Commit expected, BuildConfinement.OutputLayout layout,
@@ -140,11 +143,13 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
         build.Exit.ShouldBe(0, build.Stdout + build.Stderr);
         var rootIdentity = Identity(layout.Owned);
         var runtime = Path.GetFullPath(Path.Combine(layout.Artifacts, "bin", "Parity.App", "release"));
+        var hashClock = Stopwatch.StartNew();
         var images = Snapshot(runtime);
         foreach (var required in new[] { AppDll, LibDll, "Parity.App.deps.json", "Parity.App.runtimeconfig.json" })
             images.Keys.ShouldContain(required);
         var assets = ReadAssets(layout);
         var beforeHost = Snapshot(layout.Owned);
+        hashClock.Stop();
 
         var probeStart = Capture();
         var probe = RunChild(name + "-probe", _probeDirectory, 10_000, cancellationToken, "exec", Path.Combine(runtime, AppDll));
@@ -152,12 +157,64 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
         probe.Stderr.ShouldBeEmpty();
         var records = probe.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonSerializer.Deserialize<ProbeCase>(line, Json) ?? throw new InvalidDataException("null probe case")).ToArray();
+        hashClock.Start();
         var afterHost = Snapshot(layout.Owned);
+        hashClock.Stop();
         Identity(layout.Owned).SameAs(rootIdentity).ShouldBeTrue("probe replaced build root");
         return new Leg(name, expected.Sha, expected.Tree.Sha, layout.Owned, runtime, rootIdentity, buildStart,
-            buildEnd, probeStart, probeEnd, sourceMtime, build.Exit, build.Milliseconds, build.Stdout.Trim(),
+            buildEnd, probeStart, probeEnd, sourceMtime, build.Exit, build.Milliseconds, build.Stdout.Trim(), hashClock.ElapsedMilliseconds,
             probe.Exit, probe.Milliseconds, records, images, beforeHost, afterHost, assets);
     }
+
+    internal static void WriteRecord(Experiment run, string status, IReadOnlyList<string> differences, string scratch,
+        long teardownMilliseconds)
+    {
+        var record = new
+        {
+            Protocol = 1,
+            run.Attempt,
+            QualificationAttempt = Environment.GetEnvironmentVariable("C2378_QUALIFICATION_ATTEMPT"),
+            CandidateSha = Environment.GetEnvironmentVariable("C2378_CANDIDATE_SHA"),
+            Platform = OperatingSystem.IsWindows() ? "windows" : "linux",
+            run.Sdk,
+            run.SdkMilliseconds,
+            Configuration = "Release",
+            TargetFramework = "net10.0",
+            Recipe,
+            Status = status,
+            Differences = differences,
+            run.Binding,
+            Seed = Evidence(run.Seed),
+            Warm = Evidence(run.Warm),
+            Fresh = Evidence(run.Fresh),
+            run.Disk,
+            Teardown = new
+            {
+                Scratch = scratch,
+                RootRemoved = !Directory.Exists(scratch),
+                Milliseconds = teardownMilliseconds,
+                FreeBytes = new DriveInfo(Path.GetPathRoot(scratch)!).AvailableFreeSpace,
+            },
+            run.Milliseconds,
+        };
+        // Native lanes retain process stdout even when TUnit suppresses a passed case's captured output.
+        using var stdout = new StreamWriter(Console.OpenStandardOutput(), leaveOpen: true);
+        stdout.WriteLine("C2378_PARITY " + JsonSerializer.Serialize(record, Json));
+    }
+
+    private static object Evidence(Leg leg) => new
+    {
+        leg.Name, leg.Commit, leg.Tree, leg.Root, leg.RuntimeRoot, leg.RootIdentity,
+        leg.BuildStart, leg.BuildEnd, leg.ProbeStart, leg.ProbeEnd, leg.SourceMtimeUtc,
+        leg.BuildExit, leg.BuildMilliseconds, leg.BuildOutput, leg.InventoryMilliseconds,
+        leg.Exit, leg.ProbeMilliseconds, leg.Cases, leg.Runtime,
+        Intermediate = leg.BeforeHost.Where(file => file.Key.StartsWith("artifacts/obj/", StringComparison.Ordinal))
+            .ToDictionary(file => file.Key, file => file.Value.Bytes),
+        RestoreGraph = leg.Assets.ToDictionary(item => item.Key, item => JsonNode.Parse(item.Value)),
+        HostPreservedGraph = HostKeptGraph(leg),
+        RestoreMilliseconds = (long?)null,
+        CompileMilliseconds = (long?)null,
+    };
 
     internal static string? CalibrationFailure(Leg seed, Leg fresh)
     {
@@ -338,7 +395,8 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
         var runtime = graph.Where(file => file.Key.StartsWith("artifacts/bin/", StringComparison.Ordinal));
         var intermediates = graph.Where(file => !file.Key.StartsWith("artifacts/bin/", StringComparison.Ordinal));
         _disk.Add(phase, new DiskSample(new DriveInfo(Path.GetPathRoot(_scratch)!).AvailableFreeSpace,
-            Usage.Of(runtime), Usage.Of(intermediates), Usage.Of(Snapshot(_state)), Usage.Of(Snapshot(_probeDirectory))));
+            Usage.Of(runtime), Usage.Of(intermediates), Usage.Of(Snapshot(_state)),
+            Usage.Of(Snapshot(_probeDirectory)), Usage.Of(Snapshot(_evidenceDirectory))));
     }
 
     private static SortedDictionary<string, Image> ReplaceDigest(SortedDictionary<string, Image> runtime, Image lib) =>
@@ -406,14 +464,14 @@ internal sealed class CheckpointCrossShaParityFixture : IDisposable
     internal sealed record ProbeCase(string Id, string Outcome, int Value, string AppAssembly, string LibAssembly);
     internal sealed record Leg(string Name, string Commit, string Tree, string Root, string RuntimeRoot, FilesystemIdentity RootIdentity,
         SourceObservation BuildStart, SourceObservation BuildEnd, SourceObservation ProbeStart, SourceObservation ProbeEnd,
-        DateTime SourceMtimeUtc, int BuildExit, long BuildMilliseconds, string BuildOutput, int Exit, long ProbeMilliseconds,
+        DateTime SourceMtimeUtc, int BuildExit, long BuildMilliseconds, string BuildOutput, long InventoryMilliseconds, int Exit, long ProbeMilliseconds,
         ProbeCase[] Cases, SortedDictionary<string, Image> Runtime, SortedDictionary<string, Image> BeforeHost,
         SortedDictionary<string, Image> AfterHost, Dictionary<string, string> Assets);
-    internal sealed record Experiment(string Attempt, string Sdk, Leg Seed, Leg Warm, Leg Fresh, string Binding,
+    internal sealed record Experiment(string Attempt, string Sdk, long SdkMilliseconds, Leg Seed, Leg Warm, Leg Fresh, string Binding,
         Dictionary<string, DiskSample> Disk, long Milliseconds);
     internal sealed record Usage(int Count, long LogicalBytes, long? AllocatedBytes)
     {
         internal static Usage Of(IEnumerable<KeyValuePair<string, Image>> files) => new(files.Count(), files.Sum(file => file.Value.Bytes), null);
     }
-    internal sealed record DiskSample(long FreeBytes, Usage BuildBin, Usage Intermediates, Usage Ephemeral, Usage Probe);
+    internal sealed record DiskSample(long FreeBytes, Usage BuildBin, Usage Intermediates, Usage Ephemeral, Usage Probe, Usage Evidence);
 }
