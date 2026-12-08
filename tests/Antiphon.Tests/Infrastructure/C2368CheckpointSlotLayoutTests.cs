@@ -38,7 +38,7 @@ public sealed class C2368CheckpointSlotLayoutTests
     private const string LegacyGitProjectPath = "src/" + LegacyGitProject + "/" + LegacyGitProject + ".csproj";
     private const string GitAssembly = "Antiphon.Server.Git";
     private const string CopyLeaf = "compilation-references";
-    private const string Marker = "AntiphonCheckpointBuild";
+    private const string Folder = "RefAssembliesFolderName";
     private const string Observer = "/usr/local/lib/antiphon-workspace-holder-probe";
     private static readonly TimeSpan EvaluationTimeout = TimeSpan.FromMinutes(2);
 
@@ -59,10 +59,12 @@ public sealed class C2368CheckpointSlotLayoutTests
         };
 
         var violations = new List<string>();
-        if (!build.Properties.Contains(Marker + "=true", StringComparer.Ordinal))
-            violations.Add("build stamp: " + Marker + "=true absent from the producer properties");
+        if (!build.Properties.Contains(Folder + "=" + CopyLeaf, StringComparer.Ordinal))
+            violations.Add("build stamp: the global " + Folder + "=" + CopyLeaf + " is absent from the producer properties");
         if (direct.Leaf != CopyLeaf)
             violations.Add($"direct: reference copy leaf '{direct.Leaf}', expected '{CopyLeaf}'");
+        if (Directory.Exists(Path.Combine(build.Output, "refs")))
+            violations.Add("direct: the fresh output still holds a direct refs child");
         if (intermediate.ProjectPath != GitProjectPath)
             violations.Add($"intermediate: Git assets project path '{intermediate.ProjectPath}', expected '{GitProjectPath}'");
         foreach (var record in records)
@@ -119,39 +121,40 @@ public sealed class C2368CheckpointSlotLayoutTests
         violations.ShouldBeEmpty("fallback projection contract\n" + JsonSerializer.Serialize(new { evaluated, records }, Indented));
     }
 
-    // G-1 / PC-1. The producer owns the marker on native Linux; a Windows-model call never emits it.
+    // G-1 / PC-1. The checkpoint step carries the reference folder as a command-line global property on native Linux
+    // (no tracked definition sets or reads it); a Windows-model call never emits it and an explicit row value stays.
     [Test]
     [Explicit]
     [Timeout(30_000)]
-    public void C2368_CheckpointMarkerIsLinuxOwned()
+    public void C2368_ReferenceFolderIsOnLinuxCommandLine()
     {
-        var linux = BuildStep.PropertyArguments([], isWindows: false);
-        var windows = BuildStep.PropertyArguments([], isWindows: true);
-        var expected = OperatingSystem.IsLinux() ? "true" : "absent";
-        MarkerValue(linux).ShouldBe(expected, "native Linux checkpoint marker");
-        MarkerValue(windows).ShouldBe("absent", "Windows-model checkpoint marker");
+        var linux = BuildStep.BuildArguments("tests/Antiphon.Tests", "bin-x/", BuildStep.PropertyArguments([], isWindows: false), 0);
+        var windows = BuildStep.BuildArguments("tests/Antiphon.Tests", "bin-x/", BuildStep.PropertyArguments([], isWindows: true), 0);
+        var explicitFolder = BuildStep.PropertyArguments([new(Folder, "custom-refs")], isWindows: false);
+        var expected = OperatingSystem.IsLinux() ? CopyLeaf : "absent";
+        FolderValue(linux).ShouldBe(expected, "native Linux checkpoint build command line");
+        FolderValue(windows).ShouldBe("absent", "Windows-model checkpoint build command line");
+        FolderValue(explicitFolder).ShouldBe("custom-refs", "an explicit row value keeps its own name");
     }
 
     // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project. Review cbbb803b: the evaluations bind
     // the producer's stamped layout properties, so they read the MVC targets restored in the producer's intermediate
-    // partition (scheduled cache or artifacts fallback), not the default obj; only the marker and the folder vary.
+    // partition (scheduled cache or artifacts fallback), not the default obj; only the global folder property varies.
     [Test]
     [Explicit]
     [Timeout(240_000)]
-    public async Task C2368_ReferenceFolderFollowsCheckpointMarker(CancellationToken ct)
+    public async Task C2368_GlobalReferenceFolderReachesSdk(CancellationToken ct)
     {
         const string Extensions = "MSBuildProjectExtensionsPath";
-        string[] names = ["RefAssembliesFolderName", "PreserveCompilationContext", "PreserveCompilationReferences", Extensions];
+        string[] names = [Folder, "PreserveCompilationContext", "PreserveCompilationReferences", Extensions];
         var build = ProducerBuild.Read();
         var project = Path.Combine(build.Repository, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj");
         var layout = build.Properties
-            .Where(item => !item.StartsWith(Marker + "=", StringComparison.OrdinalIgnoreCase)
-                && !item.StartsWith("RefAssembliesFolderName=", StringComparison.OrdinalIgnoreCase))
+            .Where(item => !item.StartsWith(Folder + "=", StringComparison.OrdinalIgnoreCase))
             .ToList();
-        var unmarked = await EvaluateAsync(project, layout, names, ct);
-        var marked = await EvaluateAsync(project, [.. layout, Marker + "=true"], names, ct);
-        var overridden = await EvaluateAsync(project, [.. layout, Marker + "=true", "RefAssembliesFolderName=custom-refs"], names, ct);
-        foreach (var evaluation in new[] { unmarked, marked, overridden })
+        var plain = await EvaluateAsync(project, layout, names, ct);
+        var global = await EvaluateAsync(project, [.. layout, Folder + "=" + CopyLeaf], names, ct);
+        foreach (var evaluation in new[] { plain, global })
         {
             var restored = CheckpointBuildBinding.NormalizeDirectory(
                 Path.GetFullPath(evaluation[Extensions], Path.GetDirectoryName(project)!));
@@ -159,17 +162,12 @@ public sealed class C2368CheckpointSlotLayoutTests
                 $"prerequisite: evaluated against the producer's restored intermediates ({build.Layout})");
             File.Exists(Path.Combine(restored, "Antiphon.Tests.csproj.nuget.g.targets"))
                 .ShouldBeTrue("prerequisite: the producer's restore output at " + restored);
-        }
-
-        unmarked["RefAssembliesFolderName"].ShouldBe("refs", "the unmarked SDK default stays");
-        overridden["RefAssembliesFolderName"].ShouldBe("custom-refs", "an explicit folder override stays");
-        foreach (var evaluation in new[] { unmarked, marked, overridden })
-        {
             evaluation["PreserveCompilationContext"].ShouldBe("true", "MVC compilation context is preserved");
             evaluation["PreserveCompilationReferences"].ShouldBe("true", "MVC reference copy is preserved");
         }
 
-        marked["RefAssembliesFolderName"].ShouldBe(CopyLeaf, "a checkpoint build names its reference copy");
+        plain["RefAssembliesFolderName"].ShouldBe("refs", "without the global property the SDK default stays (no tracked definition)");
+        global["RefAssembliesFolderName"].ShouldBe(CopyLeaf, "the SDK honours the global reference folder");
     }
 
     // G-3 / PC-3. The SDK artifacts fallback (no cache import) names the Git project's intermediates.
@@ -543,9 +541,9 @@ public sealed class C2368CheckpointSlotLayoutTests
     private static bool ProtectedName(string component) =>
         component == "refs" || component.EndsWith(".git", StringComparison.OrdinalIgnoreCase);
 
-    private static string MarkerValue(IReadOnlyList<string> arguments) =>
-        arguments.Where(item => item.StartsWith("--property:" + Marker + "=", StringComparison.Ordinal))
-            .Select(item => item[("--property:" + Marker + "=").Length..]).SingleOrDefault() ?? "absent";
+    private static string FolderValue(IReadOnlyList<string> arguments) =>
+        arguments.Where(item => item.StartsWith("--property:" + Folder + "=", StringComparison.Ordinal))
+            .Select(item => item[("--property:" + Folder + "=").Length..]).SingleOrDefault() ?? "absent";
 
     private static string Describe(ProducerBuild build, Artifact direct, Artifact intermediate, List<CycleRecord> records)
     {

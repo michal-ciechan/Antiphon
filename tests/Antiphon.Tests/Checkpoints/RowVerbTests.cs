@@ -257,8 +257,10 @@ public sealed class RowVerbTests : CheckpointTestBase
     // The inner-loop default every ordinary row carries (AnalyzerPolicy).
     private const string NoAnalyzers = "RunAnalyzers=false";
 
-    // CARD-2368: a non-Windows build on a native Linux host also carries the tool-owned layout marker.
-    private static readonly string[] LinuxMarker = OperatingSystem.IsLinux() ? [BuildStep.LinuxCheckpointProperty + "=true"] : [];
+    // CARD-2368: a non-Windows build on a native Linux host also names the SDK reference-assembly copy folder.
+    private static readonly string[] LinuxFolder = OperatingSystem.IsLinux()
+        ? ["RefAssembliesFolderName=compilation-references"]
+        : [];
 
     private static string ExpectedBuild(Fixture fixture, params string[] properties) =>
         string.Join(" ", new[] { "build", "tests/Antiphon.Tests", "--property:OutputPath=" + fixture.Output }
@@ -299,20 +301,20 @@ public sealed class RowVerbTests : CheckpointTestBase
         linux.Windows = false;
         var row = await Row(linux, "--no-slot");
         row.Exit.ShouldBe(0, row.Text);
-        row.Builds.Single().ShouldBe(ExpectedBuild(linux, [NoAnalyzers, "UseAppHost=false", .. LinuxMarker]) + " --nologo");
-        row.Runs.Single().ShouldStartWith(ExpectedRun(linux, [NoAnalyzers, "UseAppHost=false", .. LinuxMarker]) + " ");
+        row.Builds.Single().ShouldBe(ExpectedBuild(linux, [NoAnalyzers, "UseAppHost=false", .. LinuxFolder]) + " --nologo");
+        row.Runs.Single().ShouldStartWith(ExpectedRun(linux, [NoAnalyzers, "UseAppHost=false", .. LinuxFolder]) + " ");
 
         var explicitHost = New();
         explicitHost.Windows = false;
         var named = await Row(explicitHost, "--no-slot", "--msbuild-property", "UseAppHost=true");
         named.Exit.ShouldBe(0, named.Text);
         named.Driver.Calls.ShouldNotContain(call => call.Arguments.Contains("--property:UseAppHost=false"));
-        named.Builds.Single().ShouldBe(ExpectedBuild(explicitHost, ["UseAppHost=true", NoAnalyzers, .. LinuxMarker]) + " --nologo");
+        named.Builds.Single().ShouldBe(ExpectedBuild(explicitHost, ["UseAppHost=true", NoAnalyzers, .. LinuxFolder]) + " --nologo");
 
         var other = New();
         other.Windows = false;
         var probe = await Row(other, "--no-slot", "--msbuild-property", "C671Probe=yes");
-        probe.Builds.Single().ShouldBe(ExpectedBuild(other, ["C671Probe=yes", NoAnalyzers, "UseAppHost=false", .. LinuxMarker]) + " --nologo");
+        probe.Builds.Single().ShouldBe(ExpectedBuild(other, ["C671Probe=yes", NoAnalyzers, "UseAppHost=false", .. LinuxFolder]) + " --nologo");
     }
 
     [Test]

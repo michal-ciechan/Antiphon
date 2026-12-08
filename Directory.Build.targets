@@ -37,17 +37,6 @@
     <Delete Condition="$(_AntiphonCleanFileChars) &gt; $(AntiphonCleanFileMaxBytes)"
             Files="$(IntermediateOutputPath)$(CleanFile)" />
   </Target>
-  <!--
-    CARD-2368: a native Linux checkpoint build (the checkpoint tool passes AntiphonCheckpointBuild=true) names the
-    SDK's copied reference-only assemblies compilation-references instead of the SDK default refs. The runner's Linux
-    slot reset protects any directory holding a refs child as Git metadata and quarantined every slot whose
-    checkpoint output carried one (MVC testing sets PreserveCompilationContext). Compilation context and the copy are
-    kept; unmarked builds and an explicit RefAssembliesFolderName keep their own name. Set before the SDK's
-    PreserveCompilationContext targets read it.
-  -->
-  <PropertyGroup Condition="'$(AntiphonCheckpointBuild)' == 'true' and '$(RefAssembliesFolderName)' == ''">
-    <RefAssembliesFolderName>compilation-references</RefAssembliesFolderName>
-  </PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets')" />
 
