@@ -51,11 +51,11 @@ jobs:
           }
           [xml] $report = Get-Content -Raw -LiteralPath (Join-Path $env:RESULTS_DIR reset.trx)
           $counts = $report.TestRun.ResultSummary.Counters
-          if ($counts.total -ne '20' -or $counts.executed -ne '20' -or $counts.passed -ne '20' -or
+          if ($counts.total -ne '23' -or $counts.executed -ne '23' -or $counts.passed -ne '23' -or
               $counts.failed -ne '0' -or $counts.notExecuted -ne '0') {
-              throw "Expected 20 executed and passed with zero failed or skipped. Actual counters: $($counts.OuterXml)"
+              throw "Expected 23 executed and passed with zero failed or skipped. Actual counters: $($counts.OuterXml)"
           }
-          Write-Output "Verified Linux slot reset SHA $source (20 executed, 20 passed, 0 skipped)"
+          Write-Output "Verified Linux slot reset SHA $source (23 executed, 23 passed, 0 skipped)"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:

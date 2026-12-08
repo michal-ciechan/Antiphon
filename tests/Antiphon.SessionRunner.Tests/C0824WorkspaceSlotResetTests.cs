@@ -102,6 +102,9 @@ public sealed class C0824WorkspaceSlotResetTests
         var pool = scratch.Pool();
         var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
         CopyReferenceAssembly(lease.Path, project + "/obj/Debug/refs");
+        var symbols = Path.ChangeExtension(typeof(C0824WorkspaceSlotResetTests).Assembly.Location, ".pdb");
+        File.Copy(symbols, Path.Combine(lease.Path, project, "obj/Debug/refs", Path.GetFileName(symbols)));
+        Plant(lease.Path, project + "/obj/Debug/refs/reference.xml", "<?xml version=\"1.0\"?><doc/>");
         Plant(lease.Path, project + "/bin/Debug/output.dll", "cold output");
         Git(lease.Path, "ls-files", "--error-unmatch", "--", projectFile).Trim().ShouldBe(projectFile);
         var status = Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching");

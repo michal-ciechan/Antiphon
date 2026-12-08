@@ -70,7 +70,9 @@ Review `05565256` found three defects at `f0641574d4648dddc18acb7aa076e6bc41face
 - **V-5, R-5.** Swap a reference-assembly pathname after the initial identity proof. Release quarantines the original path and retains the replacement bytes. The cleanup holds the reference-assembly leaf by descriptor, rechecks the parent chain and the named leaf before unlink, and requires a fresh empty holder scan in a slot reserved for cleanup. Linux leaves a name-based race between the last check and unlink.
 - **V-6, R-6.** A pending cold release removes ignored native `obj` and `bin` under the tracked `src/Antiphon.Server.Git` project while preserving the tracked project file. The original slot and path return to Free with zero quarantines.
 
-Each row uses the existing native Linux fixture and the eight-minute provisional budget, excluding admission wait. The hosted exact-SHA workflow and the staged rollout canary remain release gates.
+For reset, a tracked project directory is proved by a regular `.csproj` blob at the current `HEAD`. Its `.Git` name can be traversed only on the way to native `obj` or `bin`, with all Git metadata checks still in force. Reference-output disposal covers those native build roots and the existing checkpoint artifacts layout. Direct `bin-*/refs` output requires a sibling `artifacts` directory. The walk checks each DLL, portable PDB and XML file through its own held handle. It refuses loose SHA-1 and SHA-256 object paths even when status selects only part of a custody tree.
+
+The native rows use the existing fixture and the eight-minute provisional budget, excluding admission wait. CP-7 checks the one matching hand-maintained impact row, `test-fixture-cleanup`. The hosted exact-SHA workflow and the staged rollout canary remain release gates.
 
 ### Checkpoints
 
@@ -82,3 +84,4 @@ Each row uses the existing native Linux fixture and the eight-minute provisional
 | CP-4 | Round 2 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-replaced-red/ | native-linux-replaced-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ReleaseQuarantinesAndRetainsReplacedReferenceAssembly` | V-5, R-5 | 1 executed, replacement-survival assertion fails, 0 skipped | 1 | 8 | true |
 | CP-5 | Round 2 witnesses | tests/Antiphon.SessionRunner.Tests -> bin-c2368-cold-red/ | native-linux-cold-red | `/*/*/C0824WorkspaceSlotResetTests/C2368_ColdReleaseClearsOutputUnderTrackedGitNamedProject` | V-6, R-6 | 1 executed, release assertion fails with protected_repository, 0 skipped | 1 | 8 | true |
 | CP-6 | Round 2 repairs | tests/Antiphon.SessionRunner.Tests -> bin-c2368-round2-green/ | native-linux-reset-round2-green | `/*/*/C0824WorkspaceSlotResetTests/*` | V-1 through V-6, R-1 through R-6 | 23 executed and passed, 0 failed or skipped | 23 | 8 | true |
+| CP-7 | Round 2 repairs | tests/Antiphon.Tests.Invariants -> bin-c2368-round2-fixture/ | fixture-cleanup-impact | `/*/*/TestFixtureCleanupGuardTests/*` | Fixture cleanup impact | 1 executed and passed, 0 failed or skipped | 1 | 8 | true |

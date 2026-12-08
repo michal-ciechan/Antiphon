@@ -184,7 +184,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         return store;
     }
 
-    internal static void RequireNoLinuxRepositoryAncestors(string path, string worktreeRoot)
+    internal static void RequireNoLinuxRepositoryAncestors(string path, string worktreeRoot,
+        IReadOnlySet<string>? trackedProjects = null)
     {
         if (path == worktreeRoot)
             return;
@@ -199,7 +200,10 @@ internal static class RunnerWorkspaceNoFollowDelete
                 throw new Refusal("protected_repository", entry);
             using var handle = OpenLinuxPath(parent);
             var fd = handle.DangerousGetHandle().ToInt32();
-            RequireNoLinuxGitEntry(Path.GetRelativePath(worktreeRoot, entry), LinuxMetadata(fd, name));
+            var relative = Path.GetRelativePath(worktreeRoot, entry);
+            var trackedOutputAncestor = entry != path && trackedProjects?.Contains(relative) == true
+                && Path.GetRelativePath(entry, path).Split('/', 2)[0] is ("obj" or "bin");
+            RequireNoLinuxGitEntry(relative, LinuxMetadata(fd, name), trackedOutputAncestor: trackedOutputAncestor);
             RequireNoLinuxGitMetadata(fd, parent, Path.GetRelativePath(worktreeRoot, parent),
                 allowRepositoryRoot: parent == worktreeRoot);
             if (parent == worktreeRoot)
@@ -211,27 +215,41 @@ internal static class RunnerWorkspaceNoFollowDelete
     private static bool IsCheckpointProjectIntermediate(string path)
     {
         var name = Path.GetFileName(path);
-        if (name.Length <= 4 || !name.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-            return false;
-        var obj = Path.GetDirectoryName(path);
-        var artifacts = Path.GetDirectoryName(obj);
-        var output = Path.GetFileName(Path.GetDirectoryName(artifacts));
-        return Path.GetFileName(obj) == "obj" && Path.GetFileName(artifacts) == "artifacts"
-            && output is { Length: > 4 } && output.StartsWith("bin-", StringComparison.Ordinal);
+        var parent = Path.GetDirectoryName(path);
+        return name.Length > 4 && HasGitSuffix(name) && Path.GetFileName(parent) == "obj"
+            && IsCheckpointArtifactsOutput(parent);
     }
 
+    private static bool HasGitSuffix(string name) => name.EndsWith(".git", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCheckpointOutput(string? name) =>
+        name is { Length: > 4 } && name.StartsWith("bin-", StringComparison.Ordinal);
+
+    private static bool IsCheckpointArtifactsOutput(string? path)
+    {
+        var artifacts = Path.GetDirectoryName(path);
+        return Path.GetFileName(path) is ("obj" or "bin") && Path.GetFileName(artifacts) == "artifacts"
+            && IsCheckpointOutput(Path.GetFileName(Path.GetDirectoryName(artifacts)));
+    }
+
+    private static bool IsLooseObjectPath(string name, string path) =>
+        name.Length is (38 or 62) && name.All(Uri.IsHexDigit)
+        && Path.GetFileName(Path.GetDirectoryName(path)) is { Length: 2 } fanout && fanout.All(Uri.IsHexDigit);
+
     private static void RequireNoLinuxGitEntry(string path, Metadata info, bool allowGitPointer = false,
-        bool registration = false)
+        bool registration = false, bool trackedOutputAncestor = false)
     {
         var name = Path.GetFileName(path);
         // Git can borrow an object store even when there is no repository marker.
         if (name is "objects" or "packed-refs"
             || !registration && name is ("commondir" or "gitdir")
             || name == "refs" && !info.Directory
-            || name.EndsWith(".git", StringComparison.OrdinalIgnoreCase)
+            || HasGitSuffix(name)
                 && !(allowGitPointer && !registration && name == ".git" && info.Regular)
-                && !(info.Directory && IsCheckpointProjectIntermediate(path))
+                && !(info.Directory && (IsCheckpointProjectIntermediate(path)
+                    || name.Length > 4 && trackedOutputAncestor))
             || name == "alternates" && Path.GetFileName(Path.GetDirectoryName(path)) == "info"
+            || IsLooseObjectPath(name, path)
             || Path.GetExtension(name) is ".pack" or ".idx" or ".rev" or ".bitmap")
             throw new Refusal("protected_repository", path);
     }
@@ -252,36 +270,65 @@ internal static class RunnerWorkspaceNoFollowDelete
                 throw Failure("stat", Path.Combine(path, name), error);
             }
 
+            bool IsDirectory() => (Marshal.ReadInt32(buffer, 24) & 0xf000) == 0x4000;
+
             bool HasProtectedRefs() => HasEntry("refs")
-                && ((Marshal.ReadInt32(buffer, 24) & 0xf000) != 0x4000 || HasEntry("HEAD"));
+                && (!IsDirectory() || HasEntry("HEAD")
+                    || IsCheckpointOutput(Path.GetFileName(repositoryPath)) && !(HasEntry("artifacts") && IsDirectory()));
 
             if ((!allowRepositoryRoot || registration) && HasEntry(".git")
                 || !registration && (HasEntry("commondir") || HasEntry("gitdir") || HasProtectedRefs())
                 || HasEntry("objects") || HasEntry("packed-refs")
-                || IsCheckpointProjectIntermediate(repositoryPath) && HasEntry("HEAD")
+                || HasGitSuffix(Path.GetFileName(repositoryPath)) && (HasEntry("HEAD") || HasEntry("pack") || HasEntry("info"))
                 || Path.GetFileName(path) == "info" && HasEntry("alternates"))
                 throw new Refusal("protected_repository", path);
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
+    private static void RequireBuildReferenceDirectory(string path, IReadOnlySet<string>? trackedProjects)
+    {
+        // Checkpoint builds can also emit refs directly beside their artifacts directory.
+        var parent = Path.GetDirectoryName(path);
+        if (IsCheckpointOutput(Path.GetFileName(parent)))
+            return;
+        for (; !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+        {
+            if (IsCheckpointArtifactsOutput(parent)
+                || Path.GetFileName(parent) is ("obj" or "bin")
+                    && trackedProjects?.Contains(Path.GetDirectoryName(parent) ?? "") == true)
+                return;
+        }
+        throw new Refusal("protected_repository", path);
+    }
+
     private static void RequireReferenceAssembly(string path, Metadata info)
     {
-        if (!info.Regular || !Path.GetExtension(path).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+        if (!info.Regular || Path.GetExtension(path).ToLowerInvariant() is not (".dll" or ".pdb" or ".xml"))
             throw new Refusal("protected_repository", path);
     }
 
     private static void RequireReferenceAssemblyHeader(SafeFileHandle handle, string path)
     {
-        // A loose Git ref can be named *.dll. Read the discriminator through the held handle.
-        Span<byte> signature = stackalloc byte[2];
-        if (RandomAccess.Read(handle, signature, 0) != signature.Length || !signature.SequenceEqual("MZ"u8))
+        // A loose Git ref can use these extensions. Read the format signature through the held handle.
+        Span<byte> header = stackalloc byte[8];
+        var signature = header[..RandomAccess.Read(handle, header, 0)];
+        var assemblyOutput = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".dll" => signature.StartsWith("MZ"u8),
+            ".pdb" => signature.StartsWith("BSJB"u8),
+            ".xml" => signature.StartsWith("<?xml"u8) || signature.StartsWith("<doc"u8)
+                || signature.StartsWith("\uFEFF<?xml"u8) || signature.StartsWith("\uFEFF<doc"u8),
+            _ => false
+        };
+        if (!assemblyOutput)
             throw new Refusal("protected_repository", path);
     }
 
     internal static async Task<Entry[]> InventoryAsync(string root, string? expectedIdentity, CancellationToken ct,
         bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
-        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false)
+        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false,
+        IReadOnlySet<string>? trackedProjects = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
@@ -301,7 +348,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                 var mountReader = readMount ?? TempSweepNative.MountId;
                 var full = Path.GetFullPath(root);
                 if (protectRepositoriesUnder is not null)
-                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder);
+                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder, trackedProjects);
                 var name = Path.GetFileName(full);
                 using var parent = OpenLinuxPath(Path.GetDirectoryName(full)!);
                 var parentFd = parent.DangerousGetHandle().ToInt32();
@@ -319,7 +366,8 @@ internal static class RunnerWorkspaceNoFollowDelete
                     ? null : Path.GetRelativePath(protectRepositoriesUnder, full);
                 await WalkLinuxAsync(fd, "", entries, budget, deadline.Token, allowLinks, metadataOnly,
                     device, mount, mountReader, refuseEntry, repositoryRelativeRoot,
-                    allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
+                    allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration,
+                    trackedProjects: trackedProjects);
             }
             return entries.OrderBy(e => e.Path, StringComparer.Ordinal).ToArray();
         }
@@ -330,13 +378,15 @@ internal static class RunnerWorkspaceNoFollowDelete
     private static async Task WalkLinuxAsync(int parent, string relative, List<Entry> entries,
         InventoryBudget budget, CancellationToken ct, bool allowLinks, bool metadataOnly, long device, ulong mount,
         Func<int, string, ulong?> readMount, Func<string, bool>? refuseEntry, string? repositoryRelativeRoot,
-        bool allowRepositoryRoot = false, bool registration = false)
+        bool allowRepositoryRoot = false, bool registration = false, IReadOnlySet<string>? trackedProjects = null)
     {
         var repositoryPath = repositoryRelativeRoot is null ? null : Path.Combine(repositoryRelativeRoot, relative);
         if (repositoryPath is not null)
             RequireNoLinuxGitMetadata(parent, relative.Length == 0 ? "." : relative,
                 repositoryPath, allowRepositoryRoot, registration);
         var referenceAssemblies = Path.GetFileName(repositoryPath) == "refs";
+        if (referenceAssemblies)
+            RequireBuildReferenceDirectory(repositoryPath!, trackedProjects);
         if (relative.Count(c => c == Path.DirectorySeparatorChar) >= 128) throw new Refusal("unproven_content", relative);
         foreach (var child in ListLinuxChildren(parent, ct))
         {
@@ -382,7 +432,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             }
             else if (opened.Directory)
                 await WalkLinuxAsync(childFd, rel, entries, budget, ct, allowLinks, metadataOnly,
-                    device, mount, readMount, refuseEntry, repositoryRelativeRoot);
+                    device, mount, readMount, refuseEntry, repositoryRelativeRoot, trackedProjects: trackedProjects);
         }
     }
 
@@ -405,11 +455,12 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     internal static async Task ValidateRemainingAsync(string root, IReadOnlyList<Entry> expected, CancellationToken ct,
         bool allowLinks = false, bool metadataOnly = false, Func<int, string, ulong?>? readMount = null,
-        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false)
+        Func<string, bool>? refuseEntry = null, string? protectRepositoriesUnder = null, bool registration = false,
+        IReadOnlySet<string>? trackedProjects = null)
     {
         var allowed = expected.ToDictionary(e => e.Path, StringComparer.Ordinal);
         foreach (var entry in await InventoryAsync(root, null, ct, allowLinks, metadataOnly, readMount, refuseEntry,
-                     protectRepositoriesUnder, registration))
+                     protectRepositoriesUnder, registration, trackedProjects))
             if (!allowed.TryGetValue(entry.Path, out var original) || original != entry) Changed(entry.Path);
     }
 
@@ -445,11 +496,12 @@ internal static class RunnerWorkspaceNoFollowDelete
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
-        string? protectRepositoriesUnder = null, bool registration = false)
+        string? protectRepositoriesUnder = null, bool registration = false,
+        IReadOnlySet<string>? trackedProjects = null, Action? beforeReferenceAssemblySweep = null)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
-            protectRepositoriesUnder, registration);
+            protectRepositoriesUnder, registration, trackedProjects);
         if (beforeDisposition is not null)
             await beforeDisposition(ct);
         var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
@@ -475,7 +527,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             void CheckRootParent()
             {
                 if (protectRepositoriesUnder is not null)
-                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder);
+                    RequireNoLinuxRepositoryAncestors(full, protectRepositoriesUnder, trackedProjects);
                 using var namedParent = OpenLinuxPath(Path.GetDirectoryName(full)!);
                 var namedFd = namedParent.DangerousGetHandle().ToInt32();
                 if (LinuxMetadata(namedFd).Identity != parentIdentity.Identity || mountReader(namedFd, "") != mount)
@@ -486,7 +538,8 @@ internal static class RunnerWorkspaceNoFollowDelete
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
                 parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
                 strictLinks: expectedLeaf is not null, repositoryRelativeRoot: repositoryRelativeRoot,
-                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration, afterValidation: afterValidation);
+                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration, afterValidation: afterValidation,
+                trackedProjects: trackedProjects, beforeReferenceAssemblySweep: beforeReferenceAssemblySweep);
         }
     }
 
@@ -496,7 +549,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks,
         string? repositoryRelativeRoot, bool allowRepositoryRoot = false, bool registration = false,
         bool allowGitPointer = false, bool registrationChild = false, bool referenceAssembly = false,
-        Action<string>? afterValidation = null)
+        Action<string>? afterValidation = null, IReadOnlySet<string>? trackedProjects = null,
+        Action? beforeReferenceAssemblySweep = null)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -566,9 +620,18 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (registrationChild && name == "refs" && children.Count != 0)
                 throw new Refusal("protected_repository", relative);
             var referenceAssemblies = Path.GetFileName(repositoryPath) == "refs";
+            if (referenceAssemblies && !registrationChild)
+            {
+                RequireBuildReferenceDirectory(repositoryPath!, trackedProjects);
+                if (children.Count > 0)
+                    beforeReferenceAssemblySweep?.Invoke();
+            }
             // Keep the slot's own gitdir pointer until the rest of the worktree is disposed.
             if (allowRepositoryRoot)
                 children = children.OrderBy(child => Path.GetFileName(child) == ".git").ToArray();
+            // Keep the checkpoint's artifacts directory while disposing its top-level refs.
+            else if (IsCheckpointOutput(Path.GetFileName(repositoryPath)))
+                children = children.OrderBy(child => Path.GetFileName(child) != "refs").ToArray();
             foreach (var child in children)
             {
                 var childName = Path.GetFileName(child);
@@ -576,7 +639,8 @@ internal static class RunnerWorkspaceNoFollowDelete
                     root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
                     authorizeUnlink, confirmBeforeUnlink, strictLinks, repositoryRelativeRoot,
                     allowGitPointer: allowRepositoryRoot, registrationChild: registration,
-                    referenceAssembly: referenceAssemblies, afterValidation: afterValidation);
+                    referenceAssembly: referenceAssemblies, afterValidation: afterValidation,
+                    trackedProjects: trackedProjects, beforeReferenceAssemblySweep: beforeReferenceAssemblySweep);
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -584,20 +648,28 @@ internal static class RunnerWorkspaceNoFollowDelete
             await authorizeUnlink(ct);
         ct.ThrowIfCancellationRequested();
         confirmBeforeUnlink?.Invoke();
+        if (referenceAssembly)
+        {
+            RequireReferenceAssemblyHeader(handle, relative);
+            afterValidation?.Invoke(Path.Combine(root, relative));
+        }
         checkParent();
         if (info.Directory && repositoryPath is not null)
             RequireNoLinuxGitMetadata(handle.DangerousGetHandle().ToInt32(), Path.Combine(root, relative),
                 repositoryPath, allowRepositoryRoot, registration);
-        if (referenceAssembly)
-            RequireReferenceAssemblyHeader(handle, relative);
-        // Linux cannot exclude arbitrary writers with Windows sharing semantics.
-        // Recheck the held object and the name immediately before descriptor-relative unlink.
+        using var referenceLeaf = referenceAssembly ? OpenLinuxEntry(parent, name, pathOnly: true) : null;
+        if (referenceLeaf is not null)
+        {
+            var leafFd = referenceLeaf.DangerousGetHandle().ToInt32();
+            if (LinuxMetadata(leafFd) != info || readMount(leafFd, "") != mount) Changed(relative);
+        }
         var current = LinuxMetadata(handle.DangerousGetHandle().ToInt32());
         var named = LinuxMetadata(parent, name);
-        if ((!info.Directory && current != info) || named != current) Changed(relative);
         CheckMount(parent, name, named, device, mount, readMount);
-        if (referenceAssembly)
-            afterValidation?.Invoke(Path.Combine(root, relative));
+        if ((!info.Directory && current != info) || named != current
+            || referenceAssembly && LinuxMetadata(parent, name) != current) Changed(relative);
+        // The unleased slot and holder scan limit who can race the refs sweep. A process in
+        // the runner container can still rename a leaf after this check: unlinkat uses a name.
         UnlinkLinux(parent, name, info.Directory);
     }
 

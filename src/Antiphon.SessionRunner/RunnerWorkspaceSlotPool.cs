@@ -643,14 +643,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             await AbortSequencersAsync(owned, ct);
             var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
-            return forced.ExitCode == 0 ? await CleanSlotAsync(path, cold, ct) : "checkout: " + Bound(forced.Stderr);
+            return forced.ExitCode == 0 ? await CleanSlotAsync(slot, path, cold, ct) : "checkout: " + Bound(forced.Stderr);
         }
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
             return "dirty: " + dirt;
         if (target is ["--detach", _] && await DetachReleaseHeadAsync(slot, owned, ct) is { } detach)
             return detach;
-        if (await CleanSlotAsync(path, cold, ct) is { } blocked)
+        if (await CleanSlotAsync(slot, path, cold, ct) is { } blocked)
             return blocked;
 
         // Quit sequencers without replaying their saved index or applying an autostash.
@@ -876,7 +876,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             .Where(entry => !(entry.Code == "!!" && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path)))
             .ToList();
 
-    private async Task<string?> CleanSlotAsync(string path, bool cold, CancellationToken ct)
+    private async Task<string?> CleanSlotAsync(WorkspaceSlotRecord slot, string path, bool cold, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -895,10 +895,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             RunnerWorkspaceNoFollowDelete.Entry[] Entries)>();
         try
         {
-            foreach (var item in StatusEntries(status.Stdout))
+            var candidates = StatusEntries(status.Stdout).Where(item =>
+                item.Code == "??" || item.Code == "!!" && (cold || !WorkspaceSlotResetPolicy.IsKeepListPath(item.Path))).ToArray();
+            if (candidates.Length == 0)
+                return null;
+            var trackedProjects = await ReadTrackedProjectDirectoriesAsync(path, ct);
+            foreach (var item in candidates)
             {
-                if (item.Code != "??" && (item.Code != "!!" || !cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path)))
-                    continue;
                 var relative = item.Path.TrimEnd('/');
                 if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/').Any(segment =>
                         segment is "" or "." or ".." || Protected(segment)))
@@ -911,10 +914,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 for (var parent = Path.GetDirectoryName(candidate); parent != path; parent = Path.GetDirectoryName(parent!))
                     if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(parent!).Kind != 0x4000)
                         return "clean: invalid parent";
-                RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate, path);
+                RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate, path, trackedProjects);
                 var entries = leaf.Kind == 0x4000
                     ? await RunnerWorkspaceNoFollowDelete.InventoryAsync(candidate, leaf.Identity, ct,
-                        allowLinks: true, metadataOnly: true, refuseEntry: Protected, protectRepositoriesUnder: path)
+                        allowLinks: true, metadataOnly: true, refuseEntry: Protected, protectRepositoriesUnder: path,
+                        trackedProjects: trackedProjects)
                     : [];
                 inventory.Add((candidate, leaf, entries));
             }
@@ -924,6 +928,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 var scan = ScanHolders(path, ct);
                 if (!scan.Complete || scan.Holders.Count != 0)
                     throw new IOException("lingering: " + HolderDetail(scan));
+            }
+
+            void BeforeReferenceAssemblySweep()
+            {
+                var current = _ledger.Read().Slot(slot.Id);
+                if (current is null || current.Path != slot.Path || current.DirectoryGeneration != slot.DirectoryGeneration
+                    || current.LeaseGeneration != slot.LeaseGeneration || current.State != slot.State
+                    || current.State is not (WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.ColdResetting))
+                    throw new RunnerWorkspaceNoFollowDelete.Refusal("slot_reservation_changed", path);
+                RequireNoHolder();
             }
 
             foreach (var candidate in inventory)
@@ -936,12 +950,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         {
                             RequireNoHolder();
                             return Task.CompletedTask;
-                        }, expectedLeaf: candidate.Leaf, refuseEntry: Protected, protectRepositoriesUnder: path);
+                        }, expectedLeaf: candidate.Leaf, refuseEntry: Protected, protectRepositoriesUnder: path,
+                        trackedProjects: trackedProjects, beforeReferenceAssemblySweep: BeforeReferenceAssemblySweep);
                 else
                 {
                     RequireNoHolder();
                     RunnerWorkspaceNoFollowDelete.DeleteLinuxLeaf(candidate.Path, candidate.Leaf,
-                        confirmBeforeUnlink: () => RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(candidate.Path, path));
+                        confirmBeforeUnlink: () => RunnerWorkspaceNoFollowDelete.RequireNoLinuxRepositoryAncestors(
+                            candidate.Path, path, trackedProjects));
                 }
             }
         }
@@ -950,6 +966,26 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return "clean: " + Bound(ex.Message);
         }
         return null;
+    }
+
+    private async Task<HashSet<string>> ReadTrackedProjectDirectoriesAsync(string path, CancellationToken ct)
+    {
+        var tree = await SlotGitAsync(path, ct, "ls-tree", "--full-tree", "-r", "-z", "HEAD");
+        if (tree.ExitCode != 0 || tree.Stdout.Length > 0 && tree.Stdout[^1] != '\0')
+            throw new RunnerWorkspaceNoFollowDelete.Refusal("tracked_projects_unproven", path);
+
+        var projects = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in tree.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var tab = entry.IndexOf('\t');
+            if (tab < 0)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal("tracked_projects_unproven", path);
+            if ((entry.StartsWith("100644 blob ", StringComparison.Ordinal)
+                    || entry.StartsWith("100755 blob ", StringComparison.Ordinal))
+                && entry.EndsWith(".csproj", StringComparison.Ordinal))
+                projects.Add(Path.GetDirectoryName(entry[(tab + 1)..]) ?? "");
+        }
+        return projects;
     }
 
     /// <summary>
@@ -1601,9 +1637,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             var requireLease = quarantine is not null;
             if (ProveOwnership(slot, requireLease).Owned is not { } owned)
                 return "identity";
+            var trackedProjects = await ReadTrackedProjectDirectoriesAsync(owned.Path, ct);
             var treeLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.Path);
             var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.Path, treeLeaf.Identity, ct,
-                allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path);
+                allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path, trackedProjects: trackedProjects);
 
             // Compare Git custody after the inventory. A change between these checks
             // and unlink must still pass the held identity and inventory checks.
@@ -1627,8 +1664,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
             }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
+            void RequireNoHolder(CancellationToken token)
+            {
+                var scan = ScanHolders(owned.Path, token);
+                if (!scan.Complete || scan.Holders.Count > 0)
+                    throw new RunnerWorkspaceNoFollowDelete.Refusal(
+                        scan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
+            }
+
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
+                trackedProjects: trackedProjects, beforeReferenceAssemblySweep: () => RequireNoHolder(ct),
                 beforeDisposition: async token =>
                 {
                     if (ProveOwnership(slot, requireLease).Owned != owned
@@ -1636,10 +1682,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("identity", owned.Path);
                     await RunnerWorkspaceNoFollowDelete.ValidateRemainingAsync(owned.AdminDir, adminEntries, token,
                         metadataOnly: true, protectRepositoriesUnder: owned.AdminDir, registration: true);
-                    var finalScan = ScanHolders(owned.Path, token);
-                    if (!finalScan.Complete || finalScan.Holders.Count > 0)
-                        throw new RunnerWorkspaceNoFollowDelete.Refusal(
-                            finalScan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
+                    RequireNoHolder(token);
                     if (!Settings.ScheduledExecute || _fence.Held())
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", owned.Path);
                     if (quarantine is not null && !await MutateAsync(state =>
@@ -1917,7 +1960,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return (null, true);
         // CARD-2126: the no-follow clean keeps any entry it cannot prove (unreadable file, Git store).
         var clean = owned.Owned is { } proven
-            ? await CleanSlotAsync(proven.Path, cold: true, ct)
+            ? await CleanSlotAsync(slot, proven.Path, cold: true, ct)
             : "clean: " + owned.Failure!.Detail;
         failure = clean is not null
             ? new Failure("filesystem", "cold-reset", clean)
