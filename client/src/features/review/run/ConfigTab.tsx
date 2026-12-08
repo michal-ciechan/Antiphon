@@ -13,10 +13,12 @@ import {
   type EffectivePrompt,
 } from '../../../api/reviewConfig'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { CheckLink } from '../checks/CheckLink'
 import { currentReviewApiMode } from '../reviewApi'
 import { FinalPromptsPanel } from './FinalPrompts'
 import { PolicyTab } from './PolicyTab'
 import { RiskTierPanel } from './RiskTierPanel'
+import { SetBy } from './SetBy'
 
 const SECTIONS = ['overview', 'checks', 'prompts', 'workflow', 'models', 'policy', 'guards', 'diff'] as const
 export type ConfigSection = (typeof SECTIONS)[number]
@@ -27,28 +29,7 @@ function colorOf(label: string | null | undefined) {
   return LAYER_COLORS[layerKind(label)] ?? 'gray'
 }
 
-/** A layer label as a badge coloured by its kind, with where it lives and a link to its commit. */
-export function SetBy({ label, layers }: { label: string | null | undefined; layers: EffectiveLayer[] }) {
-  if (!label) return null
-  const layer = layers.find((l) => l.label === label)
-  const tip = layer ? [layer.repo && `${layer.repo}:${layer.path ?? ''}`, layer.sha && `@ ${layer.sha}`, layer.selected].filter(Boolean).join('\n') : label
-  const badge = (
-    <Badge size="xs" variant="light" color={colorOf(label)} style={{ textTransform: 'none' }} data-testid="set-by">
-      {label}
-    </Badge>
-  )
-  return (
-    <Tooltip label={tip} multiline w={360} style={{ whiteSpace: 'pre-line' }} withArrow openDelay={200}>
-      {layer?.link ? (
-        <Anchor href={layer.link} target="_blank" rel="noreferrer">
-          {badge}
-        </Anchor>
-      ) : (
-        badge
-      )}
-    </Tooltip>
-  )
-}
+export { SetBy }
 
 function LockBadge({ state }: { state: string | null | undefined }) {
   if (!state) return null
@@ -231,7 +212,7 @@ function Checks({ view }: { view: EffectiveConfig }) {
           {rows.map((c) => (
             <Table.Tr key={c.id} data-testid={`config-check-${c.id}`}>
               <Table.Td>
-                <Code>{c.id}</Code> {c.title}
+                <CheckLink checkId={c.id} runId={view.runId} title={c.title} code /> {c.title}
                 {c.file && (
                   <Text size="xs" c="dimmed">
                     {c.link ? (
@@ -429,7 +410,7 @@ function Models({ view }: { view: EffectiveConfig }) {
           {view.models.checks.map((r) => (
             <Table.Tr key={r.checkId} data-testid={`config-model-${r.checkId}`}>
               <Table.Td>
-                <Code>{r.checkId}</Code> {r.category}
+                <CheckLink checkId={r.checkId} runId={view.runId} code /> {r.category}
               </Table.Td>
               <Table.Td>
                 {r.kind} <strong>{r.name}</strong>
@@ -494,7 +475,14 @@ function Models({ view }: { view: EffectiveConfig }) {
                 </Table.Td>
                 <Table.Td>{g.tier}</Table.Td>
                 <Table.Td>{g.route}</Table.Td>
-                <Table.Td>{g.checkIds.join(', ')}</Table.Td>
+                <Table.Td>
+                  {g.checkIds.map((id, i) => (
+                    <span key={id}>
+                      {i > 0 && ', '}
+                      <CheckLink checkId={id} runId={view.runId} />
+                    </span>
+                  ))}
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>

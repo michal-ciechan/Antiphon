@@ -161,7 +161,7 @@ internal static class ReviewSummaryRenderer
             "categorisation" => Categorisation(inputs?.Categorisation),
             "blastRadius" => BlastRadius(walk.Run),
             "categories" => $"**Categories across all iterations** · {Categories(walk.Run.Categories)}",
-            "selectedChecks" => SelectedChecks(inputs?.Selection),
+            "selectedChecks" => SelectedChecks(inputs?.Selection, walk.CheckLinks()),
             "composedText" => Placed(),
             "runLink" => LinkPlaced(),
             // GitHub #132: decisions.escalations is a usage slot, filled from the stored GitHub #104 answer traces.
@@ -376,13 +376,15 @@ internal static class ReviewSummaryRenderer
         ? "Unavailable"
         : string.Join(", ", categories.Select(Literal));
 
-    private static string SelectedChecks(SelectOutput? selection)
+    /// <summary>The selected checks, one a line; GitHub #202: with <paramref name="links"/> each id links to the check's detail page.</summary>
+    private static string SelectedChecks(SelectOutput? selection, ReviewCheckLinks? links = null)
     {
         const string heading = "**Selected checks**";
         if (selection is null)
             return heading + " · Unavailable";
+        var mentions = links?.Body();
         var checks = selection.Candidates.Where(c => c.Selected).OrderBy(c => c.Id, StringComparer.Ordinal)
-            .Select(c => $"- {Literal(c.Id)} · {Literal(c.Title)}").ToList();
+            .Select(c => $"- {mentions?.Link(c.Id) ?? Literal(c.Id)} · {Literal(c.Title)}").ToList();
         return checks.Count == 0 ? heading + " · None" : heading + "\n" + string.Join("\n", checks);
     }
 

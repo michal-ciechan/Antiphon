@@ -1,0 +1,108 @@
+import { apiGet } from './client'
+import type { EffectiveField, EffectiveLayer, EffectiveModelRow } from './reviewConfig'
+
+/** GitHub #202: one section of a check file (`# @model: Prompt`, `# @humans: Why`). */
+export interface CheckSection {
+  audience: string
+  name: string
+  body: string
+}
+
+export interface CheckFinding {
+  runId: string
+  key: string
+  title: string
+  severity: string
+  status: string
+}
+
+/** GitHub #202: a recent run where the check was weighed by the select step or raised findings. */
+export interface CheckRecentRun {
+  runId: string
+  repo: string
+  prNumber?: number | null
+  title: string
+  status: string
+  at?: string | null
+  /** null: the select step did not weigh it there (only its findings are known) */
+  selected?: boolean | null
+  reason?: string | null
+  findings: number
+  dismissed: number
+}
+
+export interface CheckStats {
+  windowDays: number
+  runsSelected: number
+  runsWithFindings: number
+  findingRate?: number | null
+  findings: number
+  dismissed: number
+  disputed: number
+  dismissalRate?: number | null
+}
+
+/** GitHub #202: the check on one run: why it was selected and its result. */
+export interface CheckRunContext {
+  runId: string
+  iteration?: number | null
+  /** null: the check was not a candidate on this run */
+  selected?: boolean | null
+  trigger?: string | null
+  probability?: number | null
+  reason?: string | null
+  /** pass | finding | n/a | unverified | not selected; null when no reviewer reported it */
+  result?: string | null
+  resultDetail?: string | null
+  findings: CheckFinding[]
+}
+
+/** `GET /api/review-checks/{id}?runId=`. */
+export interface CheckDetail {
+  id: string
+  title: string
+  category: string
+  severity: string
+  status: string
+  requiresHuman: boolean
+  flags: string[]
+  triggers: { globs: string[]; languages: string[]; tags: string[]; symbols: string[] }
+  relatedFiles: string[]
+  model?: string | null
+  route?: EffectiveModelRow | null
+  purpose: string
+  layer: string
+  layerKind: string
+  action: string
+  source: string
+  file?: string | null
+  link?: string | null
+  commit?: string | null
+  commitLink?: string | null
+  promptHash: string
+  derivedFrom?: string | null
+  replaced?: string | null
+  patchedBy: string[]
+  fields: EffectiveField[]
+  lock?: string | null
+  guard?: string | null
+  layers: EffectiveLayer[]
+  sections: CheckSection[]
+  text: string
+  /** run | instance */
+  from: string
+  configRunId?: string | null
+  run?: CheckRunContext | null
+  recentRuns: CheckRecentRun[]
+  stats: CheckStats
+  problems: string[]
+}
+
+export const reviewCheckKeys = {
+  detail: (id: string, runId?: string | null) => ['reviewCheck', id, runId ?? null] as const,
+}
+
+export const reviewChecksApi = {
+  get: (id: string, runId?: string | null) =>
+    apiGet<CheckDetail>(`/review-checks/${encodeURIComponent(id)}${runId ? `?runId=${encodeURIComponent(runId)}` : ''}`),
+}

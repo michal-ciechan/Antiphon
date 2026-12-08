@@ -1163,11 +1163,14 @@ public static class ReviewReviewSteps
             summaryOnly.RemoveRange(rendered.SummaryOnlyCount, summaryOnly.Count - rendered.SummaryOnlyCount);
             var blobRoot = ReviewProxyAnchor.BlobRoot(run.Subject.Url);
             var headSha = walk.Iteration.HeadSha ?? walk.HeadSha;
+            // GitHub #202: with a public base URL the finding's check is a link to its detail page, with its title.
+            var checkLinks = walk.CheckLinks();
             var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
                 ? new CodeHostReviewComment(host.Path, host.Line,
-                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha) + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key)))
+                    ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha)
+                    + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), checkLinks: checkLinks))
                 : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line,
-                    CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), advice.GetValueOrDefault(i.Finding)))).ToList();
+                    CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), advice.GetValueOrDefault(i.Finding), checkLinks))).ToList();
             // GitHub #135: never an empty-bodied review. An authored template can render nothing on a round whose only news is
             // the fix check (no new finding, the fix check outside the template): with inline comments the review keeps a heading,
             // and with none there is nothing to post.
@@ -1355,7 +1358,7 @@ public static class ReviewReviewSteps
         child.CacheSavedUsd += cache.SavedUsd;
     }
 
-    private static string CommentBody(ReviewFinding finding, string? findingLink, string? adviceNote = null)
+    internal static string CommentBody(ReviewFinding finding, string? findingLink, string? adviceNote = null, ReviewCheckLinks? checkLinks = null)
     {
         var text = new StringBuilder()
             .Append("**").Append(finding.Key).Append(" · ").Append(finding.Severity.ToString().ToLowerInvariant()).Append("** ")
@@ -1368,7 +1371,7 @@ public static class ReviewReviewSteps
         if (!string.IsNullOrWhiteSpace(finding.Suggestion))
             text.AppendLine().AppendLine("```suggestion").AppendLine(finding.Suggestion.TrimEnd()).AppendLine("```");
         if (finding.CheckId is { } check)
-            text.AppendLine().Append("_Check ").Append(check).AppendLine("_");
+            text.AppendLine().Append("_Check ").Append(checkLinks?.Body().Mention(check) ?? check).AppendLine("_");
         if (findingLink is not null)
             text.AppendLine().AppendLine(findingLink);
         return text.ToString();

@@ -69,6 +69,8 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/config", "reviews.read")]
     [Arguments("POST", "/api/review-config/preview", "reviews.read")]
     [Arguments("POST", "/api/review-config/diff", "reviews.read")]
+    // GitHub #202: resolving a check id only reads.
+    [Arguments("GET", "/api/review-checks/DATA_CHECK", "reviews.read")]
     [Arguments("GET", "/api/review-runs/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/prompts", "reviews.read")]
     [Arguments("POST", "/api/review-config/prompts", "reviews.read")]
     [Arguments("POST", "/api/review-config/prompts/diff", "reviews.read")]

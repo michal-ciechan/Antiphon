@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { TbAlertTriangle } from 'react-icons/tb'
 import { reviewEngineKeys } from '../../../../api/reviewEngine'
 import type { ContextPlanDto, DecisionScoresDto, DiagnosticSeverity, NodeApprovalDto, NodeDecisionDto, NodeExecutionDto, NodePromptDto, WorkflowDiagnosticDto, WorkflowNodeDto, WorkflowNodePolicyDto, WorkflowPolicySource, WorkflowValidationDto } from '../../../../api/reviewEngine'
+import { CheckLink } from '../../checks/CheckLink'
 import { CostText } from '../../components/CostText'
 import { SectionLabel } from '../../components/SectionLabel'
 import { ModelBadge } from '../../components/ReviewBadges'
@@ -279,7 +280,7 @@ function formatPlain(value: number): string {
   return String(Number(value.toFixed(3)))
 }
 
-function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
+function DecisionFields({ decision, runId }: { decision: NodeDecisionDto; runId?: string }) {
   const { changeKind, scores, categories, selectedChecks, answers } = decision
   return (
     <Stack gap={4} role="group" aria-label="Decision fields">
@@ -363,7 +364,9 @@ function DecisionFields({ decision }: { decision: NodeDecisionDto }) {
           <Text component="ul" aria-label="Selected checks" my={0} pl="md" size="xs" style={WRAP_OUTPUT}>
             {selectedChecks.map((check, index) => (
               <li key={index}>
-                {check.title ? `${check.id} · ${check.title}` : check.id}
+                {/* GitHub #202: the id links to the check's page, with a hover card naming why this run selected it. */}
+                <CheckLink checkId={check.id} runId={runId} title={check.title} />
+                {check.title ? ` · ${check.title}` : ''}
                 {check.layer ? ` (${check.layer})` : ''}
                 {check.derivedFrom ? ` · from ${check.derivedFrom}` : ''}
               </li>
@@ -573,7 +576,7 @@ function ExecutionOutput({ execution, current, runId, inputs }: { execution: Nod
       <Text size="xs" fw={600} c={current ? undefined : 'dimmed'} mb={4}>
         it{execution.iteration}{execution.itemKey ? ` · ${execution.itemKey}` : ''}
       </Text>
-      {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} /></Box>}
+      {decision && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><DecisionFields decision={decision} runId={runId} /></Box>}
       {approval && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ApprovalFields approval={approval} /></Box>}
       {plan && <Box mb={hasBody || warnings.length > 0 ? 'xs' : 0}><ContextPlanFields plan={plan} /></Box>}
       {prompt && (

@@ -81,6 +81,8 @@ public static class ByoaRouteScopes
         // GitHub #178: a configuration preview and a diff only read (nothing runs, nothing is stored).
         new("POST", "/api/review-config/preview", ByoaScopes.ReviewsRead),
         new("POST", "/api/review-config/diff", ByoaScopes.ReviewsRead),
+        // GitHub #202: a check by id (definition, source layer, full text, recent runs, rates, and a run's context) only reads.
+        new("GET", "/api/review-checks/{id}", ByoaScopes.ReviewsRead),
         // GitHub #181: a final prompt preview and diff only read; a prompt change request runs the change agent and records a proposal, and
         // confirming it opens a pull request, so both are writes.
         new("POST", "/api/review-config/prompts", ByoaScopes.ReviewsRead),

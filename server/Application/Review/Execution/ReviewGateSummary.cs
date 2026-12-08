@@ -22,6 +22,9 @@ public sealed record GateSummaryFacts(int Round, int Iteration, ReviewGateKind K
 {
     /// <summary>GitHub #200: every still-open finding from earlier rounds, with its fix verdict; those that block are in <see cref="OpenKeys"/> too.</summary>
     public IReadOnlyList<ReviewCarriedFinding> Carried { get; init; } = [];
+
+    /// <summary>GitHub #202: links the check ids the reasons name to their detail pages; null (plain text) without a public base URL.</summary>
+    public ReviewCheckLinks? Checks { get; init; }
 }
 
 /// <summary>
@@ -71,7 +74,7 @@ internal static partial class ReviewGateSummary
             .Append(" (iteration ").Append(facts.Iteration.ToString(CultureInfo.InvariantCulture)).Append("): ")
             .Append(Outcome(facts)).Append(".\n\n")
             .Append(facts.Kind == ReviewGateKind.ApprovalGate ? "A human approval is still required because:" : "A human review is needed because:")
-            .Append('\n').Append(Reasons(facts.Reasons)).Append("\n\n")
+            .Append('\n').Append(Reasons(facts.Reasons, facts.Checks)).Append("\n\n")
             .Append("Waiting on ").Append(TeamMention(facts.Team) ?? "a person from the owning team").Append('.');
         if (GateLink(facts.Url) is { Length: > 0 } link)
             text.Append(' ').Append(link);
@@ -105,7 +108,7 @@ internal static partial class ReviewGateSummary
             "gate.kind" => KindLabel(facts.Kind),
             "gate.team" => TeamMention(facts.Team) ?? "",
             "gate.link" => GateLink(facts.Url),
-            "gate.reasons" => Reasons(facts.Reasons),
+            "gate.reasons" => Reasons(facts.Reasons, facts.Checks),
             "defaultBody" => body.TrimEnd(),
             _ => throw new InvalidOperationException("Unrecognised gate summary slot."),
         };
@@ -241,10 +244,17 @@ internal static partial class ReviewGateSummary
     /// <summary>The gate link: the run page, where the open gate is decided; empty without a public base URL.</summary>
     public static string GateLink(string? url) => url is null ? "" : $"[Open the gate in Antiphon](<{url}>)";
 
-    /// <summary>The reasons as a Markdown list, each reason as literal text.</summary>
-    public static string Reasons(IReadOnlyList<string> reasons) => reasons.Count == 0
-        ? "- the workflow routes here"
-        : string.Join("\n", reasons.Select(r => "- " + ReviewSummaryRenderer.Literal(r)));
+    /// <summary>
+    /// The reasons as a Markdown list, each reason as literal text. GitHub #202: with <paramref name="checks"/>, a check a reason names is a
+    /// link to its detail page, titled at its first mention.
+    /// </summary>
+    public static string Reasons(IReadOnlyList<string> reasons, ReviewCheckLinks? checks = null)
+    {
+        if (reasons.Count == 0)
+            return "- the workflow routes here";
+        var mentions = checks?.Body();
+        return string.Join("\n", reasons.Select(r => "- " + (mentions is null ? ReviewSummaryRenderer.Literal(r) : mentions.Reason(r))));
+    }
 
     /// <summary>
     /// The facts of the walk's gate: open findings that block (the route's rule, GitHub #200: carried findings by their own round's
@@ -265,6 +275,7 @@ internal static partial class ReviewGateSummary
         return new GateSummaryFacts(run.Round, walk.Iteration.Iteration, kind, reasons, team, url, open, fixedFindings, run.Subject.Title, subject)
         {
             Carried = ReviewCarriedFindings.Of(findings, run.Round, policy, report),
+            Checks = walk.CheckLinks(),
         };
     }
 

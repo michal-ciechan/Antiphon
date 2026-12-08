@@ -3539,10 +3539,11 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewReviewSteps.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "ReviewCallCapWorkflowTests",
         "ReviewDiffWindowTests",
         "ReviewFileConventionsTests",
         "ApiReviewAgentRunnerTests",
@@ -3550,6 +3551,7 @@
       ],
       "owedClasses": [
         "ApiReviewAgentRunnerTests",
+        "ReviewCallCapWorkflowTests",
         "ReviewCrossCheckDedupeTests",
         "ReviewDiffWindowTests",
         "ReviewFileConventionsTests"
@@ -3557,20 +3559,21 @@
     },
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
+        "ByoaKeyApiTests",
         "ReviewCallCapTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewExecutionArtifactApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests",
         "ReviewModelPricingTests",
-        "ReviewModelRoutingTests",
-        "ReviewPolicyLayeringTests"
+        "ReviewModelRoutingTests"
       ],
       "owedClasses": [
+        "ByoaKeyApiTests",
         "ReviewCallCapTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewExecutionArtifactApiTests",
@@ -11662,9 +11665,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 118,
+      "classes": 119,
       "reason": "cap",
-      "owed": 93,
+      "owed": 94,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11703,6 +11706,7 @@
         "ReviewCallCapTests",
         "ReviewCallCapWorkflowTests",
         "ReviewCarryForwardTests",
+        "ReviewCheckLinksTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewCodeHostAuditTests",
         "ReviewContextReadSchemaTests",
@@ -28247,6 +28251,12 @@
       ]
     },
     {
+      "path": "server/Application/Interfaces/IReviewCheckStore.cs",
+      "classes": [
+        "ReviewCheckLinksTests"
+      ]
+    },
+    {
       "path": "server/Application/Interfaces/IReviewContextReadStore.cs",
       "classes": [
         "ReviewContextReadSchemaTests"
@@ -28807,6 +28817,7 @@
       "path": "server/Application/Review/Checks/ReviewCheck.cs",
       "classes": [
         "ReviewCheckLayersTests",
+        "ReviewCheckLinksTests",
         "ReviewEffectiveConfigTests",
         "ReviewEvalVariantTests",
         "ReviewFinalPromptCacheHitTests",
@@ -29018,6 +29029,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewCheckLinks.cs",
+      "classes": [
+        "ReviewCheckLinksTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewContextMetrics.cs",
       "classes": [
         "ReviewContextPlanTests"
@@ -29072,6 +29089,7 @@
       "path": "server/Application/Review/Execution/ReviewGateSummary.cs",
       "classes": [
         "ReviewCarryForwardTests",
+        "ReviewCheckLinksTests",
         "ReviewGateSummaryTests"
       ]
     },
@@ -29112,7 +29130,7 @@
       "classes": [
         "C2272HistoricalLocalEvalTests",
         "ReviewCallCapTests",
-        "ReviewCallCapWorkflowTests",
+        "ReviewCheckLinksTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewContextPlanTests",
         "ReviewEndToEndApiTests",
@@ -29167,6 +29185,7 @@
       "classes": [
         "C2272HistoricalLocalEvalTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCheckLinksTests",
         "ReviewContextPlanTests",
         "ReviewEndToEndApiTests",
         "ReviewFinalPromptCacheHitTests",
@@ -29192,6 +29211,7 @@
     {
       "path": "server/Application/Review/Execution/ReviewSummaryRenderer.cs",
       "classes": [
+        "ReviewCheckLinksTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
         "ReviewFactsBlockTests",
@@ -29209,11 +29229,11 @@
     {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
       "classes": [
-        "ByoaKeyApiTests",
         "C2272HistoricalLocalEvalTests",
         "NodeDecisionCallsTests",
         "ReviewBaseMovedScopeTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewCheckLinksTests",
         "ReviewContextPlanTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
@@ -29472,6 +29492,12 @@
       "path": "server/Application/Review/ReviewCategoriseSampling.cs",
       "classes": [
         "ReviewCategoriseSamplingTests"
+      ]
+    },
+    {
+      "path": "server/Application/Review/ReviewCheckDetailService.cs",
+      "classes": [
+        "ReviewCheckLinksTests"
       ]
     },
     {
@@ -30090,6 +30116,7 @@
     {
       "path": "server/Application/Review/ReviewRunUrl.cs",
       "classes": [
+        "ReviewCheckLinksTests",
         "ReviewCostSummaryTests",
         "ReviewEndToEndApiTests",
         "ReviewReviewerActivityTests"
@@ -31790,7 +31817,8 @@
     {
       "path": "server/Application/Services/AntiphonVersion.cs",
       "classes": [
-        "HealthEndpointTests"
+        "HealthEndpointTests",
+        "ReviewCheckLinksTests"
       ]
     },
     {

@@ -11,6 +11,7 @@ import type {
 } from '../../api/reviewEngine'
 import type { ReviewEvalScoreDto } from '../../api/reviewEvals'
 import { openGate } from '../review/run/gateRules'
+import { CHECK_ROUTE, checkPagePath } from '../review/checks/checkPaths'
 import { TRANSCRIPT_ROUTE, transcriptPagePath } from '../review/transcriptLink'
 import type { ByoaApiRoute, ByoaItem, ByoaPageContribution, ByoaSelectionContribution } from './byoaContext'
 
@@ -332,6 +333,31 @@ function executionItem(e: NodeExecutionDto, runId: string): ByoaItem {
         : {}),
     },
     body: e.summary,
+  }
+}
+
+/**
+ * GitHub #202: `/review-checks/:checkId?run=`: one check's page (definition, source, full text, recent runs, rates; a run's context),
+ * and the route that reads the same view.
+ */
+export function reviewCheckContribution(input: { checkId: string; runId: string | null; errors: string[] }): ByoaPageContribution {
+  const { checkId, runId, errors } = input
+  return {
+    area: 'reviews',
+    title: 'Review check',
+    route: CHECK_ROUTE,
+    guide: 'reviews',
+    ids: runId ? { checkId, runId } : { checkId },
+    errors,
+    links: [{ label: 'This check', href: checkPagePath(checkId, runId) }, ...(runId ? [{ label: 'The run', href: `/reviews/${runId}` }] : [])],
+    apiRoutes: [
+      {
+        method: 'GET',
+        path: `/api/review-checks/${encodeURIComponent(checkId)}${runId ? `?runId=${encodeURIComponent(runId)}` : ''}`,
+        description: 'the check: definition, source layer, full text, recent runs and rates, and with runId why that run selected it and its result',
+        scope: 'reviews.read',
+      },
+    ],
   }
 }
 

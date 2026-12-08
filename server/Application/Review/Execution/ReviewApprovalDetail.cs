@@ -148,18 +148,20 @@ public static class ReviewApprovalDetail
     /// The details block for <paramref name="level"/> (<see cref="Standard"/> or <see cref="Full"/>); null for <see cref="Minimal"/>
     /// or an unknown level. Dynamic text (model output, configuration, check ids) is literal Markdown.
     /// </summary>
-    public static string? Render(ApprovalDetailFacts facts, string? level)
+    public static string? Render(ApprovalDetailFacts facts, string? level, ReviewCheckLinks? links = null)
     {
         var full = string.Equals(level, Full, StringComparison.Ordinal);
         if (!full && !string.Equals(level, Standard, StringComparison.Ordinal))
             return null;
+        // GitHub #202: with a public base URL each check id is a link to its detail page.
+        var mentions = links?.Body();
         var text = new StringBuilder("<details>\n<summary>").Append(Headline(facts)).Append("</summary>\n\n");
         text.Append("- **Change:** ").Append(Change(facts)).Append('\n');
-        text.Append("- **Checks:** ").Append(Checks(facts, full)).Append('\n');
+        text.Append("- **Checks:** ").Append(Checks(facts, full, mentions)).Append('\n');
         if (full)
         {
             foreach (var check in facts.Checks.OrderByDescending(c => c.Severity).ThenBy(c => c.Id, StringComparer.Ordinal))
-                text.Append("  - ").Append(L(check.Id)).Append(" · ").Append(L(check.Title)).Append(" · ")
+                text.Append("  - ").Append(mentions?.Link(check.Id) ?? L(check.Id)).Append(" · ").Append(L(check.Title)).Append(" · ")
                     .Append(check.Severity.ToString().ToLowerInvariant()).Append(" · ").Append(check.Status is { } s ? L(s) : "no status reported").Append('\n');
         }
 
@@ -213,7 +215,7 @@ public static class ReviewApprovalDetail
         return string.Join(" · ", parts);
     }
 
-    private static string Checks(ApprovalDetailFacts facts, bool full)
+    private static string Checks(ApprovalDetailFacts facts, bool full, ReviewCheckLinks.Mentions? mentions = null)
     {
         if (facts.Checks.Count == 0)
             return facts.SimpleRules is not null ? "none: a simple change takes no model review" : "none selected";
@@ -232,7 +234,7 @@ public static class ReviewApprovalDetail
             var notable = facts.Checks.Where(c => c.Severity >= ReviewSeverity.Major).OrderByDescending(c => c.Severity)
                 .ThenBy(c => c.Id, StringComparer.Ordinal).Take(NotableChecks).ToList();
             if (notable.Count > 0)
-                text.Append("; notable: ").Append(string.Join(", ", notable.Select(c => $"{L(c.Id)} ({c.Severity.ToString().ToLowerInvariant()}, {(c.Status is { } s ? L(s) : "no status")})")));
+                text.Append("; notable: ").Append(string.Join(", ", notable.Select(c => $"{mentions?.Mention(c.Id) ?? L(c.Id)} ({c.Severity.ToString().ToLowerInvariant()}, {(c.Status is { } s ? L(s) : "no status")})")));
         }
         return text.ToString();
     }

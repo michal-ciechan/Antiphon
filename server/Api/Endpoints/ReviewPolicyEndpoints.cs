@@ -47,6 +47,15 @@ public static class ReviewPolicyEndpoints
                 Results.Ok(await service.GetRunAsync(id, ct)))
             .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
 
+        // GitHub #202: one check by id (its definition, source layer, full text, recent runs and rates), and with runId why that run selected
+        // it and its result there. A repo-layer check is read only through a run the viewer can read.
+        app.MapGet("/api/review-checks/{id}", async (string id, Guid? runId, HttpContext http, ReviewCheckDetailService service, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(await service.GetAsync(id, runId, ct));
+            })
+            .WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
+
         var config = app.MapGroup("/api/review-config").WithTags("Review engine").WithMetadata(new RepositoryReviewEndpoint());
 
         config.MapPost("/preview", async (ReviewConfigPreviewRequest request, ReviewEffectiveConfigService service, CancellationToken ct) =>

@@ -132,6 +132,7 @@ public static class ByoaGuides
             | The configuration a run of a repo would get now (repo, baseSha, changedPaths, team, facets, candidate bundles), without running | `POST {{BASE_URL}}/api/review-config/preview` | reviews.read |
             | What differs between two runs, two previews, or a run and a preview (`{ "left": { "runId": "..." }, "right": { "preview": { ... } } }`) | `POST {{BASE_URL}}/api/review-config/diff` | reviews.read |
             | The run's effective policy alone, each value with its source layer | `GET {{BASE_URL}}/api/review-runs/{id}/policy` | reviews.read |
+            | Resolve a check id (`DATA_CHECK` in a PR comment or a gate reason): title, category, severity, requiresHuman, triggers, model, source layer with its file and commit or content hash, full text, recent runs and finding and dismissal rates; `runId` adds why that run selected it and its result (pass, finding, n/a). The page for a person is `{{BASE_URL}}/review-checks/{id}?run={runId}` | `GET {{BASE_URL}}/api/review-checks/{id}?runId=...` | reviews.read |
 
             ## Final prompts and change by prompt
 

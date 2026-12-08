@@ -1,0 +1,26 @@
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Interfaces;
+
+/// <summary>GitHub #202: one finding a check raised, for its detail page's recent runs and rates.</summary>
+public sealed record ReviewCheckFindingRow(Guid RunId, string Key, string Title, ReviewSeverity Severity, ReviewFindingStatus Status, DateTime CreatedAt);
+
+/// <summary>GitHub #202: a run's top-level node output that names a check (its check selection), for the check's recent runs.</summary>
+public sealed record ReviewCheckOutputRow(Guid RunId, int Iteration, int Sequence, DateTime? At, string OutputJson);
+
+/// <summary>
+/// GitHub #202: what a check's detail page reads about the check across runs. Every read takes the <see cref="ReviewRunScope"/> the
+/// caller resolved for its viewer, so a viewer sees only the runs (and findings) of repositories it may read.
+/// </summary>
+public interface IReviewCheckStore
+{
+    /// <summary>The check's findings in scope raised at or after <paramref name="since"/>, newest first, at most <paramref name="take"/>.</summary>
+    Task<List<ReviewCheckFindingRow>> FindingsAsync(ReviewRunScope scope, string checkId, DateTime since, int take, CancellationToken ct);
+
+    /// <summary>
+    /// Top-level node outputs in scope started at or after <paramref name="since"/> whose JSON holds every one of <paramref name="needles"/>,
+    /// newest first, at most <paramref name="take"/>.
+    /// </summary>
+    Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, IReadOnlyList<string> needles, DateTime since, int take,
+        CancellationToken ct);
+}

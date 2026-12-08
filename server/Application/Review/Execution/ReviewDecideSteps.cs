@@ -291,7 +291,7 @@ public static class ReviewDecideSteps
             // GitHub #198: the structured rationale follows the #117 one, folded; RationaleDetail minimal leaves the body as it was.
             var policyPaths = ReviewSummaryRenderer.PolicyPaths(run.EffectivePolicy, "\n");
             var detail = ReviewApprovalDetail.Render(ReviewApprovalDetail.Gather(walk, verdict, advice, adviceWhy),
-                ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail));
+                ReviewApprovalDetail.Parse(policy.Approval?.RationaleDetail), walk.CheckLinks());
             var body = ApprovalBody(run.Round, advice, rationale, ReviewRunUsage.FooterFor(walk, policy, "approval"), policyPaths, detail, adviceWhy);
             if (node.Params.TryGetValue(ReviewGateSummary.TemplateField, out var template))
             {

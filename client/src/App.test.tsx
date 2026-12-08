@@ -62,6 +62,9 @@ vi.mock('./features/settings/SettingsPage', () => ({
 vi.mock('./features/review/ExecutionTranscriptPage', () => ({
   ExecutionTranscriptPage: () => <div>Transcript page ready</div>,
 }))
+vi.mock('./features/review/checks/ReviewCheckPage', () => ({
+  ReviewCheckPage: () => <div>Check page ready</div>,
+}))
 
 const ROUTES: Array<{ path: string; content: string }> = [
   { path: '/', content: 'Home page ready' },
@@ -79,6 +82,8 @@ const ROUTES: Array<{ path: string; content: string }> = [
   { path: '/settings', content: 'Settings page ready' },
   // GitHub #199: a transcript deep link, with its state in the query string.
   { path: '/reviews/run-1/executions/exec-1/transcript?attempt=2&content=true', content: 'Transcript page ready' },
+  // GitHub #202: a check link from a PR comment, with the run whose context it shows.
+  { path: '/review-checks/DATA_CHECK?run=run-1', content: 'Check page ready' },
 ]
 
 function renderAt(path: string) {

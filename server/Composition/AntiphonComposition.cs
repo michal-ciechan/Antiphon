@@ -1576,6 +1576,9 @@ internal static class AntiphonComposition
         // GitHub #178: the effective configuration view and preview of every kind.
         builder.Services.AddScoped<ReviewEffectiveConfigService>();
         builder.Services.AddScoped<IReviewEffectiveConfigStore, ReviewEffectiveConfigStore>();
+        // GitHub #202: a check's detail page and hover card (its definition, source, recent runs, rates and a run's context).
+        builder.Services.AddScoped<ReviewCheckDetailService>();
+        builder.Services.AddScoped<IReviewCheckStore, ReviewCheckStore>();
         // GitHub #181: the final prompts of a run and a preview, and prompt change requests turned into pull requests by the change agent.
         builder.Services.AddScoped<ReviewFinalPromptService>();
         builder.Services.AddScoped<IReviewFinalPromptStore, ReviewFinalPromptStore>();

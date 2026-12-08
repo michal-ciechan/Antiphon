@@ -324,6 +324,19 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     public string? PublicFindingLink(string findingKey) =>
         ReviewRunUrl.FindingLink(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id, findingKey);
 
+    /// <summary>
+    /// GitHub #202: links check ids in this run's PR comments to their detail pages, titled from the run's latest check selection; null
+    /// without a valid public base URL (the comments keep plain ids).
+    /// </summary>
+    public ReviewCheckLinks? CheckLinks()
+    {
+        var baseUrl = Services?.GetService<IOptions<ReviewSettings>>()?.Value.PublicBaseUrl;
+        if (ReviewRunUrl.Root(baseUrl) is null)
+            return null;
+        var selection = Output<SelectOutput>(LatestAnywhereOf(ReviewWorkflowSteps.SelectChecks, n => n.OutputJson is not null));
+        return ReviewCheckLinks.For(baseUrl, Run.Id, selection?.Candidates.Select(c => (c.Id, c.Title)));
+    }
+
     /// <summary>The head the run accepts now: the pinned head, moved forward by a base-only branch update.</summary>
     public string HeadSha => Run.Subject.HeadSha.Length > 0 ? Run.Subject.HeadSha : Iteration.HeadSha ?? "";
 
