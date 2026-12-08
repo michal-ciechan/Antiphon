@@ -886,7 +886,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "checkpoints",
+          "suite": "antiphon",
           "class": "C2368CheckpointSlotLayoutTests",
           "platform": "windows",
           "reason": "Linux-only by construction: the Linux workspace slot reset guard and the /proc holder observer judge real checkpoint output. The case remains required on Linux.",

@@ -9,11 +9,12 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.Checkpoints;
 using Shouldly;
 using TUnit.Core;
 using Scratch = Antiphon.SessionRunner.Tests.C0824SlotScratch;
 
-namespace Antiphon.Tests.Checkpoints;
+namespace Antiphon.Tests.Infrastructure;
 
 /// <summary>
 /// CARD-2368. Fresh Linux checkpoint output must not leave a name the runner's Linux reset guard protects
@@ -26,7 +27,8 @@ namespace Antiphon.Tests.Checkpoints;
 // an SDK evaluation is 1-2 s. Timeouts are about 2x the provisional estimate per method.
 [Category("Integration")]
 [NativeLinuxOnly("CARD-2368 Linux-only by construction: the Linux workspace slot reset and the /proc holder observer")]
-[SharedCheckoutChild]
+// Not [SharedCheckoutChild]: that marker is for the Checkpoints split. The SDK evaluations start in the shared checkout,
+// so the class keeps the assembly-local process limiter.
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class C2368CheckpointSlotLayoutTests
 {

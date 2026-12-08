@@ -37,8 +37,6 @@
     <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointNativeDiagnostics.cs" />
-    <!-- CARD-2368: reads the Antiphon.Tests checkpoint build and the runner's slot scratch; runs in Antiphon.Tests only. -->
-    <Compile Remove="../Antiphon.Tests/Checkpoints/C2368CheckpointSlotLayoutTests.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Antiphon.Tests/C1816OutsideFolderProbe.cs" Link="C1816OutsideFolderProbe.cs" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs" />
