@@ -23061,6 +23061,19 @@
       ]
     },
     {
+      "path": ".antiphon/review/prompts/reviewer.md",
+      "classes": [
+        "ReviewEffectiveConfigTests",
+        "ReviewEndToEndApiTests",
+        "ReviewFinalPromptTests",
+        "ReviewGuardTests",
+        "ReviewLayerBundleTests",
+        "ReviewLayerDriftTests",
+        "ReviewPromptPatchTests",
+        "ReviewReviewerInstructionsTests"
+      ]
+    },
+    {
       "path": ".claude/settings.json",
       "classes": [
         "AgentTaskLandRemovalMatrixTests",
