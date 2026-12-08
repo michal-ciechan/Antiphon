@@ -78,6 +78,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     /// <summary>Test seam: named phase cuts (enter, picked, leasing, leased, releasing, before-clean, free, ...).</summary>
     internal Action<string>? PhaseCut { get; set; }
+    internal Action<string>? BeforeReferenceAssemblyUnlink { get; set; }
 
     /// <summary>Test seam: invoked when a lease starts waiting for a Releasing slot (after its timer exists).</summary>
     internal Action? WaitingForRelease { get; set; }
@@ -930,7 +931,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 ct.ThrowIfCancellationRequested();
                 if (candidate.Leaf.Kind == 0x4000)
                     await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(candidate.Path, candidate.Leaf.Identity,
-                        candidate.Entries, null, null, ct, allowLinks: true, metadataOnly: true,
+                        candidate.Entries, null, BeforeReferenceAssemblyUnlink, ct, allowLinks: true, metadataOnly: true,
                         beforeDisposition: _ =>
                         {
                             RequireNoHolder();

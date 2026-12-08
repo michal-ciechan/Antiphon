@@ -486,7 +486,7 @@ internal static class RunnerWorkspaceNoFollowDelete
             await DeleteLinuxAsync(fd, name, "", root, allowed, beforeEntry, identity, ct, metadataOnly,
                 parentIdentity.Device, mount, mountReader, CheckRootParent, authorizeUnlink, confirmBeforeUnlink,
                 strictLinks: expectedLeaf is not null, repositoryRelativeRoot: repositoryRelativeRoot,
-                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration);
+                allowRepositoryRoot: full == protectRepositoriesUnder, registration: registration, afterValidation: afterValidation);
         }
     }
 
@@ -495,7 +495,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         bool metadataOnly, long device, ulong mount, Func<int, string, ulong?> readMount, Action checkParent,
         Func<CancellationToken, Task>? authorizeUnlink, Action? confirmBeforeUnlink, bool strictLinks,
         string? repositoryRelativeRoot, bool allowRepositoryRoot = false, bool registration = false,
-        bool allowGitPointer = false, bool registrationChild = false, bool referenceAssembly = false)
+        bool allowGitPointer = false, bool registrationChild = false, bool referenceAssembly = false,
+        Action<string>? afterValidation = null)
     {
         ct.ThrowIfCancellationRequested();
         if (relative.Length != 0 && !allowed.ContainsKey(relative)) Changed(relative);
@@ -575,7 +576,7 @@ internal static class RunnerWorkspaceNoFollowDelete
                     root, allowed, beforeEntry, null, ct, metadataOnly, device, mount, readMount, CheckDirectory,
                     authorizeUnlink, confirmBeforeUnlink, strictLinks, repositoryRelativeRoot,
                     allowGitPointer: allowRepositoryRoot, registrationChild: registration,
-                    referenceAssembly: referenceAssemblies);
+                    referenceAssembly: referenceAssemblies, afterValidation: afterValidation);
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -595,6 +596,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         var named = LinuxMetadata(parent, name);
         if ((!info.Directory && current != info) || named != current) Changed(relative);
         CheckMount(parent, name, named, device, mount, readMount);
+        if (referenceAssembly)
+            afterValidation?.Invoke(Path.Combine(root, relative));
         UnlinkLinux(parent, name, info.Directory);
     }
 

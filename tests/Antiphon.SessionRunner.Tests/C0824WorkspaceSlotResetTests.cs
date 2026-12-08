@@ -18,7 +18,14 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C0824WorkspaceSlotResetTests
 {
     [Test]
-    public async Task C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag(CancellationToken ct)
+    public Task C2126_Release_preserves_standalone_git_alternate_used_by_an_external_tag(CancellationToken ct) =>
+        ReleasePreservesExternalTagAsync("nested/objects", "nested", ct);
+
+    [Test]
+    public Task C2368_ReleasePreservesLooseOnlyAlternateUnderCheckpointProject(CancellationToken ct) =>
+        ReleasePreservesExternalTagAsync("tests/X/bin-row/artifacts/obj/Antiphon.Server.Git", "tests/X/bin-row", ct);
+
+    private static async Task ReleasePreservesExternalTagAsync(string relativeStore, string ignoredRoot, CancellationToken ct)
     {
         using var scratch = Create();
         var pool = scratch.Pool();
@@ -31,13 +38,14 @@ public sealed class C0824WorkspaceSlotResetTests
         File.Delete(Path.Combine(scratch.Root, "blob"));
         const string tag = "refs/tags/only-object";
         Git(external, "update-ref", tag, objectId);
-        var alternate = Path.Combine(lease.Path, "nested", "objects");
+        var alternate = Path.Combine(lease.Path, relativeStore);
         var objectDirectory = objectId[..2];
         Directory.CreateDirectory(alternate);
         Directory.Move(Path.Combine(external, "objects", objectDirectory), Path.Combine(alternate, objectDirectory));
         File.WriteAllText(Path.Combine(external, "objects", "info", "alternates"), alternate + "\n");
         Git(external, "cat-file", "-p", tag).ShouldBe(content);
-        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! nested/\0");
+        Directory.GetFileSystemEntries(alternate).ShouldBe([Path.Combine(alternate, objectDirectory)]);
+        Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching").ShouldContain("!! " + ignoredRoot + "/\0");
 
         var outcome = await Release(pool, lease, TaskA);
 
@@ -46,6 +54,75 @@ public sealed class C0824WorkspaceSlotResetTests
         after.Stdout.ShouldBe(content);
         outcome.Outcome.ShouldBe("quarantined");
         pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().Error.ShouldContain("protected_repository");
+    }
+
+    [Test]
+    public async Task C2368_ReleaseQuarantinesAndRetainsReplacedReferenceAssembly(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        const string refs = "tests/X/bin-row/artifacts/obj/refs";
+        CopyReferenceAssembly(lease.Path, refs);
+        var assembly = Directory.GetFiles(Path.Combine(lease.Path, refs)).ShouldHaveSingleItem();
+        var replacement = Path.Combine(scratch.Root, "replacement.dll");
+        byte[] replacementBytes = [0x4d, 0x5a, 1, 2, 3];
+        await File.WriteAllBytesAsync(replacement, replacementBytes, ct);
+        var swapped = false;
+        pool.BeforeReferenceAssemblyUnlink = path =>
+        {
+            path.ShouldBe(assembly);
+            File.Move(replacement, path, overwrite: true);
+            swapped = true;
+        };
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        swapped.ShouldBeTrue();
+        File.Exists(assembly).ShouldBeTrue("the replacement inode must survive reset");
+        File.ReadAllBytes(assembly).ShouldBe(replacementBytes);
+        outcome.Outcome.ShouldBe("quarantined");
+        var quarantine = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        quarantine.Path.ShouldBe(lease.Path);
+        quarantine.Error.ShouldContain("changed_since_inventory");
+    }
+
+    [Test]
+    public async Task C2368_ColdReleaseClearsOutputUnderTrackedGitNamedProject(CancellationToken ct)
+    {
+        using var scratch = Create();
+        const string project = "src/Antiphon.Server.Git";
+        const string projectFile = project + "/Antiphon.Server.Git.csproj";
+        Plant(scratch.Origin, projectFile, "<Project />");
+        var published = ScratchGit.CommitPath(scratch.Origin, projectFile, "track Git-named project", "c0824");
+        Git(scratch.Origin, "checkout", BranchA);
+        Git(scratch.Origin, "cherry-pick", published);
+        var tip = Git(scratch.Origin, "rev-parse", "HEAD").Trim();
+        Git(scratch.Origin, "checkout", "main");
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(Request(TaskA, BranchA, tip), ct);
+        CopyReferenceAssembly(lease.Path, project + "/obj/Debug/refs");
+        Plant(lease.Path, project + "/bin/Debug/output.dll", "cold output");
+        Git(lease.Path, "ls-files", "--error-unmatch", "--", projectFile).Trim().ShouldBe(projectFile);
+        var status = Git(lease.Path, "status", "--porcelain", "-z", "--ignored=matching");
+        status.ShouldContain("!! " + project + "/obj/\0");
+        status.ShouldContain("!! " + project + "/bin/\0");
+        var reset = await pool.ColdResetAsync(new PhoneHomeWorkspaceSlotColdResetRequest(
+            Guid.NewGuid(), [lease.SlotId], false, "c2368", "exercise cold output under tracked project"), ct);
+        reset.Slots.ShouldHaveSingleItem().Outcome.ShouldBe("pending");
+
+        var outcome = await Release(pool, lease, TaskA);
+
+        var ledger = pool.Ledger();
+        outcome.Outcome.ShouldBe("released", ledger.QuarantinedDirectories.SingleOrDefault()?.Error);
+        ledger.QuarantinedDirectories.ShouldBeEmpty();
+        var free = ledger.Slot(lease.SlotId).ShouldNotBeNull();
+        free.State.ShouldBe(WorkspaceSlotStates.Free);
+        free.Path.ShouldBe(lease.Path);
+        free.LastResetKind.ShouldBe("cold");
+        Directory.Exists(Path.Combine(lease.Path, project, "obj")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(lease.Path, project, "bin")).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(lease.Path, projectFile)).ShouldBe("<Project />");
     }
 
     [Test]
