@@ -71,6 +71,28 @@ public sealed class AntiphonGatewayOptions
     /// </summary>
     public string? SigningSecret { get; set; }
 
+    /// <summary>
+    /// GitHub #183 (grill Q8): what this gateway is missing for asks (buttons, <c>/link</c>, delivery receipts), as lines to log at
+    /// startup. <paramref name="section"/> is the configuration section the options are bound from (the messaging service uses
+    /// <c>Kafka</c>). No secret is printed. Empty when nothing is missing.
+    /// </summary>
+    public IReadOnlyList<string> SelfCheck(string section = SectionName)
+    {
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(BootstrapServers))
+            problems.Add($"{section}:BootstrapServers is empty: the gateway cannot reach Kafka.");
+        if (string.IsNullOrWhiteSpace(InboundTopic) || string.IsNullOrWhiteSpace(OutboundTopic))
+            problems.Add($"{section}:InboundTopic and {section}:OutboundTopic must both be set (channels.inbound, channels.outbound).");
+        if (string.IsNullOrWhiteSpace(GatewayId))
+            problems.Add($"{section}:GatewayId is empty: messages leave as contract v1, so Antiphon drops /link, button presses and delivery receipts. "
+                         + "Set it and add the same id to Antiphon's Asks:Chat:Gateways.");
+        else if (string.IsNullOrWhiteSpace(SigningSecret))
+            problems.Add($"{section}:SigningSecret is empty: messages are unsigned. Set a long random secret here and as Asks:Chat:Gateways:{GatewayId}:Secret in Antiphon.");
+        else if (SigningSecret.Length < 16)
+            problems.Add($"{section}:SigningSecret is shorter than 16 characters; use a long random value.");
+        return problems;
+    }
+
     public string ResolveInboundTopic() => Resolve(InboundTopic);
 
     public string ResolveOutboundTopic() => Resolve(OutboundTopic);

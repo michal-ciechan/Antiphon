@@ -50,6 +50,7 @@ public sealed class AskService(
             .Select(g => new AskRecipient { Id = Guid.NewGuid(), Login = g.Key, Reason = Cap(g.First().Reason, 500), AddedAt = now })
             .ToList();
         var window = request.ExpiresIn ?? Window(request.Kind);
+        var kindSettings = settings.Value.For(request.Kind);
         var ask = new Ask
         {
             Id = Guid.NewGuid(),
@@ -64,7 +65,7 @@ public sealed class AskService(
             AllowsPrompt = request.AllowsPrompt,
             State = AskState.Open,
             ExpiresAt = window is { } w && w > TimeSpan.Zero ? now + w : null,
-            Escalation = settings.Value.For(request.Kind).Escalation,
+            Escalation = kindSettings.Escalation ?? AskKindSettings.Expire,
             DedupeKey = request.DedupeKey,
             DataJson = JsonSerializer.Serialize(request.Data ?? new Dictionary<string, string?>(), Json),
             CreatedBy = request.CreatedBy,
@@ -72,6 +73,7 @@ public sealed class AskService(
             UpdatedAt = now,
             Recipients = recipients,
         };
+        ask.NextDueAt = NextDue(ask, kindSettings);
         ask.Thread.Add(Entry(ask, 1, now, request.CreatedBy, System, "note",
             recipients.Count == 0
                 ? "Opened; nobody could be found to ask."
@@ -306,6 +308,12 @@ public sealed class AskService(
         if (recipients.Count == 0 && !string.IsNullOrWhiteSpace(gate.StartedBy) && NotAuthor(gate.StartedBy))
             recipients.Add(new(gate.StartedBy, "started the review"));
 
+        // The grill's Q7: after 24h unanswered, the ask widens to the gate's code owners and team (whoever is not asked yet).
+        var widen = gate.OwnerUsers.Where(NotAuthor).ToList();
+        foreach (var team in new[] { gate.TeamKey }.Concat(gate.OwnerTeams).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.OrdinalIgnoreCase))
+            widen.AddRange(review.Viewers.Where(v => v.Value.Teams.Contains(team!, StringComparer.OrdinalIgnoreCase) && NotAuthor(v.Key)).Select(v => v.Key));
+        var widenTo = widen.Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
         var kind = GateLabel(gate.Kind);
         var pr = gate.PrNumber is { } n ? $"{gate.Repo}#{n}" : gate.Repo;
         var link = RunLink(gate.RunId);
@@ -332,6 +340,7 @@ public sealed class AskService(
             {
                 ["runId"] = gate.RunId.ToString("D"), ["gateId"] = gate.GateId.ToString("D"), ["gateKind"] = gate.Kind.ToString(),
                 ["repo"] = gate.Repo, ["pr"] = gate.PrNumber?.ToString(), ["author"] = gate.AuthorLogin,
+                ["widenTo"] = widenTo.Count == 0 ? null : string.Join(",", widenTo),
             });
     }
 
@@ -361,9 +370,10 @@ public sealed class AskService(
     // ---- review finding asks (phase 3) ----
 
     /// <summary>
-    /// Opens a <c>review-finding</c> ask for each posted finding at or above its repository's severity, to the PR author, when the
-    /// author has a linked chat account and has not opted out. Per run and round at most <c>MaxPerPullRequestRound</c> asks (the most
-    /// severe first); the last one carries a digest line naming the rest, which are not sent.
+    /// Opens a <c>review-finding</c> ask for each posted finding at or above the author's minimum severity (their own, else the
+    /// repository's; Minor by default, the grill's Q5), to the PR author, when the author has a linked chat account and has not opted
+    /// out. Per run and round at most the author's own cap, else <c>MaxPerPullRequestRound</c>, asks (the most severe first); the last
+    /// one carries a digest line naming the rest, which are not sent. An author on digest-only delivery gets them listed in a digest.
     /// </summary>
     internal async Task<int> OpenFindingAsksAsync(CancellationToken ct)
     {
@@ -371,28 +381,35 @@ public sealed class AskService(
         if (!findings.Enabled && !findings.Repos.Values.Any(r => r?.Enabled == true))
             return 0;
         var since = Now().AddHours(-Math.Max(1, findings.LookbackHours));
-        var candidates = (await store.ListFindingsWithoutAskAsync(findings.LowestMinSeverity(), since, 500, ct))
-            .Where(c => !c.RoundHasAsk && findings.EnabledFor(c.Repo) && c.Severity >= findings.MinSeverityFor(c.Repo)
-                        && !string.IsNullOrWhiteSpace(c.AuthorLogin))
+        // Every severity is read: an author's own minimum may be below the repository's.
+        var candidates = (await store.ListFindingsWithoutAskAsync(ReviewSeverity.Nit, since, 500, ct))
+            .Where(c => !c.RoundHasAsk && findings.EnabledFor(c.Repo) && !string.IsNullOrWhiteSpace(c.AuthorLogin))
             .ToList();
         if (candidates.Count == 0)
             return 0;
         var authors = candidates.Select(c => c.AuthorLogin).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var optedOut = (await store.ListFindingOptOutsAsync(authors, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var preferences = (await store.ListPreferencesAsync(authors, ct)).ToDictionary(p => p.Login, StringComparer.OrdinalIgnoreCase);
         // An author with no Antiphon login or no linked chat account gets nothing: the PR thread stays their channel.
         var linked = services.GetService<IAskChatStore>() is { } chat
             ? (await chat.ListActiveLinksAsync(authors, ct)).Select(l => l.Login).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : [];
         var opened = 0;
-        var max = Math.Max(1, findings.MaxPerPullRequestRound);
-        foreach (var round in candidates.Where(c => !optedOut.Contains(c.AuthorLogin) && linked.Contains(c.AuthorLogin)).GroupBy(c => (c.RunId, c.Round)))
+        foreach (var round in candidates.Where(c => linked.Contains(c.AuthorLogin)).GroupBy(c => (c.RunId, c.Round)))
         {
-            var ordered = round.OrderByDescending(c => c.Severity).ThenBy(c => c.CreatedAt).ThenBy(c => c.Key, StringComparer.Ordinal).ToList();
+            var author = round.First().AuthorLogin;
+            var preference = preferences.GetValueOrDefault(author);
+            if (preference is { FindingAsks: false })
+                continue;
+            var min = preference?.FindingMinSeverity ?? findings.MinSeverityFor(round.First().Repo);
+            var max = Math.Max(1, preference?.FindingMaxPerRound ?? findings.MaxPerPullRequestRound);
+            var delivery = preference?.FindingDelivery ?? AskFindingSettings.DeliveryEach;
+            var ordered = round.Where(c => c.Severity >= min)
+                .OrderByDescending(c => c.Severity).ThenBy(c => c.CreatedAt).ThenBy(c => c.Key, StringComparer.Ordinal).ToList();
             var send = ordered.Take(max).ToList();
             var rest = ordered.Skip(max).ToList();
             for (var i = 0; i < send.Count; i++)
             {
-                await OpenAsync(FindingAsk(send[i], i == send.Count - 1 ? rest : []), ct);
+                await OpenAsync(FindingAsk(send[i], i == send.Count - 1 ? rest : [], delivery), ct);
                 opened++;
             }
         }
@@ -400,7 +417,7 @@ public sealed class AskService(
         return opened;
     }
 
-    internal OpenAskRequest FindingAsk(AskFindingCandidate finding, IReadOnlyList<AskFindingCandidate> rest)
+    internal OpenAskRequest FindingAsk(AskFindingCandidate finding, IReadOnlyList<AskFindingCandidate> rest, string delivery = AskFindingSettings.DeliveryEach)
     {
         var pr = finding.PrNumber is { } n ? $"{finding.Repo}#{n}" : finding.Repo;
         var link = ReviewRunUrl.FindingLink(reviewSettings.Value.PublicBaseUrl, finding.RunId, finding.Key) ?? RunLink(finding.RunId);
@@ -432,6 +449,7 @@ public sealed class AskService(
                 ["severity"] = finding.Severity.ToString(), ["checkId"] = finding.CheckId, ["repo"] = finding.Repo, ["pr"] = finding.PrNumber?.ToString(),
                 ["author"] = finding.AuthorLogin, ["round"] = finding.Round.ToString(CultureInfo.InvariantCulture),
                 ["digest"] = rest.Count == 0 ? null : string.Join(",", rest.Select(r => r.Key)),
+                ["delivery"] = delivery,
             });
     }
 
@@ -442,6 +460,16 @@ public sealed class AskService(
         ReviewFindingStatus.Dismissed or ReviewFindingStatus.Deferred => "wontfix",
         _ => null,
     };
+
+    // ---- the self-check (the grill's Q8) ----
+
+    /// <summary>What is missing or inconsistent in the ask settings (logged at startup, the smoke test's first hop); empty when fine.</summary>
+    public IReadOnlyList<string> SelfCheck()
+    {
+        var messaging = services.GetService<IOptions<Antiphon.Messaging.Client.AntiphonMessagingOptions>>()?.Value;
+        return settings.Value.SelfCheck(reviewSettings.Value.PublicBaseUrl,
+            messaging is { Enabled: true } && !string.IsNullOrWhiteSpace(messaging.BootstrapServers));
+    }
 
     // ---- preferences (phase 3) ----
 
@@ -456,6 +484,38 @@ public sealed class AskService(
         var stored = await store.FindPreferenceAsync(login, ct) ?? new AskPreference { Login = login };
         if (request.FindingAsks is { } findingAsks)
             stored.FindingAsks = findingAsks;
+        // The grill's Q5: how the person receives findings, their own per-round cap and their own minimum severity.
+        if (request.FindingDelivery is { } delivery)
+        {
+            stored.FindingDelivery = delivery.Trim().ToLowerInvariant() switch
+            {
+                "" => null,
+                AskFindingSettings.DeliveryEach => AskFindingSettings.DeliveryEach,
+                AskFindingSettings.DeliveryDigest => AskFindingSettings.DeliveryDigest,
+                _ => throw new ValidationException("findingDelivery",
+                    "findingDelivery is each (one message per finding) or digest (listed in a digest only, answered in the inbox)."),
+            };
+        }
+
+        if (request.FindingMaxPerRound is { } cap)
+        {
+            if (cap is < 0 or > AskFindingSettings.MaxPersonalCap)
+                throw new ValidationException("findingMaxPerRound",
+                    $"findingMaxPerRound is 1 to {AskFindingSettings.MaxPersonalCap} findings per pull request and round, or 0 for the default ({settings.Value.Findings.MaxPerPullRequestRound}).");
+            stored.FindingMaxPerRound = cap == 0 ? null : cap;
+        }
+
+        if (request.FindingMinSeverity is { } severity)
+        {
+            if (severity.Trim().Length == 0)
+                stored.FindingMinSeverity = null;
+            else if (Enum.TryParse<ReviewSeverity>(severity.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+                     && !int.TryParse(severity.Trim(), out _))
+                stored.FindingMinSeverity = parsed;
+            else
+                throw new ValidationException("findingMinSeverity", "findingMinSeverity is Nit, Minor, Major or Blocker, or empty for the default.");
+        }
+
         // Phase 4: quiet hours, their time zone and the digest interval.
         if (request.QuietHours is { } quiet)
         {
@@ -487,10 +547,16 @@ public sealed class AskService(
     }
 
     private AskPreferencesDto ToDto(AskPreference? stored) =>
-        new(stored?.FindingAsks ?? true, settings.Value.Findings.MinSeverity, settings.Value.Findings.MaxPerPullRequestRound)
+        new(stored?.FindingAsks ?? true, stored?.FindingMinSeverity ?? settings.Value.Findings.MinSeverity,
+            stored?.FindingMaxPerRound ?? settings.Value.Findings.MaxPerPullRequestRound)
         {
             QuietHours = stored?.QuietHours, TimeZone = stored?.TimeZone, DigestMinutes = stored?.DigestMinutes ?? 0, LastDigestAt = stored?.LastDigestAt,
             ImmediateKinds = settings.Value.Digest.ImmediateKinds,
+            FindingDelivery = stored?.FindingDelivery ?? AskFindingSettings.DeliveryEach,
+            OwnFindingMinSeverity = stored?.FindingMinSeverity,
+            OwnFindingMaxPerRound = stored?.FindingMaxPerRound,
+            DefaultFindingMinSeverity = settings.Value.Findings.MinSeverity,
+            DefaultFindingMaxPerRound = settings.Value.Findings.MaxPerPullRequestRound,
         };
 
     // ---- applying an answer to its subject ----
@@ -549,9 +615,19 @@ public sealed class AskService(
                             ReviewReplyIntent.FixedOrWillFix, askLink, ct);
                         return $"{key} marked fixed by {viewer}; the next round verifies it.";
                     case "wontfix":
-                        await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Dispute, Text: $"Won't fix: {reason}"),
+                    {
+                        // The grill's Q6: a reasoned won't-fix is the author's call on their own pull request. It dismisses the finding
+                        // (the same response as the review page's Dismiss, by design, this instance) and the reason feeds the learn loop.
+                        var author = data.GetValueOrDefault("author");
+                        if (string.IsNullOrWhiteSpace(author) || !string.Equals(author, viewer, StringComparison.OrdinalIgnoreCase))
+                            throw new ForbiddenException(
+                                $"Only the pull request's author ({author ?? "unknown"}) may /wontfix {key}; {viewer} can /dispute <reason> to send it to a reviewer.",
+                                "ask_wontfix_not_author");
+                        await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Dismiss, ReviewReasonCategory.ByDesign,
+                                ReviewDismissScope.Instance, $"Won't fix: {reason}"),
                             ReviewReplyIntent.ByDesign, askLink, ct);
-                        return $"{key}: won't fix, recorded for {viewer} ({reason}); a reviewer decides.";
+                        return $"{key} dismissed by {viewer}: won't fix ({reason}). The reason is recorded for the learn loop.";
+                    }
                     case "dispute":
                         await reviews.RespondFromAskAsync(findingId, new FindingResponseRequest(ReviewFindingAction.Dispute, Text: reason),
                             ReviewReplyIntent.FalsePositive, askLink, ct);
@@ -656,6 +732,7 @@ public sealed class AskService(
             ask.DeferredUntil = now + span;
             if (ask.ExpiresAt is { } expires && expires < ask.DeferredUntil)
                 ask.ExpiresAt = ask.DeferredUntil.Value + Window(ask.Kind).GetValueOrDefault(TimeSpan.FromDays(1));
+            ask.NextDueAt = NextDue(ask, settings.Value.For(ask.Kind));
             Touch(ask, now, viewer, channel, "note", $"Deferred by {viewer} until {ask.DeferredUntil:yyyy-MM-dd HH:mm} UTC.");
             if (await store.TrySaveAsync(ct))
             {
@@ -668,58 +745,49 @@ public sealed class AskService(
         throw new ConflictException("The ask kept changing; try again.", "ask_busy");
     }
 
-    /// <summary>A due ask: a deferral ends with a reminder; an expiry escalates once (the kind's setting), then expires.</summary>
+    /// <summary>
+    /// A due ask (the grill's Q7, <c>Asks:Kinds:&lt;kind&gt;</c>): a deferral ends with a reminder; one reminder after
+    /// <c>RemindAfterMinutes</c>; recipients widen after <c>WidenAfterMinutes</c> (a gate's code owners and team, and <c>WidenTo</c>);
+    /// at <c>ExpiresAfterMinutes</c> it expires, unless an agent question opted into <c>default:&lt;action&gt;</c>. Nothing acts on its
+    /// own by default. Reminders are thread lines of kind <c>reminder</c>, which the chat router posts in each copy's thread.
+    /// </summary>
     internal async Task<bool> EscalateAsync(Guid id, CancellationToken ct)
     {
         var ask = await store.FindAsync(id, tracked: true, ct);
         if (ask is null || ask.State != AskState.Open)
             return false;
         var now = Now();
-        if (ask.DeferredUntil is { } until && until <= now)
+        var kind = settings.Value.For(ask.Kind);
+        var changed = false;
+        if (ask.DeferredUntil is { } until)
         {
-            ask.DeferredUntil = null;
-            Touch(ask, now, System, System, "note", "Reminder: the deferral is over; this still needs an answer.");
-        }
-        else if (ask.ExpiresAt is { } expires && expires <= now)
-        {
-            var kind = settings.Value.For(ask.Kind);
-            var window = Window(ask.Kind) ?? TimeSpan.FromDays(1);
-            var escalation = (ask.Escalation ?? "remind").Trim();
-            if (ask.EscalatedAt is null && !escalation.Equals("none", StringComparison.OrdinalIgnoreCase))
+            if (until > now)
             {
-                ask.EscalatedAt = now;
-                if (escalation.StartsWith("default:", StringComparison.OrdinalIgnoreCase) && ask.Kind == AskKinds.AgentQuestion
-                    && Actions(ask).FirstOrDefault(a => a.Answers && a.Id.Equals(escalation["default:".Length..], StringComparison.OrdinalIgnoreCase)) is { } fallback)
-                {
-                    ask.State = AskState.Answered;
-                    ask.AnsweredBy = System;
-                    ask.AnsweredAt = now;
-                    ask.AnswerActionId = fallback.Id;
-                    ask.ClosedReason = "nobody answered; the default action applied";
-                    Touch(ask, now, System, System, "action", $"Nobody answered in time: the default, {fallback.Label}, applies.", fallback.Id);
-                }
-                else if (escalation.Equals("widen", StringComparison.OrdinalIgnoreCase) && kind.WidenTo.Count > 0)
-                {
-                    var added = new List<string>();
-                    foreach (var login in kind.WidenTo.Where(l => !string.IsNullOrWhiteSpace(l)))
-                    {
-                        if (ask.Recipients.Any(r => r.Login.Equals(login, StringComparison.OrdinalIgnoreCase)))
-                            continue;
-                        ask.Recipients.Add(new AskRecipient { Id = Guid.NewGuid(), AskId = ask.Id, Login = login.Trim(), Reason = "nobody answered in time", AddedAt = now });
-                        added.Add(login.Trim());
-                    }
+                // Deferred: nothing is due before the deferral ends.
+                if (ask.NextDueAt == until)
+                    return false;
+                ask.NextDueAt = until;
+                return await store.TrySaveAsync(ct);
+            }
 
-                    ask.ExpiresAt = now + window;
-                    Touch(ask, now, System, System, "note", added.Count == 0
-                        ? "Reminder: nobody answered in time."
-                        : $"Nobody answered in time; also asked {string.Join(", ", added)}.");
-                }
-                else
-                {
-                    ask.ExpiresAt = now + window;
-                    Touch(ask, now, System, System, "note",
-                        $"Reminder: still waiting for {string.Join(", ", ask.Recipients.Select(r => r.Login))}; it expires at {ask.ExpiresAt:yyyy-MM-dd HH:mm} UTC.");
-                }
+            ask.DeferredUntil = null;
+            ask.RemindedAt ??= now;
+            Touch(ask, now, System, System, "reminder", "Reminder: the deferral is over; this still needs an answer.");
+            changed = true;
+        }
+
+        if (ask.ExpiresAt is { } expires && expires <= now)
+        {
+            var escalation = (ask.Escalation ?? "").Trim();
+            if (escalation.StartsWith("default:", StringComparison.OrdinalIgnoreCase) && ask.Kind == AskKinds.AgentQuestion
+                && Actions(ask).FirstOrDefault(a => a.Answers && a.Id.Equals(escalation["default:".Length..], StringComparison.OrdinalIgnoreCase)) is { } fallback)
+            {
+                ask.State = AskState.Answered;
+                ask.AnsweredBy = System;
+                ask.AnsweredAt = now;
+                ask.AnswerActionId = fallback.Id;
+                ask.ClosedReason = "nobody answered; the default action applied";
+                Touch(ask, now, System, System, "action", $"Nobody answered in time: the default, {fallback.Label}, applies.", fallback.Id);
             }
             else
             {
@@ -727,14 +795,72 @@ public sealed class AskService(
                 ask.ClosedReason = "expired unanswered";
                 Touch(ask, now, System, System, "note", "Expired unanswered.");
             }
+
+            changed = true;
         }
         else
         {
-            return false;
+            var waitingFor = string.Join(", ", ask.Recipients.Select(r => r.Login));
+            if (ask.RemindedAt is null && kind.RemindAfterMinutes is int remind and > 0 && ask.CreatedAt.AddMinutes(remind) <= now)
+            {
+                ask.RemindedAt = now;
+                Touch(ask, now, System, System, "reminder",
+                    $"Reminder: still waiting for {waitingFor} since {ask.CreatedAt:yyyy-MM-dd HH:mm} UTC"
+                    + (ask.ExpiresAt is { } at ? $"; it expires at {at:yyyy-MM-dd HH:mm} UTC." : "."));
+                changed = true;
+            }
+
+            if (ask.EscalatedAt is null && kind.WidenAfterMinutes is int widen and > 0 && ask.CreatedAt.AddMinutes(widen) <= now)
+            {
+                ask.EscalatedAt = now;
+                var author = Data(ask).GetValueOrDefault("author");
+                var added = new List<string>();
+                var candidates = (Data(ask).GetValueOrDefault("widenTo") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Concat(kind.WidenTo.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()));
+                foreach (var login in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (ask.Recipients.Any(r => r.Login.Equals(login, StringComparison.OrdinalIgnoreCase))
+                        || string.Equals(login, author, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    ask.Recipients.Add(new AskRecipient
+                    {
+                        Id = Guid.NewGuid(), AskId = ask.Id, Login = login, Reason = $"nobody answered in {FormatMinutes(widen)}", AddedAt = now,
+                    });
+                    added.Add(login);
+                }
+
+                Touch(ask, now, System, System, "reminder", added.Count == 0
+                    ? $"Nobody answered in {FormatMinutes(widen)}; there is nobody more to ask (no code owners or team beyond {waitingFor})."
+                    : $"Nobody answered in {FormatMinutes(widen)}; also asked {string.Join(", ", added)}.");
+                changed = true;
+            }
         }
 
+        var next = ask.State == AskState.Open ? NextDue(ask, kind) : null;
+        if (!changed && next == ask.NextDueAt)
+            return false;
+        ask.NextDueAt = next;
         return await store.TrySaveAsync(ct);
     }
+
+    /// <summary>When the sweep next looks at the ask: the reminder, the widening or the expiry still to come, not before a deferral ends.</summary>
+    internal static DateTime? NextDue(Ask ask, AskKindSettings kind)
+    {
+        DateTime? next = null;
+        void Consider(DateTime at) => next = next is { } n && n <= at ? n : at;
+        if (ask.RemindedAt is null && kind.RemindAfterMinutes is int remind and > 0)
+            Consider(ask.CreatedAt.AddMinutes(remind));
+        if (ask.EscalatedAt is null && kind.WidenAfterMinutes is int widen and > 0)
+            Consider(ask.CreatedAt.AddMinutes(widen));
+        if (ask.ExpiresAt is { } expires)
+            Consider(expires);
+        if (next is { } due && ask.DeferredUntil is { } until && until > due)
+            next = until;
+        return next;
+    }
+
+    private static string FormatMinutes(int minutes) =>
+        minutes % 1440 == 0 ? $"{minutes / 1440}d" : minutes % 60 == 0 ? $"{minutes / 60}h" : $"{minutes}m";
 
     /// <summary>Hands the ask's waiting prompts to its agent, oldest first, and records what became of each.</summary>
     internal async Task<int> HandPromptsAsync(Guid id, CancellationToken ct)
@@ -838,7 +964,7 @@ public sealed class AskService(
             : "api";
 
     private TimeSpan? Window(string kind) =>
-        settings.Value.For(kind).ExpiresAfterMinutes is > 0 and var minutes ? TimeSpan.FromMinutes(minutes) : null;
+        settings.Value.For(kind).ExpiresAfterMinutes is int minutes and > 0 ? TimeSpan.FromMinutes(minutes) : null;
 
     internal static IReadOnlyList<AskActionDto> Actions(Ask ask)
     {

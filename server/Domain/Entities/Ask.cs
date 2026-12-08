@@ -54,8 +54,14 @@ public sealed class Ask
     /// <summary>What happens when nobody answers: <c>remind</c>, <c>widen</c>, <c>default:&lt;actionId&gt;</c> or <c>none</c>.</summary>
     public string Escalation { get; set; } = "remind";
 
-    /// <summary>When the escalation ran (the reminder sent, the recipients widened); it runs once.</summary>
+    /// <summary>When the recipients were widened (the grill's Q7: gates and agent questions after 24h); it runs once.</summary>
     public DateTime? EscalatedAt { get; set; }
+
+    /// <summary>GitHub #183 grill Q7: when the one reminder went out (gates and agent questions after 4h; the rest once).</summary>
+    public DateTime? RemindedAt { get; set; }
+
+    /// <summary>GitHub #183 grill Q7: when the sweep next looks at the ask (the next reminder, widening or expiry).</summary>
+    public DateTime? NextDueAt { get; set; }
 
     /// <summary>A <c>/defer</c>: the ask comes back (with a reminder) at this time.</summary>
     public DateTime? DeferredUntil { get; set; }

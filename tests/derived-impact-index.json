@@ -12337,9 +12337,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12462,6 +12462,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -13249,9 +13250,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 881,
+      "classes": 882,
       "reason": "cap",
-      "owed": 856,
+      "owed": 857,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13374,6 +13375,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -14540,9 +14542,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 881,
+      "classes": 882,
       "reason": "cap",
-      "owed": 856,
+      "owed": 857,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14665,6 +14667,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -15459,9 +15462,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 882,
+      "classes": 883,
       "reason": "cap",
-      "owed": 857,
+      "owed": 858,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15584,6 +15587,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -16334,9 +16338,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 881,
+      "classes": 882,
       "reason": "cap",
-      "owed": 856,
+      "owed": 857,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16459,6 +16463,7 @@
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -17513,20 +17518,21 @@
     },
     {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
         "ReviewPackComparisonTests",
         "ReviewPollingApiTests",
         "ReviewSignInApiTests",
         "SpaFallbackTests",
         "TaskPlatformDispatchTests",
+        "CardGrillApiTests",
         "ChannelFollowUpAttachmentTests",
-        "ChannelMachineTurnTextTests",
-        "ChannelOutboundMaterializationTests"
+        "ChannelMachineTurnTextTests"
       ],
       "owedClasses": [
+        "CardGrillApiTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundMaterializationTests",
@@ -17541,15 +17547,19 @@
     },
     {
       "path": "src/Antiphon.Messaging/ChannelMessage.cs",
-      "classes": 28,
+      "classes": 30,
       "reason": "cap",
-      "owed": 3,
+      "owed": 5,
       "first": [
+        "SlackChannelAdapterTests",
+        "SlackHttpModeTests",
         "SlackResilienceTests",
         "TeamsChannelAdapterTests",
         "TelegramResilienceTests"
       ],
       "owedClasses": [
+        "SlackChannelAdapterTests",
+        "SlackHttpModeTests",
         "SlackResilienceTests",
         "TeamsChannelAdapterTests",
         "TelegramResilienceTests"
@@ -17557,9 +17567,9 @@
     },
     {
       "path": "src/Antiphon.Messaging/ChannelReply.cs",
-      "classes": 58,
+      "classes": 59,
       "reason": "cap",
-      "owed": 33,
+      "owed": 34,
       "first": [
         "AskActionsAdapterTests",
         "ChannelOutboundComposedTransportTests",
@@ -17576,6 +17586,7 @@
         "AwayDigestNotifierTests",
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskNotifierTests",
+        "CardGrillApiTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundCaptureTests",
@@ -22193,9 +22204,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 778,
+      "classes": 779,
       "reason": "cap",
-      "owed": 753,
+      "owed": 754,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22296,6 +22307,7 @@
         "ApiKeyStoreTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -25526,7 +25538,8 @@
     {
       "path": "server/Application/Core/AskActions.cs",
       "classes": [
-        "AskActionsTests"
+        "AskActionsTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -26457,6 +26470,7 @@
       "path": "server/Application/Dtos/AskDtos.cs",
       "classes": [
         "AskActionsTests",
+        "ReviewEndToEndApiTests",
         "ScheduleEventTriggerTests"
       ]
     },
@@ -27803,6 +27817,12 @@
       "classes": [
         "AppHostWatchdogStateAttentionServiceUnitTests",
         "Phase9AppHostWatchdogStateAttentionStoreTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IAskService.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -30510,6 +30530,7 @@
     {
       "path": "server/Application/Review/ReviewSystemViewer.cs",
       "classes": [
+        "CardGrillApiTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -32195,12 +32216,14 @@
     {
       "path": "server/Application/Services/AskChatService.cs",
       "classes": [
+        "CardGrillApiTests",
         "ReviewEndToEndApiTests"
       ]
     },
     {
       "path": "server/Application/Services/AskService.cs",
       "classes": [
+        "CardGrillApiTests",
         "ReviewEndToEndApiTests",
         "ScheduleEventTriggerTests"
       ]
@@ -39308,8 +39331,10 @@
       "path": "server/Domain/Entities/Ask.cs",
       "classes": [
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskSchemaTests",
-        "AskTopicPublisherTests"
+        "AskTopicPublisherTests",
+        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -39317,8 +39342,10 @@
       "classes": [
         "AskActionsTests",
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
+        "CardGrillApiTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -41833,13 +41860,15 @@
     {
       "path": "server/Infrastructure/Data/AskChatStore.cs",
       "classes": [
-        "AskChatSchemaTests"
+        "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests"
       ]
     },
     {
       "path": "server/Infrastructure/Data/AskStore.cs",
       "classes": [
         "AskChatSchemaTests",
+        "AskGrillDecisionsSchemaTests",
         "AskPreferencesSchemaTests",
         "AskQuietHoursSchemaTests",
         "AskSchemaTests",
@@ -46965,7 +46994,8 @@
         "InboundUnconsumedMonitorTests",
         "InboxConsumerServiceTests",
         "KafkaConsumerGroupObservationTests",
-        "KafkaOutboundPayloadTests"
+        "KafkaOutboundPayloadTests",
+        "SlackHttpModeTests"
       ]
     },
     {
@@ -47062,6 +47092,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.Messaging.Service/GatewaySelfCheck.cs",
+      "classes": [
+        "SlackHttpModeTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Messaging.Service/InboxConsumerService.cs",
       "classes": [
         "InboxConsumerServiceTests"
@@ -47116,6 +47152,7 @@
         "KafkaOutboundPayloadTests",
         "ReviewEndToEndApiTests",
         "SlackChannelAdapterTests",
+        "SlackHttpModeTests",
         "SlackResilienceTests"
       ]
     },
@@ -47123,6 +47160,12 @@
       "path": "src/Antiphon.Messaging.Slack/SlackMrkdwnRenderer.cs",
       "classes": [
         "SlackMrkdwnRendererTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Messaging.Slack/SlackRequestSignature.cs",
+      "classes": [
+        "SlackHttpModeTests"
       ]
     },
     {
@@ -47137,6 +47180,7 @@
         "KafkaOutboundPayloadTests",
         "ReviewEndToEndApiTests",
         "SlackChannelAdapterTests",
+        "SlackHttpModeTests",
         "SlackResilienceTests"
       ]
     },
@@ -47182,6 +47226,7 @@
       "classes": [
         "AskActionsAdapterTests",
         "AskContractTests",
+        "CardGrillApiTests",
         "GatewayTests",
         "ReviewEndToEndApiTests",
         "TeamsChannelAdapterTests"
@@ -47206,6 +47251,7 @@
         "AntiphonMessagingClientTests",
         "AskActionsAdapterTests",
         "AskContractTests",
+        "CardGrillApiTests",
         "ChannelBridgeServiceUnitTests",
         "ChannelBridgeTests",
         "ChannelInboundDebouncerTests",
@@ -47225,7 +47271,6 @@
         "KafkaInboundCommitTests",
         "LibrarySufficiencyTests",
         "ReviewEndToEndApiTests",
-        "SlackChannelAdapterTests",
         "TelegramChannelAdapterTests",
         "WireContractTests"
       ]
@@ -47264,6 +47309,7 @@
       "path": "src/Antiphon.Messaging/ChannelSignature.cs",
       "classes": [
         "AskContractTests",
+        "CardGrillApiTests",
         "GatewayTests",
         "ReviewEndToEndApiTests"
       ]
@@ -51414,6 +51460,7 @@
         "KafkaOutboundPayloadTests",
         "ReviewEndToEndApiTests",
         "SlackChannelAdapterTests",
+        "SlackHttpModeTests",
         "SlackResilienceTests",
         "TestSelectionDependencyTests"
       ]

@@ -131,8 +131,9 @@ public sealed class AskStore(AppDbContext db) : IAskStore
 
     public async Task<IReadOnlyList<Guid>> ListDueAsync(DateTime now, int limit, CancellationToken ct) =>
         await db.Set<Ask>().AsNoTracking()
-            .Where(a => a.State == AskState.Open && ((a.ExpiresAt != null && a.ExpiresAt <= now) || (a.DeferredUntil != null && a.DeferredUntil <= now)))
-            .OrderBy(a => a.ExpiresAt).Select(a => a.Id).Take(limit).ToListAsync(ct);
+            .Where(a => a.State == AskState.Open && ((a.ExpiresAt != null && a.ExpiresAt <= now) || (a.DeferredUntil != null && a.DeferredUntil <= now)
+                                                     || (a.NextDueAt != null && a.NextDueAt <= now)))
+            .OrderBy(a => a.NextDueAt ?? a.ExpiresAt).Select(a => a.Id).Take(limit).ToListAsync(ct);
 
     public async Task<IReadOnlyList<Guid>> ListWithPendingPromptsAsync(int limit, CancellationToken ct) =>
         await db.Set<AskThreadEntry>().AsNoTracking().Where(t => t.Pending).Select(t => t.AskId).Distinct().Take(limit).ToListAsync(ct);

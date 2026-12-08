@@ -26,6 +26,22 @@ public sealed class AskSweepHostedService(
             return;
         }
 
+        // GitHub #183 grill Q8: say at startup exactly which ask and chat settings are missing or inconsistent (an external Slack
+        // deployment has nobody of ours to ask).
+        try
+        {
+            await using var check = ReviewSystemViewer.CreateScope(scopes, AskService.System);
+            var problems = check.ServiceProvider.GetRequiredService<AskService>().SelfCheck();
+            if (problems.Count == 0)
+                logger.LogInformation("Asks self-check: the ask and chat settings are complete.");
+            foreach (var problem in problems)
+                logger.LogWarning("Asks self-check: {Problem}", problem);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Asks self-check failed");
+        }
+
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, settings.Value.SweepSeconds)));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {

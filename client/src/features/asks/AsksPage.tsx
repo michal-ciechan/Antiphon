@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import {
-  Alert, Anchor, Badge, Button, Card, Checkbox, Container, Group, Loader, SegmentedControl, Stack, Text, TextInput, Title,
+  Alert, Anchor, Badge, Button, Card, Checkbox, Container, Group, Loader, SegmentedControl, Select, Stack, Text, TextInput, Title,
 } from '@mantine/core'
 import { getApiErrorMessage } from '../../api/client'
 import {
   useActOnAsk, useAsk, useAskPreferences, useAsks, useChatLinks, useCreateChatLinkCode, useInbox, useRevokeChatLink, useSetAskPreferences,
   useSetChatLinkEnabled,
-  type AskActionDto, type AskDto, type AskListState, type AskPreferencesDto,
+  type AskActionDto, type AskDto, type AskListState, type AskPreferencesDto, type AskPreferencesUpdate, type FindingDelivery,
 } from '../../api/asks'
 
 // GitHub #183: the asks inbox. Open asks for the viewer with the kind's actions as buttons and a command box (the same commands
@@ -86,7 +86,9 @@ function ChatAccounts() {
   )
 }
 
-// GitHub #183 phase 3: findings on the viewer's pull requests come to their linked chat as asks unless they opt out here.
+// GitHub #183 phase 3: findings on the viewer's pull requests come to their linked chat as asks unless they opt out here. The grill's
+// Q5: every posted finding including Minor by default; each author picks digest-only or one message per finding, their own per-round
+// cap and their own minimum severity.
 function FindingAsksPreference() {
   const preferences = useAskPreferences()
   const save = useSetAskPreferences()
@@ -100,11 +102,59 @@ function FindingAsksPreference() {
         disabled={save.isPending}
         onChange={(e) => save.mutate({ findingAsks: e.currentTarget.checked })}
       />
-      <Text size="xs" c="dimmed">They reach your linked chat accounts, where you can answer /fixed, /wontfix or /dispute. The PR thread works as before.</Text>
+      <Text size="xs" c="dimmed">
+        They reach your linked chat accounts, where you can answer /fixed, /wontfix &lt;reason&gt; (dismisses it on your own pull request) or
+        /dispute &lt;reason&gt; (a reviewer decides). The PR thread works as before.
+      </Text>
+      {findingAsks && (
+        <FindingDeliveryPreference
+          key={`${preferences.data.findingDelivery ?? 'each'}|${preferences.data.ownFindingMaxPerRound ?? ''}|${preferences.data.ownFindingMinSeverity ?? ''}`}
+          initial={preferences.data} save={save.mutate} saving={save.isPending} />
+      )}
       <QuietHoursPreference key={`${preferences.data.quietHours ?? ''}|${preferences.data.timeZone ?? ''}|${preferences.data.digestMinutes ?? 0}`}
         initial={preferences.data} save={save.mutate} saving={save.isPending} />
       {save.isError && <Alert color="red" variant="light">{getApiErrorMessage(save.error, 'Could not save the preference')}</Alert>}
     </Stack>
+  )
+}
+
+const SEVERITIES = ['Nit', 'Minor', 'Major', 'Blocker']
+
+// GitHub #183 grill Q5: how findings reach the author: one message per finding or a digest only, their own cap and minimum severity.
+function FindingDeliveryPreference({ initial, save, saving }: {
+  initial: AskPreferencesDto
+  save: (body: AskPreferencesUpdate) => void
+  saving: boolean
+}) {
+  const [delivery, setDelivery] = useState<FindingDelivery>(initial.findingDelivery ?? 'each')
+  const [cap, setCap] = useState(initial.ownFindingMaxPerRound ? String(initial.ownFindingMaxPerRound) : '')
+  const [severity, setSeverity] = useState(initial.ownFindingMinSeverity ?? '')
+  return (
+    <Group gap="xs" align="end" data-testid="finding-delivery">
+      <Select
+        label="Findings arrive"
+        value={delivery}
+        onChange={(value) => setDelivery((value as FindingDelivery | null) ?? 'each')}
+        data={[{ value: 'each', label: 'One message per finding' }, { value: 'digest', label: 'In a digest only' }]}
+        w={200}
+        allowDeselect={false}
+      />
+      <TextInput label={`Per round (default ${initial.defaultFindingMaxPerRound ?? 3})`} placeholder="default" value={cap}
+        onChange={(e) => setCap(e.currentTarget.value)} w={150} />
+      <Select
+        label={`Lowest severity (default ${(initial.defaultFindingMinSeverity ?? 'Minor').toLowerCase()})`}
+        placeholder="default"
+        value={severity || null}
+        onChange={(value) => setSeverity(value ?? '')}
+        data={SEVERITIES}
+        clearable
+        w={210}
+      />
+      <Button size="xs" variant="light" loading={saving}
+        onClick={() => save({ findingDelivery: delivery, findingMaxPerRound: Number.parseInt(cap, 10) || 0, findingMinSeverity: severity })}>
+        Save finding delivery
+      </Button>
+    </Group>
   )
 }
 

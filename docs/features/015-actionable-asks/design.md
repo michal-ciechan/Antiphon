@@ -1,7 +1,7 @@
 # Asks: actionable updates out of Antiphon (design draft)
 
-Status: phases 1 to 4 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
-grilling this feature's card (CARD-2339) with grill-with-ui (#182); that session is also #182's end-to-end check.
+Status: phases 1 to 4 built (GitHub #183). The grill on this feature's card (CARD-2339, grill-with-ui #182) settled the open
+questions on 2026-12-08; its decisions are below ("Decisions") and are built ("Decisions: what is built").
 
 ## Goal
 
@@ -151,18 +151,180 @@ A prompt's answer is posted to the thread on every channel the ask was sent to.
 3. **Authors:** findings sent to PR authors (opt-in), with author actions.
 4. **Integrators:** the `antiphon.asks` topic and its docs, a Teams gateway, digests and escalation.
 
-## Provisional decisions (pending the grill)
+## Decisions (grill on CARD-2339, 2026-12-08)
 
-The grill on this feature's card (CARD-2339, #182) has not been answered yet. Phase 1 was built on its round-1
-recommendations, recorded here so they can be revisited once the grill settles them:
+The owner settled the open questions of this design in a grill-with-ui session on the feature's card (#182's first
+end-to-end use). These replace the "Provisional decisions" the phases were built on; where the built phases differ, the
+"Changes to make" list says what moves. Mock-ups: `asks-visual.html`, the grill's visual on the card (not in this repository).
 
-- **Phase 2 chat kinds:** review human gates and agent task inputs go to chat; card questions stay in the Antiphon
-  inbox, with a link to the grill page.
-- **Risky actions:** everything the API allows the linked user is allowed from chat, except merge gates, spend
-  approvals above a configured amount, and actions an admin marks UI-only. Those reply with a link to confirm in
-  Antiphon. Phase 1 marks them already: a merge gate's `accept` has `confirm: true` and `uiOnly: true`.
-- **Identity linking:** a one-time code shown in Antiphon, sent as `/link <code>` from the chat account. Links are
-  stored, listed and revocable.
+### Terms
+
+- **Ask**: one request for a person's input or decision about one subject, versioned. _Avoid_: notification, alert.
+- **Subject**: what an ask is about (review gate, review finding, card question, agent task input, spend approval). _Avoid_: target, item.
+- **Action**: a predefined response an ask offers, with an id, a label and a command form such as `/accept`. _Avoid_: button.
+- **Prompt**: free text about an ask, answered by an agent in the ask's thread. _Avoid_: comment, reply.
+- **Recipient**: a person (or group) an ask is sent to, with the reason. _Avoid_: assignee, subscriber.
+- **Trusted identity**: a chat account linked to an Antiphon user through a verified link. _Avoid_: chat user, handle.
+
+### Locked decisions
+
+**Q2. Risky actions from chat: everything the API allows, except merge gates, spend approvals above a configured amount,
+and actions an admin marks UI-only; those reply with a link to confirm in Antiphon.**
+
+| Option | User experience | Correctness | Risk | Cost |
+|---|---|---|---|---|
+| None: anything the API allows, chat allows | good | good | poor | good |
+| **All but merge gates, large spend and UI-only actions (confirm in Antiphon)** | **mixed** | **good** | **good** | **good** |
+| Chat is read-only plus /explain and prompts | poor | good | good | good |
+
+Rejected: allowing everything (a lost phone or shared workspace could merge or spend); read-only chat (gives up the
+one-tap value for the low-impact majority). Weakest axis of the pick: one more step for the few risky actions.
+
+**Q3. Identity linking: a one-time code shown in Antiphon, sent as `/link <code>` from the chat account; links stored,
+listed, revocable.**
+
+| Option | User experience | Correctness | Risk | Cost |
+|---|---|---|---|---|
+| **One-time code** | **mixed** | **good** | **good** | **good** |
+| Workspace SSO by email claim (Telegram still a code) | good | mixed | mixed | good |
+| An admin maps accounts by hand | poor | mixed | mixed | poor |
+
+Rejected: SSO (email claims can collide across workspaces; can follow later for Slack/Teams org apps); admin mapping
+(manual, error-prone). Note: the code lives in Inbox > Chat accounts (Antiphon has no Profile page); chat texts must say so.
+
+**Q6. Author replies from chat: `/wontfix <reason>` dismisses the finding and becomes a learn signal; `/dispute <reason>`
+still goes to a reviewer.**
+
+| Option | User experience | Correctness | Risk | Cost |
+|---|---|---|---|---|
+| Both record a dispute for a reviewer | mixed | good | good | good |
+| **/wontfix with a reason dismisses + learn signal; /dispute to a reviewer** | **good** | **good** | **mixed** | **good** |
+| Both close the finding; the learn loop decides | good | mixed | poor | good |
+
+Rejected: disputes for both (a reasoned won't-fix is the author's call on their own PR); closing on dispute (a dispute
+claims the finding is wrong and deserves a second look). Weakest axis: a careless won't-fix closes a real problem; the
+reason is recorded and the learn loop's A/B guards the check itself.
+
+### Routine choices
+
+- **Q1. Kinds sent to chat:** review gates, card questions (grill) AND agent task inputs. (Built phase 2 kept card
+  questions inbox-only: change it.)
+- **Q4. Immediate vs digest:** gates and agent questions always immediate; card questions and findings respect quiet
+  hours and are batched into a digest.
+- **Q5. Findings to PR authors (owner's own answer):** every posted finding, including Minor, with the same per-round cap
+  by default; each author controls how they receive them (digest only or one message per finding, their own per-round
+  cap, their own minimum severity). (Built phase 3 defaults to Major and above with no per-author cap or severity: change it.)
+- **Q7. Unanswered asks:** gates and agent questions remind after 4h, widen to the gate's code owners or team after 24h,
+  never act on their own; card questions and findings remind once, then expire.
+- **Q8. Channels (owner's own answer):** Teams stays a library for now. Slack comes first, deployed on another instance
+  we cannot access, so Slack must be deployable by others without our help: a step-by-step setup guide (Slack app
+  manifest, scopes, interactivity URL, Slack request signing-secret verification, gateway and Kafka settings, trusted
+  gateway id, linking), a startup self-check that names any missing setting, and a smoke-test command.
+
+### Verified facts
+
+- #182 works end to end on the deployed build (rc24): page and adapter path mapping, per-person answers recorded and
+  settled, queued sends replayed through `/pending`, agent patches, and the sandboxed visual served at `/visual`.
+- A page Send can arrive twice a second apart (seq 2 and 3 were identical); handling is idempotent.
+
+### Risks
+
+- Card questions in chat add volume during grills; mitigated by Q4's digest.
+- Every finding including Minor can be noisy for some authors; mitigated by the per-author controls and the cap.
+- `/wontfix` from chat lowers the bar for closing a finding; the reason is kept and feeds the learn loop.
+
+### Deferred
+
+- Hosting the Teams gateway (needs Bot Framework token validation): reopen when a Teams tenant needs it.
+- Workspace SSO linking: reopen with an org-wide Slack or Teams app.
+
+### Changes to make (from the built phases)
+
+1. Router: card questions go to chat (Q1), batched per Q4.
+2. Findings: default all posted findings incl. Minor; per-author preferences for digest-only, cap and minimum severity (Q5).
+3. `/wontfix <reason>` dismisses the finding (author on their own PR) and records a learn signal; `/dispute` unchanged (Q6).
+4. Escalation per Q7 (4h remind, 24h widen for gates/agent questions; remind once then expire for the rest).
+5. Slack readiness for an external instance (Q8); link-code texts say "Inbox > Chat accounts".
+
+## Decisions: what is built
+
+Every item of "Changes to make" is built. Where the phase sections below describe the earlier behaviour, this section wins.
+
+1. **Card questions in chat (Q1, Q4).**
+   - `Asks:Chat:Kinds` now defaults to `review-gate`, `agent-question`, `review-finding` and `card-question`.
+   - A card question is low urgency (not in `Asks:Digest:ImmediateKinds`). During the person's quiet hours, or within their digest
+     interval, it waits in the inbox. It is then released with the digest, followed by its own message.
+   - The message has one button per option (`q1:A`, ...; text answers and `/defer` as commands) and the grill page (`Grill page: ...`).
+     Once the person answers a question, the copy is edited to drop that question's buttons.
+   - A press is `AskService.ActAsync` as the linked login, so the answer is `CardGrillService.AnswerAsync`: the person's own
+     grill answer, exactly as from the inbox.
+2. **Findings to PR authors (Q5).**
+   - `Asks:Findings:MinSeverity` defaults to `Minor`. The per-round cap is still `MaxPerPullRequestRound` (3).
+   - Per-author preferences (`AskPreferences`, migration `AddAskGrillDecisions`) are set with `PUT /api/asks/preferences` and on the
+     inbox page:
+     - `findingDelivery`: `each` (default) or `digest`;
+     - `findingMaxPerRound`: 1 to 50, or 0 back to the default;
+     - `findingMinSeverity`: `Nit`, `Minor`, `Major` or `Blocker`, or empty back to the default.
+     A bad value is a 422. The author's own value replaces the repository's (`Asks:Findings:Repos`) and the default.
+   - `GET` returns the values in effect (`findingMinSeverity`, `findingMaxPerRound`, `findingDelivery`). It also returns the
+     person's own values (`ownFindingMinSeverity`, `ownFindingMaxPerRound`) and the defaults (`defaultFindingMinSeverity`,
+     `defaultFindingMaxPerRound`).
+   - Digest-only: the finding's ask carries `delivery: digest` in its data. The router lists it in the person's next digest (even
+     with no quiet hours or digest interval) and sends no message of its own. The copy is recorded as `AskDeliveries.DigestOnly`, so
+     it is never edited or relayed. The person answers in the inbox.
+3. **`/wontfix <reason>` (Q6).**
+   - Only the ask's `author` (the PR author) may use it. Anyone else gets 403 `ask_wontfix_not_author`, which points to
+     `/dispute`. The refusal is in the thread.
+   - From the author, it is the finding response path (`ReviewService.RespondFromAskAsync`): `Dismiss`, reason category `ByDesign`,
+     scope `Instance`, text `Won't fix: <reason>`, as the author. So the finding is `Dismissed`, and the PR thread sync reports the
+     dismissal.
+   - The event is stamped `ByDesign` and writes a `reply-intent` learn signal (classifier `ask`). The ask is answered `wontfix`.
+   - A blocker cannot be dismissed this way (409, as on the review page); the author can `/dispute` it.
+   - `/dispute <reason>` is unchanged: a dispute that a reviewer settles.
+4. **Escalation (Q7)** (`Asks:Kinds:<kind>`, migration `AddAskGrillDecisions`: `Asks.RemindedAt`, `Asks.NextDueAt`).
+   - Each kind has `RemindAfterMinutes`, `WidenAfterMinutes` and `ExpiresAfterMinutes`, counted from opening. 0 turns a step off,
+     and a field left out keeps the kind's default:
+     | Kind | Remind | Widen | Expire |
+     |---|---|---|---|
+     | `review-gate`, `agent-question` | 4h | 24h | never |
+     | `card-question` | 24h | never | 3 days |
+     | `review-finding` (and any other) | 24h | never | 2 days |
+   - The sweep looks at an ask when its `NextDueAt` (the next step still to come, not before a deferral ends) has passed.
+   - The reminder is a thread line of kind `reminder`, and the chat router posts it in each copy's thread.
+   - Widening adds the gate's code owners and owner-team members (from `Review:Viewers`; kept on the ask as `widenTo` when it opens)
+     and `WidenTo`. It never adds the PR author. Their linked chats then get the ask.
+   - Nothing acts on its own. `Escalation` is what happens at expiry: `expire`, or `default:<action>` for agent questions only (opt
+     in). The phase 1 values `remind`, `widen` and `none` read as `expire`. A `/defer` still comes back with a reminder.
+5. **Slack for an external instance (Q8).**
+   - [docs/messaging/slack-setup.md](../../messaging/slack-setup.md) is the step-by-step guide: the app manifest (Socket Mode or
+     HTTP), scopes, the Events and Interactivity URL, signing-secret verification, gateway and Kafka settings, the trusted gateway
+     id and secret on the Antiphon side, and linking.
+   - The Slack adapter has an HTTP mode (`Slack:Mode` `Http`). The messaging service maps `POST /slack/events`, and every request is
+     verified first (`SlackRequestSignature`: `X-Slack-Signature` v0 HMAC-SHA256 over `v0:<timestamp>:<body>` with
+     `Slack:SigningSecret`, `X-Slack-Request-Timestamp` within 5 minutes, constant-time compare). A request that fails gets 401.
+     Socket Mode (the default) needs no URL.
+   - Startup self-checks name every missing or inconsistent setting:
+     - the gateway logs `Gateway self-check:` lines (`AntiphonGatewayOptions.SelfCheck`, `SlackSettings.SelfCheck`);
+     - Antiphon logs `Asks self-check:` lines (`AskSettings.SelfCheck`, from the ask sweep's start).
+   - The smoke test: `scripts/antiphon asks smoke-test [--wait N]`, behind `POST /api/asks/smoke-test`. It opens a test ask to the
+     caller's linked accounts and reports each hop: settings, link, gateway, open, outbound, the gateway's delivery receipt, and
+     inbound (a manual press).
+   - Teams stays a library ([src/Antiphon.Messaging.Teams/README.md](../../../src/Antiphon.Messaging.Teams/README.md)).
+6. **Link-code texts.** Every chat text that says where the code is names "Inbox > Chat accounts": the code's instructions, the
+   unlinked refusal, the unknown-code reply and the linked confirmation.
+7. **Acceptance.**
+   - `ReviewEndToEndApiTests.AskGrill`, through the real review steps:
+     - an author's own delivery, severity and cap (digest-only, Major), and validation;
+     - `/wontfix` refused for a non-author, and from the author it dismisses with the intent and the learn signal;
+     - a gate reminds after 4h (also in the chat thread), widens after 24h to a new linked recipient, and never acts;
+     - card questions and findings remind once and then expire;
+     - the smoke test, hop by hop, with the gateway's receipt.
+   - `CardGrillApiTests`: a grill round reaches the linked Slack in the digest after quiet hours, and a button press records the
+     grill answer.
+   - `SlackHttpModeTests`: signature verification, HTTP mode and the self-checks.
+   - `AskActionsTests`: defaults and the Antiphon self-check.
+   - `AskGrillDecisionsSchemaTests`: the migration.
+   - `AsksCommandTests`: the smoke-test verb.
 
 ## Phase 1: what is built
 
@@ -424,7 +586,7 @@ Phase 2 builds on this:
 - **Not yet built:** agent task inputs from the existing `AskUserQuestion` flow (task inputs), which only
   `POST /api/asks` covers today; digests and quiet hours; findings sent to PR authors (phase 3).
 
-## Open questions (settle by grilling the card, #182)
+## Open questions (settled by the grill on 2026-12-08; see "Decisions")
 
 - Which kinds go to chat in phase 2, and which stay inbox only.
 - Immediate vs digest per kind; quiet hours and escalation defaults.

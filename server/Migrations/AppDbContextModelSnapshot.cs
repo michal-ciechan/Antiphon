@@ -3617,6 +3617,12 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<DateTime?>("NextDueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("State")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -3655,6 +3661,8 @@ namespace Antiphon.Server.Migrations
 
                     b.HasIndex("State", "ExpiresAt");
 
+                    b.HasIndex("State", "NextDueAt");
+
                     b.HasIndex("SubjectKind", "SubjectId");
 
                     b.ToTable("Asks", (string)null);
@@ -3679,6 +3687,9 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("DigestOnly")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid>("LinkId")
                         .HasColumnType("uuid");
@@ -3779,6 +3790,17 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<bool>("FindingAsks")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("FindingDelivery")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int?>("FindingMaxPerRound")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FindingMinSeverity")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<DateTime?>("HeldSince")
                         .HasColumnType("timestamp with time zone");

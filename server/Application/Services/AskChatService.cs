@@ -43,6 +43,9 @@ public sealed class AskChatService(
     ILogger<AskChatService> logger)
 {
     public const string LinkCommand = "/link";
+
+    /// <summary>Where a person gets a link code (the grill's Q3: Antiphon has no Profile page; chat texts must say this).</summary>
+    public const string ChatAccountsPlace = "Inbox > Chat accounts";
     private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private const int CodeLength = 8;
     private const int MaxChatText = 3800;
@@ -59,7 +62,8 @@ public sealed class AskChatService(
         var expires = now.AddMinutes(Math.Clamp(Chat.LinkCodeMinutes, 1, 24 * 60));
         await store.AddCodeAsync(new ChatLinkCode { Id = Guid.NewGuid(), CodeHash = Hash(code), Login = login, CreatedAt = now, ExpiresAt = expires }, ct);
         return new ChatLinkCodeDto(code, expires,
-            $"Send \"{LinkCommand} {code}\" to the Antiphon bot from the Slack or Telegram account to link, before {expires:yyyy-MM-dd HH:mm} UTC. The code works once.");
+            $"Send \"{LinkCommand} {code}\" to the Antiphon bot from the Slack or Telegram account to link, before {expires:yyyy-MM-dd HH:mm} UTC. "
+            + $"The code works once; get a new one in Antiphon under {ChatAccountsPlace}.");
     }
 
     public async Task<IReadOnlyList<ChatLinkDto>> ListLinksAsync(string login, bool includeRevoked, CancellationToken ct) =>
@@ -186,7 +190,9 @@ public sealed class AskChatService(
         var claimed = code.Length == 0 ? null : await store.ClaimCodeAsync(Hash(code), Now(), ct);
         if (claimed is null)
         {
-            await ReplyAsync(message, "That link code is unknown, used or expired. Get a new one in Antiphon's inbox (Link a chat account) and send /link <code> here.", ct);
+            await ReplyAsync(message,
+                $"That link code is unknown, used or expired. Get a new one in Antiphon under {ChatAccountsPlace} ({InboxLink()}, Link a chat account) and send {LinkCommand} <code> here.",
+                ct);
             return;
         }
 
@@ -201,7 +207,9 @@ public sealed class AskChatService(
         await store.AddLinkAsync(link, claimed.Login, ct);
         await store.SetCodeLinkAsync(claimed.Id, link.Id, ct);
         logger.LogInformation("Linked {Provider} account {ProviderUser} to {Login}", link.Provider, link.ProviderUserId, link.Login);
-        await ReplyAsync(message, $"Linked to Antiphon as {claimed.Login}. Asks for {claimed.Login} come here; revoke it in Antiphon's inbox or with `antiphon asks unlink`.", ct);
+        await ReplyAsync(message,
+            $"Linked to Antiphon as {claimed.Login}. Asks for {claimed.Login} come here; pause or revoke it in Antiphon under {ChatAccountsPlace} or with `antiphon asks unlink`.",
+            ct);
         await RouteAsync(ct);
     }
 
@@ -222,7 +230,7 @@ public sealed class AskChatService(
         if (link is null)
         {
             var refusal = $"This {Provider(message.Channel)} account is not linked to an Antiphon login, so nothing was done. "
-                          + $"Open Antiphon's inbox ({InboxLink()}), choose Link a chat account, and send {LinkCommand} <code> here.";
+                          + $"In Antiphon, open {ChatAccountsPlace} ({InboxLink()}), choose Link a chat account, and send {LinkCommand} <code> here.";
             await asks.AppendAsync(ask.Id, Refusal(who, message.Channel, refusal, actionId), ct);
             await ReplyAsync(message, refusal, ct);
             return;
@@ -283,6 +291,78 @@ public sealed class AskChatService(
         return null;
     }
 
+    // ---- the smoke test (the grill's Q8) ----
+
+    /// <summary>
+    /// <c>POST /api/asks/smoke-test</c> (<c>antiphon asks smoke-test</c>): checks the settings, the viewer's linked chat account and its
+    /// gateway, opens a test ask to the viewer, produces it to <c>channels.outbound</c>, and waits up to <paramref name="waitSeconds"/>
+    /// for the gateway's delivery receipt on <c>channels.inbound</c>. Each hop says what it saw or what to fix. Pressing the test ask's
+    /// button in chat checks the way back.
+    /// </summary>
+    public async Task<AskSmokeTestDto> SmokeTestAsync(string login, int? waitSeconds, CancellationToken ct)
+    {
+        var hops = new List<AskSmokeHopDto>();
+        AskSmokeTestDto Done(Guid? id) => new(hops.All(h => h.Ok), id, hops);
+        await using var scope = ReviewSystemViewer.CreateScope(scopes, AskService.System);
+        var service = scope.ServiceProvider.GetRequiredService<AskService>();
+        var problems = service.SelfCheck();
+        hops.Add(new("settings", problems.Count == 0, problems.Count == 0 ? "The ask and chat settings are complete." : string.Join(" ", problems)));
+        if (!Chat.Enabled)
+            return Done(null);
+
+        var links = (await store.ListActiveLinksAsync([login], ct)).Where(l => l.Enabled).ToList();
+        if (links.Count == 0)
+        {
+            hops.Add(new("link", false,
+                $"{login} has no linked chat account with delivery on. In Antiphon, open {ChatAccountsPlace}, choose Link a chat account, and send {LinkCommand} <code> to the bot."));
+            return Done(null);
+        }
+
+        hops.Add(new("link", true, string.Join("; ", links.Select(l => $"{l.Provider} account {l.DisplayName ?? l.ProviderUserId} (conversation {l.ConversationId})"))));
+        var gateways = links.Select(l => l.GatewayId ?? "").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var untrusted = gateways.Where(g => g.Length == 0 || !Chat.Gateways.ContainsKey(g)).ToList();
+        var unsigned = gateways.Except(untrusted).Where(g => string.IsNullOrWhiteSpace(Chat.Gateways[g]?.Secret)).ToList();
+        hops.Add(new("gateway", untrusted.Count == 0,
+            untrusted.Count > 0
+                ? $"Linked through gateway {string.Join(", ", untrusted.Select(g => g.Length == 0 ? "(none)" : g))}, which is not in Asks:Chat:Gateways: presses and receipts from it are dropped."
+                : $"Gateway {string.Join(", ", gateways)} is trusted" + (unsigned.Count > 0 ? $", unsigned ({string.Join(", ", unsigned)} has no Secret)." : ", with a signing secret.")));
+
+        var opened = await service.OpenAsync(new OpenAskRequest(
+            AskKinds.AgentQuestion, "smoke-test", login, InboxLink(), "Antiphon smoke test",
+            $"A test ask from `antiphon asks smoke-test`, run by {login} at {Now():yyyy-MM-dd HH:mm} UTC. Press It works (or reply /ok) to check the way back.",
+            AskActions.AgentQuestion([new CreateAskOption("ok", "It works")]), [new AskRecipientDto(login, "ran the smoke test")],
+            $"smoke-test:{Guid.NewGuid():D}", login, AllowsPrompt: false, new Dictionary<string, string?> { ["smokeTest"] = "true" }, TimeSpan.FromMinutes(30)), ct);
+        hops.Add(new("open", true, $"Opened test ask {opened.Id:D} (agent-question, sent at once; it expires in 30 minutes)."));
+
+        await RouteAskAsync(opened.Id, ct);
+        var deliveries = await store.ListDeliveriesAsync(opened.Id, ct);
+        hops.Add(new("outbound", deliveries.Count > 0, deliveries.Count > 0
+            ? $"Produced to the outbound topic for {string.Join(", ", deliveries.Select(d => $"{d.Provider}:{d.ConversationId}"))}."
+            : Chat.Kinds.Contains(AskKinds.AgentQuestion, StringComparer.OrdinalIgnoreCase)
+                ? "Nothing was produced: the messaging producer failed (see the server log for the Kafka error and check AntiphonMessaging:BootstrapServers)."
+                : "Nothing was produced: agent-question is not in Asks:Chat:Kinds."));
+        if (deliveries.Count == 0)
+            return Done(opened.Id);
+
+        var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(Math.Clamp(waitSeconds ?? 20, 0, 120));
+        IReadOnlyList<AskDelivery> current;
+        while (true)
+        {
+            current = await store.ListDeliveriesAsync(opened.Id, ct);
+            if (current.All(d => d.ChannelMessageId is not null) || time.GetUtcNow() >= deadline)
+                break;
+            await Task.Delay(TimeSpan.FromMilliseconds(500), time, ct);
+        }
+
+        var missing = current.Where(d => d.ChannelMessageId is null).ToList();
+        hops.Add(new("receipt", missing.Count == 0, missing.Count == 0
+            ? $"The gateway posted it ({string.Join(", ", current.Select(d => $"{d.Provider} message {d.ChannelMessageId}"))}) and its delivery receipt came back on the inbound topic."
+            : $"No delivery receipt from the gateway for {string.Join(", ", missing.Select(d => $"{d.Provider}:{d.ConversationId}"))} yet: check the gateway is running, "
+              + "consumes the outbound topic (Kafka settings), posts to the provider (its log), and stamps AntiphonGateway:GatewayId with the signing secret Antiphon trusts."));
+        hops.Add(new("inbound", true, $"Manual: press It works on the test message (or reply /ok); `antiphon asks show {opened.Id:D}` then shows it answered."));
+        return Done(opened.Id);
+    }
+
     // ---- the router ----
 
     /// <summary>One pass: deliver new asks to linked accounts, edit the copies of changed ones, relay the agent's replies.</summary>
@@ -315,12 +395,19 @@ public sealed class AskChatService(
             return 0;
         var deliveries = await store.ListDeliveriesAsync(ask.Id, ct);
         var targets = new List<ChatIdentityLink>();
+        var digestOnly = IsDigestOnly(ask);
         if (ask.State == AskState.Open && Chat.Kinds.Contains(ask.Kind, StringComparer.OrdinalIgnoreCase))
         {
             var recipients = ask.Recipients.Select(r => r.Login).ToList();
             var links = await store.ListActiveLinksAsync(recipients, ct);
             var waiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (!settings.Value.Digest.IsImmediate(ask.Kind))
+            if (digestOnly)
+            {
+                // The grill's Q5: a digest-only author sees the finding only in a digest, so it waits for the next one.
+                foreach (var login in recipients.Where(l => released?.Contains(l) != true))
+                    waiting.Add(login);
+            }
+            else if (!settings.Value.Digest.IsImmediate(ask.Kind))
             {
                 foreach (var preference in await asks.ListPreferencesAsync(recipients, ct))
                 {
@@ -342,6 +429,18 @@ public sealed class AskChatService(
         var sent = 0;
         foreach (var link in targets)
         {
+            if (digestOnly)
+            {
+                // Listed in the digest just sent: recorded so it is not listed again, with no message of its own to edit.
+                await store.AddDeliveryAsync(new AskDelivery
+                {
+                    Id = Guid.NewGuid(), AskId = ask.Id, LinkId = link.Id, Login = link.Login, Provider = link.Provider, ConversationId = link.ConversationId,
+                    ReplyHandle = link.ConversationId, SentVersion = ask.Version, SentSeq = maxSeq, SentHash = hash, DigestOnly = true, CreatedAt = Now(),
+                    UpdatedAt = Now(),
+                }, ct);
+                continue;
+            }
+
             var reply = new ChannelReply
             {
                 Channel = link.Provider, ConversationId = link.ConversationId, ReplyHandle = link.ConversationId, Kind = ChannelReplyKind.Question,
@@ -359,6 +458,12 @@ public sealed class AskChatService(
 
         foreach (var delivery in deliveries.Where(d => d.SentVersion < ask.Version))
         {
+            if (delivery.DigestOnly)
+            {
+                await store.UpdateDeliveryAsync(delivery.Id, ask.Version, maxSeq, hash, null, Now(), ct);
+                continue;
+            }
+
             var ok = true;
             if (delivery.SentHash != hash)
             {
@@ -372,12 +477,16 @@ public sealed class AskChatService(
                 sent += ok ? 1 : 0;
             }
 
-            foreach (var line in ask.Thread.Where(t => t.Kind == "reply" && t.Seq > delivery.SentSeq).OrderBy(t => t.Seq))
+            // The agent's replies, and the grill's Q7 reminders (a reminder, recipients widened), go in the copy's thread.
+            foreach (var line in ask.Thread.Where(t => t.Kind is "reply" or "reminder" && t.Seq > delivery.SentSeq).OrderBy(t => t.Seq))
             {
+                if (line.Kind == "reminder" && ask.State != AskState.Open)
+                    continue;
                 ok &= await SendAsync(new ChannelReply
                 {
                     Channel = delivery.Provider, ConversationId = delivery.ConversationId, ReplyHandle = delivery.ReplyHandle ?? delivery.ConversationId,
-                    ReplyToMessageId = delivery.ChannelMessageId, Text = Cap($"{line.Author}: {line.Text}", MaxChatText),
+                    ReplyToMessageId = delivery.ChannelMessageId,
+                    Text = Cap(line.Kind == "reminder" ? $"{line.Text} ({ask.Title})" : $"{line.Author}: {line.Text}", MaxChatText),
                 }, ct);
                 sent++;
             }
@@ -409,8 +518,10 @@ public sealed class AskChatService(
         if (pending.Count == 0)
             return (released, 0);
         var now = Now();
+        bool HasDigestOnly(string login) =>
+            pending.Any(a => IsDigestOnly(a) && a.Recipients.Any(r => string.Equals(r.Login, login, StringComparison.OrdinalIgnoreCase)));
         var preferences = (await asks.ListPreferencesAsync(pending.SelectMany(a => a.Recipients).Select(r => r.Login).Distinct().ToList(), ct))
-            .Where(AskQuietHours.UsesDigest).ToList();
+            .Where(p => AskQuietHours.UsesDigest(p) || HasDigestOnly(p.Login)).ToList();
         var sent = 0;
         foreach (var preference in preferences)
         {
@@ -445,7 +556,8 @@ public sealed class AskChatService(
 
             released.Add(preference.Login);
             // Quiet hours alone: a digest only for what was held; an ask that comes in outside them just goes out.
-            if (preference.DigestMinutes <= 0 && preference.HeldSince is null)
+            // A digest-only author (the grill's Q5) always gets the digest: it is the only message their findings have.
+            if (preference.DigestMinutes <= 0 && preference.HeldSince is null && !unsentByLink.Any(u => u.Unsent.Any(IsDigestOnly)))
                 continue;
             var digested = false;
             foreach (var (link, unsent) in unsentByLink)
@@ -461,7 +573,11 @@ public sealed class AskChatService(
                     text.Append('\n');
                 }
 
-                text.Append("\nEach follows as its own message with its actions; all of them are in Antiphon's inbox: ").Append(InboxLink());
+                text.Append(unsent.All(IsDigestOnly)
+                    ? "\nYou get findings in digests only: answer them in Antiphon's inbox (/fixed, /wontfix <reason>, /dispute <reason>): "
+                    : unsent.Any(IsDigestOnly)
+                        ? "\nThe findings are listed here only (digest-only delivery); the rest follow as their own messages with their actions. All of them are in Antiphon's inbox: "
+                        : "\nEach follows as its own message with its actions; all of them are in Antiphon's inbox: ").Append(InboxLink());
                 if (await SendAsync(new ChannelReply
                     {
                         Channel = link.Provider, ConversationId = link.ConversationId, ReplyHandle = link.ConversationId, Text = Cap(text.ToString(), MaxChatText),
@@ -494,6 +610,16 @@ public sealed class AskChatService(
         {
             case AskState.Open:
                 var chatActions = all.Where(a => Risky(ask, a) is null).ToList();
+                if (ask.Kind == AskKinds.CardQuestion)
+                {
+                    // The grill's Q1: one button per option, without the questions this person already answered, and the grill page.
+                    var answered = ask.Thread.Where(t => t.Kind == "action" && t.ActionId is { } id && id.Contains(':'))
+                        .Select(t => t.ActionId![..t.ActionId!.IndexOf(':')]).ToHashSet(StringComparer.Ordinal);
+                    chatActions = chatActions.Where(a => !(a.Answers && a.Id.Contains(':') && answered.Contains(a.Id[..a.Id.IndexOf(':')]))).ToList();
+                    if (ask.SubjectLink is { } grill)
+                        text.Append("Grill page: ").Append(Absolute(grill)).Append("\n\n");
+                }
+
                 buttons = chatActions.Where(a => a.Id != AskActions.Help.Id)
                     .Select(a => new ReplyAction { Id = a.Id, Label = a.Label, Command = a.Command, Style = a.Style, NeedsReason = a.NeedsReason })
                     .ToList();
@@ -544,6 +670,12 @@ public sealed class AskChatService(
     };
 
     private string InboxLink() => $"{reviewSettings.Value.PublicBaseUrl?.TrimEnd('/')}/inbox";
+
+    /// <summary>A finding ask whose author chose digest-only delivery (the grill's Q5).</summary>
+    private static bool IsDigestOnly(Ask ask) =>
+        ask.Kind == AskKinds.ReviewFinding && AskService.Data(ask).GetValueOrDefault("delivery") == AskFindingSettings.DeliveryDigest;
+
+    private string Absolute(string link) => link.StartsWith('/') ? $"{reviewSettings.Value.PublicBaseUrl?.TrimEnd('/')}{link}" : link;
 
     private static bool IsLinkCommand(string text) =>
         text.StartsWith(LinkCommand, StringComparison.OrdinalIgnoreCase) && (text.Length == LinkCommand.Length || char.IsWhiteSpace(text[LinkCommand.Length]));

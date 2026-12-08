@@ -40,6 +40,10 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
     private ClientWebSocket? _socket;
     private string? _botUserId;
 
+    // GitHub #183 (grill Q8): in Http mode the host's /slack/events endpoint hands verified requests here; ReceiveAsync drains them.
+    private readonly System.Threading.Channels.Channel<(string Kind, JsonElement Payload)> _httpInbox =
+        System.Threading.Channels.Channel.CreateUnbounded<(string Kind, JsonElement Payload)>(new() { SingleReader = true });
+
     public SlackChannelAdapter(HttpClient http, SlackSettings settings, ILogger<SlackChannelAdapter> logger)
     {
         _http = http;
@@ -88,6 +92,13 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
 
     public async IAsyncEnumerable<ChannelMessage> ReceiveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        if (_settings.IsHttpMode)
+        {
+            await foreach (var received in ReceiveHttpAsync(cancellationToken))
+                yield return received;
+            yield break;
+        }
+
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -198,24 +209,111 @@ public sealed class SlackChannelAdapter : IChannelAdapter, IAsyncDisposable
             if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
                 return SocketOutcome.Empty;
 
-            var message = await TryNormalizeAsync(payload, ct);
-            if (message is null)
-                return SocketOutcome.Empty;
+            var message = await NormalizeEventAsync(payload, ct);
+            return message is null ? SocketOutcome.Empty : new SocketOutcome([message], Reconnect: false);
+        }
+    }
 
-            // The reply-loop guard. Slack — unlike Telegram's getUpdates — delivers the bot's OWN
-            // chat.postMessage back down this same stream, so an unguarded echo is an infinite loop
-            // (agent reply -> event -> inbound -> routed to the agent -> reply -> ...).
-            // ChannelBridgeService drops IsSelf too; this is the belt to that pair of braces.
-            if (message.Author.IsSelf)
+    /// <summary>An Events API <c>event_callback</c> (from the socket or the HTTP URL) as a message, minus our own echoes.</summary>
+    private async Task<ChannelMessage?> NormalizeEventAsync(JsonElement payload, CancellationToken ct)
+    {
+        var message = await TryNormalizeAsync(payload, ct);
+        if (message is null)
+            return null;
+
+        // The reply-loop guard. Slack — unlike Telegram's getUpdates — delivers the bot's OWN
+        // chat.postMessage back down this same stream, so an unguarded echo is an infinite loop
+        // (agent reply -> event -> inbound -> routed to the agent -> reply -> ...).
+        // ChannelBridgeService drops IsSelf too; this is the belt to that pair of braces.
+        if (message.Author.IsSelf)
+        {
+            _logger.LogDebug("[slack] dropping our own echo in {Conversation}", message.Conversation.Id);
+            return null;
+        }
+
+        if (message.Attachments.Count > 0)
+            message = message with { Attachments = await HydrateAttachmentsAsync(message.Attachments, ct) };
+        return message;
+    }
+
+    // ---------------------------------------------------------------- inbound over HTTP (Mode = Http)
+
+    /// <summary>
+    /// GitHub #183 (grill Q8): one request Slack sent to the gateway's Events / Interactivity URL (<c>/slack/events</c>), with its
+    /// <c>X-Slack-Request-Timestamp</c> and <c>X-Slack-Signature</c> headers and the raw body. Every request is verified with
+    /// <c>Slack:SigningSecret</c> first (v0 HMAC, 5-minute window); an unsigned, mis-signed or stale one gets 401 and nothing else
+    /// happens. A <c>url_verification</c> is answered with its challenge. Events and button presses are queued for
+    /// <see cref="ReceiveAsync"/> and acknowledged at once (Slack retries what is not acknowledged within 3 seconds).
+    /// </summary>
+    public Task<(int StatusCode, string? Body)> AcceptHttpAsync(string? timestamp, string? signature, string body, CancellationToken cancellationToken)
+    {
+        body ??= "";
+        if (!_settings.IsHttpMode)
+            return Task.FromResult<(int, string?)>((404, "Slack:Mode is not Http"));
+        var failure = SlackRequestSignature.Verify(_settings.SigningSecret, timestamp, signature, body, DateTimeOffset.UtcNow, _settings.RequestToleranceSeconds);
+        if (failure is not null)
+        {
+            _logger.LogWarning("[slack] refused a request to the events URL: {Reason}", failure);
+            return Task.FromResult<(int, string?)>((401, "invalid Slack request signature"));
+        }
+
+        var kind = "events_api";
+        var json = body;
+        if (body.StartsWith("payload=", StringComparison.Ordinal) || body.Contains("&payload=", StringComparison.Ordinal))
+        {
+            // Interactivity posts application/x-www-form-urlencoded with one field, payload (the JSON).
+            kind = "interactive";
+            json = body.Split('&').Select(part => part.Split('=', 2)).Where(kv => kv.Length == 2 && kv[0] == "payload")
+                .Select(kv => System.Net.WebUtility.UrlDecode(kv[1])).FirstOrDefault() ?? "";
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return Task.FromResult<(int, string?)>((400, "not JSON"));
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return Task.FromResult<(int, string?)>((400, "not a JSON object"));
+            if (kind == "events_api" && GetString(root, "type") == "url_verification")
+                return Task.FromResult<(int, string?)>((200, GetString(root, "challenge") ?? ""));
+            _httpInbox.Writer.TryWrite((kind, root.Clone()));
+            return Task.FromResult<(int, string?)>((200, null));
+        }
+    }
+
+    private async IAsyncEnumerable<ChannelMessage> ReceiveHttpAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        await EnsureIdentityAsync(ct);
+        while (!ct.IsCancellationRequested)
+        {
+            ChannelMessage? message = null;
+            var stop = false;
+            try
             {
-                _logger.LogDebug("[slack] dropping our own echo in {Conversation}", message.Conversation.Id);
-                return SocketOutcome.Empty;
+                var item = await _httpInbox.Reader.ReadAsync(ct);
+                message = item.Kind == "interactive" ? await TryNormalizeAskActionAsync(item.Payload, ct) : await NormalizeEventAsync(item.Payload, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                stop = true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[slack] could not read a request from the events URL");
             }
 
-            if (message.Attachments.Count > 0)
-                message = message with { Attachments = await HydrateAttachmentsAsync(message.Attachments, ct) };
-
-            return new SocketOutcome([message], Reconnect: false);
+            if (stop)
+                yield break;
+            if (message is not null)
+                yield return message;
         }
     }
 

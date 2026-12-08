@@ -4,6 +4,12 @@ Slack Socket Mode `IChannelAdapter` for the Antiphon messaging bus. Pair with
 `Antiphon.Messaging.Gateway` to run a Slack gateway, or with `Antiphon.Messaging.Service`
 which already does that for the operator's own bots.
 
+Socket Mode is the default (`Slack:Mode` `Socket`, no public URL). `Slack:Mode` `Http` takes Slack's Events and
+Interactivity requests through `AcceptHttpAsync` (the messaging service maps `POST /slack/events`), and verifies every one
+with `Slack:SigningSecret` (`SlackRequestSignature`: v0 HMAC-SHA256, 5-minute window). `SlackSettings.SelfCheck()` names
+missing settings at startup. Setting Slack up for Antiphon asks on your own instance:
+[docs/messaging/slack-setup.md](../../docs/messaging/slack-setup.md).
+
 ## Versioning and compatibility
 
 Packages in the `Antiphon.Messaging*` family **version lock-step** (one `<Version>` in

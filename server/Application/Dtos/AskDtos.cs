@@ -120,10 +120,44 @@ public sealed record AskPreferencesDto(bool FindingAsks, ReviewSeverity FindingM
 
     /// <summary>The kinds that are always sent at once (<c>Asks:Digest:ImmediateKinds</c>); every other kind waits for quiet hours and digests.</summary>
     public IReadOnlyList<string> ImmediateKinds { get; init; } = [];
+
+    /// <summary>GitHub #183 grill Q5: <c>each</c> (one message per finding) or <c>digest</c> (listed in a digest only).</summary>
+    public string FindingDelivery { get; init; } = "each";
+
+    /// <summary>The person's own minimum severity and cap (null: the defaults below apply).</summary>
+    public ReviewSeverity? OwnFindingMinSeverity { get; init; }
+
+    public int? OwnFindingMaxPerRound { get; init; }
+
+    /// <summary>The defaults (<c>Asks:Findings:MinSeverity</c>, <c>Asks:Findings:MaxPerPullRequestRound</c>).</summary>
+    public ReviewSeverity DefaultFindingMinSeverity { get; init; }
+
+    public int DefaultFindingMaxPerRound { get; init; }
 }
 
 /// <summary>
 /// <c>PUT /api/asks/preferences</c>: change the fields given; null keeps the stored value. Phase 4: an empty <see cref="QuietHours"/>
-/// clears the quiet hours; <see cref="DigestMinutes"/> 0 turns digests off.
+/// clears the quiet hours; <see cref="DigestMinutes"/> 0 turns digests off. The grill's Q5: <see cref="FindingDelivery"/> is
+/// <c>each</c> or <c>digest</c>; <see cref="FindingMaxPerRound"/> 1 to 50 (0 back to the default); <see cref="FindingMinSeverity"/>
+/// <c>Nit</c>, <c>Minor</c>, <c>Major</c> or <c>Blocker</c> (empty back to the default).
 /// </summary>
-public sealed record UpdateAskPreferencesRequest(bool? FindingAsks = null, string? QuietHours = null, string? TimeZone = null, int? DigestMinutes = null);
+public sealed record UpdateAskPreferencesRequest(
+    bool? FindingAsks = null,
+    string? QuietHours = null,
+    string? TimeZone = null,
+    int? DigestMinutes = null,
+    string? FindingDelivery = null,
+    int? FindingMaxPerRound = null,
+    string? FindingMinSeverity = null);
+
+/// <summary>
+/// GitHub #183 grill Q8: <c>POST /api/asks/smoke-test</c>: a test ask to the viewer's linked chat accounts through the configured
+/// gateway, waiting up to <see cref="WaitSeconds"/> (default 20, at most 120) for the gateway's delivery receipt.
+/// </summary>
+public sealed record AskSmokeTestRequest(int? WaitSeconds = null);
+
+/// <summary>One hop of the smoke test: its name, whether it passed, and what was seen (or what to fix).</summary>
+public sealed record AskSmokeHopDto(string Name, bool Ok, string Detail);
+
+/// <summary>The smoke test's result: every hop in order; <see cref="Ok"/> when they all passed.</summary>
+public sealed record AskSmokeTestDto(bool Ok, Guid? AskId, IReadOnlyList<AskSmokeHopDto> Hops);

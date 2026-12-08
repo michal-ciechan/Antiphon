@@ -4,8 +4,12 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Antiphon.Messaging;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -339,7 +343,84 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         last["ask"]!["thread"]!.AsArray().Select(t => (string)t!["kind"]!).ShouldContain("reply");
     }
 
+    /// <summary>
+    /// GitHub #183 grill Q1 and Q4: a round of card questions reaches the named person's linked chat too, as a low-urgency ask: during
+    /// their quiet hours it waits (in the inbox), and when they end it comes in the digest, then as its own message with one button per
+    /// option and the grill page. A press from the linked account records that person's grill answer exactly as the inbox does, and
+    /// the chat copy is edited to drop the answered question's buttons.
+    /// </summary>
+    [Test]
+    public async Task A_grill_round_reaches_the_persons_linked_chat_in_the_digest_and_a_button_press_records_their_answer()
+    {
+        var card = await SeedAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IAskChatStore>().AddLinkAsync(new ChatIdentityLink
+            {
+                Id = Guid.NewGuid(), Provider = "slack", Workspace = "T0TESTTEAM", ProviderUserId = "U0ALICE", DisplayName = "Alice", Login = "alice",
+                ConversationId = "D0ALICE", ReplyHandle = "D0ALICE", GatewayId = GrillWebAppFactory.Gateway, Enabled = true, CreatedAt = DateTime.UtcNow,
+            }, "alice", CancellationToken.None);
+        }
+
+        using var alice = Client("alice");
+        var now = DateTime.UtcNow;
+        string Window(int fromHours, int toHours) => $"{now.AddHours(fromHours):HH:mm}-{now.AddHours(toHours):HH:mm}";
+        (await alice.PutAsJsonAsync("/api/asks/preferences", new { quietHours = Window(-2, 2), timeZone = "UTC" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", people = new[] { "alice" }, patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        List<ChannelReply> ToAlice(int from) => factory.Messaging.SentReplies.Skip(from).Where(r => r.ConversationId == "D0ALICE").ToList();
+        var mark = factory.Messaging.SentReplies.Count;
+        await SweepAsksAsync();
+        ToAlice(mark).ShouldBeEmpty("quiet hours: a card question waits for the digest");
+        var askId = (string)(await alice.GetFromJsonAsync<JsonArray>("/api/asks"))!.Single(a => (string)a!["subject"]!["id"]! == sessionId)!["id"]!;
+
+        // Quiet hours over: the digest, then the ask with a button per option and the grill page.
+        (await alice.PutAsJsonAsync("/api/asks/preferences", new { quietHours = Window(3, 4) })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await SweepAsksAsync();
+        // Other tests of this class may leave asks for alice; this one's are the digest and its own message.
+        var sent = ToAlice(mark);
+        var digestIndex = sent.FindIndex(r => r.Ask is null);
+        digestIndex.ShouldBeGreaterThanOrEqualTo(0, "the digest");
+        sent[digestIndex].Text!.ShouldStartWith("**Antiphon digest: ");
+        var deliveredIndex = sent.FindIndex(r => r.Ask?.Id == askId);
+        deliveredIndex.ShouldBeGreaterThan(digestIndex, "the ask follows the digest");
+        sent.Count(r => r.Ask?.Id == askId).ShouldBe(1);
+        var delivered = sent[deliveredIndex];
+        delivered.Actions!.Select(a => a.Id).ShouldBe(["q1:A", "q1:B", "q2:A", "q2:B", "q3:A", "q3:B", "explain", "defer"]);
+        delivered.Text!.ShouldContain($"Grill page: /api/cards/{card.Id}/grill/{sessionId}/page");
+        delivered.Text.ShouldContain("/answer q1 A");
+
+        // alice presses q1 A in Slack: her grill answer is recorded as from the inbox, and the copy drops q1's buttons.
+        mark = factory.Messaging.SentReplies.Count;
+        var press = ChannelSignature.Stamp(new ChannelMessage
+        {
+            Id = Guid.NewGuid().ToString("N"), Channel = "slack", ChannelMessageId = "action:1900.1:1900.2",
+            Conversation = new Conversation { Id = "D0ALICE", Kind = ConversationKind.Direct },
+            Author = new Participant { Id = "U0ALICE", DisplayName = "Alice" }, Timestamp = DateTimeOffset.UtcNow, ReplyHandle = "D0ALICE",
+            Raw = JsonDocument.Parse("{}").RootElement.Clone(), ReplyTo = new ReplyReference { ChannelMessageId = "1900.1" },
+            Action = new ChannelAction { AskId = askId, ActionId = "q1:A" },
+            Sender = new VerifiedSender { ProviderUserId = "U0ALICE", DisplayName = "Alice", Workspace = "T0TESTTEAM" },
+        }, GrillWebAppFactory.Gateway, GrillWebAppFactory.Secret);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<AskChatService>().HandleInboundAsync(press, CancellationToken.None)).ShouldBeTrue();
+        var after = ToAlice(mark);
+        after.Where(r => r.Ask is null).ShouldHaveSingleItem().Text!.ShouldStartWith("Recorded alice's answer to q1");
+        var edit = after.Single(r => r.Ask?.Id == askId);
+        (edit.EditMessageId, edit.Kind).ShouldBe(("1900.1", ChannelReplyKind.Question));
+        edit.Actions!.Select(a => a.Id).ShouldBe(["q2:A", "q2:B", "q3:A", "q3:B", "explain", "defer"]);
+        var status = (await alice.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        Question(status, "q1")["answers"]!.AsArray().Select(a => $"{a!["by"]}={a["label"]}").ShouldBe(["alice=A: Postgres"]);
+    }
+
     // ---- helpers ----
+
+    private async Task SweepAsksAsync()
+    {
+        await using var scope = ReviewSystemViewer.CreateScope(factory.Services.GetRequiredService<IServiceScopeFactory>(), AskService.System);
+        await scope.ServiceProvider.GetRequiredService<AskService>().SweepAsync(CancellationToken.None);
+    }
 
     private HttpClient Client(string viewer)
     {
@@ -422,10 +503,20 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
 
     public sealed class GrillWebAppFactory : AntiphonWebAppFactory
     {
+        /// <summary>GitHub #183 grill Q1: the trusted gateway of these tests and its signing secret (test-only values).</summary>
+        public const string Gateway = "gw-grill-test";
+
+        public const string Secret = "test-only-grill-signing-secret";
+
         public FakeCardAgent Agent { get; } = new();
+
+        /// <summary>The messaging bus as the server sees it (no Kafka): card questions to linked chat accounts land here.</summary>
+        public FakeAntiphonMessagingClient Messaging { get; } = new();
 
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(Messaging);
             services.RemoveAll<ICardAgentNotifier>();
             services.AddSingleton<ICardAgentNotifier>(Agent);
             services.PostConfigure<ReviewSettings>(s => s.AllowViewerHeader = true);
@@ -435,6 +526,7 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
             {
                 s.Enabled = true;
                 s.SweepSeconds = 3600;
+                s.Chat.Gateways[Gateway] = new AskChatGatewaySettings { Secret = Secret };
             });
         }
     }

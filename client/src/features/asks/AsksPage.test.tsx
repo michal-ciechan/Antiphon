@@ -148,4 +148,33 @@ describe('AsksPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save quiet hours' }))
     await waitFor(() => expect(puts[2]).toMatchObject({ quietHours: '22:00-07:00', timeZone: 'Europe/London', digestMinutes: 0 }))
   })
+
+  it('saves how findings arrive: a digest only, an own per-round cap and an own lowest severity (grill Q5)', async () => {
+    const puts: unknown[] = []
+    const defaults = {
+      findingAsks: true, findingMinSeverity: 'Minor', findingMaxPerRound: 3, findingDelivery: 'each',
+      ownFindingMinSeverity: null, ownFindingMaxPerRound: null, defaultFindingMinSeverity: 'Minor', defaultFindingMaxPerRound: 3,
+    }
+    server.use(
+      http.get('/api/asks', () => HttpResponse.json([])),
+      http.get('/api/inbox', () => HttpResponse.json([])),
+      http.get('/api/asks/links', () => HttpResponse.json([])),
+      http.get('/api/asks/preferences', () => HttpResponse.json(defaults)),
+      http.put('/api/asks/preferences', async ({ request }) => {
+        const body = await request.json() as Record<string, unknown>
+        puts.push(body)
+        return HttpResponse.json({ ...defaults, findingDelivery: body.findingDelivery, ownFindingMaxPerRound: body.findingMaxPerRound || null,
+          findingMaxPerRound: body.findingMaxPerRound || 3 })
+      }),
+    )
+
+    renderWithProviders(<AsksPage />)
+
+    expect(await screen.findByLabelText('Send me findings on my pull requests (minor and above, at most 3 per round)')).toBeChecked()
+    await userEvent.click(screen.getByRole('textbox', { name: 'Findings arrive' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a digest only' }))
+    await userEvent.type(screen.getByLabelText('Per round (default 3)'), '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Save finding delivery' }))
+    await waitFor(() => expect(puts[0]).toMatchObject({ findingDelivery: 'digest', findingMaxPerRound: 1, findingMinSeverity: '' }))
+  })
 })

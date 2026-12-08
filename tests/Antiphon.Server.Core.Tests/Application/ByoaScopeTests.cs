@@ -155,6 +155,7 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/agent-tui/profiles")]
     [Arguments("GET", "/hubs/antiphon/negotiate")]
     [Arguments("POST", "/api/asks/links/code")]
+    [Arguments("POST", "/api/asks/smoke-test")]
     public void Resolve_keeps_keys_secrets_and_settings_out_of_reach_whatever_the_scopes(string method, string path)
     {
         var decision = ByoaRouteScopes.Resolve(method, path);

@@ -306,6 +306,8 @@ bytes are base64.
 
 ## See also
 
+- [slack-setup.md](slack-setup.md) - setting up the Slack gateway for Antiphon asks on your own instance (manifest,
+  signing secret, self-checks, smoke test).
 - [`samples/EchoGateway`](../../samples/EchoGateway) — this document's
   worked example.
 - [`src/Antiphon.Messaging.FakeGateway`](../../src/Antiphon.Messaging.FakeGateway) —

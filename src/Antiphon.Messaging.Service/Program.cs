@@ -71,6 +71,14 @@ else
     // which reads exactly like Slack failed to register (it hadn't — see docs/slack-bot-ops.md).
     app.Logger.LogInformation("Messaging channel adapters registered: {Channels}", string.Join(", ", registeredChannels));
 
+// GitHub #183 (grill Q8): a startup self-check that names every missing or inconsistent setting for asks over Slack (this gateway
+// may run on an instance nobody of ours can look at). It never prints a secret.
+foreach (var problem in GatewaySelfCheck.Problems(
+             app.Services.GetRequiredService<IOptions<AntiphonGatewayOptions>>().Value,
+             app.Services.GetRequiredService<IOptions<SlackSettings>>().Value,
+             slackConfigured: registeredChannels.Contains("slack")))
+    app.Logger.LogWarning("Gateway self-check: {Problem}", problem);
+
 using (var scope = app.Services.CreateScope())
 {
     var database = scope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database;
@@ -84,6 +92,20 @@ app.MapGet("/health/inbound-unconsumed", (IInboundUnconsumedMonitorStatus status
 {
     var snapshot = status.GetSnapshot();
     return Results.Json(snapshot, MessagingJson.Options, statusCode: snapshot.HttpStatusCode);
+});
+
+// GitHub #183 (grill Q8): Slack's Events and Interactivity URL when Slack:Mode is Http. Every request is verified with
+// Slack:SigningSecret (X-Slack-Signature v0, 5-minute window) by the adapter before anything is read from it.
+app.MapPost("/slack/events", async (HttpRequest request, IEnumerable<IChannelAdapter> adapters, CancellationToken ct) =>
+{
+    if (adapters.OfType<SlackChannelAdapter>().FirstOrDefault() is not { } slack)
+        return Results.NotFound();
+    using var reader = new StreamReader(request.Body);
+    var body = await reader.ReadToEndAsync(ct);
+    var (status, text) = await slack.AcceptHttpAsync(
+        request.Headers[SlackRequestSignature.TimestampHeader].FirstOrDefault(),
+        request.Headers[SlackRequestSignature.SignatureHeader].FirstOrDefault(), body, ct);
+    return text is null ? Results.StatusCode(status) : Results.Text(text, "text/plain", statusCode: status);
 });
 
 // Connected channels and what each supports.

@@ -66,7 +66,8 @@ public partial class ReviewEndToEndApiTests
 
         // Opted back in, throttled to one ask per pull request and round: F1 is sent, its digest line names F2.
         var prefs = await PreferencesAsync(client, "fiona", findingAsks: true);
-        (prefs.GetProperty("findingAsks").GetBoolean(), prefs.GetProperty("findingMinSeverity").GetString()).ShouldBe((true, "Major"));
+        // The grill's Q5: every posted finding including Minor, by default.
+        (prefs.GetProperty("findingAsks").GetBoolean(), prefs.GetProperty("findingMinSeverity").GetString()).ShouldBe((true, "Minor"));
         var throttle = factory.Services.GetRequiredService<IOptions<AskSettings>>().Value.Findings;
         throttle.MaxPerPullRequestRound = 1;
         try
@@ -302,12 +303,13 @@ public partial class ReviewEndToEndApiTests
     }
 
     /// <summary>A Slack account linked to <paramref name="login"/> (the /link flow itself is covered by the phase 2 test).</summary>
-    private async Task LinkSlackAsync(string login, string provider = "slack", string conversation = AuthorConversation, string workspace = "T0TESTTEAM")
+    private async Task LinkSlackAsync(string login, string provider = "slack", string conversation = AuthorConversation, string workspace = "T0TESTTEAM",
+        string providerUserId = AuthorSlackUser)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IAskChatStore>().AddLinkAsync(new ChatIdentityLink
         {
-            Id = Guid.NewGuid(), Provider = provider, Workspace = workspace, ProviderUserId = AuthorSlackUser, DisplayName = login, Login = login,
+            Id = Guid.NewGuid(), Provider = provider, Workspace = workspace, ProviderUserId = providerUserId, DisplayName = login, Login = login,
             ConversationId = conversation, ReplyHandle = conversation, GatewayId = ChatGateway, Enabled = true, CreatedAt = DateTime.UtcNow,
         }, login, CancellationToken.None);
     }

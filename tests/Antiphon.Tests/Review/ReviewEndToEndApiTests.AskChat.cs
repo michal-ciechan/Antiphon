@@ -91,7 +91,9 @@ public partial class ReviewEndToEndApiTests
         mark = factory.Messaging.SentReplies.Count;
         slack.EnqueueBlockAction("D0EVE", "U0EVE", posted.Ts!, "ask:accept", accept);
         (await InboundAsync(await FromSlackAsync(adapter))).ShouldBeTrue();
-        SentSince(mark).ShouldHaveSingleItem().Text!.ShouldStartWith("This Slack account is not linked to an Antiphon login, so nothing was done.");
+        var unlinked = SentSince(mark).ShouldHaveSingleItem().Text!;
+        unlinked.ShouldStartWith("This Slack account is not linked to an Antiphon login, so nothing was done.");
+        unlinked.ShouldContain("open Inbox > Chat accounts (https://antiphon.test/inbox)", Case.Sensitive, "the grill's Q3: Antiphon has no Profile page");
 
         // A linked account that is not asked (mallory): refused with who can act; nothing changes.
         var malloryCode = await LinkCodeAsync(client, "mallory");
@@ -179,8 +181,10 @@ public partial class ReviewEndToEndApiTests
         using var request = Request(HttpMethod.Post, "/api/asks/links/code", viewer, new { });
         using var response = await client.SendAsync(request);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        var code = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var code = body.GetProperty("code").GetString()!;
         code.Length.ShouldBe(8);
+        body.GetProperty("instructions").GetString()!.ShouldContain("Inbox > Chat accounts");
         return code;
     }
 

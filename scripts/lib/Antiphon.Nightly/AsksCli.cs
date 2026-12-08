@@ -16,6 +16,10 @@
 //         the operator token, not a BYOA key).
 //   unlink <link-id>
 //         revokes a linked chat account.
+//   smoke-test [--wait SECONDS]
+//         GitHub #183 grill Q8: sends a test ask to your linked chat accounts through the configured gateway and reports each hop
+//         (settings, link, gateway, open, outbound, the gateway's delivery receipt within --wait seconds, default 20); press the
+//         test message's button to check the way back. Exit 1 when a hop failed.
 // ANTIPHON_API (default http://localhost:17202) and ANTIPHON_TASK_TOKEN, ANTIPHON_API_KEY or ANTIPHON_TOKEN come from the
 // environment (the key as X-Antiphon-Api-Key, never printed). Exit 0 done; 1 a refused action or a failed request (the server's
 // detail on stderr: who can act, already answered by X at T); usage errors are NightlyUsageException. ASCII only.
@@ -29,11 +33,11 @@ namespace Antiphon.Nightly
     /// <summary>The options of <c>asks</c>.</summary>
     public sealed class AsksCliOptions
     {
-        public const string Usage = "asks <list|show|act|reply|links|link-code|unlink> [<ask-id>|<link-id>] [--state S] [--limit N] [--text T] [--version N] [--all true]";
+        public const string Usage = "asks <list|show|act|reply|links|link-code|unlink|smoke-test> [<ask-id>|<link-id>] [--state S] [--limit N] [--text T] [--version N] [--all true] [--wait SECONDS]";
 
-        private static readonly string[] Verbs = { "list", "show", "act", "reply", "links", "link-code", "unlink" };
+        private static readonly string[] Verbs = { "list", "show", "act", "reply", "links", "link-code", "unlink", "smoke-test" };
 
-        private static readonly string[] WithoutId = { "list", "links", "link-code" };
+        private static readonly string[] WithoutId = { "list", "links", "link-code", "smoke-test" };
 
         private static readonly Dictionary<string, string[]> Allowed = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
@@ -44,6 +48,7 @@ namespace Antiphon.Nightly
             ["links"] = new[] { "--all" },
             ["link-code"] = new string[0],
             ["unlink"] = new string[0],
+            ["smoke-test"] = new[] { "--wait" },
         };
 
         public string Verb { get; init; } = "";
@@ -93,6 +98,8 @@ namespace Antiphon.Nightly
                 throw new NightlyUsageException("asks " + verb + " needs --text (for example --text \"/accept\").");
             if (flags.TryGetValue("--version", out var version) && !int.TryParse(version, out _))
                 throw new NightlyUsageException("--version is the ask's version number, as asks show prints it.");
+            if (flags.TryGetValue("--wait", out var wait) && (!int.TryParse(wait, out var seconds) || seconds < 0 || seconds > 120))
+                throw new NightlyUsageException("--wait is how many seconds to wait for the gateway's delivery receipt, 0 to 120.");
             if (flags.TryGetValue("--limit", out var limit) && !int.TryParse(limit, out _))
                 throw new NightlyUsageException("--limit is a number.");
             return new AsksCliOptions { Verb = verb, Ask = ask, Flags = flags, Api = OperatorApi.Base(api), Auth = auth ?? new ReviewApiAuth() };
@@ -162,6 +169,18 @@ namespace Antiphon.Nightly
                         host.Out.WriteLine(BoardCli.Text(BoardCli.Get(code, "code")));
                         host.Out.WriteLine(BoardCli.Text(BoardCli.Get(code, "instructions")));
                         return 0;
+                    }
+                    case "smoke-test":
+                    {
+                        var body = new JsonObject();
+                        if (options.Flag("--wait") is string wait) body["waitSeconds"] = int.Parse(wait);
+                        var result = Request("POST", "/api/asks/smoke-test", OperatorApi.Json(body));
+                        foreach (var hop in BoardCli.Items(BoardCli.Get(result, "hops")))
+                            host.Out.WriteLine((BoardCli.Truthy(BoardCli.Get(hop, "ok")) ? "[ok]   " : "[FAIL] ") + BoardCli.Text(BoardCli.Get(hop, "name")) + ": "
+                                + BoardCli.Text(BoardCli.Get(hop, "detail")));
+                        var passed = BoardCli.Truthy(BoardCli.Get(result, "ok"));
+                        host.Out.WriteLine(passed ? "smoke test passed" : "smoke test failed");
+                        return passed ? 0 : 1;
                     }
                     case "unlink":
                         Request("DELETE", "/api/asks/links/" + options.Ask, null);

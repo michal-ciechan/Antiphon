@@ -108,6 +108,40 @@ public sealed class AsksCommandTests
         Run(http, auth, ["close", Ask]).Exit.ShouldBe(2);
     }
 
+    /// <summary>GitHub #183 grill Q8: <c>asks smoke-test</c> prints each hop and exits 1 when one failed.</summary>
+    [Test]
+    public void Smoke_test_prints_each_hop_and_exits_one_when_a_hop_failed()
+    {
+        var bodies = new List<string?>();
+        var receipted = true;
+        NightlyReportHttp http = (method, uri, headers, body) =>
+        {
+            bodies.Add(body);
+            if (method != "POST" || new Uri(uri).AbsolutePath != "/api/asks/smoke-test")
+                return new NightlyReportHttpResponse(404, """{"title":"Not Found"}""");
+            return new NightlyReportHttpResponse(200, $$"""
+                {"ok":{{(receipted ? "true" : "false")}},"askId":"{{Ask}}","hops":[
+                  {"name":"link","ok":true,"detail":"slack account Lee (conversation D0LEE)"},
+                  {"name":"receipt","ok":{{(receipted ? "true" : "false")}},"detail":"{{(receipted ? "The gateway posted it" : "No delivery receipt from the gateway")}}"}]}
+                """);
+        };
+        var auth = new ReviewApiAuth();
+
+        var passed = Run(http, auth, ["smoke-test", "--wait", "5"]);
+        passed.Exit.ShouldBe(0, passed.All);
+        passed.Output.ShouldContain("[ok]   link: slack account Lee (conversation D0LEE)");
+        passed.Output.ShouldContain("smoke test passed");
+        ((int)JsonNode.Parse(bodies[^1]!)!["waitSeconds"]!).ShouldBe(5);
+
+        receipted = false;
+        var failed = Run(http, auth, ["smoke-test"]);
+        failed.Exit.ShouldBe(1, failed.All);
+        failed.Output.ShouldContain("[FAIL] receipt: No delivery receipt from the gateway");
+        failed.Output.ShouldContain("smoke test failed");
+        Run(http, auth, ["smoke-test", "--wait", "500"]).Exit.ShouldBe(2, "at most 120 seconds");
+        Run(http, auth, ["smoke-test", "--text", "x"]).Exit.ShouldBe(2);
+    }
+
     private static BoardCommandRun.Result Run(NightlyReportHttp http, ReviewApiAuth auth, string[] args)
     {
         var output = new StringWriter();

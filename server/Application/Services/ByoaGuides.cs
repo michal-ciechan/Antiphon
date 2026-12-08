@@ -256,7 +256,7 @@ public static class ByoaGuides
             | Pause or resume asks to a linked chat account (`{"enabled":false}`) | `PUT {{BASE_URL}}/api/asks/links/{id}` | cards.write |
             | Revoke a linked chat account (making a link code takes a signed-in person, not a key) | `DELETE {{BASE_URL}}/api/asks/links/{id}` | cards.write |
             | Your ask preferences (findings on your pull requests sent to you) | `GET {{BASE_URL}}/api/asks/preferences` | cards.read |
-            | Opt out of findings sent to you as asks (`{"findingAsks":false}`), or set quiet hours and digests (`{"quietHours":"22:00-07:00","timeZone":"Europe/London","digestMinutes":60}`) | `PUT {{BASE_URL}}/api/asks/preferences` | cards.write |
+            | Opt out of findings sent to you as asks (`{"findingAsks":false}`), choose how they arrive (`{"findingDelivery":"digest","findingMaxPerRound":5,"findingMinSeverity":"Major"}`), or set quiet hours and digests (`{"quietHours":"22:00-07:00","timeZone":"Europe/London","digestMinutes":60}`) | `PUT {{BASE_URL}}/api/asks/preferences` | cards.write |
 
             ## Agents
 

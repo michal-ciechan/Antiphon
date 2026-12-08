@@ -35,6 +35,7 @@ internal static class AskModel
             e.Property(a => a.CreatedBy).HasMaxLength(200);
             e.HasIndex(a => a.DedupeKey).IsUnique();
             e.HasIndex(a => new { a.State, a.ExpiresAt });
+            e.HasIndex(a => new { a.State, a.NextDueAt });
             e.HasIndex(a => new { a.SubjectKind, a.SubjectId });
             e.HasMany(a => a.Recipients).WithOne().HasForeignKey(r => r.AskId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(a => a.Thread).WithOne().HasForeignKey(t => t.AskId).OnDelete(DeleteBehavior.Cascade);
@@ -128,6 +129,9 @@ internal static class AskModel
             // Phase 4: quiet hours and digests.
             e.Property(p => p.QuietHours).HasMaxLength(32);
             e.Property(p => p.TimeZone).HasMaxLength(100);
+            // The grill's Q5: per-author delivery, cap and minimum severity for findings.
+            e.Property(p => p.FindingDelivery).HasMaxLength(16);
+            e.Property(p => p.FindingMinSeverity).HasConversion<string>().HasMaxLength(16);
         });
     }
 }

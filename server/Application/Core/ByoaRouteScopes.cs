@@ -188,6 +188,8 @@ public static class ByoaRouteScopes
         new("DELETE", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
         // GitHub #183 phase 3: the ask preferences (read under GET /api/asks/** above).
         new("PUT", "/api/asks/preferences", ByoaScopes.CardsWrite),
+        // GitHub #183 grill Q8: the chat smoke test sends to the person's own linked accounts, so it takes the signed-in person.
+        new("POST", "/api/asks/smoke-test", null, Denied: true, Note: "The chat smoke test takes a signed-in person (or the operator token), not a BYOA key."),
 
         // Agents: agents, agent tasks and sessions.
         new("GET", "/api/agents/**", ByoaScopes.AgentsRead),

@@ -62,5 +62,12 @@ public static class AskEndpoints
         });
         asks.MapPut("/preferences", async (UpdateAskPreferencesRequest request, AskService service, ReviewViewer viewer, CancellationToken ct) =>
             Results.Ok(await service.SetPreferencesAsync(viewer.Login, request, ct)));
+
+        // GitHub #183 grill Q8: a test ask to the viewer's linked chat accounts through the configured gateway, hop by hop.
+        asks.MapPost("/smoke-test", async (AskSmokeTestRequest? request, HttpContext http, AskChatService chat, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await chat.SmokeTestAsync(viewer.Login, request?.WaitSeconds, ct));
+        });
     }
 }

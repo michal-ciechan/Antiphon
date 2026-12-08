@@ -44,8 +44,60 @@ public sealed class AskActionsTests
         var settings = new AskFindingSettings { Repos = { ["acme/quiet"] = new AskFindingRepoSettings { Enabled = false },
             ["acme/strict"] = new AskFindingRepoSettings { MinSeverity = ReviewSeverity.Minor } } };
         (settings.EnabledFor("acme/widgets"), settings.EnabledFor("ACME/quiet")).ShouldBe((true, false));
-        (settings.MinSeverityFor("acme/widgets"), settings.MinSeverityFor("acme/strict")).ShouldBe((ReviewSeverity.Major, ReviewSeverity.Minor));
+        // The grill's Q5: every posted finding including Minor by default.
+        (settings.MinSeverityFor("acme/widgets"), settings.MinSeverityFor("acme/strict")).ShouldBe((ReviewSeverity.Minor, ReviewSeverity.Minor));
         settings.LowestMinSeverity().ShouldBe(ReviewSeverity.Minor);
+        settings.MaxPerPullRequestRound.ShouldBe(3, "the same per-round cap by default");
+    }
+
+    [Test]
+    public void The_grill_defaults_send_card_questions_to_chat_and_escalate_gates_at_4h_and_24h_and_the_rest_remind_once_then_expire()
+    {
+        var settings = new AskSettings();
+        settings.Chat.Kinds.ShouldContain(AskKinds.CardQuestion, "Q1: card questions go to chat");
+        (settings.Digest.IsImmediate(AskKinds.CardQuestion), settings.Digest.IsImmediate(AskKinds.ReviewFinding)).ShouldBe((false, false), "Q4: digested");
+
+        // Q7: gates and agent questions remind after 4h, widen after 24h, and never expire or act on their own.
+        foreach (var urgent in new[] { AskKinds.ReviewGate, AskKinds.AgentQuestion })
+        {
+            var k = settings.For(urgent);
+            (k.RemindAfterMinutes, k.WidenAfterMinutes, k.ExpiresAfterMinutes, k.Escalation).ShouldBe((240, 1440, 0, "expire"));
+        }
+
+        // Card questions and findings remind once, then expire.
+        var card = settings.For(AskKinds.CardQuestion);
+        (card.RemindAfterMinutes, card.WidenAfterMinutes, card.ExpiresAfterMinutes).ShouldBe((1440, 0, 3 * 1440));
+        var finding = settings.For(AskKinds.ReviewFinding);
+        (finding.RemindAfterMinutes, finding.WidenAfterMinutes, finding.ExpiresAfterMinutes).ShouldBe((1440, 0, 2 * 1440));
+
+        // A kind configured in part keeps the kind's defaults for the rest.
+        settings.Kinds[AskKinds.ReviewGate] = new AskKindSettings { WidenAfterMinutes = 120, WidenTo = ["ops"] };
+        var gate = settings.For("REVIEW-GATE");
+        (gate.RemindAfterMinutes, gate.WidenAfterMinutes, gate.ExpiresAfterMinutes).ShouldBe((240, 120, 0));
+        gate.WidenTo.ShouldBe(["ops"]);
+    }
+
+    [Test]
+    public void The_self_check_names_each_missing_or_inconsistent_chat_setting_and_is_empty_when_complete()
+    {
+        var bare = new AskSettings();
+        var problems = bare.SelfCheck(publicBaseUrl: null, messagingEnabled: false);
+        problems.ShouldContain(p => p.StartsWith("Asks:Chat:Gateways is empty"));
+        problems.ShouldContain(p => p.Contains("messaging bus is off"));
+        problems.ShouldContain(p => p.StartsWith("Review:PublicBaseUrl is empty"));
+
+        var complete = new AskSettings();
+        complete.Chat.Gateways["gw-slack"] = new AskChatGatewaySettings { Secret = "a-long-test-only-secret" };
+        complete.SelfCheck("https://antiphon.example", messagingEnabled: true).ShouldBeEmpty();
+
+        complete.Chat.Gateways["gw-open"] = new AskChatGatewaySettings();
+        complete.Chat.Kinds.Add("spend-approval");
+        complete.Kinds[AskKinds.CardQuestion] = new AskKindSettings { RemindAfterMinutes = 5000, Escalation = "sometimes" };
+        var inconsistent = complete.SelfCheck("https://antiphon.example", messagingEnabled: true);
+        inconsistent.ShouldContain(p => p.StartsWith("Asks:Chat:Gateways:gw-open:Secret is empty"));
+        inconsistent.ShouldContain(p => p.Contains("unknown kind 'spend-approval'"));
+        inconsistent.ShouldContain(p => p.StartsWith("Asks:Kinds:card-question: RemindAfterMinutes (5000) is not before ExpiresAfterMinutes (4320)"));
+        inconsistent.ShouldContain(p => p.StartsWith("Asks:Kinds:card-question:Escalation 'sometimes'"));
     }
 
     [Test]
@@ -119,7 +171,7 @@ public sealed class AskActionsTests
     }
 
     [Test]
-    public void An_agent_question_offers_its_options_or_a_free_text_answer_and_kinds_default_to_remind_once()
+    public void An_agent_question_offers_its_options_or_a_free_text_answer_and_a_configured_escalation_is_kept()
     {
         var options = AskActions.AgentQuestion([new CreateAskOption("Yes", "Ship it"), new CreateAskOption("not yet", "Wait")]);
         options.Where(a => a.Answers).Select(a => a.Command).ShouldBe(["/yes", "/not-yet"]);
@@ -128,9 +180,10 @@ public sealed class AskActionsTests
         AskActions.Parse("/answer Tuesday", null, null, free).ShouldBeOfType<AskCommand.Act>().Reason.ShouldBe("Tuesday");
 
         var settings = new AskSettings();
-        (settings.For(AskKinds.ReviewGate).Escalation, settings.For(AskKinds.ReviewGate).ExpiresAfterMinutes).ShouldBe(("remind", 1440));
-        settings.For(AskKinds.CardQuestion).ExpiresAfterMinutes.ShouldBe(3 * 1440);
-        settings.Kinds[AskKinds.ReviewGate] = new AskKindSettings { Escalation = "widen", WidenTo = ["ops"] };
-        settings.For("REVIEW-GATE").Escalation.ShouldBe("widen");
+        settings.Kinds[AskKinds.AgentQuestion] = new AskKindSettings { ExpiresAfterMinutes = 60, Escalation = "default:yes" };
+        (settings.For("AGENT-QUESTION").Escalation, settings.For(AskKinds.AgentQuestion).ExpiresAfterMinutes).ShouldBe(("default:yes", 60));
+        AskKindSettings.IsKnownEscalation("default:yes").ShouldBeTrue();
+        AskKindSettings.IsKnownEscalation("remind").ShouldBeTrue("phase 1 values read as expire");
+        AskKindSettings.IsKnownEscalation("default:").ShouldBeFalse();
     }
 }

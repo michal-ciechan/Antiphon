@@ -3,6 +3,10 @@
 Microsoft Teams `IChannelAdapter` (a Bot Framework bot) for the Antiphon messaging bus, contract v1.1 (GitHub #183 phase 4).
 Pair it with `Antiphon.Messaging.Gateway` to run a Teams gateway.
 
+**Status: a library only.** The grill on #183 (CARD-2339, Q8) kept Teams a library for now: it is not hosted in
+`Antiphon.Messaging.Service`, because hosting needs Bot Framework token validation of inbound activities. Reopen when a Teams
+tenant needs it; Slack is the supported chat app for asks ([docs/messaging/slack-setup.md](../../docs/messaging/slack-setup.md)).
+
 - **Inbound:** Teams posts activities to your bot's messaging endpoint. Your host must validate the request's Bot Framework JWT
   (the `Authorization` header, against the Bot Framework OpenID metadata) and then call `AcceptActivityAsync(json)`.
   `ReceiveAsync` yields the normalized messages. Text has the bot's `<at>` mention stripped. An Adaptive Card `Action.Submit`

@@ -81,7 +81,7 @@ public interface IAskStore
 
     Task<IReadOnlyList<AskGateSettled>> ListSettledGateAsksAsync(int limit, CancellationToken ct);
 
-    /// <summary>Open asks past their expiry or their deferral.</summary>
+    /// <summary>Open asks past their expiry, their deferral or their next escalation step (<see cref="Ask.NextDueAt"/>).</summary>
     Task<IReadOnlyList<Guid>> ListDueAsync(DateTime now, int limit, CancellationToken ct);
 
     /// <summary>Asks with a prompt still waiting for its agent.</summary>

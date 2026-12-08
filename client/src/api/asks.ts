@@ -145,6 +145,27 @@ export interface AskPreferencesDto {
   digestMinutes?: number
   lastDigestAt?: string | null
   immediateKinds?: string[]
+  /** GitHub #183 grill Q5: `each` (one message per finding) or `digest` (listed in a digest only). */
+  findingDelivery?: FindingDelivery
+  /** The person's own minimum severity and per-round cap; null means the defaults apply. */
+  ownFindingMinSeverity?: string | null
+  ownFindingMaxPerRound?: number | null
+  defaultFindingMinSeverity?: string
+  defaultFindingMaxPerRound?: number
+}
+
+export type FindingDelivery = 'each' | 'digest'
+
+export interface AskPreferencesUpdate {
+  findingAsks?: boolean
+  quietHours?: string
+  timeZone?: string
+  digestMinutes?: number
+  findingDelivery?: FindingDelivery
+  /** 1 to 50; 0 goes back to the default. */
+  findingMaxPerRound?: number
+  /** Nit, Minor, Major or Blocker; empty goes back to the default. */
+  findingMinSeverity?: string
 }
 
 const preferenceKeys = ['asks', 'preferences'] as const
@@ -156,7 +177,7 @@ export function useAskPreferences() {
 export function useSetAskPreferences() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { findingAsks?: boolean; quietHours?: string; timeZone?: string; digestMinutes?: number }) =>
+    mutationFn: (body: AskPreferencesUpdate) =>
       apiPut<AskPreferencesDto>('/asks/preferences', body),
     onSuccess: (result) => queryClient.setQueryData(preferenceKeys, result),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: preferenceKeys }),
