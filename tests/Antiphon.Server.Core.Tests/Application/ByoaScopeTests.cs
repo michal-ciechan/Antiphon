@@ -112,6 +112,10 @@ public sealed class ByoaScopeTests
     [Arguments("POST", "/api/asks", "cards.write")]
     [Arguments("POST", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/act", "cards.write")]
     [Arguments("POST", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/reply", "cards.write")]
+    // GitHub #183 phase 2: chat links (listing is under GET /api/asks/**).
+    [Arguments("GET", "/api/asks/links", "cards.read")]
+    [Arguments("PUT", "/api/asks/links/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.write")]
+    [Arguments("DELETE", "/api/asks/links/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.write")]
     [Arguments("GET", "/api/sessions/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/transcript", "agents.read")]
     [Arguments("POST", "/api/agent-tasks", "agents.write")]
     public void Resolve_names_the_scope_each_route_needs(string method, string path, string scope)
@@ -147,6 +151,7 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/review-auth/status")]
     [Arguments("GET", "/api/agent-tui/profiles")]
     [Arguments("GET", "/hubs/antiphon/negotiate")]
+    [Arguments("POST", "/api/asks/links/code")]
     public void Resolve_keeps_keys_secrets_and_settings_out_of_reach_whatever_the_scopes(string method, string path)
     {
         var decision = ByoaRouteScopes.Resolve(method, path);

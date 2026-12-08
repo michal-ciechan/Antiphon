@@ -981,6 +981,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<AskService>();
         builder.Services.AddScoped<IAskService>(services => services.GetRequiredService<AskService>());
         builder.Services.AddScoped<IAskAgent, AskSubjectAgent>();
+        // GitHub #183 phase 2: asks over chat (identity links, the router, inbound actions from trusted gateways).
+        builder.Services.AddScoped<IAskChatStore, AskChatStore>();
+        builder.Services.AddScoped<AskChatService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.

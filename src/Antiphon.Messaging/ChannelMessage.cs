@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Antiphon.Messaging;
 
@@ -39,6 +40,20 @@ public sealed record ChannelMessage
 
     /// <summary>The full channel-native payload, preserved verbatim (e.g. a Telegram <c>Update</c>).</summary>
     public required JsonElement Raw { get; init; }
+
+    /// <summary>
+    /// Contract v1.1: a structured action callback (a button press on an ask's message). Omitted from the wire when null, so a v1
+    /// payload is unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChannelAction? Action { get; init; }
+
+    /// <summary>
+    /// Contract v1.1: the sender as the gateway verified it (provider user id, workspace, gateway id, optional signature). Omitted
+    /// from the wire when null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VerifiedSender? Sender { get; init; }
 }
 
 public sealed record Conversation

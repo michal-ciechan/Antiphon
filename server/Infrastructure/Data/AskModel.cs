@@ -62,5 +62,61 @@ internal static class AskModel
             e.HasIndex(t => new { t.AskId, t.Seq }).IsUnique();
             e.HasIndex(t => t.Pending).HasFilter("\"Pending\"");
         });
+
+        // GitHub #183 phase 2: chat identity links, one-time link codes, deliveries (edit in place) and inbound receipts (dedupe).
+        model.Entity<ChatIdentityLink>(e =>
+        {
+            e.ToTable("ChatIdentityLinks");
+            e.HasKey(l => l.Id);
+            e.Property(l => l.Id).ValueGeneratedNever();
+            e.Property(l => l.Provider).HasMaxLength(32);
+            e.Property(l => l.Workspace).HasMaxLength(200);
+            e.Property(l => l.ProviderUserId).HasMaxLength(200);
+            e.Property(l => l.DisplayName).HasMaxLength(200);
+            e.Property(l => l.Login).HasMaxLength(200);
+            e.Property(l => l.ConversationId).HasMaxLength(200);
+            e.Property(l => l.ReplyHandle).HasMaxLength(400);
+            e.Property(l => l.GatewayId).HasMaxLength(100);
+            e.Property(l => l.RevokedBy).HasMaxLength(200);
+            e.HasIndex(l => new { l.Provider, l.Workspace, l.ProviderUserId }).IsUnique().HasFilter("\"RevokedAt\" IS NULL");
+            e.HasIndex(l => l.Login);
+        });
+        model.Entity<ChatLinkCode>(e =>
+        {
+            e.ToTable("ChatLinkCodes");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).ValueGeneratedNever();
+            e.Property(c => c.CodeHash).HasMaxLength(64);
+            e.Property(c => c.Login).HasMaxLength(200);
+            e.HasIndex(c => c.CodeHash).IsUnique();
+        });
+        model.Entity<AskDelivery>(e =>
+        {
+            e.ToTable("AskDeliveries");
+            e.HasKey(d => d.Id);
+            e.Property(d => d.Id).ValueGeneratedNever();
+            e.Property(d => d.Login).HasMaxLength(200);
+            e.Property(d => d.Provider).HasMaxLength(32);
+            e.Property(d => d.ConversationId).HasMaxLength(200);
+            e.Property(d => d.ReplyHandle).HasMaxLength(400);
+            e.Property(d => d.ChannelMessageId).HasMaxLength(200);
+            e.Property(d => d.SentHash).HasMaxLength(64);
+            e.HasOne<Ask>().WithMany().HasForeignKey(d => d.AskId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(d => new { d.AskId, d.Provider, d.ConversationId }).IsUnique();
+            e.HasIndex(d => new { d.Provider, d.ConversationId, d.ChannelMessageId });
+        });
+        model.Entity<AskInboundReceipt>(e =>
+        {
+            e.ToTable("AskInboundReceipts");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).ValueGeneratedNever();
+            e.Property(r => r.Provider).HasMaxLength(32);
+            e.Property(r => r.ConversationId).HasMaxLength(200);
+            e.Property(r => r.ProviderMessageId).HasMaxLength(200);
+            e.Property(r => r.GatewayId).HasMaxLength(100);
+            e.Property(r => r.ProviderUserId).HasMaxLength(200);
+            e.Property(r => r.Outcome).HasMaxLength(64);
+            e.HasIndex(r => new { r.Provider, r.ConversationId, r.ProviderMessageId }).IsUnique();
+        });
     }
 }

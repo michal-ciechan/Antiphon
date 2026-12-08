@@ -1,6 +1,6 @@
 # Asks: actionable updates out of Antiphon (design draft)
 
-Status: phase 1 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
+Status: phases 1 and 2 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
 grilling this feature's card (CARD-2339) with grill-with-ui (#182); that session is also #182's end-to-end check.
 
 ## Goal
@@ -228,7 +228,101 @@ channel yet.
 Settings: `Asks:Enabled` (default true; it turns the producers and the sweep on), `Asks:SweepSeconds` (15),
 `Asks:ExplainChain`, and `Asks:Kinds`.
 
-### Next: phase 2 (chat)
+## Phase 2: what is built
+
+Chat: contract v1.1, the router, identity linking, inbound actions, trusted gateways, and Slack and Telegram. The decisions are
+still the provisional ones above, pending the grill. `AskChatService` holds the server side; settings are under `Asks:Chat`.
+
+- **Contract v1.1** (additive, [docs/messaging/contract/v1/CONTRACT.md](../../messaging/contract/v1/CONTRACT.md)):
+  - `ChannelReply` gains `ask { id, version }`, `actions[] { id, label, command, style, needsReason }` and `editMessageId`.
+  - `ChannelMessage` gains `action { askId, version, actionId, reason }` and `sender { providerUserId, displayName, workspace,
+    gatewayId, signature }`.
+  - The new fields are left out of the JSON when null, so a v1 payload is byte-identical and v1 readers ignore them.
+  - A gateway stamps its `AntiphonGateway:GatewayId` on ingress and, with `AntiphonGateway:SigningSecret`, signs the message
+    (`ChannelSignature`: HMAC-SHA256 over the fields Antiphon acts on).
+  - The reply text always lists the commands, so a gateway that does not render actions still works.
+- **Router** (in process, so it does not need review Kafka events to be on). The ask sweep runs it, and so does every inbound
+  action.
+  - It sends each open ask of a chat kind (`Asks:Chat:Kinds`, default `review-gate` and `agent-question`; card questions stay in
+    the inbox with their link) to every enabled linked account of its recipients. A conversation gets one copy, however many
+    links lead to it.
+  - Each copy is recorded (`AskDeliveries`), with the version it shows and a hash of its text and actions.
+  - A newer version with different text or actions is sent with the same `ask` and the earlier message's id. The gateway edits
+    that message in place: Slack `chat.update`, Telegram `editMessageText`. A gateway that cannot edit posts a new message.
+  - An answered ask's copy loses its buttons and says "Answered by X at T: Accept".
+  - The agent's replies to prompts are posted in each copy's thread. A copy whose person asked from that chat already got the
+    reply inline, so it is not posted there again.
+  - Answering anywhere (the inbox, the CLI, another chat) updates every copy.
+- **Identity linking**:
+  - `POST /api/asks/links/code` returns a one-time code: 8 characters, kept as a SHA-256, single use, alive for
+    `Asks:Chat:LinkCodeMinutes` (10).
+  - The person sends `/link <code>` to the bot from the chat account. The account (provider, workspace, provider user id) is
+    linked to their login. Asks are delivered to the direct conversation the code came from, else to the user id.
+  - A new link of the same account revokes the old one, so an account has one active link.
+  - Links are listed (`GET /api/asks/links`), paused or resumed per account (`PUT /api/asks/links/{id}`, the per-recipient
+    channel preference), and revoked (`DELETE`), from the inbox page, the API and `scripts/antiphon asks links|link-code|unlink`.
+  - A BYOA key cannot make a link code.
+- **Inbound** (`ChannelBridgeService` hands each inbound message to `AskChatService.HandleInboundAsync` first). Ask traffic is
+  a button press (`action`), `/link`, a command or reply to an ask's message, or a typed command that is one of the actions of
+  the newest open ask in that conversation. Anything else goes to the bound agent as before. For ask traffic:
+  - It is dropped unless its gateway id is in `Asks:Chat:Gateways`. When that gateway has a `Secret`, the signature must also
+    match. This fails closed: with no gateways configured, nothing from chat is applied.
+  - It is de-duplicated by provider message id (`AskInboundReceipts`), so a redelivered press does nothing.
+  - An unlinked sender is told how to link, and nothing is applied.
+  - A linked sender's action runs `AskService.ActAsync` in a `ReviewSystemViewer.CreateScope` whose viewer is the linked login,
+    with its `Review:Viewers` teams. So the recipient check (who can act), the subject's own check, and "already answered by X at
+    T" are the same as the API's.
+  - **Risky actions** reply with a link to confirm in Antiphon instead of applying: a merge gate's accept (`uiOnly`), actions an
+    admin lists in `Asks:Chat:UiOnlyActions` (`<kind>:<actionId>`), and an ask whose data carries an `amount` above
+    `Asks:Chat:MaxChatSpend` (50).
+  - Every refusal (unlinked, not asked, risky, already answered) is in the ask's thread, with the chat as its channel. The first
+    press on a copy records that message's id, so later versions edit it.
+  - Replies: "Gate approved by X; the run continues.", "Explanation (helper): ...", "Already answered by X at T.".
+- **Slack and Telegram** (the existing adapters):
+  - Slack renders the actions as Block Kit buttons, with the commands that need a reason in a context line. It turns
+    `block_actions` presses (Socket Mode `interactive` envelopes) into `action` messages with the team as the workspace.
+  - Telegram renders an inline keyboard and turns `callback_query` into `action` messages, then answers the callback.
+  - Both remember the message they posted for an ask, so they can edit it.
+  - Both are tested against the fake Slack and Telegram servers. No real token is used.
+- **Acceptance** (`ReviewEndToEndApiTests.AskChat`, real review steps, the real Slack adapter and a fake Slack):
+  1. A gate's ask reaches lee's linked Slack account with the gate's buttons.
+  2. Presses from an unlinked account, from a linked account that is not asked, through an untrusted gateway, and with a bad
+     signature are refused or dropped, and nothing changes.
+  3. The explain button answers in the thread.
+  4. Accept opens the gate, the run continues, and the Slack message is edited in place.
+  5. A redelivered press is ignored, and a second press gets "already answered by lee at T".
+
+Not built in phase 2:
+
+- **AskUserQuestion:** agent task inputs from a running session's `AskUserQuestion` tool. Antiphon does not track a session's
+  open question popup today; the Grok `ask_user_question` tool is only matched when confirming answers. Two things are needed:
+  - a transcript watcher that opens an `agent-question` ask for an unanswered `AskUserQuestion` tool call, with its options;
+  - a way to answer the popup in the session (choose the option in the TUI, as `-Reply` does for Grok).
+  Until then, agents ask through `POST /api/asks`, and those asks do go to chat.
+- **Edit by stored message id after a gateway restart:** the gateway's ask-to-message map is in memory. Antiphon learns a copy's
+  message id from the first press on it. A copy nobody pressed, after a gateway restart, is posted again instead of edited.
+  Phase 4 could add a delivery receipt topic for this.
+- **Per-repository access:** the chat viewer has every repository (as the system actor does). With GitHub sign-in on, a person's
+  repository list comes from their sign-in session. Chat relies on the recipient check and the gate's own decider rules.
+- **Kafka ACLs per gateway principal:** these are broker configuration. Antiphon enforces the gateway id and the signature.
+- **Workspace SSO linking for Slack and Teams.**
+
+### Next: phase 3 (findings to PR authors)
+
+- A `review-finding` ask kind, opted in per repo and per author: `/fixed`, `/wontfix <reason>`, `/dispute <reason>`,
+  `/explain`. The recipient is the PR author, mapped from the code host login (#97).
+- Applying those actions through the finding response service (`POST /api/review-findings/{id}/responses`) as the author.
+- A producer in the review run (when findings are published) and throttling.
+
+### Next: phase 4 (integrators, Teams, digests)
+
+- The `antiphon.asks` topic: an integrator publisher fed by the `ask.*` outbox events (already written when review Kafka
+  events are on), with its docs.
+- A Teams gateway adapter (Adaptive Card actions to `action`) behind the same contract.
+- Digests and quiet hours per recipient in the router, and an optional delivery receipt so Antiphon learns every copy's message
+  id.
+
+### Phase 2 plan (as planned before it was built)
 
 Phase 2 builds on this:
 

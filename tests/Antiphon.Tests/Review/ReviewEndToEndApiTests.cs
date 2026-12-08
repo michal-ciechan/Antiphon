@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Messaging.Client;
+using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
@@ -468,8 +470,13 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         internal VerifyCommitCut VerifyCut { get; } = new();
         public ScriptedRepoAccess RepoAccess { get; } = new();
 
+        /// <summary>GitHub #183 phase 2: the messaging bus as the server sees it (no Kafka); the tests read what it sent.</summary>
+        public FakeAntiphonMessagingClient Messaging { get; } = new();
+
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            services.RemoveAll<IAntiphonMessagingProducer>();
+            services.AddSingleton<IAntiphonMessagingProducer>(Messaging);
             services.AddDbContext<AppDbContext>(options => options.AddInterceptors(VerifyCut));
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess>(RepoAccess);
@@ -500,6 +507,8 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
             {
                 s.Enabled = true;
                 s.SweepSeconds = 3600;
+                // Phase 2: the one trusted gateway of these tests, with its (test-only) signing secret.
+                s.Chat.Gateways[ChatGateway] = new AskChatGatewaySettings { Secret = ChatSecret };
             });
             services.PostConfigure<ReviewPolicySettings>(s =>
             {

@@ -1,6 +1,7 @@
-# Antiphon messaging contract v1
+# Antiphon messaging contract v1 (v1.1)
 
-Package version **1.0.0**. This is the document a gateway author — including a non-.NET one — reads instead of the
+Package version **1.0.0**; contract **v1.1** adds optional fields for actionable asks (GitHub #183, see
+[v1.1: asks](#v11-asks-actions-callbacks-verified-sender)). Every v1 payload is still valid and unchanged on the wire. This is the document a gateway author — including a non-.NET one — reads instead of the
 package source. Getting started (packages, `IChannelAdapter`, `AddAntiphonGateway`, the EchoGateway
 sample): [`docs/messaging/build-your-own-gateway.md`](../../build-your-own-gateway.md).
 The JSON Schema files next to it (`channel-message.schema.json`,
@@ -58,15 +59,65 @@ through or ignored.
 | `ReplyHandle` | Stored on the catalog row; copied verbatim into `ChannelReply.ReplyHandle` | Opaque to Antiphon. May equal the conversation id (Telegram does). |
 | `Raw` | Persisted (in the gateway's own inbox) — the server ignores it | `required` on the record, so a gateway must send at least `{}`. |
 | `Timestamp`, `Author.DisplayName/Username`, `Conversation.Title/Kind` | Envelope header in the prompt; catalog display | Cosmetic. |
+| `Action`, `Sender` (v1.1) | Ask traffic: the action applied as the sender's linked Antiphon login; `Sender.GatewayId` (and `Signature`) checked against the trusted gateways | Missing or untrusted ⇒ ask traffic is ignored (logged); nothing is applied. |
 
 Outbound, the server emits `ChannelReply { Channel, ReplyHandle, ConversationId, Kind, Text,
-Attachments }`. `ReplyToMessageId` and `RawOverrides` are never set by the server today;
+Attachments }`; an ask's message adds `Ask`, `Actions` and, for an edit it can address, `EditMessageId`, and a reply
+to an ask command sets `ReplyToMessageId`. `RawOverrides` is never set by the server today;
 `Text` is truncated at 4000 characters before produce. `ConversationId` is always present;
 `ReplyHandle` is null only if the catalog row is missing.
 
 **No per-message correlation on the wire.** A reply is addressed to a conversation, not to
 the inbound message that prompted it. A gateway that wants threading must keep
 conversation-level state. Idempotency/settlement of replies is entirely server-internal.
+The one exception is an ask (v1.1, below): its replies carry `ask { id, version }` so a gateway can
+edit the message it posted for that ask.
+
+## v1.1: asks (actions, callbacks, verified sender)
+
+Antiphon sends an **ask** (a review gate, an agent's question; docs/features/015-actionable-asks/design.md) to a
+person's linked chat account and takes their answer back. All of it is additive and optional: the new properties are
+**omitted from the wire when null**, so a v1 payload round-trips byte for byte, and a v1 gateway that ignores them still
+works (the text lists the commands; the person types them).
+
+**Outbound (`ChannelReply`):**
+
+| Field | Meaning |
+|---|---|
+| `ask { id, version }` | The ask this reply shows. `version` bumps on every change. |
+| `actions[] { id, label, command, style, needsReason }` | The ask's actions. Render one button per action that does not `needsReason` (`style` `primary`/`danger`/`default`); the others are typed (`/reject <reason>`). An **empty list on an edit removes the buttons** (the ask is answered). Null: not an ask, render as before. |
+| `editMessageId` | The channel-native id of an earlier message to edit in place. |
+
+**Edit in place.** For a reply with `ask`, a gateway edits the message it posted for the same ask id in the same
+conversation (`editMessageId`, else its own memory of `(conversation, ask id) → message id`). A gateway that cannot edit,
+or no longer knows the message (a restart), or whose edit fails, posts a new message. **Fallback to text:** a gateway that
+does not render actions sends `text` as is; Antiphon's text always lists the commands.
+
+**Inbound (`ChannelMessage`):**
+
+| Field | Meaning |
+|---|---|
+| `action { askId, version, actionId, reason }` | A structured callback (a button press). `text` may be null. Antiphon parses it exactly like the typed command. Set `replyTo` to the ask's message when the provider says which message was pressed. |
+| `sender { providerUserId, displayName, workspace, gatewayId, signature }` | Who sent it, as the gateway verified it with its provider. `workspace` is the provider team (a Slack team id) or null. |
+
+**Gateway id and signature.** The gateway library's ingress fills `sender` from `author` when the adapter did not, stamps
+`AntiphonGateway:GatewayId`, and, when `AntiphonGateway:SigningSecret` is set, signs the message
+(`ChannelSignature.Stamp`). The signature is lowercase-hex HMAC-SHA256 under the shared secret of these lines joined by
+`\n`: `v1.1`, `channel`, `conversation.id`, `channelMessageId`, `sender.providerUserId`, `sender.workspace`,
+`sender.gatewayId`, `action.askId`, `action.version`, `action.actionId`, `action.reason`, `text` (a missing value is an
+empty line). `ChannelSignature.Verify` checks it in constant time. Never commit the secret; supply it through the
+environment or user-secrets.
+
+**Trust.** Antiphon applies ask traffic (an `action`, a command replying to an ask, `/link <code>`) only from a gateway id
+it trusts (`Asks:Chat:Gateways:<gatewayId>`), with a valid signature when it holds that gateway's secret, and only from a
+provider user linked to an Antiphon login. Everything else in the inbound message flow is unchanged. Restrict who can
+produce to `channels.inbound` with Kafka ACLs per gateway principal.
+
+**Shipped adapters.** Slack renders Block Kit buttons (`action_id` `ask:<actionId>`, `value` `<askId>|<version>|<actionId>`),
+edits with `chat.update`, and turns `block_actions` interactive envelopes into `action` messages
+(`channelMessageId` `action:<message ts>:<action ts>`). Telegram renders an inline keyboard (`callback_data`
+`ask:<askId N>:<version>:<actionId>`, at most 64 bytes), edits with `editMessageText`, turns `callback_query` updates into
+`action` messages (`channelMessageId` `cb:<callback id>`) and answers the callback.
 
 ## Enums
 

@@ -168,6 +168,14 @@ public sealed partial class ChannelBridgeService : BackgroundService
     {
         if (message.Author.IsSelf)
             return null;
+        // GitHub #183 phase 2: ask traffic (a button press, /link, a command on an ask's message) is handled by the asks, never
+        // routed to an agent. Anything else returns false here and is routed as before.
+        await using (var askScope = _scopeFactory.CreateAsyncScope())
+        {
+            if (askScope.ServiceProvider.GetService<AskChatService>() is { } askChat && await askChat.HandleInboundAsync(message, ct))
+                return null;
+        }
+
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IChannelBridgeStore>();
         await using var tx = await store.Work.BeginAsync(ct);

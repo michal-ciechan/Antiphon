@@ -259,6 +259,9 @@ public sealed class AskService(
             changes += await EscalateAsync(id, ct) ? 1 : 0;
         foreach (var id in await store.ListWithPendingPromptsAsync(20, ct))
             changes += await HandPromptsAsync(id, ct);
+        // Phase 2: the chat router (in process, so it needs no Kafka events): deliver to linked accounts, edit changed copies.
+        if (services.GetService<AskChatService>() is { } chat)
+            changes += await chat.RouteAsync(ct);
         return changes;
     }
 
@@ -650,8 +653,11 @@ public sealed class AskService(
     private static bool CanSee(Ask ask, string viewer) =>
         IsRecipient(ask, viewer) || string.Equals(ask.CreatedBy, viewer, StringComparison.OrdinalIgnoreCase);
 
+    // Phase 2: a chat provider key (slack, telegram) names the channel an action came from; anything else counts as the API.
     private static string Channel(string? channel) =>
-        channel?.Trim().ToLowerInvariant() is "inbox" or "cli" or "api" ? channel.Trim().ToLowerInvariant() : "api";
+        channel?.Trim().ToLowerInvariant() is { Length: > 0 and <= 32 } named && named.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')
+            ? named
+            : "api";
 
     private TimeSpan? Window(string kind) =>
         settings.Value.For(kind).ExpiresAfterMinutes is > 0 and var minutes ? TimeSpan.FromMinutes(minutes) : null;

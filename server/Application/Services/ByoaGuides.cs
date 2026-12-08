@@ -252,6 +252,9 @@ public static class ByoaGuides
             | Act on an ask (`{"text":"/accept"}`, `/reject <reason>`, `/explain`, `/help`, or a question) | `POST {{BASE_URL}}/api/asks/{id}/act` | cards.write (a review gate's also reviews.approve) |
             | Answer a prompt into an ask's thread (an agent) | `POST {{BASE_URL}}/api/asks/{id}/reply` | cards.write |
             | Ask people a question (an agent) | `POST {{BASE_URL}}/api/asks` | cards.write |
+            | Your linked chat accounts (Slack, Telegram) | `GET {{BASE_URL}}/api/asks/links` | cards.read |
+            | Pause or resume asks to a linked chat account (`{"enabled":false}`) | `PUT {{BASE_URL}}/api/asks/links/{id}` | cards.write |
+            | Revoke a linked chat account (making a link code takes a signed-in person, not a key) | `DELETE {{BASE_URL}}/api/asks/links/{id}` | cards.write |
 
             ## Agents
 

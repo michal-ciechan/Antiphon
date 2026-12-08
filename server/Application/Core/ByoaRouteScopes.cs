@@ -181,6 +181,11 @@ public static class ByoaRouteScopes
         new("POST", "/api/asks", ByoaScopes.CardsWrite),
         new("POST", "/api/asks/{id}/act", ByoaScopes.CardsWrite),
         new("POST", "/api/asks/{id}/reply", ByoaScopes.CardsWrite),
+        // GitHub #183 phase 2: a key may list (GET /api/asks/** above), toggle and revoke chat links, but never make a link code:
+        // linking binds a chat account to the person, which takes the signed-in person.
+        new("POST", "/api/asks/links/code", null, Denied: true, Note: "Linking a chat account takes a signed-in person, not a BYOA key."),
+        new("PUT", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
+        new("DELETE", "/api/asks/links/{id}", ByoaScopes.CardsWrite),
 
         // Agents: agents, agent tasks and sessions.
         new("GET", "/api/agents/**", ByoaScopes.AgentsRead),

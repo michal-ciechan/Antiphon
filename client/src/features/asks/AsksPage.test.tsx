@@ -43,6 +43,7 @@ describe('AsksPage', () => {
     server.use(
       http.get('/api/asks', () => HttpResponse.json([ask()])),
       http.get('/api/inbox', () => HttpResponse.json([])),
+      http.get('/api/asks/links', () => HttpResponse.json([])),
       http.get('/api/asks/a1', () => HttpResponse.json(ask({ state: 'Answered', canAct: false, answeredBy: 'lee', answerActionId: 'accept' }))),
       http.post('/api/asks/a1/act', async ({ request }) => {
         acts.push(await request.json())
@@ -72,6 +73,7 @@ describe('AsksPage', () => {
     server.use(
       http.get('/api/asks', () => HttpResponse.json([ask()])),
       http.get('/api/inbox', () => HttpResponse.json([])),
+      http.get('/api/asks/links', () => HttpResponse.json([])),
       http.get('/api/asks/a1', () => HttpResponse.json(ask())),
       http.post('/api/asks/a1/act', async ({ request }) => {
         acts.push(await request.json())
@@ -88,5 +90,40 @@ describe('AsksPage', () => {
 
     await userEvent.type(screen.getByLabelText('Command or question'), 'why is a person needed?{enter}')
     await waitFor(() => expect(acts[1]).toMatchObject({ text: 'why is a person needed?' }))
+  })
+
+  it('links a chat account with a one-time code and pauses or revokes a link', async () => {
+    const puts: unknown[] = []
+    const deleted: string[] = []
+    server.use(
+      http.get('/api/asks', () => HttpResponse.json([])),
+      http.get('/api/inbox', () => HttpResponse.json([])),
+      http.get('/api/asks/links', () => HttpResponse.json([{
+        id: 'l1', provider: 'slack', workspace: 'T1', providerUserId: 'U1', displayName: 'Lee', conversationId: 'D1', enabled: true,
+        createdAt: '2026-12-08T09:00:00Z', revokedAt: null, revokedBy: null,
+      }])),
+      http.post('/api/asks/links/code', () => HttpResponse.json({
+        code: 'ABCD2345', expiresAt: '2026-12-08T09:10:00Z', instructions: 'Send "/link ABCD2345" to the Antiphon bot.',
+      })),
+      http.put('/api/asks/links/l1', async ({ request }) => {
+        puts.push(await request.json())
+        return HttpResponse.json({})
+      }),
+      http.delete('/api/asks/links/l1', () => {
+        deleted.push('l1')
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    renderWithProviders(<AsksPage />)
+
+    expect(await screen.findByText('Lee (T1)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Link a chat account' }))
+    expect(await screen.findByText('Link code: ABCD2345')).toBeInTheDocument()
+    expect(screen.getByText('Send "/link ABCD2345" to the Antiphon bot.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Pause delivery' }))
+    await waitFor(() => expect(puts[0]).toMatchObject({ enabled: false }))
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    await waitFor(() => expect(deleted).toEqual(['l1']))
   })
 })

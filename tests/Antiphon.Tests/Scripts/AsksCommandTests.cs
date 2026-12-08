@@ -15,6 +15,7 @@ namespace Antiphon.Tests.Scripts;
 public sealed class AsksCommandTests
 {
     private const string Ask = "5f1e0a3c-0000-4000-8000-000000000183";
+    private const string Link = "5f1e0a3c-0000-4000-8000-0000000001a2";
 
     private const string OpenAsk = $$"""
         {"id":"{{Ask}}","version":2,"kind":"review-gate","subject":{"kind":"review-gate","id":"g1","link":"/reviews/r1"},
@@ -45,6 +46,14 @@ public sealed class AsksCommandTests
                     : new NightlyReportHttpResponse(200, $$$"""{"applied":true,"reply":"Gate approved by lee; the run continues.","ask":{"id":"{{{Ask}}}","state":"Answered","kind":"review-gate","title":"t","answeredBy":"lee","answerActionId":"accept","canAct":false}}""");
             if (method == "POST" && path == $"/api/asks/{Ask}/reply")
                 return new NightlyReportHttpResponse(200, OpenAsk);
+            if (method == "GET" && path == "/api/asks/links")
+                return new NightlyReportHttpResponse(200, uri.EndsWith("all=true", StringComparison.Ordinal)
+                    ? $$"""[{"id":"{{Link}}","provider":"slack","displayName":"Lee","enabled":true,"revokedAt":"2026-12-08T10:00:00Z"}]"""
+                    : $$"""[{"id":"{{Link}}","provider":"slack","displayName":"Lee","enabled":true,"revokedAt":null}]""");
+            if (method == "POST" && path == "/api/asks/links/code")
+                return new NightlyReportHttpResponse(200, """{"code":"ABCD2345","expiresAt":"2026-12-08T09:10:00Z","instructions":"Send /link ABCD2345."}""");
+            if (method == "DELETE" && path == $"/api/asks/links/{Link}")
+                return new NightlyReportHttpResponse(204, "");
             return new NightlyReportHttpResponse(404, """{"title":"Not Found"}""");
         };
         var auth = new ReviewApiAuth { ApiKey = "ak_test" };
@@ -76,6 +85,22 @@ public sealed class AsksCommandTests
         var reply = Run(http, auth, ["reply", Ask, "--text", "Because the contract changes."]);
         reply.Exit.ShouldBe(0, reply.All);
         ((string)JsonNode.Parse(calls[^1].Body!)!["text"]!).ShouldBe("Because the contract changes.");
+
+        // GitHub #183 phase 2: chat links.
+        var links = Run(http, auth, ["links"]);
+        links.Exit.ShouldBe(0, links.All);
+        links.Output.ShouldContain($"{Link} slack Lee [delivery on]");
+        calls[^1].Uri.ShouldEndWith("/api/asks/links");
+        Run(http, auth, ["links", "--all", "true"]).Output.ShouldContain("[revoked 2026-12-08T10:00:00Z]");
+        calls[^1].Uri.ShouldEndWith("/api/asks/links?all=true");
+        var code = Run(http, auth, ["link-code"]);
+        code.Exit.ShouldBe(0, code.All);
+        code.Output.ShouldContain("ABCD2345");
+        (calls[^1].Method, new Uri(calls[^1].Uri).AbsolutePath).ShouldBe(("POST", "/api/asks/links/code"));
+        var unlink = Run(http, auth, ["unlink", Link]);
+        unlink.Exit.ShouldBe(0, unlink.All);
+        (calls[^1].Method, new Uri(calls[^1].Uri).AbsolutePath).ShouldBe(("DELETE", $"/api/asks/links/{Link}"));
+        Run(http, auth, ["unlink"]).Exit.ShouldBe(2, "unlink needs the link id");
 
         Run(http, auth, ["act", Ask]).Exit.ShouldBe(2, "act needs --text");
         Run(http, auth, ["show", "CARD-0042"]).Exit.ShouldBe(2, "an ask id is a guid");

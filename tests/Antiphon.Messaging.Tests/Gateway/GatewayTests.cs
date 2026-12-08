@@ -78,6 +78,32 @@ public sealed class GatewayTests
     }
 
     [Test]
+    public async Task Ingress_stamps_the_gateway_id_and_signs_with_the_configured_secret()
+    {
+        const string secret = "test-only-signing-secret";
+        var adapter = new QueueAdapter([SampleMessage(conversationId: "chat-9", channelMessageId: "77")]);
+        var producer = new CapturingProducer();
+        var sut = new GatewayIngressService([adapter], producer,
+            Options.Create(new AntiphonGatewayOptions { GatewayId = "gw-test", SigningSecret = secret }),
+            new ListLogger<GatewayIngressService>([]));
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await sut.StartAsync(cts.Token);
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline && producer.Records.Count == 0)
+            await Task.Delay(20);
+        await cts.CancelAsync();
+        await sut.StopAsync(CancellationToken.None);
+
+        var produced = JsonSerializer.Deserialize<ChannelMessage>(producer.Records.ShouldHaveSingleItem().Value, MessagingJson.Options)!;
+        produced.Sender.ShouldNotBeNull();
+        produced.Sender!.GatewayId.ShouldBe("gw-test");
+        produced.Sender.ProviderUserId.ShouldBe(produced.Author.Id);
+        ChannelSignature.Verify(produced, secret).ShouldBeTrue();
+        producer.Records.Single().Value.ShouldNotContain(secret);
+    }
+
+    [Test]
     public async Task Ingress_produce_key_is_conversation_id()
     {
         var message = SampleMessage(conversationId: "chat-42");

@@ -160,6 +160,11 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
             foreach (var message in messages)
                 await NoticeOverLimitAsync(message, ct);
 
+            // Contract v1.1: stop the pressed button's spinner. Best effort.
+            foreach (var message in messages)
+                if (message.Action is not null && message.ChannelMessageId.StartsWith("cb:", StringComparison.Ordinal))
+                    await AnswerCallbackAsync(message.ChannelMessageId[3..], ct);
+
             return new PollOutcome(messages, next, null);
         }
     }
@@ -326,8 +331,71 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
         return null;
     }
 
+    private async Task AnswerCallbackAsync(string callbackId, CancellationToken ct)
+    {
+        try
+        {
+            using var content = new StringContent(
+                JsonSerializer.Serialize(new Dictionary<string, object?> { ["callback_query_id"] = callbackId }), Encoding.UTF8, "application/json");
+            using var _ = await _http.PostAsync(Url("answerCallbackQuery"), content, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "[telegram] answerCallbackQuery failed (continuing)");
+        }
+    }
+
+    /// <summary>
+    /// Contract v1.1 (GitHub #183): an inline-keyboard press on an ask's message (<c>callback_data</c>
+    /// <c>ask:&lt;askId&gt;:&lt;version&gt;:&lt;actionId&gt;</c>) becomes a message carrying <see cref="ChannelMessage.Action"/>,
+    /// replying to the ask's message. Other callbacks are ignored.
+    /// </summary>
+    private ChannelMessage? TryNormalizeCallback(JsonElement update, JsonElement callback)
+    {
+        if (GetString(callback, "data") is not { } data || !data.StartsWith("ask:", StringComparison.Ordinal))
+            return null;
+        var parts = data.Split(':', 4);
+        if (parts.Length != 4 || parts[1].Length == 0 || parts[3].Length == 0)
+            return null;
+        if (!callback.TryGetProperty("message", out var m) || m.ValueKind != JsonValueKind.Object
+            || !m.TryGetProperty("chat", out var chat) || !chat.TryGetProperty("id", out var chatIdEl) || !chatIdEl.TryGetInt64(out var chatId))
+            return null;
+        if (_allowed.Count > 0 && !_allowed.Contains(chatId))
+            return null;
+        var author = BuildAuthor(callback);
+        if (author.Id.Length == 0)
+            return null;
+        var chatKey = chatId.ToString(CultureInfo.InvariantCulture);
+        return new ChannelMessage
+        {
+            Id = Guid.NewGuid().ToString("n"),
+            Channel = ChannelKey,
+            ChannelMessageId = $"cb:{GetString(callback, "id")}",
+            Conversation = new Conversation { Id = chatKey, Kind = ChatKind(chat), Title = GetString(chat, "title") ?? GetString(chat, "first_name") },
+            Author = author,
+            Timestamp = DateTimeOffset.UtcNow,
+            Text = null,
+            Action = new ChannelAction
+            {
+                AskId = parts[1],
+                Version = int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) ? version : null,
+                ActionId = parts[3],
+            },
+            ReplyTo = GetLong(m, "message_id") is { } mid ? new ReplyReference { ChannelMessageId = mid.ToString(CultureInfo.InvariantCulture) } : null,
+            ReplyHandle = chatKey,
+            Raw = update.Clone(),
+            Sender = new VerifiedSender { ProviderUserId = author.Id, DisplayName = author.DisplayName },
+        };
+    }
+
     private ChannelMessage? TryNormalize(JsonElement update)
     {
+        if (update.TryGetProperty("callback_query", out var callback) && callback.ValueKind == JsonValueKind.Object)
+            return GetString(callback, "id") is { Length: > 0 } ? TryNormalizeCallback(update, callback) : null;
         if (NativeMessage(update) is not { } m)
             return null;
 
@@ -481,9 +549,29 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
         SendResult? last = null;
         if (reply.Text is not null)
         {
-            last = await SendTextAsync(reply, target, cancellationToken);
-            if (!last.Ok)
-                return last;
+            // Contract v1.1: a newer version of an ask edits the message sent for it, where we know it.
+            var askKey = reply.Ask is { } ask ? $"{target}|{ask.Id}" : null;
+            var editId = reply.EditMessageId
+                ?? (askKey is not null && _askMessages.TryGetValue(askKey, out var remembered) ? remembered : null);
+            if (editId is not null)
+            {
+                last = await SendTextAsync(reply, target, cancellationToken, editId);
+                if (!last.Ok)
+                {
+                    _logger.LogInformation("[telegram] editMessageText failed ({Error}); sending a new message for the ask", last.Error);
+                    last = null;
+                }
+            }
+
+            if (last is null)
+            {
+                last = await SendTextAsync(reply, target, cancellationToken);
+                if (!last.Ok)
+                    return last;
+            }
+
+            if (askKey is not null && last.ChannelMessageId is { Length: > 0 } sent)
+                RememberAskMessage(askKey, sent);
         }
 
         foreach (var attachment in reply.Attachments)
@@ -496,17 +584,38 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
         return last ?? SendResult.Failed("Reply has neither text nor attachments.");
     }
 
-    private async Task<SendResult> SendTextAsync(ChannelReply reply, string target, CancellationToken cancellationToken)
+    private const int AskMemory = 1024;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _askMessages = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _askOrder = new();
+
+    /// <summary>Which message shows an ask in a chat ("chat|askId" → message_id), bounded FIFO; lost on restart (then a new send).</summary>
+    private void RememberAskMessage(string key, string messageId)
+    {
+        if (_askMessages.TryAdd(key, messageId))
+        {
+            _askOrder.Enqueue(key);
+            while (_askOrder.Count > AskMemory && _askOrder.TryDequeue(out var old))
+                _askMessages.TryRemove(old, out _);
+        }
+        else
+        {
+            _askMessages[key] = messageId;
+        }
+    }
+
+    /// <param name="editMessageId">Contract v1.1: edit this message (<c>editMessageText</c>) instead of sending a new one.</param>
+    private async Task<SendResult> SendTextAsync(ChannelReply reply, string target, CancellationToken cancellationToken, string? editMessageId = null)
     {
         var formatted = ShouldFormat(reply);
-        var payloadJson = BuildSendPayload(reply, target, formatted);
+        var payloadJson = BuildSendPayload(reply, target, formatted, editMessageId);
+        var method = editMessageId is null ? "sendMessage" : "editMessageText";
         var maxAttempts = Math.Max(0, _settings.SendRetryAttempts) + 1;
 
         // The outbound consumer auto-commits, so a transient blip (429/5xx/network) would silently drop
         // the reply. Retry those a bounded number of times, honoring retry_after; fail fast on 4xx.
         for (var attempt = 1; ; attempt++)
         {
-            var (result, retryDelay) = await TrySendOnceAsync(payloadJson, lastAttempt: attempt >= maxAttempts, cancellationToken);
+            var (result, retryDelay) = await TrySendOnceAsync(payloadJson, lastAttempt: attempt >= maxAttempts, cancellationToken, method);
             if (result is not null)
             {
                 // Formatting must never cost a delivery: if Telegram rejects the rendered HTML
@@ -516,10 +625,15 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                     _logger.LogWarning(
                         "[telegram] rendered HTML rejected; resending as plain text. {Error}", result.Error);
                     formatted = false;
-                    payloadJson = BuildSendPayload(reply, target, htmlFormatting: false);
+                    payloadJson = BuildSendPayload(reply, target, htmlFormatting: false, editMessageId);
                     attempt = 0;
                     continue;
                 }
+
+                // An edit to the same text and buttons is not a failure.
+                if (!result.Ok && editMessageId is not null
+                    && result.Error?.Contains("message is not modified", StringComparison.OrdinalIgnoreCase) == true)
+                    return SendResult.Sent(editMessageId);
                 return result;
             }
 
@@ -650,12 +764,13 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
 
     /// <summary>One sendMessage attempt. Returns a terminal <see cref="SendResult"/>, or (null, delay) when the
     /// failure is transient and the caller should retry after <c>delay</c>.</summary>
-    private async Task<(SendResult? Result, TimeSpan? RetryDelay)> TrySendOnceAsync(string payloadJson, bool lastAttempt, CancellationToken ct)
+    private async Task<(SendResult? Result, TimeSpan? RetryDelay)> TrySendOnceAsync(string payloadJson, bool lastAttempt, CancellationToken ct,
+        string method = "sendMessage")
     {
         try
         {
             using var content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
-            using var resp = await _http.PostAsync(Url("sendMessage"), content, ct);
+            using var resp = await _http.PostAsync(Url(method), content, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
 
             JsonDocument doc;
@@ -681,7 +796,7 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
 
                 var (code, _, retryAfter) = ReadError(root);
                 if (lastAttempt || !IsTransient(code, retryAfter))
-                    return (SendResult.Failed($"Telegram sendMessage failed: {body}"), null);
+                    return (SendResult.Failed($"Telegram {method} failed: {body}"), null);
 
                 return (null, retryAfter is { } ra ? CapRetryAfter(ra) : ErrorBackoff);
             }
@@ -698,12 +813,33 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
         }
     }
 
-    private string BuildSendPayload(ChannelReply reply, string target, bool htmlFormatting)
+    /// <summary>
+    /// Contract v1.1: an ask's actions as one row of inline-keyboard buttons (actions that take a reason are typed instead; the
+    /// text lists them). <c>callback_data</c> is <c>ask:&lt;askId N&gt;:&lt;version&gt;:&lt;actionId&gt;</c>, at most 64 bytes;
+    /// a longer one gets no button. An empty list is an empty keyboard, which removes the buttons on an edit.
+    /// </summary>
+    private static Dictionary<string, object?> InlineKeyboard(ChannelReply reply, IReadOnlyList<ReplyAction> actions)
+    {
+        var askId = Guid.TryParse(reply.Ask?.Id, out var parsed) ? parsed.ToString("N") : reply.Ask?.Id ?? "";
+        var version = reply.Ask?.Version.ToString(CultureInfo.InvariantCulture) ?? "";
+        var row = actions.Where(a => !a.NeedsReason)
+            .Select(a => (Action: a, Data: $"ask:{askId}:{version}:{a.Id}"))
+            .Where(b => Encoding.UTF8.GetByteCount(b.Data) <= 64)
+            .Select(b => (object)new Dictionary<string, object?> { ["text"] = b.Action.Label, ["callback_data"] = b.Data })
+            .ToList();
+        return new Dictionary<string, object?> { ["inline_keyboard"] = row.Count == 0 ? Array.Empty<object>() : new object[] { row } };
+    }
+
+    private string BuildSendPayload(ChannelReply reply, string target, bool htmlFormatting, string? editMessageId = null)
     {
         var payload = new Dictionary<string, object?>
         {
             ["chat_id"] = long.TryParse(target, out var chatId) ? chatId : target,
         };
+        if (editMessageId is not null)
+            payload["message_id"] = long.TryParse(editMessageId, out var editId) ? editId : editMessageId;
+        if (reply.Actions is { } actions)
+            payload["reply_markup"] = InlineKeyboard(reply, actions);
         if (reply.Text is not null)
         {
             // Render the reply kind visibly: interim progress notes and blocking questions read
@@ -724,7 +860,7 @@ public sealed class TelegramChannelAdapter : IChannelAdapter
                 payload["text"] = text;
             }
         }
-        if (!string.IsNullOrEmpty(reply.ReplyToMessageId))
+        if (editMessageId is null && !string.IsNullOrEmpty(reply.ReplyToMessageId))
             payload["reply_to_message_id"] = long.TryParse(reply.ReplyToMessageId, out var rid) ? rid : reply.ReplyToMessageId;
 
         // Merge raw channel passthrough (parse_mode, disable_notification, ...).

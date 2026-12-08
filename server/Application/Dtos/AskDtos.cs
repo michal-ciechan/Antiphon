@@ -78,3 +78,25 @@ public sealed record CreateAskRequest(
     string? Link = null);
 
 public sealed record CreateAskOption(string Id, string Label);
+
+/// <summary>
+/// GitHub #183 phase 2: <c>POST /api/asks/links/code</c>: a one-time code the person sends as <c>/link &lt;code&gt;</c> from the chat
+/// account to link. Shown once; single use; expires at <see cref="ExpiresAt"/>.
+/// </summary>
+public sealed record ChatLinkCodeDto(string Code, DateTime ExpiresAt, string Instructions);
+
+/// <summary>GitHub #183 phase 2: a linked chat account. <see cref="Enabled"/> is whether asks are delivered to it.</summary>
+public sealed record ChatLinkDto(
+    Guid Id,
+    string Provider,
+    string Workspace,
+    string ProviderUserId,
+    string? DisplayName,
+    string ConversationId,
+    bool Enabled,
+    DateTime CreatedAt,
+    DateTime? RevokedAt,
+    string? RevokedBy);
+
+/// <summary><c>PUT /api/asks/links/{id}</c>: turn delivery to that account on or off.</summary>
+public sealed record UpdateChatLinkRequest(bool Enabled);

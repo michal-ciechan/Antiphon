@@ -9,6 +9,13 @@
 //         prompt; prints the reply and the ask's state.
 //   reply <ask-id> --text T
 //         an agent's answer to a prompt, posted into the ask's thread.
+//   links [--all true]
+//         your linked chat accounts (GitHub #183 phase 2): id, provider, account, delivery on or paused (--all adds revoked ones).
+//   link-code
+//         a one-time code to send as /link <code> from the Slack or Telegram account to link it (it needs a signed-in person or
+//         the operator token, not a BYOA key).
+//   unlink <link-id>
+//         revokes a linked chat account.
 // ANTIPHON_API (default http://localhost:17202) and ANTIPHON_TASK_TOKEN, ANTIPHON_API_KEY or ANTIPHON_TOKEN come from the
 // environment (the key as X-Antiphon-Api-Key, never printed). Exit 0 done; 1 a refused action or a failed request (the server's
 // detail on stderr: who can act, already answered by X at T); usage errors are NightlyUsageException. ASCII only.
@@ -22,9 +29,11 @@ namespace Antiphon.Nightly
     /// <summary>The options of <c>asks</c>.</summary>
     public sealed class AsksCliOptions
     {
-        public const string Usage = "asks <list|show|act|reply> [<ask-id>] [--state S] [--limit N] [--text T] [--version N]";
+        public const string Usage = "asks <list|show|act|reply|links|link-code|unlink> [<ask-id>|<link-id>] [--state S] [--limit N] [--text T] [--version N] [--all true]";
 
-        private static readonly string[] Verbs = { "list", "show", "act", "reply" };
+        private static readonly string[] Verbs = { "list", "show", "act", "reply", "links", "link-code", "unlink" };
+
+        private static readonly string[] WithoutId = { "list", "links", "link-code" };
 
         private static readonly Dictionary<string, string[]> Allowed = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
@@ -32,6 +41,9 @@ namespace Antiphon.Nightly
             ["show"] = new string[0],
             ["act"] = new[] { "--text", "--version" },
             ["reply"] = new[] { "--text" },
+            ["links"] = new[] { "--all" },
+            ["link-code"] = new string[0],
+            ["unlink"] = new string[0],
         };
 
         public string Verb { get; init; } = "";
@@ -54,12 +66,13 @@ namespace Antiphon.Nightly
             var verb = args[0];
             var next = 1;
             var ask = "";
-            if (verb != "list")
+            if (!WithoutId.Contains(verb))
             {
+                var what = verb == "unlink" ? "link" : "ask";
                 if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal))
-                    throw new NightlyUsageException("which ask? Pass its id after the verb: scripts/antiphon asks " + verb + " <ask-id> ...");
+                    throw new NightlyUsageException("which " + what + "? Pass its id after the verb: scripts/antiphon asks " + verb + " <" + what + "-id> ...");
                 if (!Guid.TryParse(args[1], out var id))
-                    throw new NightlyUsageException("'" + args[1] + "' is not an ask id (a guid, as asks list prints it).");
+                    throw new NightlyUsageException("'" + args[1] + "' is not " + (what == "link" ? "a link id (a guid, as asks links prints it)." : "an ask id (a guid, as asks list prints it)."));
                 ask = id.ToString("D");
                 next = 2;
             }
@@ -128,6 +141,32 @@ namespace Antiphon.Nightly
                         host.Out.WriteLine(Line(BoardCli.Get(result, "ask")));
                         return 0;
                     }
+                    case "links":
+                    {
+                        var all = string.Equals(options.Flag("--all"), "true", StringComparison.OrdinalIgnoreCase);
+                        var links = BoardCli.Items(Request("GET", "/api/asks/links" + (all ? "?all=true" : ""), null));
+                        if (links.Count == 0) host.Out.WriteLine("no linked chat accounts; link one with: scripts/antiphon asks link-code");
+                        foreach (var link in links)
+                        {
+                            var revoked = BoardCli.Text(BoardCli.Get(link, "revokedAt"));
+                            host.Out.WriteLine(BoardCli.Text(BoardCli.Get(link, "id")) + " " + BoardCli.Text(BoardCli.Get(link, "provider")) + " "
+                                + (BoardCli.Text(BoardCli.Get(link, "displayName")) is { Length: > 0 } name ? name : BoardCli.Text(BoardCli.Get(link, "providerUserId")))
+                                + (revoked.Length > 0 ? " [revoked " + revoked + "]" : BoardCli.Truthy(BoardCli.Get(link, "enabled")) ? " [delivery on]" : " [delivery paused]"));
+                        }
+
+                        return 0;
+                    }
+                    case "link-code":
+                    {
+                        var code = Request("POST", "/api/asks/links/code", "{}");
+                        host.Out.WriteLine(BoardCli.Text(BoardCli.Get(code, "code")));
+                        host.Out.WriteLine(BoardCli.Text(BoardCli.Get(code, "instructions")));
+                        return 0;
+                    }
+                    case "unlink":
+                        Request("DELETE", "/api/asks/links/" + options.Ask, null);
+                        host.Out.WriteLine("unlinked " + options.Ask);
+                        return 0;
                     default:
                     {
                         var answer = Request("POST", path + "/reply", OperatorApi.Json(new JsonObject { ["text"] = options.Flag("--text") }));

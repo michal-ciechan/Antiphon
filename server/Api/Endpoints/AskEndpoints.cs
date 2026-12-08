@@ -34,5 +34,24 @@ public static class AskEndpoints
             Results.Ok(await service.ActAsync(id, viewer.Login, request, scope => ByoaRequest.RequireScope(http, scope), ct)));
         asks.MapPost("/{id:guid}/reply", async (Guid id, AskReplyRequest request, AskService service, ReviewViewer viewer, CancellationToken ct) =>
             Results.Ok(await service.ReplyAsync(id, viewer.Login, request, ct)));
+
+        // GitHub #183 phase 2: linked chat accounts. The code is shown once and sent as /link <code> from the chat account.
+        asks.MapGet("/links", async (bool? all, HttpContext http, AskChatService chat, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await chat.ListLinksAsync(viewer.Login, all == true, ct));
+        });
+        asks.MapPost("/links/code", async (HttpContext http, AskChatService chat, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await chat.CreateCodeAsync(viewer.Login, ct));
+        });
+        asks.MapPut("/links/{id:guid}", async (Guid id, UpdateChatLinkRequest request, AskChatService chat, ReviewViewer viewer, CancellationToken ct) =>
+            Results.Ok(await chat.SetEnabledAsync(id, viewer.Login, request.Enabled, ct)));
+        asks.MapDelete("/links/{id:guid}", async (Guid id, AskChatService chat, ReviewViewer viewer, CancellationToken ct) =>
+        {
+            await chat.RevokeAsync(id, viewer.Login, ct);
+            return Results.NoContent();
+        });
     }
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiGet, apiPost } from './client'
+import { apiDelete, apiGet, apiPost, apiPut } from './client'
 
 // GitHub #183: asks, the actionable updates out of Antiphon (docs/features/015-actionable-asks/design.md).
 
@@ -85,6 +85,53 @@ export function useAsks(state: AskListState) {
 
 export function useAsk(id: string | null) {
   return useQuery({ queryKey: keys.one(id ?? ''), queryFn: () => apiGet<AskDto>(`/asks/${id}`), enabled: id !== null, staleTime: 2_000 })
+}
+
+/** GitHub #183 phase 2: a chat account (Slack, Telegram) linked to the viewer; `enabled` is whether asks are delivered to it. */
+export interface ChatLinkDto {
+  id: string
+  provider: string
+  workspace: string
+  providerUserId: string
+  displayName: string | null
+  conversationId: string
+  enabled: boolean
+  createdAt: string
+  revokedAt: string | null
+  revokedBy: string | null
+}
+
+export interface ChatLinkCodeDto {
+  code: string
+  expiresAt: string
+  instructions: string
+}
+
+const linkKeys = ['asks', 'links'] as const
+
+export function useChatLinks() {
+  return useQuery({ queryKey: linkKeys, queryFn: () => apiGet<ChatLinkDto[]>('/asks/links'), staleTime: 10_000 })
+}
+
+/** A one-time code to send as `/link <code>` from the chat account; shown once. */
+export function useCreateChatLinkCode() {
+  return useMutation({ mutationFn: () => apiPost<ChatLinkCodeDto>('/asks/links/code', {}) })
+}
+
+export function useSetChatLinkEnabled() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => apiPut<ChatLinkDto>(`/asks/links/${id}`, { enabled }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: linkKeys }),
+  })
+}
+
+export function useRevokeChatLink() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => apiDelete(`/asks/links/${id}`),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: linkKeys }),
+  })
 }
 
 export function useInbox() {

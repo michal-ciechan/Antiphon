@@ -4,7 +4,7 @@ import {
 } from '@mantine/core'
 import { getApiErrorMessage } from '../../api/client'
 import {
-  useActOnAsk, useAsk, useAsks, useInbox,
+  useActOnAsk, useAsk, useAsks, useChatLinks, useCreateChatLinkCode, useInbox, useRevokeChatLink, useSetChatLinkEnabled,
   type AskActionDto, type AskDto, type AskListState,
 } from '../../api/asks'
 
@@ -45,8 +45,42 @@ export function AsksPage() {
             ))}
           </Stack>
         )}
+        <ChatAccounts />
       </Stack>
     </Container>
+  )
+}
+
+// GitHub #183 phase 2: link a Slack or Telegram account with a one-time code, then turn delivery on or off, or revoke the link.
+function ChatAccounts() {
+  const links = useChatLinks()
+  const createCode = useCreateChatLinkCode()
+  const setEnabled = useSetChatLinkEnabled()
+  const revoke = useRevokeChatLink()
+  return (
+    <Stack gap="xs" data-testid="chat-accounts">
+      <Title order={4}>Chat accounts</Title>
+      <Text size="sm" c="dimmed">Asks can also reach you in Slack or Telegram, where you can act on them. Link an account with a one-time code.</Text>
+      {links.isError && <Alert color="red" variant="light">{getApiErrorMessage(links.error, 'Could not load chat accounts')}</Alert>}
+      {links.data?.map((link) => (
+        <Group key={link.id} gap="xs">
+          <Badge variant="light">{link.provider}</Badge>
+          <Text size="sm">{link.displayName ?? link.providerUserId}{link.workspace ? ` (${link.workspace})` : ''}</Text>
+          <Button size="xs" variant="subtle" loading={setEnabled.isPending}
+            onClick={() => setEnabled.mutate({ id: link.id, enabled: !link.enabled })}>
+            {link.enabled ? 'Pause delivery' : 'Resume delivery'}
+          </Button>
+          <Button size="xs" variant="subtle" color="red" loading={revoke.isPending} onClick={() => revoke.mutate(link.id)}>Unlink</Button>
+        </Group>
+      ))}
+      <Group gap="xs">
+        <Button size="xs" variant="light" loading={createCode.isPending} onClick={() => createCode.mutate()}>Link a chat account</Button>
+      </Group>
+      {createCode.data && (
+        <Alert color="blue" variant="light" title={`Link code: ${createCode.data.code}`}>{createCode.data.instructions}</Alert>
+      )}
+      {createCode.isError && <Alert color="red" variant="light">{getApiErrorMessage(createCode.error, 'Could not make a link code')}</Alert>}
+    </Stack>
   )
 }
 
