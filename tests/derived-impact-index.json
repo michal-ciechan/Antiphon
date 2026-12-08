@@ -2931,9 +2931,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 212,
+      "classes": 213,
       "reason": "cap",
-      "owed": 187,
+      "owed": 188,
       "first": [
         "TaskCeilingControlTests",
         "WorktreeManagerGitIntegrationTests",
@@ -2981,6 +2981,7 @@
         "BlockedTaskParkResumeTests",
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
+        "ByoaGatewayCredentialServiceTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
         "C0824RefOnlyConsumerTests",
@@ -3175,10 +3176,11 @@
     },
     {
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "ApiKeyEnvResolverTests",
         "ApiKeyWriteValidationUnitTests",
         "C1964RecoveryPumpStallTests",
         "PhoneHomeConnectionTests",
@@ -3187,6 +3189,7 @@
         "StandingSessionSelectionTests"
       ],
       "owedClasses": [
+        "ApiKeyEnvResolverTests",
         "ApiKeyWriteValidationUnitTests",
         "C1964RecoveryPumpStallTests",
         "PhoneHomeConnectionTests",
@@ -25428,10 +25431,19 @@
       "path": "server/Application/Core/ByoaAuth.cs",
       "classes": [
         "ByoaBearerAndHistoryTests",
+        "ByoaGatewayCredentialServiceTests",
+        "ByoaGatewayTests",
         "ByoaGuideTests",
         "ByoaKeyApiTests",
         "ByoaScopeTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Application/Core/ByoaGateway.cs",
+      "classes": [
+        "ByoaGatewayCredentialServiceTests",
+        "ByoaGatewayTests"
       ]
     },
     {
@@ -27440,7 +27452,7 @@
     {
       "path": "server/Application/Exceptions/ServiceUnavailableException.cs",
       "classes": [
-        "ApiKeyEnvResolverTests",
+        "ByoaGatewayCredentialServiceTests",
         "C0824RefOnlyCleanupTests",
         "C1744G2PlacementTests",
         "DefaultRunnerPinTests",
@@ -27714,6 +27726,12 @@
         "LandGeneratedArtifactTests",
         "LandVerificationBuildSlotTests",
         "SourceRevisionStampContractTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IByoaTokenCommandRunner.cs",
+      "classes": [
+        "ByoaGatewayCredentialServiceTests"
       ]
     },
     {
@@ -32411,6 +32429,12 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "SessionMessageQueueBootWedgeTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/ByoaGatewayCredentialService.cs",
+      "classes": [
+        "ByoaGatewayCredentialServiceTests"
       ]
     },
     {
@@ -37176,6 +37200,8 @@
     {
       "path": "server/Application/Settings/ByoaSettings.cs",
       "classes": [
+        "ByoaGatewayCredentialServiceTests",
+        "ByoaGatewayTests",
         "ByoaScopeTests"
       ]
     },

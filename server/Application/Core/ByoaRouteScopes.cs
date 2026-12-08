@@ -34,6 +34,8 @@ public static class ByoaRouteScopes
     [
         // Never: making or widening keys, sign-in and identity, secrets, settings, operator credentials, live hubs.
         new("*", "/api/byoa/keys/**", null, Denied: true, Note: OutOfReach),
+        // GitHub #208: a key never mints a gateway credential (it would outlive and outrank the key).
+        new("*", "/api/byoa/gateway-token", null, Denied: true, Note: OutOfReach),
         new("*", "/api/api-keys/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/delegation-capabilities/**", null, Denied: true, Note: OutOfReach),
         new("*", "/api/review-auth/**", null, Denied: true, Note: OutOfReach),

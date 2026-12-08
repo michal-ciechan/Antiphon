@@ -1578,6 +1578,7 @@ refuse a key-authenticated caller (403 `byoa_route_not_allowed`).
 | GET | `/api/byoa/guides/{area}` | `?baseUrl=` (optional, absolute http(s)) | `text/markdown`: the guide with `{{BASE_URL}}` filled |
 | GET | `/api/byoa/scopes` | — | `ByoaScopeDto[]`: each scope, its area and the routes it opens |
 | GET | `/api/byoa/auth` | — | `ByoaAuthModeDto`: `direct`, `sign-in` or `header-identity`, whether keys reach the app, the device-flow command |
+| POST | `/api/byoa/gateway-token` | `CreateByoaGatewayCredentialRequest` (`access`: `read` or `change`) | `ByoaGatewayCredentialDto`: GitHub #208, the drawer's opt-in short-lived credential behind a gateway that does not pass keys (token command, RFC 8693 exchange, or the forwarded token when allowed); `Cache-Control: no-store`; never logged; refused to a key |
 | GET | `/api/byoa/me` | — | `ByoaWhoAmIDto`: the viewer, and the key's id, name, scopes, expiry and limit when the caller used one |
 | GET | `/api/byoa/activity` | `?reviewRunId=` (required), `?limit=` | `ByoaKeyRequestDto[]`: requests made with keys against that run, newest first; the run must be readable |
 | GET | `/api/byoa/keys` | — | `ByoaKeyDto[]`: the viewer's keys (never the key or its hash) |

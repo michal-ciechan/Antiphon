@@ -193,6 +193,10 @@ internal static class AntiphonComposition
             .ValidateOnStart();
         builder.Services.AddScoped<IByoaKeyStore, ByoaKeyStore>();
         builder.Services.AddScoped<ByoaKeyService>();
+        // GitHub #208: the drawer's opt-in short-lived credential behind a gateway (token command, RFC 8693 exchange).
+        builder.Services.AddSingleton<Antiphon.Server.Application.Interfaces.IByoaTokenCommandRunner, ByoaTokenCommandRunner>();
+        builder.Services.AddHttpClient(ByoaGatewayCredentialService.ExchangeClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        builder.Services.AddScoped<ByoaGatewayCredentialService>();
         builder.Services.AddSingleton<ByoaKeyRateLimiter>();
         builder.Services.AddSingleton<IResettableCache>(sp => sp.GetRequiredService<ByoaKeyRateLimiter>());
         builder.Services.AddSingleton<ReviewSignInProtection>();

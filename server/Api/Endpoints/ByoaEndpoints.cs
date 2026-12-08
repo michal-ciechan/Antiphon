@@ -60,6 +60,18 @@ public static class ByoaEndpoints
             return Results.Ok(await keys.ListRunActivityAsync(runId, limit, ct));
         }).WithMetadata(new RepositoryReviewEndpoint());
 
+        // GitHub #208: the drawer's opt-in short-lived credential behind a gateway that does not pass keys through.
+        byoa.MapPost("/gateway-token", async (CreateByoaGatewayCredentialRequest? request, HttpContext http, ReviewViewer viewer,
+            IOptions<ReviewSettings> review, IOptions<ByoaSettings> settings, ByoaGatewayCredentialService service, CancellationToken ct) =>
+        {
+            ByoaRequest.RefuseKey(http, "Issuing a gateway credential");
+            var gateway = Gateway(http, review.Value, settings.Value);
+            var credential = await service.IssueAsync(
+                viewer.Login, request?.Access, gateway.KeysReachApp, gateway.TokenHeader, ByoaRequest.ForwardedAccessToken(http.Request), ct);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(credential);
+        }).WithMetadata(new RepositoryReviewEndpoint());
+
         var keyRoutes = byoa.MapGroup("/keys");
 
         keyRoutes.MapGet("/", async (HttpContext http, ReviewViewer viewer, ByoaKeyService service, CancellationToken ct) =>
@@ -127,14 +139,32 @@ public static class ByoaEndpoints
                     .ToList());
     }
 
-    private static ByoaAuthModeDto AuthMode(HttpContext http, ReviewSettings review, ByoaSettings settings, ReviewViewer viewer)
+    private sealed record GatewayView(string Mode, bool KeysReachApp, string TokenHeader, string ViewerHeader);
+
+    private static GatewayView Gateway(HttpContext http, ReviewSettings review, ByoaSettings settings)
     {
         var headerName = string.IsNullOrWhiteSpace(review.ViewerHeaderName) ? ReviewViewer.HeaderName : review.ViewerHeaderName.Trim();
         var headerPresent = !string.IsNullOrWhiteSpace(http.Request.Headers[headerName].ToString());
         var mode = ByoaAuth.ResolveMode(settings.Gateway.Mode, review.Auth.IsGitHub, review.AllowViewerHeader && !review.Auth.IsGitHub, headerPresent);
-        var keysReachApp = ByoaAuth.KeysReachApp(mode, settings.Gateway.PassesApiKeyHeader);
+        return new GatewayView(
+            mode,
+            ByoaAuth.KeysReachApp(mode, settings.Gateway.PassesApiKeyHeader),
+            string.IsNullOrWhiteSpace(settings.Gateway.TokenHeader) ? "Authorization" : settings.Gateway.TokenHeader.Trim(),
+            headerName);
+    }
+
+    private static ByoaAuthModeDto AuthMode(HttpContext http, ReviewSettings review, ByoaSettings settings, ReviewViewer viewer)
+    {
+        var gateway = Gateway(http, review, settings);
+        var mode = gateway.Mode;
+        var keysReachApp = gateway.KeysReachApp;
         // GitHub #133: the page's own request carried a non-key Authorization (a company proxy): only its scheme.
         var proxyScheme = ByoaRequest.ProxyAuthorizationScheme(http.Request);
+        // GitHub #208: behind a header-identity gateway, a bearer on the browser's request is the gateway's forwarded
+        // access token (forwardAccessToken). Only its presence and expiry are reported, never the token.
+        var forwarded = mode == ByoaAuth.Modes.HeaderIdentity ? ByoaRequest.ForwardedAccessToken(http.Request) : null;
+        var baseUrl = string.IsNullOrWhiteSpace(review.PublicBaseUrl) ? null : review.PublicBaseUrl.TrimEnd('/');
+        var host = baseUrl is not null && Uri.TryCreate(baseUrl, UriKind.Absolute, out var publicUri) ? publicUri.Host : http.Request.Host.Host;
         return new ByoaAuthModeDto(
             mode,
             ByoaAuth.HeaderName,
@@ -142,12 +172,17 @@ public static class ByoaEndpoints
             keysReachApp,
             // Shown whenever the agent needs an identity-provider token: keys do not reach the app, or a proxy wants one.
             keysReachApp && proxyScheme is null ? null : settings.Gateway.DeviceFlowCommand,
-            string.IsNullOrWhiteSpace(settings.Gateway.TokenHeader) ? "Authorization" : settings.Gateway.TokenHeader.Trim(),
+            gateway.TokenHeader,
             ByoaAuth.TokenEnvironmentVariable,
-            string.IsNullOrWhiteSpace(review.PublicBaseUrl) ? null : review.PublicBaseUrl.TrimEnd('/'),
+            baseUrl,
             viewer.Login,
             ByoaRequest.IsKeyRequest(http),
-            proxyScheme);
+            proxyScheme,
+            forwarded is not null,
+            ByoaGateway.Setup(mode, settings.Gateway, forwarded is not null),
+            ByoaGateway.CredentialSource(keysReachApp, settings.Gateway, forwarded is not null),
+            ByoaGateway.JwtExpiry(forwarded)?.UtcDateTime,
+            mode == ByoaAuth.Modes.HeaderIdentity ? ByoaGateway.EnvoyKeyPassThroughSnippet(gateway.ViewerHeader, host) : null);
     }
 
     /// <summary>
