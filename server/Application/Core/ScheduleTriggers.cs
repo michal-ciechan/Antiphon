@@ -41,10 +41,10 @@ public static class ScheduleTriggers
             ["run.id", "run.status", "run.stage", "run.pr"], true),
         new(ScheduleTriggerEvent.ReviewGateOpened, "A review run opened a gate.", "review run id", "gate.kind=<kind>",
             ["run.id", "gate.id", "gate.kind", "gate.node"], true),
-        new(ScheduleTriggerEvent.AskAnswered, "An ask was answered (GitHub #183; fires once asks raise events).", "ask id", null,
-            ["ask.id", "ask.question", "ask.answer", "ask.answeredBy"], false),
-        new(ScheduleTriggerEvent.AskExpired, "An ask expired unanswered (GitHub #183; fires once asks raise events).", "ask id", null,
-            ["ask.id", "ask.question"], false),
+        new(ScheduleTriggerEvent.AskAnswered, "An ask was answered (GitHub #183).", "ask id", "ask.kind=<kind>",
+            ["ask.id", "ask.kind", "ask.question", "ask.subject", "ask.link", "ask.answer", "ask.answeredBy"], true),
+        new(ScheduleTriggerEvent.AskExpired, "An ask expired unanswered (GitHub #183).", "ask id", "ask.kind=<kind>",
+            ["ask.id", "ask.kind", "ask.question", "ask.subject", "ask.link"], true),
         new(ScheduleTriggerEvent.PrPushed, "A pull request got a new push.", "owner/repo#N, or owner/repo for any PR", null,
             ["pr.repo", "pr.number", "pr.head"], true),
     ];
@@ -91,6 +91,7 @@ public static class ScheduleTriggers
                 ScheduleTriggerEvent.TaskFinished or ScheduleTriggerEvent.TaskFailed => "task.status",
                 ScheduleTriggerEvent.ReviewRunFinished => "run.status",
                 ScheduleTriggerEvent.ReviewGateOpened => "gate.kind",
+                ScheduleTriggerEvent.AskAnswered or ScheduleTriggerEvent.AskExpired => "ask.kind",
                 _ => "",
             };
             value = filter;

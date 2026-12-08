@@ -495,6 +495,12 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
             });
             services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
+            // GitHub #183: asks on; the tests run the sweep themselves (ReviewEndToEndApiTests.Asks).
+            services.PostConfigure<AskSettings>(s =>
+            {
+                s.Enabled = true;
+                s.SweepSeconds = 3600;
+            });
             services.PostConfigure<ReviewPolicySettings>(s =>
             {
                 s.GatesOff.Clear();

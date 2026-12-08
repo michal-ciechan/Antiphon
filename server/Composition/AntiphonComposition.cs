@@ -975,6 +975,13 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<CardAgentPageService>();
         builder.Services.AddScoped<CardGrillUpstreamService>();
         builder.Services.AddScoped<IReviewWatchedSourceProvider, CardGrillUpstreamSource>();
+        // GitHub #183: asks (actionable updates): the store, the one producer port, the subject agents and the sweep.
+        builder.Services.Configure<AskSettings>(builder.Configuration.GetSection(AskSettings.Section));
+        builder.Services.AddScoped<IAskStore, AskStore>();
+        builder.Services.AddScoped<AskService>();
+        builder.Services.AddScoped<IAskService>(services => services.GetRequiredService<AskService>());
+        builder.Services.AddScoped<IAskAgent, AskSubjectAgent>();
+        builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService>();
         // One card's work gathered from the four places it is recorded, correlated by the identifier
         // everything already cites. Read-only; scoped because it is one query burst per request.
         builder.Services.AddScoped<ICardThreadStore, CardThreadStore>();

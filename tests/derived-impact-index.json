@@ -6692,18 +6692,16 @@
     },
     {
       "path": "server/Application/Services/RoutingPinService.cs",
-      "classes": 30,
+      "classes": 29,
       "reason": "cap",
-      "owed": 5,
+      "owed": 4,
       "first": [
-        "ComplexityDispatcherTests",
         "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinDispatcherTests"
       ],
       "owedClasses": [
-        "ComplexityDispatcherTests",
         "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RoutingExhaustedPlacementTests",
@@ -9133,9 +9131,9 @@
     },
     {
       "path": "server/Application/Settings/ReviewDecisionSettings.cs",
-      "classes": 83,
+      "classes": 84,
       "reason": "cap",
-      "owed": 58,
+      "owed": 59,
       "first": [
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
@@ -9204,7 +9202,8 @@
         "ReviewWorkflowApiTests",
         "ReviewWorkflowOverlayTests",
         "ReviewWorkflowSaveGuardApiTests",
-        "ReviewWorkflowScopedSaveApiTests"
+        "ReviewWorkflowScopedSaveApiTests",
+        "ScheduleEventTriggerTests"
       ]
     },
     {
@@ -11677,9 +11676,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 122,
+      "classes": 123,
       "reason": "cap",
-      "owed": 97,
+      "owed": 98,
       "first": [
         "ReviewTranscriptTraceApiTests",
         "ReviewTraceCostTests",
@@ -11692,6 +11691,7 @@
       ],
       "owedClasses": [
         "AppDbContextModelTests",
+        "AskSchemaTests",
         "BaselineEquivalenceTests",
         "ByoaBearerAndHistoryTests",
         "ByoaKeyApiTests",
@@ -12324,9 +12324,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 876,
+      "classes": 877,
       "reason": "cap",
-      "owed": 851,
+      "owed": 852,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12448,6 +12448,7 @@
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -13230,9 +13231,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 875,
+      "classes": 876,
       "reason": "cap",
-      "owed": 850,
+      "owed": 851,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13354,6 +13355,7 @@
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -14515,9 +14517,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 875,
+      "classes": 876,
       "reason": "cap",
-      "owed": 850,
+      "owed": 851,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14639,6 +14641,7 @@
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -15428,9 +15431,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 876,
+      "classes": 877,
       "reason": "cap",
-      "owed": 851,
+      "owed": 852,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15552,6 +15555,7 @@
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -16297,9 +16301,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 875,
+      "classes": 876,
       "reason": "cap",
-      "owed": 850,
+      "owed": 851,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16421,6 +16425,7 @@
         "ApiKeyStoreTests",
         "AppDbContextModelTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AskSchemaTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -19486,6 +19491,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/PublishedCardCompletionTests.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "RemoteWorkspaceServiceUnitTests"
+      ],
+      "owedClasses": [
+        "RemoteWorkspaceServiceUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
       "classes": 89,
       "reason": "cap",
@@ -22115,9 +22132,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 773,
+      "classes": 774,
       "reason": "cap",
-      "owed": 748,
+      "owed": 749,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22217,6 +22234,7 @@
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "AppHostWatchdogStateAttentionServiceTests",
+        "AskSchemaTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
         "AwayDigestNotifierTests",
@@ -25428,6 +25446,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/AskActions.cs",
+      "classes": [
+        "AskActionsTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ByoaAuth.cs",
       "classes": [
         "ByoaBearerAndHistoryTests",
@@ -25975,6 +25999,7 @@
     {
       "path": "server/Application/Core/ScheduleTriggers.cs",
       "classes": [
+        "ScheduleEventTriggerTests",
         "ScheduleTriggerAccessTests"
       ]
     },
@@ -26342,6 +26367,13 @@
       "path": "server/Application/Dtos/ApiKeyDtos.cs",
       "classes": [
         "ApiKeyWriteValidationUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Dtos/AskDtos.cs",
+      "classes": [
+        "AskActionsTests",
+        "ScheduleEventTriggerTests"
       ]
     },
     {
@@ -28552,6 +28584,7 @@
     {
       "path": "server/Application/Interfaces/IScheduleEventSink.cs",
       "classes": [
+        "AskSchemaTests",
         "ScheduleEventTriggerTests",
         "ScheduleTriggerAccessTests"
       ]
@@ -30365,6 +30398,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/ReviewSystemViewer.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/ReviewTaskGateway.cs",
       "classes": [
         "AgentTaskReviewGatewayUnitTests",
@@ -32032,6 +32071,13 @@
         "ScopeResolverAreaTests",
         "SharedWriterLeaseProjectionTests",
         "TaskCeilingHoldTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/AskService.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "ScheduleEventTriggerTests"
       ]
     },
     {
@@ -35430,6 +35476,7 @@
         "CapacityRecoveryTaskTests",
         "ComplexityChainRoleTests",
         "ComplexityCreateTests",
+        "ComplexityDispatcherTests",
         "ComplexityEffectiveComposeTests",
         "ComplexityEffectiveHttpTests",
         "ComplexityRoutingComposeTests",
@@ -35443,7 +35490,6 @@
         "MutationAdmissionTests",
         "OrchestratorInstructionsRefreshTests",
         "RequiredSingleCandidateRefusalTests",
-        "ReviewModelCacheTests",
         "RoutingPinCandidateCreateTests",
         "RoutingPinCandidateDispatchTests",
         "RoutingPinCandidateTests",
@@ -37146,6 +37192,15 @@
         "AlertRoutingTests",
         "AlertRoutingUnitTests",
         "ChannelOutboundDeliveryTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/AskSettings.cs",
+      "classes": [
+        "AskActionsTests",
+        "CardGrillApiTests",
+        "ReviewEndToEndApiTests",
+        "ScheduleEventTriggerTests"
       ]
     },
     {
@@ -39118,6 +39173,12 @@
       "path": "server/Domain/Entities/ArtifactSectionReview.cs",
       "classes": [
         "WholeMigrationHistoryTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/Ask.cs",
+      "classes": [
+        "AskSchemaTests"
       ]
     },
     {
@@ -41629,6 +41690,13 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/AskStore.cs",
+      "classes": [
+        "AskSchemaTests",
+        "ScheduleEventTriggerTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/AttentionStore.cs",
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
@@ -43295,6 +43363,7 @@
     {
       "path": "server/Infrastructure/Data/ReviewOutboxCapture.cs",
       "classes": [
+        "AskSchemaTests",
         "ReviewEvalVariantTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests",
@@ -43597,6 +43666,7 @@
     {
       "path": "server/Infrastructure/Data/ScheduleEventCapture.cs",
       "classes": [
+        "AskSchemaTests",
         "ScheduleEventTriggerTests"
       ]
     },
@@ -54244,6 +54314,7 @@
       "path": "tests/Antiphon.Tests/Application/PublishedCardCompletionTests.cs",
       "classes": [
         "AgentTaskCheckServiceUnitTests",
+        "AskSchemaTests",
         "CardTaskSettlementUnitTests",
         "CheckpointExecutorLogTests",
         "CheckpointSlotContractTests",
@@ -54257,7 +54328,6 @@
         "PipelineHandoffObservationTests",
         "PublishedBranchDeletionServiceUnitTests",
         "RemoteWorkspaceReadinessUnitTests",
-        "RemoteWorkspaceServiceUnitTests",
         "ReviewCliProfileProcessTests",
         "ReviewLayerBundleTests",
         "ReviewLayerReMergeTests",
@@ -55482,6 +55552,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/CardCommandRun.cs",
       "classes": [
+        "AsksCommandTests",
         "CardCloseDeploymentPromptScriptTests",
         "CardCommandTests",
         "CardDiagnoseScriptTests",

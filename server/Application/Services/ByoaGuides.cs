@@ -247,6 +247,11 @@ public static class ByoaGuides
             | Accept or reject a proposal | `POST {{BASE_URL}}/api/cards/{id}/proposals/{proposalId}/accept` (or `/reject`) | cards.write |
             | Publish a page for people (schema, markdown, HTML) | `POST {{BASE_URL}}/api/cards/{id}/agent-pages` | cards.write |
             | Your inbox | `GET {{BASE_URL}}/api/inbox` | cards.read |
+            | Your asks (gates to decide, questions to answer; GitHub #183) | `GET {{BASE_URL}}/api/asks` | cards.read |
+            | One ask with its thread | `GET {{BASE_URL}}/api/asks/{id}` | cards.read |
+            | Act on an ask (`{"text":"/accept"}`, `/reject <reason>`, `/explain`, `/help`, or a question) | `POST {{BASE_URL}}/api/asks/{id}/act` | cards.write (a review gate's also reviews.approve) |
+            | Answer a prompt into an ask's thread (an agent) | `POST {{BASE_URL}}/api/asks/{id}/reply` | cards.write |
+            | Ask people a question (an agent) | `POST {{BASE_URL}}/api/asks` | cards.write |
 
             ## Agents
 

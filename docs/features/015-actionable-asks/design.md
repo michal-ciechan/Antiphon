@@ -1,7 +1,7 @@
 # Asks: actionable updates out of Antiphon (design draft)
 
-Status: draft for discussion (GitHub #183). Open questions at the end are to be settled by grilling
-this feature's card with grill-with-ui once #182 is ready; that session is also #182's end-to-end check.
+Status: phase 1 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
+grilling this feature's card (CARD-2339) with grill-with-ui (#182); that session is also #182's end-to-end check.
 
 ## Goal
 
@@ -150,6 +150,101 @@ A prompt's answer is posted to the thread on every channel the ask was sent to.
    messages, identity linking, the trusted-gateway checks.
 3. **Authors:** findings sent to PR authors (opt-in), with author actions.
 4. **Integrators:** the `antiphon.asks` topic and its docs, a Teams gateway, digests and escalation.
+
+## Provisional decisions (pending the grill)
+
+The grill on this feature's card (CARD-2339, #182) has not been answered yet. Phase 1 was built on its round-1
+recommendations, recorded here so they can be revisited once the grill settles them:
+
+- **Phase 2 chat kinds:** review human gates and agent task inputs go to chat; card questions stay in the Antiphon
+  inbox, with a link to the grill page.
+- **Risky actions:** everything the API allows the linked user is allowed from chat, except merge gates, spend
+  approvals above a configured amount, and actions an admin marks UI-only. Those reply with a link to confirm in
+  Antiphon. Phase 1 marks them already: a merge gate's `accept` has `confirm: true` and `uiOnly: true`.
+- **Identity linking:** a one-time code shown in Antiphon, sent as `/link <code>` from the chat account. Links are
+  stored, listed and revocable.
+
+## Phase 1: what is built
+
+The Antiphon inbox, the ask model, actions and prompts, and the producers for review gates and card questions. No chat
+channel yet.
+
+- **The ask record** (`Asks`, `AskRecipients`, `AskThreadEntries`; migration `AddAsks`). It has the fields of section 1,
+  plus `dedupeKey` (one ask per producer request), `dataJson` (what the kind's handler needs, such as the gate or the
+  grill session) and `deferredUntil`. `version` is a concurrency token: every change bumps it, and of two racing
+  answers one loses. Producers open and close asks through one port, `IAskService` (`OpenAsync`, `CloseAsync`), and
+  never talk to channels.
+- **Actions catalogue and parser** (`AskActions`). The same parser serves every channel.
+  - Review gate: `/accept`, `/reject <reason>`, `/explain`, `/defer <time>`, `/help`.
+  - Card question round: one action per option. A single question uses `/a`, `/b`; several use
+    `/answer <q> <option>`; a question with no options takes a text answer with `/answer <q> <text>`.
+  - Agent question: `/<option id>`, or `/answer <text>` when there are no options.
+  - Free text is a prompt. `/defer` takes `30m`, `2h`, `1d` or `1w`, up to 30 days.
+- **Applying an action:**
+  - Only a recipient may act. Anyone else gets 403 `ask_not_recipient`, which names who can act.
+  - The answer goes through the subject's own service with the API's checks, as the viewer. A gate's `/accept` is
+    `ReviewService.DecideAsync(Approve)`, so the run continues; `/reject` is `Close` with the reason. A BYOA key also
+    needs `reviews.approve`. A card question's option is `CardGrillService.AnswerAsync`, the person's own grill
+    answer.
+  - An ask is answered once. A second answer gets 409 "Already answered by X at T". A card-question ask is answered
+    once all the questions of its round have the person's answer, and each question takes one answer through the ask.
+  - Every refusal is recorded in the thread, and nothing else changes.
+- **Prompts:** `/explain` and free text are handed at once to the subject's agent (`IAskAgent`, `AskSubjectAgent`).
+  - A review gate's helper is the `Asks:ExplainChain` completion chain (default `completions-cheap`), given the gate's
+    context and the thread so far. Its reply lands in the thread.
+  - A card question's prompt goes to the card's agent session through the session queue. While no agent is attached,
+    the prompt waits and the sweep retries it.
+  - An agent's question goes to the asking session.
+  - Agents answer with `POST /api/asks/{id}/reply` (`scripts/antiphon asks reply`).
+- **Producers:**
+  - The sweep (`AskSweepHostedService`, every `Asks:SweepSeconds`) opens an ask for each open review gate on a real
+    (not dry) run. The recipients are the gate's assignee, else its code owners and owner-team members (from
+    `Review:Viewers`), else the person who started the run; the PR author is never asked.
+  - The sweep closes a gate's ask when the gate is decided on its own page (answered by the decider) or superseded
+    (cancelled).
+  - Each new round of grill questions opens one ask per named person (`CardGrillService`).
+  - `POST /api/asks` lets an agent ask people a question (the cheap version of agent task inputs).
+- **Events:** an ask's changes go through the review outbox as `ask.opened`, `ask.updated`, `ask.answered` and
+  `ask.closed`.
+  - The partition key is `ask:<id>` and the run id is empty.
+  - The data is the full ask: actions, recipients and the thread lines that change added. Phase 2's router and an
+    integrator need nothing else.
+  - Like every outbox event, they are written only when review Kafka events are on.
+  - An answer or expiry also raises the #185 `AskAnswered` and `AskExpired` triggers, now live. Their fields are
+    `ask.id`, `ask.kind`, `ask.question`, `ask.subject`, `ask.link`, `ask.answer` and `ask.answeredBy`.
+- **Expiry and escalation** (`Asks:Kinds:<kind>`):
+  - By default an ask expires after `ExpiresAfterMinutes`: a day, or three days for card questions.
+  - At expiry the escalation runs once: `remind` (the default) adds a reminder and one more window; `widen` adds
+    `WidenTo`; `default:<action>` applies that action, for agent questions only. After that window the ask
+    expires.
+  - A `/defer` brings the ask back with a reminder.
+- **Inbox:**
+  - Client page `/inbox`: open and history tabs, action buttons (a reason box for the actions that need one, a confirm
+    for merge), a command box and the thread. The #182 notifications are listed below.
+  - API: `GET /api/asks`, `GET /api/asks/{id}`, `POST /api/asks/{id}/act`, `POST /api/asks/{id}/reply` and
+    `POST /api/asks`, with BYOA scopes `cards.read` and `cards.write`.
+  - CLI: `scripts/antiphon asks list|show|act|reply`.
+
+Settings: `Asks:Enabled` (default true; it turns the producers and the sweep on), `Asks:SweepSeconds` (15),
+`Asks:ExplainChain`, and `Asks:Kinds`.
+
+### Next: phase 2 (chat)
+
+Phase 2 builds on this:
+
+- **Contract v1.1:**
+  - `ChannelReply` gains `ask { id, version }` and `actions[]`, taken from `AskDto.actions`.
+  - `ChannelMessage` gains `action { askId, version, actionId, reason? }` and a `sender` block.
+  - A router consumes the `ask.*` outbox events, picks channels per recipient, and edits messages in place by
+    `version`.
+- **Identity linking:** `/link <code>` (a table of links with a one-time code, a list and a revoke). An inbound action
+  from a linked account calls `AskService.ActAsync` in a scope whose `ReviewViewer` is the linked login (as
+  `ReviewSystemViewer.CreateScope` does for the system actor), so the same recipient and subject checks apply. An
+  unlinked sender is told how to link. `uiOnly` actions reply with a link to confirm in Antiphon.
+- **Trusted gateways:** Kafka ACLs, a gateway id, optional signatures, and de-duplication by provider message id.
+- **Channels:** Telegram commands, then Slack interactive messages.
+- **Not yet built:** agent task inputs from the existing `AskUserQuestion` flow (task inputs), which only
+  `POST /api/asks` covers today; digests and quiet hours; findings sent to PR authors (phase 3).
 
 ## Open questions (settle by grilling the card, #182)
 

@@ -268,6 +268,13 @@ GET    /api/card-grill/skill                 Antiphon's adapter notes + upstream
 GET    /api/card-grill/upstream              the watched grill-with-ui upstream (?check=true): pin, tip, changes by page/skill/schema, proposed pin.json, bump steps
 GET    /api/inbox  POST /api/inbox/{itemId}/read   the signed-in person's inbox (?unread=true&limit=)
 
+# GitHub #183: asks, the actionable updates out of Antiphon (docs/features/015-actionable-asks/design.md; rows under the review gates)
+GET    /api/asks                             the viewer's asks (?state=open|history|all|answered|expired|cancelled&limit=)
+GET    /api/asks/{id}                        one ask with its thread (recipients and its opener only)
+POST   /api/asks/{id}/act                    { text?, actionId?, reason?, version?, channel? } a command (/accept, /reject <reason>, /explain, /defer 2h, /help, an option) or a prompt
+POST   /api/asks/{id}/reply                  { text } an agent's answer to a prompt, into the thread
+POST   /api/asks                             { title, recipients, body?, options?, allowsPrompt?, replySessionId?, expiresInMinutes?, link? } an agent asks people
+
 GET    /api/diagnoses                        Diagnoses ledger, newest first (`?cardId=&taskId=&since=&outcome=&kind=&limit=`)
 GET    /api/diagnoses/stats                  kind × outcome counts, p50/p90 wait, total cost, Applied label distribution (`?since=`)
 
@@ -1236,8 +1243,8 @@ GitHub #185 adds relative and idle-aware times, event triggers, ownership and BY
   goal) may use the event's fields as `{{card.title}}`, `{{task.result}}` and so on; `GET /api/schedules/triggers` lists
   them, and each fire's `event` holds the event that armed it. Card, task and review events come from the database
   saves (`ScheduleEventCapture`); a PR push comes from the code host's webhooks through the review trigger receiver
-  (GitHub #100); ask events fire once GitHub #183 raises them. Several events before one claim arm it once, with the
-  latest.
+  (GitHub #100); an ask's come from its save when it is answered or expires (GitHub #183; `ask.kind=<kind>` filters).
+  Several events before one claim arm it once, with the latest.
 - **Ownership:** each schedule records its creator (`creatorKind` Person, Task or ByoaKey, `creatorLogin`,
   `creatorTaskId`, `creatorSessionId`, `creatorAgentId`, `creatorByoaKeyId`; older rows are Unknown). When the creating
   task finishes or the key is revoked or expires, the sweep disables the schedule (`creatorEndNote` "disabled: ..."),
@@ -1524,6 +1531,11 @@ Local review's gates are refused while it is set (CARD-2196, getting-started 7.1
 | POST | `/api/review-gates/{id}/assign` | Optional body `{ login? }`. Omit login to pick an eligible user code owner. | Updated `ReviewGateDto` |
 | POST | `/api/review-gates/{id}/pass` | `{ reason }` | Updated `ReviewGateDto` after returning the gate to the queue |
 | POST | `/api/review-gates/{id}/decision` | `{ decision, steerPrompt? }`. Use one of the gate's `allowedDecisions`. | Updated `ReviewRunDetailDto` |
+| GET | `/api/asks` | `?state=open` (default) `\| history \| all \| answered \| expired \| cancelled`, `?limit=` (50, at most 200) | GitHub #183. The signed-in person's asks (they are a recipient), newest change first, without threads: `AskDto[]` (`id`, `version`, `kind` `review-gate`/`card-question`/`agent-question`, `subject { kind, id, link }`, `title`, `body` markdown, `actions[] { id, label, command, style, needsReason, confirm, answers, uiOnly, description }`, `allowsPrompt`, `recipients[] { login, reason }`, `state`, `answeredBy`, `answeredAt`, `answerActionId`, `answerText`, `expiresAt`, `escalation`, `deferredUntil`, `closedReason`, `canAct`). A review gate opens an ask (the sweep, every `Asks:SweepSeconds`) for its assignee, else its code owners and owner-team members (`Review:Viewers`), else the person who started the run; never the PR author. BYOA `cards.read`. |
+| GET | `/api/asks/{id}` | | GitHub #183. One `AskDto` with its `thread[] { seq, at, author, channel, kind (action, refusal, prompt, reply, note), text, actionId, pending }`; 404 unless the viewer is a recipient or opened it. |
+| POST | `/api/asks/{id}/act` | `AskActRequest { text?, actionId?, reason?, version?, channel? }`: a command as typed (`/accept`, `/reject <reason>`, `/explain`, `/defer 2h`, `/help`, an option such as `/a` or `/answer q2 B`) or free text (a prompt), or a button's `actionId` with its `reason` | GitHub #183. `AskActResultDto { applied, reply, ask }`. An answer is applied through the subject's own service with the API's checks, as the viewer: a review gate's `/accept` is `Approve` and `/reject` is `Close` with the reason (`POST /api/review-gates/{id}/decision`; a BYOA key also needs `reviews.approve`); a card question's option is the person's grill answer. `/explain` and free text go to the subject's agent (a gate: the `Asks:ExplainChain` completion chain; a card: the card's agent session; an agent's question: the asking session) and the reply lands in the thread. 403 `ask_not_recipient` (says who can act) for someone not asked, or the subject's refusal (`review_gate_not_decider`, ...); 409 `ask_already_answered` "Already answered by X at T."; 400 `ask_command_unknown` (lists the actions); 409 `ask_version_stale` when the action is no longer offered. Refusals are recorded in the thread; nothing else changes. BYOA `cards.write`. |
+| POST | `/api/asks/{id}/reply` | `{ text }` | GitHub #183. An agent's answer to a prompt, into the thread (author kept); 409 `ask_no_prompt` when nothing was asked. Returns the `AskDto`. BYOA `cards.write`. |
+| POST | `/api/asks` | `CreateAskRequest { title, recipients[], body?, options?[] { id, label }, allowsPrompt?, replySessionId?, expiresInMinutes?, link? }` | GitHub #183. An agent asks people a question (kind `agent-question`): each option is an action `/<id>` (none: `/answer <text>`); the answer and any prompt go to `replySessionId` through the session queue. 201 `AskDto`. BYOA `cards.write`. |
 | GET | `/api/review-me` | Optional `X-Review-Viewer` header in `None` mode when `Review:AllowViewerHeader` is enabled | `ReviewViewerDto` (`{ login, displayName, teams, maySaveInstanceWorkflow, traceViewerUrl? }`; `traceViewerUrl` is the `Review:Trace:ViewerUrl` template, GitHub #124) |
 | GET | `/api/review-workflows/default` | | Default `WorkflowGraphDto` |
 | GET | `/api/review-workflows/steps` | | `WorkflowStepCatalogueDto` (`{ steps, gateDecisions, waitEvents }`): the registered steps for the workflow editor |

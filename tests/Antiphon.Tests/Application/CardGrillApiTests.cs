@@ -283,6 +283,62 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
         skill.ShouldContain(Antiphon.Server.Application.Core.GrillUpstream.ReadText("SKILL.md"));
     }
 
+    /// <summary>
+    /// GitHub #183: a grill's round of questions opens an ask for each named person in their asks inbox, one action per option.
+    /// A prompt on it goes to the card's agent through the session queue and the agent's reply comes back into the ask's thread.
+    /// Answering through the ask records that person's answer on the grill; a question is answered once through the ask, and the
+    /// ask is answered when every question of its round has their answer.
+    /// </summary>
+    [Test]
+    public async Task A_grill_round_opens_an_ask_per_person_and_answering_it_records_the_answer_on_the_grill()
+    {
+        var card = await SeedAsync();
+        using var agent = Client("agent-bot");
+        var started = await StartAsync(agent, card.Id.ToString(), new { topic = "Draft storage", people = new[] { "alice", "bob" }, patch = JsonNode.Parse(RoundOne) });
+        var sessionId = (string)started["sessionId"]!;
+        using var alice = Client("alice");
+        using var bob = Client("bob");
+
+        JsonNode MineOn(JsonArray asks) => asks.Single(a => (string)a!["subject"]!["id"]! == sessionId)!;
+        var ask = MineOn((await alice.GetFromJsonAsync<JsonArray>("/api/asks"))!);
+        ((string)ask["kind"]!).ShouldBe("card-question");
+        ((string)ask["title"]!).ShouldBe($"{card.Identifier}: 3 questions on \"Draft storage\"");
+        ask["actions"]!.AsArray().Select(a => (string)a!["command"]!).ShouldContain("/answer q1 A");
+        ask["recipients"]!.AsArray().Select(r => (string)r!["login"]!).ShouldBe(["alice"]);
+        var askId = (string)ask["id"]!;
+        ((string)MineOn((await bob.GetFromJsonAsync<JsonArray>("/api/asks"))!)["id"]!).ShouldNotBe(askId, "each person has their own ask");
+
+        // A prompt goes to the card's agent, whose reply comes back into the thread.
+        factory.Agent.Attached = true;
+        var prompted = await alice.PostAsJsonAsync($"/api/asks/{askId}/act", new { text = "Which option is cheaper to run?" });
+        prompted.StatusCode.ShouldBe(HttpStatusCode.OK, await prompted.Content.ReadAsStringAsync());
+        ((string)(await prompted.Content.ReadFromJsonAsync<JsonObject>())!["reply"]!).ShouldBe("Sent to the agent; its answer will appear in this thread.");
+        factory.Agent.Messages.ShouldContain(m => m.Message.Contains("Which option is cheaper to run?") && m.Message.Contains($"asks reply {askId}"));
+        var replied = await agent.PostAsJsonAsync($"/api/asks/{askId}/reply", new { text = "Postgres: it is backed up already." });
+        replied.StatusCode.ShouldBe(HttpStatusCode.OK, await replied.Content.ReadAsStringAsync());
+
+        async Task<JsonObject> Act(string text)
+        {
+            var response = await alice.PostAsJsonAsync($"/api/asks/{askId}/act", new { text });
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        }
+
+        var first = await Act("/answer q1 A");
+        ((string)first["ask"]!["state"]!).ShouldBe("Open", "q2 and q3 are still to answer");
+        var status = (await alice.GetFromJsonAsync<JsonObject>($"/api/cards/{card.Id}/grill/{sessionId}"))!;
+        Question(status, "q1")["answers"]!.AsArray().Select(a => $"{a!["by"]}={a["label"]}").ShouldBe(["alice=A: Postgres"]);
+        var again = await alice.PostAsJsonAsync($"/api/asks/{askId}/act", new { text = "/answer q1 B" });
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await again.Content.ReadAsStringAsync()).ShouldContain("q1 already answered by alice");
+
+        await Act("/answer q2 B");
+        var last = await Act("/answer q3 A");
+        ((string)last["ask"]!["state"]!).ShouldBe("Answered");
+        ((string)last["ask"]!["answeredBy"]!).ShouldBe("alice");
+        last["ask"]!["thread"]!.AsArray().Select(t => (string)t!["kind"]!).ShouldContain("reply");
+    }
+
     // ---- helpers ----
 
     private HttpClient Client(string viewer)
@@ -374,6 +430,12 @@ public sealed class CardGrillApiTests(CardGrillApiTests.GrillWebAppFactory facto
             services.AddSingleton<ICardAgentNotifier>(Agent);
             services.PostConfigure<ReviewSettings>(s => s.AllowViewerHeader = true);
             services.PostConfigure<CardGrillSettings>(s => s.Upstream.Watch = false);
+            // GitHub #183: card questions open asks; the sweep never ticks during the tests.
+            services.PostConfigure<AskSettings>(s =>
+            {
+                s.Enabled = true;
+                s.SweepSeconds = 3600;
+            });
         }
     }
 }

@@ -1,0 +1,60 @@
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+
+namespace Antiphon.Server.Application.Interfaces;
+
+/// <summary>GitHub #183: an open review gate with no ask yet, with what the ask's title, body and recipients need.</summary>
+public sealed record AskGateCandidate(
+    Guid GateId,
+    Guid RunId,
+    ReviewGateKind Kind,
+    string? NodeId,
+    IReadOnlyList<string> Reasons,
+    string? AssigneeLogin,
+    string? TeamKey,
+    DateTime OpenedAt,
+    string? StartedBy,
+    string Repo,
+    int? PrNumber,
+    string Title,
+    string AuthorLogin,
+    string? Url,
+    IReadOnlyList<string> OwnerUsers,
+    IReadOnlyList<string> OwnerTeams);
+
+/// <summary>GitHub #183: an open gate ask whose gate was decided (or superseded) without the ask.</summary>
+public sealed record AskGateSettled(Guid AskId, ReviewGateDecision? Decision, string? DecidedBy);
+
+/// <summary>
+/// GitHub #183: where asks, their recipients and threads are kept. State changes go through tracked saves (never bulk updates),
+/// so the save interceptors raise the <c>ask.*</c> outbox events and the #185 ask triggers.
+/// </summary>
+public interface IAskStore
+{
+    /// <summary>The ask with its recipients and thread; tracked when it is about to change.</summary>
+    Task<Ask?> FindAsync(Guid id, bool tracked, CancellationToken ct);
+
+    Task<Ask?> FindByDedupeKeyAsync(string dedupeKey, CancellationToken ct);
+
+    /// <summary>Adds the ask; false (nothing written) when an ask with its dedupe key exists.</summary>
+    Task<bool> TryAddAsync(Ask ask, CancellationToken ct);
+
+    /// <summary>Saves the tracked ask; false when another writer changed it first (its version moved). The tracker is cleared.</summary>
+    Task<bool> TrySaveAsync(CancellationToken ct);
+
+    /// <summary>Appends an audit line (a refusal) without changing the ask's version.</summary>
+    Task AppendAsync(Guid askId, AskThreadEntry entry, CancellationToken ct);
+
+    /// <summary>The asks <paramref name="login"/> is a recipient of, newest first, without their threads.</summary>
+    Task<IReadOnlyList<Ask>> ListForRecipientAsync(string login, IReadOnlyCollection<AskState>? states, int limit, CancellationToken ct);
+
+    Task<IReadOnlyList<AskGateCandidate>> ListOpenGatesWithoutAskAsync(int limit, CancellationToken ct);
+
+    Task<IReadOnlyList<AskGateSettled>> ListSettledGateAsksAsync(int limit, CancellationToken ct);
+
+    /// <summary>Open asks past their expiry or their deferral.</summary>
+    Task<IReadOnlyList<Guid>> ListDueAsync(DateTime now, int limit, CancellationToken ct);
+
+    /// <summary>Asks with a prompt still waiting for its agent.</summary>
+    Task<IReadOnlyList<Guid>> ListWithPendingPromptsAsync(int limit, CancellationToken ct);
+}

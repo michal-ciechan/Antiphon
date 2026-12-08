@@ -173,8 +173,51 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                     if (Changed(nameof(gate.Status)) && gate.Status == ReviewQueueItemStatus.Done && gate.Decision is null)
                         Enqueue(db, gate.RunId, "review.gate.superseded", gateDetails);
                     break;
+                case Ask ask:
+                    CaptureAsk(db, ask, added, Changed);
+                    break;
             }
         }
+    }
+
+    /// <summary>
+    /// GitHub #183: an ask's change through the same outbox, keyed <c>ask:&lt;id&gt;</c> so its events stay in order: opened when
+    /// added, answered or closed when its state moves, updated for any other new version (a prompt, a reply, a reminder, widened
+    /// recipients). The data is the ask in full (what phase 2's router and an integrator need) and the thread lines this save added.
+    /// </summary>
+    private static void CaptureAsk(AppDbContext db, Ask ask, bool added, Func<string, bool> changed)
+    {
+        string? type = added
+            ? "ask.opened"
+            : changed(nameof(Ask.State))
+                ? ask.State == AskState.Answered ? "ask.answered" : ask.State is AskState.Expired or AskState.Cancelled ? "ask.closed" : "ask.updated"
+                : changed(nameof(Ask.Version)) ? "ask.updated" : null;
+        if (type is null)
+            return;
+        JsonElement? actions = null;
+        try
+        {
+            actions = JsonSerializer.Deserialize<JsonElement>(ask.ActionsJson);
+        }
+        catch (JsonException)
+        {
+            // An unreadable catalogue is left out rather than failing the save.
+        }
+
+        var lines = db.ChangeTracker.Entries<AskThreadEntry>()
+            .Where(e => e.State == EntityState.Added && e.Entity.AskId == ask.Id)
+            .Select(e => e.Entity).OrderBy(t => t.Seq)
+            .Select(t => new { t.Seq, t.At, t.Author, t.Channel, t.Kind, t.Text, t.ActionId })
+            .ToList();
+        Enqueue(db, Guid.Empty, type, new
+        {
+            ask.Id, ask.Version, ask.Kind,
+            subject = new { kind = ask.SubjectKind, id = ask.SubjectId, link = ask.SubjectLink },
+            ask.Title, ask.Body, actions, ask.AllowsPrompt,
+            recipients = ask.Recipients.Select(r => new { r.Login, r.Reason }).ToList(),
+            state = ask.State.ToString(), ask.AnsweredBy, ask.AnsweredAt, answer = ask.AnswerActionId, ask.AnswerText,
+            ask.ExpiresAt, ask.DeferredUntil, ask.ClosedReason, thread = lines,
+        }, partitionKey: $"ask:{ask.Id:D}");
     }
 
     internal static void CaptureNode(AppDbContext db, ReviewNodeExecution node, bool includeDecisionAnswers = false)

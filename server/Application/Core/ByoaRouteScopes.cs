@@ -176,6 +176,11 @@ public static class ByoaRouteScopes
         new("GET", "/api/card-grill/**", ByoaScopes.CardsRead),
         new("GET", "/api/inbox", ByoaScopes.CardsRead),
         new("POST", "/api/inbox/{itemId}/read", ByoaScopes.CardsWrite),
+        // GitHub #183: the asks inbox sits with the inbox. Acting on a review gate's ask also needs reviews.approve (the handler asks).
+        new("GET", "/api/asks/**", ByoaScopes.CardsRead),
+        new("POST", "/api/asks", ByoaScopes.CardsWrite),
+        new("POST", "/api/asks/{id}/act", ByoaScopes.CardsWrite),
+        new("POST", "/api/asks/{id}/reply", ByoaScopes.CardsWrite),
 
         // Agents: agents, agent tasks and sessions.
         new("GET", "/api/agents/**", ByoaScopes.AgentsRead),

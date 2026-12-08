@@ -106,6 +106,12 @@ public sealed class ByoaScopeTests
     [Arguments("GET", "/api/card-grill/upstream", "cards.read")]
     [Arguments("GET", "/api/inbox", "cards.read")]
     [Arguments("POST", "/api/inbox/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/read", "cards.write")]
+    // GitHub #183: the asks inbox.
+    [Arguments("GET", "/api/asks", "cards.read")]
+    [Arguments("GET", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11", "cards.read")]
+    [Arguments("POST", "/api/asks", "cards.write")]
+    [Arguments("POST", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/act", "cards.write")]
+    [Arguments("POST", "/api/asks/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/reply", "cards.write")]
     [Arguments("GET", "/api/sessions/0d7c3c39-5c5a-4f0e-9c55-3b3a8b0c1f11/transcript", "agents.read")]
     [Arguments("POST", "/api/agent-tasks", "agents.write")]
     public void Resolve_names_the_scope_each_route_needs(string method, string path, string scope)
