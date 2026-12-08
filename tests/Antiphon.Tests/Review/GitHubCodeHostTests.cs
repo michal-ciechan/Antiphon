@@ -474,6 +474,37 @@ public class GitHubCodeHostTests
     }
 
     /// <summary>
+    /// GitHub #177 follow-up: a floating bundle <c>Ref</c> is resolved by comparing the ref with itself. GitHub lists no commits for
+    /// <c>master...master</c>, so the head used to be the ref's name and runs were stamped <c>sha: master</c>; the head is the merge base
+    /// (the tip) when nothing is ahead, and the last listed commit otherwise.
+    /// </summary>
+    [Test]
+    public async Task A_ref_compared_with_itself_names_its_tip_commit_not_the_ref()
+    {
+        const string tip = "f00df00df00df00df00df00df00df00df00df00d";
+        var handler = new FakeHandler(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repos/acme/review-config/compare/master...master" => Json(HttpStatusCode.OK,
+                $$"""{ "base_commit": { "sha": "{{tip}}" }, "merge_base_commit": { "sha": "{{tip}}" }, "ahead_by": 0, "behind_by": 0, "commits": [], "files": [] }"""),
+            "/api/v3/repos/acme/review-config/compare/aaaa...master" => Json(HttpStatusCode.OK,
+                $$"""{ "base_commit": { "sha": "aaaa" }, "merge_base_commit": { "sha": "aaaa" }, "ahead_by": 1, "behind_by": 0, "commits": [ { "sha": "{{tip}}" } ], "files": [] }"""),
+            var other => Json(HttpStatusCode.NotFound, $$"""{"message":"Not Found {{other}}"}"""),
+        });
+        var host = Host(handler);
+        var source = new CodeHostTarget("ghe", ReviewHost.GitHub, "acme/review-config", null);
+
+        var itself = await host.CompareAsync(source, "master", "master", CancellationToken.None);
+        (itself.FromSha, itself.ToSha, itself.MergeBaseSha, itself.AheadBy).ShouldBe((tip, tip, tip, 0));
+        (await host.CompareAsync(source, "aaaa", "master", CancellationToken.None)).ToSha.ShouldBe(tip, "the last commit ahead is the head");
+
+        // The source resolution takes the commit even from a host that echoes the ref back as the head.
+        Antiphon.Server.Application.Review.Checks.ReviewSources.CommitOf(new CodeHostComparison(tip, "master", tip, 0, 0, []), "master").ShouldBe(tip);
+        Antiphon.Server.Application.Review.Checks.ReviewSources.CommitOf(new CodeHostComparison("master", "master", "", 0, 0, []), "master")
+            .ShouldBeNull("no commit named: the caller reports the ref as unresolved");
+        Antiphon.Server.Application.Review.Checks.ReviewSources.CommitOf(new CodeHostComparison("", "", "", 0, 0, []), "0123abc").ShouldBe("0123abc");
+    }
+
+    /// <summary>
     /// GitHub #80: code scanning reads the newest analysis for the head as JSON, then that analysis with the SARIF media type.
     /// </summary>
     [Test]

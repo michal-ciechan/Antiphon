@@ -9133,12 +9133,12 @@
       "first": [
         "ReviewIntakeResolverTests",
         "ReviewLayerBundleTests",
+        "ReviewLayerDriftTests",
         "ReviewLiveGitHubTests",
         "ReviewPolicyBundleEditTests",
         "ReviewPollingApiTests",
         "ReviewRunCloseApiTests",
-        "ReviewCallCapTests",
-        "ReviewCategorisationTests"
+        "ReviewCallCapTests"
       ],
       "owedClasses": [
         "AgentTaskAssignmentEndpointTests",
@@ -29402,6 +29402,7 @@
       "classes": [
         "ReviewLayerBundleTests",
         "ReviewLayerCandidateEvalTests",
+        "ReviewLayerDriftTests",
         "ReviewLayerReMergeTests",
         "ReviewLayerSelectionTests",
         "ReviewLearnEvalTests"

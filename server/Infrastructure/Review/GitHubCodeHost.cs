@@ -259,7 +259,11 @@ public sealed class GitHubCodeHost(
             .ToList();
     }
 
-    /// <summary><c>GET compare/{from}...{to}</c>: <c>merge_base_commit</c>, <c>ahead_by</c>, <c>behind_by</c> and up to 300 files.</summary>
+    /// <summary>
+    /// <c>GET compare/{from}...{to}</c>: <c>merge_base_commit</c>, <c>ahead_by</c>, <c>behind_by</c> and up to 300 files. The head commit is
+    /// the last commit listed; with none ahead (<c>ref...ref</c>, or a head behind the base) the head is the merge base (GitHub #177 follow-up:
+    /// not the ref's name, which was stamped as a floating bundle's commit).
+    /// </summary>
     public async Task<CodeHostComparison> CompareAsync(CodeHostTarget target, string fromRef, string toRef, CancellationToken ct)
     {
         var body = await GetAsync(target, $"{RepoPath(target)}/compare/{EscapeRef(fromRef)}...{EscapeRef(toRef)}", JsonMediaType, ct);
@@ -268,13 +272,15 @@ public sealed class GitHubCodeHost(
         var files = root.TryGetProperty("files", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Select(ParseFile).ToList()
             : [];
+        var mergeBase = CommitSha(root, "merge_base_commit");
+        var ahead = Int(root, "ahead_by");
         return new CodeHostComparison(
             CommitSha(root, "base_commit") ?? fromRef,
             root.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Array && commits.GetArrayLength() > 0
                 ? Text(commits[commits.GetArrayLength() - 1], "sha") ?? toRef
-                : toRef,
-            CommitSha(root, "merge_base_commit") ?? "",
-            Int(root, "ahead_by"),
+                : ahead == 0 && mergeBase is not null ? mergeBase : toRef,
+            mergeBase ?? "",
+            ahead,
             Int(root, "behind_by"),
             files);
     }

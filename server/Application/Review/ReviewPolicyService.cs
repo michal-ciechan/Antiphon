@@ -163,7 +163,8 @@ public sealed class ReviewPolicyService(
         {
             try
             {
-                sha = edit.BaseRef is { } baseRef ? (await binding.Host.CompareAsync(binding.Target, baseRef, baseRef, ct)).ToSha : bundle.Sha?.Trim();
+                // GitHub #177 follow-up: the ref's commit, never the branch name a host may echo back.
+                sha = edit.BaseRef is { } baseRef ? await Checks.ReviewSources.CommitAtAsync(binding, baseRef, ct) ?? baseRef : bundle.Sha?.Trim();
             }
             catch (CodeHostException ex)
             {
