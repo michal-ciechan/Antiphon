@@ -125,6 +125,9 @@ internal static class AskModel
             e.ToTable("AskPreferences");
             e.HasKey(p => p.Login);
             e.Property(p => p.Login).HasMaxLength(200);
+            // Phase 4: quiet hours and digests.
+            e.Property(p => p.QuietHours).HasMaxLength(32);
+            e.Property(p => p.TimeZone).HasMaxLength(100);
         });
     }
 }

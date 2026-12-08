@@ -139,6 +139,12 @@ export interface AskPreferencesDto {
   findingAsks: boolean
   findingMinSeverity: string
   findingMaxPerRound: number
+  /** GitHub #183 phase 4: quiet hours (`22:00-07:00`) in `timeZone`; low-urgency asks wait and come with a digest. */
+  quietHours?: string | null
+  timeZone?: string | null
+  digestMinutes?: number
+  lastDigestAt?: string | null
+  immediateKinds?: string[]
 }
 
 const preferenceKeys = ['asks', 'preferences'] as const
@@ -150,7 +156,8 @@ export function useAskPreferences() {
 export function useSetAskPreferences() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { findingAsks?: boolean }) => apiPut<AskPreferencesDto>('/asks/preferences', body),
+    mutationFn: (body: { findingAsks?: boolean; quietHours?: string; timeZone?: string; digestMinutes?: number }) =>
+      apiPut<AskPreferencesDto>('/asks/preferences', body),
     onSuccess: (result) => queryClient.setQueryData(preferenceKeys, result),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: preferenceKeys }),
   })

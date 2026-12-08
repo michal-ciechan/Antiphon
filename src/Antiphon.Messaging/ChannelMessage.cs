@@ -54,6 +54,13 @@ public sealed record ChannelMessage
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VerifiedSender? Sender { get; init; }
+
+    /// <summary>
+    /// Contract v1.1 (GitHub #183 phase 4): a gateway's delivery receipt for an ask's message it posted. Such a message comes from the
+    /// gateway itself and carries no text. Omitted from the wire when null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChannelDeliveryReceipt? Receipt { get; init; }
 }
 
 public sealed record Conversation

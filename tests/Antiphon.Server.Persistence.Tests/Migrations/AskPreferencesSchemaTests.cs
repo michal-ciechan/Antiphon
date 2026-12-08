@@ -27,7 +27,9 @@ public sealed class AskPreferencesSchemaTests
             FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = 'AskPreferences'
             """).ToListAsync();
-        columns.ShouldBe(["Login:character varying:NO", "FindingAsks:boolean:NO", "UpdatedAt:timestamp with time zone:NO"], ignoreOrder: true);
+        // Phase 4 (AddAskQuietHours) adds its own columns; AskQuietHoursSchemaTests checks those.
+        foreach (var column in new[] { "Login:character varying:NO", "FindingAsks:boolean:NO", "UpdatedAt:timestamp with time zone:NO" })
+            columns.ShouldContain(column);
         var indexes = await db.Database.SqlQueryRaw<string>("""
             SELECT indexname AS "Value" FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'AskPreferences'
             """).ToListAsync();

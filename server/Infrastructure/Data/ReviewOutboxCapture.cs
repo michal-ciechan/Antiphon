@@ -209,6 +209,10 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
             .Select(e => e.Entity).OrderBy(t => t.Seq)
             .Select(t => new { t.Seq, t.At, t.Author, t.Channel, t.Kind, t.Text, t.ActionId })
             .ToList();
+        // GitHub #183 phase 4: the whole thread as loaded with the ask (texts capped), so the antiphon.asks topic carries the full ask.
+        var history = ask.Thread.OrderBy(t => t.Seq)
+            .Select(t => new { t.Seq, t.At, t.Author, t.Channel, t.Kind, Text = CapText(t.Text), t.ActionId })
+            .ToList();
         Enqueue(db, Guid.Empty, type, new
         {
             ask.Id, ask.Version, ask.Kind,
@@ -216,7 +220,7 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
             ask.Title, ask.Body, actions, ask.AllowsPrompt,
             recipients = ask.Recipients.Select(r => new { r.Login, r.Reason }).ToList(),
             state = ask.State.ToString(), ask.AnsweredBy, ask.AnsweredAt, answer = ask.AnswerActionId, ask.AnswerText,
-            ask.ExpiresAt, ask.DeferredUntil, ask.ClosedReason, thread = lines,
+            ask.ExpiresAt, ask.DeferredUntil, ask.ClosedReason, thread = lines, history,
         }, partitionKey: $"ask:{ask.Id:D}");
     }
 

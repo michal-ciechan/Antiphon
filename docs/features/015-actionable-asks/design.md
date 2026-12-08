@@ -1,6 +1,6 @@
 # Asks: actionable updates out of Antiphon (design draft)
 
-Status: phases 1, 2 and 3 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
+Status: phases 1 to 4 built (GitHub #183), on the provisional decisions below. Open questions at the end are to be settled by
 grilling this feature's card (CARD-2339) with grill-with-ui (#182); that session is also #182's end-to-end check.
 
 ## Goal
@@ -301,7 +301,7 @@ Not built in phase 2:
   Until then, agents ask through `POST /api/asks`, and those asks do go to chat.
 - **Edit by stored message id after a gateway restart:** the gateway's ask-to-message map is in memory. Antiphon learns a copy's
   message id from the first press on it. A copy nobody pressed, after a gateway restart, is posted again instead of edited.
-  Phase 4 could add a delivery receipt topic for this.
+  Phase 4 added delivery receipts for this (below).
 - **Per-repository access:** the chat viewer has every repository (as the system actor does). With GitHub sign-in on, a person's
   repository list comes from their sign-in session. Chat relies on the recipient check and the gate's own decider rules.
 - **Kafka ACLs per gateway principal:** these are broker configuration. Antiphon enforces the gateway id and the signature.
@@ -352,13 +352,59 @@ Findings sent to PR authors. The decisions are provisional, pending the grill; t
   3. `/fixed` from the author's account records the response and the learn signal, answers the ask and edits the copy.
   4. A dispute made on the review page closes the ask as answered by the author.
 
-### Next: phase 4 (integrators, Teams, digests)
+## Phase 4: what is built
 
-- The `antiphon.asks` topic: an integrator publisher fed by the `ask.*` outbox events (already written when review Kafka
-  events are on), with its docs.
-- A Teams gateway adapter (Adaptive Card actions to `action`) behind the same contract.
-- Digests and quiet hours per recipient in the router, and an optional delivery receipt so Antiphon learns every copy's message
-  id.
+The integrator topic, Teams, quiet hours and digests, and delivery receipts. The decisions are still provisional, pending the
+grill.
+
+- **The `antiphon.asks` topic** ([docs/messaging/asks-topic.md](../../messaging/asks-topic.md)):
+  - `Asks:Topic:Enabled` (off by default) and `Asks:Topic:Name` (`antiphon.asks`).
+  - The review event publisher (`ReviewKafkaEventPublisher`) also produces every `ask.*` outbox event to the topic, so review
+    Kafka events must be on. The review topic's filters do not apply to it.
+  - Each message is a CloudEvent (`urn:antiphon.asks.v1`) keyed `ask:<id>`. Its data is `{ ask, added }`: the full ask (subject,
+    actions, recipients, state, answer, expiry and the whole thread) and the thread lines the change added.
+  - The outbox's ask events now also carry the whole thread (`history`, texts capped at 4096) for this.
+- **Teams** (`src/Antiphon.Messaging.Teams`, `TeamsChannelAdapter`), behind contract v1.1:
+  - An ask is an Adaptive Card. Each action is an `Action.Submit`, and the card has a reason input when an action needs one.
+  - A newer version updates the card in place (`PUT .../activities/{id}`), by `editMessageId` or the card the adapter posted.
+  - A card press becomes an `action` message. The sender is the Azure AD object id, and the workspace is the tenant. Text has
+    the bot's mention stripped, and `Teams:AllowedTenantIds` fails closed.
+  - Tokens come from the client-credentials flow and are never logged.
+  - It is tested against a fake Bot Framework (`FakeTeamsServer`); no real tenant was used.
+  - Teams chat accounts link with `/link <code>` like the others; links are per provider.
+- **Quiet hours and digests** in the router (`AskChatService.DigestAsync`):
+  - `Asks:Digest:ImmediateKinds` (`review-gate`, `agent-question`) are urgent and always sent at once. Every other chat kind
+    (today `review-finding`) is low urgency.
+  - Per person (`AskPreferences`, migration `AddAskQuietHours`): `quietHours` (`22:00-07:00`, in `timeZone`, UTC by default) and
+    `digestMinutes`. They are set through `PUT /api/asks/preferences` and the inbox page.
+  - While a person is in quiet hours, or within `digestMinutes` of their last digest, their low-urgency asks are held (they wait
+    in the inbox, and `heldSince` is recorded).
+  - When that ends, the sweep sends one digest message per linked conversation listing what waited, then each ask as its own
+    message with its actions. Each ask keeps its own message so it stays actionable and editable in place: contract v1.1 carries
+    one ask per message.
+  - With quiet hours alone, an ask that comes in outside them is sent at once, without a digest.
+- **Delivery receipts** (contract v1.1, additive):
+  - After the gateway library's outbound posts or edits an ask's message, it puts a `ChannelMessage` from itself on
+    `channels.inbound`, carrying `receipt { askId, version, channelMessageId }`. It is stamped and signed, and the receipt's
+    fields are signed too.
+  - Antiphon takes receipts only from trusted gateways. It records the id on that conversation's copy, so later versions carry it
+    as `editMessageId` and edit in place even after a gateway restart.
+  - The channel bridge passes a gateway's own receipt to the asks and routes nothing else from the gateway.
+- **Acceptance** (`ReviewEndToEndApiTests.AskFindings`, `AskTopicPublisherTests`, `TeamsChannelAdapterTests`, `GatewayTests`):
+  - the asks topic carries the ask events in full (against a fake Kafka producer);
+  - a Teams fake receives the finding's card. The receipt from the trusted gateway is recorded (an untrusted one is dropped), and
+    a restarted adapter updates the card in place by the receipted id;
+  - a quiet-hours author gets a digest followed by the ask instead of an immediate message;
+  - the gateway signs its receipts.
+
+Not built in phase 4:
+
+- **Teams hosting:** JWT validation of inbound Bot Framework activities (the host's messaging endpoint), and wiring the Teams
+  adapter into `Antiphon.Messaging.Service`. The adapter is a library until a host validates the token, because an unvalidated
+  endpoint would let anyone act as a linked user.
+- **Escalation through digests:** a reminder or widened recipients during quiet hours waits like any low-urgency change. Gates
+  are immediate anyway.
+- **Workspace SSO linking** for Slack and Teams, and Kafka ACLs per gateway principal (broker configuration).
 
 ### Phase 2 plan (as planned before it was built)
 

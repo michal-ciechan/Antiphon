@@ -456,13 +456,42 @@ public sealed class AskService(
         var stored = await store.FindPreferenceAsync(login, ct) ?? new AskPreference { Login = login };
         if (request.FindingAsks is { } findingAsks)
             stored.FindingAsks = findingAsks;
+        // Phase 4: quiet hours, their time zone and the digest interval.
+        if (request.QuietHours is { } quiet)
+        {
+            if (quiet.Trim().Length == 0)
+                stored.QuietHours = null;
+            else if (AskQuietHours.TryParse(quiet, out _, out _))
+                stored.QuietHours = quiet.Trim();
+            else
+                throw new ValidationException("quietHours", "Quiet hours are HH:mm-HH:mm, for example 22:00-07:00 (the end may be the next day).");
+        }
+
+        if (request.TimeZone is { } zone)
+        {
+            if (!AskQuietHours.TryFindZone(zone, out _))
+                throw new ValidationException("timeZone", $"Unknown time zone '{zone}'; use an IANA name such as Europe/London.");
+            stored.TimeZone = zone.Trim().Length == 0 ? null : zone.Trim();
+        }
+
+        if (request.DigestMinutes is { } digest)
+        {
+            if (digest is < 0 or > AskQuietHours.MaxDigestMinutes)
+                throw new ValidationException("digestMinutes", $"digestMinutes is 0 (at once) to {AskQuietHours.MaxDigestMinutes} (a week).");
+            stored.DigestMinutes = digest;
+        }
+
         stored.UpdatedAt = Now();
         await store.SavePreferenceAsync(stored, ct);
         return ToDto(await store.FindPreferenceAsync(login, ct));
     }
 
     private AskPreferencesDto ToDto(AskPreference? stored) =>
-        new(stored?.FindingAsks ?? true, settings.Value.Findings.MinSeverity, settings.Value.Findings.MaxPerPullRequestRound);
+        new(stored?.FindingAsks ?? true, settings.Value.Findings.MinSeverity, settings.Value.Findings.MaxPerPullRequestRound)
+        {
+            QuietHours = stored?.QuietHours, TimeZone = stored?.TimeZone, DigestMinutes = stored?.DigestMinutes ?? 0, LastDigestAt = stored?.LastDigestAt,
+            ImmediateKinds = settings.Value.Digest.ImmediateKinds,
+        };
 
     // ---- applying an answer to its subject ----
 

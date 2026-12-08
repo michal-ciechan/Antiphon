@@ -104,6 +104,24 @@ public sealed class AskPreference
     /// <summary>Posted findings on their pull requests reach them as asks (the default), or not.</summary>
     public bool FindingAsks { get; set; } = true;
 
+    /// <summary>
+    /// GitHub #183 phase 4: quiet hours as <c>HH:mm-HH:mm</c> in <see cref="TimeZone"/> (<c>22:00-07:00</c> spans midnight); low-urgency
+    /// asks wait until they end and come with a digest. Null: none.
+    /// </summary>
+    public string? QuietHours { get; set; }
+
+    /// <summary>The IANA (or Windows) time zone of <see cref="QuietHours"/>; null is UTC.</summary>
+    public string? TimeZone { get; set; }
+
+    /// <summary>GitHub #183 phase 4: low-urgency asks are batched into a digest at most this often (minutes); 0 sends them at once.</summary>
+    public int DigestMinutes { get; set; }
+
+    /// <summary>When the last digest went out (the next one is due <see cref="DigestMinutes"/> later).</summary>
+    public DateTime? LastDigestAt { get; set; }
+
+    /// <summary>Since when asks have been held for the person (quiet hours, a digest interval); cleared by the digest that releases them.</summary>
+    public DateTime? HeldSince { get; set; }
+
     public DateTime UpdatedAt { get; set; }
 }
 

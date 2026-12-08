@@ -106,7 +106,24 @@ public sealed record UpdateChatLinkRequest(bool Enabled);
 /// their pull requests (at or above <see cref="FindingMinSeverity"/>, at most <see cref="FindingMaxPerRound"/> per pull request and
 /// round) reach them as asks; on unless they opted out.
 /// </summary>
-public sealed record AskPreferencesDto(bool FindingAsks, ReviewSeverity FindingMinSeverity, int FindingMaxPerRound);
+public sealed record AskPreferencesDto(bool FindingAsks, ReviewSeverity FindingMinSeverity, int FindingMaxPerRound)
+{
+    /// <summary>GitHub #183 phase 4: quiet hours (<c>22:00-07:00</c>) in <see cref="TimeZone"/>; null for none.</summary>
+    public string? QuietHours { get; init; }
 
-/// <summary><c>PUT /api/asks/preferences</c>: change the fields given; null keeps the stored value.</summary>
-public sealed record UpdateAskPreferencesRequest(bool? FindingAsks = null);
+    public string? TimeZone { get; init; }
+
+    /// <summary>Low-urgency asks come in a digest at most this often (minutes); 0 sends them at once.</summary>
+    public int DigestMinutes { get; init; }
+
+    public DateTime? LastDigestAt { get; init; }
+
+    /// <summary>The kinds that are always sent at once (<c>Asks:Digest:ImmediateKinds</c>); every other kind waits for quiet hours and digests.</summary>
+    public IReadOnlyList<string> ImmediateKinds { get; init; } = [];
+}
+
+/// <summary>
+/// <c>PUT /api/asks/preferences</c>: change the fields given; null keeps the stored value. Phase 4: an empty <see cref="QuietHours"/>
+/// clears the quiet hours; <see cref="DigestMinutes"/> 0 turns digests off.
+/// </summary>
+public sealed record UpdateAskPreferencesRequest(bool? FindingAsks = null, string? QuietHours = null, string? TimeZone = null, int? DigestMinutes = null);

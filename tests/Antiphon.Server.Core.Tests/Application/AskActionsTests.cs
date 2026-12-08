@@ -49,6 +49,33 @@ public sealed class AskActionsTests
     }
 
     [Test]
+    public void Quiet_hours_span_midnight_in_the_persons_time_zone_and_a_digest_interval_holds_until_it_passes()
+    {
+        AskQuietHours.TryParse("22:00-07:00", out var start, out var end).ShouldBeTrue();
+        (start, end).ShouldBe((22 * 60, 7 * 60));
+        AskQuietHours.TryParse("late", out _, out _).ShouldBeFalse();
+        AskQuietHours.TryParse("09:00-09:00", out _, out _).ShouldBeFalse("an empty window");
+        AskQuietHours.TryFindZone("Not/AZone", out _).ShouldBeFalse();
+
+        var night = new Antiphon.Server.Domain.Entities.AskPreference { Login = "fiona", QuietHours = "22:00-07:00", TimeZone = "UTC" };
+        AskQuietHours.IsQuiet(night, new DateTime(2026, 12, 8, 23, 30, 0, DateTimeKind.Utc)).ShouldBeTrue();
+        AskQuietHours.IsQuiet(night, new DateTime(2026, 12, 9, 6, 59, 0, DateTimeKind.Utc)).ShouldBeTrue();
+        AskQuietHours.IsQuiet(night, new DateTime(2026, 12, 9, 7, 0, 0, DateTimeKind.Utc)).ShouldBeFalse();
+        // 22:00 in New York is 03:00 UTC (December): quiet there, not by UTC.
+        var newYork = new Antiphon.Server.Domain.Entities.AskPreference { Login = "kim", QuietHours = "22:00-23:00", TimeZone = "America/New_York" };
+        AskQuietHours.IsQuiet(newYork, new DateTime(2026, 12, 9, 3, 30, 0, DateTimeKind.Utc)).ShouldBeTrue();
+        AskQuietHours.IsQuiet(newYork, new DateTime(2026, 12, 8, 22, 30, 0, DateTimeKind.Utc)).ShouldBeFalse();
+
+        var hourly = new Antiphon.Server.Domain.Entities.AskPreference { Login = "lee", DigestMinutes = 60, LastDigestAt = new DateTime(2026, 12, 8, 10, 0, 0, DateTimeKind.Utc) };
+        (AskQuietHours.UsesDigest(hourly), AskQuietHours.UsesDigest(null), AskQuietHours.UsesDigest(new() { Login = "x" })).ShouldBe((true, false, false));
+        AskQuietHours.IsHolding(hourly, new DateTime(2026, 12, 8, 10, 30, 0, DateTimeKind.Utc)).ShouldBeTrue();
+        AskQuietHours.IsHolding(hourly, new DateTime(2026, 12, 8, 11, 0, 0, DateTimeKind.Utc)).ShouldBeFalse();
+
+        var digest = new AskDigestSettings();
+        (digest.IsImmediate("review-gate"), digest.IsImmediate("agent-question"), digest.IsImmediate("review-finding")).ShouldBe((true, true, false));
+    }
+
+    [Test]
     public void Commands_parse_to_actions_prompts_help_explain_and_defer()
     {
         var actions = AskActions.ReviewGate(ReviewGateKind.ApprovalGate);

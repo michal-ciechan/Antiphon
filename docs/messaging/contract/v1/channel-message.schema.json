@@ -258,6 +258,32 @@
       "required": [
         "providerUserId"
       ]
+    },
+    "receipt": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "askId": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ],
+          "pattern": "^-?(?:0|[1-9]\\d*)$"
+        },
+        "channelMessageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "askId",
+        "channelMessageId"
+      ]
     }
   },
   "required": [

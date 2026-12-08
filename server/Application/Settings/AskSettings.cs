@@ -28,6 +28,12 @@ public sealed class AskSettings
     /// <summary>GitHub #183 phase 3: posted review findings sent to the pull request's author.</summary>
     public AskFindingSettings Findings { get; set; } = new();
 
+    /// <summary>GitHub #183 phase 4: the <c>antiphon.asks</c> integrator topic.</summary>
+    public AskTopicSettings Topic { get; set; } = new();
+
+    /// <summary>GitHub #183 phase 4: which kinds are urgent (always immediate); the rest wait for quiet hours and digests.</summary>
+    public AskDigestSettings Digest { get; set; } = new();
+
     /// <summary>The kind's settings: configured, else the defaults (remind once, after a day; card questions after three).</summary>
     public AskKindSettings For(string kind) =>
         Kinds.TryGetValue(kind, out var configured) && configured is not null
@@ -94,6 +100,32 @@ public sealed class AskFindingSettings
     /// <summary>The lowest severity any repository sends.</summary>
     public ReviewSeverity LowestMinSeverity() =>
         Repos.Values.Where(r => r?.MinSeverity is not null).Select(r => r.MinSeverity!.Value).Append(MinSeverity).Min();
+}
+
+/// <summary>
+/// GitHub #183 phase 4 (<c>Asks:Topic</c>): the integrator topic. When on, every <c>ask.*</c> event of the review outbox is also produced
+/// to <see cref="Name"/> as a CloudEvent (schema <c>antiphon.asks.v1</c>) carrying the full ask: subject, actions, recipients, state and
+/// the whole thread (docs/messaging/asks-topic.md). It rides the review event publisher, so it needs <c>Review:Events:Kafka</c> on
+/// (the same broker and producer); that publisher's event-type and repository filters do not apply to it. Off by default.
+/// </summary>
+public sealed class AskTopicSettings
+{
+    public bool Enabled { get; set; }
+
+    public string Name { get; set; } = "antiphon.asks";
+}
+
+/// <summary>
+/// GitHub #183 phase 4 (<c>Asks:Digest</c>): <see cref="ImmediateKinds"/> always go out at once (a gate holds a run). Every other chat
+/// kind is low urgency: for a person with quiet hours or a digest interval (<c>PUT /api/asks/preferences</c>) it waits during quiet
+/// hours and between digests, and is released with one digest message that lists what waited. People with neither get every ask
+/// at once, as before.
+/// </summary>
+public sealed class AskDigestSettings
+{
+    public List<string> ImmediateKinds { get; set; } = ["review-gate", "agent-question"];
+
+    public bool IsImmediate(string kind) => ImmediateKinds.Contains(kind, StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class AskFindingRepoSettings

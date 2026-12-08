@@ -101,6 +101,9 @@ public interface IAskStore
 
     Task SavePreferenceAsync(AskPreference preference, CancellationToken ct);
 
+    /// <summary>GitHub #183 phase 4: the stored preferences of these logins (keyed lower-case); a login with none is absent.</summary>
+    Task<IReadOnlyList<AskPreference>> ListPreferencesAsync(IReadOnlyCollection<string> logins, CancellationToken ct);
+
     /// <summary>Of these logins, the ones that opted out of finding asks.</summary>
     Task<IReadOnlyList<string>> ListFindingOptOutsAsync(IReadOnlyCollection<string> logins, CancellationToken ct);
 }

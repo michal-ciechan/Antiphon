@@ -53,6 +53,25 @@ public sealed record ChannelAction
 }
 
 /// <summary>
+/// Contract v1.1 (GitHub #183 phase 4): a delivery receipt. After a gateway posts (or edits) the message for an ask
+/// (<see cref="ChannelReply.Ask"/>), it puts one on the inbound topic as a <see cref="ChannelMessage"/> from itself
+/// (<see cref="Participant.IsSelf"/>) carrying this, so Antiphon learns every copy's message id and edits instead of reposting, even
+/// after the gateway restarts and forgets its own map. Like an action, it counts only from a trusted gateway (and signed when that
+/// gateway has a secret).
+/// </summary>
+public sealed record ChannelDeliveryReceipt
+{
+    /// <summary>The ask the posted message shows.</summary>
+    public required string AskId { get; init; }
+
+    /// <summary>The ask version the message shows.</summary>
+    public int? Version { get; init; }
+
+    /// <summary>The channel-native id of the posted (or edited) message.</summary>
+    public required string ChannelMessageId { get; init; }
+}
+
+/// <summary>
 /// Contract v1.1 (GitHub #183): who sent an inbound message, as the gateway verified it with its provider. Antiphon applies an
 /// action only when <see cref="GatewayId"/> is one it trusts (and, when it holds that gateway's secret, the <see cref="Signature"/>
 /// matches) and the provider user is linked to an Antiphon login.

@@ -217,6 +217,12 @@ public sealed class AskStore(AppDbContext db) : IAskStore
         }
     }
 
+    public async Task<IReadOnlyList<AskPreference>> ListPreferencesAsync(IReadOnlyCollection<string> logins, CancellationToken ct)
+    {
+        var keys = logins.Select(l => l.Trim().ToLowerInvariant()).Distinct().ToList();
+        return await db.Set<AskPreference>().AsNoTracking().Where(p => keys.Contains(p.Login)).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<string>> ListFindingOptOutsAsync(IReadOnlyCollection<string> logins, CancellationToken ct)
     {
         var keys = logins.Select(l => l.Trim().ToLowerInvariant()).Distinct().ToList();

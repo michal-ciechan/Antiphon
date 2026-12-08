@@ -6,7 +6,7 @@ import { getApiErrorMessage } from '../../api/client'
 import {
   useActOnAsk, useAsk, useAskPreferences, useAsks, useChatLinks, useCreateChatLinkCode, useInbox, useRevokeChatLink, useSetAskPreferences,
   useSetChatLinkEnabled,
-  type AskActionDto, type AskDto, type AskListState,
+  type AskActionDto, type AskDto, type AskListState, type AskPreferencesDto,
 } from '../../api/asks'
 
 // GitHub #183: the asks inbox. Open asks for the viewer with the kind's actions as buttons and a command box (the same commands
@@ -101,8 +101,33 @@ function FindingAsksPreference() {
         onChange={(e) => save.mutate({ findingAsks: e.currentTarget.checked })}
       />
       <Text size="xs" c="dimmed">They reach your linked chat accounts, where you can answer /fixed, /wontfix or /dispute. The PR thread works as before.</Text>
+      <QuietHoursPreference key={`${preferences.data.quietHours ?? ''}|${preferences.data.timeZone ?? ''}|${preferences.data.digestMinutes ?? 0}`}
+        initial={preferences.data} save={save.mutate} saving={save.isPending} />
       {save.isError && <Alert color="red" variant="light">{getApiErrorMessage(save.error, 'Could not save the preference')}</Alert>}
     </Stack>
+  )
+}
+
+// GitHub #183 phase 4: quiet hours and a digest interval. Urgent kinds (gates) always come at once; the rest wait and come with a digest.
+function QuietHoursPreference({ initial, save, saving }: {
+  initial: AskPreferencesDto
+  save: (body: { quietHours?: string; timeZone?: string; digestMinutes?: number }) => void
+  saving: boolean
+}) {
+  const [quietHours, setQuietHours] = useState(initial.quietHours ?? '')
+  const [timeZone, setTimeZone] = useState(initial.timeZone ?? '')
+  const [digestMinutes, setDigestMinutes] = useState(String(initial.digestMinutes ?? 0))
+  return (
+    <Group gap="xs" align="end">
+      <TextInput label="Quiet hours" placeholder="22:00-07:00" value={quietHours} onChange={(e) => setQuietHours(e.currentTarget.value)} w={140} />
+      <TextInput label="Time zone" placeholder="Europe/London" value={timeZone} onChange={(e) => setTimeZone(e.currentTarget.value)} w={180} />
+      <TextInput label="Digest every (minutes)" value={digestMinutes} onChange={(e) => setDigestMinutes(e.currentTarget.value)} w={160} />
+      <Button size="xs" variant="light" loading={saving}
+        onClick={() => save({ quietHours, timeZone, digestMinutes: Number.parseInt(digestMinutes, 10) || 0 })}>
+        Save quiet hours
+      </Button>
+      <Text size="xs" c="dimmed">{initial.immediateKinds?.length ? `Always at once: ${initial.immediateKinds.join(', ')}.` : ''}</Text>
+    </Group>
   )
 }
 

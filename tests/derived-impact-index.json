@@ -12336,9 +12336,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 879,
+      "classes": 881,
       "reason": "cap",
-      "owed": 854,
+      "owed": 856,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -12462,7 +12462,9 @@
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
+        "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -13245,9 +13247,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 878,
+      "classes": 880,
       "reason": "cap",
-      "owed": 853,
+      "owed": 855,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -13371,7 +13373,9 @@
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
+        "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -14533,9 +14537,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 878,
+      "classes": 880,
       "reason": "cap",
-      "owed": 853,
+      "owed": 855,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -14659,7 +14663,9 @@
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
+        "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -15449,9 +15455,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 879,
+      "classes": 881,
       "reason": "cap",
-      "owed": 854,
+      "owed": 856,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -15575,7 +15581,9 @@
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
+        "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -16321,9 +16329,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 878,
+      "classes": 880,
       "reason": "cap",
-      "owed": 853,
+      "owed": 855,
       "first": [
         "PhoneHomeQueuedTurnTests",
         "PostLandMutationDeliveryTests",
@@ -16447,7 +16455,9 @@
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
+        "AskTopicPublisherTests",
         "AttentionApiTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -17525,35 +17535,38 @@
     },
     {
       "path": "src/Antiphon.Messaging/ChannelMessage.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
         "SlackResilienceTests",
+        "TeamsChannelAdapterTests",
         "TelegramResilienceTests"
       ],
       "owedClasses": [
         "SlackResilienceTests",
+        "TeamsChannelAdapterTests",
         "TelegramResilienceTests"
       ]
     },
     {
       "path": "src/Antiphon.Messaging/ChannelReply.cs",
-      "classes": 57,
+      "classes": 58,
       "reason": "cap",
-      "owed": 32,
+      "owed": 33,
       "first": [
+        "AskActionsAdapterTests",
         "ChannelOutboundComposedTransportTests",
         "ChannelOutboundDiscoveryTests",
         "ChannelOutboundDispatchIntegrationTests",
         "ChannelReplyAttachmentReaderTests",
         "LibrarySufficiencyTests",
         "ChannelOutboundMaterializationTests",
-        "OutboundConversionTaskTests",
-        "ReviewOnlyModeTests"
+        "OutboundConversionTaskTests"
       ],
       "owedClasses": [
         "AlertRoutingUnitTests",
+        "AskActionsAdapterTests",
         "AwayDigestNotifierTests",
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskNotifierTests",
@@ -22174,9 +22187,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 776,
+      "classes": 777,
       "reason": "cap",
-      "owed": 751,
+      "owed": 752,
       "first": [
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
@@ -22278,6 +22291,7 @@
         "AppHostWatchdogStateAttentionServiceTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
         "AttentionFeedNoiseTests",
         "AttentionServiceTests",
@@ -25496,6 +25510,12 @@
       ]
     },
     {
+      "path": "server/Application/Core/AskQuietHours.cs",
+      "classes": [
+        "AskActionsTests"
+      ]
+    },
+    {
       "path": "server/Application/Core/ByoaAuth.cs",
       "classes": [
         "ByoaBearerAndHistoryTests",
@@ -28497,6 +28517,7 @@
     {
       "path": "server/Application/Interfaces/IReviewOutboxDispatcher.cs",
       "classes": [
+        "AskTopicPublisherTests",
         "ReviewCodeHostAuditTests"
       ]
     },
@@ -37280,6 +37301,7 @@
       "path": "server/Application/Settings/AskSettings.cs",
       "classes": [
         "AskActionsTests",
+        "AskTopicPublisherTests",
         "CardGrillApiTests",
         "ReviewEndToEndApiTests",
         "ScheduleEventTriggerTests"
@@ -38055,6 +38077,7 @@
     {
       "path": "server/Application/Settings/ReviewKafkaEventSettings.cs",
       "classes": [
+        "AskTopicPublisherTests",
         "ReviewEventWireTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewPollingApiTests",
@@ -39263,14 +39286,17 @@
       "path": "server/Domain/Entities/Ask.cs",
       "classes": [
         "AskChatSchemaTests",
-        "AskSchemaTests"
+        "AskSchemaTests",
+        "AskTopicPublisherTests"
       ]
     },
     {
       "path": "server/Domain/Entities/AskChat.cs",
       "classes": [
+        "AskActionsTests",
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "ReviewEndToEndApiTests"
       ]
     },
@@ -41793,6 +41819,7 @@
       "classes": [
         "AskChatSchemaTests",
         "AskPreferencesSchemaTests",
+        "AskQuietHoursSchemaTests",
         "AskSchemaTests",
         "ScheduleEventTriggerTests"
       ]
@@ -43465,6 +43492,7 @@
       "path": "server/Infrastructure/Data/ReviewOutboxCapture.cs",
       "classes": [
         "AskSchemaTests",
+        "AskTopicPublisherTests",
         "ReviewEvalVariantTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests",
@@ -45256,6 +45284,12 @@
         "ReviewContextPlanTests",
         "ReviewParsedDataProducerTests",
         "ReviewVerifyUnitsTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Review/ReviewKafkaEventPublisher.cs",
+      "classes": [
+        "AskTopicPublisherTests"
       ]
     },
     {
@@ -47078,6 +47112,20 @@
       ]
     },
     {
+      "path": "src/Antiphon.Messaging.Teams/TeamsChannelAdapter.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "TeamsChannelAdapterTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Messaging.Teams/TeamsSettings.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "TeamsChannelAdapterTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
       "classes": [
         "AskActionsAdapterTests",
@@ -47105,7 +47153,9 @@
       "classes": [
         "AskActionsAdapterTests",
         "AskContractTests",
-        "ReviewEndToEndApiTests"
+        "GatewayTests",
+        "ReviewEndToEndApiTests",
+        "TeamsChannelAdapterTests"
       ]
     },
     {
@@ -47156,7 +47206,6 @@
       "classes": [
         "AgentTaskReplyIntegrationTests",
         "AntiphonMessagingClientTests",
-        "AskActionsAdapterTests",
         "AskContractTests",
         "ChannelOutboundCapturePolicyTests",
         "ChannelOutboundDeadlineTests",
@@ -47177,6 +47226,7 @@
         "OutboundConversionManifestTests",
         "SlackChannelAdapterTests",
         "SlackResilienceTests",
+        "TeamsChannelAdapterTests",
         "TelegramChannelAdapterTests",
         "TelegramResilienceTests"
       ]
@@ -51337,6 +51387,13 @@
         "SlackChannelAdapterTests",
         "SlackResilienceTests",
         "TestSelectionDependencyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Messaging.Tests/FakeTeams/FakeTeamsServer.cs",
+      "classes": [
+        "ReviewEndToEndApiTests",
+        "TeamsChannelAdapterTests"
       ]
     },
     {

@@ -87,6 +87,8 @@ public sealed class AskChatService(
     /// </summary>
     public async Task<bool> HandleInboundAsync(ChannelMessage message, CancellationToken ct)
     {
+        if (Chat.Enabled && message.Receipt is { } delivered)
+            return await HandleReceiptAsync(message, delivered, ct);
         if (!Chat.Enabled || message.Author.IsSelf)
             return false;
         var text = message.Text?.Trim() ?? "";
@@ -150,6 +152,31 @@ public sealed class AskChatService(
         }
 
         await ActAsync(message, sender, askId!.Value, text, ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Phase 4: a gateway's delivery receipt, from a trusted gateway (signed when it has a secret): the copy of the ask in that
+    /// conversation learns its message id, so later versions edit it even after the gateway restarted. Always handled (true).
+    /// </summary>
+    private async Task<bool> HandleReceiptAsync(ChannelMessage message, ChannelDeliveryReceipt receipt, CancellationToken ct)
+    {
+        var gatewayId = message.Sender?.GatewayId;
+        if (gatewayId is null || !Chat.Gateways.TryGetValue(gatewayId, out var gateway)
+            || (!string.IsNullOrEmpty(gateway?.Secret) && !ChannelSignature.Verify(message, gateway.Secret)))
+        {
+            logger.LogWarning("Dropped a delivery receipt on {Provider} from an untrusted or unsigned gateway ({Gateway})", message.Channel,
+                gatewayId ?? "none");
+            return true;
+        }
+
+        if (!Guid.TryParse(receipt.AskId, out var askId) || string.IsNullOrWhiteSpace(receipt.ChannelMessageId))
+            return true;
+        var delivery = await store.FindDeliveryAsync(askId, message.Channel, message.Conversation.Id, ct);
+        if (delivery is null)
+            return true;
+        if (delivery.ChannelMessageId != receipt.ChannelMessageId)
+            await store.UpdateDeliveryAsync(delivery.Id, 0, 0, null, receipt.ChannelMessageId, Now(), ct);
         return true;
     }
 
@@ -263,14 +290,23 @@ public sealed class AskChatService(
     {
         if (!Chat.Enabled)
             return 0;
-        var changes = 0;
-        foreach (var id in await store.ListAsksToRouteAsync(Chat.Kinds, 100, ct))
-            changes += await RouteAskAsync(id, ct);
+        var ids = await store.ListAsksToRouteAsync(Chat.Kinds, 100, ct);
+        // Phase 4: release the low-urgency asks of people out of quiet hours and due a digest, with one digest message each.
+        var (released, changes) = await DigestAsync(ids, ct);
+        foreach (var id in ids)
+            changes += await RouteAskAsync(id, ct, released);
         return changes;
     }
 
     /// <summary>Brings every chat copy of the ask up to date; returns how many messages it sent.</summary>
-    public async Task<int> RouteAskAsync(Guid askId, CancellationToken ct)
+    public Task<int> RouteAskAsync(Guid askId, CancellationToken ct) => RouteAskAsync(askId, ct, released: null);
+
+    /// <summary>
+    /// <paramref name="released"/>: the people with quiet hours or digests whose low-urgency asks may go out now (they just got their
+    /// digest). Anyone else with those preferences gets a new low-urgency copy only from the sweep's next digest; copies already sent
+    /// are always kept up to date.
+    /// </summary>
+    private async Task<int> RouteAskAsync(Guid askId, CancellationToken ct, IReadOnlySet<string>? released)
     {
         if (!Chat.Enabled)
             return 0;
@@ -281,8 +317,19 @@ public sealed class AskChatService(
         var targets = new List<ChatIdentityLink>();
         if (ask.State == AskState.Open && Chat.Kinds.Contains(ask.Kind, StringComparer.OrdinalIgnoreCase))
         {
-            var links = await store.ListActiveLinksAsync(ask.Recipients.Select(r => r.Login).ToList(), ct);
-            targets = links.Where(l => l.Enabled)
+            var recipients = ask.Recipients.Select(r => r.Login).ToList();
+            var links = await store.ListActiveLinksAsync(recipients, ct);
+            var waiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!settings.Value.Digest.IsImmediate(ask.Kind))
+            {
+                foreach (var preference in await asks.ListPreferencesAsync(recipients, ct))
+                {
+                    if (AskQuietHours.UsesDigest(preference) && released?.Contains(preference.Login) != true)
+                        waiting.Add(preference.Login);
+                }
+            }
+
+            targets = links.Where(l => l.Enabled && !waiting.Contains(l.Login))
                 .GroupBy(l => (l.Provider, l.ConversationId))
                 .Select(g => g.First())
                 .Where(l => !deliveries.Any(d => d.Provider == l.Provider && d.ConversationId == l.ConversationId))
@@ -340,6 +387,100 @@ public sealed class AskChatService(
         }
 
         return sent;
+    }
+
+    /// <summary>
+    /// Phase 4: quiet hours and digests. Among the open low-urgency asks of <paramref name="ids"/> (kinds not in
+    /// <c>Asks:Digest:ImmediateKinds</c>), the recipients with quiet hours or a digest interval who are not holding now get one digest
+    /// message per linked conversation listing the asks not yet sent there; those asks then go out as their own messages, with their
+    /// actions. Returns the released logins (lower-case) and how many digests went out.
+    /// </summary>
+    private async Task<(IReadOnlySet<string> Released, int Sent)> DigestAsync(IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        var released = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new List<Ask>();
+        foreach (var id in ids)
+        {
+            if (await asks.FindAsync(id, tracked: false, ct) is { State: AskState.Open } ask
+                && Chat.Kinds.Contains(ask.Kind, StringComparer.OrdinalIgnoreCase) && !settings.Value.Digest.IsImmediate(ask.Kind))
+                pending.Add(ask);
+        }
+
+        if (pending.Count == 0)
+            return (released, 0);
+        var now = Now();
+        var preferences = (await asks.ListPreferencesAsync(pending.SelectMany(a => a.Recipients).Select(r => r.Login).Distinct().ToList(), ct))
+            .Where(AskQuietHours.UsesDigest).ToList();
+        var sent = 0;
+        foreach (var preference in preferences)
+        {
+            var mine = pending.Where(a => a.Recipients.Any(r => string.Equals(r.Login, preference.Login, StringComparison.OrdinalIgnoreCase))).ToList();
+            var links = (await store.ListActiveLinksAsync([preference.Login], ct)).Where(l => l.Enabled).GroupBy(l => (l.Provider, l.ConversationId))
+                .Select(g => g.First()).ToList();
+            var unsentByLink = new List<(ChatIdentityLink Link, List<Ask> Unsent)>();
+            foreach (var link in links)
+            {
+                var unsent = new List<Ask>();
+                foreach (var ask in mine)
+                {
+                    if (!(await store.ListDeliveriesAsync(ask.Id, ct)).Any(d => d.Provider == link.Provider && d.ConversationId == link.ConversationId))
+                        unsent.Add(ask);
+                }
+
+                if (unsent.Count > 0)
+                    unsentByLink.Add((link, unsent));
+            }
+
+            if (AskQuietHours.IsHolding(preference, now))
+            {
+                // Held: remember since when, so the release comes with a digest.
+                if (unsentByLink.Count > 0 && preference.HeldSince is null)
+                {
+                    preference.HeldSince = now;
+                    await asks.SavePreferenceAsync(preference, ct);
+                }
+
+                continue;
+            }
+
+            released.Add(preference.Login);
+            // Quiet hours alone: a digest only for what was held; an ask that comes in outside them just goes out.
+            if (preference.DigestMinutes <= 0 && preference.HeldSince is null)
+                continue;
+            var digested = false;
+            foreach (var (link, unsent) in unsentByLink)
+            {
+                var text = new StringBuilder();
+                text.Append("**Antiphon digest: ").Append(unsent.Count).Append(unsent.Count == 1 ? " ask" : " asks").Append(" for ").Append(preference.Login)
+                    .Append("**\n\n");
+                for (var i = 0; i < unsent.Count; i++)
+                {
+                    text.Append(i + 1).Append(". ").Append(unsent[i].Title);
+                    if (unsent[i].SubjectLink is { } subject)
+                        text.Append(" (").Append(subject).Append(')');
+                    text.Append('\n');
+                }
+
+                text.Append("\nEach follows as its own message with its actions; all of them are in Antiphon's inbox: ").Append(InboxLink());
+                if (await SendAsync(new ChannelReply
+                    {
+                        Channel = link.Provider, ConversationId = link.ConversationId, ReplyHandle = link.ConversationId, Text = Cap(text.ToString(), MaxChatText),
+                    }, ct))
+                {
+                    sent++;
+                    digested = true;
+                }
+            }
+
+            if (digested || (preference.HeldSince is not null && unsentByLink.Count == 0))
+            {
+                preference.LastDigestAt = digested ? now : preference.LastDigestAt;
+                preference.HeldSince = null;
+                await asks.SavePreferenceAsync(preference, ct);
+            }
+        }
+
+        return (released, sent);
     }
 
     /// <summary>The ask as chat shows it: title, body, its state, and the commands (the buttons exclude what chat may not apply).</summary>

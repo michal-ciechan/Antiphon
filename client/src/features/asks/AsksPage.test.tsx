@@ -119,9 +119,9 @@ describe('AsksPage', () => {
       }),
       http.get('/api/asks/preferences', () => HttpResponse.json(preferences)),
       http.put('/api/asks/preferences', async ({ request }) => {
-        const body = await request.json() as { findingAsks: boolean }
+        const body = await request.json() as { findingAsks?: boolean }
         puts.push(body)
-        return HttpResponse.json({ ...preferences, findingAsks: body.findingAsks })
+        return HttpResponse.json({ ...preferences, findingAsks: body.findingAsks ?? true })
       }),
     )
 
@@ -141,5 +141,11 @@ describe('AsksPage', () => {
     expect(findingAsks).toBeChecked()
     await userEvent.click(findingAsks)
     await waitFor(() => expect(puts[1]).toMatchObject({ findingAsks: false }))
+
+    // GitHub #183 phase 4: quiet hours in a time zone.
+    await userEvent.type(screen.getByLabelText('Quiet hours'), '22:00-07:00')
+    await userEvent.type(screen.getByLabelText('Time zone'), 'Europe/London')
+    await userEvent.click(screen.getByRole('button', { name: 'Save quiet hours' }))
+    await waitFor(() => expect(puts[2]).toMatchObject({ quietHours: '22:00-07:00', timeZone: 'Europe/London', digestMinutes: 0 }))
   })
 })

@@ -167,3 +167,4 @@ Antiphon.Messaging.Gateway.AntiphonGatewayOptions.GatewayId.get -> string?
 Antiphon.Messaging.Gateway.AntiphonGatewayOptions.GatewayId.set -> void
 Antiphon.Messaging.Gateway.AntiphonGatewayOptions.SigningSecret.get -> string?
 Antiphon.Messaging.Gateway.AntiphonGatewayOptions.SigningSecret.set -> void
+Antiphon.Messaging.Gateway.GatewayOutboundService.GatewayOutboundService(System.Collections.Generic.IEnumerable<Antiphon.Messaging.IChannelAdapter!>! adapters, Microsoft.Extensions.Options.IOptions<Antiphon.Messaging.Gateway.AntiphonGatewayOptions!>! options, Microsoft.Extensions.Logging.ILogger<Antiphon.Messaging.Gateway.GatewayOutboundService!>! logger, Confluent.Kafka.IProducer<string!, string!>? receiptProducer) -> void

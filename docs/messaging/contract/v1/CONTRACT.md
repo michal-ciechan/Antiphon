@@ -118,6 +118,25 @@ edits with `chat.update`, and turns `block_actions` interactive envelopes into `
 (`channelMessageId` `action:<message ts>:<action ts>`). Telegram renders an inline keyboard (`callback_data`
 `ask:<askId N>:<version>:<actionId>`, at most 64 bytes), edits with `editMessageText`, turns `callback_query` updates into
 `action` messages (`channelMessageId` `cb:<callback id>`) and answers the callback.
+**Delivery receipts (phase 4).** After a gateway posts or edits the message for an ask (a reply with `ask`), it reports the
+message's id back on `channels.inbound` as a `ChannelMessage` from itself (`author.isSelf: true`), with no text and a
+`receipt { askId, version, channelMessageId }` field. Its `channelMessageId` is `receipt:<askId>:<version>:<message id>`.
+It is stamped and signed like any inbound message, and the signed lines gain `receipt`, `receipt.askId`, `receipt.version`
+and `receipt.channelMessageId` after `text`, so a message without a receipt signs as before. Antiphon takes a receipt only
+from a trusted gateway (with a valid signature when it holds that gateway's secret). It records the id on that
+conversation's copy of the ask, so later versions carry it as `editMessageId` and edit the message in place, even after
+the gateway restarted and forgot its own map. The gateway library's outbound does this when `AntiphonGateway:GatewayId` is
+set (`GatewayOutboundService`). A gateway that sends no receipts still works: Antiphon then learns a copy's id from the
+first press on it.
+
+**Microsoft Teams (phase 4).** `Antiphon.Messaging.Teams` renders an ask as an Adaptive Card.
+- Each action is an `Action.Submit` with data `{ antiphonAsk, version, actionId }`. When an action needs a reason, the card
+  has a `reason` text input.
+- It updates the card with `PUT /v3/conversations/{id}/activities/{activityId}`.
+- A submit (or an `adaptiveCard/action` invoke) becomes an `action` message whose `replyTo` is the card's activity.
+- The sender is the Azure AD object id, and `workspace` is the tenant.
+
+The host's messaging endpoint must validate the Bot Framework JWT before it hands an activity to the adapter.
 
 ## Enums
 

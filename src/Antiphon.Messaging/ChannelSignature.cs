@@ -8,7 +8,8 @@ namespace Antiphon.Messaging;
 /// Contract v1.1 (GitHub #183): the optional HMAC-SHA256 a gateway puts on an inbound message (<see cref="VerifiedSender.Signature"/>)
 /// with a secret it shares with Antiphon. The signed text is the fields Antiphon acts on, one per line: <c>v1.1</c>, channel,
 /// conversation id, channel message id, provider user id, workspace, gateway id, the action's ask id, version, action id and reason,
-/// and the text. Missing fields are empty lines.
+/// and the text. Missing fields are empty lines. A delivery receipt (phase 4) adds the lines <c>receipt</c>, its ask id, version and
+/// channel message id.
 /// </summary>
 public static class ChannelSignature
 {
@@ -18,7 +19,7 @@ public static class ChannelSignature
         ArgumentNullException.ThrowIfNull(message);
         var sender = message.Sender;
         var action = message.Action;
-        return string.Join('\n',
+        var canonical = string.Join('\n',
             "v1.1",
             message.Channel,
             message.Conversation.Id,
@@ -31,6 +32,10 @@ public static class ChannelSignature
             action?.ActionId ?? "",
             action?.Reason ?? "",
             message.Text ?? "");
+        // Phase 4: a delivery receipt's fields are signed too, after the v1.1 lines, so a message without one signs as before.
+        return message.Receipt is { } receipt
+            ? string.Join('\n', canonical, "receipt", receipt.AskId, receipt.Version?.ToString(CultureInfo.InvariantCulture) ?? "", receipt.ChannelMessageId)
+            : canonical;
     }
 
     /// <summary>The signature of <paramref name="message"/> under <paramref name="secret"/>, lowercase hex.</summary>

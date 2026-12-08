@@ -68,6 +68,9 @@
     "src/Antiphon.Messaging.Slack/Antiphon.Messaging.Slack.csproj": [
       "messaging"
     ],
+    "src/Antiphon.Messaging.Teams/Antiphon.Messaging.Teams.csproj": [
+      "messaging"
+    ],
     "src/Antiphon.Messaging.Telegram/Antiphon.Messaging.Telegram.csproj": [
       "messaging"
     ],

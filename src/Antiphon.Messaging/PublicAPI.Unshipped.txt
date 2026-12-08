@@ -93,3 +93,12 @@ Antiphon.Messaging.ChannelReply.Actions.get -> System.Collections.Generic.IReadO
 Antiphon.Messaging.ChannelReply.Actions.init -> void
 Antiphon.Messaging.ChannelReply.EditMessageId.get -> string?
 Antiphon.Messaging.ChannelReply.EditMessageId.init -> void
+Antiphon.Messaging.ChannelDeliveryReceipt
+Antiphon.Messaging.ChannelDeliveryReceipt.AskId.get -> string!
+Antiphon.Messaging.ChannelDeliveryReceipt.AskId.init -> void
+Antiphon.Messaging.ChannelDeliveryReceipt.ChannelMessageId.get -> string!
+Antiphon.Messaging.ChannelDeliveryReceipt.ChannelMessageId.init -> void
+Antiphon.Messaging.ChannelDeliveryReceipt.Version.get -> int?
+Antiphon.Messaging.ChannelDeliveryReceipt.Version.init -> void
+Antiphon.Messaging.ChannelMessage.Receipt.get -> Antiphon.Messaging.ChannelDeliveryReceipt?
+Antiphon.Messaging.ChannelMessage.Receipt.init -> void

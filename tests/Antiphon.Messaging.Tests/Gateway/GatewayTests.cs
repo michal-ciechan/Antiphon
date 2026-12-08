@@ -143,6 +143,32 @@ public sealed class GatewayTests
         logs.ShouldContain(l => l.Contains("[outbound]") && l.Contains("no adapter registered for channel") && l.Contains("discord"));
     }
 
+    /// <summary>GitHub #183 phase 4: delivery receipts for ask messages, signed like any inbound message, so Antiphon learns their ids.</summary>
+    [Test]
+    public async Task Outbound_reports_a_signed_delivery_receipt_for_each_ask_message_it_posts()
+    {
+        var producer = new CapturingProducer();
+        var sut = new GatewayOutboundService([new PostingAdapter("slack", "1700.9")],
+            Options.Create(new AntiphonGatewayOptions { GatewayId = "gw-1", SigningSecret = "test-only-secret" }),
+            new ListLogger<GatewayOutboundService>([]), producer);
+
+        await sut.DispatchAsync(new ChannelReply { Channel = "slack", ConversationId = "D1", Text = "plain" }, CancellationToken.None);
+        producer.Records.ShouldBeEmpty("only an ask's message has a receipt");
+
+        await sut.DispatchAsync(new ChannelReply
+        {
+            Channel = "slack", ConversationId = "D1", Text = "ask", Ask = new AskReference { Id = "a1", Version = 3 },
+        }, CancellationToken.None);
+        var record = producer.Records.ShouldHaveSingleItem();
+        (record.Topic, record.Key).ShouldBe(("channels.inbound", "D1"));
+        var receipt = JsonSerializer.Deserialize<ChannelMessage>(record.Value, MessagingJson.Options)!;
+        (receipt.Receipt!.AskId, receipt.Receipt.Version, receipt.Receipt.ChannelMessageId).ShouldBe(("a1", 3, "1700.9"));
+        (receipt.Author.IsSelf, receipt.Sender!.GatewayId, receipt.Channel, receipt.Conversation.Id).ShouldBe((true, "gw-1", "slack", "D1"));
+        ChannelSignature.Verify(receipt, "test-only-secret").ShouldBeTrue();
+        ChannelSignature.Verify(receipt with { Receipt = receipt.Receipt with { ChannelMessageId = "forged" } }, "test-only-secret")
+            .ShouldBeFalse("the receipt's fields are signed");
+    }
+
     [Test]
     public void Options_bind_from_the_Kafka_section_name_the_Service_uses()
     {
@@ -284,6 +310,20 @@ public sealed class GatewayTests
             Recorded.Add(message.ChannelMessageId);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class PostingAdapter(string channel, string messageId) : IChannelAdapter
+    {
+        public string Channel => channel;
+        public ChannelCapabilities Capabilities => new() { Channel = channel };
+
+        public async IAsyncEnumerable<ChannelMessage> ReceiveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            yield break;
+        }
+
+        public Task<SendResult> SendAsync(ChannelReply reply, CancellationToken cancellationToken) => Task.FromResult(SendResult.Sent(messageId));
     }
 
     private sealed class OneShotAdapter(ChannelMessage message) : IChannelAdapter
