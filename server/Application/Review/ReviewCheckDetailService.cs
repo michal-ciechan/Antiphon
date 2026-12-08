@@ -137,7 +137,7 @@ public sealed class ReviewCheckDetailService(
             throw reads.NotFound("Review check", id);
         var scope = reads.ScopeFor(viewer);
         var since = time.GetUtcNow().UtcDateTime.AddDays(-WindowDays);
-        var outputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.Needles(id), since, MaxRows, ct);
+        var outputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.CandidateSelection(id), since, MaxRows, ct);
         var findings = await store.FindingsAsync(scope, id, since, MaxRows, ct);
 
         ReviewCheckDetailDto? detail = null;
@@ -192,9 +192,12 @@ public static class ReviewCheckDetails
 {
     private static readonly string[] StatusOrder = ["finding", "unverified", "pass", "n/a"];
 
-    /// <summary>What a select step's stored output holds for a candidate check (<c>"id":"DATA_CHECK"</c>, serialized as the walk stores it).</summary>
-    public static IReadOnlyList<string> Needles(string id) =>
-        ["\"candidates\":", "\"id\":" + JsonSerializer.Serialize(id, ReviewWalk.Json)];
+    /// <summary>
+    /// The JSON document a select step's stored output contains when the check is one of its candidates
+    /// (<c>{"candidates":[{"id":"DATA_CHECK"}]}</c>, named as the walk stores it), for a jsonb containment match (GitHub #213).
+    /// </summary>
+    public static string CandidateSelection(string id) =>
+        JsonSerializer.Serialize(new { candidates = new[] { new { id } } }, ReviewWalk.Json);
 
     /// <summary>The check from the instance catalogue (built-in, instance, pinned sources), with the route the instance gives it.</summary>
     public static ReviewCheckDetailDto Instance(ReviewCheck check, ReviewModelRoute? route)
