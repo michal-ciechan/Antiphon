@@ -445,14 +445,14 @@ namespace Antiphon.Nightly
                     if (!healthOk) continue;
                     backendOk = true;
                     var identity = AppHostProbes.LoadedIdentity(platform.Get("http://localhost:" + AppHost.ServerPort.ToString(CultureInfo.InvariantCulture) + "/api/version", 5));
+                    var shaOk = identity.Ok && identity.Sha.ToLowerInvariant() == expectedSha;
+                    clientOk = shaOk && platform.Get(AppHost.ClientUrl, 5).StatusCode == 200;
                     freshHead = AppHostProbes.SourceHead(host, paths.Root);
                     var moved = freshHead == null || freshHead != expectedSha;
-                    var shaOk = identity.Ok && identity.Sha.ToLowerInvariant() == expectedSha;
                     if (shaOk && !moved)
                     {
                         verified = true;
                         observed = identity.Sha;
-                        clientOk = platform.Get(AppHost.ClientUrl, 5).StatusCode == 200;
                         if (clientOk) break;
                         continue;
                     }

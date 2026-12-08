@@ -99,7 +99,8 @@ public sealed class AutostartInstallTests
         Entry("antiphon.cmd", " " + tail, checkout);
 
     private static string Entry(string script, string tail = "", string checkout = Root) =>
-        "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"& '" + Path.Combine(checkout, "scripts", script).Replace("'", "''") + "'" + tail
+        (script.EndsWith(".ps1", StringComparison.Ordinal) ? "-ExecutionPolicy Bypass " : "")
+        + "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"& '" + Path.Combine(checkout, "scripts", script).Replace("'", "''") + "'" + tail
         + "; if ($null -eq $LASTEXITCODE) { exit 9 }; exit $LASTEXITCODE\"";
 
     [Test]
